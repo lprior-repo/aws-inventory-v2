@@ -82,27 +82,15 @@ impl Bucket {
 
     pub(super) fn next_start(&self, policy: AdmissionPolicy) -> Result<Option<Instant>, ApiError> {
         let state = self.state.lock().map_err(|_| poisoned_pacing())?;
-        let cooldown = state.due_at()?;
-        if !policy.pace_from_start && !self.concurrency.throttled() {
-            return Ok(cooldown);
-        }
-        let spacing = match policy.throttle_spacing {
-            Some(interval) if policy.pace_from_start => interval,
-            Some(interval) => interval.max(state.spacing),
-            None => state.spacing,
-        };
-        let paced = state.last_start.and_then(|last| last.checked_add(spacing));
-        Ok(cooldown.max(paced))
+        state.next_start(
+            policy,
+            policy.pace_from_start || self.concurrency.throttled(),
+        )
     }
 
     pub(super) fn idle(&self, now: Instant) -> Option<Idle> {
         let state = self.state.lock().ok()?;
-        match state.due_at() {
-            Ok(due) if due.is_none_or(|due| due <= now) => Some(Idle {
-                last_used: state.last_start,
-            }),
-            Ok(_) | Err(_) => None,
-        }
+        state.idle(now)
     }
 
     pub(super) fn cooldown_elapsed(&self, now: Instant) -> bool {
@@ -113,17 +101,7 @@ impl Bucket {
 
     pub(super) fn start(&self, now: Instant, scheduled: Option<Instant>) -> Result<(), ApiError> {
         let mut state = self.state.lock().map_err(|_| poisoned_pacing())?;
-        if state.due_at()?.is_some_and(|due| due > now) {
-            return Err(ApiError::Exhausted(
-                "bucket cooldown changed during admission".into(),
-            ));
-        }
-        state.last_start = Some(match scheduled {
-            Some(due) if now.saturating_duration_since(due) <= Duration::from_millis(2) => {
-                due.min(now)
-            }
-            _ => now,
-        });
+        state.admit_start(now, scheduled)?;
         increment(&self.requests);
         self.peak_in_flight
             .fetch_max(gauge(self.concurrency.in_flight()), Ordering::Relaxed);
@@ -155,25 +133,12 @@ impl Bucket {
             self.concurrency.reset_successes();
         }
         let hint = matches!(result, Err(ApiError::RetryAfter { .. }));
-        let adjust = !policy.pace_from_start || policy.throttle_spacing.is_none();
+        let adjust = policy.adjustable();
         if !hint && !throttled && !(result.is_ok() && adjust && self.concurrency.throttled()) {
             return Ok(());
         }
         let mut state = self.state.lock().map_err(|_| poisoned_pacing())?;
-        if throttled && epoch == state.pressure_epoch {
-            state.pressure_epoch = epoch.wrapping_add(1);
-            if adjust {
-                state.back_off(policy.throttle_spacing);
-            }
-        } else if result.is_ok() && adjust {
-            state.spacing = if policy.throttle_spacing.is_some() {
-                Duration::ZERO
-            } else {
-                state
-                    .spacing
-                    .saturating_sub(state.spacing.checked_div(16).unwrap_or_default())
-            };
-        }
+        state.apply_pressure(policy, epoch, throttled, result.is_ok());
         if !hint {
             return Ok(());
         }
@@ -197,9 +162,7 @@ impl Bucket {
                 .lock()
                 .ok()
                 .and_then(|state| state.cooldown_until)
-                .map_or(0, |until| {
-                    millis(until.saturating_duration_since(Instant::now()))
-                }),
+                .map_or(0, |until| super::stats::remaining_ms(until, Instant::now())),
             longest_retry_chain_ms: self.longest_retry_chain_ms.load(Ordering::Relaxed),
             requests: self.requests.load(Ordering::Relaxed),
             throttles: self.throttles.load(Ordering::Relaxed),
@@ -232,4 +195,107 @@ pub(super) fn poisoned_pacing() -> ApiError {
 
 pub(super) fn millis(delay: Duration) -> u64 {
     u64::try_from(delay.as_millis()).unwrap_or(u64::MAX)
+}
+
+impl PacingState {
+    fn next_start(
+        &self,
+        policy: AdmissionPolicy,
+        paced: bool,
+    ) -> Result<Option<Instant>, ApiError> {
+        let cooldown = self.due_at()?;
+        if !paced {
+            return Ok(cooldown);
+        }
+        let spacing = match policy.throttle_spacing {
+            Some(interval) if policy.pace_from_start => interval,
+            Some(interval) => interval.max(self.spacing),
+            None => self.spacing,
+        };
+        let paced = self.last_start.and_then(|last| last.checked_add(spacing));
+        Ok(cooldown.max(paced))
+    }
+
+    fn idle(&self, now: Instant) -> Option<Idle> {
+        match self.due_at() {
+            Ok(due) if due.is_none_or(|due| due <= now) => Some(Idle {
+                last_used: self.last_start,
+            }),
+            Ok(_) | Err(_) => None,
+        }
+    }
+
+    fn admit_start(&mut self, now: Instant, scheduled: Option<Instant>) -> Result<(), ApiError> {
+        if self.due_at()?.is_some_and(|due| due > now) {
+            return Err(ApiError::Exhausted(
+                "bucket cooldown changed during admission".into(),
+            ));
+        }
+        self.last_start = Some(match scheduled {
+            Some(due) if now.saturating_duration_since(due) <= Duration::from_millis(2) => {
+                due.min(now)
+            }
+            _ => now,
+        });
+        Ok(())
+    }
+
+    fn apply_pressure(
+        &mut self,
+        policy: AdmissionPolicy,
+        epoch: u64,
+        throttled: bool,
+        success: bool,
+    ) {
+        if throttled && epoch == self.pressure_epoch {
+            self.pressure_epoch = epoch.wrapping_add(1);
+            if policy.adjustable() {
+                self.back_off(policy.throttle_spacing);
+            }
+        } else if success && policy.adjustable() {
+            self.spacing = if policy.throttle_spacing.is_some() {
+                Duration::ZERO
+            } else {
+                self.spacing
+                    .saturating_sub(self.spacing.checked_div(16).unwrap_or_default())
+            };
+        }
+    }
+}
+
+#[cfg(test)]
+mod quota_core {
+    use super::*;
+    use proptest::prelude::*;
+
+    #[test]
+    fn pressure_applies_once_per_epoch() {
+        let mut state = PacingState::default();
+        let policy = AdmissionPolicy::default();
+        state.apply_pressure(policy, 0, true, false);
+        state.apply_pressure(policy, 0, true, false);
+        assert_eq!(state.spacing, Duration::from_millis(2));
+        assert_eq!(state.pressure_epoch, 1);
+        state.apply_pressure(policy, 1, true, false);
+        assert_eq!(state.spacing, Duration::from_millis(3));
+    }
+
+    proptest! {
+        #[test]
+        fn cooldown_blocks_admission_and_eviction(delay in 0..1000u64, spacing in 0..1000u64, elapsed in 0..1000u64) {
+            let base = Instant::now();
+            let at = |ms| base.checked_add(Duration::from_millis(ms));
+            let now = at(elapsed).unwrap_or(base);
+            let mut state = PacingState {
+                last_start: Some(base),
+                spacing: Duration::from_millis(spacing),
+                cooldown_until: at(delay),
+                ..Default::default()
+            };
+            prop_assert_eq!(state.next_start(AdmissionPolicy::default(), true), Ok(at(delay.max(spacing))));
+            prop_assert_eq!(state.idle(now).is_some(), elapsed >= delay);
+            prop_assert_eq!(state.admit_start(now, None).is_ok(), elapsed >= delay);
+            prop_assert_eq!(state.last_start, Some(if elapsed >= delay { now } else { base }));
+        }
+    }
 }

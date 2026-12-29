@@ -84,3 +84,27 @@ fn control_closed_listener_does_not_count_as_full() {
 fn given_large_final_summary_when_progress_is_queued_then_event_slots_remain_compact() {
     assert!(std::mem::size_of::<ProgressEvent>() <= 80);
 }
+
+#[test]
+fn queue_event_calculates_available_work() {
+    assert_eq!(
+        super::queue_event(Some(9), 4),
+        Some(ProgressEvent::Queue {
+            pending: 5,
+            in_flight: 4,
+        })
+    );
+    assert_eq!(
+        super::queue_event(Some(2), 4),
+        Some(ProgressEvent::Queue {
+            pending: 0,
+            in_flight: 4,
+        })
+    );
+}
+
+#[test]
+fn queue_event_rejects_missing_or_unrepresentable_depth() {
+    assert_eq!(super::queue_event(None, 0), None);
+    assert_eq!(super::queue_event(Some(1), usize::MAX), None);
+}

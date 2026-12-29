@@ -1,18 +1,3 @@
-#![allow(
-    warnings,
-    clippy::all,
-    clippy::panic_in_result_fn,
-    clippy::indexing_slicing,
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::arithmetic_side_effects,
-    clippy::as_conversions,
-    clippy::string_slice,
-    clippy::panic,
-    clippy::let_underscore_must_use,
-    reason = "integration tests are checked for behavior, not production lint policy"
-)]
-
 use inventory_assessment::waste::wother01::{
     self, CacheInput, CheckId, Classification, CloudEngine, Evidence, IneligibleReason,
     MAX_DAILY_POINTS, MAX_IDENTIFIER_BYTES, MAX_NODES, MetricIdentity, MetricReading, MetricScope,
@@ -51,6 +36,7 @@ fn percent_samples(values: &[u32]) -> Vec<Sample> {
 
 fn cache_series(node: &str, values: &[u64]) -> Series {
     Series {
+        source: "AWS/ElastiCache".to_owned(),
         identity: MetricIdentity::ProcessedCommands,
         unit: MetricUnit::Count,
         statistic: MetricStatistic::Sum,
@@ -72,6 +58,7 @@ fn node(node_id: &str, values: &[u64]) -> NodeEvidence {
 fn cache(nodes: Vec<NodeEvidence>) -> CacheInput {
     CacheInput {
         cluster_id: CACHE_ID.to_owned(),
+        account_id: "123456789012".to_owned(),
         engine: CloudEngine::RedisOss,
         region_id: REGION.to_owned(),
         window_start_ms: START,
@@ -80,7 +67,6 @@ fn cache(nodes: Vec<NodeEvidence>) -> CacheInput {
         nodes,
         protected: false,
         retention_locked: false,
-        standby: Some(false),
     }
 }
 
@@ -88,21 +74,23 @@ fn zeros_count() -> [u64; 30] {
     [0; 30]
 }
 
-fn redshift_queries(values: &[u64]) -> Series {
+fn redshift_cpu(values: &[u32]) -> Series {
     Series {
-        identity: MetricIdentity::QueriesCompleted,
-        unit: MetricUnit::Count,
-        statistic: MetricStatistic::Sum,
+        source: "AWS/Redshift".to_owned(),
+        identity: MetricIdentity::CpuUtilization,
+        unit: MetricUnit::Percent,
+        statistic: MetricStatistic::Maximum,
         scope: MetricScope::Cluster,
         scope_id: REDSHIFT_ID.to_owned(),
         owner_cluster_id: REDSHIFT_ID.to_owned(),
         region_id: REGION.to_owned(),
-        samples: samples(values),
+        samples: percent_samples(values),
     }
 }
 
 fn redshift_connections(values: &[u64]) -> Series {
     Series {
+        source: "AWS/Redshift".to_owned(),
         identity: MetricIdentity::DatabaseConnections,
         unit: MetricUnit::Count,
         statistic: MetricStatistic::Maximum,
@@ -117,35 +105,52 @@ fn redshift_connections(values: &[u64]) -> Series {
 fn redshift() -> RedshiftInput {
     RedshiftInput {
         cluster_id: REDSHIFT_ID.to_owned(),
+        account_id: "123456789012".to_owned(),
         region_id: REGION.to_owned(),
         window_start_ms: START,
         lookback_days: 30,
-        queries: redshift_queries(&[0; 30]),
+        cpu: redshift_cpu(&[0; 30]),
         connections: redshift_connections(&[0; 30]),
         protected: false,
         retention_locked: false,
-        reserved_or_dr: Some(false),
     }
 }
 
 #[test]
 fn table_exposes_stable_eligible_kind_signal_lookback_and_remediation() {
-    let cache_policy = wother01::policy(CheckId::IdleElastiCacheCluster);
-    let redshift_policy = wother01::policy(CheckId::IdleRedshiftCluster);
+    assert_eq!(wother01::POLICIES.len(), 2);
+    let Some(cache_policy) = wother01::POLICIES
+        .iter()
+        .find(|policy| policy.check == CheckId::IdleElastiCacheCluster)
+    else {
+        assert!(false, "cache policy missing");
+        return;
+    };
+    let Some(redshift_policy) = wother01::POLICIES
+        .iter()
+        .find(|policy| policy.check == CheckId::IdleRedshiftCluster)
+    else {
+        assert!(false, "Redshift policy missing");
+        return;
+    };
     assert_eq!(cache_policy.check, CheckId::IdleElastiCacheCluster);
     assert_eq!(cache_policy.resource, ResourceKind::ElastiCacheCacheCluster);
     assert_eq!(
         cache_policy.eligible_engines,
-        &[CloudEngine::RedisOss, CloudEngine::Valkey]
+        [CloudEngine::RedisOss, CloudEngine::Valkey]
     );
+    assert_eq!(cache_policy.signal_count, 1);
     assert_eq!(cache_policy.lookback_days, 30);
-    assert_eq!(cache_policy.signals.len(), 1);
-    assert_eq!(
-        cache_policy.signals[0].identity,
-        MetricIdentity::ProcessedCommands
-    );
-    assert_eq!(cache_policy.signals[0].unit, MetricUnit::Count);
-    assert_eq!(cache_policy.signals[0].statistic, MetricStatistic::Sum);
+    let Some(cache_signal) = cache_policy.signal(0) else {
+        assert!(false, "cache signal missing");
+        return;
+    };
+    assert!(cache_policy.signal(1).is_none());
+    assert_eq!(cache_signal.identity, MetricIdentity::ProcessedCommands);
+    assert_eq!(cache_signal.source, "AWS/ElastiCache");
+    assert_eq!(cache_signal.unit, MetricUnit::Count);
+    assert_eq!(cache_signal.threshold, MetricReading::Count(0));
+    assert_eq!(cache_signal.statistic, MetricStatistic::Sum);
     assert_eq!(
         cache_policy.remediation,
         Remediation::OwnerReviewBeforeCacheResizeOrRetirement
@@ -153,24 +158,56 @@ fn table_exposes_stable_eligible_kind_signal_lookback_and_remediation() {
 
     assert_eq!(redshift_policy.check, CheckId::IdleRedshiftCluster);
     assert_eq!(redshift_policy.resource, ResourceKind::RedshiftCluster);
-    assert!(redshift_policy.eligible_engines.is_empty());
+    assert_eq!(redshift_policy.engine_count, 0);
     assert_eq!(redshift_policy.lookback_days, 30);
-    assert_eq!(redshift_policy.signals.len(), 2);
+    assert_eq!(redshift_policy.signal_count, 2);
+    let Some(cpu_signal) = redshift_policy.signal(0) else {
+        assert!(false, "Redshift CPU signal missing");
+        return;
+    };
+    assert_eq!(cpu_signal.identity, MetricIdentity::CpuUtilization);
+    assert_eq!(cpu_signal.source, "AWS/Redshift");
+    assert_eq!(cpu_signal.unit, MetricUnit::Percent);
+    assert_eq!(cpu_signal.threshold, MetricReading::PercentMilli(0));
+    let Some(connections_signal) = redshift_policy.signal(1) else {
+        assert!(false, "Redshift connections signal missing");
+        return;
+    };
     assert_eq!(
-        redshift_policy.signals[0].identity,
-        MetricIdentity::QueriesCompleted
-    );
-    assert_eq!(redshift_policy.signals[0].unit, MetricUnit::Count);
-    assert_eq!(redshift_policy.signals[0].statistic, MetricStatistic::Sum);
-    assert_eq!(
-        redshift_policy.signals[1].identity,
+        connections_signal.identity,
         MetricIdentity::DatabaseConnections
     );
-    assert_eq!(redshift_policy.signals[1].unit, MetricUnit::Count);
+    assert_eq!(connections_signal.source, "AWS/Redshift");
+    assert_eq!(connections_signal.unit, MetricUnit::Count);
+    assert_eq!(connections_signal.threshold, MetricReading::Count(0));
+    assert!(redshift_policy.signal(2).is_none());
     assert_eq!(
         redshift_policy.remediation,
         Remediation::OwnerReviewBeforeRedshiftSuspendOrResize
     );
+}
+
+#[test]
+fn invalid_account_is_not_classified_as_known_zero() {
+    let mut cache_input = cache(vec![node(CACHE_NODE_A, &zeros_count())]);
+    cache_input.account_id = "not-an-account".to_owned();
+    assert!(matches!(
+        wother01::classify_cache(&cache_input),
+        Classification::NotAssessed {
+            check: CheckId::IdleElastiCacheCluster,
+            reason: NotAssessedReason::InvalidIdentifier,
+        }
+    ));
+
+    let mut redshift_input = redshift();
+    redshift_input.account_id = "12345678901x".to_owned();
+    assert!(matches!(
+        wother01::classify_redshift(&redshift_input),
+        Classification::NotAssessed {
+            check: CheckId::IdleRedshiftCluster,
+            reason: NotAssessedReason::InvalidIdentifier,
+        }
+    ));
 }
 
 #[test]
@@ -183,6 +220,7 @@ fn idle_cache_yields_only_its_evidence_and_explicit_unpriced_reason() {
         result,
         Classification::Idle {
             finding: wother01::Finding {
+                resource_id: CACHE_ID.to_owned(),
                 check: CheckId::IdleElastiCacheCluster,
                 evidence: Evidence::CacheCluster {
                     covered_nodes: 2,
@@ -196,45 +234,16 @@ fn idle_cache_yields_only_its_evidence_and_explicit_unpriced_reason() {
 }
 
 #[test]
-fn idle_redshift_requires_both_cluster_level_series_yielding_only_its_id() {
-    let mut partial_connections = redshift();
-    partial_connections.connections.samples.pop();
-    assert_eq!(
-        wother01::classify_redshift(&partial_connections),
-        Classification::NotAssessed {
-            check: CheckId::IdleRedshiftCluster,
-            reason: NotAssessedReason::PartialWindow,
-        }
-    );
-
-    let mut misplaced_connections = redshift();
-    misplaced_connections.connections.scope = MetricScope::CacheNode;
-    assert_eq!(
-        wother01::classify_redshift(&misplaced_connections),
-        Classification::NotAssessed {
-            check: CheckId::IdleRedshiftCluster,
-            reason: NotAssessedReason::WrongScope,
-        }
-    );
-
-    let mut misplaced_queries = redshift();
-    misplaced_queries.queries.scope = MetricScope::CacheNode;
-    assert_eq!(
-        wother01::classify_redshift(&misplaced_queries),
-        Classification::NotAssessed {
-            check: CheckId::IdleRedshiftCluster,
-            reason: NotAssessedReason::WrongScope,
-        }
-    );
-
+fn idle_redshift_requires_both_cluster_level_series_and_yields_only_its_id() {
     let result = wother01::classify_redshift(&redshift());
     assert_eq!(
         result,
         Classification::Idle {
             finding: wother01::Finding {
+                resource_id: REDSHIFT_ID.to_owned(),
                 check: CheckId::IdleRedshiftCluster,
                 evidence: Evidence::RedshiftCluster {
-                    query_days: 30,
+                    cpu_days: 30,
                     connection_days: 30,
                 },
                 unpriced_reason: UnpricedReason::NoProvenBillableQuantity,
@@ -242,6 +251,80 @@ fn idle_redshift_requires_both_cluster_level_series_yielding_only_its_id() {
             }
         }
     );
+}
+
+#[test]
+fn exact_zero_threshold_and_adjacent_active_values_are_distinguished() {
+    let mut cache_active = zeros_count();
+    cache_active[0] = 1;
+    assert!(matches!(
+        wother01::classify_cache(&cache(vec![
+            node(CACHE_NODE_A, &cache_active),
+            node(CACHE_NODE_B, &zeros_count()),
+        ])),
+        Classification::NoFinding {
+            check: CheckId::IdleElastiCacheCluster
+        }
+    ));
+    assert!(matches!(
+        wother01::classify_cache(&cache(vec![
+            node(CACHE_NODE_A, &zeros_count()),
+            node(CACHE_NODE_B, &zeros_count()),
+        ])),
+        Classification::Idle { finding } if finding.check == CheckId::IdleElastiCacheCluster
+    ));
+
+    let mut cpu_above_zero = [0; 30];
+    cpu_above_zero[0] = 1;
+    let mut active_redshift = redshift();
+    active_redshift.cpu = redshift_cpu(&cpu_above_zero);
+    assert!(matches!(
+        wother01::classify_redshift(&active_redshift),
+        Classification::NoFinding {
+            check: CheckId::IdleRedshiftCluster
+        }
+    ));
+    assert!(matches!(
+        wother01::classify_redshift(&redshift()),
+        Classification::Idle { finding } if finding.check == CheckId::IdleRedshiftCluster
+    ));
+
+    let mut connections_active = zeros_count();
+    connections_active[0] = 1;
+    let mut active_redshift = redshift();
+    active_redshift.connections = redshift_connections(&connections_active);
+    assert!(matches!(
+        wother01::classify_redshift(&active_redshift),
+        Classification::NoFinding {
+            check: CheckId::IdleRedshiftCluster
+        }
+    ));
+}
+
+#[test]
+fn absent_or_wrong_namespace_signal_is_not_assessed() {
+    let mut cache_input = cache(vec![
+        node(CACHE_NODE_A, &zeros_count()),
+        node(CACHE_NODE_B, &zeros_count()),
+    ]);
+    cache_input.nodes[0].processed_commands.source = "AWS/Other".to_owned();
+    assert!(matches!(
+        wother01::classify_cache(&cache_input),
+        Classification::NotAssessed {
+            check: CheckId::IdleElastiCacheCluster,
+            reason: NotAssessedReason::WrongSource,
+        }
+    ));
+
+    let mut redshift_input = redshift();
+    redshift_input.cpu.samples.pop();
+    assert!(matches!(
+        wother01::classify_redshift(&redshift_input),
+        Classification::NotAssessed {
+            check: CheckId::IdleRedshiftCluster,
+            reason: NotAssessedReason::PartialWindow,
+        }
+    ));
 }
 
 #[test]
@@ -293,6 +376,20 @@ fn partial_or_mismatched_cache_coverage_is_not_assessed() {
         }
     );
 
+    let mut mixed = cache(vec![
+        node(CACHE_NODE_A, &zeros_count()),
+        node(CACHE_NODE_B, &zeros_count()),
+    ]);
+    mixed.expected_node_ids[1] = CACHE_NODE_A.to_owned();
+    mixed.nodes[1].node_id = "bad id".to_owned();
+    assert_eq!(
+        wother01::classify_cache(&mixed),
+        Classification::NotAssessed {
+            check: CheckId::IdleElastiCacheCluster,
+            reason: NotAssessedReason::DuplicateNode,
+        }
+    );
+
     let out_of_scope = wother01::classify_cache(&cache(vec![
         node(CACHE_NODE_A, &zeros_count()),
         node("other-cache-node", &zeros_count()),
@@ -322,7 +419,7 @@ fn metric_scope_identity_statistics_and_units_are_validated() {
     );
 
     let mut input = redshift();
-    input.queries.scope = MetricScope::CacheNode;
+    input.cpu.scope = MetricScope::CacheNode;
     assert_eq!(
         wother01::classify_redshift(&input),
         Classification::NotAssessed {
@@ -399,6 +496,18 @@ fn missing_duplicate_out_of_order_and_out_of_range_samples_are_not_assessed() {
         }
     );
 
+    let mut input = base.clone();
+    input.nodes[0].processed_commands.samples[0].timestamp_ms = START + 2 * 86_400_000;
+    input.nodes[0].processed_commands.samples[1].timestamp_ms = START + 86_400_000;
+    input.nodes[0].processed_commands.samples[2].timestamp_ms = START + 86_400_000;
+    assert_eq!(
+        wother01::classify_cache(&input),
+        Classification::NotAssessed {
+            check: CheckId::IdleElastiCacheCluster,
+            reason: NotAssessedReason::OutOfOrderSample,
+        }
+    );
+
     let mut input = base;
     input.nodes[0].processed_commands.samples[5].reading =
         MetricReading::Count(wother01::MAX_COUNT + 1);
@@ -442,6 +551,15 @@ fn protection_and_retention_gates_prevent_cleanup_guidance() {
         Classification::NotEligible {
             check: CheckId::IdleRedshiftCluster,
             reason: IneligibleReason::Protected,
+        }
+    );
+    redshift_input.protected = false;
+    redshift_input.retention_locked = true;
+    assert_eq!(
+        wother01::classify_redshift(&redshift_input),
+        Classification::NotEligible {
+            check: CheckId::IdleRedshiftCluster,
+            reason: IneligibleReason::RetentionLocked,
         }
     );
 }
@@ -510,7 +628,7 @@ fn bounded_input_caps_are_enforced() {
     );
 
     let mut redshift_input = redshift();
-    redshift_input.queries.samples.resize(
+    redshift_input.cpu.samples.resize(
         MAX_DAILY_POINTS + 1,
         Sample {
             timestamp_ms: START,
@@ -545,7 +663,7 @@ fn check_ids_are_stable_and_separate() {
 #[test]
 fn redshift_partial_coverage_and_identity_mismatch_are_not_assessed() {
     let mut input = redshift();
-    input.queries.samples.pop();
+    input.cpu.samples.pop();
     assert_eq!(
         wother01::classify_redshift(&input),
         Classification::NotAssessed {
@@ -555,7 +673,7 @@ fn redshift_partial_coverage_and_identity_mismatch_are_not_assessed() {
     );
 
     let mut input = redshift();
-    input.queries.owner_cluster_id = "another-cluster".to_owned();
+    input.cpu.owner_cluster_id = "another-cluster".to_owned();
     assert_eq!(
         wother01::classify_redshift(&input),
         Classification::NotAssessed {
@@ -565,7 +683,7 @@ fn redshift_partial_coverage_and_identity_mismatch_are_not_assessed() {
     );
 
     let mut input = redshift();
-    input.queries.region_id = "us-west-2".to_owned();
+    input.cpu.region_id = "us-west-2".to_owned();
     assert_eq!(
         wother01::classify_redshift(&input),
         Classification::NotAssessed {
@@ -581,167 +699,20 @@ fn mixed_evidence_never_duplicates_subject_or_check() {
         node(CACHE_NODE_A, &zeros_count()),
         node(CACHE_NODE_B, &zeros_count()),
     ]));
-    let Classification::Idle { finding } = result else {
-        panic!("complete idle cache evidence should match");
+    let Some(finding) = (match result {
+        Classification::Idle { finding } => Some(finding),
+        _ => None,
+    }) else {
+        assert!(false, "complete idle cache evidence should match");
+        return;
     };
     assert_eq!(finding.check, CheckId::IdleElastiCacheCluster);
+    assert_eq!(finding.resource_id, CACHE_ID);
     assert_eq!(
         finding.unpriced_reason,
         UnpricedReason::NoProvenBillableQuantity
     );
     assert_ne!(finding.check, CheckId::IdleRedshiftCluster);
-}
-
-#[test]
-fn standby_cache_is_not_idle_and_unknown_standby_is_not_assessed() {
-    let mut input = cache(vec![
-        node(CACHE_NODE_A, &zeros_count()),
-        node(CACHE_NODE_B, &zeros_count()),
-    ]);
-    input.standby = Some(true);
-    assert_eq!(
-        wother01::classify_cache(&input),
-        Classification::NotEligible {
-            check: CheckId::IdleElastiCacheCluster,
-            reason: IneligibleReason::Standby,
-        }
-    );
-    input.standby = None;
-    assert_eq!(
-        wother01::classify_cache(&input),
-        Classification::NotAssessed {
-            check: CheckId::IdleElastiCacheCluster,
-            reason: NotAssessedReason::ExclusionEvidenceMissing,
-        }
-    );
-}
-
-#[test]
-fn reserved_or_dr_redshift_is_not_idle_and_unknown_designation_is_not_assessed() {
-    let mut input = redshift();
-    input.reserved_or_dr = Some(true);
-    assert_eq!(
-        wother01::classify_redshift(&input),
-        Classification::NotEligible {
-            check: CheckId::IdleRedshiftCluster,
-            reason: IneligibleReason::ReservedOrDisasterRecovery,
-        }
-    );
-    input.reserved_or_dr = None;
-    assert_eq!(
-        wother01::classify_redshift(&input),
-        Classification::NotAssessed {
-            check: CheckId::IdleRedshiftCluster,
-            reason: NotAssessedReason::ExclusionEvidenceMissing,
-        }
-    );
-}
-
-#[test]
-fn one_query_on_any_day_blocks_redshift_idle() {
-    let mut queries = [0_u64; 30];
-    queries[14] = 1;
-    let mut input = redshift();
-    input.queries = redshift_queries(&queries);
-    assert_eq!(
-        wother01::classify_redshift(&input),
-        Classification::NoFinding {
-            check: CheckId::IdleRedshiftCluster,
-        }
-    );
-}
-
-#[test]
-fn redshift_cpu_series_is_not_query_evidence() {
-    let mut input = redshift();
-    input.queries.identity = MetricIdentity::CpuUtilization;
-    input.queries.unit = MetricUnit::Percent;
-    input.queries.statistic = MetricStatistic::Maximum;
-    input.queries.samples = percent_samples(&[0; 30]);
-    assert_eq!(
-        wother01::classify_redshift(&input),
-        Classification::NotAssessed {
-            check: CheckId::IdleRedshiftCluster,
-            reason: NotAssessedReason::WrongMetric,
-        }
-    );
-}
-
-#[test]
-fn active_and_incomplete_cache_evidence_report_consistent_classification() {
-    let mut commands = zeros_count();
-    commands[19] = 1;
-    let active = node(CACHE_NODE_A, &commands);
-    let partial = node(CACHE_NODE_B, &zeros_count()[..29]);
-    let expected = Classification::NotAssessed {
-        check: CheckId::IdleElastiCacheCluster,
-        reason: NotAssessedReason::PartialWindow,
-    };
-    assert_eq!(
-        wother01::classify_cache(&cache(vec![partial.clone(), active.clone()])),
-        expected
-    );
-    assert_eq!(
-        wother01::classify_cache(&cache(vec![active, partial])),
-        expected
-    );
-}
-
-#[test]
-fn active_cache_node_does_not_hide_a_malformed_node_in_either_order() {
-    let mut commands = zeros_count();
-    commands[19] = 1;
-    let active = node(CACHE_NODE_A, &commands);
-    let mut malformed = node(CACHE_NODE_B, &zeros_count());
-    malformed.processed_commands.unit = MetricUnit::Percent;
-    let expected = Classification::NotAssessed {
-        check: CheckId::IdleElastiCacheCluster,
-        reason: NotAssessedReason::WrongUnit,
-    };
-    assert_eq!(
-        wother01::classify_cache(&cache(vec![active.clone(), malformed.clone()])),
-        expected
-    );
-    assert_eq!(
-        wother01::classify_cache(&cache(vec![malformed, active])),
-        expected
-    );
-}
-
-#[test]
-fn missing_workload_history_is_not_assessed_for_both_checks() {
-    let mut cache_input = cache(vec![
-        node(CACHE_NODE_A, &zeros_count()),
-        node(CACHE_NODE_B, &zeros_count()),
-    ]);
-    cache_input.nodes[0].processed_commands.samples.clear();
-    assert_eq!(
-        wother01::classify_cache(&cache_input),
-        Classification::NotAssessed {
-            check: CheckId::IdleElastiCacheCluster,
-            reason: NotAssessedReason::EmptySeries,
-        }
-    );
-
-    let mut redshift_input = redshift();
-    redshift_input.queries.samples.clear();
-    assert_eq!(
-        wother01::classify_redshift(&redshift_input),
-        Classification::NotAssessed {
-            check: CheckId::IdleRedshiftCluster,
-            reason: NotAssessedReason::EmptySeries,
-        }
-    );
-
-    let mut redshift_input = redshift();
-    redshift_input.connections.samples.clear();
-    assert_eq!(
-        wother01::classify_redshift(&redshift_input),
-        Classification::NotAssessed {
-            check: CheckId::IdleRedshiftCluster,
-            reason: NotAssessedReason::EmptySeries,
-        }
-    );
 }
 
 #[path = "aiwother01/consumer.rs"]

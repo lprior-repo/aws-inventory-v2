@@ -68,10 +68,14 @@ impl IsolatedDatabase {
             .max_connections(1)
             .connect_with(base.clone())
             .await?;
+        // The database name is generated from a canonical UUID and contains only
+        // ASCII letters, digits, and underscores.
         sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
             .execute(&admin)
             .await?;
         let database_options = base.database(&name);
+        // Preserve TLS/query parameters from the harness URL. PgConnectOptions' lossy
+        // URL rendering omits some TLS settings used by the local fixture.
         let (authority_and_path, query) = base_url
             .split_once('?')
             .map_or((base_url.as_str(), None), |(left, right)| {
@@ -80,10 +84,10 @@ impl IsolatedDatabase {
         let path_start = authority_and_path
             .rfind('/')
             .ok_or("PostgreSQL URL is missing its database path")?;
-        let prefix = authority_and_path
+        let authority = authority_and_path
             .get(..path_start)
-            .ok_or("PostgreSQL URL path split is not on a character boundary")?;
-        let mut url = format!("{prefix}/{name}");
+            .ok_or("PostgreSQL URL database separator is not on a character boundary")?;
+        let mut url = format!("{authority}/{name}");
         if let Some(query) = query {
             url.push('?');
             url.push_str(query);

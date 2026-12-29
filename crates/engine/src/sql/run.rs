@@ -2,9 +2,11 @@ use super::{Bounds, Budget, ReaderUrl, SqlError, SqlValue, reader::Backend, vali
 use futures_util::{StreamExt, TryStreamExt};
 use sqlx::{
     Column, Connection, Executor, PgConnection, Postgres, Row, SqlSafeStr, Statement, Transaction,
-    postgres::PgRow,
 };
 use std::{sync::Arc, time::Duration};
+
+mod core;
+use self::core::{Accumulator, TransactionPlan};
 
 #[derive(Debug, PartialEq)]
 pub struct SqlResult {
@@ -80,18 +82,16 @@ async fn execute(
     server_millis: u64,
     schema: &str,
 ) -> Result<SqlResult, SqlError> {
+    let plan = TransactionPlan::new(bounds, server_millis, schema);
     let mut tx = tokio::time::timeout(
         Duration::from_secs(1),
-        connection.begin_with("BEGIN TRANSACTION READ ONLY"),
+        connection.begin_with(TransactionPlan::BEGIN),
     )
     .await
     .map_err(|_| SqlError::Timeout)??;
-    let result = tokio::time::timeout(
-        Duration::from_millis(bounds.millis.saturating_add(1_000)),
-        query_transaction(&mut tx, sql, bounds, server_millis, schema),
-    )
-    .await
-    .map_err(|_| SqlError::Timeout)??;
+    let result = tokio::time::timeout(plan.watchdog, query_transaction(&mut tx, sql, bounds, plan))
+        .await
+        .map_err(|_| SqlError::Timeout)??;
     tokio::time::timeout(Duration::from_secs(1), tx.rollback())
         .await
         .map_err(|_| SqlError::Timeout)??;
@@ -103,15 +103,14 @@ async fn query_transaction(
     tx: &mut Transaction<'_, Postgres>,
     sql: &str,
     bounds: Bounds,
-    server_millis: u64,
-    schema: &str,
+    plan: TransactionPlan<'_>,
 ) -> Result<SqlResult, SqlError> {
     sqlx::query("SELECT set_config('statement_timeout', $1, true)")
-        .bind(format!("{server_millis}ms"))
+        .bind(plan.statement_timeout)
         .execute(&mut **tx)
         .await?;
     sqlx::query("SELECT set_config('search_path', $1, true)")
-        .bind(schema)
+        .bind(plan.schema)
         .execute(&mut **tx)
         .await?;
     fetch(tx, sql, bounds).await
@@ -128,52 +127,19 @@ async fn fetch(
         .prepare(sqlx::AssertSqlSafe(Arc::clone(&sql)).into_sql_str())
         .await
         .map_err(query_error)?;
-    let mut budget = Budget::new(bounds)?;
-    budget.charge_columns(statement.columns().iter().map(Column::name))?;
-    let mut columns = Vec::new();
-    columns
-        .try_reserve_exact(statement.columns().len())
-        .map_err(|_| SqlError::Allocation)?;
-    columns.extend(
-        statement
-            .columns()
-            .iter()
-            .map(|column| column.name().to_owned()),
-    );
-    let mut rows = Vec::new();
-    rows.try_reserve_exact(bounds.rows)
-        .map_err(|_| SqlError::Allocation)?;
-    let output = SqlResult { columns, rows };
+    let accumulator = Accumulator::new(bounds, statement.columns().iter().map(Column::name))?;
     sqlx::query(sqlx::AssertSqlSafe(sql))
         .fetch(connection)
         .map_err(query_error)
-        .take(bounds.rows.saturating_add(1))
-        .try_fold(
-            (output, budget),
-            |(mut output, mut budget), row| async move {
-                tokio::task::coop::consume_budget().await;
-                output.rows.push(decode_row(&row, &mut budget)?);
-                Ok((output, budget))
-            },
-        )
+        .take(accumulator.fetch_limit())
+        .try_fold(accumulator, |output, row| async move {
+            tokio::task::coop::consume_budget().await;
+            output.push(row.columns().len(), |index, budget| {
+                value::decode(&row, index, budget)
+            })
+        })
         .await
-        .map(|(output, _)| output)
-}
-
-fn decode_row(row: &PgRow, budget: &mut Budget) -> Result<Vec<SqlValue>, SqlError> {
-    budget.charge_row(row.columns().len())?;
-    let mut values = Vec::new();
-    values
-        .try_reserve_exact(row.columns().len())
-        .map_err(|_| SqlError::Allocation)?;
-    row.columns()
-        .iter()
-        .enumerate()
-        .try_for_each(|(index, _)| {
-            values.push(value::decode(row, index, budget)?);
-            Ok::<_, SqlError>(())
-        })?;
-    Ok(values)
+        .map(Accumulator::finish)
 }
 
 fn query_error(error: sqlx::Error) -> SqlError {

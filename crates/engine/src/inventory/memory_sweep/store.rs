@@ -105,40 +105,12 @@ impl InventoryStore for MemorySweep {
         }
         let sweep = lease.sweep().clone();
         self.active(&sweep, |active| {
-            let (lease, fence) = active.prepare_lease(&lease, observed_at_ms)?;
-            let staged = active
-                .stage
-                .prepare(
-                    WorkCommit::Finish(ScopeFinish {
-                        lease,
-                        outcome,
-                        observed_at_ms,
-                        detail: detail.map(str::to_owned),
-                    }),
-                    &self.cancel,
-                )
-                .map_err(stage_error)?;
-            let WorkCommit::Finish(item) = staged.item() else {
-                return Err(StoreError::Invalid("memory stage work kind mismatch"));
-            };
-            active.queue.finish(
-                &item.lease,
-                item.observed_at_ms,
-                item.outcome,
-                item.detail.as_deref(),
-            )?;
-            staged.commit();
-            active.lease_fences.extend(fence);
-            Ok(ChangeStats::default())
+            active.finish(lease, outcome, observed_at_ms, detail, &self.cancel)
         })
     }
 
     async fn renew_lease(&self, lease: &WorkLease, lease_ms: i64) -> Result<(), StoreError> {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(|_| StoreError::Invalid("system clock precedes the Unix epoch"))?;
-        let now_ms = i64::try_from(now.as_millis())
-            .map_err(|_| StoreError::Invalid("system clock exceeds lease range"))?;
+        let now_ms = now_ms()?;
         self.active(lease.sweep(), |active| {
             active.queue.renew(lease, now_ms, lease_ms)
         })

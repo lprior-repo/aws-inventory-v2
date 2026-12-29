@@ -1,7 +1,6 @@
 #[cfg(test)]
 use super::s01::{SectionCodec, SectionFrame};
 use super::{
-    codec::{parse_resource_key, resource_key_valid},
     s01::{MAX_SECTION_BYTES, SectionDirectory, SectionKind},
     s06::{AuthoritySnapshot, MAX_RESOURCE_COUNT, RecordOutcome},
 };
@@ -23,11 +22,11 @@ pub(super) use records::validate_records;
 pub use records::{ReferenceGrantKey, ReferenceGrants};
 use records::{ScanBudget, write_records};
 pub use resolution_status::ResolutionStatus;
+mod section;
+mod terms;
 #[cfg(test)]
 #[path = "../../test_support/census.rs"]
 mod census;
-mod section;
-mod terms;
 #[cfg(test)]
 mod tests;
 mod wire;
@@ -85,16 +84,12 @@ pub enum CodecError {
     Encode,
 }
 
-cbor_errors!(CodecError, Malformed);
-
-record! {
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-    pub struct Endpoint<'a> {
-        account: &'a str => value,
-        region: &'a str => value,
-        kind: &'a str => value,
-        id: &'a str => value,
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Endpoint<'a> {
+    account: &'a str,
+    region: &'a str,
+    kind: &'a str,
+    id: &'a str,
 }
 
 impl<'a> Endpoint<'a> {
@@ -104,7 +99,11 @@ impl<'a> Endpoint<'a> {
         kind: &'a str,
         id: &'a str,
     ) -> Result<Self, CodecError> {
-        if !resource_key_valid(account, region, kind, id) {
+        if !AccountId::is_valid(account)
+            || !Region::is_valid(region)
+            || !Kind::is_valid(kind)
+            || !ResourceId::is_valid(id)
+        {
             return Err(CodecError::Endpoint);
         }
         Ok(Self {
@@ -113,6 +112,19 @@ impl<'a> Endpoint<'a> {
             kind,
             id,
         })
+    }
+
+    pub fn account(&self) -> &'a str {
+        self.account
+    }
+    pub fn region(&self) -> &'a str {
+        self.region
+    }
+    pub fn kind(&self) -> &'a str {
+        self.kind
+    }
+    pub fn id(&self) -> &'a str {
+        self.id
     }
 
     pub(super) fn from_key(key: &'a ResourceKey) -> Self {
@@ -140,8 +152,12 @@ impl<'a> Endpoint<'a> {
     }
 
     pub fn resource_key(&self) -> Result<ResourceKey, CodecError> {
-        parse_resource_key(self.account, self.region, self.kind, self.id)
-            .ok_or(CodecError::Endpoint)
+        Ok(ResourceKey {
+            account: AccountId::parse(self.account).map_err(|_| CodecError::Endpoint)?,
+            region: Region::parse(self.region).map_err(|_| CodecError::Endpoint)?,
+            kind: Kind::parse(self.kind).map_err(|_| CodecError::Endpoint)?,
+            id: ResourceId::parse(self.id).map_err(|_| CodecError::Endpoint)?,
+        })
     }
 }
 
@@ -292,16 +308,14 @@ impl<'a> EndpointEvidenceSet<'a> {
     }
 }
 
-record! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Reference<'a> {
-        account: &'a str => value,
-        region: &'a str => value,
-        kind: &'a str => value,
-        primary: ReferenceTerm<'a>,
-        candidate_kinds: Box<[&'a str]>,
-        components: Box<[ReferenceTerm<'a>]> => borrow &[ReferenceTerm<'a>],
-    }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reference<'a> {
+    account: &'a str,
+    region: &'a str,
+    kind: &'a str,
+    primary: ReferenceTerm<'a>,
+    candidate_kinds: Box<[&'a str]>,
+    components: Box<[ReferenceTerm<'a>]>,
 }
 
 impl<'a> Reference<'a> {
@@ -333,7 +347,10 @@ impl<'a> Reference<'a> {
             return Err(CodecError::Target);
         }
         if terms.len() != terms.capacity() {
-            let mut bounded = crate::try_vec_exact(terms.len(), CodecError::Bound)?;
+            let mut bounded = Vec::new();
+            bounded
+                .try_reserve_exact(terms.len())
+                .map_err(|_| CodecError::Bound)?;
             bounded.append(&mut terms);
             terms = bounded;
         }
@@ -341,6 +358,19 @@ impl<'a> Reference<'a> {
         Ok(self)
     }
 
+    pub fn components(&self) -> &[ReferenceTerm<'a>] {
+        &self.components
+    }
+
+    pub fn account(&self) -> &'a str {
+        self.account
+    }
+    pub fn region(&self) -> &'a str {
+        self.region
+    }
+    pub fn kind(&self) -> &'a str {
+        self.kind
+    }
     pub fn mode(&self) -> RelationTargetMode {
         self.primary.mode()
     }
@@ -591,17 +621,15 @@ struct EvidenceKeys<'a> {
     order: OrderedUniqueEvidence,
 }
 
-record! {
-    #[derive(Debug)]
-    pub struct ReferenceOutcome<'a> {
-        from: Endpoint<'a> => value,
-        relation: &'a str => value,
-        provenance: EdgeSource => value,
-        target: Reference<'a> => borrow &Reference<'a>,
-        resolution: Resolution<'a>,
-        evidence_keys: EvidenceKeys<'a>,
-        verified: Option<VerifiedClaim<'a>>,
-    }
+#[derive(Debug)]
+pub struct ReferenceOutcome<'a> {
+    from: Endpoint<'a>,
+    relation: &'a str,
+    provenance: EdgeSource,
+    target: Reference<'a>,
+    resolution: Resolution<'a>,
+    evidence_keys: EvidenceKeys<'a>,
+    verified: Option<VerifiedClaim<'a>>,
 }
 
 #[derive(Clone, Debug)]
@@ -753,6 +781,18 @@ impl<'a> ReferenceOutcome<'a> {
         )
     }
 
+    pub fn from(&self) -> Endpoint<'a> {
+        self.from
+    }
+    pub fn relation(&self) -> &'a str {
+        self.relation
+    }
+    pub fn provenance(&self) -> EdgeSource {
+        self.provenance
+    }
+    pub fn target(&self) -> &Reference<'a> {
+        &self.target
+    }
     pub fn resolution(&self) -> ResolutionStatus {
         match (&self.resolution, &self.verified) {
             (Resolution::Unresolved, _) => ResolutionStatus::Unresolved,
@@ -766,24 +806,6 @@ impl<'a> ReferenceOutcome<'a> {
     }
     pub fn evidence_keys(&self) -> &[&'a str] {
         &self.evidence_keys.values
-    }
-
-    pub(crate) fn proof_metadata_eq(&self, other: &Self) -> bool {
-        match (&self.verified, &other.verified) {
-            (None, None) => true,
-            (Some(left), Some(right)) => {
-                let endpoints_match = match (&left.endpoint, &right.endpoint) {
-                    (None, None) => true,
-                    (Some(left), Some(right)) => left.same_verified_endpoint(right),
-                    _ => false,
-                };
-                endpoints_match
-                    && left.authority == right.authority
-                    && left.scan_bytes == right.scan_bytes
-                    && left.standalone == right.standalone
-            }
-            _ => false,
-        }
     }
 
     pub fn evidence_traceable(&self) -> bool {
@@ -823,7 +845,10 @@ impl<'a> ReferenceOutcome<'a> {
         let mut size = Encoder::new(Size(0));
         self.write(&mut size).map_err(|_| CodecError::Bound)?;
         let encoded_size = size.into_writer().0;
-        let mut output = crate::try_vec_exact(encoded_size, CodecError::Bound)?;
+        let mut output = Vec::new();
+        output
+            .try_reserve_exact(encoded_size)
+            .map_err(|_| CodecError::Bound)?;
         {
             let mut encoder = Encoder::new(&mut output);
             self.write(&mut encoder)?;
@@ -832,32 +857,39 @@ impl<'a> ReferenceOutcome<'a> {
     }
 
     fn write<W: Write>(&self, encoder: &mut Encoder<W>) -> Result<(), CodecError> {
-        encoder.array(8)?;
-        encoder.u8(VERSION)?;
-        encoder.u8(self.resolution.status_code())?;
+        encoder.array(8).map_err(|_| CodecError::Encode)?;
+        encoder.u8(VERSION).map_err(|_| CodecError::Encode)?;
+        encoder
+            .u8(self.resolution.status_code())
+            .map_err(|_| CodecError::Encode)?;
         write_endpoint(encoder, &self.from)?;
-        encoder.str(self.relation)?;
-        encoder.u8(provenance_code(self.provenance))?;
+        encoder.str(self.relation).map_err(|_| CodecError::Encode)?;
+        encoder
+            .u8(provenance_code(self.provenance))
+            .map_err(|_| CodecError::Encode)?;
         write_reference(encoder, &self.target)?;
         match &self.resolution {
             Resolution::Resolved(endpoint) => {
-                encoder.array(1)?;
+                encoder.array(1).map_err(|_| CodecError::Encode)?;
                 write_endpoint(encoder, endpoint)?;
             }
             Resolution::Ambiguous(candidates) => {
-                encoder.array(u64::try_from(candidates.len()).map_err(|_| CodecError::Encode)?)?;
+                encoder
+                    .array(u64::try_from(candidates.len()).map_err(|_| CodecError::Encode)?)
+                    .map_err(|_| CodecError::Encode)?;
                 for candidate in candidates.iter() {
                     write_endpoint(encoder, candidate)?;
                 }
             }
             Resolution::Unresolved => {
-                encoder.array(0)?;
+                encoder.array(0).map_err(|_| CodecError::Encode)?;
             }
         }
         encoder
-            .array(u64::try_from(self.evidence_keys().len()).map_err(|_| CodecError::Encode)?)?;
+            .array(u64::try_from(self.evidence_keys().len()).map_err(|_| CodecError::Encode)?)
+            .map_err(|_| CodecError::Encode)?;
         for key in self.evidence_keys() {
-            encoder.str(key)?;
+            encoder.str(key).map_err(|_| CodecError::Encode)?;
         }
         Ok(())
     }
@@ -990,7 +1022,10 @@ fn validate_evidence_keys(
 }
 
 fn copy_bounded<T: Copy>(items: &[T]) -> Result<Box<[T]>, CodecError> {
-    let mut output = crate::try_vec_exact(items.len(), CodecError::Bound)?;
+    let mut output = Vec::new();
+    output
+        .try_reserve_exact(items.len())
+        .map_err(|_| CodecError::Bound)?;
     output.extend_from_slice(items);
     Ok(output.into_boxed_slice())
 }

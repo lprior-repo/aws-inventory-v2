@@ -1,3 +1,5 @@
+#![allow(clippy::panic_in_result_fn)]
+
 use super::support::{Fixture, IsolatedDatabase, TestResult};
 use inventory_control::{
     Contract, ControlStore, Error, Id, JobState, Options, OptionsSpec, Report, ReportFormat,

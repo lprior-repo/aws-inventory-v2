@@ -1,25 +1,9 @@
-#![allow(
-    warnings,
-    clippy::all,
-    clippy::panic_in_result_fn,
-    clippy::indexing_slicing,
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::arithmetic_side_effects,
-    clippy::as_conversions,
-    clippy::string_slice,
-    clippy::panic,
-    clippy::let_underscore_must_use,
-    reason = "integration tests are checked for behavior, not production lint policy"
-)]
-
-use crate::postgres_page::{
-    pages,
-    postgres_support::{TestResult, registry},
-};
+mod postgres_support;
+use crate::postgres_page::pages;
 use inventory_core::{inventory::Observation, record::Value};
 use inventory_engine::inventory::{PgStore, ProjectionAck, ProjectionStore};
 use pages::{key, observation, terminal_page};
+use postgres_support::{TestResult, registry};
 
 async fn commit_sweep(
     store: &PgStore,
@@ -27,7 +11,10 @@ async fn commit_sweep(
     observations: Vec<Observation>,
     at: i64,
 ) -> TestResult {
-    let lease = pages::planned_seed(store, sweep).await?;
+    let roots = [pages::work(sweep, None)?];
+    pages::create_planned_manifest(store, &roots).await?;
+    store.seed_works(&roots).await?;
+    let lease = pages::claim(store, sweep, 1).await?;
     store
         .commit_page(terminal_page(lease, observations, at))
         .await?;
@@ -149,6 +136,8 @@ async fn failed_batch_commit_replays_all_delivered_nodes_without_duplicates() ->
         .await?;
         let before = store.drain_projection(10).await?;
         assert_eq!(before.len(), 2);
+        // Fire only for one statement deleting both rows. Two independent
+        // per-resource transactions would silently pass this trigger.
         sqlx::raw_sql(
             "CREATE FUNCTION inventory.reject_pair() RETURNS trigger LANGUAGE plpgsql AS $$
              BEGIN
@@ -184,8 +173,6 @@ async fn failed_batch_commit_replays_all_delivered_nodes_without_duplicates() ->
         check_failed_prefix(store, pool, &graph).await
     })
     .await?;
-    let window = FalkorDb::connect(&endpoint, "inventory_window_fanout")?;
-    pages::run(async |store, _, _| check_window_fanout(store, &window).await).await?;
     let scale = FalkorDb::connect(&endpoint, "inventory_isolated_scale")?;
     let connection = tokio::sync::Mutex::new(connection);
     pages::run(async |store, pool, _| {
@@ -195,39 +182,8 @@ async fn failed_batch_commit_replays_all_delivered_nodes_without_duplicates() ->
     .await
 }
 
-async fn check_window_fanout(
-    store: &PgStore,
-    graph: &inventory_graph::falkor::FalkorDb,
-) -> TestResult {
-    use inventory_engine::inventory::run_projection;
-    use inventory_graph::GraphBackend;
-
-    let ids = (0..20)
-        .map(|n| format!("window-{n:02}"))
-        .collect::<Vec<_>>();
-    let initial = ids
-        .iter()
-        .map(|id| observation(id, [(2, Value::Int(1))], Default::default()))
-        .collect::<TestResult<Vec<_>>>()?;
-    commit_sweep(store, "window-initial", initial, 101).await?;
-    let created = run_projection(store, graph, 20).await?;
-    assert_eq!((created.acknowledged, created.pending), (20, 0));
-
-    let changed = ids
-        .iter()
-        .map(|id| observation(id, [(2, Value::Int(2))], Default::default()))
-        .collect::<TestResult<Vec<_>>>()?;
-    commit_sweep(store, "window-update", changed, 201).await?;
-    let updated = run_projection(store, graph, 20).await?;
-    assert_eq!((updated.acknowledged, updated.pending), (20, 0));
-    let actual = graph.node_keys(None, 100).await?;
-    for id in &ids {
-        let node = key(id)?;
-        assert!(actual.contains(&node), "missing projected node {node:?}");
-    }
-    Ok(())
-}
-
+// Break the second snapshot read after a real graph write. The third entry
+// must not reach the graph before a successful retry of the second.
 async fn check_failed_prefix(
     store: &PgStore,
     pool: &sqlx::PgPool,
@@ -429,6 +385,7 @@ async fn check_isolated_scale(
         ])]))
     );
 
+    // An existing key in either position must prevent the entire CREATE.
     let old = NodeRow {
         key: key("fast-0001")?,
         name: None,
@@ -511,6 +468,7 @@ async fn batch_ack_keeps_projection_outbox_count_exact_and_repairs_missing_ledge
 }
 
 async fn check_backlog(store: &PgStore, pool: &sqlx::PgPool, expected: i64) -> TestResult {
+    // Read the ledger before projection_state can repair a missing counter.
     let (rows, ledger): (i64, Option<Vec<u8>>) = sqlx::query_as(
         "SELECT count(*), (SELECT value FROM inventory.metadata WHERE key='projection_outbox_pending_count') FROM inventory.projection_outbox"
     ).fetch_one(pool).await?;

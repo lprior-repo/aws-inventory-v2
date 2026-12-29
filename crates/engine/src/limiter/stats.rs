@@ -65,10 +65,7 @@ impl Counters {
     }
 
     pub(super) fn record_evicted(&self, buckets: usize) {
-        self.evicted_buckets
-            .update(Ordering::Relaxed, Ordering::Relaxed, |value| {
-                value.saturating_add(gauge(buckets))
-            });
+        add(&self.evicted_buckets, gauge(buckets));
     }
 }
 
@@ -77,9 +74,30 @@ pub(super) fn gauge(count: usize) -> u64 {
 }
 
 pub(super) fn increment(counter: &AtomicU64) -> u64 {
-    counter
-        .update(Ordering::Relaxed, Ordering::Relaxed, |value| {
-            value.saturating_add(1)
-        })
-        .saturating_add(1)
+    add(counter, 1)
+}
+
+fn add(counter: &AtomicU64, amount: u64) -> u64 {
+    let updated = |value: u64| value.saturating_add(amount);
+    updated(counter.update(Ordering::Relaxed, Ordering::Relaxed, updated))
+}
+
+pub(super) fn remaining_ms(until: Instant, now: Instant) -> u64 {
+    super::bucket::millis(until.saturating_duration_since(now))
+}
+
+#[cfg(test)]
+mod quota_core {
+    use super::*;
+
+    #[test]
+    fn counters_saturate_and_elapsed_cooldowns_report_zero() {
+        let value = AtomicU64::new(u64::MAX - 1);
+        assert_eq!(add(&value, 2), u64::MAX);
+        assert_eq!(increment(&value), u64::MAX);
+        let now = Instant::now();
+        let later = now.checked_add(Duration::from_micros(1999)).unwrap_or(now);
+        assert_eq!(remaining_ms(now, later), 0);
+        assert_eq!(remaining_ms(later, now), 1);
+    }
 }

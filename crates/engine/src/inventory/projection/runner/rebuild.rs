@@ -13,51 +13,10 @@ pub(super) fn validate(graph: &str, endpoint: &str, limit: u16) -> Result<(), Pr
     Ok(())
 }
 
-pub(super) async fn pending_report<S: ProjectionStore>(
-    store: &S,
-    acknowledged: u64,
-    offline: bool,
-    rebuild_incomplete: bool,
-) -> Result<ProjectionReport, ProjectionError> {
-    let state = store.projection_state().await?;
-    Ok(report(
-        state.pending,
-        acknowledged,
-        offline,
-        rebuild_incomplete,
-    ))
-}
-
-pub(super) fn report(
-    pending: u64,
-    acknowledged: u64,
-    offline: bool,
-    rebuild_incomplete: bool,
-) -> ProjectionReport {
-    ProjectionReport {
-        acknowledged,
-        pending,
-        offline,
-        rebuild_incomplete,
-    }
-}
-
 pub(super) fn entry_graph_error(error: GraphError) -> EntryError {
     match error {
         GraphError::Transport(_) | GraphError::Timeout => EntryError::Offline,
         error => EntryError::Projection(error.into()),
-    }
-}
-
-pub(super) async fn failed_delivery<S: ProjectionStore>(
-    store: &S,
-    error: GraphError,
-    acknowledged: u64,
-) -> Result<ProjectionReport, ProjectionError> {
-    match entry_graph_error(error) {
-        EntryError::Offline => pending_report(store, acknowledged, true, false).await,
-        EntryError::Projection(error) => Err(error),
-        EntryError::Store(error) => Err(ProjectionError::Store(error)),
     }
 }
 

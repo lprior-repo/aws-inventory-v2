@@ -28,8 +28,9 @@ pub struct Client {
 }
 
 impl Client {
+    #[cfg(unix)]
     pub fn new(path: &Path, options: ClientOptions) -> Result<Self> {
-        Self::with_endpoint(Endpoint::local(path)?, options)
+        Self::with_endpoint(Endpoint::unix(path)?, options)
     }
     pub fn with_endpoint(endpoint: Endpoint, options: ClientOptions) -> Result<Self> {
         if options.timeout < Duration::from_millis(10)
@@ -93,6 +94,9 @@ impl Client {
             .map_err(|_| Error::Deadline)?
     }
 
+    /// Caller owns publication: on any failure the destination may contain a
+    /// prefix and must not be exposed as a complete report. No whole-report Vec.
+    /// The timeout applies separately to handshake, frames, and sink operations.
     pub async fn report_to(
         &self,
         id: &Id,
@@ -167,10 +171,7 @@ async fn receive_report(
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::panic_in_result_fn,
-    reason = "tests assert, then propagate client errors with `?`"
-)]
+#[allow(clippy::panic_in_result_fn)]
 mod tests {
     use super::{Duration, Error, Result, model, protocol, receive_report};
     use sha2::{Digest, Sha256};

@@ -26,6 +26,6 @@ mod grants;
 #[path = "ais05/properties.rs"]
 mod properties;
 #[path = "ais05/support.rs"]
-mod support;
+pub mod support;
 #[path = "ais05/traversal.rs"]
 mod traversal;

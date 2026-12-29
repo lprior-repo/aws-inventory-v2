@@ -16,8 +16,6 @@ fileGroups:
     - tests/**/*
     - catalog/**/*
     - models.lock
-    - examples/**/*
-    - benches/**/*
     - '*clippy.toml'
     - '*rustfmt.toml'
 

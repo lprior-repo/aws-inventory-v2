@@ -1,3 +1,5 @@
+#![allow(clippy::panic_in_result_fn)]
+
 use super::support::{Fixture, TestResult};
 use inventory_control::{ClaimProgress, Error, Id, JobState, OptionsSpec};
 

@@ -33,11 +33,7 @@ impl Budget {
         let count = accounts.states.len();
         for _ in 0..count {
             let state = accounts.states.get(accounts.next).and_then(Weak::upgrade);
-            accounts.next = if accounts.next.saturating_add(1) < count {
-                accounts.next.saturating_add(1)
-            } else {
-                0
-            };
+            accounts.next = next_account(accounts.next, count);
             if let Some(state) = state {
                 state.expire_quiescent(now);
             }
@@ -57,16 +53,59 @@ impl State {
         if slot.failed {
             return;
         }
-        let learned_expired = slot
-            .idle_since
-            .and_then(|since| since.checked_add(LEARNED_IDLE))
-            .is_some_and(|expiry| expiry <= now);
+        let learned_expired = learned_expired(slot.idle_since, now);
         let Some(registry) = &mut slot.registry else {
             return;
         };
         if let Err(error) = registry.expire_quiescent(now, learned_expired) {
             slot.failed = true;
             tracing::error!(%error, "retained quota expiry failed");
+        }
+    }
+}
+
+fn next_account(current: usize, count: usize) -> usize {
+    if current.saturating_add(1) < count {
+        current.saturating_add(1)
+    } else {
+        0
+    }
+}
+
+fn learned_expired(idle_since: Option<Instant>, now: Instant) -> bool {
+    idle_since
+        .and_then(|since| since.checked_add(LEARNED_IDLE))
+        .is_some_and(|expiry| expiry <= now)
+}
+
+#[cfg(test)]
+mod quota_core {
+    use super::*;
+    use proptest::prelude::*;
+
+    #[test]
+    fn expiry_requires_idle_slot_and_includes_deadline() {
+        let now = Instant::now();
+        assert!(!learned_expired(None, now));
+        assert!(!learned_expired(Some(now), now));
+        assert!(learned_expired(
+            Some(now),
+            now.checked_add(LEARNED_IDLE).unwrap_or(now)
+        ));
+    }
+
+    proptest! {
+        #[test]
+        fn pressure_scan_visits_each_account_once(count in 1..128usize, seed in 0..128usize) {
+            let start = seed.checked_rem(count).unwrap_or_default();
+            let mut cursor = start;
+            let mut seen = std::collections::BTreeSet::new();
+            for _ in 0..count {
+                prop_assert!(cursor < count);
+                prop_assert!(seen.insert(cursor));
+                cursor = next_account(cursor, count);
+            }
+            prop_assert_eq!(cursor, start);
         }
     }
 }

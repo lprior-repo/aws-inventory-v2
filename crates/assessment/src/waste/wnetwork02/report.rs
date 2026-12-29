@@ -1,21 +1,20 @@
 use super::{
-    Assessment, Currency, FixedAssessmentError, FixedAssessmentInput, Match, PriceDecision,
-    Subject, assess_fixed, policy, production_component,
+    Assessment, Currency, FixedAssessmentError, FixedAssessmentInput, Match, PriceDecision, Subject,
+    assess_fixed, policy, production_component,
 };
 use crate::evidence::fact::{
-    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
-    FactError, Finding, ReasonCode,
+    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, FactError,
+    Finding, ReasonCode,
 };
 use crate::evidence::view::{
     ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput, SectionStatus,
     ViewBuilder, ViewError,
 };
 use crate::report::csv::savings::{
-    BillingPeriod, MAX_SAVINGS_CSV_OUTPUT_BYTES, SAVINGS_CSV_HEADER, SavingsInputError,
-    SavingsProjectionError, SavingsRecommendationInput, encode_savings_csv,
+    BillingPeriod, SavingsInputError, SavingsProjectionError, SavingsRecommendationInput,
+    encode_savings_csv,
 };
 use crate::report::redaction::{RedactionError, RedactionPolicy, share_view};
-use crate::waste::decimal::{Style, scaled};
 use inventory_core::inventory::{AccountId, ResourceId, ResourceKey};
 use thiserror::Error;
 
@@ -51,29 +50,37 @@ fn currency_code(currency: Currency) -> &'static str {
     }
 }
 
-fn daily_amount(
-    price: super::PriceComponent,
-    lookback_hours: i64,
-) -> Result<(String, u64), ReportError> {
-    let total = price
-        .amount_minor()
-        .ok_or(ReportError::AmountNotRepresentable)?;
-    let numerator = total
-        .checked_mul(24)
-        .ok_or(ReportError::AmountNotRepresentable)?;
+fn decimal_text(scaled: i128) -> String {
+    let whole = scaled / super::MONEY_SCALE;
+    let fraction = scaled % super::MONEY_SCALE;
+    if fraction == 0 {
+        return whole.to_string();
+    }
+    let mut text = format!("{whole}.{fraction:010}");
+    while text.as_bytes().last() == Some(&b'0') {
+        let _ = text.pop();
+    }
+    text
+}
+
+fn daily_amount(price: super::PriceComponent, lookback_hours: i64) -> Result<(String, u64), ReportError> {
+    let total = price.amount_minor().ok_or(ReportError::AmountNotRepresentable)?;
+    let numerator = total.checked_mul(24).ok_or(ReportError::AmountNotRepresentable)?;
     let hours = i128::from(lookback_hours);
-    if hours <= 0 {
+    let Some(remainder) = numerator.checked_rem(hours) else {
+        return Err(ReportError::AmountNotRepresentable);
+    };
+    if hours <= 0 || remainder != 0 {
         return Err(ReportError::AmountNotRepresentable);
     }
-    let daily = numerator
-        .checked_div(hours)
-        .filter(|daily| daily.checked_mul(hours) == Some(numerator))
-        .ok_or(ReportError::AmountNotRepresentable)?;
+    let Some(daily) = numerator.checked_div(hours) else {
+        return Err(ReportError::AmountNotRepresentable);
+    };
     if daily < 0 || daily % 10_000 != 0 {
         return Err(ReportError::AmountNotRepresentable);
     }
     let micros = u64::try_from(daily / 10_000).map_err(|_| ReportError::AmountNotRepresentable)?;
-    Ok((scaled(daily, Style::Compact), micros))
+    Ok((decimal_text(daily), micros))
 }
 
 fn subject_matches(subject: Subject<'_>, resource: &ResourceKey, id: super::CheckId) -> bool {
@@ -87,76 +94,33 @@ fn evidence_source(
     input: &FixedAssessmentInput<'_, '_, '_>,
     priced: bool,
 ) -> Result<String, ReportError> {
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(b"aws-inventory-network-evidence-v1");
-    hasher.update(b"\0account\0");
-    hasher.update(input.subject.account.as_bytes());
-    hasher.update(b"\0region\0");
-    hasher.update(input.subject.region.as_bytes());
-    hasher.update(b"\0resource\0");
-    hasher.update(input.subject.resource_id.as_bytes());
-    if priced {
-        let component = production_component(input.id);
-        let spec = input
-            .query
-            .components
-            .iter()
-            .find(|spec| spec.component == component)
-            .ok_or(FixedAssessmentError::MissingComponentCharge)?;
-        hasher.update(b"\0price-region\0");
-        hasher.update(input.query.region.as_str().as_bytes());
-        hasher.update(b"\0service\0");
-        hasher.update(spec.service_code.as_bytes());
-        hasher.update(b"\0sku\0");
-        hasher.update(spec.sku.as_bytes());
-        hasher.update(b"\0dimension\0");
-        hasher.update(spec.dimension_code.as_bytes());
+    let subject = input.subject;
+    let metric = format!(
+        "cloudwatch://{}/{}/{}",
+        subject.account, subject.region, subject.resource_id
+    );
+    if !priced {
+        return Ok(metric);
     }
-    Ok(format!("network-evidence://{}", hasher.finalize().to_hex()))
+    let component = production_component(input.id);
+    let spec = input
+        .query
+        .components
+        .iter()
+        .find(|spec| spec.component == component)
+        .ok_or(FixedAssessmentError::MissingComponentCharge)?;
+    Ok(format!(
+        "{metric};aws-price-list://{}/{}/{}/{}",
+        input.query.region.as_str(),
+        spec.service_code,
+        spec.sku,
+        spec.dimension_code
+    ))
 }
 
-#[derive(Clone, Debug)]
-pub struct FixedSavingsReport<'a> {
-    pub assessment: Assessment<'a>,
-    pub finding: Option<Finding>,
-    pub csv: Option<String>,
-}
-
-struct Projection {
-    finding: Finding,
-    csv: String,
-}
-
-pub fn project_fixed_savings_with_assessment<'a>(
-    input: FixedAssessmentInput<'a, '_, '_>,
-    resource: &ResourceKey,
-    evidence_reference: EvidenceReference,
-    observed_at_ms: u64,
-    cost_consent: bool,
-) -> Result<FixedSavingsReport<'a>, ReportError> {
-    if !subject_matches(input.subject, resource, input.id) {
-        return Err(ReportError::SubjectMismatch);
-    }
-    let assessment = assess_fixed(input)?;
-    let projection = project_assessment(
-        input,
-        assessment,
-        resource,
-        evidence_reference,
-        observed_at_ms,
-        cost_consent,
-    )?;
-    let (finding, csv) = match projection {
-        Some(Projection { finding, csv }) => (Some(finding), Some(csv)),
-        None => (None, None),
-    };
-    Ok(FixedSavingsReport {
-        assessment,
-        finding,
-        csv,
-    })
-}
-
+/// Projects the real fixed-price assessment through the production finding,
+/// view, redaction and savings APIs. `None` means the resource did not match;
+/// unknown or unpriced matches produce an explicit unknown-coverage row.
 pub fn project_fixed_savings<'a>(
     input: FixedAssessmentInput<'a, '_, '_>,
     resource: &ResourceKey,
@@ -164,35 +128,19 @@ pub fn project_fixed_savings<'a>(
     observed_at_ms: u64,
     cost_consent: bool,
 ) -> Result<Option<String>, ReportError> {
-    Ok(project_fixed_savings_with_assessment(
-        input,
-        resource,
-        evidence_reference,
-        observed_at_ms,
-        cost_consent,
-    )?
-    .csv)
-}
-
-fn project_assessment<'a>(
-    input: FixedAssessmentInput<'a, '_, '_>,
-    assessment: Assessment<'a>,
-    resource: &ResourceKey,
-    evidence_reference: EvidenceReference,
-    observed_at_ms: u64,
-    cost_consent: bool,
-) -> Result<Option<Projection>, ReportError> {
+    if !subject_matches(input.subject, resource, input.id) {
+        return Err(ReportError::SubjectMismatch);
+    }
+    let assessment = assess_fixed(input)?;
     if matches!(assessment, Assessment::NoMatch { .. }) {
         return Ok(None);
     }
-    let matched = matches!(assessment, Assessment::Match { .. });
     let priced = match assessment {
         Assessment::Match {
-            matched:
-                Match {
-                    decision: PriceDecision::Priced(price),
-                    ..
-                },
+            matched: Match {
+                decision: PriceDecision::Priced(price),
+                ..
+            },
             ..
         } => Some(price),
         _ => None,
@@ -202,39 +150,27 @@ fn project_assessment<'a>(
         .transpose()?;
     let source = evidence_source(&input, priced.is_some())?;
     let period = match assessment {
-        Assessment::Match { matched, .. } if priced.is_some() => matched
-            .evidence
-            .interval
-            .end_hour
-            .checked_sub(matched.evidence.interval.start_hour)
-            .and_then(|hours| u64::try_from(hours).ok())
-            .ok_or(ReportError::InvalidPeriod)?,
+        Assessment::Match { matched, .. } => u64::try_from(matched.evidence.interval.end_hour)
+            .map_err(|_| ReportError::InvalidPeriod)?,
         _ => 0,
     };
     let scope = format!("aws/{}", input.subject.account);
-    let (coverage, reason, basis) = match (daily.as_ref(), matched) {
-        (Some((_, micros)), _) => (
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            AmountBasis::Gross {
-                usd_micros: *micros,
-            },
-        ),
-        (None, true) => (
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            AmountBasis::Uncertain { usd_micros: 0 },
-        ),
-        (None, false) => (
-            CoverageClass::NoCoverage,
-            ReasonCode::FieldAbsent,
-            AmountBasis::Absent,
-        ),
+    let basis = match daily {
+        Some((_, micros)) => AmountBasis::Gross { usd_micros: micros },
+        None => AmountBasis::Absent,
     };
     let envelope = Envelope::new(
         EvidenceContext::known(Eligibility::Eligible, scope.as_bytes())?,
-        coverage,
-        reason,
+        if daily.is_some() {
+            CoverageClass::Fresh
+        } else {
+            CoverageClass::NoCoverage
+        },
+        if daily.is_some() {
+            ReasonCode::None
+        } else {
+            ReasonCode::FieldAbsent
+        },
         observed_at_ms,
         1000,
         basis,
@@ -299,103 +235,5 @@ fn project_assessment<'a>(
         redaction
     };
     let safe = share_view(&view, &redaction)?;
-    let csv = encode_savings_csv(&view, &safe, &[recommendation])?;
-    Ok(Some(Projection { finding, csv }))
-}
-
-#[derive(Debug, Error)]
-pub enum BatchReportError {
-    #[error("network assessment batch has {actual} inputs, maximum is {max}")]
-    TooManyInputs { actual: usize, max: usize },
-    #[error("network assessment inputs and resource keys have different lengths")]
-    LengthMismatch,
-    #[error("network assessment batch contains conflicting evidence for one subject and ID")]
-    ConflictingEvidence,
-    #[error("unable to allocate network assessment report")]
-    Allocation,
-    #[error("network assessment report exceeds the savings CSV output limit")]
-    OutputTooLarge,
-    #[error(transparent)]
-    Report(#[from] ReportError),
-}
-
-pub fn project_fixed_savings_batch<'a>(
-    inputs: &[FixedAssessmentInput<'a, '_, '_>],
-    resources: &[ResourceKey],
-    evidence_reference: EvidenceReference,
-    observed_at_ms: u64,
-    cost_consent: bool,
-) -> Result<String, BatchReportError> {
-    const MAX_INPUTS: usize = 4096;
-    if inputs.len() > MAX_INPUTS {
-        return Err(BatchReportError::TooManyInputs {
-            actual: inputs.len(),
-            max: MAX_INPUTS,
-        });
-    }
-    if inputs.len() != resources.len() {
-        return Err(BatchReportError::LengthMismatch);
-    }
-    let mut total_len = SAVINGS_CSV_HEADER.len();
-    let mut rows: Vec<(
-        super::CheckId,
-        Subject<'a>,
-        super::Observation<'a>,
-        Assessment<'a>,
-        String,
-    )> = Vec::new();
-    rows.try_reserve_exact(inputs.len())
-        .map_err(|_| BatchReportError::Allocation)?;
-    for (input, resource) in inputs.iter().copied().zip(resources) {
-        if !subject_matches(input.subject, resource, input.id) {
-            return Err(ReportError::SubjectMismatch.into());
-        }
-        let assessment = assess_fixed(input).map_err(ReportError::from)?;
-        let key = (input.id, input.subject);
-        let report = project_assessment(
-            input,
-            assessment,
-            resource,
-            evidence_reference,
-            observed_at_ms,
-            cost_consent,
-        )?;
-        let mut row = report.map(|projection| projection.csv).unwrap_or_default();
-        if !row.is_empty() {
-            if !row.starts_with(SAVINGS_CSV_HEADER) {
-                return Err(BatchReportError::OutputTooLarge);
-            }
-            row.drain(..SAVINGS_CSV_HEADER.len());
-        }
-        if let Some(existing) = rows
-            .iter()
-            .find(|(id, subject, _, _, _)| (*id, *subject) == key)
-        {
-            if existing.2 != input.observation || existing.3 != assessment || existing.4 != row {
-                return Err(BatchReportError::ConflictingEvidence);
-            }
-            continue;
-        }
-        total_len = total_len
-            .checked_add(row.len())
-            .filter(|length| *length <= MAX_SAVINGS_CSV_OUTPUT_BYTES)
-            .ok_or(BatchReportError::OutputTooLarge)?;
-        rows.push((input.id, input.subject, input.observation, assessment, row));
-    }
-    rows.sort_by_key(|(id, subject, _, _, _)| (*id, *subject));
-    let mut csv = String::new();
-    csv.try_reserve_exact(total_len)
-        .map_err(|_| BatchReportError::Allocation)?;
-    csv.push_str(SAVINGS_CSV_HEADER);
-    for (_, _, _, _, row) in rows {
-        let next_len = csv
-            .len()
-            .checked_add(row.len())
-            .filter(|length| *length <= MAX_SAVINGS_CSV_OUTPUT_BYTES)
-            .ok_or(BatchReportError::OutputTooLarge)?;
-        csv.try_reserve(next_len.saturating_sub(csv.len()))
-            .map_err(|_| BatchReportError::Allocation)?;
-        csv.push_str(&row);
-    }
-    Ok(csv)
+    Ok(Some(encode_savings_csv(&view, &safe, &[recommendation])?))
 }

@@ -42,7 +42,7 @@ const RULE_VERSION: &[u8] = b"1";
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 
 #[derive(Debug)]
-pub struct TestAssertionError(String);
+pub struct TestAssertionError(pub String);
 
 impl std::fmt::Display for TestAssertionError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

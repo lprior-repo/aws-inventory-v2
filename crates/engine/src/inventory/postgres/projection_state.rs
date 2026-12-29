@@ -49,11 +49,7 @@ pub(super) async fn state(store: &PgStore) -> Result<ProjectionState, StoreError
         .await?;
     let pending: Option<i64> = row.try_get("pending")?;
     match pending {
-        Some(pending) => Ok(ProjectionState {
-            pending: u64::try_from(pending)
-                .map_err(|_| StoreError::Invalid("negative outbox count"))?,
-            rebuild_required: row.try_get("rebuilding")?,
-        }),
+        Some(pending) => decode_state(pending, row.try_get("rebuilding")?),
         None => reconcile_state(store).await,
     }
 }
@@ -69,6 +65,10 @@ async fn reconcile_state(store: &PgStore) -> Result<ProjectionState, StoreError>
     let pending: i64 = row.try_get("pending")?;
     let rebuild_required: bool = row.try_get("rebuilding")?;
     tx.commit().await?;
+    decode_state(pending, rebuild_required)
+}
+
+fn decode_state(pending: i64, rebuild_required: bool) -> Result<ProjectionState, StoreError> {
     Ok(ProjectionState {
         pending: u64::try_from(pending)
             .map_err(|_| StoreError::Invalid("negative outbox count"))?,
@@ -79,6 +79,12 @@ async fn reconcile_state(store: &PgStore) -> Result<ProjectionState, StoreError>
 pub(super) async fn identity(store: &PgStore) -> Result<Option<ProjectionIdentity>, StoreError> {
     let value: Option<Option<Vec<u8>>> = sqlx::query_scalar("SELECT CASE WHEN octet_length(value)<=4225 THEN value ELSE NULL END FROM metadata WHERE key='projection_identity'")
         .fetch_optional(&store.pool).await?;
+    decode_identity(value)
+}
+
+fn decode_identity(
+    value: Option<Option<Vec<u8>>>,
+) -> Result<Option<ProjectionIdentity>, StoreError> {
     match value {
         None => Ok(None),
         Some(None) => Err(StoreError::Invalid("projection identity exceeds bounds")),
@@ -118,4 +124,31 @@ async fn write_state(store: &PgStore, key: &str, value: &[u8]) -> Result<(), Sto
     .await?;
     tx.commit().await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_identity_is_absent_but_sql_null_means_oversize() {
+        assert!(matches!(decode_identity(None), Ok(None)));
+        assert!(matches!(decode_identity(Some(Some(Vec::new()))), Ok(None)));
+        assert!(matches!(
+            decode_identity(Some(None)),
+            Err(StoreError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn negative_pending_count_is_not_a_clean_projection() {
+        assert!(decode_state(-1, false).is_err());
+        assert!(matches!(
+            decode_state(0, true),
+            Ok(ProjectionState {
+                pending: 0,
+                rebuild_required: true
+            })
+        ));
+    }
 }

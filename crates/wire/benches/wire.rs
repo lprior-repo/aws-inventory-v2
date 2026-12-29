@@ -126,6 +126,7 @@ fn expected_fields(
         .collect()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn benchmark_request(
     c: &mut Criterion,
     services: &Services<'_>,

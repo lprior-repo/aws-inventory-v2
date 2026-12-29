@@ -1,7 +1,7 @@
 use std::collections::{HashMap, hash_map::RandomState};
 use std::future::Future;
 use std::hash::BuildHasher;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -105,7 +105,17 @@ enum TimingPhase {
 struct TimingSample<'a> {
     observer: &'a dyn ExecutionTimingObserver,
     phase: TimingPhase,
-    started: Option<Instant>,
+    window: TimingWindow,
+}
+
+struct TimingWindow(Option<Instant>);
+
+impl TimingWindow {
+    fn close_at(&mut self, now: Instant) -> Option<Duration> {
+        self.0
+            .take()
+            .map(|start| now.saturating_duration_since(start))
+    }
 }
 
 impl<'a> TimingSample<'a> {
@@ -113,19 +123,18 @@ impl<'a> TimingSample<'a> {
         observer.map(|observer| Self {
             observer,
             phase,
-            started: Some(Instant::now()),
+            window: TimingWindow(Some(Instant::now())),
         })
     }
 
     fn finish(mut self, succeeded: bool) {
-        let Some(started) = self.started.take() else {
-            return;
-        };
-        let elapsed = started.elapsed();
-        self.record(elapsed, succeeded);
+        self.record(succeeded);
     }
 
-    fn record(&self, elapsed: Duration, succeeded: bool) {
+    fn record(&mut self, succeeded: bool) {
+        let Some(elapsed) = self.window.close_at(Instant::now()) else {
+            return;
+        };
         match self.phase {
             TimingPhase::Admission => self.observer.internal_admission(elapsed),
             TimingPhase::Attempt => self.observer.attempt_elapsed(elapsed, succeeded),
@@ -136,8 +145,8 @@ impl<'a> TimingSample<'a> {
 
 impl Drop for TimingSample<'_> {
     fn drop(&mut self) {
-        if let Some(started) = self.started.take() {
-            self.record(started.elapsed(), false);
+        if self.window.0.is_some() {
+            self.record(false);
         }
     }
 }
@@ -175,3 +184,16 @@ mod retained;
 pub use retained::{ExecutorQuotaState, MAX_RETAINED_QUOTA_ENTRIES, QuotaBudget};
 mod retry;
 use retry::*;
+
+fn jitter_ms(seed: u64, nonce: u64, attempt: u32, ceiling_ms: u64) -> Result<u64, ApiError> {
+    let cap = BASE_BACKOFF_MS
+        .saturating_mul(2_u64.saturating_pow(attempt))
+        .min(ceiling_ms);
+    mix(seed ^ nonce ^ u64::from(attempt).rotate_left(32))
+        .checked_rem(cap.saturating_add(1))
+        .ok_or_else(|| ApiError::Permanent("zero internal backoff range".into()))
+}
+
+fn retry_wait_ms(now_ms: u64, deadline_ms: u64, jitter_ms: u64) -> u64 {
+    deadline_ms.saturating_sub(now_ms).max(jitter_ms)
+}

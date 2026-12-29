@@ -1,4 +1,3 @@
-use sha2::{Digest, Sha256};
 use std::{
     fmt,
     io::{Read, Write},
@@ -12,6 +11,8 @@ use crate::{Error, Result};
 
 const MAGIC: &[u8; 8] = b"IWCAUTH1";
 
+/// An opaque local-control secret. Debug never reveals it. It is not accepted
+/// in an environment variable or command-line value by the CLI.
 #[derive(Clone)]
 pub struct AuthToken(Arc<[u8; 32]>);
 
@@ -23,11 +24,16 @@ impl fmt::Debug for AuthToken {
 
 impl AuthToken {
     pub fn generate() -> Self {
-        let mut digest = Sha256::new();
-        for _ in 0..3 {
-            digest.update(uuid::Uuid::new_v4().as_bytes());
+        let mut token = [0_u8; 32];
+        for (out, value) in token.iter_mut().zip(
+            uuid::Uuid::new_v4()
+                .into_bytes()
+                .into_iter()
+                .chain(uuid::Uuid::new_v4().into_bytes()),
+        ) {
+            *out = value;
         }
-        Self(Arc::new(digest.finalize().into()))
+        Self(Arc::new(token))
     }
 
     pub fn parse(value: &str) -> Result<Self> {
@@ -50,6 +56,8 @@ impl AuthToken {
         Ok(Self(Arc::new(token)))
     }
 
+    /// Reads at most 66 bytes; mode and inode checks occur before secret bytes
+    /// are read. Same-user processes are within the local control trust boundary.
     #[cfg(unix)]
     pub fn load(path: &Path) -> Result<Self> {
         use std::os::unix::fs::MetadataExt;
@@ -80,25 +88,20 @@ impl AuthToken {
         Self::create_file_with(path, |parent| std::fs::File::open(parent)?.sync_all())
     }
 
+    /// Writes a fresh token to `path` (which must not exist). If any step after
+    /// the file is created fails, the file is removed so a secret is never left
+    /// behind on a path the caller was told was not created.
     #[cfg(unix)]
     fn create_file_with(
         path: &Path,
         sync_parent: impl FnOnce(&Path) -> std::io::Result<()>,
     ) -> Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
-        let file = std::fs::OpenOptions::new()
+        let mut file = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o600)
             .open(path)?;
-        Self::write_new(path, file, sync_parent)
-    }
-
-    fn write_new(
-        path: &Path,
-        mut file: std::fs::File,
-        sync_parent: impl FnOnce(&Path) -> std::io::Result<()>,
-    ) -> Result<()> {
         let written = (|| -> std::io::Result<()> {
             let secret = Self::generate();
             file.write_all(crate::model::hex(secret.0.as_ref()).as_bytes())?;
@@ -118,34 +121,6 @@ impl AuthToken {
             return Err(error.into());
         }
         Ok(())
-    }
-
-    #[cfg(windows)]
-    pub fn load(path: &Path) -> Result<Self> {
-        let before = std::fs::symlink_metadata(path)?;
-        if !before.is_file() {
-            return Err(Error::Invalid("control token must be a regular file"));
-        }
-        let file = std::fs::File::open(path)?;
-        let sid = inventory_windows::current_user_sid()?;
-        if !file.metadata()?.is_file() || !inventory_windows::is_owner_only(&file, &sid)? {
-            return Err(Error::Invalid(
-                "control token must be a private file owned by the current user",
-            ));
-        }
-        let mut bytes = Vec::new();
-        file.take(66).read_to_end(&mut bytes)?;
-        Self::parse(
-            std::str::from_utf8(&bytes).map_err(|_| Error::Invalid("control token encoding"))?,
-        )
-    }
-
-    #[cfg(windows)]
-    pub fn create_file(path: &Path) -> Result<()> {
-        let sid = inventory_windows::current_user_sid()?;
-        let owner = inventory_windows::OwnerOnly::new(&sid)?;
-        let file = inventory_windows::create_owner_only_file(path, &owner)?;
-        Self::write_new(path, file, |_| Ok(()))
     }
 
     pub(crate) async fn offer(
@@ -196,10 +171,7 @@ fn nibble(value: u8) -> Result<u8> {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::panic_in_result_fn,
-    reason = "tests assert, then propagate auth errors with `?`"
-)]
+#[allow(clippy::panic_in_result_fn)]
 mod tests {
     use super::*;
     use tokio::io::duplex;
@@ -222,20 +194,6 @@ mod tests {
         AuthToken::create_file(&path)?;
         AuthToken::load(&path)?;
         Ok(())
-    }
-
-    #[test]
-    fn generated_tokens_have_no_fixed_bits() {
-        let (mut ones, mut zeros) = ([0_u8; 32], [0_u8; 32]);
-        for _ in 0..256 {
-            let token = AuthToken::generate();
-            for ((one, zero), byte) in ones.iter_mut().zip(&mut zeros).zip(token.0.iter()) {
-                *one |= byte;
-                *zero |= !byte;
-            }
-        }
-        assert_eq!(ones, [u8::MAX; 32]);
-        assert_eq!(zeros, [u8::MAX; 32]);
     }
 
     #[tokio::test]

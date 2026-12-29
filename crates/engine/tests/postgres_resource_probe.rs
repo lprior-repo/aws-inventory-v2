@@ -1,25 +1,12 @@
-#![allow(
-    warnings,
-    clippy::all,
-    clippy::panic_in_result_fn,
-    clippy::indexing_slicing,
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::arithmetic_side_effects,
-    clippy::as_conversions,
-    clippy::string_slice,
-    clippy::panic,
-    clippy::let_underscore_must_use,
-    reason = "integration tests are checked for behavior, not production lint policy"
-)]
-
 #[path = "postgres_support/catalog_store.rs"]
 mod catalog_store;
+mod postgres_support;
 
-use crate::postgres_page::{pages, postgres_support::TestResult};
+use crate::postgres_page::pages;
 use inventory_core::inventory::{Observation, ScopeOutcome};
 use inventory_core::record::{Exclusions, Value};
 use inventory_engine::inventory::{PgStore, PgWriteConfig, SweepId, WorkLease};
+use postgres_support::TestResult;
 use sqlx::PgPool;
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;

@@ -62,7 +62,7 @@ impl<'a, 'catalog> ProbeSession<'a, 'catalog> {
     }
 
     pub fn is_bound_child(&self, child: &CallablePlan<'_>) -> bool {
-        self.validate_child(child).is_ok()
+        validate_child(&self.probe, self.parent_branch, self.child_branch, child).is_ok()
     }
 
     fn selected_child_branch<'b>(
@@ -73,7 +73,7 @@ impl<'a, 'catalog> ProbeSession<'a, 'catalog> {
     }
 
     pub async fn root_page(&self) -> Result<ProbePage, SweepError> {
-        self.probe.validate()?;
+        validate_probe(self.probe.catalog, self.probe.plan)?;
         if !matches!(self.probe.plan.purpose(), PlanPurpose::Enumeration) {
             return Err(SweepError::InvalidConfig(
                 "comparison parent must enumerate resources",
@@ -125,7 +125,7 @@ impl<'a, 'catalog> ProbeSession<'a, 'catalog> {
         page: &ProbePage,
         row: &Record,
     ) -> Result<ProbePage, SweepError> {
-        self.validate_child(plan)?;
+        validate_child(&self.probe, self.parent_branch, self.child_branch, plan)?;
         let account = self.probe.scope.account.ok_or(SweepError::InvalidConfig(
             "comparison requires account identity",
         ))?;
@@ -165,29 +165,6 @@ impl<'a, 'catalog> ProbeSession<'a, 'catalog> {
         let request = input::merge_input(&empty, &fields)?;
         self.page(plan, branch, request.clone(), request, Cursor::default())
             .await
-    }
-
-    fn validate_child(&self, child: &CallablePlan<'_>) -> Result<(), SweepError> {
-        let found = self
-            .probe
-            .catalog
-            .lookup(child.service_name(), child.operation_name());
-        let child_branch = self.selected_child_branch(child);
-        let parent_branch = self.parent_branch.map(|stage| stage.discriminator.as_str());
-        if !found.is_some_and(|plan| std::ptr::eq(plan, child))
-            || child.service_name() != self.probe.plan.service_name()
-            || !valid_branch(child, child_branch)
-            || !child.has_exclusive_skip_bindings(self.probe.plan, child_branch)
-            || child.effective_bindings(child_branch).any(|binding| {
-                matches!(&binding.source, BindingSource::ContextFromBranch { branch, .. }
-                    if Some(branch.as_ref()) != parent_branch)
-            })
-        {
-            return Err(SweepError::InvalidConfig(
-                "comparison requires a bound child from the same catalog",
-            ));
-        }
-        Ok(())
     }
 
     async fn page(
@@ -332,6 +309,33 @@ pub async fn probe_pair<'row, 'catalog>(
 fn bounded_bytes(record: &Record) -> Result<(), SweepError> {
     if record.as_bytes().len() > 1_048_576 {
         return Err(SweepError::Operation("comparison response exceeds one MiB"));
+    }
+    Ok(())
+}
+
+fn validate_child(
+    probe: &Probe<'_, '_>,
+    parent_branch: Option<&ExecutionBranch>,
+    selected_branch: Option<&ExecutionBranch>,
+    child: &CallablePlan<'_>,
+) -> Result<(), SweepError> {
+    let found = probe
+        .catalog
+        .lookup(child.service_name(), child.operation_name());
+    let child_branch = selected_branch.or_else(|| child.branches().first());
+    let parent_branch = parent_branch.map(|stage| stage.discriminator.as_str());
+    if !found.is_some_and(|plan| std::ptr::eq(plan, child))
+        || child.service_name() != probe.plan.service_name()
+        || !valid_branch(child, child_branch)
+        || !child.has_exclusive_skip_bindings(probe.plan, child_branch)
+        || child.effective_bindings(child_branch).any(|binding| {
+            matches!(&binding.source, BindingSource::ContextFromBranch { branch, .. }
+                if Some(branch.as_ref()) != parent_branch)
+        })
+    {
+        return Err(SweepError::InvalidConfig(
+            "comparison requires a bound child from the same catalog",
+        ));
     }
     Ok(())
 }

@@ -1,7 +1,4 @@
-#![allow(
-    clippy::panic_in_result_fn,
-    reason = "tests assert, then propagate request errors with `?`"
-)]
+#![allow(clippy::panic_in_result_fn)]
 
 use std::collections::BTreeMap;
 use std::sync::LazyLock;

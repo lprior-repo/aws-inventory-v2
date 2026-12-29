@@ -1,5 +1,6 @@
 /target/
 /crates/assessment/target/
+target/tla/
 *.db
 *.db-shm
 *.db-wal
@@ -21,8 +22,6 @@ __pycache__/
 /.muse/
 /.omp/
 
-/harness/embedded/target/
-/evidence/record-codec-bench/target/
 /.moon/cache/
 
 # Local agent tooling state

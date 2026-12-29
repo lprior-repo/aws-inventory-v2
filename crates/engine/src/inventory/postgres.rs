@@ -29,8 +29,9 @@ use crate::inventory::{
     MAX_CATALOG_BYTES, SchemaRegistry, StoreError, SweepId, UnobservedScope, decode_scope_key,
 };
 use inventory_core::catalog::runtime::RuntimeCatalog;
-use sha2::{Digest, Sha256};
-use sqlx::{PgPool, Row};
+use sqlx::PgPool;
+
+mod mapping;
 
 pub struct PgStore {
     pub(crate) pool: PgPool,
@@ -186,14 +187,7 @@ impl PgStore {
     }
 
     pub fn validate_catalog(&self, catalog: &[u8]) -> std::future::Ready<Result<(), StoreError>> {
-        let result = if catalog.len() > MAX_CATALOG_BYTES {
-            Err(StoreError::Invalid("catalog size exceeds bounds"))
-        } else if Sha256::digest(catalog).as_slice() != self.registry.digest() {
-            Err(StoreError::CatalogMismatch)
-        } else {
-            Ok(())
-        };
-        std::future::ready(result)
+        std::future::ready(mapping::validate_catalog(catalog, self.registry.digest()))
     }
 
     pub fn validate_runtime_catalog(
@@ -212,20 +206,12 @@ impl PgStore {
         sweep: &SweepId,
         now_ms: i64,
     ) -> Result<Vec<UnobservedScope>, StoreError> {
-        let rows = sqlx::query("SELECT scope_key,observed_at FROM inventory.scope_outcomes WHERE sweep_id=$1 AND outcome='unobserved' ORDER BY scope_key")
+        let rows: Vec<(Vec<u8>, i64)> = sqlx::query_as("SELECT scope_key,observed_at FROM inventory.scope_outcomes WHERE sweep_id=$1 AND outcome='unobserved' ORDER BY scope_key")
             .bind(sweep.as_str())
             .fetch_all(&self.pool)
             .await?;
         rows.into_iter()
-            .map(|row| {
-                let bytes: Vec<u8> = row.try_get("scope_key")?;
-                let last_observed_ms: i64 = row.try_get("observed_at")?;
-                Ok(UnobservedScope {
-                    scope: decode_scope_key(&bytes)?,
-                    last_observed_ms,
-                    age_ms: now_ms.saturating_sub(last_observed_ms).max(0),
-                })
-            })
+            .map(|(key, observed)| mapping::unobserved(&key, observed, now_ms))
             .collect()
     }
 

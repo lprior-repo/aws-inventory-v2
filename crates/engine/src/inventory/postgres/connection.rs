@@ -44,7 +44,11 @@ pub(super) async fn check_version(pool: &PgPool) -> Result<(), StoreError> {
             return Err(StoreError::Invalid("inventory schema is missing"));
         }
     };
-    let found = std::str::from_utf8(&bytes)
+    validate_schema_version(&bytes)
+}
+
+fn validate_schema_version(bytes: &[u8]) -> Result<(), StoreError> {
+    let found = std::str::from_utf8(bytes)
         .ok()
         .and_then(|value| value.parse::<i64>().ok())
         .ok_or(StoreError::Invalid("invalid PostgreSQL schema version"))?;
@@ -52,4 +56,24 @@ pub(super) async fn check_version(pool: &PgPool) -> Result<(), StoreError> {
         return Err(StoreError::SchemaVersion { found });
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn schema_version_distinguishes_unreadable_from_unsupported() {
+        assert!(validate_schema_version(b"14").is_ok());
+        assert!(matches!(
+            validate_schema_version(b"13"),
+            Err(StoreError::SchemaVersion { found: 13 })
+        ));
+        for bytes in [b"".as_slice(), b"14 ", &[0xff]] {
+            assert!(matches!(
+                validate_schema_version(bytes),
+                Err(StoreError::Invalid(_))
+            ));
+        }
+    }
 }

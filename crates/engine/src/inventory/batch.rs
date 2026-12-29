@@ -63,6 +63,23 @@ pub struct BatchCounts {
 
 impl BatchCounts {
     pub fn try_add(&mut self, item: &BatchCommit) -> Result<(), StoreError> {
+        self.add_page(item, &[])
+    }
+
+    pub fn try_add_page_with_expected_children(
+        &mut self,
+        item: &BatchCommit,
+        expected_children: &[inventory_core::inventory::ScopeKey],
+    ) -> Result<(), StoreError> {
+        validate_expected_children(&item.page, expected_children)?;
+        self.add_page(item, expected_children)
+    }
+
+    fn add_page(
+        &mut self,
+        item: &BatchCommit,
+        expected_children: &[inventory_core::inventory::ScopeKey],
+    ) -> Result<(), StoreError> {
         let page = &item.page;
         if let Some(keep) = item.keep_ms {
             super::work::keep_interval(keep)?;
@@ -79,39 +96,33 @@ impl BatchCounts {
             tags,
             page.children.len(),
         ];
-        self.add_counts(additions, item.payload_bytes()?, true)
-    }
-
-    pub fn try_add_page_with_expected_children(
-        &mut self,
-        item: &BatchCommit,
-        expected_children: &[inventory_core::inventory::ScopeKey],
-    ) -> Result<(), StoreError> {
-        validate_expected_children(&item.page, expected_children)?;
-        if let Some(keep) = item.keep_ms {
-            super::work::keep_interval(keep)?;
-        }
-        let mut next = *self;
-        let tags = item
-            .page
-            .tags
-            .iter()
-            .try_fold(0_usize, |count, tags| add(count, tags.tags().len()))?;
-        let additions = [
-            item.page.observations.len(),
-            item.page.edges.len(),
-            item.page.unresolved.len(),
-            item.page.tags.len(),
-            tags,
-            item.page.children.len(),
-        ];
-        next.add_counts(
+        self.add_counts(
             additions,
             item.payload_bytes_with_expected_children(expected_children)?,
             true,
-        )?;
-        *self = next;
-        Ok(())
+        )
+    }
+
+    pub fn partition_work(batch: &[WorkCommit]) -> Result<Vec<&[WorkCommit]>, StoreError> {
+        let mut partitions = Vec::new();
+        let mut remaining = batch;
+        let mut counts = Self::default();
+        for item in batch {
+            let mut single = Self::default();
+            single.try_add_work(item)?;
+            if counts.try_merge(&single).is_err() {
+                let (prefix, rest) = remaining
+                    .split_at_checked(counts.items())
+                    .ok_or(StoreError::Invalid("commit batch size overflow"))?;
+                partitions.push(prefix);
+                remaining = rest;
+                counts = single;
+            }
+        }
+        if !remaining.is_empty() {
+            partitions.push(remaining);
+        }
+        Ok(partitions)
     }
 
     pub fn try_add_work(&mut self, item: &WorkCommit) -> Result<(), StoreError> {

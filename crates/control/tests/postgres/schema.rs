@@ -1,3 +1,5 @@
+#![allow(clippy::panic_in_result_fn)]
+
 use super::support::{IsolatedDatabase, TestResult};
 use inventory_control::{Contract, ControlStore, Options, OptionsSpec, ServiceName};
 use std::time::Duration;
@@ -15,6 +17,8 @@ async fn exercise(database: &IsolatedDatabase) -> TestResult {
     let name = ServiceName::parse("retention-index-test")?;
     let contract = Contract::new(&[1; 32], &[2; 32], 0, 1)?;
     let options = Options::new(OptionsSpec {
+        // Two is the minimum allowed by Options. Initialization must complete with
+        // the lock-bearing session and one remaining pool slot.
         connections: 2,
         database_timeout_ms: 1_000,
         ..OptionsSpec::default()
@@ -32,6 +36,8 @@ async fn exercise(database: &IsolatedDatabase) -> TestResult {
     );
     installed.close().await;
 
+    // Reproduce an older installed schema, which has the base marker but lacks the
+    // event FK index. Existing terminal history must survive the additive migration.
     sqlx::query("DROP INDEX inventory.fleet_control_event_job")
         .execute(&database.pool)
         .await?;
@@ -47,6 +53,9 @@ async fn exercise(database: &IsolatedDatabase) -> TestResult {
         .execute(&database.pool)
         .await?;
 
+    // Pause CREATE INDEX CONCURRENTLY after schema registration has completed.
+    // A pre-upgrade binary uses the legacy transaction advisory lock, so it must
+    // be able to acquire and release that key while the additive index build runs.
     let mut blocker = database.pool.begin().await?;
     sqlx::query("LOCK TABLE inventory.fleet_control_events IN SHARE MODE")
         .execute(&mut *blocker)
@@ -79,8 +88,8 @@ async fn exercise(database: &IsolatedDatabase) -> TestResult {
     .await;
     if !matches!(index_wait, Ok(Ok(()))) {
         blocker.commit().await?;
-        let _first = first_task.await;
-        let _second = second_task.await;
+        drop(first_task.await);
+        drop(second_task.await);
         return Err(std::io::Error::other(
             "new initializer did not reach its concurrent index build",
         )
@@ -110,6 +119,8 @@ async fn exercise(database: &IsolatedDatabase) -> TestResult {
         tx.commit().await
     });
     let legacy_finished = tokio::time::timeout(Duration::from_secs(2), &mut legacy_task).await;
+    // Keep the real build blocked past the normal database budget. The default
+    // startup timeout and both server-side deadlines would fail this upgrade.
     tokio::time::sleep(Duration::from_millis(
         u64::from(options.spec().database_timeout_ms) + 250,
     ))
@@ -118,7 +129,7 @@ async fn exercise(database: &IsolatedDatabase) -> TestResult {
     match legacy_finished {
         Ok(joined) => joined??,
         Err(_) => {
-            let _legacy = legacy_task.await;
+            drop(legacy_task.await);
             return Err(std::io::Error::other(
                 "legacy initializer remained blocked by additive index build",
             )

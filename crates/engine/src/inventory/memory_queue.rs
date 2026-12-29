@@ -1,3 +1,5 @@
+//! Fresh, single-account work queue. The owner serializes access and stages
+//! page effects separately. Limits bound logical payload, not allocator RSS.
 use super::work::{keep_interval, kept_until_from, transitions::encode_scope};
 use super::{MAX_TOKEN_BYTES, PageCommit, StoreError, SweepId, SweepSummary, WorkLease, WorkSpec};
 use inventory_core::inventory::sweep_cursor::SweepCursorMarker;
@@ -60,6 +62,29 @@ pub(super) enum LeaseChange {
     Renew { previous_until: i64, until: i64 },
 }
 
+fn lease_change(
+    generation: i64,
+    previous: i64,
+    retained_until: Option<i64>,
+    until: i64,
+) -> Option<LeaseChange> {
+    let retained = retained_until.is_some();
+    if generation > previous.saturating_add(i64::from(!retained)) {
+        Some(LeaseChange::Reclaim { previous, retained })
+    } else {
+        retained_until
+            .filter(|&prior| prior < until)
+            .map(|previous_until| LeaseChange::Renew {
+                previous_until,
+                until,
+            })
+    }
+}
+
+fn expired_at(deadline: i64, now: i64) -> bool {
+    deadline <= now
+}
+
 impl Queue {
     pub(super) fn new(
         sweep: SweepId,
@@ -111,14 +136,11 @@ impl Queue {
             }
             work.validate_context()?;
             let encoded = encode_scope(work.scope())?;
-            if self.entries.contains_key(encoded.as_slice()) {
+            if self.entries.contains_key(encoded.as_slice())
+                || staged.contains_key(encoded.as_slice())
+            {
                 continue;
             }
-            let std::collections::btree_map::Entry::Vacant(slot) =
-                staged.entry(Key::from(encoded))
-            else {
-                continue;
-            };
             if completed {
                 return Err(StoreError::Invalid("completed sweep cannot admit new work"));
             }
@@ -126,7 +148,7 @@ impl Queue {
                 return Err(StoreError::Invalid("memory queue work limit exceeded"));
             }
             bytes = [
-                slot.key().len(),
+                encoded.len(),
                 work.bindings.len(),
                 work.context.len(),
                 token_bytes(&work.token),
@@ -135,17 +157,20 @@ impl Queue {
             .try_fold(bytes, |total, count| self.add_bytes(total, count))?;
             let priority = (
                 std::cmp::Reverse(work.early_start()),
-                scope_priority(slot.key()),
+                scope_priority(&encoded),
             );
-            slot.insert(Entry {
-                work: work.clone(),
-                priority,
-                generation: 0,
-                committed_generation: 0,
-                retained_until: None,
-                history: BTreeSet::new(),
-                outcome: None,
-            });
+            staged.insert(
+                Key::from(encoded),
+                Entry {
+                    work: work.clone(),
+                    priority,
+                    generation: 0,
+                    committed_generation: 0,
+                    retained_until: None,
+                    history: BTreeSet::new(),
+                    outcome: None,
+                },
+            );
         }
         Ok((staged, bytes))
     }
@@ -157,6 +182,55 @@ impl Queue {
             }
             self.entries.insert(key, entry);
         }
+    }
+
+    // The durable queue prioritizes (last_complete, early_start DESC, md5(scope_key)::uuid,
+    // scope_key). Within each priority, expired and ready work compete by
+    // the same stable digest order. Claims return in that deterministic order.
+    fn claim_candidates(
+        &mut self,
+        now: i64,
+        limit: usize,
+    ) -> Result<BTreeSet<OrderKey>, StoreError> {
+        let clock_regressed = now < self.high_water_now;
+        self.high_water_now = self.high_water_now.max(now);
+        while self
+            .by_expiry
+            .first()
+            .is_some_and(|(deadline, _)| expired_at(*deadline, now))
+        {
+            let (_, key) = self
+                .by_expiry
+                .pop_first()
+                .ok_or(StoreError::Invalid("memory expiry index drift"))?;
+            let entry = self
+                .entries
+                .get(&key)
+                .ok_or(StoreError::Invalid("memory queue index drift"))?;
+            self.expired.insert((entry.priority, key));
+        }
+        let mut chosen: BTreeSet<_> = self.ready.iter().take(limit).cloned().collect();
+        let expired: Vec<_> = if clock_regressed {
+            self.expired
+                .iter()
+                .filter(|(_, key)| {
+                    self.leased
+                        .get(key)
+                        .is_some_and(|deadline| expired_at(*deadline, now))
+                })
+                .take(limit)
+                .cloned()
+                .collect()
+        } else {
+            self.expired.iter().take(limit).cloned().collect()
+        };
+        for order_key in &expired {
+            chosen.insert(order_key.clone());
+            if chosen.len() > limit {
+                chosen.pop_last();
+            }
+        }
+        Ok(chosen)
     }
 
     pub(super) fn claim(
@@ -178,37 +252,7 @@ impl Queue {
             .checked_add(keep_interval(lease_ms)?)
             .ok_or(StoreError::Invalid("lease interval overflow"))?;
         let limit = usize::from(limit);
-        let clock_regressed = now < self.high_water_now;
-        self.high_water_now = self.high_water_now.max(now);
-        while self
-            .by_expiry
-            .first()
-            .is_some_and(|(deadline, _)| *deadline <= now)
-        {
-            let (_, key) = self
-                .by_expiry
-                .pop_first()
-                .ok_or(StoreError::Invalid("memory expiry index drift"))?;
-            let entry = self
-                .entries
-                .get(&key)
-                .ok_or(StoreError::Invalid("memory queue index drift"))?;
-            self.expired.insert((entry.priority, key));
-        }
-        let mut chosen: BTreeSet<_> = self.ready.iter().take(limit).cloned().collect();
-        let expired_iter = self.expired.iter().filter(|(_, key)| {
-            !clock_regressed
-                || self
-                    .leased
-                    .get(key)
-                    .is_some_and(|deadline| *deadline <= now)
-        });
-        for order_key in expired_iter.take(limit) {
-            chosen.insert(order_key.clone());
-            if chosen.len() > limit {
-                chosen.pop_last();
-            }
-        }
+        let chosen = self.claim_candidates(now, limit)?;
         let depth = if with_depth {
             Some(self.pending()?)
         } else {
@@ -242,11 +286,15 @@ impl Queue {
             ));
         }
         for (key, lease) in &lease_plan {
+            let priority = self
+                .entries
+                .get(key)
+                .ok_or(StoreError::Invalid("memory queue index drift"))?
+                .priority;
             let entry = self
                 .entries
                 .get_mut(key)
                 .ok_or(StoreError::Invalid("memory queue index drift"))?;
-            let priority = entry.priority;
             entry.generation = lease.generation;
             self.ready.remove(&(priority, Arc::clone(key)));
             self.expired.remove(&(priority, Arc::clone(key)));
@@ -410,19 +458,12 @@ impl Queue {
             .get(&key)
             .copied()
             .ok_or(StoreError::StaleLease)?;
-        let retained = entry.retained_until.is_some();
-        let previous = entry.committed_generation;
-        let change = if entry.generation > previous.saturating_add(i64::from(!retained)) {
-            Some(LeaseChange::Reclaim { previous, retained })
-        } else {
-            entry
-                .retained_until
-                .filter(|&prior| prior < until)
-                .map(|previous_until| LeaseChange::Renew {
-                    previous_until,
-                    until,
-                })
-        };
+        let change = lease_change(
+            entry.generation,
+            entry.committed_generation,
+            entry.retained_until,
+            until,
+        );
         let fence = change.map(|change| LeaseFence {
             offset,
             generation: entry.generation,
@@ -439,6 +480,7 @@ impl Queue {
             work_pending: self.pending()?,
             ..SweepSummary::default()
         };
+        // The staging owner fills resources_observed using deduplicated effects.
         for outcome in self.entries.values().filter_map(|entry| entry.outcome) {
             let count = match outcome {
                 ScopeOutcome::Complete => &mut summary.complete_scopes,
@@ -471,13 +513,15 @@ impl Queue {
             || entry.work.token.as_deref() != lease.token()
             || entry.work.bindings != lease.bindings()
             || entry.work.context != lease.context()
-            || at.is_some_and(|at| current_until.is_some_and(|until| at >= until))
+            || at.is_some_and(|at| current_until.is_some_and(|until| expired_at(until, at)))
         {
             return Err(StoreError::StaleLease);
         }
         Ok((Arc::clone(key), entry))
     }
 
+    // Keep one deadline entry for each fence. Replacing a keep/reclaim
+    // cannot leave historical entries in the expiry index.
     fn set_lease(&mut self, key: &Key, deadline: i64) {
         let priority = self
             .entries

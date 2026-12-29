@@ -1,4 +1,5 @@
 use super::PgStore;
+mod mapping;
 use crate::inventory::{
     MAX_PROJECTION_ROWS, PendingProjection, ProjectionAck, StoreError,
     work::{decode_resource, resource_bytes},
@@ -188,37 +189,16 @@ fn decode(row: PgRow) -> Result<PendingProjection, StoreError> {
     let key = if full_rebuild {
         None
     } else {
-        Some(decode_resource(
-            &row.try_get::<Vec<u8>, _>("resource_key")?,
-        )?)
+        Some(row.try_get::<&[u8], _>("resource_key")?)
     };
-    Ok(PendingProjection {
-        key,
-        revision: row.try_get("revision")?,
-        deleted: row.try_get("deleted")?,
-        full_rebuild,
-    })
+    mapping::pending(key, row.try_get("revision")?, row.try_get("deleted")?)
 }
 
 pub(super) async fn ack_batch(store: &PgStore, acks: &[ProjectionAck]) -> Result<u64, StoreError> {
     if acks.is_empty() {
         return Ok(0);
     }
-    if acks.len() > usize::from(crate::inventory::MAX_PROJECTION_BATCH) {
-        return Err(StoreError::Invalid("projection ack batch exceeds bounds"));
-    }
-    let mut keys = Vec::with_capacity(acks.len());
-    let mut revisions = Vec::with_capacity(acks.len());
-    for ack in acks {
-        let key = ack.key.as_ref().ok_or(StoreError::Invalid(
-            "rebuild requires a separate acknowledgement",
-        ))?;
-        if ack.revision < 1 {
-            return Err(StoreError::Invalid("projection revision must be positive"));
-        }
-        keys.push(resource_bytes(key)?);
-        revisions.push(ack.revision);
-    }
+    let mapping::AckBatch { keys, revisions } = mapping::ack_batch(acks)?;
     let mut tx = store.pool.begin().await?;
     lock_revision(&mut tx).await?;
     let row = sqlx::query(ACK_BATCH)
@@ -235,10 +215,7 @@ pub(super) async fn ack_batch(store: &PgStore, acks: &[ProjectionAck]) -> Result
 fn acknowledged(row: &PgRow) -> Result<u64, StoreError> {
     let affected: i64 = row.try_get("affected")?;
     let accounting_writes: i64 = row.try_get("accounting_writes")?;
-    if accounting_writes != 0 && accounting_writes != 1 {
-        return Err(StoreError::Invalid("invalid outbox accounting result"));
-    }
-    u64::try_from(affected).map_err(|_| StoreError::Invalid("negative outbox acknowledgment count"))
+    mapping::acknowledged(affected, accounting_writes)
 }
 
 pub(super) async fn ack(
