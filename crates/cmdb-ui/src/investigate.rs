@@ -77,8 +77,6 @@ pub struct InvestigationPanel {
     #[rust]
     search: String,
     #[rust]
-    search_needle: String,
-    #[rust]
     expanded: BTreeSet<String>,
     #[rust]
     selected_path: String,
@@ -290,7 +288,6 @@ impl InvestigationPanel {
     }
 
     fn set_search(&mut self, text: String) {
-        self.search_needle = text.trim().to_lowercase();
         self.search = text;
     }
 
@@ -773,7 +770,6 @@ impl InvestigationPanel {
             return;
         }
         list.set_item_range(cx, 0, self.rows.len());
-        let needle = self.search_needle.as_str();
         while let Some(index) = list.next_visible_item(cx) {
             let Some(row) = self.rows.get(index) else {
                 continue;
@@ -781,7 +777,7 @@ impl InvestigationPanel {
             let (item, existed) = list.item_with_existed(cx, index, id!(Row));
             let selected = row.path == self.selected_path;
             let hovered = self.hover == Some(index) || self.pressed == Some(index);
-            let paint = row_paint(row, search_hit(row, needle), selected, hovered);
+            let paint = row_paint(row, row.direct_search_hit, selected, hovered);
             if !existed || self.painted.get(index).copied().flatten() != Some(paint) {
                 apply_row_paint(cx, &item, row.kind, paint);
                 remember_slot(&mut self.painted, index, paint);
@@ -947,18 +943,6 @@ fn style_value_kind(cx: &mut Cx, mut kind: LabelRef, value_kind: &str) {
     }
 }
 
-fn search_hit(row: &VisibleNode, needle: &str) -> bool {
-    !needle.is_empty()
-        && [
-            row.label.as_str(),
-            row.path.as_str(),
-            row.preview.as_str(),
-            row.kind,
-        ]
-        .iter()
-        .any(|field| field.to_lowercase().contains(needle))
-}
-
 fn reveal_difference(
     record: Option<&InvestigationRecord>,
     search: &str,
@@ -999,6 +983,7 @@ mod tests {
             label: "a".to_owned(),
             kind,
             preview: String::new(),
+            direct_search_hit: false,
             depth: 1,
             expandable: false,
             expanded: false,
