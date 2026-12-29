@@ -16,6 +16,29 @@ fn registry() -> TestResult<SchemaRegistry> {
     Ok(SchemaRegistry::from_complete(&catalog)?)
 }
 
+fn catalog_request(operation: &str) -> TestResult<Vec<u8>> {
+    use inventory_core::catalog::runtime::{BindingSource, BindingValue};
+    use inventory_core::record::{Key, Record, Value};
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog");
+    let bytes = std::fs::read(path)?;
+    let catalog = CompleteCatalog::from_bytes(&bytes)?;
+    let plan = catalog
+        .plans()
+        .iter()
+        .find(|plan| plan.service_name() == "ec2" && plan.operation_name() == operation)
+        .ok_or("catalog plan absent")?;
+    let mut fields = std::collections::BTreeMap::new();
+    for binding in plan.bindings() {
+        let BindingSource::Fixed(BindingValue::Boolean(value)) = &binding.source else {
+            return Err("fixture only encodes fixed boolean catalog bindings".into());
+        };
+        let field = *binding.path.first().ok_or("binding path is empty")?;
+        fields.insert(Key::Field(field), Value::Bool(*value));
+    }
+    Ok(Record::encode(&Value::Map(fields))?.into_bytes())
+}
+
 fn full_plan(account: &AccountId, catalog_digest: [u8; 32]) -> TestResult<SweepPlan> {
     let scope = ScopeKey::new(
         account.clone(),
@@ -253,7 +276,7 @@ async fn child_admission_persists_validated_root_lineage() -> TestResult {
             sweep.clone(),
             root.clone(),
             None,
-            Vec::new(),
+            catalog_request("DescribeInstances")?,
         )?])
         .await?;
     let lease = store
@@ -267,7 +290,12 @@ async fn child_admission_persists_validated_root_lineage() -> TestResult {
         OperationId::parse("DescribeVolumes")?,
         None,
     )?;
-    let child = WorkSpec::new(sweep.clone(), child_scope.clone(), None, Vec::new())?;
+    let child = WorkSpec::new(
+        sweep.clone(),
+        child_scope.clone(),
+        None,
+        catalog_request("DescribeVolumes")?,
+    )?;
     store
         .commit_page(PageCommit {
             lease,
@@ -334,7 +362,7 @@ async fn admitted_child_keeps_full_plan_root_identity() -> TestResult {
             sweep.clone(),
             root.clone(),
             None,
-            Vec::new(),
+            catalog_request("DescribeInstances")?,
         )?])
         .await?;
     let lease = store
@@ -360,7 +388,7 @@ async fn admitted_child_keeps_full_plan_root_identity() -> TestResult {
             sweep.clone(),
             child.clone(),
             None,
-            Vec::new(),
+            catalog_request("DescribeVolumes")?,
         )?],
         done: true,
         observed_at_ms: 2,
