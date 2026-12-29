@@ -85,7 +85,8 @@ impl ViewTransform {
         let Some(fit) = Self::fit_scale(rect, width, height) else {
             return Self::default();
         };
-        let scale = f64::from(fit.clamp(MIN_SCALE, max_scale.min(MAX_SCALE)));
+        let ceiling = max_scale.clamp(MIN_SCALE, MAX_SCALE);
+        let scale = f64::from(fit.clamp(MIN_SCALE, ceiling));
         let content = dvec2(f64::from(width) * scale, f64::from(height) * scale);
         Self {
             scale: f32_of(scale),
@@ -297,6 +298,12 @@ mod tests {
     fn given_drawn_extent_inside_layout_when_root_on_right_then_drawn_edge_meets_canvas() {
         let offset = super::overflow_pan(930.0, 100.0, 1_050.0, 900.0, 24.0);
         assert!((offset - (930.0 - 1_050.0 - 24.0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn given_cap_below_the_minimum_scale_when_fit_capped_then_zoom_is_the_minimum() {
+        let view = ViewTransform::fit_capped(screen(), 200.0, 100.0, super::MIN_SCALE / 2.0);
+        assert!((view.scale - super::MIN_SCALE).abs() < 1e-6);
     }
 
     #[test]
