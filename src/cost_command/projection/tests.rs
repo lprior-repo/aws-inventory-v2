@@ -349,6 +349,29 @@ fn rounded_costs_are_flagged_and_timestamps_read_from_plain_int64() -> Result<()
 }
 
 #[test]
+fn only_cost_rounding_sets_the_cost_rounded_flag() -> Result<(), Reason> {
+    let row = project(&[
+        (Slot::Amount, Field::Double(-12.34)),
+        (
+            Slot::UsageAmount,
+            Field::Double(0.000_000_953_674_316_406_25),
+        ),
+    ])?;
+    assert_eq!(row.amount.as_deref(), Some("-12.34"));
+    assert_eq!(row.usage_amount.as_deref(), Some("0.0000009537"));
+    assert!(!row.cost_rounded);
+
+    let row = project(&[
+        (Slot::Amount, Field::Double(-2.5e-10)),
+        (Slot::UsageAmount, Field::Double(123.25)),
+    ])?;
+    assert_eq!(row.amount.as_deref(), Some("-0.0000000002"));
+    assert_eq!(row.usage_amount.as_deref(), Some("123.25"));
+    assert!(row.cost_rounded);
+    Ok(())
+}
+
+#[test]
 fn a_row_with_the_wrong_shape_is_unreadable() -> Result<(), Reason> {
     let projection = plan(&[], &[])?;
     let short = Row::new(vec![(
