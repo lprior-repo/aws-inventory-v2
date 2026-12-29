@@ -673,7 +673,10 @@ fn report_error(kind: FinanceAttributionReportErrorKind) -> FinanceAttributionRe
 
 #[cfg(test)]
 mod tests {
-    use super::{AttributionCoverageState, FinanceAttributionReportError, FinanceComputeTotal, merge_compute_currency};
+    use super::{
+        AttributionCoverageState, FinanceAttributionReportError, FinanceComputeTotal,
+        merge_compute_currency,
+    };
 
     fn total(amount: i128) -> FinanceComputeTotal {
         FinanceComputeTotal {
@@ -690,8 +693,7 @@ mod tests {
 
     #[test]
     fn compute_currency_total_is_independent_of_signed_prefix_order()
-        -> Result<(), FinanceAttributionReportError>
-    {
+    -> Result<(), FinanceAttributionReportError> {
         let max = i128::MAX;
         for amounts in [
             [max, 1, -max],
@@ -703,8 +705,18 @@ mod tests {
         ] {
             let group = amounts.map(total);
             let merged = merge_compute_currency(&group, true)?;
-            assert_eq!((merged.observed, merged.matched, merged.unresolved), (1, 0, 1));
-            assert_eq!((merged.observed_lines, merged.matched_lines, merged.unresolved_lines), (3, 0, 3));
+            assert_eq!(
+                (merged.observed, merged.matched, merged.unresolved),
+                (1, 0, 1)
+            );
+            assert_eq!(
+                (
+                    merged.observed_lines,
+                    merged.matched_lines,
+                    merged.unresolved_lines
+                ),
+                (3, 0, 3)
+            );
         }
         assert!(merge_compute_currency(&[total(max), total(1)], true).is_err());
         Ok(())
