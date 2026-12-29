@@ -15,6 +15,10 @@ pub const LABEL_FIT_SCALE: f32 = 0.7;
 pub const LARGE_LABEL_FIT_SCALE: f32 = 0.6;
 pub const GRID_FIT_MAX_SCALE: f32 = 1.25;
 
+fn bounded_max_scale(max_scale: f32) -> f32 {
+    max_scale.min(MAX_SCALE).max(MIN_SCALE)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ViewTransform {
     pub scale: f32,
@@ -89,7 +93,7 @@ impl ViewTransform {
         let Some(fit) = Self::fit_scale(rect, width, height) else {
             return Self::default();
         };
-        let ceiling = max_scale.clamp(MIN_SCALE, MAX_SCALE);
+        let ceiling = bounded_max_scale(max_scale);
         let scale = f64::from(fit.clamp(MIN_SCALE, ceiling));
         let content = dvec2(f64::from(width) * scale, f64::from(height) * scale);
         Self {
@@ -179,7 +183,7 @@ impl ViewTransform {
         let avail_h = (rect.size.y - margin).max(1.0);
         let scale = (avail_w / f64::from(width))
             .min(avail_h / f64::from(height))
-            .clamp(f64::from(MIN_SCALE), f64::from(max_scale.min(MAX_SCALE)));
+            .clamp(f64::from(MIN_SCALE), f64::from(bounded_max_scale(max_scale)));
         let centre_x = f64::from(x) + f64::from(width) * 0.5;
         let centre_y = f64::from(y) + f64::from(height) * 0.5;
         Self {
@@ -314,6 +318,32 @@ mod tests {
     #[test]
     fn given_cap_below_the_minimum_scale_when_fit_capped_then_zoom_is_the_minimum() {
         let view = ViewTransform::fit_capped(screen(), 200.0, 100.0, super::MIN_SCALE / 2.0);
+        assert!((view.scale - super::MIN_SCALE).abs() < 1e-6);
+    }
+
+    #[test]
+    fn nonfinite_caps_are_equivalent_to_finite_bounds() {
+        let bounds = [0.0, 0.0, 200.0, 100.0];
+        for (cap, expected) in [
+            (f32::NAN, super::MAX_SCALE),
+            (f32::INFINITY, super::MAX_SCALE),
+            (f32::NEG_INFINITY, super::MIN_SCALE),
+        ] {
+            assert_eq!(
+                ViewTransform::fit_capped(screen(), 200.0, 100.0, cap),
+                ViewTransform::fit_capped(screen(), 200.0, 100.0, expected)
+            );
+            assert_eq!(
+                ViewTransform::frame(screen(), bounds, cap),
+                ViewTransform::frame(screen(), bounds, expected)
+            );
+        }
+    }
+
+    #[test]
+    fn frame_caps_below_minimum_use_minimum_scale() {
+        let bounds = [0.0, 0.0, 200.0, 100.0];
+        let view = ViewTransform::frame(screen(), bounds, super::MIN_SCALE / 2.0);
         assert!((view.scale - super::MIN_SCALE).abs() < 1e-6);
     }
 
