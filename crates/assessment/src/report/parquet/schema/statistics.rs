@@ -67,14 +67,21 @@ impl ParquetReportPlan {
     }
 
     pub const fn schema(&self, family: SchemaFamily) -> Schema<'static> {
-        CURRENT_PARQUET_SCHEMA.schema(family)
+        self.schema_version.spec().schema(family)
     }
 }
 
 pub fn prepare_report<'view, 'data>(
     view: &'view AssessmentView<'data>,
 ) -> Result<ParquetReportPlan, SchemaError> {
-    let batch = project_view(view)?;
+    prepare_report_for_version(view, CURRENT_PARQUET_SCHEMA_VERSION)
+}
+
+pub fn prepare_report_for_version<'view, 'data>(
+    view: &'view AssessmentView<'data>,
+    version: ParquetSchemaVersion,
+) -> Result<ParquetReportPlan, SchemaError> {
+    let batch = project_view_for_version(view, version)?;
     prepare_projected_batch(&batch)
 }
 
@@ -82,7 +89,19 @@ pub fn prepare_report_with_resource_metadata<'view, 'data>(
     view: &'view AssessmentView<'data>,
     resource_metadata: &'view [ParquetResourceMetadata<'data>],
 ) -> Result<ParquetReportPlan, SchemaError> {
-    let batch = project_view_with_resource_metadata(view, resource_metadata)?;
+    prepare_report_with_resource_metadata_for_version(
+        view,
+        resource_metadata,
+        CURRENT_PARQUET_SCHEMA_VERSION,
+    )
+}
+
+pub fn prepare_report_with_resource_metadata_for_version<'view, 'data>(
+    view: &'view AssessmentView<'data>,
+    resource_metadata: &'view [ParquetResourceMetadata<'data>],
+    version: ParquetSchemaVersion,
+) -> Result<ParquetReportPlan, SchemaError> {
+    let batch = project_view_with_resource_metadata_for_version(view, resource_metadata, version)?;
     prepare_projected_batch(&batch)
 }
 
@@ -112,7 +131,7 @@ fn prepare_projected_batch(batch: &ParquetBatch<'_, '_>) -> Result<ParquetReport
         coverage_column_known,
     )?;
     Ok(ParquetReportPlan {
-        schema_version: CURRENT_PARQUET_SCHEMA_VERSION,
+        schema_version: batch.schema_version(),
         resource,
         finding,
         finding_summary,
@@ -202,7 +221,8 @@ fn finding_column_known(row: &ParquetFindingRow<'_>, name: &str) -> Option<bool>
         | "finding.amount_basis"
         | "finding.evidence_source"
         | "finding.observed_at_ms"
-        | "finding.next_action" => Some(true),
+        | "finding.next_action"
+        | "finding.section_id" => Some(true),
         "finding.amount_micros" => Some(row.amount_micros().is_some()),
         "finding.eligibility" => Some(row.eligibility().is_some()),
         "finding.scope_id" => Some(row.scope_id().is_some()),
