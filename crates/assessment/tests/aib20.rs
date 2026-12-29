@@ -281,7 +281,11 @@ fn unrepresentable_drift_retains_observed_period_amounts() -> TestResult {
     let second = point_at(points, 1, "missing second observed point")?;
     let expected = 100_000_000_000_000_000_000_000_000_000_000_000_000_i128;
     require_eq(&observed_units(first)?, &expected, "first amount retained")?;
-    require_eq(&observed_units(second)?, &-expected, "second amount retained")?;
+    require_eq(
+        &observed_units(second)?,
+        &-expected,
+        "second amount retained",
+    )?;
     require_eq(
         &second.drift(),
         &Drift::Unavailable(DriftUnavailable::Overflow),
