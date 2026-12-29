@@ -63,6 +63,7 @@ impl App {
             let accepted_filter = self.filter(cx);
             self.sync_filter_inputs(cx, &accepted_filter);
         } else {
+            self.navigation.pending = None;
             self.map_history.clear();
             if crate::data::deployed_only() {
                 self.topology_worker.set_deployment_count(None);
@@ -127,6 +128,7 @@ impl App {
         if self.shutting_down {
             return false;
         }
+        self.navigation.pending = None;
         if self.explore_active() {
             let changed = self.explore_select_row(cx, row);
             self.refresh(cx);

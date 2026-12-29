@@ -90,23 +90,27 @@ impl Controls {
 }
 
 impl App {
+    pub(in crate::app) fn back_from_relation(&mut self, cx: &mut Cx) {
+        self.clear_member_search(cx);
+        if let Some(previous) = self.ontology.return_selection.take() {
+            self.ontology.selection = previous.selection;
+            self.ontology.panel = previous.panel;
+            self.ontology.resource_page = previous.page;
+            self.ontology.resource_query = previous.query;
+            self.ui
+                .text_input(cx, ids!(ontology_member_search))
+                .set_text(cx, &self.ontology.resource_query);
+        } else {
+            self.ontology.selection = Selection::default();
+        }
+        self.ontology.prune_selection();
+        self.reset_panel_scroll(cx);
+        self.sync_ontology(cx);
+    }
+
     pub(super) fn handle_ontology_pages(&mut self, cx: &mut Cx, actions: &Actions) -> bool {
         if self.ui.button(cx, ids!(ontology_back)).clicked(actions) {
-            self.clear_member_search(cx);
-            if let Some(previous) = self.ontology.return_selection.take() {
-                self.ontology.selection = previous.selection;
-                self.ontology.panel = previous.panel;
-                self.ontology.resource_page = previous.page;
-                self.ontology.resource_query = previous.query;
-                self.ui
-                    .text_input(cx, ids!(ontology_member_search))
-                    .set_text(cx, &self.ontology.resource_query);
-            } else {
-                self.ontology.selection = Selection::default();
-            }
-            self.ontology.prune_selection();
-            self.reset_panel_scroll(cx);
-            self.sync_ontology(cx);
+            self.back_from_relation(cx);
             return true;
         }
         if TYPES.action(&self.ui, cx, actions, &mut self.ontology.relation_page)

@@ -77,11 +77,11 @@ script_mod! {
                                 width: Fit height: Fit
                                 flow: Right spacing: 16
                                 align: Align{y: 0.5}
-                                RoundedView{
-                                    width: 34 height: 34 align: Align{x: 0.5 y: 0.5}
-                                    draw_bg.color: mod.tokens.surface_hover
-                                    draw_bg.border_radius: 10
-                                    Label{text: "A" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_bold}
+                                workspace_back := mod.widgets.InspectorAction{
+                                    height: 30
+                                    text: "Back"
+                                    icon_walk: Walk{width: 14. height: 14.}
+                                    draw_icon +: {svg: crate_resource("makepad_widgets:resources/icons/back.svg")}
                                 }
                                 Label{
                                     width: Fit height: Fit

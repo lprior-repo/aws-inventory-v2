@@ -428,6 +428,8 @@ cargo run -p cmdb-ui -- --database-env INVENTORY_POSTGRES_URL
 
 `--database URL` takes the connection string directly, and `--database-env NAME` reads it from an environment variable. `--help` lists the remaining options.
 
+Use **Back** at the upper left to retrace your steps across the workspace. On macOS, press **Command + [**. Back first steps out of an open relationship pair or returns to the preceding node in the explorer. It can then return you to the previous tab, service scope or filtered list. The viewer keeps up to 64 locations in memory and clears them when you switch data sources.
+
 A direct desktop launch opens **Overview** for deployed resources. Set `CMDB_UI_START_VIEW=inventory` for **Inventory** or `CMDB_UI_START_VIEW=estate` for the unsampled **Estate** map. In Overview, select a resource kind, region or account to drill down. Search, facets and saved views keep the selected record class. **Clear filters** restores the startup class.
 
 The default `CMDB_UI_RECORDS=deployed-only` keeps raw record controls hidden. Double-click an Inventory row to explore relationships. Right-click a resource on the table, Estate or relationship graph to inspect it in Inventory. Refresh in Inventory clears filters. Use **Shared tags** in Estate and Ontology to see exact key/value memberships. Click a tag hub on Estate to open its members. **Dependencies** returns to resource links. Collection status counts API checks separately.

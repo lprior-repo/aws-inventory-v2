@@ -59,7 +59,7 @@ pub(crate) enum KindPanel {
     Members,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ReturnPoint {
     pub selection: Selection,
     pub page: usize,

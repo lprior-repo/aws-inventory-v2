@@ -373,6 +373,9 @@ impl App {
             self.open_account_scope(cx);
             return;
         }
+        if !self.kind_center().is_some_and(|node| node.kind == kind) {
+            self.remember_location(cx);
+        }
         self.clear_kind_search(cx);
         self.ontology.view = KindView::Around(kind.clone());
         self.select_ontology_kind(cx, Some(kind));
@@ -515,6 +518,7 @@ impl App {
     }
 
     fn sync_ontology_panel(&mut self, cx: &mut Cx) {
+        self.sync_back(cx);
         self.ui
             .widget(cx, ids!(ontology_note))
             .set_visible(cx, false);
@@ -929,6 +933,7 @@ impl App {
             return;
         }
         if self.ui.button(cx, ids!(ontology_lens)).clicked(actions) {
+            self.remember_location(cx);
             self.clear_kind_search(cx);
             self.ontology.view = KindView::All;
             self.select_ontology_kind(cx, None);
@@ -1183,6 +1188,17 @@ impl App {
         self.ontology.relation_page = 0;
     }
 
+    pub(super) fn sync_restored_schema(&mut self, cx: &mut Cx) {
+        self.ontology.prune_selection();
+        if self.ontology.find_query.is_empty() {
+            self.ontology.find_matches.clear();
+            self.set_find_count(cx, "");
+        } else {
+            self.refresh_kind_matches(cx);
+        }
+        self.sync_ontology(cx);
+    }
+
     fn refresh_kind_matches(&mut self, cx: &mut Cx) {
         let query = self.ontology.find_query.trim();
         if query.is_empty() {
@@ -1300,7 +1316,6 @@ impl App {
         {
             let kind = Some(relation.from_kind.clone());
             let class = self.filter(cx).class;
-            self.set_changed_within(cx, ChangedWithin::Any);
             self.open_inventory_filter(
                 cx,
                 Filter {
@@ -1331,7 +1346,6 @@ impl App {
         if self.tag_mode {
             filter.query = format!("tag:{}", self.tag_query.trim());
         }
-        self.set_changed_within(cx, ChangedWithin::Any);
         filter.kind = Some(kind);
         self.open_inventory_filter(cx, filter);
     }

@@ -1049,6 +1049,7 @@ impl App {
             };
             toggle(map.scope(), &service.name)
         };
+        self.remember_location(cx);
         if let Some(mut map) = canvas.borrow_mut::<EstateMap>() {
             map.set_scope(cx, next.as_deref());
         }
@@ -1341,7 +1342,6 @@ impl App {
             OverviewAction::Region(value) => filter.region = Some(value),
             OverviewAction::Kind(value) => filter.kind = Some(value),
         }
-        self.set_changed_within(cx, ChangedWithin::Any);
         self.open_inventory_filter(cx, filter);
     }
 
@@ -1361,7 +1361,6 @@ impl App {
 
     fn open_collection_region(&mut self, cx: &mut Cx, account: String, region: String) {
         let class = self.filter(cx).class;
-        self.set_changed_within(cx, ChangedWithin::Any);
         self.open_inventory_filter(
             cx,
             Filter {
@@ -1374,7 +1373,15 @@ impl App {
     }
 
     pub(super) fn open_inventory_filter(&mut self, cx: &mut Cx, filter: Filter) {
-        self.set_view_mode(cx, ViewMode::Table);
+        let reset_window = !matches!(self.view_mode, ViewMode::Table | ViewMode::Saved)
+            || filter.query.starts_with("id=");
+        if self.view_mode != ViewMode::Table || self.filter(cx) != filter {
+            self.remember_location(cx);
+        }
+        self.show_mode(cx, ViewMode::Table);
+        if reset_window {
+            self.set_changed_within(cx, ChangedWithin::Any);
+        }
         if self.request_filter(cx, filter.clone()) {
             self.sync_filter_inputs(cx, &filter);
         }

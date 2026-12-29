@@ -308,9 +308,6 @@ impl App {
             PaletteItem::Action(action) => self.run_palette_action(cx, action),
             PaletteItem::Resource { key, .. } => self.select_palette_resource(cx, &key),
             PaletteItem::Filter { facet, value, .. } => {
-                if self.view_mode == ViewMode::Overview {
-                    self.set_changed_within(cx, crate::table::ChangedWithin::Any);
-                }
                 let mut filter = self.filter(cx);
                 match facet {
                     Facet::Account => filter.account = Some(value),

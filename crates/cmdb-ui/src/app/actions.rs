@@ -16,6 +16,10 @@ impl MatchEvent for App {
         if self.handle_resource_menu(cx, actions) {
             return;
         }
+        if self.ui.button(cx, ids!(workspace_back)).clicked(actions) {
+            self.navigate_back(cx);
+            return;
+        }
         self.handle_tabs(cx, actions);
         self.handle_palette(cx, actions);
         self.handle_filters(cx, actions);
@@ -45,23 +49,10 @@ impl MatchEvent for App {
         }
         if self.view_mode == ViewMode::Graph && self.topology_graph().is_none() {
             if self.ui.button(cx, ids!(map_back)).clicked(actions) {
-                let Some(previous) = self.back_target() else {
+                if !self.graph_back(cx) {
                     self.set_view_mode(cx, ViewMode::Table);
-                    return;
-                };
-                let already_selected = self
-                    .table(cx)
-                    .borrow::<ResourceTable>()
-                    .and_then(|table| table.selected_row())
-                    .is_some_and(|selected| selected.key == previous.key);
-                if !already_selected {
-                    let accepted = self.request_selection(cx, previous.clone());
-                    if !accepted {
-                        self.map_history.push_back(previous);
-                    }
                 }
-                self.sync_view(cx);
-                self.explore_centre_selected(cx);
+                return;
             }
             let direction = self.ui.select(cx, ids!(map_direction)).changed(actions);
             if let Some(index) = direction {
@@ -272,6 +263,10 @@ impl App {
                 _ => row.kind,
             };
             let mut filter = self.filter(cx);
+            if controls.value(&filter) == Some(value.as_str()) {
+                continue;
+            }
+            self.remember_location(cx);
             *controls.value_mut(&mut filter) = Some(value.clone());
             self.request_filter(cx, filter.clone());
             if self.filter(cx) == filter {
@@ -307,6 +302,7 @@ impl App {
             self.sql_action.invalidate();
             self.sql_action.sync(cx, &self.ui);
             self.map_history.clear();
+            self.navigation = Default::default();
             self.ontology.reset_session();
             self.topology_worker.stop();
             self.topology_worker.set_deployments(None);
@@ -346,6 +342,7 @@ impl App {
                     class
                 };
                 if filter.class != class {
+                    self.remember_location(cx);
                     filter.class = class;
                     self.request_filter(cx, filter);
                 }
@@ -410,6 +407,7 @@ impl App {
                     .and_then(|table| crate::chrome::chip_value(&table, controls, index));
                 if let Some(value) = value {
                     let mut filter = self.filter(cx);
+                    self.remember_location(cx);
                     let slot = controls.value_mut(&mut filter);
                     *slot = (slot.as_ref() != Some(&value)).then_some(value);
                     let input_value = controls.value(&filter).unwrap_or_default().to_owned();
@@ -428,7 +426,14 @@ impl App {
         }
         for &(button, _, window) in &CHANGED_CHIPS {
             if self.ui.button(cx, button).clicked(actions) {
-                self.set_changed_within(cx, window);
+                if self
+                    .table(cx)
+                    .borrow::<ResourceTable>()
+                    .is_some_and(|table| table.changed_within() != window)
+                {
+                    self.remember_location(cx);
+                    self.set_changed_within(cx, window);
+                }
             }
         }
         for controls in &FACET_CONTROLS {
@@ -445,6 +450,7 @@ impl App {
         let clear = self.ui.button(cx, ids!(clear_tags)).clicked(actions);
         if clear || self.ui.button(cx, ids!(remove_last_tag)).clicked(actions) {
             let mut filter = self.filter(cx);
+            self.remember_location(cx);
             if clear {
                 filter.required_tags.clear();
                 filter.tag = None;
@@ -593,6 +599,16 @@ impl App {
             self.handle_palette_key(cx, key.key_code);
             return;
         }
+        if (key.key_code == KeyCode::LBracket && (key.modifiers.logo || key.modifiers.control)
+            || key.key_code == KeyCode::ArrowLeft
+                && key.modifiers.alt
+                && !cx.key_focus_takes_text())
+            && !key.modifiers.shift
+            && !key.is_repeat
+        {
+            self.navigate_back(cx);
+            return;
+        }
         if key.key_code == KeyCode::Escape && self.ui.widget(cx, ids!(search_input)).key_focus(cx) {
             cx.set_key_focus(Area::Empty);
             return;
@@ -707,11 +723,11 @@ impl App {
                 table.apply_filter_result(cx, Filter::initial(), Ok(()));
             }
             match crate::data::start_view() {
-                crate::data::StartView::Overview => self.set_view_mode(cx, ViewMode::Overview),
-                crate::data::StartView::Estate => self.set_view_mode(cx, ViewMode::Estate),
+                crate::data::StartView::Overview => self.show_mode(cx, ViewMode::Overview),
+                crate::data::StartView::Estate => self.show_mode(cx, ViewMode::Estate),
                 crate::data::StartView::EstateSample => {
                     self.estate_sample = true;
-                    self.set_view_mode(cx, ViewMode::Estate);
+                    self.show_mode(cx, ViewMode::Estate);
                 }
                 crate::data::StartView::Inventory => {}
             }

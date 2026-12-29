@@ -75,6 +75,7 @@ impl App {
             (ids!(ontology_tags), ids!(ontology_tag_search))
         };
         if self.ui.button(cx, toggle).clicked(actions) {
+            self.remember_location(cx);
             self.tag_mode = !self.tag_mode;
             self.tag_query.clear();
             for id in [ids!(estate_tag_search), ids!(ontology_tag_search)] {
@@ -96,7 +97,6 @@ impl App {
     }
 
     pub(super) fn open_tag(&mut self, cx: &mut Cx, tag: TagFilter) {
-        self.set_changed_within(cx, ChangedWithin::Any);
         let class = self.filter(cx).class;
         self.open_inventory_filter(
             cx,
@@ -342,7 +342,6 @@ impl App {
             return true;
         };
         if action == live_id!(inspect_resource) {
-            self.set_changed_within(cx, ChangedWithin::Any);
             self.open_inventory_filter(
                 cx,
                 Filter {

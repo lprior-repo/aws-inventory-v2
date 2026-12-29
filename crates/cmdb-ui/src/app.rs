@@ -7,6 +7,7 @@ mod drill;
 mod exploration;
 #[path = "app/frame_harness.rs"]
 mod frame_harness;
+mod navigation;
 mod ontology;
 #[cfg(test)]
 mod paging_tests;
@@ -47,6 +48,8 @@ pub struct App {
     ui: WidgetRef,
     #[rust]
     view_mode: ViewMode,
+    #[rust]
+    navigation: navigation::History,
     #[rust]
     estate_sample: bool,
     #[rust]
@@ -200,6 +203,13 @@ impl App {
     }
 
     fn set_view_mode(&mut self, cx: &mut Cx, mode: ViewMode) {
+        if self.view_mode != mode {
+            self.remember_location(cx);
+        }
+        self.show_mode(cx, mode);
+    }
+
+    fn show_mode(&mut self, cx: &mut Cx, mode: ViewMode) {
         if self.sql_action.is_open() {
             self.sql_action.toggle(cx, &self.ui);
         }
@@ -271,6 +281,7 @@ impl App {
     }
 
     fn sync_view(&mut self, cx: &mut Cx) {
+        self.sync_back(cx);
         self.sync_workspace(cx);
         let graph = self.view_mode == ViewMode::Graph;
         self.sync_panes(cx);
@@ -411,7 +422,9 @@ impl App {
                 error,
             } => {
                 let complete = error.is_none() && !has_more;
+                let finished = !has_more || error.is_some();
                 self.apply_snapshot(cx, counts, rows, total, has_more, error);
+                self.restore_location_selection(cx, finished);
                 self.request_more(cx);
                 if complete {
                     self.start_pending_ontology(cx);
@@ -469,6 +482,7 @@ impl App {
                 if complete {
                     self.start_pending_ontology(cx);
                 }
+                self.restore_location_selection(cx, !has_more || !succeeded);
                 if selection_changed {
                     self.selection_changed_automatically(cx);
                     self.refresh(cx);
