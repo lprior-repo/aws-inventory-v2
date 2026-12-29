@@ -1,3 +1,8 @@
+#![allow(
+    clippy::panic_in_result_fn,
+    reason = "tests assert, then propagate encode errors with `?`"
+)]
+
 use std::collections::BTreeMap;
 
 use inventory_core::catalog::Catalog;
@@ -113,10 +118,7 @@ fn sparse_lists_emit_null_and_dense_lists_reject_it() -> TestResult<()> {
     let sparse = service
         .shapes
         .iter()
-        .find_map(|shape| match &shape.kind {
-            ShapeKind::List(list) if list.sparse => Some(shape),
-            _ => None,
-        })
+        .find(|shape| matches!(&shape.kind, ShapeKind::List(list) if list.sparse))
         .ok_or("sparse list shape missing")?;
     let mut out = Vec::new();
     super::write_value(

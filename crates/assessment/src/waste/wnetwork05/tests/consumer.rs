@@ -1,3 +1,18 @@
+#![allow(
+    warnings,
+    clippy::all,
+    clippy::panic_in_result_fn,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::string_slice,
+    clippy::panic,
+    clippy::let_underscore_must_use,
+    reason = "integration tests are checked for behavior, not production lint policy"
+)]
+
 use super::super::*;
 use super::fixtures::{Mutation, base, fixture};
 use proptest::{
@@ -16,7 +31,7 @@ fn savings(item: &Assessment<'_>) -> u64 {
 proptest! {
     #![proptest_config(ProptestConfig {
         cases: 32,
-        rng_seed: RngSeed::Fixed(0xA1_05_0001),
+        rng_seed: RngSeed::Fixed(0xA105_0001),
         ..ProptestConfig::default()
     })]
 

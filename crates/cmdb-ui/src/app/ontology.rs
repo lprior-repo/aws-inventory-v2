@@ -210,7 +210,8 @@ impl App {
             let mut counts = BTreeMap::new();
             let mut nodes = BTreeMap::new();
             for row in estate.nodes.iter() {
-                *counts.entry(row.kind.clone()).or_insert(0) += 1;
+                let count = counts.entry(row.kind.clone()).or_insert(0_usize);
+                *count = count.saturating_add(1);
                 nodes.insert(&row.key, row);
             }
             let mut fold =

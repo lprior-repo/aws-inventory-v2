@@ -106,7 +106,7 @@ async fn given_mapped_and_unmapped_cfn_kinds_when_command_runs_then_only_unmappe
         concat!(
             "resource\tAWS::Glue::Table\t123456789012\tus-east-1\ttable\n",
             "resource\tAWS::CloudWatch::Alarm\t123456789012\tus-east-1\talarm\n",
-            "resource\tAWS::ControlTower::LandingZone\t123456789012\tus-east-1\tzone\n",
+            "resource\tAWS::Organizations::OrganizationalUnit\t123456789012\tus-east-1\tou\n",
         ),
     )
     .await?;
@@ -114,7 +114,7 @@ async fn given_mapped_and_unmapped_cfn_kinds_when_command_runs_then_only_unmappe
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         String::from_utf8(output.stderr)?,
-        "Cloud Control seeded kinds have no mapped target: [\"AWS::ControlTower::LandingZone\", \"AWS::Glue::Table\"]\n"
+        "Cloud Control seeded kinds have no mapped target: [\"AWS::Glue::Table\", \"AWS::Organizations::OrganizationalUnit\"]\n"
     );
     assert_eq!(output.stdout, Vec::<u8>::new());
     assert!(!fixture.report.try_exists()?);

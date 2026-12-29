@@ -1,3 +1,11 @@
+#![allow(
+    clippy::panic_in_result_fn,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "tests assert, then propagate decode errors with `?`"
+)]
+
 use std::sync::LazyLock;
 
 static BYTES: LazyLock<Result<Vec<u8>, String>> = LazyLock::new(|| {

@@ -554,9 +554,9 @@ impl App {
                 continue;
             }
             if let Some(other) = keys.get(if outgoing { &e.to } else { &e.from }) {
-                *totals
-                    .entry((e.label.clone(), outgoing, other.kind.clone()))
-                    .or_insert(0_usize) += 1;
+                let key = (e.label.clone(), outgoing, other.kind.clone());
+                let count = totals.entry(key).or_insert(0_usize);
+                *count = count.saturating_add(1);
             }
         }
         graph.group_totals = totals

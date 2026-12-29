@@ -151,6 +151,24 @@ pub(super) fn count_f64(value: usize) -> f64 {
     u32::try_from(value).map_or(f64::from(u32::MAX), f64::from)
 }
 
+fn floor_capacity(value: f64) -> usize {
+    if !value.is_finite() || value < 1.0 {
+        return 1;
+    }
+    let capped = value.min(count_f64(usize::MAX));
+    let mut low = 1_usize;
+    let mut high = usize::MAX;
+    while low < high {
+        let mid = low.saturating_add(high.saturating_sub(low).saturating_add(1) / 2);
+        if count_f64(mid) <= capped {
+            low = mid;
+        } else {
+            high = mid.saturating_sub(1);
+        }
+    }
+    low
+}
+
 fn to_f32(value: f64) -> f32 {
     crate::dag::view::f32_of(value)
 }
@@ -303,8 +321,10 @@ impl EstateLayout {
         links.sort_unstable();
         let radii: Vec<f64> = members.iter().map(|&node| self.radius64(node)).collect();
         if members.len() >= 8
-            && self.degree(members[0]) == members.len() - 1
-            && links.len() == members.len() - 1
+            && members
+                .first()
+                .is_some_and(|&hub| self.degree(hub) == members.len().saturating_sub(1))
+            && links.len() == members.len().saturating_sub(1)
         {
             return radial_star(members, &radii);
         }
@@ -593,13 +613,19 @@ fn radial_star(members: Vec<usize>, radii: &[f64]) -> Item {
         .copied()
         .fold(f64::from(DOT_RADIUS), f64::max);
     let pitch = leaf * 2.0 + f64::from(DOT_GAP);
-    let mut radius = radii[0] + leaf + f64::from(DOT_GAP);
+    let hub = match radii.first().copied() {
+        Some(radius) => radius,
+        None => f64::from(DOT_RADIUS),
+    };
+    let mut radius = hub + leaf + f64::from(DOT_GAP);
     let mut local = Vec::with_capacity(members.len());
     local.push([0.0, 0.0]);
     let mut phase = 0.0;
     while local.len() < members.len() {
-        let capacity = (std::f64::consts::PI / (pitch / (2.0 * radius)).asin()).floor() as usize;
-        let count = capacity.max(1).min(members.len() - local.len());
+        let capacity = floor_capacity((std::f64::consts::PI / (pitch / (2.0 * radius)).asin()).floor());
+        let count = capacity
+            .max(1)
+            .min(members.len().saturating_sub(local.len()));
         for n in 0..count {
             let angle = phase + TAU * count_f64(n) / count_f64(count);
             local.push([radius * angle.cos(), radius * angle.sin()]);

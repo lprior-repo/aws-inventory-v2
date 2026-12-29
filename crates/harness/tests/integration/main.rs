@@ -1,3 +1,20 @@
+#![allow(
+    clippy::panic_in_result_fn,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::arithmetic_side_effects,
+    clippy::string_slice,
+    clippy::panic,
+    clippy::needless_borrow,
+    clippy::needless_question_mark,
+    clippy::needless_borrowed_reference,
+    clippy::duplicate_mod,
+    clippy::let_underscore_must_use,
+    clippy::needless_borrows_for_generic_args,
+    reason = "integration tests assert, then propagate fixture errors with `?`"
+)]
+
 mod catalog;
 mod catalog_universal;
 mod cli_contract;

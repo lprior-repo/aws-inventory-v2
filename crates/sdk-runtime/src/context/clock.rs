@@ -57,6 +57,10 @@ impl ServerClock {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::panic_in_result_fn,
+    reason = "tests assert, then propagate clock errors with `?`"
+)]
 mod tests {
     use super::*;
 

@@ -1669,7 +1669,7 @@ mod consumer {
     fn dependency_scope_loss_blocks_publication_until_recovery_for_both_checks() -> TestResult<()> {
         let mut runner = proptest::test_runner::TestRunner::new(ProptestConfig {
             cases: 8,
-            rng_seed: RngSeed::Fixed(0xA105_05),
+            rng_seed: RngSeed::Fixed(0x00A1_0505),
             ..ProptestConfig::default()
         });
         runner

@@ -624,8 +624,7 @@ pub(crate) mod consumer_tests {
         SavingsRow, project_savings_batch, project_savings_observation, project_savings_row,
     };
     use crate::evidence::fact::{
-        AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
-        Finding, ReasonCode,
+        AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, Finding, ReasonCode,
     };
     use crate::evidence::view::{
         AssessmentView, FindingView, ResourceCoverageEvidence, ResourceDenominator,
@@ -641,7 +640,7 @@ pub(crate) mod consumer_tests {
         CheckId, Classification, CleanupGuards, DbEvidence, DbKind, NotAssessedReason,
         REQUIRED_LOOKBACK_HOURS, Rates,
     };
-    use super::{DbObservation, RateAuthority, RateSpecification, sha256};
+    use super::{DbObservation, RateSpecification, sha256};
     use crate::prices::p02::PriceIndex;
 
     const RDS_KIND: &str = "AWS::RDS::DBInstance";

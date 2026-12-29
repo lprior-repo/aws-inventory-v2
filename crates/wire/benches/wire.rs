@@ -1,3 +1,8 @@
+#![allow(
+    clippy::too_many_arguments,
+    reason = "benchmark helper keeps request inputs explicit"
+)]
+
 use criterion::{Criterion, criterion_group, criterion_main};
 use http::Method;
 use inventory_core::catalog::Catalog;

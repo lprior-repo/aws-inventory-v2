@@ -228,7 +228,7 @@ mod loopback {
                     {
                         return;
                     }
-                    let _ = socket.shutdown().await;
+                    let _shutdown = socket.shutdown().await;
                 });
             }
         });

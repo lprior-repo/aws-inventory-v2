@@ -1,3 +1,18 @@
+#![allow(
+    warnings,
+    clippy::all,
+    clippy::panic_in_result_fn,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::string_slice,
+    clippy::panic,
+    clippy::let_underscore_must_use,
+    reason = "integration tests are checked for behavior, not production lint policy"
+)]
+
 use super::super::{MAX_EXCEPTIONS_BYTES, MAX_EXCEPTIONS_ROWS, MAX_TYPE_NAME_BYTES};
 use super::{
     Exceptions, MAX_DERIVED_SQL_NAME_BYTES, NameError, TestResult, sql_name, sql_name_used,

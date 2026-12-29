@@ -27,7 +27,8 @@ pub(super) fn project(estate: &Estate, query: &str) -> Estate {
             }
             let hub = format!("{HUB}{}:{}{}", tag.key.len(), tag.key, tag.value);
             let needed =
-                usize::from(!included.contains(&row.key)) + usize::from(!included.contains(&hub));
+                usize::from(!included.contains(&row.key))
+                    .saturating_add(usize::from(!included.contains(&hub)));
             if edges.len() == MAX_EDGES || MAX_ESTATE_NODES.saturating_sub(nodes.len()) < needed {
                 truncated = true;
                 break 'rows;

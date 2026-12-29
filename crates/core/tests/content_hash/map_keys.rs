@@ -1,3 +1,11 @@
+#![allow(
+    clippy::panic_in_result_fn,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "tests assert, then propagate decode errors with `?`"
+)]
+
 use super::support::{TestResult, excluding, fields, hash};
 use inventory_core::record::*;
 use std::collections::BTreeMap;

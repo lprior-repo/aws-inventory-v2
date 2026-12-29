@@ -98,7 +98,7 @@ fn decode_scope(bytes: &[u8]) -> TestResult<Scope> {
 }
 
 fn take_text(input: &mut &[u8]) -> TestResult<String> {
-    let rest: &[u8] = *input;
+    let rest: &[u8] = input;
     let (length, tail) = rest
         .split_at_checked(4)
         .ok_or("truncated scope text length")?;
