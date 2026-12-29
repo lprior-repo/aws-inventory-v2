@@ -399,6 +399,18 @@ mod tests {
     }
 
     #[test]
+    fn first_seen_buckets_advance_immediately_after_each_day_bound() {
+        for (index, days) in FIRST_SEEN_LIMIT_DAYS.iter().copied().enumerate() {
+            let boundary = NOW.saturating_sub(days.saturating_mul(DAY_MS));
+            assert_eq!(first_seen_bucket(NOW, boundary), index);
+            assert_eq!(
+                first_seen_bucket(NOW, boundary.saturating_sub(1)),
+                index.saturating_add(1)
+            );
+        }
+    }
+
+    #[test]
     fn given_a_real_value_named_other_then_it_is_still_clickable_and_the_folded_row_is_not() {
         let mut rows = vec![row("prod", "us-east-1", "AWS::S3::Bucket", true)];
         rows.push(row("Other", "us-east-1", "AWS::S3::Bucket", true));
