@@ -1386,3 +1386,69 @@ fn empty_file_is_a_provenance_only_unknown_not_an_empty_bill() -> Result<(), Box
     );
     Ok(())
 }
+
+#[test]
+fn attribution_currency_totals_accept_representable_signed_cancellation()
+-> Result<(), Box<dyn Error>> {
+    let max = "17014118346046923173168730371.5884105727";
+    let negative_max = "-17014118346046923173168730371.5884105727";
+    let one = "0.0000000001";
+    for graph_coverage in [SnapshotCoverage::Complete, SnapshotCoverage::Partial] {
+        with_graph_coverage(graph_coverage, |catalog, graph, index| {
+            let expected_state = if graph_coverage == SnapshotCoverage::Complete {
+                AttributionCoverageState::Complete
+            } else {
+                AttributionCoverageState::Partial
+            };
+            for [a, b, c] in [
+                [max, one, negative_max],
+                [max, negative_max, one],
+                [one, max, negative_max],
+                [one, negative_max, max],
+                [negative_max, max, one],
+                [negative_max, one, max],
+            ] {
+                let mut second = cur_row(2, Some(RESOURCE_ID), b);
+                second.usage = Some("BoxUsage:m7i.xlarge");
+                let mut third = cur_row(3, Some(RESOURCE_ID), c);
+                third.usage = Some("BoxUsage:m7i.2xlarge");
+                let rows = [cur_row(1, Some(RESOURCE_ID), a), second, third];
+                let file = BillFile::ingest("coverage-signed-cancellation", &rows)?;
+                let bill = reconcile_bill(std::slice::from_ref(&file))?;
+                let report = attribute_reconciliation(&bill, catalog, graph, index)?;
+                let coverage =
+                    assess_attribution_coverage(AttributionCoverageInput::Reconciled(&report))?;
+                assert_eq!(coverage.key_totals().len(), 3);
+                assert_eq!(coverage.evidence().matched_lines(), 3);
+                assert_eq!(coverage.evidence().unresolved_lines(), 0);
+                assert_eq!(coverage.state(), expected_state);
+                let totals = coverage.totals()?;
+                assert_eq!(totals.len(), 1);
+                let total = totals.first().ok_or("missing USD total")?;
+                assert_eq!(total.currency(), Currency::USD);
+                assert_eq!(total.state(), expected_state);
+                assert_eq!(total.evidence().observed_lines(), 3);
+                assert_eq!(total.observed(), Money::new(1, Currency::USD));
+                assert_eq!(total.matched(), Money::new(1, Currency::USD));
+                assert_eq!(total.unresolved(), Money::new(0, Currency::USD));
+            }
+            let mut second = cur_row(2, Some(RESOURCE_ID), one);
+            second.usage = Some("BoxUsage:m7i.xlarge");
+            let rows = [cur_row(1, Some(RESOURCE_ID), max), second];
+            let file = BillFile::ingest("coverage-real-overflow", &rows)?;
+            let bill = reconcile_bill(std::slice::from_ref(&file))?;
+            let report = attribute_reconciliation(&bill, catalog, graph, index)?;
+            let coverage =
+                assess_attribution_coverage(AttributionCoverageInput::Reconciled(&report))?;
+            assert_eq!(coverage.key_totals().len(), 2);
+            assert!(matches!(
+                coverage.totals(),
+                Err(AttributionCoverageError::Amount(
+                    inventory_assessment::prices::p01::PriceError::Overflow
+                ))
+            ));
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
