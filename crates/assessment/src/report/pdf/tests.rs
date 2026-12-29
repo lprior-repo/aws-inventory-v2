@@ -117,3 +117,18 @@ fn wrapping_keeps_the_separator_before_a_word_wider_than_a_line() {
     let joined: String = lines.concat();
     assert_eq!(joined, format!("ab {}", "m".repeat(70)));
 }
+
+#[test]
+fn pdf_binary_identifiers_do_not_alias_literal_escape_sequences() -> Result<(), PdfError> {
+    let control = [serde_json::json!(0)];
+    let literal = [92, 120, 48, 48].map(|byte| serde_json::json!(byte));
+    let plain = [97, 32, 98].map(|byte| serde_json::json!(byte));
+    let escaped = super::safe_byte_text(&control, "rule_id")?;
+    let literal_text = super::safe_byte_text(&literal, "rule_id")?;
+    assert_eq!(escaped, r"\x00");
+    assert_eq!(literal_text, r"\x5Cx00");
+    assert_ne!(escaped, literal_text);
+    assert_eq!(super::safe_byte_text(&plain, "rule_id")?, "a b");
+    assert_ne!(page_content(&[escaped])?, page_content(&[literal_text])?);
+    Ok(())
+}
