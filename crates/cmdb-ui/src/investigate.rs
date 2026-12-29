@@ -35,6 +35,10 @@ fn status_role(state: PanelState) -> StatusRole {
     }
 }
 
+fn comparison_band_visible(pinned: bool) -> bool {
+    pinned
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum PanelState {
     #[default]
@@ -486,12 +490,14 @@ impl InvestigationPanel {
         let pinned_any = pinned.is_some();
         let difference = self.differences.get(self.difference_index);
         let differing = difference.is_some();
+        let comparison_visible = comparison_band_visible(pinned_any);
         for id in [
             ids!(comparison_identity),
+            ids!(comparison_summary),
             ids!(clear_comparison),
             ids!(trace_comparison),
         ] {
-            view.widget(cx, id).set_visible(cx, pinned_any);
+            view.widget(cx, id).set_visible(cx, comparison_visible);
         }
         for id in [
             ids!(diff_position),
@@ -1030,6 +1036,12 @@ mod tests {
         assert_eq!(status_role(PanelState::Oversized), StatusRole::Warning);
         assert_eq!(status_role(PanelState::Missing), StatusRole::Danger);
         assert_eq!(status_role(PanelState::Failed), StatusRole::Danger);
+    }
+
+    #[test]
+    fn given_no_pinned_resource_when_the_comparison_band_is_decided_then_it_stays_hidden() {
+        assert!(!comparison_band_visible(false));
+        assert!(comparison_band_visible(true));
     }
     use inventory_core::record::{Key, Value};
     use std::collections::BTreeMap;

@@ -989,18 +989,26 @@ impl App {
         self.ui
             .widget(cx, ids!(explore_retry))
             .set_visible(cx, failed);
+        let limit = if self.explore.is_empty() {
+            None
+        } else {
+            canvas::limit_note(self.explore.node_count(), self.explore.held())
+        };
         let status = if failed {
             "Relationships did not load. Retry seeds it again.".to_owned()
         } else if self.explore.is_empty() {
             String::new()
         } else {
             let totals: Totals = canvas::totals(&self.explore);
-            let limit = canvas::limit_note(self.explore.node_count(), self.explore.held());
             canvas::status_text(totals, self.explore.any_truncated(), limit)
         };
-        self.ui
-            .label(cx, ids!(explore_status))
-            .set_text(cx, &status);
+        let mut status_label = self.ui.label(cx, ids!(explore_status));
+        status_label.set_text(cx, &status);
+        if canvas::status_uses_warning(limit) {
+            script_apply_eval!(cx, status_label, { draw_text +: { color: mod.tokens.warning } });
+        } else {
+            script_apply_eval!(cx, status_label, { draw_text +: { color: mod.tokens.text_secondary } });
+        }
         let selected = self.selected_row(cx).map(|row| row.key);
         let pinned = match (marks, selected.as_deref()) {
             (Some(marks), Some(key)) => marks.pinned.contains(key),

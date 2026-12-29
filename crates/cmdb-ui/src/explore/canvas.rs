@@ -144,6 +144,10 @@ pub fn limit_note(drawn: usize, held: usize) -> Option<&'static str> {
     }
 }
 
+pub fn status_uses_warning(limit: Option<&str>) -> bool {
+    limit.is_some()
+}
+
 pub fn status_text(totals: Totals, truncated: bool, limit: Option<&str>) -> String {
     let mut text = format!(
         "{} resources · {} relationships · {} expanded",
@@ -311,6 +315,12 @@ mod tests {
     fn given_limit_cleared_by_collapsing_when_noted_again_then_the_note_goes() {
         assert!(limit_note(NODE_LIMIT, 100).is_some());
         assert_eq!(limit_note(NODE_LIMIT - 1, 100), None);
+    }
+
+    #[test]
+    fn given_a_limit_note_when_status_is_coloured_then_the_warning_token_applies() {
+        assert!(status_uses_warning(Some(DRAWN_LIMIT_NOTE)));
+        assert!(!status_uses_warning(None));
     }
 
     #[test]
