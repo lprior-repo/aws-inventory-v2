@@ -5,7 +5,13 @@ pub(crate) fn glide(current: f64, target: f64, dt: f64) -> f64 {
     if !dt.is_finite() || dt <= 0.0 || !current.is_finite() || !target.is_finite() {
         return target;
     }
-    let next = current + (target - current) * (1.0 - (-GLIDE_RATE * dt).exp());
+    let weight = 1.0 - (-GLIDE_RATE * dt).exp();
+    // Opposite-sign finite endpoints can have an unrepresentable difference.
+    let next = if current.is_sign_negative() != target.is_sign_negative() {
+        current * (1.0 - weight) + target * weight
+    } else {
+        current + (target - current) * weight
+    };
     if (target - next).abs() <= LAND_PX {
         target
     } else {
@@ -46,6 +52,16 @@ mod tests {
         assert!(next < 100.0, "did not overshoot: {next}");
         let later = glide(next, 100.0, 1.0 / 60.0);
         assert!(later > next && later < 100.0, "still approaching: {later}");
+    }
+
+    #[test]
+    fn opposite_extreme_finite_endpoints_glide_without_overflow() {
+        for (current, target) in [(f64::MAX, -f64::MAX), (-f64::MAX, f64::MAX)] {
+            let next = glide(current, target, 1.0 / 60.0);
+            assert!(next.is_finite());
+            assert!(next > current.min(target));
+            assert!(next < current.max(target));
+        }
     }
 
     #[test]
