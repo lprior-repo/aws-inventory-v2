@@ -51,11 +51,11 @@ fn read_other<'a>(d: &mut Decoder<'a>, found: Type) -> Result<ValueRef<'a>, Reco
 fn read_container<'a>(d: &mut Decoder<'a>) -> Result<ValueRef<'a>, RecordError> {
     let is_map = d.datatype()? == Type::Map;
     let offset = d.position();
+    super::skip::value(d)?;
     let bytes = d
         .input()
-        .get(offset..)
+        .get(offset..d.position())
         .ok_or(RecordError::Missing { offset })?;
-    super::skip::value(d)?;
     Ok(if is_map {
         ValueRef::Map(MapRef { bytes })
     } else {
