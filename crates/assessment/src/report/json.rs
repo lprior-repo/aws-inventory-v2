@@ -2115,8 +2115,6 @@ fn validate_resource_denominators(
     if coverage.get("unknown_resources").and_then(Value::as_u64) != Some(counts.unknown_resources) {
         return Err(JsonError::InvalidField("unknown_resources"));
     }
-    // Mirror ViewBuilder's uncollected-population case: an empty resource list
-    // is not a known zero population while an expected scope is unobserved.
     let population_not_collected = resources.is_empty()
         && resource_denominator_counts(coverage, "eligible_resources")?.is_none()
         && resource_denominator_counts(coverage, "default_resources")?.is_none()
