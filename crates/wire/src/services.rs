@@ -208,6 +208,17 @@ impl<'catalog> Services<'catalog> {
     }
 
     pub fn from_runtime(runtime: &RuntimeCatalog<'catalog>) -> Result<Self, WireError> {
+        Self::from_runtime_with_gate(runtime, true)
+    }
+
+    pub fn from_runtime_seed(runtime: &RuntimeCatalog<'catalog>) -> Result<Self, WireError> {
+        Self::from_runtime_with_gate(runtime, false)
+    }
+
+    fn from_runtime_with_gate(
+        runtime: &RuntimeCatalog<'catalog>,
+        require_gate: bool,
+    ) -> Result<Self, WireError> {
         let mut slots: Box<[_]> = runtime
             .service_views()
             .iter()
@@ -233,7 +244,7 @@ impl<'catalog> Services<'catalog> {
         }
         Ok(Self {
             slots,
-            require_gate: true,
+            require_gate,
         })
     }
 
@@ -547,6 +558,13 @@ mod tests {
         let mutation = services.call("cloudformation", "CreateStack")?;
         if mutation.gated {
             return Err("CreateStack unexpectedly carried a read gate".into());
+        }
+        let seed = crate::Services::from_runtime_seed(&runtime)?;
+        if seed.requires_gate() {
+            return Err("seed services unexpectedly require a read gate".into());
+        }
+        if !services.requires_gate() {
+            return Err("runtime services lost the read gate requirement".into());
         }
         Ok(())
     }
