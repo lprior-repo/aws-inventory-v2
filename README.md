@@ -270,8 +270,10 @@ CloudFormation templates must be JSON. Files over 64 MiB are refused.
 ### Total a CUR 2.0 cost export
 
 `cost` reads one billing period of an AWS Data Exports CUR 2.0 Parquet export
-from local disk, with no AWS calls, and prints totals per currency, with each
-currency split by usage account, region and charge category:
+from local disk, with no AWS calls. Totals are sums of
+`line_item_unblended_cost` per currency, split by usage account, region and
+charge category. The command does not use optional standardized billed or
+effective cost columns and does not verify a payable invoice:
 
 ```sh
 aws s3 sync s3://billing-bucket/cur/cost-export ./cost-export
