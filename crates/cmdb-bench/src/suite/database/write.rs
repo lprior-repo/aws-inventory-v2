@@ -179,12 +179,23 @@ pub(super) async fn seed_works(
         .and_then(|index| async move {
             let sweep = phase.pipeline().sweep(index)?;
             let scope = data::scope(index)?;
+            let work = WorkSpec::new(sweep.clone(), scope.clone(), None, Vec::new())?;
+            let selection = inventory_engine::inventory::SweepSelection::from_dimensions(
+                inventory_engine::inventory::SweepSelectionMode::Full,
+                scope.account().clone(),
+                inventory_engine::inventory::SweepPartition::Aws,
+                Vec::new(),
+                &[],
+            )?;
+            let plan = inventory_engine::inventory::SweepPlan::new(
+                selection,
+                *store.registry().digest(),
+                std::iter::once(work.scope()),
+            )?;
             store
-                .create_sweep_manifest(&sweep, scope.account().as_str())
+                .create_sweep_manifest_with_plan(&sweep, scope.account(), &plan)
                 .await?;
-            store
-                .seed_works(&[WorkSpec::new(sweep.clone(), scope, None, Vec::new())?])
-                .await?;
+            store.seed_works(&[work]).await?;
             Ok(sweep)
         })
         .try_collect()

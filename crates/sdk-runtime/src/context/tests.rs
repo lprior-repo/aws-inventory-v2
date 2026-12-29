@@ -412,3 +412,39 @@ async fn scoped_config_cache_stays_bounded_under_unique_caller_inputs() -> TestR
     )?;
     Ok(())
 }
+
+#[tokio::test]
+async fn await_sdk_accepts_non_unpin_future() -> TestResult {
+    let provider = credentials("test");
+    let options = options(provider.clone(), 64)?;
+    let cancel = options.cancellation.clone();
+    let config = aws_types::SdkConfig::builder()
+        .region(options.region.clone())
+        .credentials_provider(provider)
+        .build();
+    let context = Context::new(options, config).await?;
+    let outcome = context
+        .await_sdk(async {
+            let local = 42_u64;
+            let borrowed = &local;
+            tokio::task::yield_now().await;
+            Ok(*borrowed)
+        })
+        .await?;
+    ensure_eq(outcome, 42_u64, "non-unpin future value")?;
+    cancel.cancel();
+    let cancelled = context
+        .await_sdk(async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            Ok(0_u64)
+        })
+        .await;
+    ensure(
+        matches!(
+            cancelled,
+            Err(err) if err.kind == crate::SdkErrorKind::Cancelled
+        ),
+        "cancelled future reports SdkErrorKind::Cancelled",
+    )?;
+    Ok(())
+}

@@ -164,50 +164,84 @@ pub(in crate::catalog::runtime::decode) fn validate(
             }
         }
     }
-    for schema in schemas {
-        for column in schema.columns() {
-            validate_path_indexed(
-                &model_emitters,
-                schema.kind(),
-                column.path(),
-                column.scalar(),
-            )?;
+    let check_schemas = |slice: &[Arc<KindSchema>]| -> Result<(), RuntimeCatalogError> {
+        for schema in slice {
+            for column in schema.columns() {
+                validate_path_indexed(
+                    &model_emitters,
+                    schema.kind(),
+                    column.path(),
+                    column.scalar(),
+                )?;
+            }
         }
-    }
-    for name in names {
-        column_link(&schema_map, &name.kind, &name.path)?;
-        validate_path_indexed(&model_emitters, &name.kind, &name.path, ScalarType::Text)?;
-    }
-    for relation in relations {
-        let supported = sources
-            .get(&relation.source_kind)
-            .into_iter()
-            .flatten()
-            .try_fold(false, |found, (plan, emission)| {
-                supports_emission(plan, emission, relation).map(|supported| found || supported)
-            })?;
-        if !supported {
-            return Err(RuntimeCatalogError::Capability);
+        Ok(())
+    };
+    let check_names = || -> Result<(), RuntimeCatalogError> {
+        for name in names {
+            column_link(&schema_map, &name.kind, &name.path)?;
+            validate_path_indexed(&model_emitters, &name.kind, &name.path, ScalarType::Text)?;
         }
-        for kind in relation.target_kinds.iter() {
-            linked(kind, &schema_map, &mapped_coverage)?;
-            validate_target(
-                &model_emitters,
-                &schema_map,
-                kind,
-                relation.target_mode,
-                &relation.target_path,
-            )?;
-            for component in relation.components.iter() {
+        Ok(())
+    };
+    let check_relations = || -> Result<(), RuntimeCatalogError> {
+        for relation in relations {
+            let supported = sources
+                .get(&relation.source_kind)
+                .into_iter()
+                .flatten()
+                .try_fold(false, |found, (plan, emission)| {
+                    supports_emission(plan, emission, relation).map(|supported| found || supported)
+                })?;
+            if !supported {
+                return Err(RuntimeCatalogError::Capability);
+            }
+            for kind in relation.target_kinds.iter() {
+                linked(kind, &schema_map, &mapped_coverage)?;
                 validate_target(
                     &model_emitters,
                     &schema_map,
                     kind,
-                    component.target_mode,
-                    &component.target_path,
+                    relation.target_mode,
+                    &relation.target_path,
                 )?;
+                for component in relation.components.iter() {
+                    validate_target(
+                        &model_emitters,
+                        &schema_map,
+                        kind,
+                        component.target_mode,
+                        &component.target_path,
+                    )?;
+                }
             }
         }
+        Ok(())
+    };
+    let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
+    if workers >= 2 && schemas.len() >= 64 {
+        let mid = schemas.len() / 2;
+        let (left, right) = schemas.split_at(mid);
+        let (r_left, r_right, r_names, r_rels) = std::thread::scope(|scope| {
+            let h_right = scope.spawn(|| check_schemas(right));
+            let h_names = scope.spawn(check_names);
+            let h_rels = scope.spawn(check_relations);
+            let r_left = check_schemas(left);
+            (
+                r_left,
+                h_right.join().unwrap_or(Err(RuntimeCatalogError::Capability)),
+                h_names.join().unwrap_or(Err(RuntimeCatalogError::Capability)),
+                h_rels.join().unwrap_or(Err(RuntimeCatalogError::Capability)),
+            )
+        });
+        r_left?;
+        r_right?;
+        r_names?;
+        r_rels?;
+    } else {
+        check_schemas(schemas)?;
+        check_names()?;
+        check_relations()?;
     }
     Ok(())
 }
