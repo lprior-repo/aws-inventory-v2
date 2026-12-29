@@ -12,10 +12,7 @@ use production_decision::AttributionCoverageState;
 #[flux::sig(fn(observed_lines: usize, unresolved_lines: usize) -> AttributionCoverageState[
     if observed_lines == 0 { 0 } else if unresolved_lines > 0 { 1 } else { 2 }
 ])]
-fn flux_coverage_state(
-    observed_lines: usize,
-    unresolved_lines: usize,
-) -> AttributionCoverageState {
+fn flux_coverage_state(observed_lines: usize, unresolved_lines: usize) -> AttributionCoverageState {
     production_decision::coverage_state(observed_lines, unresolved_lines)
 }
 
