@@ -180,6 +180,20 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn acknowledged_count_saturates_after_rebuild() {
+        assert!(matches!(
+            Step::delivered(Some(u64::MAX), 1, Ok(())),
+            Ok(Step::Refresh(
+                Outcome::Applied {
+                    acknowledged: u64::MAX,
+                    offline: false
+                },
+                false
+            ))
+        ));
+    }
+
     proptest! {
         #[test]
         fn refresh_preserves_pending_and_counts_only_committed_work(
@@ -192,7 +206,9 @@ mod tests {
                 _ => None,
             };
             let expected = ProjectionReport {
-                acknowledged: u64::try_from(u128::from(applied) + u128::from(rebuilt.unwrap_or_default())).unwrap_or(u64::MAX),
+                acknowledged: u64::try_from(
+                    u128::from(applied).saturating_add(u128::from(rebuilt.unwrap_or_default()))
+                ).unwrap_or(u64::MAX),
                 pending, offline, rebuild_incomplete: false,
             };
             prop_assert_eq!(actual, Some((expected, rebuilt.is_none() && applied != 0)));

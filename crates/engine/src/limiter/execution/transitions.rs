@@ -60,8 +60,12 @@ fn ninth_throttle_exhausts_even_with_attempts_left() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn pending_operations_timeout_twice_and_fail_once() {
-    let executor = ApiExecutor::new(ExecutorConfig::default()).expect("valid defaults");
+async fn pending_operations_timeout_twice_and_fail_once() -> Result<(), ApiError> {
+    assert_timeout_stats(ApiExecutor::new(ExecutorConfig::default())?).await;
+    Ok(())
+}
+
+async fn assert_timeout_stats(executor: ApiExecutor) {
     let result = executor
         .execute("timeout", std::future::pending::<Result<(), ApiError>>)
         .await;
@@ -93,15 +97,20 @@ impl ExecutionTimingObserver for Observer {
 }
 
 #[tokio::test(start_paused = true)]
-async fn dropping_backoff_records_precise_sleep_and_one_cancellation() {
-    let mut executor = ApiExecutor::new(ExecutorConfig::default()).expect("valid defaults");
+async fn dropping_backoff_records_precise_sleep_and_one_cancellation() -> Result<(), ApiError> {
+    assert_backoff_cancellation(ApiExecutor::new(ExecutorConfig::default())?).await;
+    Ok(())
+}
+
+async fn assert_backoff_cancellation(mut executor: ApiExecutor) {
     executor.jitter_seed = 42;
     let observer = Observer::default();
-    tokio::select! {
+    let completion = tokio::select! {
         biased;
-        result = executor.execute_scheduled_timed("drop", AdmissionPolicy::default(), || async { Err::<(),_>(ApiError::Timeout) }, Some(&observer)) => panic!("unexpected completion {result:?}"),
-        () = tokio::time::advance(Duration::from_nanos(123_456)) => {}
-    }
+        result = executor.execute_scheduled_timed("drop", AdmissionPolicy::default(), || async { Err::<(),_>(ApiError::Timeout) }, Some(&observer)) => Some(result),
+        () = tokio::time::advance(Duration::from_nanos(123_456)) => None,
+    };
+    assert_eq!(completion, None);
     assert_eq!(observer.0.load(Ordering::Relaxed), 123_456);
     let stats = executor.stats();
     assert_eq!(
