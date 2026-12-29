@@ -947,7 +947,10 @@ fn known_zero_savings_requires_explicit_evidence_and_consent() -> Result<(), Box
     for basis in [AmountBasis::Gross { usd_micros: 0 }, AmountBasis::Absent] {
         let not_known_zero = finding(source, basis)?;
         let view = view_for(&not_known_zero, &key, source, SectionStatus::Partial)?;
-        let fv = view.findings().next().ok_or("non-known-zero finding missing")?;
+        let fv = view
+            .findings()
+            .next()
+            .ok_or("non-known-zero finding missing")?;
         assert_eq!(
             SavingsRecommendationInput::known_zero(fv, "USD", BillingPeriod::Monthly),
             Err(SavingsInputError::InvalidKnownZeroEvidence),
@@ -959,7 +962,10 @@ fn known_zero_savings_requires_explicit_evidence_and_consent() -> Result<(), Box
 #[test]
 fn historical_known_zero_savings_remains_unknown_with_consent() -> Result<(), Box<dyn Error>> {
     let key = resource_key()?;
-    let (old_source, new_source) = (&b"cur://known-zero-old"[..], &b"cur://known-zero-current"[..]);
+    let (old_source, new_source) = (
+        &b"cur://known-zero-old"[..],
+        &b"cur://known-zero-current"[..],
+    );
     let old = finding(old_source, AmountBasis::KnownZero)?;
     let new = finding(new_source, AmountBasis::Gross { usd_micros: 1 })?;
     let coverage = |source| {
@@ -980,7 +986,10 @@ fn historical_known_zero_savings_remains_unknown_with_consent() -> Result<(), Bo
     ))?;
     let before = view_for(&old, &key, old_source, SectionStatus::Complete)?;
     let historical = SavingsRecommendationInput::known_zero(
-        before.findings().next().ok_or("historical finding missing")?,
+        before
+            .findings()
+            .next()
+            .ok_or("historical finding missing")?,
         "USD",
         BillingPeriod::Monthly,
     )?;
