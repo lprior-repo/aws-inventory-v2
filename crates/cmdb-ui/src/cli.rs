@@ -16,6 +16,9 @@ Options:
   --hot                    Makepad hot reload (development)
   --stdin-loop             Makepad hosted-child mode (started by a Makepad host)
   -h, --help               Print this usage and exit
+
+Environment:
+  CMDB_UI_LOD DEPTH:NODES:EDGES  Override graph neighbourhood depth (1..3), node cap, and edge cap at startup
 ";
 
 const DATABASE_URL_REQUIRED: &str =
@@ -393,6 +396,7 @@ mod tests {
             "--stdin-loop",
             "--help",
             "-h",
+            "CMDB_UI_LOD",
         ] {
             assert!(USAGE.contains(flag), "usage lacks {flag}");
         }
