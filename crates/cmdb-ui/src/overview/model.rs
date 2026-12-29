@@ -193,7 +193,6 @@ pub(crate) fn coverage_label(tagged: usize, total: usize) -> String {
     if tagged == 0 {
         return "0%".to_owned();
     }
-    // Supported targets have at most 64-bit counts; widening preserves the ratio.
     let tagged = u128::from(u64::try_from(tagged).unwrap_or(u64::MAX));
     let total = u128::from(u64::try_from(total).unwrap_or(u64::MAX));
     let tenths = tagged
