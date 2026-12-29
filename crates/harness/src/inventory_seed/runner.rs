@@ -84,7 +84,7 @@ pub(super) fn preflight<'a>(
 }
 
 fn wire_services<'a>(catalog: &RuntimeCatalog<'a>) -> Result<Services<'a>, SeedError> {
-    Services::from_runtime(catalog).map_err(|error| SeedError::Message(error.to_string()))
+    Services::from_runtime_seed(catalog).map_err(|error| SeedError::Message(error.to_string()))
 }
 
 fn validate_dispatch(

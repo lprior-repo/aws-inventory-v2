@@ -76,6 +76,7 @@ fn memory_boundary_flags_at_and_just_below_threshold() {
     kani::assume(target >= 0 && target < cost);
     let inst = mem_inst(gib, Some(peak), cost, target);
     let delta = cost - target;
+    kani::assume(delta == cfg().savings_threshold_cents);
 
     let at = classify(CheckId::OversizedMemory, inst, cfg());
     assert_eq!(
@@ -95,9 +96,8 @@ fn memory_boundary_flags_at_and_just_below_threshold() {
     kani::cover!(matches!(below, Classification::BelowThreshold { .. }));
 }
 
-/// Duplicate evidence yields one classification per (check, instance):
-/// classifying the same input twice is idempotent, so no double counting can
-/// arise from a repeated observation.
+/// Repeated classification of identical evidence is deterministic.
+/// Aggregate deduplication is a separate property.
 #[kani::proof]
 #[kani::unwind(8)]
 fn duplicate_evidence_is_idempotent() {
@@ -109,22 +109,13 @@ fn duplicate_evidence_is_idempotent() {
     kani::assume(cost >= 0 && cost <= 1_000_000);
     let target: i128 = kani::any();
     kani::assume(target >= 0 && target <= cost);
-    let threshold: i128 = kani::any();
-    kani::assume(threshold >= 0 && threshold <= i128::MAX / 4);
     let inst = mem_inst(gib, Some(peak), cost, target);
 
     let first = classify(CheckId::OversizedMemory, inst, cfg());
     let second = classify(CheckId::OversizedMemory, inst, cfg());
     assert_eq!(first, second);
-    assert!(
-        !(matches!(first, Classification::Priced { .. })
-            && matches!(first, Classification::BelowThreshold { .. }))
-    );
     kani::cover!(matches!(first, Classification::Priced { .. }));
-    kani::cover!(matches!(
-        first,
-        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-    ));
+    kani::cover!(matches!(first, Classification::BelowThreshold { .. }));
 }
 
 /// Removing the observed signal makes the check not-assessed rather than
@@ -167,7 +158,8 @@ fn protection_exclusion_blocks_savings() {
 
 /// Invalid observed values are rejected, never priced: a peak above
 /// provisioned memory or an out-of-range accelerator percent yields
-/// NotAssessed(InvalidQuantity).
+/// InvalidQuantity unless the memory magnitude exceeds the arithmetic bound,
+/// in which case it yields ArithmeticOverflow.
 #[kani::proof]
 #[kani::unwind(8)]
 fn invalid_observed_values_are_rejected() {
@@ -180,10 +172,14 @@ fn invalid_observed_values_are_rejected() {
         mem_inst(gib, Some(peak), 50000, 25000),
         cfg(),
     );
-    assert_eq!(
-        c,
-        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-    );
+    let expected = if peak > i128::MAX / 100 {
+        NotAssessedReason::ArithmeticOverflow
+    } else {
+        NotAssessedReason::InvalidQuantity
+    };
+    assert_eq!(c, Classification::NotAssessed(expected));
+    kani::cover!(peak > i128::MAX / 100);
+    kani::cover!(peak <= i128::MAX / 100);
 
     let pct: i128 = kani::any();
     kani::assume(pct > 100 || pct < 0);

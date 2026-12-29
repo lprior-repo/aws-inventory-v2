@@ -208,6 +208,17 @@ impl<'catalog> Services<'catalog> {
     }
 
     pub fn from_runtime(runtime: &RuntimeCatalog<'catalog>) -> Result<Self, WireError> {
+        Self::from_runtime_with_gate(runtime, true)
+    }
+
+    pub fn from_runtime_seed(runtime: &RuntimeCatalog<'catalog>) -> Result<Self, WireError> {
+        Self::from_runtime_with_gate(runtime, false)
+    }
+
+    fn from_runtime_with_gate(
+        runtime: &RuntimeCatalog<'catalog>,
+        require_gate: bool,
+    ) -> Result<Self, WireError> {
         let mut slots: Box<[_]> = runtime
             .service_views()
             .iter()
@@ -233,7 +244,7 @@ impl<'catalog> Services<'catalog> {
         }
         Ok(Self {
             slots,
-            require_gate: true,
+            require_gate,
         })
     }
 
@@ -255,6 +266,57 @@ impl<'catalog> Services<'catalog> {
 
     pub fn requires_gate(&self) -> bool {
         self.require_gate
+    }
+
+    pub fn admit_read_operation(
+        &mut self,
+        service: &str,
+        operation: &str,
+    ) -> Result<(), WireError> {
+        let index = self
+            .slots
+            .binary_search_by(|slot| slot.name.cmp(service))
+            .map_err(|_| WireError::UnknownService {
+                service: service.into(),
+            })?;
+        let slot = self.slots.get_mut(index).ok_or(WireError::Capacity)?;
+        if slot
+            .gates
+            .binary_search_by(|(name, _)| (*name).cmp(operation))
+            .is_ok()
+        {
+            return Ok(());
+        }
+        let mut catalog_operation = None;
+        for item in slot.service.operations()? {
+            let item = item?;
+            if item.name()? == operation {
+                catalog_operation = Some(item.name()?);
+                break;
+            }
+        }
+        let Some(catalog_operation) = catalog_operation else {
+            return Err(WireError::UnknownOperation {
+                service: service.into(),
+                operation: operation.into(),
+            });
+        };
+        let signing_name = slot.service.signing_name()?.unwrap_or(slot.name).into();
+        slot.gates.push((
+            catalog_operation,
+            Gate {
+                signing_name,
+                signing_mode: inventory_core::catalog::runtime::SigningMode::SigV4,
+                payload_header_policy: inventory_core::catalog::runtime::PayloadHeaderPolicy::Omit,
+                path_mode: inventory_core::catalog::runtime::EndpointPathMode::Standard,
+                exclusions: inventory_core::record::MemberExclusions::default(),
+                snapshots: Box::default(),
+                completion: None,
+            },
+        ));
+        slot.gates.sort_unstable_by_key(|(name, _)| *name);
+        slot.compiled.take();
+        Ok(())
     }
 
     pub fn call(&self, service: &str, operation: &str) -> Result<Call<'_>, WireError> {
@@ -472,6 +534,37 @@ mod tests {
         let ungated = services.call("ec2", "RunInstances")?;
         if ungated.gated {
             return Err("RunInstances unexpectedly carried a read gate".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn admitted_cloudformation_template_read_receives_a_gate() -> TestResult {
+        let bytes = std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog"),
+        )?;
+        let bytes = Box::leak(bytes.into_boxed_slice());
+        let runtime = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(bytes)?;
+        let mut services = crate::Services::from_runtime(&runtime)?;
+        let before = services.call("cloudformation", "GetTemplate")?;
+        if before.gated {
+            return Err("GetTemplate unexpectedly carried a collection read gate".into());
+        }
+        services.admit_read_operation("cloudformation", "GetTemplate")?;
+        let admitted = services.call("cloudformation", "GetTemplate")?;
+        if !admitted.gated {
+            return Err("admitted GetTemplate is missing its read gate".into());
+        }
+        let mutation = services.call("cloudformation", "CreateStack")?;
+        if mutation.gated {
+            return Err("CreateStack unexpectedly carried a read gate".into());
+        }
+        let seed = crate::Services::from_runtime_seed(&runtime)?;
+        if seed.requires_gate() {
+            return Err("seed services unexpectedly require a read gate".into());
+        }
+        if !services.requires_gate() {
+            return Err("runtime services lost the read gate requirement".into());
         }
         Ok(())
     }

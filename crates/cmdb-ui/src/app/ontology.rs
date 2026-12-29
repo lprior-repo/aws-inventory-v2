@@ -213,7 +213,7 @@ fn compact_resource_name(row: &Row) -> String {
         .rev()
         .nth(16)
         .map_or(0, |(index, _)| index);
-    format!("{prefix}…{}", &name[tail..])
+    format!("{prefix}…{}", name.get(tail..).unwrap_or(""))
 }
 
 fn ontology_resource_label(row: &Row) -> String {

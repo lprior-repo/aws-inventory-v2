@@ -389,13 +389,13 @@ fn query_summary(
         "plan_hash": library_run::hex(&query.plan_hash()),
         "requires_database": library.is_some(),
     });
-    if let Some((subject, question)) = library {
-        if let Some(object) = value.as_object_mut() {
-            object.insert(
-                "library".to_owned(),
-                library_discovery(subject, question, Value::Null),
-            );
-        }
+    if let Some((subject, question)) = library
+        && let Some(object) = value.as_object_mut()
+    {
+        object.insert(
+            "library".to_owned(),
+            library_discovery(subject, question, Value::Null),
+        );
     }
     value
 }

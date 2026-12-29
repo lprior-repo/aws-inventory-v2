@@ -225,7 +225,13 @@ fn edges(count: u16, id_bytes: u16, seed: u64) -> SuiteResult<Observation> {
                 "graph edge query changed an edge endpoint or metadata",
             )?;
             ensure(
-                actual.contains("OPTIONAL MATCH (owner)-[old]-(other:Resource) DELETE old"),
+                if count == 0 {
+                    actual.contains("OPTIONAL MATCH (owner)-[old]-(other:Resource) DELETE old")
+                } else {
+                    actual.contains(
+                        "OPTIONAL MATCH (owner)-[old]-(other:Resource) FOREACH (_ IN CASE WHEN expected=merged AND old IS NOT NULL THEN [1] ELSE [] END | DELETE old)",
+                    )
+                },
                 "graph edge replacement did not clear old edges",
             )?;
             ensure(

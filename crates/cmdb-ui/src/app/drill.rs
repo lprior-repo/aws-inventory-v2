@@ -26,8 +26,9 @@ struct Press {
 
 impl Press {
     fn contains(&self, window: WindowId, position: Vec2d) -> bool {
-        let delta = self.position - position;
-        self.window == window && delta.x * delta.x + delta.y * delta.y <= 16.0
+        let dx = self.position.x - position.x;
+        let dy = self.position.y - position.y;
+        self.window == window && dx.hypot(dy) <= 4.0
     }
 
     fn follows(&self, old: &Self) -> bool {

@@ -41,7 +41,10 @@ impl CloudFormationTemplateCapture {
         stack: &StackRecord,
     ) -> Result<Self, ConfigComparisonError> {
         authorize_capture_plans(runtime)?;
-        let services = Services::from_runtime(runtime)
+        let mut services = Services::from_runtime(runtime)
+            .map_err(|_| ConfigComparisonError::CloudFormationResponseInvalid)?;
+        services
+            .admit_read_operation("cloudformation", "GetTemplate")
             .map_err(|_| ConfigComparisonError::CloudFormationResponseInvalid)?;
         let requested_stack_id = stack.stack_id();
         let stack_id = requested_stack_id.as_str();
