@@ -15,8 +15,6 @@ vars == <<phase, start, finish, coverage, values, rates, result, recovered, prio
 
 Phases == {"input", "accepted", "rejected"}
 Statuses == {"complete", "partial", "missing", "unobserved"}
-\* Each accepted period has amount * rate between -20 and 40. Annualizing
-\* their mean by 12, then rounding, gives a bounded signed result.
 AcceptedResults == -240..480
 StatusResults == {-1, -2, -3}
 
@@ -95,8 +93,6 @@ Reject ==
   /\ phase' = "rejected"
   /\ UNCHANGED <<start, finish, coverage, values, rates, recovered, priorAccepted, zeroDuration>>
 
-\* After the original happy witness, exercise each bounded signed control
-\* through the same input/Accept transition. Preserve the original witness.
 TryRoundingCase ==
   /\ Scenario = "happy"
   /\ phase = "accepted"
