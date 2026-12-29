@@ -24,20 +24,13 @@ policies! {
                 .input(&[Input::Parent("AssociationId", "ListAssociations", "AssociationId")]),
         ];
         selectors [
-            DescribeAssociationExecutionTargets, DescribeAssociationExecutions,
-            DescribeAutomationStepExecutions, DescribeDocument, DescribeDocumentPermission,
-            DescribeEffectiveInstanceAssociations, DescribeEffectivePatchesForPatchBaseline,
-            DescribeInstanceAssociationsStatus, DescribeInstancePatchStates,
-            DescribeInstancePatchStatesForPatchGroup, DescribeInstancePatches,
-            DescribeMaintenanceWindowExecutionTaskInvocations,
-            DescribeMaintenanceWindowExecutionTasks, DescribeMaintenanceWindowExecutions,
-            DescribeMaintenanceWindowsForTarget, DescribePatchGroupState, DescribePatchProperties,
-            DescribeSessions, GetAutomationExecution, GetCalendarState, GetCloudConnector,
-            GetConnectionStatus, GetDeployablePatchSnapshotForInstance, GetExecutionPreview,
-            GetMaintenanceWindow, GetMaintenanceWindowExecution, GetMaintenanceWindowExecutionTask,
-            GetMaintenanceWindowExecutionTaskInvocation, GetMaintenanceWindowTask, GetOpsMetadata,
-            GetPatchBaseline, GetPatchBaselineForPatchGroup, GetServiceSetting,
-            LabelParameterVersion, ListDocumentMetadataHistory, ListInventoryEntries,
+            DescribeAssociationExecutionTargets, DescribeAssociationExecutions, DescribeAutomationStepExecutions, DescribeDocument, DescribeDocumentPermission,
+            DescribeEffectiveInstanceAssociations, DescribeEffectivePatchesForPatchBaseline, DescribeInstanceAssociationsStatus, DescribeInstancePatchStates, DescribeInstancePatchStatesForPatchGroup,
+            DescribeInstancePatches, DescribeMaintenanceWindowExecutionTaskInvocations, DescribeMaintenanceWindowExecutionTasks, DescribeMaintenanceWindowExecutions, DescribeMaintenanceWindowsForTarget,
+            DescribePatchGroupState, DescribePatchProperties, DescribeSessions, GetAutomationExecution, GetCalendarState,
+            GetCloudConnector, GetConnectionStatus, GetDeployablePatchSnapshotForInstance, GetExecutionPreview, GetMaintenanceWindow,
+            GetMaintenanceWindowExecution, GetMaintenanceWindowExecutionTask, GetMaintenanceWindowExecutionTaskInvocation, GetMaintenanceWindowTask, GetOpsMetadata,
+            GetPatchBaseline, GetPatchBaselineForPatchGroup, GetServiceSetting, ListDocumentMetadataHistory, ListInventoryEntries,
             ListNodesSummary,
         ];
         tags [ListTagsForResource];
@@ -90,9 +83,8 @@ policies! {
                 UpdateDocumentDefaultVersion, UpdateDocumentMetadata, UpdateMaintenanceWindow,
                 UpdateMaintenanceWindowTarget, UpdateMaintenanceWindowTask, UpdateManagedInstanceRole,
                 UpdateOpsItem, UpdateOpsMetadata, UpdatePatchBaseline, UpdateResourceDataSync,
-                UpdateServiceSetting,
-            ];
-        }
+                UpdateServiceSetting, LabelParameterVersion];
+}
     }
 
     "ssm-contacts" {
@@ -114,9 +106,8 @@ policies! {
                     0)]),
         ];
         selectors [
-            ActivateContactChannel, DeactivateContactChannel, DescribeEngagement, DescribePage,
-            GetContact, GetContactChannel, GetContactPolicy, GetRotation, GetRotationOverride,
-            ListPreviewRotationShifts,
+            DescribeEngagement, DescribePage, GetContact, GetContactChannel, GetContactPolicy,
+            GetRotation, GetRotationOverride, ListPreviewRotationShifts,
         ];
         adjust [Adjustment::ExcludeMembers("ListContactChannels", &["ContactChannels.DeliveryAddress.SimpleAddress"])];
         rules {
@@ -127,9 +118,8 @@ policies! {
                 AcceptPage, CreateContact, CreateContactChannel, CreateRotation, CreateRotationOverride,
                 DeleteContact, DeleteContactChannel, DeleteRotation, DeleteRotationOverride,
                 PutContactPolicy, SendActivationCode, StartEngagement, StopEngagement, TagResource,
-                UntagResource, UpdateContact, UpdateContactChannel, UpdateRotation,
-            ];
-        }
+                UntagResource, UpdateContact, UpdateContactChannel, UpdateRotation, ActivateContactChannel, DeactivateContactChannel];
+}
     }
 
     "ssm-guiconnect" {
@@ -148,9 +138,8 @@ policies! {
             arn("ListIncidentRecords", "incidentRecordSummaries", "arn").lower(),
         ];
         selectors [
-            BatchGetIncidentFindings, GetIncidentRecord, GetReplicationSet, GetResourcePolicies,
-            GetResponsePlan, GetTimelineEvent, ListIncidentFindings, ListRelatedItems,
-            ListTimelineEvents,
+            BatchGetIncidentFindings, GetIncidentRecord, GetReplicationSet, GetResourcePolicies, GetResponsePlan,
+            GetTimelineEvent, ListIncidentFindings, ListRelatedItems, ListTimelineEvents,
         ];
         rules {
             defer ListTagsForResource => "Tag-only observation must join the originating resource identity with complete-snapshot semantics, not be persisted as a separate resource. Required request members: resourceArn. Pinned purpose: Lists the tags that are attached to the specified response plan or incident.";
@@ -165,7 +154,9 @@ policies! {
     }
 
     "ssm-quicksetup" {
-        selectors [GetConfiguration, GetConfigurationManager];
+        selectors [
+            GetConfiguration, GetConfigurationManager,
+        ];
         tags [ListTagsForResource];
         rules {
             defer GetServiceSettings => "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members ServiceSettings. Pinned request/ownership contract: Returns settings configured for Quick Setup in the requesting Amazon Web Services account and Amazon Web Services Region.";
@@ -185,9 +176,8 @@ policies! {
             arn("ListDatabases", "Databases", "Arn").tags("Tags"),
         ];
         selectors [
-            GetComponent, GetConfigurationCheckOperation, GetOperation, GetResourcePermission,
-            ListConfigurationCheckOperations, ListOperationEvents, ListOperations,
-            ListSubCheckResults, ListSubCheckRuleResults,
+            GetComponent, GetConfigurationCheckOperation, GetOperation, GetResourcePermission, ListConfigurationCheckOperations,
+            ListOperationEvents, ListOperations, ListSubCheckResults, ListSubCheckRuleResults,
         ];
         rules {
             defer GetApplication => "Requires one of ApplicationId, ApplicationArn or AppRegistryArn although no field is Smithy-required. ListApplications is the complete application root.";
@@ -204,7 +194,9 @@ policies! {
     }
 
     "sso" {
-        selectors [ListAccountRoles, ListAccounts];
+        selectors [
+            ListAccountRoles, ListAccounts,
+        ];
         rules {
             deny Secret => [GetRoleCredentials];
             deny Mutating => [Logout];
@@ -241,15 +233,10 @@ policies! {
                 .input(&[Input::Parent("ApplicationArn", "ListApplications", "ApplicationArn")]),
         ];
         selectors [
-            DescribeAccountAssignmentCreationStatus, DescribeAccountAssignmentDeletionStatus,
-            DescribeApplication, DescribeApplicationAssignment, DescribeApplicationProvider,
-            DescribeInstance, DescribeInstanceAccessControlAttributeConfiguration,
-            DescribePermissionSet, DescribePermissionSetProvisioningStatus, DescribeRegion,
-            DescribeTrustedTokenIssuer, GetApplicationAccessScope,
-            GetApplicationAssignmentConfiguration, GetApplicationAuthenticationMethod,
-            GetApplicationGrant, GetApplicationSessionConfiguration,
-            GetInlinePolicyForPermissionSet, GetPermissionsBoundaryForPermissionSet,
-            ListAccountAssignmentCreationStatus, ListAccountAssignmentDeletionStatus,
+            DescribeAccountAssignmentCreationStatus, DescribeAccountAssignmentDeletionStatus, DescribeApplication, DescribeApplicationAssignment, DescribeApplicationProvider,
+            DescribeInstance, DescribeInstanceAccessControlAttributeConfiguration, DescribePermissionSet, DescribePermissionSetProvisioningStatus, DescribeRegion,
+            DescribeTrustedTokenIssuer, GetApplicationAccessScope, GetApplicationAssignmentConfiguration, GetApplicationAuthenticationMethod, GetApplicationGrant,
+            GetApplicationSessionConfiguration, GetInlinePolicyForPermissionSet, GetPermissionsBoundaryForPermissionSet, ListAccountAssignmentCreationStatus, ListAccountAssignmentDeletionStatus,
             ListPermissionSetProvisioningStatus, ListRegions,
         ];
         tags [ListTagsForResource];
@@ -310,14 +297,11 @@ policies! {
             arn("ListCacheReports", "CacheReportList", "CacheReportARN").marker().tags("Tags"),
         ];
         selectors [
-            ActivateGateway, AssignTapePool, DescribeAvailabilityMonitorTest,
-            DescribeBandwidthRateLimit, DescribeBandwidthRateLimitSchedule, DescribeCache,
-            DescribeCacheReport, DescribeCachediSCSIVolumes, DescribeFileSystemAssociations,
-            DescribeGatewayInformation, DescribeMaintenanceStartTime, DescribeNFSFileShares,
-            DescribeSMBFileShares, DescribeSMBSettings, DescribeSnapshotSchedule,
-            DescribeStorediSCSIVolumes, DescribeTapeRecoveryPoints, DescribeTapes,
-            DescribeUploadBuffer, DescribeVTLDevices, DescribeWorkingStorage, ListLocalDisks,
-            ListVolumeInitiators, ListVolumeRecoveryPoints, RefreshCache, ShutdownGateway,
+            DescribeAvailabilityMonitorTest, DescribeBandwidthRateLimit, DescribeBandwidthRateLimitSchedule, DescribeCache, DescribeCacheReport,
+            DescribeCachediSCSIVolumes, DescribeFileSystemAssociations, DescribeGatewayInformation, DescribeMaintenanceStartTime, DescribeNFSFileShares,
+            DescribeSMBFileShares, DescribeSMBSettings, DescribeSnapshotSchedule, DescribeStorediSCSIVolumes, DescribeTapeRecoveryPoints,
+            DescribeTapes, DescribeUploadBuffer, DescribeVTLDevices, DescribeWorkingStorage, ListLocalDisks,
+            ListVolumeInitiators, ListVolumeRecoveryPoints,
         ];
         rules {
             deny Mutating => [
@@ -340,11 +324,10 @@ policies! {
                 UpdateGatewayInformation, UpdateGatewaySoftwareNow, UpdateMaintenanceStartTime,
                 UpdateNFSFileShare, UpdateSMBFileShare, UpdateSMBFileShareVisibility,
                 UpdateSMBLocalGroups, UpdateSMBSecurityStrategy, UpdateSnapshotSchedule,
-                UpdateVTLDeviceType,
-            ];
+                UpdateVTLDeviceType, ActivateGateway, AssignTapePool, RefreshCache, ShutdownGateway];
             deny Content => [RetrieveTapeArchive, RetrieveTapeRecoveryPoint];
             deny Secret => [UpdateChapCredentials];
-        }
+}
     }
 
     "supplychain" {
@@ -360,17 +343,15 @@ policies! {
                     Input::Parent("namespace", "ListDataLakeNamespaces", "name")]),
         ];
         selectors [
-            GetBillOfMaterialsImportJob, GetDataIntegrationFlowExecution,
-            ListDataIntegrationFlowExecutions,
+            GetBillOfMaterialsImportJob, GetDataIntegrationEvent, GetDataIntegrationFlow, GetDataIntegrationFlowExecution, GetDataLakeDataset,
+            GetDataLakeNamespace, GetInstance, ListDataIntegrationEvents, ListDataIntegrationFlowExecutions, ListDataIntegrationFlows,
         ];
         rules {
             defer ListTagsForResource => "Tag-only observation must join the originating resource identity with complete-snapshot semantics, not be persisted as a separate resource. Required request members: resourceArn. Pinned purpose: List all the tags for an Amazon Web ServicesSupply Chain resource. You can list all the tags added to a resource. By listing the tags, developers can view the tag level information on a resource and perform actions such as, deleting a resource associated with a particular tag.";
             deny Mutating => [
                 CreateBillOfMaterialsImportJob, CreateDataIntegrationFlow, CreateDataLakeDataset,
                 CreateDataLakeNamespace, CreateInstance, DeleteDataIntegrationFlow,
-                DeleteDataLakeDataset, DeleteDataLakeNamespace, DeleteInstance, GetDataIntegrationEvent,
-                GetDataIntegrationFlow, GetDataLakeDataset, GetDataLakeNamespace, GetInstance,
-                ListDataIntegrationEvents, ListDataIntegrationFlows, SendDataIntegrationEvent,
+                DeleteDataLakeDataset, DeleteDataLakeNamespace, DeleteInstance, SendDataIntegrationEvent,
                 TagResource, UntagResource, UpdateDataIntegrationFlow, UpdateDataLakeDataset,
                 UpdateDataLakeNamespace, UpdateInstance,
             ];
@@ -379,20 +360,17 @@ policies! {
 
     "support" {
         selectors [
-            CompleteAttachmentUpload, DescribeAttachmentUploadStatus, DescribeCreateCaseOptions,
-            DescribeSupportedLanguages, DescribeTrustedAdvisorCheckRefreshStatuses,
-            DescribeTrustedAdvisorCheckResult, DescribeTrustedAdvisorCheckSummaries,
-            DescribeTrustedAdvisorChecks, RefreshTrustedAdvisorCheck,
+            DescribeAttachmentUploadStatus, DescribeCreateCaseOptions, DescribeSupportedLanguages, DescribeTrustedAdvisorCheckRefreshStatuses, DescribeTrustedAdvisorCheckResult,
+            DescribeTrustedAdvisorCheckSummaries, DescribeTrustedAdvisorChecks,
         ];
         rules {
-            defer ResolveCase => "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members initialCaseStatus, finalCaseStatus. Pinned request/ownership contract: Resolves a support case. This operation takes a caseId and returns the initial and final state of the case. You must have an Amazon Web Services Business Support+, Amazon Web Services Enterprise Support, or Amazon Web Services Unified Operations plan to use the Amazon Web Services Support API. If you're in an Amazon Web Services Region that doesn't offer one of these Amazon Web Services Support plans, or if you haven't transitioned to one of thes";
-            deny Mutating => [AddAttachmentsToSet, AddCommunicationToCase, CreateCase];
+            deny Mutating => [AddAttachmentsToSet, AddCommunicationToCase, CreateCase, CompleteAttachmentUpload, RefreshTrustedAdvisorCheck, ResolveCase];
             deny Content => [
                 DescribeAttachment, DescribeCases, DescribeCommunications, GetAttachmentDownloadLink,
                 GetAttachmentUploadLinks,
             ];
             deny ReferenceData => [DescribeServices, DescribeSeverityLevels];
-        }
+}
     }
 
     "support-app" {
@@ -414,7 +392,9 @@ policies! {
     }
 
     "supportauthz" {
-        selectors [GetAction, GetSupportPermit, ListActions];
+        selectors [
+            GetAction, GetSupportPermit, ListActions,
+        ];
         tags [ListTagsForResource];
         rules {
             deny Mutating => [
@@ -438,19 +418,19 @@ policies! {
         rules {
             deny Content => [
                 CountClosedWorkflowExecutions, CountOpenWorkflowExecutions, CountPendingActivityTasks,
-                CountPendingDecisionTasks, DeprecateActivityType, DeprecateDomain,
-                DeprecateWorkflowType, DescribeActivityType, DescribeDomain, DescribeWorkflowExecution,
-                DescribeWorkflowType, GetWorkflowExecutionHistory, ListClosedWorkflowExecutions,
-                ListOpenWorkflowExecutions, ListTagsForResource, PollForActivityTask,
-                PollForDecisionTask, RecordActivityTaskHeartbeat, RespondActivityTaskCanceled,
-                RespondActivityTaskCompleted, RespondActivityTaskFailed, RespondDecisionTaskCompleted,
-                SignalWorkflowExecution, UndeprecateActivityType, UndeprecateDomain,
-                UndeprecateWorkflowType,
+                CountPendingDecisionTasks, DescribeActivityType, DescribeDomain,
+                DescribeWorkflowExecution, DescribeWorkflowType, GetWorkflowExecutionHistory,
+                ListClosedWorkflowExecutions, ListOpenWorkflowExecutions, ListTagsForResource,
             ];
             deny Mutating => [
-                DeleteActivityType, DeleteWorkflowType, RegisterActivityType, RegisterDomain,
-                RegisterWorkflowType, RequestCancelWorkflowExecution, StartWorkflowExecution,
-                TagResource, TerminateWorkflowExecution, UntagResource,
+                DeleteActivityType, DeleteWorkflowType, DeprecateActivityType, DeprecateDomain,
+                DeprecateWorkflowType, PollForActivityTask, PollForDecisionTask,
+                RecordActivityTaskHeartbeat, RegisterActivityType, RegisterDomain,
+                RegisterWorkflowType, RequestCancelWorkflowExecution, RespondActivityTaskCanceled,
+                RespondActivityTaskCompleted, RespondActivityTaskFailed,
+                RespondDecisionTaskCompleted, SignalWorkflowExecution, StartWorkflowExecution,
+                TagResource, TerminateWorkflowExecution, UndeprecateActivityType,
+                UndeprecateDomain, UndeprecateWorkflowType, UntagResource,
             ];
         }
     }
@@ -459,7 +439,9 @@ policies! {
         calls [
             arn("ListGroups", "Groups", "Arn").scope(Scope::Account),
         ];
-        selectors [GetGroup, ListAssociatedGroups, ListGroupResources];
+        selectors [
+            GetGroup, ListAssociatedGroups, ListGroupResources,
+        ];
         rules {
             defer ListTagsForResource => "Tag-only observation must join the originating resource identity with complete-snapshot semantics, not be persisted as a separate resource. Required request members: ResourceArn. Pinned purpose: Displays the tags associated with a canary or group.";
             deny Mutating => [

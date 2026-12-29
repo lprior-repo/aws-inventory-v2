@@ -38,12 +38,17 @@ impl Focus {
 impl DagView {
     pub fn fit_graph(&mut self, cx: &mut Cx) {
         self.focus_fade.target = 0.0;
+        if self.graph.grid_layout() {
+            self.dag = crate::dag::layout::DagLayout::grid_for_canvas(&self.graph, self.rect);
+        }
         self.glide_home(cx);
     }
 
     pub fn fit_around(&mut self, cx: &mut Cx, id: &str) {
         self.framing_anchor = self.graph.index_of(id);
-        self.fit_graph(cx);
+        self.focus = None;
+        self.focus_fade = Fade::default();
+        self.fit_after_resize(cx);
     }
 
     pub fn focus_id(&mut self, cx: &mut Cx, id: &str) -> bool {
@@ -153,7 +158,8 @@ impl DagView {
             .focused_id()
             .and(self.focus.as_ref())
             .and_then(|focus| self.lineage_bounds(&focus.related));
-        let edge_room = if self.graph.edges().is_empty()
+        let edge_room = if self.detailed_cards
+            || self.graph.edges().is_empty()
             || (self.presentation == super::Presentation::Evidence
                 && !self.dag.edges().iter().any(|edge| {
                     self.dag
@@ -188,6 +194,9 @@ impl DagView {
     fn fit_home(&self, edge_room: f32) -> ViewTransform {
         let width = self.dag.width() + edge_room;
         let height = self.dag.height();
+        if self.detailed_cards {
+            return ViewTransform::fit_capped(self.rect, width, height, 1.85);
+        }
         if self.graph.grid_layout() {
             return ViewTransform::fit_capped(
                 self.rect,

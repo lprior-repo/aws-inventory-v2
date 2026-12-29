@@ -533,6 +533,12 @@ async fn wait_exited(child: &ChildOwner) -> Result<(), HarnessError> {
         .ok_or_else(|| HarnessError::invalid("process wait exceeded poll budget"))?
 }
 
+#[cfg(target_os = "macos")]
+fn remaining_group_members(pid: rustix::process::Pid) -> Result<bool, HarnessError> {
+    crate::emulator::darwin::has_live_members(pid).map_err(HarnessError::Io)
+}
+
+#[cfg(not(target_os = "macos"))]
 fn remaining_group_members(pid: rustix::process::Pid) -> Result<bool, HarnessError> {
     let raw_pid = pid.as_raw_nonzero().get();
     std::fs::read_dir("/proc")?

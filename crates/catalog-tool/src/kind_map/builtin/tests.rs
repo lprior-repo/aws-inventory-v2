@@ -52,6 +52,7 @@ fn digest(rows: impl Iterator<Item = String>) -> String {
 }
 
 const NEW_SAFE_METADATA_OPERATIONS: &[(&str, &str, &str)] = &[
+    ("kms", "DescribeKey", "AWS::KMS::Key"),
     (
         "bedrock",
         "ListPromptRouters",

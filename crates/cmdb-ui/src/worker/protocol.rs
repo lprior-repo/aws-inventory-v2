@@ -5,9 +5,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub(super) const COMMAND_CAPACITY: usize = 32;
 pub(super) const EVENT_CAPACITY: usize = 64;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum RefreshSource {
+    Database,
+    CurrentView,
+}
+
 pub(super) enum Command {
     Refresh {
         revision: u64,
+        source: RefreshSource,
         filter: Filter,
     },
     Expand {
@@ -38,8 +45,21 @@ pub(super) struct Output {
     pub event: WorkerEvent,
 }
 
+pub(super) enum Scope {
+    Page,
+    Graph,
+}
+
+#[derive(Default)]
+struct EstateDelivery {
+    accepted_page: Option<u64>,
+    pending: Option<WorkerEvent>,
+}
+
 #[derive(Default)]
 pub(super) struct Revisions {
+    estate: std::sync::Mutex<EstateDelivery>,
+    changed: tokio::sync::Notify,
     serial: AtomicU64,
     page: AtomicU64,
     graph: AtomicU64,
@@ -52,6 +72,7 @@ impl Revisions {
         let revision = self.next()?;
         self.page.store(revision, Ordering::Release);
         self.graph.store(revision, Ordering::Release);
+        self.changed.notify_waiters();
         Ok(revision)
     }
 
@@ -64,6 +85,7 @@ impl Revisions {
     pub fn expand(&self) -> Result<u64, String> {
         let revision = self.next()?;
         self.graph.store(revision, Ordering::Release);
+        self.changed.notify_waiters();
         Ok(revision)
     }
 
@@ -75,6 +97,32 @@ impl Revisions {
 
     pub fn page(&self) -> u64 {
         self.page.load(Ordering::Acquire)
+    }
+
+    pub async fn while_current<T>(
+        &self,
+        scope: Scope,
+        revision: u64,
+        future: impl Future<Output = T>,
+    ) -> Option<T> {
+        let current = match scope {
+            Scope::Page => &self.page,
+            Scope::Graph => &self.graph,
+        };
+        let superseded = async {
+            loop {
+                let changed = self.changed.notified();
+                if current.load(Ordering::Acquire) != revision {
+                    break;
+                }
+                changed.await;
+            }
+        };
+        tokio::select! {
+            biased;
+            () = superseded => None,
+            value = future => Some(value),
+        }
     }
 
     fn next(&self) -> Result<u64, String> {
@@ -95,13 +143,43 @@ impl Revisions {
             | WorkerEvent::PortableRejected { .. }
             | WorkerEvent::PageMore { .. }
             | WorkerEvent::Estate { .. } => &self.page,
+            WorkerEvent::ExploreAnswer { .. } => &self.explore,
+            WorkerEvent::GraphStatus { .. } if self.explore_current(revision) => return true,
             WorkerEvent::GraphStatus { .. }
             | WorkerEvent::Graph { .. }
-            | WorkerEvent::ExploreAnswer { .. }
             | WorkerEvent::HarnessGraph { .. } => &self.graph,
             WorkerEvent::Ontology { .. } => &self.ontology,
         };
         latest.load(Ordering::Acquire) == revision
+    }
+
+    fn deliver_estate(
+        &self,
+        page: Option<&WorkerEvent>,
+        estate: Option<WorkerEvent>,
+    ) -> Option<WorkerEvent> {
+        if page.is_none() && estate.is_none() {
+            return None;
+        }
+        let mut delivery = self
+            .estate
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let revision = self.page();
+        if let Some(page) = page {
+            if !matches!(page, WorkerEvent::Snapshot { error: None, .. }) {
+                *delivery = EstateDelivery::default();
+                return None;
+            }
+            delivery.accepted_page = Some(revision);
+        }
+        if estate.is_some() {
+            delivery.pending = estate;
+        }
+        if delivery.accepted_page == Some(revision) {
+            return delivery.pending.take();
+        }
+        None
     }
 
     pub fn explore_current(&self, revision: u64) -> bool {
@@ -139,11 +217,31 @@ pub(super) fn current_events(
     let mut explore = Vec::new();
     let (status, graph, page, appended, estate, ontology) = outputs
         .take(EVENT_CAPACITY)
-        .filter(|output| revisions.accepts(output))
+        .filter_map(|output| {
+            if revisions.accepts(&output) {
+                Some(output)
+            } else if let WorkerEvent::ExploreAnswer { ticket, .. } = output.event {
+                Some(Output {
+                    revision: None,
+                    event: WorkerEvent::ExploreAnswer {
+                        ticket,
+                        outcome: super::ExploreOutcome::Superseded,
+                    },
+                })
+            } else {
+                None
+            }
+        })
         .fold(
             (None, None, None, None, None, None),
             |(status, graph, page, appended, estate, ontology), output| {
-                let rejected = matches!(&page, Some(WorkerEvent::PortableRejected { .. }));
+                let rejected = matches!(
+                    &page,
+                    Some(
+                        WorkerEvent::PortableRejected { .. }
+                            | WorkerEvent::Snapshot { error: Some(_), .. }
+                    )
+                );
                 match output.event {
                     event @ WorkerEvent::ExploreAnswer { .. } => {
                         explore.push(event);
@@ -158,11 +256,12 @@ pub(super) fn current_events(
                     WorkerEvent::Snapshot { .. } if rejected => {
                         (status, graph, page, None, None, ontology)
                     }
+                    event @ (WorkerEvent::PortableRejected { .. }
+                    | WorkerEvent::Snapshot { error: Some(_), .. }) => {
+                        (status, graph, Some(event), None, None, ontology)
+                    }
                     event @ WorkerEvent::Snapshot { .. } => {
                         (status, graph, Some(event), None, estate, ontology)
-                    }
-                    event @ WorkerEvent::PortableRejected { .. } => {
-                        (status, graph, Some(event), None, None, ontology)
                     }
                     WorkerEvent::PageMore { .. } if rejected => {
                         (status, graph, page, None, None, ontology)
@@ -182,6 +281,7 @@ pub(super) fn current_events(
                 }
             },
         );
+    let estate = revisions.deliver_estate(page.as_ref(), estate);
     status
         .into_iter()
         .chain(graph)

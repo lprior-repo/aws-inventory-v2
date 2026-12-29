@@ -1,3 +1,8 @@
+#![allow(
+    dead_code,
+    reason = "Integration targets import different subsets of this fixture"
+)]
+
 use std::error::Error;
 
 use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence};

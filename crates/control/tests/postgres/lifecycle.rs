@@ -78,16 +78,22 @@ async fn cancel_before_completion_wins_and_completion_before_cancel_is_preserved
     let lease = fixture.store.acquire().await?;
     let (job, _) = fixture.store.submit(&lease, &Id::new(), "").await?;
     let claim = fixture.store.claim(&lease).await?.ok_or("claim")?;
+    let report = Report::encode(&vec!["cancelled report payload".to_owned(); 32], 4096)?;
     fixture.store.cancel(&lease, &job.id).await?;
     assert!(fixture.store.cancellation_requested(&claim).await?);
     assert_eq!(
         fixture
             .store
-            .finish(&lease, &claim, JobState::Complete, None, None)
+            .finish(&lease, &claim, JobState::Complete, None, Some(&report))
             .await?
             .state,
         JobState::Cancelled
     );
+    assert_eq!(fixture.store.status().await?.report_bytes, 0);
+    assert!(matches!(
+        fixture.store.report_header(&job.id).await,
+        Err(Error::ReportUnavailable)
+    ));
     let (job, _) = fixture.store.submit(&lease, &Id::new(), "").await?;
     let claim = fixture.store.claim(&lease).await?.ok_or("claim")?;
     fixture
@@ -97,6 +103,38 @@ async fn cancel_before_completion_wins_and_completion_before_cancel_is_preserved
     assert_eq!(
         fixture.store.cancel(&lease, &job.id).await?.state,
         JobState::Complete
+    );
+    fixture.store.release(&lease).await?;
+    fixture.finish().await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn oversized_cancelled_report_is_rejected_without_persisting_report_bytes() -> TestResult {
+    let mut spec = OptionsSpec::default();
+    spec.report_bytes = 1024;
+    let fixture = Fixture::new(spec).await?;
+    let lease = fixture.store.acquire().await?;
+    let (job, _) = fixture.store.submit(&lease, &Id::new(), "").await?;
+    let claim = fixture.store.claim(&lease).await?.ok_or("claim")?;
+    let report = Report::encode(&"oversized".repeat(2048), 32_768)?;
+    fixture.store.cancel(&lease, &job.id).await?;
+    assert!(matches!(
+        fixture
+            .store
+            .finish(&lease, &claim, JobState::Complete, None, Some(&report))
+            .await,
+        Err(Error::ReportLimit)
+    ));
+    assert_eq!(fixture.store.status().await?.report_bytes, 0);
+    assert!(fixture.store.cancellation_requested(&claim).await?);
+    assert_eq!(
+        fixture
+            .store
+            .finish(&lease, &claim, JobState::Complete, None, None)
+            .await?
+            .state,
+        JobState::Cancelled
     );
     fixture.store.release(&lease).await?;
     fixture.finish().await

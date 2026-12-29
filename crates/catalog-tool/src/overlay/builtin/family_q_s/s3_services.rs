@@ -47,20 +47,15 @@ policies! {
                 .query(&["AccessGrantsLocationId", "LocationScope", "IAMRoleArn"]),
         ];
         selectors [
-            DescribeJob, DescribeMultiRegionAccessPointOperation, GetAccessGrantsInstanceForPrefix,
-            GetAccessGrantsInstanceResourcePolicy, GetAccessPoint,
-            GetAccessPointConfigurationForObjectLambda, GetAccessPointForObjectLambda,
-            GetAccessPointPolicy, GetAccessPointPolicyForObjectLambda, GetAccessPointPolicyStatus,
-            GetAccessPointPolicyStatusForObjectLambda, GetAccessPointScope, GetBucket,
-            GetBucketLifecycleConfiguration, GetBucketPolicy, GetBucketReplication,
-            GetBucketTagging, GetBucketVersioning, GetJobTagging, GetMultiRegionAccessPoint,
-            GetMultiRegionAccessPointPolicy, GetMultiRegionAccessPointPolicyStatus,
-            GetMultiRegionAccessPointRoutes, GetPublicAccessBlock, GetStorageLensConfiguration,
+            DescribeJob, DescribeMultiRegionAccessPointOperation, GetAccessGrantsInstanceForPrefix, GetAccessGrantsInstanceResourcePolicy, GetAccessPoint,
+            GetAccessPointConfigurationForObjectLambda, GetAccessPointForObjectLambda, GetAccessPointPolicy, GetAccessPointPolicyForObjectLambda, GetAccessPointPolicyStatus,
+            GetAccessPointPolicyStatusForObjectLambda, GetAccessPointScope, GetBucket, GetBucketLifecycleConfiguration, GetBucketPolicy,
+            GetBucketReplication, GetBucketTagging, GetBucketVersioning, GetJobTagging, GetMultiRegionAccessPoint,
+            GetMultiRegionAccessPointPolicy, GetMultiRegionAccessPointPolicyStatus, GetMultiRegionAccessPointRoutes, GetPublicAccessBlock, GetStorageLensConfiguration,
             GetStorageLensConfigurationTagging,
         ];
         adjust [Adjustment::Routing];
         rules {
-            defer DissociateAccessGrantsIdentityCenter => "Required selectors AccountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members . Pinned purpose: Dissociates the Amazon Web Services IAM Identity Center instance from the S3 Access Grants instance. Permissions You must have the s3:DissociateAccessGrantsIdentityCenter permission to use this operation. Additional Permissions You must have the sso:";
             deny Mutating => [
                 AssociateAccessGrantsIdentityCenter, CreateAccessGrant, CreateAccessGrantsInstance,
                 CreateAccessGrantsLocation, CreateAccessPoint, CreateAccessPointForObjectLambda,
@@ -85,9 +80,8 @@ policies! {
                 PutBucketTagging, PutBucketVersioning, PutJobTagging, PutMultiRegionAccessPointPolicy,
                 PutPublicAccessBlock, PutStorageLensConfiguration, PutStorageLensConfigurationTagging,
                 SubmitMultiRegionAccessPointRoutes, TagResource, UntagResource,
-                UpdateAccessGrantsLocation, UpdateJobPriority, UpdateJobStatus, UpdateStorageLensGroup,
-            ];
-        }
+                UpdateAccessGrantsLocation, UpdateJobPriority, UpdateJobStatus, UpdateStorageLensGroup, DissociateAccessGrantsIdentityCenter];
+}
     }
 
     "s3files" {
@@ -98,8 +92,7 @@ policies! {
                 .input(&[Input::Parent("fileSystemId", "ListFileSystems", "fileSystemId")]),
         ];
         selectors [
-            GetAccessPoint, GetFileSystem, GetFileSystemPolicy, GetMountTarget,
-            GetSynchronizationConfiguration,
+            GetAccessPoint, GetFileSystem, GetFileSystemPolicy, GetMountTarget, GetSynchronizationConfiguration,
         ];
         tags [ListTagsForResource];
         rules {
@@ -134,14 +127,10 @@ policies! {
                 .input(&[Input::Parent("tableBucketARN", "ListTableBuckets", "arn")]),
         ];
         selectors [
-            CompleteTableMigration, GetNamespace, GetTableBucket, GetTableBucketEncryption,
-            GetTableBucketLogging, GetTableBucketMaintenanceConfiguration,
-            GetTableBucketMetricsConfiguration, GetTableBucketPolicy, GetTableBucketReplication,
-            GetTableBucketStorageClass, GetTableEncryption, GetTableMaintenanceConfiguration,
-            GetTableMaintenanceJobStatus, GetTableMetadataLocation, GetTablePolicy,
-            GetTableRecordExpirationConfiguration, GetTableRecordExpirationJobStatus,
-            GetTableReplication, GetTableReplicationStatus, GetTableStorageClass, RenameTable,
-            SyncTableMigration,
+            GetNamespace, GetTableBucket, GetTableBucketEncryption, GetTableBucketLogging, GetTableBucketMaintenanceConfiguration,
+            GetTableBucketMetricsConfiguration, GetTableBucketPolicy, GetTableBucketReplication, GetTableBucketStorageClass, GetTableEncryption,
+            GetTableMaintenanceConfiguration, GetTableMaintenanceJobStatus, GetTableMetadataLocation, GetTablePolicy, GetTableRecordExpirationConfiguration,
+            GetTableRecordExpirationJobStatus, GetTableReplication, GetTableReplicationStatus, GetTableStorageClass,
         ];
         rules {
             defer GetTable => "Requires one of tableArn or tableBucketARN+namespace+name; all are optional in the Smithy structure. ListTables is the parent-bound table root; choosing one incomplete selector silently skips valid tables.";
@@ -160,9 +149,8 @@ policies! {
                 PutTableMaintenanceConfiguration, PutTablePolicy, PutTableRecordExpirationConfiguration,
                 PutTableReplication, StartTableMigration, TagResource, UntagResource,
                 UpdateTableMetadataLocation, UpdateTableMigration, DeleteStorageLensConfiguration,
-                DisassociateTableReplication, PutRows, PutStorageLensConfiguration,
-            ];
-        }
+                DisassociateTableReplication, PutRows, PutStorageLensConfiguration, CompleteTableMigration, RenameTable, SyncTableMigration];
+}
     }
 
     "s3vectors" {
@@ -172,7 +160,9 @@ policies! {
                 .lower()
                 .input(&[Input::Parent("vectorBucketArn", "ListVectorBuckets", "vectorBucketArn")]),
         ];
-        selectors [GetVectors];
+        selectors [
+            GetVectors,
+        ];
         rules {
             defer GetIndex => "Requires either indexArn or vectorBucketName/vectorBucketArn plus indexName, a semantic union not encoded as required fields. ListIndexes provides complete per-vector-bucket metadata.";
             defer GetVectorBucket => "Requires either vectorBucketName or vectorBucketArn despite optional model members. ListVectorBuckets is the complete root.";

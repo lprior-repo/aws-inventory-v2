@@ -690,13 +690,12 @@ services! {
         context("DomainName, IndexName") => [GetIndex],
         context("migrationId") => [GetMigration],
         context("PackageID") => [GetPackageVersionHistory, ListDomainsForPackage],
-        context("Entity, InsightId, Thumbs") => [InsightFeedback],
         context("Entity") => [ListInsights],
         context("EngineVersion") => [ListInstanceTypeDetails],
         context("applicationId") => [ListMigrations],
         context("ARN") => [ListTags],
-        context("DomainName, TargetVersion") => [UpgradeDomain],
-    }
+            deny(DenyReason::Mutating) => [InsightFeedback, UpgradeDomain],
+}
 
     opensearchserverless {}
 

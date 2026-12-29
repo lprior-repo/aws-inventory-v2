@@ -48,12 +48,19 @@ const MAX_DETAIL_PAGE_BYTES: usize = 67_108_864;
 
 pub(crate) type Read<T> = anyhow::Result<Result<T, Refusal>>;
 
+fn database_unavailable() -> Refusal {
+    refuse(Reason::DbUnavailable, "PostgreSQL operation failed")
+}
+
 fn native_refusal(error: NativeReadError) -> Read<Source> {
     match error {
         NativeReadError::SnapshotExpired => Ok(Err(refuse(
             Reason::SnapshotExpired,
             "the database snapshot outlived its age bound",
         ))),
+        NativeReadError::Sql(_) | NativeReadError::View(inventory_read::StoreError::Sql(_)) => {
+            Ok(Err(database_unavailable()))
+        }
         other => Err(other.into()),
     }
 }
@@ -65,8 +72,7 @@ pub(crate) async fn read_database(
     account: Option<&AccountId>,
     now_ms: impl FnOnce() -> anyhow::Result<i64>,
 ) -> Read<Source> {
-    let unavailable =
-        |error: NativeReadError| Ok(Err(refuse(Reason::DbUnavailable, error.to_string())));
+    let unavailable = |_: NativeReadError| Ok(Err(database_unavailable()));
     let reader = match NativeReader::open(url, READ_OPTIONS).await {
         Ok(reader) => reader,
         Err(error) => return unavailable(error),

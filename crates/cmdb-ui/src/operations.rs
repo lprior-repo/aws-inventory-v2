@@ -305,10 +305,54 @@ pub struct OperationsPanel {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct DeployedFootprint {
-    resources: u64,
-    relationships: u64,
-    connected: u64,
-    isolated: u64,
+    resources: Option<u64>,
+    accounts: Option<u64>,
+    regions: Option<u64>,
+    relationships: Option<u64>,
+    connected: Option<u64>,
+    isolated: Option<u64>,
+    partial: bool,
+}
+
+fn deployed_footprint(estate: &crate::data::Estate, errored: bool) -> DeployedFootprint {
+    let node_keys = estate
+        .nodes
+        .iter()
+        .map(|row| row.key.as_str())
+        .collect::<HashSet<_>>();
+    let accounts = estate
+        .nodes
+        .iter()
+        .map(|row| row.account.as_str())
+        .collect::<HashSet<_>>();
+    let regions = estate
+        .nodes
+        .iter()
+        .map(|row| row.region.as_str())
+        .collect::<HashSet<_>>();
+    let mut connected = HashSet::new();
+    for edge in &estate.edges {
+        if node_keys.contains(edge.from.as_str()) {
+            connected.insert(edge.from.as_str());
+        }
+        if node_keys.contains(edge.to.as_str()) {
+            connected.insert(edge.to.as_str());
+        }
+    }
+    let resources = u64::try_from(estate.nodes.len()).unwrap_or(u64::MAX);
+    let connected = u64::try_from(connected.len()).unwrap_or(u64::MAX);
+    let nodes_available = !errored || !estate.nodes.is_empty();
+    let relationships_available = !errored && !estate.edges_truncated;
+    DeployedFootprint {
+        resources: nodes_available.then_some(resources),
+        accounts: nodes_available.then(|| u64::try_from(accounts.len()).unwrap_or(u64::MAX)),
+        regions: nodes_available.then(|| u64::try_from(regions.len()).unwrap_or(u64::MAX)),
+        relationships: relationships_available
+            .then(|| u64::try_from(estate.edges.len()).unwrap_or(u64::MAX)),
+        connected: relationships_available.then_some(connected),
+        isolated: relationships_available.then_some(resources.saturating_sub(connected)),
+        partial: errored || estate.edges_truncated,
+    }
 }
 
 impl OperationsPanel {
@@ -380,29 +424,8 @@ impl OperationsPanel {
         }
     }
 
-    pub fn set_deployed(&mut self, cx: &mut Cx, estate: &crate::data::Estate) {
-        let node_keys = estate
-            .nodes
-            .iter()
-            .map(|row| row.key.as_str())
-            .collect::<HashSet<_>>();
-        let mut connected = HashSet::new();
-        for edge in &estate.edges {
-            if node_keys.contains(edge.from.as_str()) {
-                connected.insert(edge.from.as_str());
-            }
-            if node_keys.contains(edge.to.as_str()) {
-                connected.insert(edge.to.as_str());
-            }
-        }
-        let resources = u64::try_from(estate.nodes.len()).unwrap_or(u64::MAX);
-        let connected = u64::try_from(connected.len()).unwrap_or(u64::MAX);
-        self.deployed_footprint = Some(DeployedFootprint {
-            resources,
-            relationships: u64::try_from(estate.edges.len()).unwrap_or(u64::MAX),
-            connected,
-            isolated: resources.saturating_sub(connected),
-        });
+    pub fn set_deployed(&mut self, cx: &mut Cx, estate: &crate::data::Estate, errored: bool) {
+        self.deployed_footprint = Some(deployed_footprint(estate, errored));
         self.sync_footprint(cx, self.report.as_ref());
     }
 
@@ -655,6 +678,9 @@ impl OperationsPanel {
             .label(cx, ids!(ops_status))
             .set_text(cx, &self.status_text());
         self.view
+            .label(cx, ids!(ops_checks_summary))
+            .set_text(cx, &api_checks_summary(self.report.as_ref(), &self.state));
+        self.view
             .widget(cx, ids!(refresh_busy))
             .set_visible(cx, self.loading);
         let selected = self.queue_view.filter;
@@ -739,14 +765,27 @@ impl OperationsPanel {
         let (resources, accounts_regions, edges, connected, isolated) = if deployed_mode {
             let footprint = self.deployed_footprint;
             (
-                footprint.map_or_else(|| NO_FIGURE.to_owned(), |value| grouped(value.resources)),
-                format!("{NO_FIGURE} / {NO_FIGURE}"),
-                footprint.map_or_else(
-                    || NO_FIGURE.to_owned(),
-                    |value| grouped(value.relationships),
+                footprint
+                    .and_then(|value| value.resources)
+                    .map_or_else(|| NO_FIGURE.to_owned(), grouped),
+                format!(
+                    "{} / {}",
+                    footprint
+                        .and_then(|value| value.accounts)
+                        .map_or_else(|| NO_FIGURE.to_owned(), grouped),
+                    footprint
+                        .and_then(|value| value.regions)
+                        .map_or_else(|| NO_FIGURE.to_owned(), grouped)
                 ),
-                footprint.map_or_else(|| NO_FIGURE.to_owned(), |value| grouped(value.connected)),
-                footprint.map_or_else(|| NO_FIGURE.to_owned(), |value| grouped(value.isolated)),
+                footprint
+                    .and_then(|value| value.relationships)
+                    .map_or_else(|| NO_FIGURE.to_owned(), grouped),
+                footprint
+                    .and_then(|value| value.connected)
+                    .map_or_else(|| NO_FIGURE.to_owned(), grouped),
+                footprint
+                    .and_then(|value| value.isolated)
+                    .map_or_else(|| NO_FIGURE.to_owned(), grouped),
             )
         } else {
             (
@@ -772,7 +811,14 @@ impl OperationsPanel {
         self.view.label(cx, ids!(ops_footprint_title)).set_text(
             cx,
             if deployed_mode {
-                "DEPLOYED ESTATE"
+                if self
+                    .deployed_footprint
+                    .is_some_and(|footprint| footprint.partial)
+                {
+                    "PARTIAL DEPLOYED ESTATE"
+                } else {
+                    "DEPLOYED ESTATE"
+                }
             } else {
                 "STORED RECORDS"
             },
@@ -804,7 +850,7 @@ impl OperationsPanel {
         self.view.label(cx, ids!(ops_connected_label)).set_text(
             cx,
             if deployed_mode {
-                "Connected deployed"
+                "Connected resources"
             } else {
                 "Connected records"
             },
@@ -812,14 +858,14 @@ impl OperationsPanel {
         self.view.label(cx, ids!(ops_isolated_label)).set_text(
             cx,
             if deployed_mode {
-                "Isolated deployed"
+                "Isolated resources"
             } else {
                 "Isolated records"
             },
         );
         self.view
             .widget(cx, ids!(ops_accounts_regions_row))
-            .set_visible(cx, !deployed_mode);
+            .set_visible(cx, true);
         self.view
             .label(cx, ids!(ops_resources))
             .set_text(cx, &resources);
@@ -877,11 +923,11 @@ impl OperationsPanel {
                 }));
             item.label(cx, ids!(scope_title)).set_text(cx, &row.scope);
             let meta = if row.last_complete == "never" {
-                format!("{} · Never completed", row.sweep_id)
+                format!("Never completed · {}", row.sweep_id)
             } else {
                 format!(
-                    "{} · Last completed {} ago",
-                    row.sweep_id, row.last_complete
+                    "Last completed {} ago · {}",
+                    row.last_complete, row.sweep_id
                 )
             };
             item.label(cx, ids!(scope_meta)).set_text(cx, &meta);
@@ -1042,6 +1088,60 @@ fn empty_queue(report: &OperationsReport) -> String {
     } else {
         format!("No {phrase} · clear the search or pick another outcome")
     }
+}
+
+fn api_checks_summary(report: Option<&OperationsReport>, state: &OperationsState) -> String {
+    let Some(report) = report else {
+        return match state {
+            OperationsState::Loading => {
+                "Loading API check total across services and regions. Unobserved includes skipped regions."
+                    .to_owned()
+            }
+            OperationsState::Error(_) => {
+                "API check total unavailable. Unobserved includes skipped regions.".to_owned()
+            }
+            OperationsState::Unconfigured | OperationsState::Ready => {
+                "API check total unavailable. Unobserved includes skipped regions.".to_owned()
+            }
+        };
+    };
+    let counts = report.freshness.counts;
+    let outcome_total = [
+        counts.complete,
+        counts.partial,
+        counts.inaccessible,
+        counts.unsupported,
+        counts.failed,
+        counts.unobserved,
+    ]
+    .into_iter()
+    .try_fold(0_u64, u64::checked_add);
+    if outcome_total != Some(report.freshness.total_scopes) {
+        return "API check total unavailable because saved outcome counts do not reconcile."
+            .to_owned();
+    }
+    let provenance = match state {
+        OperationsState::Error(_) => "Last loaded report: ",
+        OperationsState::Loading => "Last loaded report: ",
+        OperationsState::Unconfigured | OperationsState::Ready => "",
+    };
+    let mut summary = format!(
+        "{provenance}{} API checks across services and regions.",
+        grouped(report.freshness.total_scopes)
+    );
+    if report.freshness.truncated {
+        summary.push_str(&format!(
+            " Queue shows {} matching rows.",
+            grouped(u64::try_from(report.freshness.rows.len()).unwrap_or(u64::MAX))
+        ));
+    }
+    if matches!(state, OperationsState::Error(_)) {
+        summary.push_str(" Latest refresh failed.");
+    } else if matches!(state, OperationsState::Loading) {
+        summary.push_str(" Refresh in progress.");
+    }
+    summary.push_str(" Unobserved includes skipped regions.");
+    summary
 }
 
 fn style_choice(cx: &mut Cx, mut button: ButtonRef, selected: bool) {

@@ -89,7 +89,7 @@ fn check_only_snapshot(path: &Path, length: usize, payload: &[u8]) -> Result<(),
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[test]
 fn stage_names_are_disjoint_from_the_destination_before_rename() -> Result<(), Box<dyn Error>> {
     let directory = tempfile::tempdir()?;
@@ -127,7 +127,7 @@ fn stage_names_are_disjoint_from_the_destination_before_rename() -> Result<(), B
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[test]
 fn replacement_cannot_silently_drop_a_required_section() -> Result<(), Box<dyn Error>> {
     let directory = tempfile::tempdir()?;
@@ -256,7 +256,7 @@ fn downgrade_cannot_stage_during_upgrade_write_or_directory_sync() -> Result<(),
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[test]
 fn partial_write_and_file_sync_failures_preserve_sealed_baseline() -> Result<(), Box<dyn Error>> {
     let directory = tempfile::tempdir()?;
@@ -302,7 +302,7 @@ fn partial_write_and_file_sync_failures_preserve_sealed_baseline() -> Result<(),
     check_only_snapshot(&path, next_length, b"replacement")
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[test]
 fn retargeted_parent_cannot_split_staging_replacement_and_sync() -> Result<(), Box<dyn Error>> {
     use std::os::unix::fs::{MetadataExt, symlink};
@@ -338,7 +338,7 @@ fn retargeted_parent_cannot_split_staging_replacement_and_sync() -> Result<(), B
     check_only_snapshot(&original.join("snapshot"), length, b"replacement")
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[test]
 fn anchored_publication_cannot_bypass_caller_path_limit() -> Result<(), Box<dyn Error>> {
     use std::os::unix::ffi::OsStringExt;
@@ -354,7 +354,7 @@ fn anchored_publication_cannot_bypass_caller_path_limit() -> Result<(), Box<dyn 
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[test]
 fn retargeted_parent_with_same_file_inode_is_not_confirmed() -> Result<(), Box<dyn Error>> {
     use std::os::unix::fs::symlink;
@@ -383,7 +383,7 @@ fn retargeted_parent_with_same_file_inode_is_not_confirmed() -> Result<(), Box<d
     check_only_snapshot(&original.join("snapshot"), length, b"replacement")
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[test]
 fn retargeted_parent_after_move_reports_unknown_without_partial_success()
 -> Result<(), Box<dyn Error>> {
@@ -445,7 +445,7 @@ fn retargeted_parent_after_move_reports_unknown_without_partial_success()
     check_only_snapshot(&other.join("snapshot"), length, b"replacement")
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[test]
 fn retarget_after_parent_lookup_cannot_hide_a_replaced_leaf() -> Result<(), Box<dyn Error>> {
     use std::os::unix::fs::symlink;
@@ -477,7 +477,7 @@ fn retarget_after_parent_lookup_cannot_hide_a_replaced_leaf() -> Result<(), Box<
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[test]
 fn retarget_after_lookup_must_check_the_caller_path_even_if_anchor_is_intact()
 -> Result<(), Box<dyn Error>> {
@@ -508,7 +508,7 @@ fn retarget_after_lookup_must_check_the_caller_path_even_if_anchor_is_intact()
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[test]
 fn same_parent_leaf_substitution_after_directory_sync_is_unknown() -> Result<(), Box<dyn Error>> {
     use std::os::unix::fs::MetadataExt;
@@ -547,7 +547,7 @@ fn same_parent_leaf_substitution_after_directory_sync_is_unknown() -> Result<(),
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[test]
 fn same_inode_truncate_after_directory_sync_reports_unknown_and_recovers()
 -> Result<(), Box<dyn Error>> {
@@ -579,7 +579,7 @@ fn same_inode_truncate_after_directory_sync_reports_unknown_and_recovers()
     check_only_snapshot(&path, next_length, b"replacement")
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[test]
 fn same_inode_equal_length_rewrite_after_directory_sync_reports_unknown_and_recovers()
 -> Result<(), Box<dyn Error>> {
@@ -622,7 +622,7 @@ fn same_inode_equal_length_rewrite_after_directory_sync_reports_unknown_and_reco
     check_only_snapshot(&path, next_length, b"replacement")
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[test]
 fn same_inode_symlink_after_directory_sync_is_unknown() -> Result<(), Box<dyn Error>> {
     use std::os::unix::fs::{MetadataExt, symlink};
@@ -659,7 +659,7 @@ fn same_inode_symlink_after_directory_sync_is_unknown() -> Result<(), Box<dyn Er
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[test]
 fn extra_hardlink_after_directory_sync_is_unknown() -> Result<(), Box<dyn Error>> {
     use std::os::unix::fs::MetadataExt;
@@ -777,7 +777,7 @@ fn publication_replaces_the_baseline_and_leaves_no_staging_or_lock_file()
     Ok(())
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", target_vendor = "apple", windows)))]
 #[test]
 fn unsupported_directory_anchoring_rejects_before_staging() -> Result<(), Box<dyn Error>> {
     let directory = tempfile::tempdir()?;
@@ -793,7 +793,7 @@ fn unsupported_directory_anchoring_rejects_before_staging() -> Result<(), Box<dy
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[test]
 fn directory_sync_failure_reports_unknown_after_complete_replacement() -> Result<(), Box<dyn Error>>
 {
@@ -820,7 +820,7 @@ fn directory_sync_failure_reports_unknown_after_complete_replacement() -> Result
     check_only_snapshot(&path, next_length, b"replacement")
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[test]
 fn publish_new_admits_under_the_lock_and_never_replaces() -> Result<(), Box<dyn Error>> {
     use super::{Admission, SnapshotIdentity};
@@ -918,5 +918,57 @@ fn publish_new_admission_lists_the_locked_directory_not_its_name() -> Result<(),
         Admission::Refuse((true, Some(ref names))) if names == &[std::ffi::OsString::from("marker")]
     ));
     assert_eq!(fs::read_dir(&locked)?.count(), 0);
+    Ok(())
+}
+
+#[cfg(target_vendor = "apple")]
+#[test]
+fn publish_new_refuses_a_parent_retargeted_during_admission() -> Result<(), Box<dyn Error>> {
+    use super::{Admission, SnapshotIdentity};
+    use inventory_fleet_core::Partition;
+
+    let root = tempfile::tempdir()?;
+    let parent = root.path().join("history");
+    let moved = root.path().join("moved");
+    fs::create_dir(&parent)?;
+    let digest: [u8; 32] = Sha256::digest(b"new").into();
+    let identity = SnapshotIdentity {
+        partition: Partition::AwsCn,
+        catalog_digest: &digest,
+    };
+    let (bytes, length) = sealed(b"new")?;
+    let destination = parent.join("a.snap");
+    let refused = identity.publish_new(&destination, &bytes, length, |_| {
+        let moved_ok = fs::rename(&parent, &moved).is_ok();
+        let recreated_ok = fs::create_dir(&parent).is_ok();
+        Admission::Refuse((moved_ok, recreated_ok))
+    });
+    assert!(matches!(
+        refused,
+        Err(PublishError::BeforeRename(ref error)) if error.kind() == io::ErrorKind::Other
+    ));
+    assert_eq!(fs::read_dir(&parent)?.count(), 0);
+    assert_eq!(fs::read_dir(&moved)?.count(), 0);
+    Ok(())
+}
+
+#[cfg(target_vendor = "apple")]
+#[test]
+fn substituted_stage_is_neither_published_nor_removed() -> Result<(), Box<dyn Error>> {
+    let root = tempfile::tempdir()?;
+    let parent = File::open(root.path())?;
+    let target = root.path().join("snapshot");
+    fs::write(&target, b"baseline")?;
+    let mut stage = super::create_staged_at(".stage1", &parent)?;
+    let name = root.path().join(&stage.name);
+    let identity = stage.as_file().metadata()?;
+    fs::rename(&name, root.path().join("moved"))?;
+    fs::write(&name, b"other file")?;
+    let result =
+        super::publish_staged_at(&mut stage, &parent, "snapshot".as_ref(), true, &identity);
+    assert!(matches!(result, Err(PublishError::BeforeRename(_))));
+    drop(stage);
+    assert_eq!(fs::read(name)?, b"other file");
+    assert_eq!(fs::read(target)?, b"baseline");
     Ok(())
 }

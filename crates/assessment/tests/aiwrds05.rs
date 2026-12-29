@@ -532,12 +532,7 @@ fn public_bindings_repeat_reject_and_recover_without_inventing_sku_pricing()
                             retention_locked,
                         },
                     )?;
-                    assert!(matches!(
-                        project_savings_row(view, safe, &guarded_row),
-                        Err(SavingsProjectionError::NotPriced(
-                            Classification::NotEligible
-                        ))
-                    ));
+                    assert_not_eligible(&project_savings_row(view, safe, &guarded_row));
                 }
                 let active_case = Case {
                     evidence: case.active,
@@ -556,11 +551,10 @@ fn public_bindings_repeat_reject_and_recover_without_inventing_sku_pricing()
                             active_rates,
                             CleanupGuards::default(),
                         )?;
-                        assert!(matches!(
-                            project_savings_row(active_view, active_safe, &active_row),
-                            Err(SavingsProjectionError::NotPriced(
-                                Classification::NotEligible
-                            ))
+                        assert_not_eligible(&project_savings_row(
+                            active_view,
+                            active_safe,
+                            &active_row,
                         ));
                         Ok(())
                     },

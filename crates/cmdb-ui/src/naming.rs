@@ -124,6 +124,10 @@ pub fn grouped(count: u64) -> String {
     out
 }
 
+pub fn items(count: usize, one: &str, many: &str) -> String {
+    counted(u64::try_from(count).unwrap_or(u64::MAX), one, many)
+}
+
 pub fn counted(count: u64, one: &str, many: &str) -> String {
     let mut text = grouped(count);
     text.push(' ');
@@ -315,11 +319,17 @@ mod cloudwatch_alarm_name_regression {
     #[test]
     fn cloudwatch_alarm_arn_keeps_the_complete_name() {
         assert_eq!(
-            short_name("", "arn:aws:cloudwatch:us-east-1:123456789012:alarm:app:1234"),
+            short_name(
+                "",
+                "arn:aws:cloudwatch:us-east-1:123456789012:alarm:app:1234"
+            ),
             "app:1234"
         );
         assert_eq!(
-            short_name("", "arn:aws:cloudwatch:us-east-1:123456789012:alarm:app:warn"),
+            short_name(
+                "",
+                "arn:aws:cloudwatch:us-east-1:123456789012:alarm:app:warn"
+            ),
             "app:warn"
         );
         assert_eq!(
@@ -327,7 +337,10 @@ mod cloudwatch_alarm_name_regression {
             "1234"
         );
         assert_eq!(
-            short_name("", "arn:aws:cloudwatch:us-east-1:123456789012:alarm:app/warn"),
+            short_name(
+                "",
+                "arn:aws:cloudwatch:us-east-1:123456789012:alarm:app/warn"
+            ),
             "app/warn"
         );
         assert_eq!(

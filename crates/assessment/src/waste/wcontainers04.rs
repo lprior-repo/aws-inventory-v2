@@ -519,6 +519,8 @@ pub enum NotAssessedReason {
     MissingDependencyScope,
     CleanupBlocked,
     ArithmeticOverflow,
+    TooManyObservations,
+    Allocation,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -953,6 +955,8 @@ pub struct BoundObservation<'view> {
 #[cfg(all(not(inventory_verus), not(flux)))]
 #[derive(Debug, thiserror::Error)]
 pub enum ReportProjectionError {
+    #[error("container report allocation failed")]
+    Allocation,
     #[error("container assessment failed: {0:?}")]
     Assessment(NotAssessedReason),
     #[error("priced container observation has no unique complete current finding")]
@@ -1028,6 +1032,11 @@ pub fn assess_to_report<'view>(
     if !price_query_matches_check(extended_support, CheckId::ExtendedSupportPremium) {
         return Err(ReportProjectionError::InvalidPriceQuery);
     }
+    if observations.len() > MAX_CONTAINER_OBSERVATIONS {
+        return Err(ReportProjectionError::Assessment(
+            NotAssessedReason::TooManyObservations,
+        ));
+    }
     if observations.iter().any(|bound| {
         matches!(bound.observation.check, CheckId::ExtendedSupportPremium)
             && bound
@@ -1039,13 +1048,14 @@ pub fn assess_to_report<'view>(
     }) {
         return Err(ReportProjectionError::FindingBinding);
     }
-    let raw: Vec<Observation> = observations
-        .iter()
-        .map(|bound| bound.observation.clone())
-        .collect();
+    let mut raw = crate::try_vec_exact(observations.len(), ReportProjectionError::Allocation)?;
+    raw.extend(observations.iter().map(|bound| bound.observation.clone()));
     let mut assessment = assess_with_price_index(&raw, index, extended_support)
         .map_err(ReportProjectionError::Assessment)?;
-    let mut observation_index = HashMap::with_capacity(observations.len());
+    let mut observation_index = HashMap::new();
+    observation_index
+        .try_reserve(observations.len())
+        .map_err(|_| ReportProjectionError::Allocation)?;
     for bound in observations {
         let key = (
             &bound.observation.identity.account_id,
@@ -1058,8 +1068,9 @@ pub fn assess_to_report<'view>(
             || bound.finding.finding() != first.finding.finding()
             || bound.finding.resource() != first.finding.resource();
     }
-    let section_index = build_section_index(view);
-    let mut projected = Vec::new();
+    let section_index = build_section_index(view)?;
+    let mut projected =
+        crate::try_vec_exact(assessment.items.len(), ReportProjectionError::Allocation)?;
     for item in &mut assessment.items {
         let Some(&(bound, false)) = observation_index.get(&(
             &item.identity.account_id,
@@ -1268,8 +1279,11 @@ struct SectionIndex<'view> {
 }
 
 #[cfg(all(not(inventory_verus), not(flux)))]
-fn build_section_index<'view>(view: &AssessmentView<'view>) -> SectionIndex<'view> {
-    let mut sections = Vec::with_capacity(view.sections().len());
+fn build_section_index<'view>(
+    view: &AssessmentView<'view>,
+) -> Result<SectionIndex<'view>, ReportProjectionError> {
+    let mut sections =
+        crate::try_vec_exact(view.sections().len(), ReportProjectionError::Allocation)?;
     let mut by_finding: HashMap<StableId, Vec<(usize, &'view Finding)>> = HashMap::new();
     for (position, section) in view.sections().iter().enumerate() {
         let mut evidence = SectionEvidence {
@@ -1309,11 +1323,11 @@ fn build_section_index<'view>(view: &AssessmentView<'view>) -> SectionIndex<'vie
                 .push(candidate.finding());
         }
     }
-    SectionIndex {
+    Ok(SectionIndex {
         sections,
         by_finding,
         historical,
-    }
+    })
 }
 
 #[cfg(all(not(inventory_verus), not(flux)))]
@@ -1443,10 +1457,15 @@ fn fargate_profile_identity_matches(identity: &ContainerResourceIdentity) -> boo
             }))
 }
 
+pub const MAX_CONTAINER_OBSERVATIONS: usize = 4_096;
+
 fn assess_with_rate_source(
     observations: &[Observation],
     rates_for: impl Fn(&Observation) -> ContainerRates,
 ) -> Result<AssessmentReport, NotAssessedReason> {
+    if observations.len() > MAX_CONTAINER_OBSERVATIONS {
+        return Err(NotAssessedReason::TooManyObservations);
+    }
     for (position, observation) in observations.iter().enumerate() {
         if !observation_identity_is_valid(observation)
             || observations
@@ -1459,6 +1478,9 @@ fn assess_with_rate_source(
         }
     }
     let mut items: Vec<AssessmentItem> = Vec::new();
+    items
+        .try_reserve_exact(observations.len())
+        .map_err(|_| NotAssessedReason::Allocation)?;
     let mut total: i128 = 0;
     for obs in observations {
         let classification = classify(obs.check, obs.evidence, obs.policy, rates_for(obs));
@@ -1851,6 +1873,26 @@ mod tests {
                 monthly_savings_usd_scaled: 100 * USD_SCALE
             }
         );
+    }
+
+    #[test]
+    fn over_limit_observations_fail_before_duplicate_comparisons() {
+        let evidence = cluster(9, Some(45), Some(200));
+        let row = Observation {
+            check: CheckId::ExtendedSupportPremium,
+            identity: ContainerResourceIdentity {
+                account_id: evidence.account_id,
+                region: "us-east-1".to_owned(),
+                resource_id: "production-cluster".to_owned(),
+            },
+            evidence,
+            policy: policy(),
+            rates: no_rates(),
+        };
+        assert!(matches!(
+            assess(&vec![row; MAX_CONTAINER_OBSERVATIONS + 1]),
+            Err(NotAssessedReason::TooManyObservations)
+        ));
     }
 
     #[test]

@@ -124,7 +124,7 @@ fn nonread_names_are_denied_mutating_even_when_readonly() -> Result<(), Box<dyn 
 #[test]
 fn every_seed_denial_keeps_its_hand_reviewed_reason() -> Result<(), Box<dyn std::error::Error>> {
     let deny = DenyList::builtin();
-    assert_eq!(deny.len(), 84);
+    assert_eq!(deny.len(), 83);
     MUST_DENY.iter().for_each(|(name, reason)| {
         assert_eq!(
             classify(&facts(name, false, true), &deny),

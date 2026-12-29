@@ -1,6 +1,6 @@
 use makepad_widgets::{Rect, dvec2};
 
-use super::input::{hit_at, opened_key};
+use super::input::{LabelHit, hit_at, opened_key, painted_at};
 use super::layout::{EstateLayout, MAX_ESTATE_NODES};
 use super::model::{EstateModel, fingerprint, service_of};
 use super::relight;
@@ -206,6 +206,50 @@ fn given_a_double_click_whose_second_tap_lands_on_another_dot_then_the_dot_under
 }
 
 #[test]
+fn clicking_a_label_picks_its_owner_and_never_the_covered_dot() -> Result<(), &'static str> {
+    let model = EstateModel::build(&estate());
+    let layout = model.layout();
+    let (Some(owner), Some(covered)) = (
+        model.index_of("AWS::IAM::Role/role"),
+        model.index_of("AWS::S3::Bucket/bucket-0"),
+    ) else { return Err("sample nodes missing"); };
+    let view = ViewTransform::default();
+    let map = Rect { pos: dvec2(0.0, 0.0), size: dvec2(900.0, 700.0) };
+    let [x, y] = layout.point(covered).unwrap_or_default();
+    let pointer = view.to_screen(map, x, y);
+    let plate = Rect { pos: pointer - dvec2(4.0, 4.0), size: dvec2(120.0, 20.0) };
+    let caption = LabelHit::Caption(plate);
+    let label = LabelHit::Node(plate, owner);
+    let pick = |labels: &[LabelHit]| painted_at(layout, view, map, labels, pointer);
+    assert_eq!(pick(&[]), Some(covered));
+    assert_eq!(pick(&[caption]), None);
+    assert_eq!(pick(&[caption, label]), Some(owner));
+    assert_eq!(pick(&[label, caption]), None);
+    Ok(())
+}
+
+#[test]
+fn hover_slop_does_not_turn_blank_pixels_into_clicks() {
+    let model = EstateModel::build(&Estate {
+        nodes: std::sync::Arc::new(vec![row("AWS::IAM::Role", "role")]),
+        ..Estate::default()
+    });
+    let layout = model.layout();
+    let map = Rect { pos: dvec2(0.0, 0.0), size: dvec2(900.0, 700.0) };
+    let [x, y] = layout.point(0).unwrap_or_default();
+    for scale in [0.1, 1.0, 2.0] {
+        let view = ViewTransform { scale, ..Default::default() };
+        let centre = view.to_screen(map, x, y);
+        let radius = (f64::from(layout.radius(0)) * f64::from(scale)).max(2.0);
+        let inside = dvec2(centre.x + radius - 0.2, centre.y);
+        let outside = dvec2(centre.x + radius + 0.5, centre.y);
+        assert_eq!(painted_at(layout, view, map, &[], inside), Some(0));
+        assert_eq!(hit_at(layout, view, map, outside), Some(0));
+        assert_eq!(painted_at(layout, view, map, &[], outside), None);
+    }
+}
+
+#[test]
 fn moving_the_hover_relights_only_the_new_neighbourhood() {
     let model = EstateModel::build(&estate());
     let vpc = model.index_of("AWS::EC2::VPC/vpc-a");
@@ -227,6 +271,88 @@ fn moving_the_hover_relights_only_the_new_neighbourhood() {
     );
     relight(&mut lit, model.layout(), role, None);
     assert!(lit_keys(&model, &lit).is_empty());
+}
+
+#[test]
+fn every_service_and_component_is_reachable_after_paging_fit_and_zoom() {
+    use super::scope::{page_count, page_label, page_of, page_services, service_chips};
+    let mut rows = Vec::new();
+    let mut edges = Vec::new();
+    for index in 0..121 {
+        let kind = format!("AWS::Service{index:03}::Resource");
+        let a = row(&kind, "a");
+        let b = row(&kind, "b");
+        edges.push(edge(&a, &b));
+        edges.push(edge(&b, &a));
+        edges.push(Edge {
+            label: "reads".to_owned(),
+            ..edge(&a, &b)
+        });
+        rows.extend([a, b]);
+    }
+    let estate = Estate {
+        nodes: rows.into(),
+        edges,
+        ..Estate::default()
+    };
+    let model = EstateModel::build(&estate);
+    let layout = model.layout();
+    assert_eq!(estate.edges.len(), 363);
+    assert_eq!(layout.edges().len(), 121);
+    assert_eq!(layout.connected_groups(), 121);
+    let services = model.services();
+    assert_eq!(services.len(), 121);
+    let pages = page_count(services.len());
+    assert_eq!(pages, 11);
+    assert_eq!(page_label(services.len(), pages - 1), "121–121 of 121");
+    let mut visited = 0;
+    for page in 0..pages {
+        let entries = page_services(services, page);
+        let chips = service_chips(entries);
+        assert_eq!(entries.len(), chips.len());
+        for (service, chip) in entries.iter().zip(chips) {
+            assert_eq!(model.rank_of_service(&service.name), Some(visited));
+            assert_eq!(page_of(visited), page);
+            assert_eq!(chip.text, format!("{} · 2", service.name));
+            visited += 1;
+        }
+    }
+    assert_eq!(visited, services.len());
+    for size in [dvec2(680.0, 256.0), dvec2(1110.0, 650.0)] {
+        let rect = Rect {
+            pos: dvec2(30.0, 220.0),
+            size,
+        };
+        let floor = ViewTransform::zoom_floor(rect, layout.width(), layout.height());
+        let fit = ViewTransform::fit_within(rect, layout.width(), layout.height(), floor);
+        for (node, &[x, y]) in layout.points().iter().enumerate() {
+            let anchor = fit.to_screen(rect, x, y);
+            let radius = f64::from(layout.radius(node) * fit.scale).max(2.0);
+            let margin = dvec2(radius, radius);
+            assert!(rect.contains(anchor - margin));
+            assert!(rect.contains(anchor + margin));
+            let closer = fit.zoomed_within(2.5, anchor, rect, floor).kept_in_view(
+                rect,
+                layout.width(),
+                layout.height(),
+                super::PAN_KEEP,
+            );
+            let centre = closer.to_screen(rect, x, y);
+            assert!((centre - anchor).length() < 0.01);
+            assert_eq!(painted_at(layout, closer, rect, &[], anchor), Some(node));
+            let delta = dvec2(9.0, -7.0);
+            let moved = closer.panned(delta).kept_in_view(
+                rect,
+                layout.width(),
+                layout.height(),
+                super::PAN_KEEP,
+            );
+            assert_eq!(
+                painted_at(layout, moved, rect, &[], anchor + delta),
+                Some(node)
+            );
+        }
+    }
 }
 
 #[test]
@@ -760,8 +886,14 @@ fn large_estate_sample_keeps_connected_nodes_and_leaves_full_map_intact() {
 fn cached_sample_and_full_models_expire_markers_in_display_order() {
     const CHANGED: i64 = 1_000_000_000;
     const WEEK: i64 = 604_800_000;
-    let isolated = Row { last_changed_ms: Some(CHANGED - WEEK - 1), ..row("AWS::S3::Bucket", "isolated") };
-    let fresh = Row { last_changed_ms: Some(CHANGED), ..row("AWS::S3::Bucket", "fresh") };
+    let isolated = Row {
+        last_changed_ms: Some(CHANGED - WEEK - 1),
+        ..row("AWS::S3::Bucket", "isolated")
+    };
+    let fresh = Row {
+        last_changed_ms: Some(CHANGED),
+        ..row("AWS::S3::Bucket", "fresh")
+    };
     let unknown = row("AWS::S3::Bucket", "unknown");
     let links = vec![edge(&fresh, &unknown)];
     let full = Estate {
@@ -774,7 +906,10 @@ fn cached_sample_and_full_models_expire_markers_in_display_order() {
         edges: full.edges.clone(),
         ..Estate::default()
     };
-    assert_ne!(sample.nodes.first().map(|row| &row.key), full.nodes.first().map(|row| &row.key));
+    assert_ne!(
+        sample.nodes.first().map(|row| &row.key),
+        full.nodes.first().map(|row| &row.key)
+    );
     let hash = fingerprint(&full);
     let mut active = EstateModel::build_with_fingerprint_at(&full, hash, CHANGED);
     let mut alternate = EstateModel::build_with_fingerprint_at(&sample, hash ^ (1 << 63), CHANGED);
@@ -786,7 +921,9 @@ fn cached_sample_and_full_models_expire_markers_in_display_order() {
             let isolated = active.index_of("AWS::S3::Bucket/isolated");
             let unknown = active.index_of("AWS::S3::Bucket/unknown");
             active.refresh_recent(now);
-            assert!(fresh.is_some_and(|node| active.recently_changed(node) == (now == CHANGED + WEEK)));
+            assert!(
+                fresh.is_some_and(|node| active.recently_changed(node) == (now == CHANGED + WEEK))
+            );
             assert!(isolated.is_some_and(|node| !active.recently_changed(node)));
             assert!(unknown.is_some_and(|node| !active.recently_changed(node)));
             assert_eq!(active.layout(), &layout);
@@ -794,5 +931,49 @@ fn cached_sample_and_full_models_expire_markers_in_display_order() {
             assert_eq!(active.index_of("AWS::S3::Bucket/fresh"), fresh);
             std::mem::swap(&mut active, &mut alternate);
         }
+    }
+}
+
+#[test]
+fn large_hub_labels_count_distinct_visible_links_and_keep_the_original_name() {
+    for (kind, name, expected) in [
+        (
+            "AWS::Tags::SharedTag",
+            "Project=demo",
+            "12 resources · Project=demo",
+        ),
+        ("AWS::IAM::Role", "role", "12 links · role"),
+    ] {
+        let hub = row(kind, name);
+        let mut nodes = vec![hub.clone()];
+        let mut edges = Vec::new();
+        for n in 0..12 {
+            let leaf = row("AWS::Lambda::Function", &format!("function-{n}"));
+            edges.push(edge(&leaf, &hub));
+            edges.push(edge(&hub, &leaf));
+            nodes.push(leaf);
+        }
+        let model = EstateModel::build(&Estate {
+            nodes: nodes.into(),
+            edges,
+            ..Estate::default()
+        });
+        assert_eq!(model.label(0), name);
+        assert_eq!(model.map_label(0), expected);
+        assert_eq!(model.map_label(1), "function-0");
+    }
+}
+
+#[test]
+fn tag_search_distinguishes_missing_memberships_from_an_empty_account() {
+    use super::{EstateState, estate_message};
+    for (query, expected) in [
+        ("  ", "No tags recorded for these resources"),
+        ("xyz", "No tags match this search"),
+    ] {
+        assert_eq!(
+            estate_message(EstateState::EmptyTags(query), &Estate::default()),
+            expected
+        );
     }
 }

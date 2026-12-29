@@ -124,7 +124,7 @@ async fn staged(
     let stage = copy::kind_stage(schema.table())?;
     let table = schema.table().as_str();
     let create = format!(
-        "CREATE TEMPORARY TABLE IF NOT EXISTS \"{stage}\" (LIKE inventory.\"{table}\") ON COMMIT DELETE ROWS"
+        "CREATE TEMPORARY TABLE IF NOT EXISTS \"{stage}\" (LIKE inventory.\"{table}\") ON COMMIT DROP"
     );
     let copy = format!("COPY pg_temp.\"{stage}\" FROM STDIN (FORMAT binary)");
     copy::load(tx, AssertSqlSafe(create), &copy, rows, |buffer, row| {
@@ -261,7 +261,9 @@ fn projection(query: &mut QueryBuilder<Postgres>, schema: &KindSchema) {
     for (index, column) in schema.columns().iter().enumerate() {
         query.push(",");
         if column.scalar() == ScalarType::Timestamp {
-            query.push("timestamptz 'epoch' + u.c").push(index);
+            query
+                .push("timestamptz '2000-01-01 00:00:00+00' + u.c")
+                .push(index);
         } else {
             query.push("u.c").push(index);
         }

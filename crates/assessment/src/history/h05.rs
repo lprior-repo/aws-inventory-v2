@@ -3,7 +3,7 @@ use crate::snapshot::{
     snap::{self, SnapshotError},
 };
 use sha2::{Digest, Sha256};
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
@@ -179,23 +179,25 @@ impl HistoryIndex {
     ) -> Result<Self, HistoryError> {
         validate_input_count(inputs)?;
         validate_unique_ids(inputs)?;
+        let mut preflight = crate::try_vec_exact(inputs.len(), HistoryError::Allocation)?;
         let total_bytes = inputs.iter().try_fold(0_u64, |total, input| {
-            let metadata = std::fs::symlink_metadata(input.path)?;
-            validate_file_metadata(&metadata)?;
+            let stamp = FileStamp::observe(input.path)?;
+            let length = stamp.length;
+            preflight.push(stamp);
             total
-                .checked_add(metadata.len())
+                .checked_add(length)
                 .filter(|bytes| *bytes <= MAX_HISTORY_INPUT_BYTES)
                 .ok_or(HistoryError::HistoryInputBytesExceeded)
         })?;
         let mut snapshots = crate::try_vec_exact(inputs.len(), HistoryError::Allocation)?;
         let mut files = crate::try_vec_exact(inputs.len(), HistoryError::Allocation)?;
         let mut consumed_bytes = 0_u64;
-        for input in inputs {
+        for (input, observed) in inputs.iter().zip(preflight) {
             let remaining_bytes = total_bytes
                 .checked_sub(consumed_bytes)
                 .ok_or(HistoryError::HistoryInputBytesExceeded)?;
             let slot = files.len();
-            let (record, file) = index_file(expected, input, remaining_bytes, slot)?;
+            let (record, file) = index_file(expected, input, &observed, remaining_bytes, slot)?;
             consumed_bytes = consumed_bytes
                 .checked_add(file.file_len)
                 .ok_or(HistoryError::HistoryInputBytesExceeded)?;
@@ -385,16 +387,58 @@ fn validate_file_metadata(metadata: &std::fs::Metadata) -> Result<(), HistoryErr
     Ok(())
 }
 
+struct FileStamp {
+    length: u64,
+    #[cfg(unix)]
+    identity: (u64, u64),
+    #[cfg(windows)]
+    identity: inventory_windows::FileId,
+}
+
+impl FileStamp {
+    fn observe(path: &Path) -> Result<Self, HistoryError> {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        let metadata = std::fs::symlink_metadata(path)?;
+        validate_file_metadata(&metadata)?;
+        Ok(Self {
+            length: metadata.len(),
+            #[cfg(unix)]
+            identity: (metadata.dev(), metadata.ino()),
+            #[cfg(windows)]
+            identity: inventory_windows::file_id(&open_snapshot_file(path)?)?,
+        })
+    }
+
+    fn verify(&self, file: &File) -> Result<(), HistoryError> {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        let metadata = file.metadata()?;
+        if metadata.len() != self.length {
+            return Err(HistoryError::FileDigestMismatch);
+        }
+        #[cfg(unix)]
+        if self.identity != (metadata.dev(), metadata.ino()) {
+            return Err(HistoryError::FileDigestMismatch);
+        }
+        #[cfg(windows)]
+        if !self.identity.same_file(&inventory_windows::file_id(file)?) {
+            return Err(HistoryError::FileDigestMismatch);
+        }
+        Ok(())
+    }
+}
+
 fn index_file(
     expected: &SnapshotIdentity<'_>,
     input: &HistoryFileInput<'_>,
+    observed: &FileStamp,
     aggregate_limit: u64,
     file_slot: usize,
 ) -> Result<((u64, i64, usize), IndexedFile), HistoryError> {
-    let path = std::fs::canonicalize(input.path)?;
+    let path = std::path::absolute(input.path)?;
     let mut file = open_snapshot_file(&path)?;
-    let metadata = file.metadata()?;
-    validate_file_metadata(&metadata)?;
+    observed.verify(&file)?;
     let bytes = read_bounded(&mut file, aggregate_limit)?;
     let sha256 = Sha256::digest(&bytes).into();
     let file_len = u64::try_from(bytes.len()).map_err(|_| SnapshotError::FileSize)?;
@@ -410,14 +454,7 @@ fn index_file(
 }
 
 fn open_snapshot_file(path: &Path) -> Result<File, HistoryError> {
-    let mut options = OpenOptions::new();
-    options.read(true);
-    #[cfg(target_os = "linux")]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY);
-    }
-    let file = options.open(path)?;
+    let file = crate::input_file::open_leaf(path)?;
     validate_file_metadata(&file.metadata()?)?;
     Ok(file)
 }
@@ -521,4 +558,39 @@ fn local_to_utc(local_timestamp_ms: i64, timezone: FixedOffset) -> Result<i64, H
         return Err(HistoryError::InvalidTimestamp);
     }
     Ok(utc_timestamp_ms)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn substituted_leaf_after_preflight_fails_before_snapshot_decode() -> Result<(), HistoryError> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("history.snap");
+        let original = dir.path().join("original.snap");
+        std::fs::write(&path, b"before")?;
+        let observed = FileStamp::observe(&path)?;
+        let identity = SnapshotIdentity {
+            partition: inventory_fleet_core::Partition::Aws,
+            catalog_digest: &[0; 32],
+        };
+        let input = HistoryFileInput {
+            id: SnapshotId::new(1)?,
+            path: &path,
+        };
+        std::fs::rename(&path, &original)?;
+        std::os::unix::fs::symlink(&original, &path)?;
+        assert!(matches!(
+            index_file(&identity, &input, &observed, 6, 0),
+            Err(HistoryError::Io(_))
+        ));
+        std::fs::remove_file(&path)?;
+        std::fs::write(&path, b"second")?;
+        assert!(matches!(
+            index_file(&identity, &input, &observed, 6, 0),
+            Err(HistoryError::FileDigestMismatch)
+        ));
+        Ok(())
+    }
 }

@@ -37,7 +37,7 @@ const LATE_DIMENSION: &str = "PMC9N5C923BP22G8.6QCMYABX3D.SharedRate";
 const SECOND_DIMENSION: &str = "ZQVCC2M69R4S79XS.JRTCKXETXF.SharedRate";
 #[path = "../test_support/tests_mqr_support.rs"]
 mod tests_mqr_support;
-use tests_mqr_support::{APPLICABLE_TO, DIMENSIONS, TERM_ATTRIBUTES, query};
+use tests_mqr_support::{APPLICABLE_TO, query};
 
 type FixtureRate<'a> = (&'a str, &'a str, &'a str, &'a str, &'a str, &'a str);
 

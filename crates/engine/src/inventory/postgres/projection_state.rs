@@ -91,13 +91,31 @@ pub(super) async fn write_identity(
     store: &PgStore,
     identity: &ProjectionIdentity,
 ) -> Result<(), StoreError> {
-    sqlx::query("INSERT INTO metadata(key,value) VALUES('projection_identity',$1) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value")
-        .bind(identity.encode()?).execute(&store.pool).await?;
-    Ok(())
+    write_state(store, "projection_identity", &identity.encode()?).await
 }
 
 pub(super) async fn mark_rebuild(store: &PgStore) -> Result<(), StoreError> {
-    sqlx::query("INSERT INTO metadata(key,value) VALUES('projection_rebuild',$1) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value")
-        .bind(b"\x01".as_slice()).execute(&store.pool).await?;
+    write_state(store, "projection_rebuild", b"\x01").await
+}
+
+async fn write_state(store: &PgStore, key: &str, value: &[u8]) -> Result<(), StoreError> {
+    let mut tx = store.pool.begin().await?;
+    super::outbox::lock_revision(&mut tx).await?;
+    sqlx::query(
+        "WITH changed AS (
+            INSERT INTO metadata(key,value) VALUES($1,$2)
+            ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value
+            WHERE metadata.value IS DISTINCT FROM EXCLUDED.value
+            RETURNING 1
+        )
+        UPDATE projection_outbox SET revision=nextval('inventory.projection_revision_seq')
+        WHERE resource_key=decode('00','hex') AND full_rebuild
+          AND ($1='projection_rebuild' OR EXISTS(SELECT 1 FROM changed))",
+    )
+    .bind(key)
+    .bind(value)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
     Ok(())
 }

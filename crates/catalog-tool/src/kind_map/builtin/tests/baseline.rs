@@ -15,9 +15,9 @@
 
 use super::*;
 #[test]
-fn embedded_baseline_preserves_all_343_exact_operation_mappings() -> TestResult {
+fn embedded_baseline_preserves_all_344_exact_operation_mappings() -> TestResult {
     let map = baseline_map()?;
-    assert_eq!(map.operations().len(), 343);
+    assert_eq!(map.operations().len(), 344);
     let actual = digest(
         map.operations()
             .iter()

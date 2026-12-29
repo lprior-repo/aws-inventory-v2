@@ -30,7 +30,7 @@ pub(crate) async fn read_in_session<const COMPLETE: bool>(
     for depth in 0..=MAX_DEPTH {
         expand(session, &mut state, direction, depth).await?;
     }
-    if COMPLETE {
+    if COMPLETE && state.truncation != Truncation::Budget {
         complete(session, &mut state).await?;
     }
     Ok(GraphNeighborhood {

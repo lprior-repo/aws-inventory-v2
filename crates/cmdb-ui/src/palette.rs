@@ -66,6 +66,11 @@ impl PaletteAction {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum PaletteItem {
     Action(PaletteAction),
+    Filter {
+        facet: crate::data::Facet,
+        value: String,
+        caption: String,
+    },
     Resource {
         key: String,
         name: String,
@@ -80,6 +85,11 @@ impl PaletteItem {
     pub(crate) fn category(&self) -> &'static str {
         match self {
             PaletteItem::Action(action) => action.category(),
+            PaletteItem::Filter { facet, .. } => match facet {
+                crate::data::Facet::Region => "Region",
+                crate::data::Facet::Account => "Account",
+                crate::data::Facet::Kind => "Kind",
+            },
             PaletteItem::Resource { .. } => "Resource",
         }
     }
@@ -87,6 +97,7 @@ impl PaletteItem {
     pub(crate) fn label(&self) -> String {
         match self {
             PaletteItem::Action(action) => action.label().to_owned(),
+            PaletteItem::Filter { caption, .. } => caption.clone(),
             PaletteItem::Resource {
                 name,
                 id,

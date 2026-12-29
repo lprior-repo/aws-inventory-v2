@@ -15,19 +15,16 @@
 
 #[path = "postgres_support/catalog_store.rs"]
 mod catalog_store;
-#[path = "postgres_support/pages.rs"]
-#[allow(
-    dead_code,
-    reason = "shared fixture helpers compiled into separate test targets"
-)]
-mod pages;
-mod postgres_support;
 #[allow(
     dead_code,
     reason = "shared via #[path]; each test target uses a subset of the helpers"
 )]
 #[path = "authority_support/projection_reads.rs"]
 mod projection_reads;
+use crate::postgres_page::{
+    pages,
+    postgres_support::{TestResult, branch_registry},
+};
 use inventory_core::{
     catalog::runtime::ContextProjectionPlan,
     inventory::{
@@ -41,7 +38,6 @@ use inventory_engine::inventory::{
 };
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use pages::key as resource;
-use postgres_support::{TestResult, branch_registry, registry};
 use std::collections::{BTreeMap, BTreeSet};
 
 async fn run(check: impl AsyncFnOnce(PgStore, &str) -> TestResult) -> TestResult {

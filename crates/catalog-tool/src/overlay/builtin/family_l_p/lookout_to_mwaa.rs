@@ -115,7 +115,7 @@ services! {
                 Key["id", "name"]),
         ]
         deny(DenyReason::Mutating) => [
-            AcceptInvitation, BatchGetCustomDataIdentifiers, BatchUpdateAutomatedDiscoveryAccounts,
+            AcceptInvitation, BatchUpdateAutomatedDiscoveryAccounts,
             CreateAllowList, CreateClassificationJob, CreateCustomDataIdentifier, CreateFindingsFilter,
             CreateInvitations, CreateMember, CreateSampleFindings, DeclineInvitations, DeleteAllowList,
             DeleteCustomDataIdentifier, DeleteFindingsFilter, DeleteInvitations, DeleteMember,
@@ -149,7 +149,8 @@ services! {
         ],
         context("findingId") => [GetSensitiveDataOccurrencesAvailability],
         context("regex, sampleText") => [TestCustomDataIdentifier],
-    }
+            defer("Read-only batch response requires per-item ownership and error semantics review before inventory emission.") => [BatchGetCustomDataIdentifiers],
+}
 
     "mailmanager" {
         calls [
@@ -228,12 +229,12 @@ services! {
 
     "marketplace-catalog" {
         deny(DenyReason::Mutating) => [
-            BatchDescribeEntities, CancelChangeSet, DeleteResourcePolicy, PutResourcePolicy,
+            CancelChangeSet, DeleteResourcePolicy, PutResourcePolicy,
             StartAssessment, StartChangeSet, TagResource, UntagResource,
         ],
         defer("Entity enumeration requires explicit EntityType dispatch across product, offer and authorization variants; a single fixed type would silently omit entity families.") => [
             DescribeAssessment, DescribeChangeSet, DescribeEntity, GetResourcePolicy, ListAssessments,
-            ListChangeSets, ListEntities, ListTagsForResource,
+            BatchDescribeEntities, ListChangeSets, ListEntities, ListTagsForResource,
         ],
     }
 
@@ -310,9 +311,7 @@ services! {
         ]
         deny(DenyReason::Mutating) => [
             AddBridgeOutputs, AddBridgeSources, AddFlowMediaStreams, AddFlowOutputs, AddFlowSources,
-            AddFlowVpcInterfaces, BatchGetDestinationEndpoint, BatchGetRouterInput,
-            BatchGetRouterNetworkInterface, BatchGetRouterOutput, BatchGetSourceEndpoint,
-            ConnectEndpoints, CreateBridge, CreateFlow, CreateGateway, CreateRouterInput,
+            AddFlowVpcInterfaces, ConnectEndpoints, CreateBridge, CreateFlow, CreateGateway, CreateRouterInput,
             CreateRouterNetworkInterface, CreateRouterOutput, DeleteBridge, DeleteFlow, DeleteGateway,
             DeleteRouterInput, DeleteRouterNetworkInterface, DeleteRouterOutput,
             DeregisterDestinationEndpoint, DeregisterGatewayInstance, DeregisterSourceEndpoint,
@@ -339,7 +338,8 @@ services! {
         ],
         summary => [ListEntitlements, ListOfferings, ListReservations],
         context("ResourceArn") => [ListTagsForGlobalResource, ListTagsForResource],
-    }
+            defer("Read-only batch response requires per-item ownership and error semantics review before inventory emission.") => [BatchGetDestinationEndpoint, BatchGetRouterInput, BatchGetRouterNetworkInterface, BatchGetRouterOutput, BatchGetSourceEndpoint],
+}
 
     "mediaconvert" {
         calls [
@@ -637,8 +637,7 @@ services! {
         ],
         context("sourceServerID") => [
             GetLaunchConfiguration, GetReplicationConfiguration, ListSourceServerActions,
-            MarkAsArchived,
-        ],
+            ],
         context("networkMigrationDefinitionID") => [
             GetNetworkMigrationDefinition, ListNetworkMigrationExecutions,
         ],
@@ -659,8 +658,6 @@ services! {
         ],
         context("resourceArn") => [ListTagsForResource],
         context("launchConfigurationTemplateID") => [ListTemplateActions],
-        context("applicationID") => [UnarchiveApplication],
-        context("waveID") => [UnarchiveWave],
         defer("Returns multiple configuration structures without a unique inventory item identity.") => [
             GetLaunchConfigurationDefaults,
         ],
@@ -673,7 +670,8 @@ services! {
         defer("Output contains secret-bearing remote-source action data.") => [
             ListRemoteSourceActionJobs, ListRemoteSourceActions,
         ],
-    }
+            deny(DenyReason::Mutating) => [MarkAsArchived, UnarchiveApplication, UnarchiveWave],
+}
 
     "migration-hub-refactor-spaces" {
         calls [
@@ -840,7 +838,7 @@ services! {
             UpdateQualificationType,
         ],
         defer("Worker/assignment/HIT responses contain task questions, answers or worker records; no metadata-only infrastructure enumeration is available.") => [
-            ApproveAssignment, GetAccountBalance, GetQualificationScore, GetQualificationType,
+            GetAccountBalance, GetQualificationScore, GetQualificationType,
             ListBonusPayments, ListQualificationRequests, ListQualificationTypes,
             ListReviewPolicyResultsForHIT, ListWorkerBlocks, ListWorkersWithQualificationType,
         ],
@@ -848,7 +846,8 @@ services! {
             GetAssignment, GetFileUploadURL, GetHIT, ListAssignmentsForHIT, ListHITs,
             ListHITsForQualificationType, ListReviewableHITs,
         ],
-    }
+            deny(DenyReason::Mutating) => [ApproveAssignment],
+}
 
     "mwaa-serverless" {
         calls [

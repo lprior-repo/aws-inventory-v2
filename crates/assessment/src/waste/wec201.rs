@@ -886,23 +886,32 @@ struct PartialScopes<'a> {
 
 #[cfg(not(inventory_verus))]
 impl<'a> PartialScopes<'a> {
-    fn new(subjects: &[SubjectEvidence<'a>]) -> Self {
-        let observed: std::collections::HashSet<_> = subjects
-            .iter()
-            .map(|subject| subject.identity)
-            .filter(has_partial_identity)
-            .collect();
-        let resolved = if observed.is_empty() {
-            std::collections::HashSet::new()
-        } else {
+    fn try_new(subjects: &[SubjectEvidence<'a>]) -> Result<Self, super::batch::BatchError> {
+        let mut observed = std::collections::HashSet::new();
+        observed
+            .try_reserve(subjects.len())
+            .map_err(|_| super::batch::BatchError::Allocation)?;
+        observed.extend(
             subjects
+                .iter()
+                .map(|subject| subject.identity)
+                .filter(has_partial_identity),
+        );
+        let mut resolved = std::collections::HashSet::new();
+        if !observed.is_empty() {
+            resolved
+                .try_reserve(observed.len())
+                .map_err(|_| super::batch::BatchError::Allocation)?;
+            for partial in subjects
                 .iter()
                 .filter(|subject| has_dependency_scope(subject))
                 .flat_map(|subject| partial_identities(subject.identity))
                 .filter(|partial| observed.contains(partial))
-                .collect()
-        };
-        Self { observed, resolved }
+            {
+                resolved.insert(partial);
+            }
+        }
+        Ok(Self { observed, resolved })
     }
 
     fn make_ambiguous(&self, complete: Ec2ResourceIdentity<'a>) -> bool {
@@ -921,6 +930,14 @@ fn invalidate(item: &mut WasteItem<'_>, reason: NotAssessedReason) {
 
 #[cfg(not(inventory_verus))]
 pub fn run_slice<'a>(subjects: &[SubjectEvidence<'a>], t: &Thresholds) -> Vec<WasteItem<'a>> {
+    try_run_slice(subjects, t).unwrap_or_default()
+}
+
+#[cfg(not(inventory_verus))]
+pub fn try_run_slice<'a>(
+    subjects: &[SubjectEvidence<'a>],
+    t: &Thresholds,
+) -> Result<Vec<WasteItem<'a>>, super::batch::BatchError> {
     fn check_for_state(state: InstanceState) -> CheckId {
         match state {
             InstanceState::Stopped => CheckId::StoppedWithAttachedCharges,
@@ -930,9 +947,11 @@ pub fn run_slice<'a>(subjects: &[SubjectEvidence<'a>], t: &Thresholds) -> Vec<Wa
     let mut seen: std::collections::HashMap<
         Ec2ResourceIdentity<'a>,
         (SubjectEvidence<'a>, bool, Option<usize>),
-    > = std::collections::HashMap::with_capacity(subjects.len());
-    let mut items: Vec<WasteItem<'a>> = Vec::with_capacity(subjects.len());
-    let partial_scopes = PartialScopes::new(subjects);
+    > = std::collections::HashMap::new();
+    let mut items: Vec<WasteItem<'a>> = super::batch::output(subjects.len(), 1)?;
+    seen.try_reserve(subjects.len())
+        .map_err(|_| super::batch::BatchError::Allocation)?;
+    let partial_scopes = PartialScopes::try_new(subjects)?;
     for subject in subjects {
         if subject.identity.kind != "AWS::EC2::Instance" {
             continue;
@@ -1020,7 +1039,7 @@ pub fn run_slice<'a>(subjects: &[SubjectEvidence<'a>], t: &Thresholds) -> Vec<Wa
             guidance,
         });
     }
-    items
+    Ok(items)
 }
 
 #[cfg(not(inventory_verus))]

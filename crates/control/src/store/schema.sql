@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS inventory.fleet_control_jobs (
     CONSTRAINT fleet_control_jobs_report_format CHECK (report_format IN (1,2))
 );
 CREATE INDEX IF NOT EXISTS fleet_control_job_queue ON inventory.fleet_control_jobs(service,state,sequence);
+CREATE INDEX IF NOT EXISTS fleet_control_job_service_sequence ON inventory.fleet_control_jobs(service,sequence);
+CREATE INDEX IF NOT EXISTS fleet_control_job_terminal_sequence ON inventory.fleet_control_jobs(service,sequence) WHERE state >= 2;
 CREATE UNIQUE INDEX IF NOT EXISTS fleet_control_one_running ON inventory.fleet_control_jobs(service) WHERE state=1;
 ALTER TABLE inventory.fleet_control_jobs ALTER COLUMN report SET STORAGE EXTERNAL;
 CREATE TABLE IF NOT EXISTS inventory.fleet_control_events (

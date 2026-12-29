@@ -3,13 +3,62 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use cmdb_view::Database;
-use inventory_read::model::GraphNode;
+use inventory_read::model::{GraphEdge, GraphNode};
 use makepad_widgets::makepad_platform::thread::SignalToUI;
 use tokio::sync::{mpsc as queue, oneshot};
 use tokio::time::Instant;
 
+use crate::data::{Estate, Row};
 use crate::topology_impact::{self, ImpactReport};
 use crate::topology_path::{self, PathResult};
+
+mod deployments;
+pub(crate) use deployments::Deployments;
+
+#[derive(Clone)]
+enum TraceSource {
+    Database(Option<Arc<Vec<Row>>>),
+    Estate(Arc<Deployments>),
+}
+
+#[derive(Default)]
+pub(crate) struct TraceScope<'a>(Option<std::collections::HashSet<[&'a str; 4]>>);
+
+impl<'a> TraceScope<'a> {
+    pub(crate) fn new(rows: Option<&'a [Row]>) -> Self {
+        Self(rows.map(|rows| {
+            rows.iter()
+                .map(|row| {
+                    [
+                        row.account.as_str(),
+                        row.region.as_str(),
+                        row.kind.as_str(),
+                        row.id.as_str(),
+                    ]
+                })
+                .collect()
+        }))
+    }
+
+    pub(crate) fn restricted(&self) -> bool {
+        self.0.is_some()
+    }
+
+    pub(crate) fn contains(&self, node: &GraphNode) -> bool {
+        self.0.as_ref().is_none_or(|keys| {
+            keys.contains(&[
+                node.account.as_str(),
+                node.region.as_str(),
+                node.kind.as_str(),
+                node.id.as_str(),
+            ])
+        })
+    }
+
+    pub(crate) fn permits(&self, edge: &GraphEdge) -> bool {
+        self.contains(&edge.from) && self.contains(&edge.to)
+    }
+}
 
 const TRACE_TIMEOUT: Duration = Duration::from_secs(8);
 const QUEUE_LIMIT: usize = 2;
@@ -45,12 +94,14 @@ struct Ticket<T> {
 }
 
 enum Job {
-    Path(GraphNode, GraphNode, Ticket<PathResult>),
-    Impact(GraphNode, Ticket<ImpactReport>),
+    Path(GraphNode, GraphNode, TraceSource, Ticket<PathResult>),
+    Impact(GraphNode, TraceSource, Ticket<ImpactReport>),
 }
 
 #[derive(Default)]
 pub(crate) struct Worker {
+    deployments: Option<Arc<Deployments>>,
+    deployment_count: Option<usize>,
     active: Option<Session>,
     retiring: Vec<JoinHandle<()>>,
 }
@@ -63,6 +114,30 @@ struct Session {
 }
 
 impl Worker {
+    pub(crate) fn set_deployment_count(&mut self, count: Option<u64>) {
+        self.deployment_count = count.and_then(|n| usize::try_from(n).ok());
+    }
+
+    pub(crate) fn set_deployments(&mut self, estate: Option<&Estate>) {
+        self.deployments = estate.and_then(Deployments::capture);
+    }
+
+    fn trace_source(&self, deployed_only: bool) -> Result<TraceSource, String> {
+        if !deployed_only {
+            return Ok(TraceSource::Database(
+                self.deployments
+                    .as_ref()
+                    .map(|snapshot| Arc::clone(&snapshot.rows)),
+            ));
+        }
+        let snapshot = self
+            .deployments
+            .as_ref()
+            .filter(|snapshot| Some(snapshot.rows.len()) == self.deployment_count)
+            .ok_or("Trace unavailable · refresh the deployment snapshot and relationships")?;
+        Ok(TraceSource::Estate(Arc::clone(snapshot)))
+    }
+
     pub fn stop(&mut self) {
         if let Some(session) = self.active.take() {
             drop(session.shutdown);
@@ -80,7 +155,8 @@ impl Worker {
         to: GraphNode,
         wake: SignalToUI,
     ) -> Result<Pending<PathResult>, String> {
-        self.submit(target, wake, |ticket| Job::Path(from, to, ticket))
+        let source = self.trace_source(crate::data::deployed_only())?;
+        self.submit(target, wake, |ticket| Job::Path(from, to, source, ticket))
     }
 
     pub fn impact(
@@ -89,7 +165,8 @@ impl Worker {
         root: GraphNode,
         wake: SignalToUI,
     ) -> Result<Pending<ImpactReport>, String> {
-        self.submit(target, wake, |ticket| Job::Impact(root, ticket))
+        let source = self.trace_source(crate::data::deployed_only())?;
+        self.submit(target, wake, |ticket| Job::Impact(root, source, ticket))
     }
 
     fn submit<T>(
@@ -182,19 +259,35 @@ async fn run(target: &str, mut jobs: queue::Receiver<Job>) {
     let mut database = None;
     while let Some(job) = jobs.recv().await {
         match job {
-            Job::Path(from, to, ticket) => {
+            Job::Path(from, to, source, ticket) => {
                 ticket
                     .run("Path", async {
-                        let db = connect(target, &mut database).await?;
-                        topology_path::trace(db, &from, &to).await
+                        match source {
+                            TraceSource::Estate(snapshot) => {
+                                topology_path::trace_estate(&snapshot, &from, &to).await
+                            }
+                            TraceSource::Database(rows) => {
+                                let db = connect(target, &mut database).await?;
+                                let scope = TraceScope::new(rows.as_deref().map(Vec::as_slice));
+                                topology_path::trace(db, &from, &to, &scope).await
+                            }
+                        }
                     })
                     .await;
             }
-            Job::Impact(root, ticket) => {
+            Job::Impact(root, source, ticket) => {
                 ticket
                     .run("Impact", async {
-                        let db = connect(target, &mut database).await?;
-                        topology_impact::trace(db, &root).await
+                        match source {
+                            TraceSource::Estate(snapshot) => {
+                                topology_impact::trace_estate(&snapshot, &root).await
+                            }
+                            TraceSource::Database(rows) => {
+                                let db = connect(target, &mut database).await?;
+                                let scope = TraceScope::new(rows.as_deref().map(Vec::as_slice));
+                                topology_impact::trace(db, &root, &scope).await
+                            }
+                        }
                     })
                     .await;
             }

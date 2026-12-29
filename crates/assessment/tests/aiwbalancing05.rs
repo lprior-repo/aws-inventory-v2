@@ -507,7 +507,6 @@ fn public_listener_consumer_does_not_reuse_or_publish_adverse_state() -> TestRes
         }
         other => return Err(format!("expected unknown listener, got {other:?}").into()),
     }
-    let adverse_item = only_item(&adverse_report)?;
     let mut active = valid;
     let mut signal = active.signal.ok_or("missing listener signal")?;
     signal.active_counterexample = true;

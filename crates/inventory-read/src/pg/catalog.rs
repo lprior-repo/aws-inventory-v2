@@ -7,7 +7,8 @@ impl Snapshot {
             .map_err(|_| StoreError::ReviewedCatalog("size bound overflow"))?;
         let Some(row) = sqlx::query(
             "SELECT octet_length(c.value)<=$1 AS bounded,\
-                    coalesce(sha256(c.value)=d.value,false) AS verified,\
+                    CASE WHEN octet_length(c.value)<=$1 \
+                         THEN coalesce(sha256(c.value)=d.value,false) ELSE false END AS verified,\
                     CASE WHEN octet_length(c.value)<=$1 THEN c.value END AS catalog \
              FROM inventory.metadata c \
              LEFT JOIN inventory.metadata d ON d.key='catalog_digest' \

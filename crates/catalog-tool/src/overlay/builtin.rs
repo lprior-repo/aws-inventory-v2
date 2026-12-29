@@ -39,6 +39,9 @@ mod sns;
 mod sqs;
 mod sts;
 
+#[cfg(test)]
+mod tests;
+
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     let mut overlays = primary()?;
     overlays.extend(family_a_c::overlays()?);

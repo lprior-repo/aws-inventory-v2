@@ -38,7 +38,12 @@ pub(in crate::runtime_catalog) fn validate(
                 IdentityChoice::Discriminated(branches) => branches.iter().try_for_each(|branch| {
                     match &branch.predicate {
                         IdentityPredicate::Present(path) => {
-                            scalar(service, target(service, item, path.as_str())?)?
+                            let member = target(service, item, path.as_str())?;
+                            if !branch.digests_only(path)
+                                || model_path::kind(service, member)? != "structure"
+                            {
+                                scalar(service, member)?;
+                            }
                         }
                         IdentityPredicate::TextEquals { path, .. } => {
                             text(service, target(service, item, path.as_str())?)?

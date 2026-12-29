@@ -69,6 +69,30 @@ fn page(revision: u64, total: u64) -> Output {
     }
 }
 
+#[test]
+fn disconnect_probe_rejects_superseded_pages_and_reports_a_late_failure_once() -> TestResult {
+    let (worker, _commands, events, _cancellation) = harness(2);
+    let receiver = worker.events.as_ref().ok_or("missing receiver")?;
+    let old = worker.revisions.refresh()?;
+    let latest = worker.revisions.refresh()?;
+    let mut drained = Vec::new();
+    events.send(page(old, 0))?;
+    worker.report_disconnect(receiver, &mut drained);
+    assert!(drained.is_empty());
+    events.send(Output {
+        revision: Some(latest),
+        event: database_error("refresh failed".into()),
+    })?;
+    worker.report_disconnect(receiver, &mut drained);
+    assert!(matches!(
+        drained.as_slice(),
+        [WorkerEvent::Snapshot { error: Some(_), .. }]
+    ));
+    drop(events);
+    assert!(worker.drain().is_empty());
+    Ok(())
+}
+
 fn node(id: &str) -> GraphNode {
     GraphNode {
         account: "111111111111".to_owned(),
@@ -763,6 +787,49 @@ fn given_drained_snapshot_when_refreshing_again_then_the_terminal_is_accounted_f
 }
 
 #[test]
+fn a_late_graph_received_during_the_disconnect_check_finishes_the_command() -> TestResult {
+    let (worker, mut commands, events, _cancellation) = harness(2);
+    worker.expand(node("vpc"))?;
+    let current = revision(commands.try_recv()?)?;
+    assert!(!worker.test_commands_consumed());
+    events.send(graph(current, "test graph response"))?;
+    let mut drained = Vec::new();
+    worker.report_disconnect(
+        worker.events.as_ref().ok_or("missing receiver")?,
+        &mut drained,
+    );
+    assert!(matches!(drained.as_slice(), [WorkerEvent::Graph { .. }]));
+    assert!(worker.test_commands_consumed());
+    assert!(worker.drain().is_empty());
+    Ok(())
+}
+
+#[test]
+fn checking_for_pending_events_before_expansion_preserves_the_estate_revision() -> TestResult {
+    let (worker, mut commands, events, _cancellation) = harness(2);
+    worker.refresh(Filter::default())?;
+    let current = revision(commands.try_recv()?)?;
+    events.send(page(current, 2))?;
+    assert!(matches!(
+        worker.drain().as_slice(),
+        [WorkerEvent::Snapshot { .. }]
+    ));
+    events.send(Output {
+        revision: None,
+        event: WorkerEvent::Estate {
+            estate: Default::default(),
+            error: None,
+        },
+    })?;
+    worker.expand(node("vpc"))?;
+    assert!(matches!(
+        worker.drain().as_slice(),
+        [WorkerEvent::Estate { .. }]
+    ));
+    Ok(())
+}
+
+#[test]
 fn given_only_drained_graph_status_when_enqueuing_again_then_unread_graph_is_rejected() -> TestResult
 {
     let (worker, mut commands, events, _cancellation) = harness(2);
@@ -808,4 +875,19 @@ fn given_stale_graph_status_when_recording_deadline_context_then_its_revision_is
         Err("real worker command would abandon unconsumed Graph".to_owned())
     );
     Ok(())
+}
+
+pub(crate) fn expansion_probe() -> (DataWorker, impl FnMut() -> Option<GraphNode>) {
+    let (worker, mut commands, _events, _cancellation) = harness(8);
+    (worker, move || {
+        while let Ok(command) = commands.try_recv() {
+            if let Command::Expand {
+                node, ticket: None, ..
+            } = command
+            {
+                return Some(node);
+            }
+        }
+        None
+    })
 }

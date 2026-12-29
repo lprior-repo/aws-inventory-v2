@@ -65,6 +65,38 @@ fn adding_a_text_field_rejects_an_existing_key() -> TestResult {
 }
 
 #[test]
+fn definite_scalars_preserve_skip_errors_and_sibling_offsets() {
+    use minicbor::Decoder;
+
+    let values: &[&[u8]] = &[
+        &[0],
+        &[0x18, 0],
+        &[0x19, 1, 0],
+        &[0x1a, 0, 0, 0, 1],
+        &[0x1b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
+        &[0x40],
+        &[0x43, 0xff, 0x80, 0xa1],
+        &[0x59, 0, 1, 0],
+        &[0x60],
+        &[0x62, 0xc2, 0xa2],
+        &[0x78, 1, b'a'],
+        &[0x62, 0xc2, 0xff],
+        &[0x7b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
+    ];
+    for value in values {
+        let input = [&[0xf6][..], *value, &[0xd8, 0x63, 0xff]].concat();
+        for end in 2..=input.len() {
+            let mut expected = Decoder::new(&input[..end]);
+            expected.set_position(1);
+            let mut actual = expected.clone();
+            let reference = expected.skip().map_err(RecordError::from);
+            assert_eq!(super::super::skip::value(&mut actual), reference);
+            assert_eq!(actual.position(), expected.position());
+        }
+    }
+}
+
+#[test]
 fn lookup_skips_nested_indefinite_forms_without_allocating_a_skip_stack() -> TestResult {
     let record = Record::from_bytes(vec![0xA2, 1, 0x82, 0x9F, 0xFF, 0, 2, 3])?;
 

@@ -498,6 +498,21 @@ fn selected_cost_evidence_records_schema_preference_and_per_row_fallback() -> Te
         Some(Cur2CostColumn::NetUnblendedCost)
     );
     assert_eq!(evidence.metric(), None);
+    assert_eq!(result.coverage(), Cur2Coverage::MixedCostBasis);
+    assert!(result.ledger().is_none());
+    let mut called = false;
+    let (_, projection) = read_cur2_from_local_manifest_with(
+        root.path(),
+        Path::new("manifest.json"),
+        &period,
+        &ReadBounds::standard(),
+        |_, _| {
+            called = true;
+            Ok::<_, std::convert::Infallible>(())
+        },
+    )?;
+    assert!(!called);
+    assert!(projection.is_none());
     let first = evidence
         .rows()
         .first()

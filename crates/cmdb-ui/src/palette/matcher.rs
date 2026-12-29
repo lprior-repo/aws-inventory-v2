@@ -5,22 +5,22 @@ pub(crate) const MAX_ITEMS: usize = 8;
 
 pub(crate) fn palette_matches(query: &str, rows: &[Row]) -> Vec<PaletteItem> {
     let needle = query.trim().to_lowercase();
-    let mut items = Vec::with_capacity(MAX_ITEMS);
-    for action in PaletteAction::ALL {
-        if items.len() >= MAX_ITEMS {
-            return items;
-        }
-        if contains(action.label(), &needle) {
-            items.push(PaletteItem::Action(action));
-        }
-    }
+    let mut items: Vec<_> = PaletteAction::ALL
+        .into_iter()
+        .filter(|action| contains(action.label(), &needle))
+        .map(PaletteItem::Action)
+        .collect();
     if needle.is_empty() {
         return items;
     }
+    let mut shared = std::collections::HashMap::with_capacity(rows.len());
     for row in rows {
-        if items.len() >= MAX_ITEMS {
-            break;
-        }
+        shared
+            .entry(row.id.as_str())
+            .and_modify(|duplicate| *duplicate = true)
+            .or_insert(false);
+    }
+    for row in rows {
         if contains(&row.name, &needle) || contains(&row.id, &needle) {
             items.push(PaletteItem::Resource {
                 key: row.key.clone(),
@@ -28,11 +28,7 @@ pub(crate) fn palette_matches(query: &str, rows: &[Row]) -> Vec<PaletteItem> {
                 id: row.id.clone(),
                 account: row.account.clone(),
                 region: row.region.clone(),
-                shared_id: rows
-                    .iter()
-                    .filter(|other| other.id == row.id)
-                    .nth(1)
-                    .is_some(),
+                shared_id: shared.get(row.id.as_str()).copied().unwrap_or_default(),
             });
         }
     }
@@ -66,24 +62,22 @@ mod tests {
     }
 
     #[test]
-    fn given_an_empty_query_then_the_first_eight_actions_are_listed() {
+    fn given_an_empty_query_every_action_is_reachable_by_paging() {
         let rows = [row("checkout", "i-000001")];
         let expected: Vec<PaletteItem> = PaletteAction::ALL
             .into_iter()
-            .take(MAX_ITEMS)
             .map(PaletteItem::Action)
             .collect();
         assert_eq!(palette_matches("", &rows), expected);
     }
 
     #[test]
-    fn given_a_query_matching_actions_and_resources_then_actions_come_first_and_the_list_is_capped_at_eight()
-     {
+    fn matching_actions_come_first_and_all_hits_are_available_across_pages() {
         let rows: Vec<Row> = (0..10)
             .map(|n| row(&format!("overflow {n}"), &format!("i-00000{n}")))
             .collect();
         let items = palette_matches("ov", &rows);
-        assert_eq!(items.len(), MAX_ITEMS);
+        assert_eq!(items.len(), 11);
         assert_eq!(
             items.first(),
             Some(&PaletteItem::Action(PaletteAction::GoOverview))
@@ -139,7 +133,7 @@ mod tests {
             .iter()
             .filter_map(|item| match item {
                 PaletteItem::Resource { key, shared_id, .. } => Some((key.as_str(), *shared_id)),
-                PaletteItem::Action(_) => None,
+                PaletteItem::Action(_) | PaletteItem::Filter { .. } => None,
             })
             .collect();
         assert_eq!(

@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod tests;
 
+use super::protocol::Scope;
 use super::*;
 
 pub(super) struct WorkerContext {
@@ -102,52 +103,55 @@ impl WorkerContext {
     ) -> bool {
         let _entered = runtime.enter();
         match command {
-            Command::Refresh { revision, filter } => {
-                let Some(refresh) = runtime.block_on(
-                    self.cancellation
-                        .run(super::queries::prepare_class(state, filter.class)),
-                ) else {
-                    return false;
+            Command::Refresh { revision, source, filter } => {
+                let refresh = if source == protocol::RefreshSource::CurrentView
+                    && state.deployed.can_filter(filter.class)
+                {
+                    Ok(PreparedRefresh::Unchanged)
+                } else {
+                    let Some(Some(refresh)) =
+                        runtime.block_on(self.cancellation.run(self.revisions.while_current(
+                            Scope::Page,
+                            revision,
+                            super::queries::prepare_class(state, filter.class),
+                        )))
+                    else {
+                        return !self.cancellation.is_stopped();
+                    };
+                    refresh
                 };
                 if !self.accept_refresh(state, revision, filter, refresh) {
                     return false;
                 }
-                if self.revisions.page() != revision {
-                    return true;
-                }
                 if state.portable_rejection.is_some() {
                     return true;
                 }
-                let status =
-                    runtime.block_on(self.cancellation.run(query_graph(state, None, false)));
-                status.is_some_and(|event| {
-                    (matches!(event, WorkerEvent::GraphStatus { .. })
-                        || self.emit(revision, state.graph_status()))
-                        && self.emit(revision, event)
-                })
+                self.run_graph(runtime, state, revision, None, false)
             }
             Command::Expand {
                 revision,
                 node,
                 wiring,
-                ticket,
+                ticket: None,
+            } => self.run_graph(runtime, state, revision, Some(node), wiring),
+            Command::Expand {
+                revision,
+                node,
+                wiring,
+                ticket: Some(ticket),
             } => {
                 let event = runtime.block_on(self.cancellation.run(query_graph(
                     state,
                     Some(node),
                     wiring,
                 )));
-                match ticket {
-                    Some(ticket) => {
-                        let status = self.emit(revision, state.graph_status());
-                        self.answer_explore(ticket, revision, event) && status
-                    }
-                    None => event.is_some_and(|event| {
-                        (matches!(event, WorkerEvent::GraphStatus { .. })
-                            || self.emit(revision, state.graph_status()))
-                            && self.emit(revision, event)
-                    }),
-                }
+                let status = match &event {
+                    Some(WorkerEvent::GraphStatus { error }) => WorkerEvent::GraphStatus {
+                        error: error.clone(),
+                    },
+                    _ => state.graph_status(),
+                };
+                self.emit(revision, status) && self.answer_explore(ticket, revision, event)
             }
             Command::Page {
                 revision,
@@ -176,6 +180,28 @@ impl WorkerContext {
         }
     }
 
+    fn run_graph(
+        &mut self,
+        runtime: &tokio::runtime::Runtime,
+        state: &mut WorkerState,
+        revision: u64,
+        node: Option<GraphNode>,
+        wiring: bool,
+    ) -> bool {
+        let Some(Some(event)) =
+            runtime.block_on(self.cancellation.run(self.revisions.while_current(
+                Scope::Graph,
+                revision,
+                query_graph(state, node, wiring),
+            )))
+        else {
+            return !self.cancellation.is_stopped();
+        };
+        (matches!(event, WorkerEvent::GraphStatus { .. })
+            || self.emit(revision, state.graph_status()))
+            && self.emit(revision, event)
+    }
+
     fn answer_explore(&self, ticket: u64, revision: u64, event: Option<WorkerEvent>) -> bool {
         let outcome = match event {
             Some(WorkerEvent::Graph { graph, error })
@@ -183,10 +209,18 @@ impl WorkerContext {
             {
                 ExploreOutcome::Loaded { graph, error }
             }
+            Some(WorkerEvent::GraphStatus { error: Some(error) })
+                if self.revisions.explore_current(revision) =>
+            {
+                ExploreOutcome::Loaded {
+                    graph: Graph::default(),
+                    error: Some(error),
+                }
+            }
             _ => ExploreOutcome::Superseded,
         };
         self.publish(Output {
-            revision: None,
+            revision: Some(revision),
             event: WorkerEvent::ExploreAnswer { ticket, outcome },
         }) && !self.cancellation.is_stopped()
     }
@@ -205,13 +239,12 @@ impl WorkerContext {
             return true;
         }
         let (snapshot, estate) = apply_refresh(state, filter, refresh);
-        self.emit(revision, snapshot)
-            && estate.is_none_or(|event| {
-                self.publish(Output {
-                    revision: None,
-                    event,
-                })
+        estate.is_none_or(|event| {
+            self.publish(Output {
+                revision: None,
+                event,
             })
+        }) && self.emit(revision, snapshot)
     }
 
     fn initial_refresh(
@@ -219,9 +252,25 @@ impl WorkerContext {
         runtime: &tokio::runtime::Runtime,
         state: &mut WorkerState,
     ) -> bool {
-        let Some(refresh) = runtime.block_on(self.cancellation.run(prepare_refresh(state))) else {
-            return false;
+        if self.revisions.page() != 0 {
+            return true;
+        }
+        let start = std::time::Instant::now();
+        let Some(Some(refresh)) =
+            runtime.block_on(self.cancellation.run(self.revisions.while_current(
+                Scope::Page,
+                0,
+                prepare_refresh(state),
+            )))
+        else {
+            report_timing("initial_cancelled", start);
+            return !self.cancellation.is_stopped();
         };
+        let phase = match &refresh {
+            Err(_) | Ok(PreparedRefresh::PortableRejected(_)) => "initial_failed",
+            Ok(_) => "initial_ready",
+        };
+        report_timing(phase, start);
         self.accept_refresh(state, 0, Filter::initial(), refresh)
     }
 }
@@ -235,7 +284,14 @@ pub(super) fn run_worker(config: WorkerConfig, mut context: WorkerContext) {
         }
     };
     let _entered = runtime.enter();
+    let start = std::time::Instant::now();
     let startup = runtime.block_on(context.cancellation.run(startup(config)));
+    let phase = match &startup {
+        Some(Ok(_)) => "startup_ready",
+        Some(Err(_)) => "startup_failed",
+        None => "startup_cancelled",
+    };
+    report_timing(phase, start);
     match startup {
         Some(Ok((mut state, initial))) => {
             let started = context.emit(0, state.graph_status())

@@ -77,7 +77,7 @@ pub(super) async fn direct(
     )
     .await?;
     observe(&mut query, page, scope, &work_scope, lineage);
-    parents(&mut query, page, scope, true);
+    parents(&mut query, page, scope);
     query.push(" SELECT count(*) FROM input");
     query.build().execute(&mut **tx).await?;
     Ok(())
@@ -139,7 +139,7 @@ fn statement(
     work_scope: &[u8],
     lineage: Option<([u8; 32], Vec<u8>)>,
 ) -> QueryBuilder<Postgres> {
-    let mut query = QueryBuilder::new("WITH input AS (");
+    let mut query = QueryBuilder::new("WITH changed AS (");
     match input {
         Input::Unnest(rows) => {
             query.push("SELECT * FROM UNNEST(");
@@ -153,26 +153,10 @@ fn statement(
             query.push("DELETE FROM pg_temp.stg_resources RETURNING *");
         }
     }
-    query.push("), saved AS (INSERT INTO resources(account,region,kind,id,name,content_hash,first_seen,last_changed) SELECT account,region,kind,id,name,content_hash,first_seen,last_changed FROM input WHERE true ON CONFLICT(account,region,kind,id) DO UPDATE SET name=EXCLUDED.name,content_hash=EXCLUDED.content_hash,last_changed=EXCLUDED.last_changed WHERE resources.content_hash IS DISTINCT FROM EXCLUDED.content_hash OR resources.name IS DISTINCT FROM EXCLUDED.name RETURNING account,region,kind,id), observed AS (INSERT INTO resource_scopes(account,region,kind,id,scope_key,work_scope_key,planned_root_scope_key,authority_fingerprint,last_seen,missing_complete,observed_sweep) SELECT account,region,kind,id,");
-    query
-        .push_bind(scope)
-        .push(",")
-        .push_bind(work_scope)
-        .push(",")
-        .push_bind(lineage.as_ref().map(|(_, root)| root.as_slice()))
-        .push(",")
-        .push_bind(
-            lineage
-                .as_ref()
-                .map(|(fingerprint, _)| fingerprint.as_slice()),
-        )
-        .push(",")
-        .push_bind(page.observed_at_ms)
-        .push(",0,")
-        .push_bind(page.lease.sweep().as_str());
-    query.push(" FROM input JOIN saved USING(account,region,kind,id) WHERE is_new ON CONFLICT(account,region,kind,id,scope_key) DO UPDATE SET last_seen=EXCLUDED.last_seen,missing_complete=0,observed_sweep=EXCLUDED.observed_sweep,    work_scope_key=EXCLUDED.work_scope_key,planned_root_scope_key=EXCLUDED.planned_root_scope_key,authority_fingerprint=EXCLUDED.authority_fingerprint)");
-    parents(&mut query, page, scope, false);
-    query.push(" SELECT count(*) FROM saved");
+    query.push("), saved AS (INSERT INTO resources(account,region,kind,id,name,content_hash,first_seen,last_changed) SELECT account,region,kind,id,name,content_hash,first_seen,last_changed FROM changed WHERE true ON CONFLICT(account,region,kind,id) DO UPDATE SET name=EXCLUDED.name,content_hash=EXCLUDED.content_hash,last_changed=EXCLUDED.last_changed WHERE resources.content_hash IS DISTINCT FROM EXCLUDED.content_hash OR resources.name IS DISTINCT FROM EXCLUDED.name RETURNING 1), input AS MATERIALIZED (SELECT changed.* FROM changed CROSS JOIN (SELECT count(*) FROM saved) prior)");
+    observe(&mut query, page, scope, work_scope, lineage);
+    parents(&mut query, page, scope);
+    query.push(" SELECT 1");
     query
 }
 
@@ -197,7 +181,7 @@ fn metadata(query: &mut QueryBuilder<Postgres>, rows: &[&Prepared]) {
     query.push_bind(new).push("::boolean[]");
 }
 
-fn parents(query: &mut QueryBuilder<Postgres>, page: &PageCommit, scope: &[u8], direct: bool) {
+fn parents(query: &mut QueryBuilder<Postgres>, page: &PageCommit, scope: &[u8]) {
     if let Some(parent) = page.lease.scope().parent() {
         query.push(", parents AS (INSERT INTO resource_parents(parent_account,parent_region,parent_kind,parent_id,child_account,child_region,child_kind,child_id,scope_key) SELECT ");
         query
@@ -210,11 +194,7 @@ fn parents(query: &mut QueryBuilder<Postgres>, page: &PageCommit, scope: &[u8], 
             .push_bind(parent.id.as_str())
             .push(",account,region,kind,id,")
             .push_bind(scope);
-        query.push(" FROM input ");
-        if !direct {
-            query.push("JOIN saved USING(account,region,kind,id) ");
-        }
-        query.push("WHERE is_new ON CONFLICT DO NOTHING)");
+        query.push(" FROM input WHERE is_new ON CONFLICT DO NOTHING)");
     }
 }
 

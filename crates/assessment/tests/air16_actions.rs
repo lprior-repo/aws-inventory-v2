@@ -16,9 +16,7 @@
 use std::error::Error;
 use std::io::Read;
 
-use inventory_assessment::evidence::fact::{
-    AmountBasis, CoverageClass, Finding, NextAction, ReasonCode,
-};
+use inventory_assessment::evidence::fact::{AmountBasis, CoverageClass, NextAction, ReasonCode};
 use inventory_assessment::evidence::view::AssessmentView;
 use inventory_assessment::report::action_plan::ActionPlanReport;
 use inventory_assessment::report::branding::Branding;
@@ -29,9 +27,8 @@ use inventory_core::inventory::{AccountId, ResourceId};
 #[path = "../test_support/tests_mqr_support.rs"]
 mod tests_mqr_support;
 use tests_mqr_support::{
-    add_section16 as add_section, ec2_resource as resource, extract_text16 as extract_text,
-    finding16 as finding, findings_report_view16 as findings_report_view,
-    presentation16 as presentation,
+    ec2_resource as resource, extract_text16 as extract_text, finding16 as finding,
+    findings_report_view16 as findings_report_view, presentation16 as presentation,
 };
 
 fn assert_stale_actions_are_rejected(

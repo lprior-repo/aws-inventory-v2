@@ -82,11 +82,6 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
             terminal boolean NOT NULL DEFAULT false, \
             outcome text CHECK(outcome IS NULL OR outcome IN('complete','partial','inaccessible','unsupported','failed','unobserved')), \
             PRIMARY KEY(sweep_id,root_scope_key)); \
-         ALTER TABLE inventory.work_queue \
-            ADD COLUMN IF NOT EXISTS planned_root_scope_key bytea \
-                CHECK(planned_root_scope_key IS NULL OR octet_length(planned_root_scope_key)<=16384), \
-            ADD COLUMN IF NOT EXISTS admitted_by_scope bytea \
-                CHECK(admitted_by_scope IS NULL OR octet_length(admitted_by_scope)<=16384); \
          CREATE TABLE IF NOT EXISTS inventory.retained_sweep_scope_outcomes( \
             sweep_id text NOT NULL REFERENCES inventory.retained_sweeps(sweep_id) ON DELETE CASCADE, \
             scope_key bytea NOT NULL CHECK(octet_length(scope_key)<=16384), \

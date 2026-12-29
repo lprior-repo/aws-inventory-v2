@@ -15,20 +15,15 @@ uring-net.workspace = true
 httparse.workspace = true
 flate2.workspace = true
 memchr.workspace = true
+wide = { workspace = true, optional = true }
 minicbor.workspace = true
 thiserror.workspace = true
-http.workspace = true
 bytes.workspace = true
 tokio.workspace = true
 tracing.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-sha2.workspace = true
-hmac.workspace = true
-base16ct.workspace = true
-xmlparser.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 rustls.workspace = true
 rcgen = "0.13"
 
@@ -37,4 +32,4 @@ workspace = true
 
 [features]
 default = []
-simd = []
+simd = ["dep:wide"]

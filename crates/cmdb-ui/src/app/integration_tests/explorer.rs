@@ -224,3 +224,76 @@ fn given_seed_superseded_by_a_second_explorer_load_when_answer_arrives_then_retr
         Ok(())
     })
 }
+
+#[test]
+fn replacement_drops_a_departed_root_and_ignores_its_late_response() -> TestResult {
+    supervised(|| {
+        let (mut cx, mut app) = app()?;
+        let old = explorer_row("old");
+        let new = explorer_row("new");
+        let prior = Graph {
+            tag_root: Some(old.key.clone()),
+            nodes: vec![old.clone()],
+            ..Graph::default()
+        };
+        let hood = crate::explore::canvas::seed_hood(&prior, &old);
+        app.explore.seed(&hood);
+        app.explore_seed = Some(hood);
+        app.explore_rows.insert(old.key.clone(), old.clone());
+        app.explore_seed_rows = app.explore_rows.clone();
+        app.explore_failed = Some(old.clone());
+        app.explore_stack = Some("stack".into());
+        app.map_history.push_back(old.clone());
+        app.inventory_return_key = Some(old.key.clone());
+        app.explore_pending.request(Purpose::Expand, old.clone(), 4);
+        app.explore_select_row(&mut cx, old);
+        app.replace_explorer_scope(&mut cx, &[new], true);
+        assert!(app.explore.is_empty());
+        assert!(app.explore_seed.is_none());
+        assert!(app.explore_rows.is_empty() && app.explore_seed_rows.is_empty());
+        assert!(app.explore_failed.is_none() && app.explore_stack.is_none());
+        assert!(app.map_history.is_empty() && app.inventory_return_key.is_none());
+        assert!(selected(&app, &mut cx).is_none());
+        app.apply_explore_outcome(
+            &mut cx,
+            4,
+            ExploreOutcome::Loaded {
+                graph: Graph {
+                    tag_root: None,
+                    ..prior
+                },
+                error: None,
+            },
+        );
+        assert!(app.explore.is_empty());
+        assert!(graph(&app, &mut cx).nodes.is_empty());
+        Ok(())
+    })
+}
+
+#[test]
+fn refresh_rebinds_an_inflight_root_to_the_new_row_and_drops_it_on_error() -> TestResult {
+    supervised(|| {
+        let (mut cx, mut app) = app()?;
+        let (worker, _probe) = crate::worker::tests::expansion_probe();
+        app.worker = Some(worker);
+        let old = explorer_row("kept");
+        app.explore_ticket = 4;
+        app.explore_pending.request(Purpose::Seed, old.clone(), 4);
+        let current = Row {
+            name: "new name".into(),
+            ..old.clone()
+        };
+        app.replace_explorer_scope(&mut cx, std::slice::from_ref(&current), true);
+        assert_eq!(app.explore_ticket, 5);
+        assert_eq!(app.explore_pending.waiting_seed().as_ref(), Some(&current));
+        app.apply_explore_outcome(&mut cx, 4, ExploreOutcome::Superseded);
+        assert!(app.explore_failed.is_none());
+        assert_eq!(app.explore_pending.waiting_seed().as_ref(), Some(&current));
+        app.replace_explorer_scope(&mut cx, &[current], false);
+        assert!(app.explore_pending.waiting_seed().is_none());
+        assert!(app.explore_outbox.is_idle());
+        assert!(app.explore_failed.is_none());
+        Ok(())
+    })
+}

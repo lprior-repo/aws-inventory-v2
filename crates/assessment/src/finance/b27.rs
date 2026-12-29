@@ -55,6 +55,7 @@ const CUR2_REQUIRED_COLUMNS: &[&str] = &[
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cur2Coverage {
     CompleteProvisional,
+    MixedCostBasis,
     IncompleteMissingShard,
 }
 
@@ -563,9 +564,20 @@ pub fn read_cur2_manifest_with<T, E>(
     }
     let owned_exports = build_exports(&rows, &ranges)?;
     let files = ingest_verified_shards(&plan, &loaded, &owned_exports, verified_checksums)?;
+    let cost_evidence = cost::build_evidence(&loaded, &ranges, &rows, &files)?;
+    if !cost_evidence.rows().is_empty() && cost_evidence.metric().is_none() {
+        return Ok((
+            Cur2ReadResult {
+                coverage: Cur2Coverage::MixedCostBasis,
+                loaded_shards: loaded,
+                ledger: None,
+                cost_evidence: Some(cost_evidence),
+            },
+            None,
+        ));
+    }
     let reconciliation = reconcile_bill(&files).map_err(map_ledger_error)?;
     let ledger = own_ledger(&reconciliation)?;
-    let cost_evidence = cost::build_evidence(&loaded, &ranges, &rows, &files)?;
     let consumed = consume(&reconciliation, &cost_evidence);
     Ok((
         Cur2ReadResult {
@@ -868,8 +880,10 @@ fn owned_row(row_number: usize, record: &Row, period: &str) -> Result<OwnedCur2R
         billing_period_start: required_text(record, "bill_billing_period_start_date")?,
         payer_account: record_text(record, "bill_payer_account_id")?,
         usage_account: record_text(record, "line_item_usage_account_id")?,
-        region: record_text(record, "product_region")?
-            .or(record_text(record, "line_item_availability_zone")?),
+        region: match record_text(record, "product_region")?.filter(|region| !region.is_empty()) {
+            Some(region) => Some(region),
+            None => record_text(record, "line_item_availability_zone")?.and_then(region_from_zone),
+        },
         service: record_text(record, "product_servicecode")?,
         usage: record_text(record, "line_item_usage_type")?,
         usage_start: record_text(record, "line_item_usage_start_date")?,
@@ -881,6 +895,27 @@ fn owned_row(row_number: usize, record: &Row, period: &str) -> Result<OwnedCur2R
         resource_id: record_text(record, "line_item_resource_id")?,
         bedrock_model: record_text(record, "product_model")?.filter(|model| !model.is_empty()),
     })
+}
+
+fn region_from_zone(mut zone: String) -> Option<String> {
+    if !zone.pop()?.is_ascii_lowercase() {
+        return None;
+    }
+    let mut parts = zone.split('-');
+    let area = parts.next()?;
+    let location = parts.next()?;
+    let number = parts.next()?;
+    if parts.next().is_some()
+        || area.is_empty()
+        || !area.bytes().all(|byte| byte.is_ascii_lowercase())
+        || location.is_empty()
+        || !location.bytes().all(|byte| byte.is_ascii_lowercase())
+        || number.is_empty()
+        || !number.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return None;
+    }
+    Some(zone)
 }
 
 fn validate_record(record: &Row, period: &str) -> Result<(), ReadPlanError> {
@@ -1042,6 +1077,30 @@ mod tests {
     use std::error::Error;
     use std::io::{Seek, SeekFrom, Write};
     use std::sync::Arc;
+
+    #[test]
+    fn standard_zone_fallback_uses_region_and_never_returns_a_zone() {
+        for (zone, expected) in [
+            ("us-east-1a", "us-east-1"),
+            ("eu-central-12z", "eu-central-12"),
+        ] {
+            assert_eq!(
+                super::region_from_zone(zone.to_owned()).as_deref(),
+                Some(expected)
+            );
+        }
+        for zone in [
+            "",
+            "us-east-1",
+            "us-east-1aa",
+            "us-west-2-lax-1a",
+            "use1-az1",
+            "us-east-a",
+            "us-east-1é",
+        ] {
+            assert_eq!(super::region_from_zone(zone.to_owned()), None);
+        }
+    }
 
     fn fixture(value: &str) -> Result<Vec<u8>, Box<dyn Error>> {
         let schema = Arc::new(parse_message_type(

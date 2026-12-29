@@ -79,6 +79,7 @@ macro_rules! record {
 }
 
 pub mod cloud;
+mod input_file;
 pub use cloud::*;
 pub mod evidence_types;
 
@@ -136,6 +137,7 @@ pub mod waste {
 
     const EC2_INSTANCE: &str = "AWS::EC2::Instance";
 
+    pub mod batch;
     mod bindings;
     mod decimal;
     mod hourly;

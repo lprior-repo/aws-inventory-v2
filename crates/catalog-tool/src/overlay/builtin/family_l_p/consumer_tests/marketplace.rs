@@ -28,8 +28,29 @@ fn compiled_search_sends_purchase_agreement_filter_for_each_party() -> TestResul
             .collect(),
         )
     };
-    assert_eq!(plan.branches().len(), 2);
-    for (id, party) in [("proposer", "Proposer"), ("acceptor", "Acceptor")] {
+    assert_eq!(plan.branches().len(), 4);
+    for (id, agreement_type, party) in [
+        (
+            "purchaseagreement-proposer",
+            "PurchaseAgreement",
+            "Proposer",
+        ),
+        (
+            "purchaseagreement-acceptor",
+            "PurchaseAgreement",
+            "Acceptor",
+        ),
+        (
+            "principalpurchaseagreement-proposer",
+            "PrincipalPurchaseAgreement",
+            "Proposer",
+        ),
+        (
+            "principalpurchaseagreement-acceptor",
+            "PrincipalPurchaseAgreement",
+            "Acceptor",
+        ),
+    ] {
         let branch = plan
             .branches()
             .iter()
@@ -43,7 +64,7 @@ fn compiled_search_sends_purchase_agreement_filter_for_each_party() -> TestResul
             actual.source,
             BindingSource::Fixed(BindingValue::List(
                 vec![
-                    filter("AgreementType", "PurchaseAgreement"),
+                    filter("AgreementType", agreement_type),
                     filter("PartyType", party),
                 ]
                 .into_boxed_slice(),

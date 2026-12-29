@@ -472,6 +472,42 @@ fn dataset_counts(path: &Path) -> Result<report::Counts, HarnessError> {
         .collect()
 }
 
+#[cfg(target_os = "macos")]
+fn machine() -> Result<Value, HarnessError> {
+    let output = std::process::Command::new("/usr/sbin/sysctl")
+        .env_clear()
+        .args([
+            "-n",
+            "machdep.cpu.brand_string",
+            "hw.memsize",
+            "kern.osrelease",
+        ])
+        .output()?;
+    if !output.status.success() || !output.stderr.is_empty() {
+        return Err(HarnessError::invalid(
+            "could not read macOS machine information",
+        ));
+    }
+    let text = std::str::from_utf8(&output.stdout)
+        .map_err(|_| HarnessError::invalid("invalid machine information encoding"))?;
+    let mut fields = text.lines();
+    let (Some(cpu), Some(memory), Some(kernel), None) =
+        (fields.next(), fields.next(), fields.next(), fields.next())
+    else {
+        return Err(HarnessError::invalid("incomplete machine information"));
+    };
+    if cpu.is_empty() || kernel.is_empty() || !memory.parse::<u64>().is_ok_and(|bytes| bytes > 0) {
+        return Err(HarnessError::invalid("invalid machine information"));
+    }
+    Ok(json!({
+        "os": std::env::consts::OS,
+        "architecture": std::env::consts::ARCH,
+        "logical_cpus": std::thread::available_parallelism()?.get(),
+        "cpu": cpu, "memory": format!("{memory} bytes"), "kernel": kernel
+    }))
+}
+
+#[cfg(not(target_os = "macos"))]
 fn machine() -> Result<Value, HarnessError> {
     Ok(
         json!({ "os": std::env::consts::OS, "architecture": std::env::consts::ARCH,

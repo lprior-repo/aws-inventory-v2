@@ -98,7 +98,7 @@ policies! {
             key("ListClusterEvents", "Events", &["ClusterName", "EventId"])
                 .input(&[Input::Parent("ClusterName", "ListClusters", "ClusterName")])
                 .query(&["ClusterName"]),
-            key("ListClusterExtensions", "Extensions", &["ExtensionArn"])
+            arn("ListClusterExtensions", "Extensions", "ExtensionArn")
                 .input(&[Input::Parent("ClusterArn", "ListClusters", "ClusterArn")]),
             correlated("DescribeTrainingPlanExtensionHistory", "TrainingPlanExtensions",
                 "TrainingPlanArn", &["TrainingPlanExtensionOfferingId"])
@@ -107,37 +107,26 @@ policies! {
                 .input(&[Input::Parent("ClusterName", "ListClusters", "ClusterName")]),
         ];
         selectors [
-            BatchDescribeModelPackage, BatchReplaceClusterNodes, DescribeAIBenchmarkJob,
-            DescribeAIWorkloadConfig, DescribeAction, DescribeAlgorithm, DescribeApp,
-            DescribeAppImageConfig, DescribeArtifact, DescribeAutoMLJob, DescribeAutoMLJobV2,
-            DescribeCluster, DescribeClusterEvent, DescribeClusterExtension, DescribeClusterNode,
-            DescribeClusterOperation, DescribeClusterSchedulerConfig, DescribeCodeRepository,
-            DescribeCompilationJob, DescribeComputeQuota, DescribeContext,
-            DescribeDataQualityJobDefinition, DescribeDevice, DescribeDeviceFleet, DescribeDomain,
-            DescribeEdgeDeploymentPlan, DescribeEdgePackagingJob, DescribeExperiment,
-            DescribeFeatureGroup, DescribeFeatureMetadata, DescribeFlowDefinition, DescribeHub,
-            DescribeHubContent, DescribeHumanTaskUi, DescribeHyperParameterTuningJob, DescribeImage,
-            DescribeImageVersion, DescribeInferenceComponent, DescribeInferenceExperiment,
-            DescribeInferenceRecommendationsJob, DescribeJob, DescribeJobSchemaVersion,
-            DescribeLabelingJob, DescribeLineageGroup, DescribeMlflowApp,
-            DescribeMlflowTrackingServer, DescribeModel, DescribeModelBiasJobDefinition,
-            DescribeModelCard, DescribeModelCardExportJob, DescribeModelExplainabilityJobDefinition,
-            DescribeModelPackage, DescribeModelPackageGroup, DescribeModelQualityJobDefinition,
-            DescribeMonitoringSchedule, DescribeNotebookInstance,
-            DescribeNotebookInstanceLifecycleConfig, DescribeOptimizationJob, DescribePartnerApp,
-            DescribePipeline, DescribePipelineDefinitionForExecution, DescribePipelineExecution,
-            DescribeProcessingJob, DescribeProject, DescribeReservedCapacity, DescribeSpace,
-            DescribeStudioLifecycleConfig, DescribeSubscribedWorkteam, DescribeTrainingJob,
-            DescribeTrainingPlan, DescribeTrainingSession, DescribeTransformJob, DescribeTrial,
-            DescribeTrialComponent, DescribeUserProfile, DescribeWorkforce, DescribeWorkteam,
-            ExtendTrainingPlan, GetDeviceFleetReport, GetLineageGroupPolicy,
-            GetModelPackageGroupPolicy, GetSearchSuggestions, ListClusterExtensionVersions,
-            ListClusterOperations, ListHubContentVersions, ListHubContents,
-            ListInferenceRecommendationsJobSteps, ListJobSchemaVersions, ListJobs,
-            ListLabelingJobsForWorkteam, ListModelCardExportJobs, ListMonitoringAlerts,
-            ListPipelineExecutions, ListPipelineParametersForExecution, ListStageDevices,
-            ListTrainingJobsForHyperParameterTuningJob, ListUltraServersByReservedCapacity,
-            RenderUiTemplate, RetryPipelineExecution, Search,
+            BatchDescribeModelPackage, DescribeAIBenchmarkJob, DescribeAIWorkloadConfig, DescribeAction, DescribeAlgorithm,
+            DescribeApp, DescribeAppImageConfig, DescribeArtifact, DescribeAutoMLJob, DescribeAutoMLJobV2,
+            DescribeCluster, DescribeClusterEvent, DescribeClusterExtension, DescribeClusterNode, DescribeClusterOperation,
+            DescribeClusterSchedulerConfig, DescribeCodeRepository, DescribeCompilationJob, DescribeComputeQuota, DescribeContext,
+            DescribeDataQualityJobDefinition, DescribeDevice, DescribeDeviceFleet, DescribeDomain, DescribeEdgeDeploymentPlan,
+            DescribeEdgePackagingJob, DescribeExperiment, DescribeFeatureGroup, DescribeFeatureMetadata, DescribeFlowDefinition,
+            DescribeHub, DescribeHubContent, DescribeHumanTaskUi, DescribeHyperParameterTuningJob, DescribeImage,
+            DescribeImageVersion, DescribeInferenceComponent, DescribeInferenceExperiment, DescribeInferenceRecommendationsJob, DescribeJob,
+            DescribeJobSchemaVersion, DescribeLabelingJob, DescribeLineageGroup, DescribeMlflowApp, DescribeMlflowTrackingServer,
+            DescribeModel, DescribeModelBiasJobDefinition, DescribeModelCard, DescribeModelCardExportJob, DescribeModelExplainabilityJobDefinition,
+            DescribeModelPackage, DescribeModelPackageGroup, DescribeModelQualityJobDefinition, DescribeMonitoringSchedule, DescribeNotebookInstance,
+            DescribeNotebookInstanceLifecycleConfig, DescribeOptimizationJob, DescribePartnerApp, DescribePipeline, DescribePipelineDefinitionForExecution,
+            DescribePipelineExecution, DescribeProcessingJob, DescribeProject, DescribeReservedCapacity, DescribeSpace,
+            DescribeStudioLifecycleConfig, DescribeSubscribedWorkteam, DescribeTrainingJob, DescribeTrainingPlan, DescribeTrainingSession,
+            DescribeTransformJob, DescribeTrial, DescribeTrialComponent, DescribeUserProfile, DescribeWorkforce,
+            DescribeWorkteam, GetDeviceFleetReport, GetLineageGroupPolicy, GetModelPackageGroupPolicy, GetScalingConfigurationRecommendation,
+            GetSearchSuggestions, ListClusterExtensionVersions, ListClusterOperations, ListHubContentVersions, ListHubContents,
+            ListInferenceRecommendationsJobSteps, ListJobSchemaVersions, ListJobs, ListLabelingJobsForWorkteam, ListModelCardExportJobs,
+            ListMonitoringAlerts, ListPipelineExecutions, ListPipelineParametersForExecution, ListStageDevices, ListTrainingJobsForHyperParameterTuningJob,
+            ListUltraServersByReservedCapacity, RenderUiTemplate, Search,
         ];
         rules {
             deny Mutating => [
@@ -196,7 +185,7 @@ policies! {
             deny Mutating => [
                 DetachClusterNodeVolume, DisableSagemakerServicecatalogPortfolio,
                 DisassociateTrialComponent, EnableSagemakerServicecatalogPortfolio,
-                GetScalingConfigurationRecommendation, ImportHubContent, PutModelPackageGroupPolicy,
+                ImportHubContent, PutModelPackageGroupPolicy,
                 RegisterDevices,
             ];
             deny Secret => [ListAppImageConfigs];
@@ -240,9 +229,8 @@ policies! {
                 CreateGlobalInferenceGateway, CreateInferenceRouter, DeleteEndpointPolicy,
                 DeleteGlobalInferenceGateway, DeleteInferenceRouter, MoveClusterNodes,
                 PutEndpointPolicy, RemoveInferenceGateway, UpdateGlobalInferenceGateway,
-                UpdateInferenceRouter,
-            ];
-        }
+                UpdateInferenceRouter, BatchReplaceClusterNodes, ExtendTrainingPlan, RetryPipelineExecution];
+}
     }
 
     "sagemaker-a2i-runtime" {
@@ -254,7 +242,9 @@ policies! {
     }
 
     "sagemaker-edge" {
-        selectors [GetDeployments, GetDeviceRegistration];
+        selectors [
+            GetDeployments, GetDeviceRegistration,
+        ];
         rules {
             deny Mutating => [SendHeartbeat];
         }
@@ -274,8 +264,7 @@ policies! {
             arn("ListVectorEnrichmentJobs", "VectorEnrichmentJobSummaries", "Arn").tags("Tags"),
         ];
         selectors [
-            GetEarthObservationJob, GetRasterDataCollection, GetTile, GetVectorEnrichmentJob,
-            SearchRasterDataCollection,
+            GetEarthObservationJob, GetRasterDataCollection, GetTile, GetVectorEnrichmentJob, SearchRasterDataCollection,
         ];
         rules {
             defer ListTagsForResource => "Tag-only observation must join the originating resource identity with complete-snapshot semantics, not be persisted as a separate resource. Required request members: ResourceArn. Pinned purpose: Lists the tags attached to the resource.";
@@ -324,15 +313,13 @@ policies! {
 
     "sagemakerjobruntime" {
         rules {
-            defer CompleteRollout => "Required selectors JobArn, TrajectoryId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members . Pinned purpose: Marks a rollout as complete, indicating that no further turns will be appended to the trajectory. After calling this operation, the trajectory is sealed and eligible for reward submission via the UpdateReward operation.";
-            deny Mutating => [Sample, SampleWithResponseStream, UpdateReward];
-        }
+            deny Mutating => [Sample, SampleWithResponseStream, UpdateReward, CompleteRollout];
+}
     }
 
     "sagemakertrainingsessionruntime" {
         selectors [
-            GetSamplingOperationResult, GetTrainingOperationResult,
-            SampleTrainingSessionWithResponseStream,
+            GetSamplingOperationResult, GetTrainingOperationResult, SampleTrainingSessionWithResponseStream,
         ];
         rules {
             deny Mutating => [

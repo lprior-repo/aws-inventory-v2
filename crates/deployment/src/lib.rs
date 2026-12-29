@@ -22,6 +22,8 @@
 #![deny(unused_must_use)]
 
 mod evidence;
+mod identity;
+pub use identity::{IamIdentity, iam_identity, organization_partition, regional_partition};
 mod network;
 mod rules;
 
@@ -101,6 +103,16 @@ fn decide(
     evidence: &Evidence,
 ) -> Result<Deployment, ClassifyError> {
     let account = stored.account;
+    if matches!(
+        stored.kind,
+        "AWS::IAM::Role"
+            | "AWS::IAM::User"
+            | "AWS::IAM::ManagedPolicy"
+            | "AWS::IAM::InstanceProfile"
+    ) && !identity::consistent(stored, root, catalog)?
+    {
+        return Ok(Deployment::Unclassified);
+    }
     let scope = evidence.scope(stored);
     Ok(match rule {
         Rule::Always(deployment) => deployment,
@@ -175,7 +187,19 @@ fn decide(
             None | Some(ValueRef::Null) => absent,
             Some(_) => present,
         },
-        Rule::OrganizationAccount => organization_account(root, catalog, account)?,
+        Rule::OrganizationAccount => organization_account(root, catalog, stored)?,
+        Rule::LambdaAlias => match (
+            text(root, &["AliasArn"], catalog)?,
+            text(root, &["Name"], catalog)?,
+        ) {
+            (Some(arn), Some(name))
+                if arn == stored.id
+                    && lambda_alias_parent(arn, name, account, stored.region).is_some() =>
+            {
+                Deployment::Deployed
+            }
+            _ => Deployment::Unclassified,
+        },
         Rule::EngineGroup { engine, name } => engine_group(root, catalog, engine, name)?,
         Rule::Role => {
             let name = role_name(root, catalog)?;
@@ -190,6 +214,41 @@ fn decide(
     })
 }
 
+pub fn lambda_alias_parent<'a>(
+    arn: &'a str,
+    name: &str,
+    account: &str,
+    region: &str,
+) -> Option<&'a str> {
+    let (function_arn, alias) = arn.rsplit_once(':')?;
+    let mut parts = function_arn.split(':');
+    let valid_name = |value: &str| {
+        !value.is_empty()
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    };
+    if parts.next()? != "arn"
+        || parts.next()? != regional_partition(region)?
+        || parts.next()? != "lambda"
+        || parts.next()? != region
+        || parts.next()? != account
+        || !AccountId::is_valid(account)
+        || parts.next()? != "function"
+    {
+        return None;
+    }
+    let function = parts.next()?;
+    (parts.next().is_none()
+        && function.len() <= 64
+        && valid_name(function)
+        && name == alias
+        && name.len() <= 128
+        && valid_name(name)
+        && !name.bytes().all(|byte| byte.is_ascii_digit()))
+    .then_some(function_arn)
+}
+
 fn role_name<'a>(root: MapRef<'a>, catalog: Catalog<'_>) -> Result<&'a str, ClassifyError> {
     text(root, &["RoleName"], catalog)?
         .filter(|name| !name.is_empty())
@@ -199,9 +258,22 @@ fn role_name<'a>(root: MapRef<'a>, catalog: Catalog<'_>) -> Result<&'a str, Clas
 fn organization_account(
     root: MapRef<'_>,
     catalog: Catalog<'_>,
-    account: &str,
+    stored: Stored<'_>,
 ) -> Result<Deployment, ClassifyError> {
-    if text(root, &["Id"], catalog)? == Some(account) {
+    let Some(member) = text(root, &["Id"], catalog)?.filter(|id| AccountId::is_valid(id)) else {
+        return Ok(Deployment::Unclassified);
+    };
+    if !AccountId::is_valid(stored.account) {
+        return Ok(Deployment::Unclassified);
+    }
+    match field(root, "Arn", catalog)? {
+        Some(ValueRef::Text(arn))
+            if arn == stored.id && organization_partition(arn, member).is_some() => {}
+        None if !stored.id.starts_with("arn:")
+            || organization_partition(stored.id, member).is_some() => {}
+        _ => return Ok(Deployment::Unclassified),
+    }
+    if member == stored.account {
         return Ok(Deployment::Excluded);
     }
     let state = match text(root, &["State"], catalog)? {

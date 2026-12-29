@@ -40,7 +40,9 @@ script_mod! {
             border_size: 1.0
             border_radius: 12.0
         }
-        palette_input := mod.widgets.FilterInput{width: Fill height: 36 empty_text: "Run a command or find a resource"}
+        palette_heading := Label{width: Fill height: Fit text: "Commands and resources" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_bold}
+        palette_input := mod.widgets.FilterInput{width: Fill height: 36 empty_text: "Type to search"}
+
         palette_slot_0 := PaletteSlot{
             palette_row_0 := mod.widgets.PaletteRow{}
             palette_row_0_action := mod.widgets.IconBolt{margin: Inset{left: 13}}
@@ -145,11 +147,15 @@ script_mod! {
                 }
             }
         }
-        palette_hint := Label{
-            width: Fill height: Fit
-            padding: Inset{left: 4 right: 4 top: 2 bottom: 0}
-            draw_text.color: mod.tokens.text_subtle
-            draw_text.text_style: theme.font_body_s
+        View{width: Fill height: Fit flow: Right spacing: 8 align: Align{y:0.5}
+            palette_hint := Label{
+                width: Fill height: Fit
+                padding: Inset{left: 4 right: 4 top: 2 bottom: 0}
+                draw_text.color: mod.tokens.text_subtle
+                draw_text.text_style: theme.font_body_s
+            }
+            palette_prev := ViewTab{visible:false text:"Previous"}
+            palette_next := ViewTab{visible:false text:"Next"}
         }
     }
 

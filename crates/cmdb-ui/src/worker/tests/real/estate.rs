@@ -228,7 +228,7 @@ fn given_a_relationship_to_an_excluded_record_when_estate_is_built_then_only_edg
 
 #[test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-fn given_parallel_relationships_and_containment_when_estate_is_built_then_each_pair_is_drawn_once()
+fn given_a_reversed_edge_and_duplicate_parents_then_each_directed_relation_is_drawn_once()
 -> TestResult {
     supervised_async(|| async {
         let fixture = Fixture::new().await?;
@@ -306,7 +306,7 @@ fn given_parallel_relationships_and_containment_when_estate_is_built_then_each_p
             .iter()
             .map(|edge| {
                 let (from, to) = (edge.from.as_str(), edge.to.as_str());
-                (from.min(to), from.max(to), edge.label.as_str())
+                (from, to, edge.label.as_str())
             })
             .collect();
         let a = graph_node_key(&a)?;
@@ -314,8 +314,10 @@ fn given_parallel_relationships_and_containment_when_estate_is_built_then_each_p
         let d = graph_node_key(&d)?;
         let (a, b, d) = (a.as_str(), b.as_str(), d.as_str());
         let mut expected = [
-            (a.min(b), a.max(b), "references"),
-            (d.min(b), d.max(b), "IN"),
+            (b, a, "references"),
+            (a, b, "references"),
+            (d, b, "IN"),
+            (b, a, "IN"),
         ];
         edges.sort_unstable();
         expected.sort_unstable();
@@ -1158,6 +1160,43 @@ fn given_a_refresh_abandoned_after_classifying_when_refreshed_again_then_the_est
         assert_eq!(total, 2);
         let (estate, error) = estate(&worker).await?;
         assert_eq!((estate.nodes.len(), error), (2, None));
+        drop(worker);
+        fixture.finish().await
+    })
+}
+
+#[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+fn filter_reuses_the_loaded_snapshot_until_an_explicit_refresh() -> TestResult {
+    supervised_async(|| async {
+        let fixture = Fixture::new().await?;
+        fixture.commit("seed", ACCOUNT, REGION, &[("shared","first")], &[], 1).await?;
+        let worker = DataWorker::start(
+            WorkerConfig {
+                database: Some(fixture.url().to_owned()),
+                deployment: everything_deployed,
+                ..WorkerConfig::default()
+            },
+            SignalToUI::default(),
+        );
+        let (_, rows, _) = snapshot(&worker).await?;
+        assert_eq!(rows.len(), 1);
+        let (initial, error) = estate(&worker).await?;
+        assert_eq!(error, None);
+        assert_eq!(initial.nodes.len(), 1);
+        fixture.commit("update", ACCOUNT, REGION, &[("shared","first"),("fresh","second")], &[], 2).await?;
+        let filter = Filter { query: "second".into(), ..Filter::default() };
+        worker.filter_rows(filter.clone())?;
+        let (_, filtered, total) = snapshot(&worker).await?;
+        assert_eq!(total, 0);
+        assert!(filtered.is_empty());
+        worker.refresh(filter)?;
+        let (_, refreshed, total) = snapshot(&worker).await?;
+        assert_eq!(total, 1);
+        assert_eq!(refreshed.first().map(|row| row.id.as_str()), Some("fresh"));
+        let (current, error) = estate(&worker).await?;
+        assert_eq!(error, None);
+        assert_eq!(current.nodes.len(), 2);
         drop(worker);
         fixture.finish().await
     })

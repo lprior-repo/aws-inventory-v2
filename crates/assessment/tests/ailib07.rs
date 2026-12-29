@@ -295,6 +295,8 @@ async fn all_five_nat_gateway_questions_match_independent_native_fixture_answers
         .pack(Subject::NatGateways)
         .ok_or_else(|| std::io::Error::other("NAT gateway pack not registered"))?;
 
+    assert_eq!(consumer.subject(), direct.subject());
+    assert_eq!(consumer.definitions().len(), direct.definitions().len());
     assert_eq!(direct.subject(), Subject::NatGateways);
     assert_eq!(direct.definitions().len(), 5);
     assert_eq!(

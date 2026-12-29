@@ -16,6 +16,10 @@
 use catalog_tool as fixture_catalog;
 use inventory_core::catalog::runtime::{BindingSource, IdentityPart, IdentityPlan, RuntimeCatalog};
 
+#[expect(
+    dead_code,
+    reason = "the shared model fixture also supports generated relation tests"
+)]
 #[path = "../src/overlay/builtin/family_a_c/consumer_fixture.rs"]
 mod model;
 

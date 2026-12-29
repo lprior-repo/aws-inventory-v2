@@ -14,9 +14,15 @@ use uring_net::tls::TlsConfig;
 use crate::SdkServiceError;
 
 fn add_saturating(counter: &AtomicU64, amount: u64) {
-    let _previous = counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
-        Some(value.saturating_add(amount))
-    });
+    let mut value = counter.load(Ordering::Relaxed);
+    while let Err(current) = counter.compare_exchange_weak(
+        value,
+        value.saturating_add(amount),
+        Ordering::Relaxed,
+        Ordering::Relaxed,
+    ) {
+        value = current;
+    }
 }
 
 pub const DEFAULT_MAX_BODY_BYTES: usize = 16_777_216;

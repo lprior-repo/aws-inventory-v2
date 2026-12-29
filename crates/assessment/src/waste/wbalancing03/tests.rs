@@ -540,7 +540,7 @@ fn zero_price_is_a_credible_zero_not_a_saving() -> Result<(), Box<dyn Error>> {
 fn price_resolved_for_other_evidence_is_rejected() -> Result<(), Box<dyn Error>> {
     let request = clean_balancer();
     let price = priced(request, "0.025")?;
-    let mut other = clean_balancer();
+    let mut other = request;
     other.evidence.evidence_reference = [7; 32];
     assert_eq!(
         consume(other, Ok(price)).decision,
@@ -552,8 +552,8 @@ fn price_resolved_for_other_evidence_is_rejected() -> Result<(), Box<dyn Error>>
 #[test]
 fn protection_blocks_guidance_before_price_is_considered() -> Result<(), Box<dyn Error>> {
     let mut balancer = clean_balancer();
+    let price = priced(balancer, "0.025")?;
     balancer.evidence.protection = Protection::RetentionLock;
-    let price = priced(clean_balancer(), "0.025")?;
     let assessment = consume(balancer, Ok(price));
     assert_eq!(
         assessment.decision,
@@ -670,7 +670,7 @@ fn batch_collapses_identical_rows_and_rejects_conflicting_duplicates() -> Result
     let rows = consume_batch(&[request, request], &[no_rate(), no_rate()])?;
     assert_eq!(rows.len(), 1);
 
-    let mut other = clean_balancer();
+    let mut other = request;
     other.evidence.evidence_reference = [7; 32];
     assert!(matches!(
         consume_batch(&[request, other], &[no_rate(), no_rate()]),
@@ -715,7 +715,8 @@ fn batch_publication_publishes_one_priced_load_balancer() -> Result<(), Box<dyn 
 
 #[test]
 fn missing_load_balancer_fields_are_unknown_never_priced() -> Result<(), Box<dyn Error>> {
-    let price = priced(clean_balancer(), "0.025")?;
+    let base = clean_balancer();
+    let price = priced(base, "0.025")?;
     let missing = [
         Signal::LoadBalancer {
             reserved_units: None,
@@ -743,7 +744,7 @@ fn missing_load_balancer_fields_are_unknown_never_priced() -> Result<(), Box<dyn
         },
     ];
     for signal in missing {
-        let mut request = clean_balancer();
+        let mut request = base;
         request.evidence.signal = Some(signal);
         assert_eq!(
             consume(request, Ok(price)).decision,

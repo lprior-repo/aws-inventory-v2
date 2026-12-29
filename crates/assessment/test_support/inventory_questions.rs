@@ -1,3 +1,8 @@
+#![allow(
+    dead_code,
+    reason = "Integration targets import different subsets of this fixture"
+)]
+
 use inventory_assessment::query::library::projection::{
     CapturedCoverage, CapturedInventory, CapturedProjection, CapturedResource, CapturedScope,
     CoverageFailure, Projection, ProjectionError, Subject, SubjectFieldPath,

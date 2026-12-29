@@ -7,9 +7,9 @@ const MARK: &str = "WITH updated AS (UPDATE sweeps SET completed=1,ended_at=coal
 ),$2::bigint) WHERE sweep_id=$1 AND completed=0 AND NOT EXISTS(
     SELECT 1 FROM work_queue work LEFT JOIN scope_outcomes outcomes
     ON outcomes.sweep_id=work.sweep_id AND outcomes.scope_key=work.scope_key
-    WHERE work.sweep_id=$1 AND work.authority_generation=work.generation AND work.generation>0
-    AND outcomes.outcome IS DISTINCT FROM 'complete'
-    AND (outcomes.outcome IS DISTINCT FROM 'unobserved' OR outcomes.detail IS DISTINCT FROM $3)
+    WHERE work.sweep_id=$1 AND work.generation>0
+    AND (work.authority_generation<>work.generation OR outcomes.outcome IS DISTINCT FROM 'complete'
+    AND (outcomes.outcome IS DISTINCT FROM 'unobserved' OR outcomes.detail IS DISTINCT FROM $3))
 ) RETURNING completed) SELECT coalesce((SELECT completed=1 FROM updated),EXISTS(
     SELECT 1 FROM sweeps WHERE sweep_id=$1 AND completed=1))";
 

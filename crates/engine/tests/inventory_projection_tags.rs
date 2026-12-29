@@ -13,19 +13,11 @@
     reason = "integration tests are checked for behavior, not production lint policy"
 )]
 
-#[path = "postgres_support/pages.rs"]
-#[allow(
-    dead_code,
-    reason = "only the common fixture and resource key are needed"
-)]
-mod pages;
-mod postgres_support;
-
+use crate::postgres_page::{pages, postgres_support::TestResult};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceKey};
 use inventory_engine::inventory::{
     PgStore, ProjectionSnapshotRead, ProjectionStore, ProjectionTag, StoreError,
 };
-use postgres_support::{TestResult, registry};
 use sqlx::PgPool;
 
 async fn tagged_fixture(

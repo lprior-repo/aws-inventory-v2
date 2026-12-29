@@ -3,9 +3,8 @@ use super::construction::{Input, arn, key};
 policies! {
     "qapps" {
         selectors [
-            DescribeQAppPermissions, GetLibraryItem, GetQApp, GetQAppSession,
-            GetQAppSessionMetadata, ListCategories, ListLibraryItems, ListQAppSessionData,
-            ListQApps, PredictQApp,
+            DescribeQAppPermissions, GetLibraryItem, GetQApp, GetQAppSession, GetQAppSessionMetadata,
+            ListCategories, ListLibraryItems, ListQAppSessionData, ListQApps, PredictQApp,
         ];
         tags [ListTagsForResource];
         rules {
@@ -26,11 +25,10 @@ policies! {
             key("ListApplications", "applications", &["applicationId"]).lower(),
         ];
         selectors [
-            CheckDocumentAccess, GetApplication, GetChatControlsConfiguration,
-            GetChatResponseConfiguration, GetDataAccessor, GetDataSource, GetGroup, GetIndex,
-            GetPlugin, GetPolicy, GetUser, GetWebExperience, ListAttachments,
-            ListChatResponseConfigurations, ListConversations, ListDataAccessors,
-            ListDataSourceSyncJobs, ListMessages, ListPluginActions, ListPluginTypeActions,
+            CheckDocumentAccess, GetApplication, GetChatControlsConfiguration, GetChatResponseConfiguration, GetDataAccessor,
+            GetDataSource, GetGroup, GetIndex, GetPlugin, GetPolicy,
+            GetUser, GetWebExperience, ListAttachments, ListChatResponseConfigurations, ListConversations,
+            ListDataAccessors, ListDataSourceSyncJobs, ListMessages, ListPluginActions, ListPluginTypeActions,
             ListSubscriptions,
         ];
         tags [ListTagsForResource];
@@ -78,14 +76,12 @@ policies! {
                     "associationData.knowledgeBaseAssociation.knowledgeBaseArn"]),
         ];
         selectors [
-            ActivateMessageTemplate, DeactivateMessageTemplate, GetAIAgent, GetAIGuardrail,
-            GetAIPrompt, GetAssistant, GetAssistantAssociation, GetImportJob, GetKnowledgeBase,
-            GetNextMessage, GetQuickResponse, GetRecommendations, GetSession, ListAIAgentVersions,
-            ListAIAgents, ListAIGuardrailVersions, ListAIGuardrails, ListContentAssociations,
-            ListContents, ListImportJobs, ListMessageTemplateVersions, ListMessageTemplates,
+            GetAIAgent, GetAIGuardrail, GetAIPrompt, GetAssistant, GetAssistantAssociation,
+            GetImportJob, GetKnowledgeBase, GetNextMessage, GetQuickResponse, GetRecommendations,
+            GetSession, ListAIAgentVersions, ListAIAgents, ListAIGuardrailVersions, ListAIGuardrails,
+            ListContentAssociations, ListContents, ListImportJobs, ListMessageTemplateVersions, ListMessageTemplates,
             ListMessages, ListModels, ListQuickResponses, ListSpans, QueryAssistant,
-            RenderMessageTemplate, SearchContent, SearchMessageTemplates, SearchQuickResponses,
-            SearchSessions,
+            RenderMessageTemplate, SearchContent, SearchMessageTemplates, SearchQuickResponses, SearchSessions,
         ];
         rules {
             deny Mutating => [
@@ -107,7 +103,7 @@ policies! {
                 SendMessage, StartContentUpload, StartImportJob, TagResource, UntagResource,
                 UpdateAIAgent, UpdateAIGuardrail, UpdateAIPrompt, UpdateAssistantAIAgent, UpdateContent,
                 UpdateKnowledgeBaseTemplateUri, UpdateMessageTemplate, UpdateMessageTemplateMetadata,
-                UpdateQuickResponse, UpdateSession, UpdateSessionData,
+                UpdateQuickResponse, UpdateSession, UpdateSessionData, ActivateMessageTemplate, DeactivateMessageTemplate,
             ];
             deny Content => [Retrieve];
         }
@@ -136,40 +132,29 @@ policies! {
             arn("ListApprovalPolicies", "Policies", "PolicyArn"),
         ];
         selectors [
-            DescribeAccountCustomPermission, DescribeAccountCustomization, DescribeAccountSettings,
-            DescribeAccountSubscription, DescribeActionConnector,
-            DescribeActionConnectorPermissions, DescribeAgent, DescribeAgentPermissions,
-            DescribeAnalysis, DescribeAnalysisDefinition, DescribeAnalysisPermissions, DescribeApp,
-            DescribeAppPermissions, DescribeApprovalPolicy, DescribeAssetBundleExportJob,
-            DescribeAutomationJob, DescribeBrand, DescribeBrandAssignment,
-            DescribeBrandPublishedVersion, DescribeCustomPermissions, DescribeDashboard,
-            DescribeDashboardDefinition, DescribeDashboardPermissions, DescribeDashboardSnapshotJob,
-            DescribeDashboardSnapshotJobResult, DescribeDashboardsQAConfiguration, DescribeDataSet,
-            DescribeDataSetPermissions, DescribeDataSetRefreshProperties, DescribeDataSource,
-            DescribeDataSourcePermissions, DescribeDefaultQBusinessApplication, DescribeDlpSetting,
-            DescribeFlow, DescribeFolder, DescribeFolderPermissions,
-            DescribeFolderResolvedPermissions, DescribeGroup, DescribeGroupMembership,
-            DescribeIAMPolicyAssignment, DescribeIngestion, DescribeIpRestriction,
-            DescribeKeyRegistration, DescribeKnowledgeBase, DescribeKnowledgeBasePermissions,
-            DescribeLimitsProfile, DescribeNamespace, DescribeOAuthClientApplication,
-            DescribeQPersonalizationConfiguration, DescribeQuickSightQSearchConfiguration,
-            DescribeRefreshSchedule, DescribeResourcePermissions, DescribeRoleCustomPermission,
-            DescribeSelfUpgradeConfiguration, DescribeSpace, DescribeSpacePermissions,
-            DescribeTemplate, DescribeTemplateAlias, DescribeTemplateDefinition,
-            DescribeTemplatePermissions, DescribeTheme, DescribeThemeAlias,
-            DescribeThemePermissions, DescribeTopic, DescribeTopicPermissions,
-            DescribeTopicPermissionsV2, DescribeTopicRefresh, DescribeTopicV2, DescribeUser,
-            DescribeVPCConnection, GetFlowMetadata, GetFlowPermissions, GetIdentityContext,
-            ListAssetBundleExportJobs, ListAssetBundleImportJobs, ListDashboardVersions,
-            ListFolderMembers, ListFoldersForResource, ListGroupMemberships,
-            ListIAMPolicyAssignments, ListIAMPolicyAssignmentsForUser,
-            ListIdentityPropagationConfigs, ListIngestions, ListKnowledgeBases, ListRoleMemberships,
-            ListSelfUpgrades, ListSpaceResources, ListTemplateAliases, ListTemplateVersions,
-            ListThemeAliases, ListThemeVersions, ListTopicRefreshSchedules,
-            ListTopicReviewedAnswers, ListUserGroups, ListUsers, ListUsersIndexCapacity,
-            PredictQAResults, SearchActionConnectors, SearchAgents, SearchAnalyses, SearchApps,
-            SearchDashboards, SearchDataSets, SearchDataSources, SearchFlows, SearchFolders,
-            SearchGroups, SearchKnowledgeBases, SearchSpaces, SearchTopics, SearchTopicsV2,
+            DescribeAccountCustomPermission, DescribeAccountCustomization, DescribeAccountSettings, DescribeAccountSubscription, DescribeActionConnector,
+            DescribeActionConnectorPermissions, DescribeAgent, DescribeAgentPermissions, DescribeAnalysis, DescribeAnalysisDefinition,
+            DescribeAnalysisPermissions, DescribeApp, DescribeAppPermissions, DescribeApprovalPolicy, DescribeAssetBundleExportJob,
+            DescribeAutomationJob, DescribeBrand, DescribeBrandAssignment, DescribeBrandPublishedVersion, DescribeCustomPermissions,
+            DescribeDashboard, DescribeDashboardDefinition, DescribeDashboardPermissions, DescribeDashboardSnapshotJob, DescribeDashboardSnapshotJobResult,
+            DescribeDashboardsQAConfiguration, DescribeDataSet, DescribeDataSetPermissions, DescribeDataSetRefreshProperties, DescribeDataSource,
+            DescribeDataSourcePermissions, DescribeDefaultQBusinessApplication, DescribeDlpSetting, DescribeFlow, DescribeFolder,
+            DescribeFolderPermissions, DescribeFolderResolvedPermissions, DescribeGroup, DescribeGroupMembership, DescribeIAMPolicyAssignment,
+            DescribeIngestion, DescribeIpRestriction, DescribeKeyRegistration, DescribeKnowledgeBase, DescribeKnowledgeBasePermissions,
+            DescribeLimitsProfile, DescribeNamespace, DescribeOAuthClientApplication, DescribeQPersonalizationConfiguration, DescribeQuickSightQSearchConfiguration,
+            DescribeRefreshSchedule, DescribeResourcePermissions, DescribeRoleCustomPermission, DescribeSelfUpgradeConfiguration, DescribeSpace,
+            DescribeSpacePermissions, DescribeTemplate, DescribeTemplateAlias, DescribeTemplateDefinition, DescribeTemplatePermissions,
+            DescribeTheme, DescribeThemeAlias, DescribeThemePermissions, DescribeTopic, DescribeTopicPermissions,
+            DescribeTopicPermissionsV2, DescribeTopicRefresh, DescribeTopicRefreshSchedule, DescribeTopicV2, DescribeUser,
+            DescribeVPCConnection, GetFlowMetadata, GetFlowPermissions, GetIdentityContext, ListAssetBundleExportJobs,
+            ListAssetBundleImportJobs, ListDashboardVersions, ListFolderMembers, ListFoldersForResource, ListGroupMemberships,
+            ListIAMPolicyAssignments, ListIAMPolicyAssignmentsForUser, ListIdentityPropagationConfigs, ListIngestions, ListKnowledgeBases,
+            ListRoleMemberships, ListSelfUpgrades, ListSpaceResources, ListTemplateAliases, ListTemplateVersions,
+            ListThemeAliases, ListThemeVersions, ListTopicRefreshSchedules, ListTopicReviewedAnswers, ListUserGroups,
+            ListUsers, ListUsersIndexCapacity, PredictQAResults, SearchActionConnectors, SearchAgents,
+            SearchAnalyses, SearchApps, SearchDashboards, SearchDataSets, SearchDataSources,
+            SearchFlows, SearchFolders, SearchGroups, SearchKnowledgeBases, SearchSpaces,
+            SearchTopics, SearchTopicsV2,
         ];
         rules {
             defer BatchDescribeUserLimits => "Required selectors accountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members userLimits, errors. Pinned purpose: Describes the effective resource limits for one or more Amazon Quick Sight users, including the limits that apply to each user based on their profile assignments.";
@@ -198,7 +183,6 @@ policies! {
                 DeleteUserCustomPermission, DeleteVPCConnection,
             ];
             deny Secret => [DescribeAssetBundleImportJob];
-            deny Mutating => [DescribeTopicRefreshSchedule];
             deny Content => [
                 GenerateEmbedUrlForAnonymousUser, GenerateEmbedUrlForRegisteredUser,
                 GenerateEmbedUrlForRegisteredUserWithIdentity, GetDashboardEmbedUrl, GetSessionEmbedUrl,

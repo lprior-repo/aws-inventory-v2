@@ -105,7 +105,12 @@ pub(in crate::catalog::runtime::decode::plans) fn validate_identity(
             branches.iter().try_for_each(|branch| {
                 match &branch.predicate {
                     IdentityPredicatePlan::Present(path) => {
-                        scalar(parts.service, tags::resolve(parts.service, item, path)?)?
+                        let member = tags::resolve(parts.service, item, path)?;
+                        let digest = matches!(&branch.identity, IdentityLeafPlan::Fields(fields)
+                            if matches!(fields.as_ref(), [IdentityFieldPlan::SelectedDigest(selected)] if selected == path));
+                        if !digest || tags::target_kind(parts.service, member)? != "structure" {
+                            scalar(parts.service, member)?;
+                        }
                     }
                     IdentityPredicatePlan::TextEquals { path, .. } => {
                         text(parts.service, tags::resolve(parts.service, item, path)?)?

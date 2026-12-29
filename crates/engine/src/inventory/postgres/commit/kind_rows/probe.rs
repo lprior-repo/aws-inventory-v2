@@ -3,7 +3,7 @@ use crate::inventory::facets::Aggregate;
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, SqlName};
 use inventory_core::record::{Exclusions, FieldId, Key, Record, Value};
 use inventory_harness::postgres::{TestDatabase, admin_url};
-use sqlx::{AssertSqlSafe, PgPool};
+use sqlx::{AssertSqlSafe, Connection, PgPool};
 use std::collections::BTreeMap;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -50,7 +50,8 @@ async fn alternating_copy_and_unnest_preserve_registry_order_and_payloads() -> T
 }
 
 async fn check(pool: &PgPool) -> TestResult {
-    let mut tx = pool.begin().await?;
+    let mut connection = pool.acquire().await?;
+    let mut tx = connection.begin().await?;
     sqlx::raw_sql("CREATE SCHEMA inventory;
         CREATE TEMP TABLE writes(seq bigserial,kind text,width int);
         CREATE FUNCTION inventory.record_write() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -89,6 +90,10 @@ async fn check(pool: &PgPool) -> TestResult {
     if actual != expected {
         return Err("kind order or typed value mismatch".into());
     }
-    tx.rollback().await?;
+    tx.commit().await?;
+    let gone: bool = sqlx::query_scalar("SELECT to_regclass('pg_temp.stg_kind_1') IS NULL")
+        .fetch_one(&mut *connection)
+        .await?;
+    assert!(gone);
     Ok(())
 }

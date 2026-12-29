@@ -13,6 +13,8 @@ use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, WaitIdStatus};
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
 
+#[cfg(target_os = "macos")]
+pub(crate) mod darwin;
 #[cfg(test)]
 mod tests;
 
@@ -81,6 +83,9 @@ impl ChildOwner {
         self.exited()?;
         match rustix::process::kill_process_group(self.pid(), Signal::KILL) {
             Ok(()) | Err(rustix::io::Errno::SRCH) => {}
+            #[cfg(target_os = "macos")]
+            Err(rustix::io::Errno::PERM)
+                if self.exited()?.is_some() && !darwin::has_live_members(self.pid())? => {}
             Err(error) => return Err(std::io::Error::from(error).into()),
         }
         match self.child.wait() {

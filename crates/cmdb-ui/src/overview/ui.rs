@@ -32,7 +32,7 @@ script_mod! {
 
     mod.widgets.OverviewBarBase = #(OverviewBar::register_widget(vm))
     mod.widgets.OverviewBar = set_type_default() do mod.widgets.OverviewBarBase{
-        width: Fill height: 6
+        width: Fill height: 4
         draw_bar: mod.draw.DrawOverviewBar{}
     }
 
@@ -65,10 +65,10 @@ script_mod! {
         }
     }
 
-    let OverviewRow = View{width: Fill height: 36 flow: Overlay cursor: MouseCursor.Hand}
+    let OverviewRow = View{width: Fill height: 33 flow: Overlay cursor: MouseCursor.Hand}
     let OverviewRowFace = View{
         width: Fill height: Fill
-        flow: Down spacing: 5
+        flow: Down spacing: 3
         align: Align{y: 0.5}
         padding: Inset{left: 10 right: 10 top: 0 bottom: 0}
     }
@@ -122,9 +122,9 @@ script_mod! {
     }
     let OverviewCardValue = Label{
         width: Fill height: Fit max_lines: 1
-        text: "0"
+        text: "—"
         draw_text.color: mod.tokens.text
-        draw_text.text_style: theme.font_title_s
+        draw_text.text_style: theme.font_bold{font_size: 17}
     }
     let OverviewList = RoundedView{
         width: Fill height: Fit
@@ -138,8 +138,8 @@ script_mod! {
     mod.widgets.OverviewPanelBase = #(OverviewPanel::register_widget(vm))
     mod.widgets.OverviewPanel = set_type_default() do mod.widgets.OverviewPanelBase{
         width: Fill height: Fill
-        flow: Down spacing: 14
-        padding: Inset{left: 24 right: 24 top: 22 bottom: 20}
+        flow: Down spacing: 12
+        padding: Inset{left: 24 right: 24 top: 14 bottom: 14}
         draw_bg.color: mod.tokens.bg
         View{
             width: Fill height: Fit
@@ -159,20 +159,20 @@ script_mod! {
                 overview_unknown := ButtonFlatter{width: Fit height: 28 text: "Unclassified"}
                 overview_reset := ButtonFlatter{width: Fit height: 28 text: "Clear filters"}
             }
-            Label{
-                width: Fill height: Fit
-                text: "Select a kind, account or region to open Inventory. Hide benchmarks omits deployed IDs with the awsi-bench- prefix."
+            overview_scope := Label{
+                width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
+                text: "Loading inventory…"
                 draw_text.color: mod.tokens.text_subtle
                 draw_text.text_style: theme.font_body_s
             }
         }
-        ScrollYView{
+        overview_scroll := ScrollYView{
             width: Fill height: Fill
-            flow: Down spacing: 14
+            flow: Down spacing: 12
             View{
                 width: Fill height: Fit
                 flow: Right spacing: 10
-                OverviewCard{OverviewCardHead{mod.widgets.IconCube{} overview_class := OverviewCardCaption{text: "DEPLOYED"}} overview_total := OverviewCardValue{}}
+                OverviewCard{OverviewCardHead{mod.widgets.IconCube{} overview_class := OverviewCardCaption{text: "DEPLOYED"}} overview_total := OverviewCardValue{draw_text.color: mod.tokens.accent}}
                 OverviewCard{OverviewCardHead{mod.widgets.IconStack{} OverviewCardCaption{text: "ACCOUNTS"}} overview_accounts := OverviewCardValue{}}
                 OverviewCard{OverviewCardHead{mod.widgets.IconPin{} OverviewCardCaption{text: "REGIONS"}} overview_regions := OverviewCardValue{}}
                 OverviewCard{OverviewCardHead{mod.widgets.IconGrid{} OverviewCardCaption{text: "KINDS"}} overview_kinds := OverviewCardValue{}}
@@ -181,11 +181,11 @@ script_mod! {
             }
             overview_empty := Label{
                 width: Fill height: Fit visible: false
-                text: "No resources loaded yet"
+                text: "No matching resources"
                 draw_text.color: mod.tokens.text_subtle
                 draw_text.text_style: theme.font_body_s
             }
-            View{
+            overview_breakdown := View{
                 width: Fill height: Fit
                 flow: Right spacing: 14
                 align: Align{y: 0.0}
@@ -272,178 +272,266 @@ script_mod! {
                         }
                     }
                 }
-                OverviewList{
-                    Label{width: Fill height: Fit text: "ACCOUNTS" draw_text.color: mod.tokens.text_subtle draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
-                    overview_account_0_row := OverviewRow{
-                        overview_account_0 := mod.widgets.OverviewRowButton{}
-                        OverviewRowFace{
-                            OverviewRowLine{
-                                overview_account_0_name := OverviewName{}
-                                overview_account_0_count := OverviewCount{}
+                View{
+                    width: Fill height: Fit flow: Down spacing: 12
+                    OverviewList{
+                        Label{width: Fill height: Fit text: "ACCOUNTS" draw_text.color: mod.tokens.text_subtle draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
+                        overview_account_0_row := OverviewRow{
+                            overview_account_0 := mod.widgets.OverviewRowButton{}
+                            OverviewRowFace{
+                                OverviewRowLine{
+                                    overview_account_0_name := OverviewName{}
+                                    overview_account_0_count := OverviewCount{}
+                                }
+                                overview_account_0_bar := mod.widgets.OverviewBar{}
                             }
-                            overview_account_0_bar := mod.widgets.OverviewBar{}
+                        }
+                        overview_account_1_row := OverviewRow{
+                            overview_account_1 := mod.widgets.OverviewRowButton{}
+                            OverviewRowFace{
+                                OverviewRowLine{
+                                    overview_account_1_name := OverviewName{}
+                                    overview_account_1_count := OverviewCount{}
+                                }
+                                overview_account_1_bar := mod.widgets.OverviewBar{}
+                            }
+                        }
+                        overview_account_2_row := OverviewRow{
+                            overview_account_2 := mod.widgets.OverviewRowButton{}
+                            OverviewRowFace{
+                                OverviewRowLine{
+                                    overview_account_2_name := OverviewName{}
+                                    overview_account_2_count := OverviewCount{}
+                                }
+                                overview_account_2_bar := mod.widgets.OverviewBar{}
+                            }
+                        }
+                        overview_account_3_row := OverviewRow{
+                            overview_account_3 := mod.widgets.OverviewRowButton{}
+                            OverviewRowFace{
+                                OverviewRowLine{
+                                    overview_account_3_name := OverviewName{}
+                                    overview_account_3_count := OverviewCount{}
+                                }
+                                overview_account_3_bar := mod.widgets.OverviewBar{}
+                            }
+                        }
+                        overview_account_4_row := OverviewRow{
+                            overview_account_4 := mod.widgets.OverviewRowButton{}
+                            OverviewRowFace{
+                                OverviewRowLine{
+                                    overview_account_4_name := OverviewName{}
+                                    overview_account_4_count := OverviewCount{}
+                                }
+                                overview_account_4_bar := mod.widgets.OverviewBar{}
+                            }
+                        }
+                        overview_account_5_row := OverviewRow{
+                            overview_account_5 := mod.widgets.OverviewRowButton{}
+                            OverviewRowFace{
+                                OverviewRowLine{
+                                    overview_account_5_name := OverviewName{}
+                                    overview_account_5_count := OverviewCount{}
+                                }
+                                overview_account_5_bar := mod.widgets.OverviewBar{}
+                            }
+                        }
+                        overview_account_6_row := OverviewRow{
+                            overview_account_6 := mod.widgets.OverviewRowButton{}
+                            OverviewRowFace{
+                                OverviewRowLine{
+                                    overview_account_6_name := OverviewName{}
+                                    overview_account_6_count := OverviewCount{}
+                                }
+                                overview_account_6_bar := mod.widgets.OverviewBar{}
+                            }
+                        }
+                        overview_account_7_row := OverviewRow{
+                            overview_account_7 := mod.widgets.OverviewRowButton{}
+                            OverviewRowFace{
+                                OverviewRowLine{
+                                    overview_account_7_name := OverviewName{}
+                                    overview_account_7_count := OverviewCount{}
+                                }
+                                overview_account_7_bar := mod.widgets.OverviewBar{}
+                            }
                         }
                     }
-                    overview_account_1_row := OverviewRow{
-                        overview_account_1 := mod.widgets.OverviewRowButton{}
-                        OverviewRowFace{
-                            OverviewRowLine{
-                                overview_account_1_name := OverviewName{}
-                                overview_account_1_count := OverviewCount{}
+                    OverviewList{
+                        Label{width: Fill height: Fit text: "REGIONS" draw_text.color: mod.tokens.text_subtle draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
+                        overview_region_0_row := OverviewRow{
+                            overview_region_0 := mod.widgets.OverviewRowButton{}
+                            OverviewRowFace{
+                                OverviewRowLine{
+                                    overview_region_0_name := OverviewName{}
+                                    overview_region_0_count := OverviewCount{}
+                                }
+                                overview_region_0_bar := mod.widgets.OverviewBar{}
                             }
-                            overview_account_1_bar := mod.widgets.OverviewBar{}
                         }
-                    }
-                    overview_account_2_row := OverviewRow{
-                        overview_account_2 := mod.widgets.OverviewRowButton{}
-                        OverviewRowFace{
-                            OverviewRowLine{
-                                overview_account_2_name := OverviewName{}
-                                overview_account_2_count := OverviewCount{}
+                        overview_region_1_row := OverviewRow{
+                            overview_region_1 := mod.widgets.OverviewRowButton{}
+                            OverviewRowFace{
+                                OverviewRowLine{
+                                    overview_region_1_name := OverviewName{}
+                                    overview_region_1_count := OverviewCount{}
+                                }
+                                overview_region_1_bar := mod.widgets.OverviewBar{}
                             }
-                            overview_account_2_bar := mod.widgets.OverviewBar{}
                         }
-                    }
-                    overview_account_3_row := OverviewRow{
-                        overview_account_3 := mod.widgets.OverviewRowButton{}
-                        OverviewRowFace{
-                            OverviewRowLine{
-                                overview_account_3_name := OverviewName{}
-                                overview_account_3_count := OverviewCount{}
+                        overview_region_2_row := OverviewRow{
+                            overview_region_2 := mod.widgets.OverviewRowButton{}
+                            OverviewRowFace{
+                                OverviewRowLine{
+                                    overview_region_2_name := OverviewName{}
+                                    overview_region_2_count := OverviewCount{}
+                                }
+                                overview_region_2_bar := mod.widgets.OverviewBar{}
                             }
-                            overview_account_3_bar := mod.widgets.OverviewBar{}
                         }
-                    }
-                    overview_account_4_row := OverviewRow{
-                        overview_account_4 := mod.widgets.OverviewRowButton{}
-                        OverviewRowFace{
-                            OverviewRowLine{
-                                overview_account_4_name := OverviewName{}
-                                overview_account_4_count := OverviewCount{}
+                        overview_region_3_row := OverviewRow{
+                            overview_region_3 := mod.widgets.OverviewRowButton{}
+                            OverviewRowFace{
+                                OverviewRowLine{
+                                    overview_region_3_name := OverviewName{}
+                                    overview_region_3_count := OverviewCount{}
+                                }
+                                overview_region_3_bar := mod.widgets.OverviewBar{}
                             }
-                            overview_account_4_bar := mod.widgets.OverviewBar{}
                         }
-                    }
-                    overview_account_5_row := OverviewRow{
-                        overview_account_5 := mod.widgets.OverviewRowButton{}
-                        OverviewRowFace{
-                            OverviewRowLine{
-                                overview_account_5_name := OverviewName{}
-                                overview_account_5_count := OverviewCount{}
+                        overview_region_4_row := OverviewRow{
+                            overview_region_4 := mod.widgets.OverviewRowButton{}
+                            OverviewRowFace{
+                                OverviewRowLine{
+                                    overview_region_4_name := OverviewName{}
+                                    overview_region_4_count := OverviewCount{}
+                                }
+                                overview_region_4_bar := mod.widgets.OverviewBar{}
                             }
-                            overview_account_5_bar := mod.widgets.OverviewBar{}
                         }
-                    }
-                    overview_account_6_row := OverviewRow{
-                        overview_account_6 := mod.widgets.OverviewRowButton{}
-                        OverviewRowFace{
-                            OverviewRowLine{
-                                overview_account_6_name := OverviewName{}
-                                overview_account_6_count := OverviewCount{}
+                        overview_region_5_row := OverviewRow{
+                            overview_region_5 := mod.widgets.OverviewRowButton{}
+                            OverviewRowFace{
+                                OverviewRowLine{
+                                    overview_region_5_name := OverviewName{}
+                                    overview_region_5_count := OverviewCount{}
+                                }
+                                overview_region_5_bar := mod.widgets.OverviewBar{}
                             }
-                            overview_account_6_bar := mod.widgets.OverviewBar{}
                         }
-                    }
-                    overview_account_7_row := OverviewRow{
-                        overview_account_7 := mod.widgets.OverviewRowButton{}
-                        OverviewRowFace{
-                            OverviewRowLine{
-                                overview_account_7_name := OverviewName{}
-                                overview_account_7_count := OverviewCount{}
+                        overview_region_6_row := OverviewRow{
+                            overview_region_6 := mod.widgets.OverviewRowButton{}
+                            OverviewRowFace{
+                                OverviewRowLine{
+                                    overview_region_6_name := OverviewName{}
+                                    overview_region_6_count := OverviewCount{}
+                                }
+                                overview_region_6_bar := mod.widgets.OverviewBar{}
                             }
-                            overview_account_7_bar := mod.widgets.OverviewBar{}
+                        }
+                        overview_region_7_row := OverviewRow{
+                            overview_region_7 := mod.widgets.OverviewRowButton{}
+                            OverviewRowFace{
+                                OverviewRowLine{
+                                    overview_region_7_name := OverviewName{}
+                                    overview_region_7_count := OverviewCount{}
+                                }
+                                overview_region_7_bar := mod.widgets.OverviewBar{}
+                            }
                         }
                     }
                 }
                 OverviewList{
-                    Label{width: Fill height: Fit text: "REGIONS" draw_text.color: mod.tokens.text_subtle draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
-                    overview_region_0_row := OverviewRow{
-                        overview_region_0 := mod.widgets.OverviewRowButton{}
+                    Label{width: Fill height: Fit text: "TOP TAGS · RESOURCES" draw_text.color: mod.tokens.text_subtle draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
+                    overview_no_tags := OverviewCaption{text: "No tags observed"}
+                    overview_tag_0_row := OverviewRow{
+                        overview_tag_0 := mod.widgets.OverviewRowButton{}
                         OverviewRowFace{
                             OverviewRowLine{
-                                overview_region_0_name := OverviewName{}
-                                overview_region_0_count := OverviewCount{}
+                                overview_tag_0_name := OverviewName{}
+                                overview_tag_0_count := OverviewCount{}
                             }
-                            overview_region_0_bar := mod.widgets.OverviewBar{}
+                            overview_tag_0_bar := mod.widgets.OverviewBar{}
                         }
                     }
-                    overview_region_1_row := OverviewRow{
-                        overview_region_1 := mod.widgets.OverviewRowButton{}
+                    overview_tag_1_row := OverviewRow{
+                        overview_tag_1 := mod.widgets.OverviewRowButton{}
                         OverviewRowFace{
                             OverviewRowLine{
-                                overview_region_1_name := OverviewName{}
-                                overview_region_1_count := OverviewCount{}
+                                overview_tag_1_name := OverviewName{}
+                                overview_tag_1_count := OverviewCount{}
                             }
-                            overview_region_1_bar := mod.widgets.OverviewBar{}
+                            overview_tag_1_bar := mod.widgets.OverviewBar{}
                         }
                     }
-                    overview_region_2_row := OverviewRow{
-                        overview_region_2 := mod.widgets.OverviewRowButton{}
+                    overview_tag_2_row := OverviewRow{
+                        overview_tag_2 := mod.widgets.OverviewRowButton{}
                         OverviewRowFace{
                             OverviewRowLine{
-                                overview_region_2_name := OverviewName{}
-                                overview_region_2_count := OverviewCount{}
+                                overview_tag_2_name := OverviewName{}
+                                overview_tag_2_count := OverviewCount{}
                             }
-                            overview_region_2_bar := mod.widgets.OverviewBar{}
+                            overview_tag_2_bar := mod.widgets.OverviewBar{}
                         }
                     }
-                    overview_region_3_row := OverviewRow{
-                        overview_region_3 := mod.widgets.OverviewRowButton{}
+                    overview_tag_3_row := OverviewRow{
+                        overview_tag_3 := mod.widgets.OverviewRowButton{}
                         OverviewRowFace{
                             OverviewRowLine{
-                                overview_region_3_name := OverviewName{}
-                                overview_region_3_count := OverviewCount{}
+                                overview_tag_3_name := OverviewName{}
+                                overview_tag_3_count := OverviewCount{}
                             }
-                            overview_region_3_bar := mod.widgets.OverviewBar{}
+                            overview_tag_3_bar := mod.widgets.OverviewBar{}
                         }
                     }
-                    overview_region_4_row := OverviewRow{
-                        overview_region_4 := mod.widgets.OverviewRowButton{}
+                    overview_tag_4_row := OverviewRow{
+                        overview_tag_4 := mod.widgets.OverviewRowButton{}
                         OverviewRowFace{
                             OverviewRowLine{
-                                overview_region_4_name := OverviewName{}
-                                overview_region_4_count := OverviewCount{}
+                                overview_tag_4_name := OverviewName{}
+                                overview_tag_4_count := OverviewCount{}
                             }
-                            overview_region_4_bar := mod.widgets.OverviewBar{}
+                            overview_tag_4_bar := mod.widgets.OverviewBar{}
                         }
                     }
-                    overview_region_5_row := OverviewRow{
-                        overview_region_5 := mod.widgets.OverviewRowButton{}
+                    overview_tag_5_row := OverviewRow{
+                        overview_tag_5 := mod.widgets.OverviewRowButton{}
                         OverviewRowFace{
                             OverviewRowLine{
-                                overview_region_5_name := OverviewName{}
-                                overview_region_5_count := OverviewCount{}
+                                overview_tag_5_name := OverviewName{}
+                                overview_tag_5_count := OverviewCount{}
                             }
-                            overview_region_5_bar := mod.widgets.OverviewBar{}
+                            overview_tag_5_bar := mod.widgets.OverviewBar{}
                         }
                     }
-                    overview_region_6_row := OverviewRow{
-                        overview_region_6 := mod.widgets.OverviewRowButton{}
+                    overview_tag_6_row := OverviewRow{
+                        overview_tag_6 := mod.widgets.OverviewRowButton{}
                         OverviewRowFace{
                             OverviewRowLine{
-                                overview_region_6_name := OverviewName{}
-                                overview_region_6_count := OverviewCount{}
+                                overview_tag_6_name := OverviewName{}
+                                overview_tag_6_count := OverviewCount{}
                             }
-                            overview_region_6_bar := mod.widgets.OverviewBar{}
+                            overview_tag_6_bar := mod.widgets.OverviewBar{}
                         }
                     }
-                    overview_region_7_row := OverviewRow{
-                        overview_region_7 := mod.widgets.OverviewRowButton{}
+                    overview_tag_7_row := OverviewRow{
+                        overview_tag_7 := mod.widgets.OverviewRowButton{}
                         OverviewRowFace{
                             OverviewRowLine{
-                                overview_region_7_name := OverviewName{}
-                                overview_region_7_count := OverviewCount{}
+                                overview_tag_7_name := OverviewName{}
+                                overview_tag_7_count := OverviewCount{}
                             }
-                            overview_region_7_bar := mod.widgets.OverviewBar{}
+                            overview_tag_7_bar := mod.widgets.OverviewBar{}
                         }
                     }
                 }
+
             }
-            View{
+            overview_history := View{
                 width: Fill height: Fit
                 flow: Right spacing: 14
                 OverviewCard{
-                    width: 260 height: Fit flow: Down spacing: 10
+                    width: Fill height: Fit flow: Down spacing: 6
                     Label{width: Fill height: Fit text: "TAG COVERAGE" draw_text.color: mod.tokens.text_subtle draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                     View{
                         width: Fill height: 96
@@ -469,27 +557,27 @@ script_mod! {
                         new_batch: true
                         OverviewColumn{
                             overview_first_0_count := OverviewCount{}
-                            overview_first_0 := mod.widgets.OverviewBar{width: 22 height: 84}
-                            OverviewCaption{text: "7d"}
+                            overview_first_0 := mod.widgets.OverviewBar{width: 22 height: 72}
+                            OverviewCaption{text: "≤ 7d"}
                         }
                         OverviewColumn{
                             overview_first_1_count := OverviewCount{}
-                            overview_first_1 := mod.widgets.OverviewBar{width: 22 height: 84}
-                            OverviewCaption{text: "30d"}
+                            overview_first_1 := mod.widgets.OverviewBar{width: 22 height: 72}
+                            OverviewCaption{text: "8–30d"}
                         }
                         OverviewColumn{
                             overview_first_2_count := OverviewCount{}
-                            overview_first_2 := mod.widgets.OverviewBar{width: 22 height: 84}
-                            OverviewCaption{text: "90d"}
+                            overview_first_2 := mod.widgets.OverviewBar{width: 22 height: 72}
+                            OverviewCaption{text: "31–90d"}
                         }
                         OverviewColumn{
                             overview_first_3_count := OverviewCount{}
-                            overview_first_3 := mod.widgets.OverviewBar{width: 22 height: 84}
-                            OverviewCaption{text: "1y"}
+                            overview_first_3 := mod.widgets.OverviewBar{width: 22 height: 72}
+                            OverviewCaption{text: "91d–1y"}
                         }
                         OverviewColumn{
                             overview_first_4_count := OverviewCount{}
-                            overview_first_4 := mod.widgets.OverviewBar{width: 22 height: 84}
+                            overview_first_4 := mod.widgets.OverviewBar{width: 22 height: 72}
                             OverviewCaption{text: "Older"}
                         }
                     }
@@ -503,22 +591,22 @@ script_mod! {
                         new_batch: true
                         OverviewColumn{
                             overview_changed_0_count := OverviewCount{}
-                            overview_changed_0 := mod.widgets.OverviewBar{width: 22 height: 84}
-                            OverviewCaption{text: "1d"}
+                            overview_changed_0 := mod.widgets.OverviewBar{width: 22 height: 72}
+                            OverviewCaption{text: "≤ 1d"}
                         }
                         OverviewColumn{
                             overview_changed_1_count := OverviewCount{}
-                            overview_changed_1 := mod.widgets.OverviewBar{width: 22 height: 84}
-                            OverviewCaption{text: "7d"}
+                            overview_changed_1 := mod.widgets.OverviewBar{width: 22 height: 72}
+                            OverviewCaption{text: "2–7d"}
                         }
                         OverviewColumn{
                             overview_changed_2_count := OverviewCount{}
-                            overview_changed_2 := mod.widgets.OverviewBar{width: 22 height: 84}
-                            OverviewCaption{text: "30d"}
+                            overview_changed_2 := mod.widgets.OverviewBar{width: 22 height: 72}
+                            OverviewCaption{text: "8–30d"}
                         }
                         OverviewColumn{
                             overview_changed_3_count := OverviewCount{}
-                            overview_changed_3 := mod.widgets.OverviewBar{width: 22 height: 84}
+                            overview_changed_3 := mod.widgets.OverviewBar{width: 22 height: 72}
                             OverviewCaption{text: "Older"}
                         }
                     }

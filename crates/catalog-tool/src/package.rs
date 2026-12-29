@@ -172,10 +172,7 @@ fn receipt(
     file: &mut File,
     payload_count: usize,
 ) -> Result<PackageReceipt, Box<dyn std::error::Error>> {
-    let path = destination
-        .to_str()
-        .ok_or_else(|| invalid("packaged path is not valid UTF-8"))?
-        .to_string();
+    let path = receipt_path(destination)?;
     let files = u64::try_from(payload_count)
         .ok()
         .and_then(|count| count.checked_add(1))
@@ -187,6 +184,13 @@ fn receipt(
         bytes: file.metadata()?.len(),
         sha256,
     })
+}
+
+fn receipt_path(destination: &Path) -> Result<String, Box<dyn std::error::Error>> {
+    destination
+        .to_str()
+        .map(str::to_owned)
+        .ok_or_else(|| invalid("packaged path is not valid UTF-8"))
 }
 
 fn hash_archive(file: &mut File) -> io::Result<String> {

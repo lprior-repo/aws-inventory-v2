@@ -341,3 +341,54 @@ async fn native_inflight_cancellation_invalidates_the_transaction() -> TestResul
     reader.close().await;
     fixture.finish().await
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL; run through tooling/with-postgres.sh"]
+async fn postgres_open_times_out_while_reading_schema_version() -> TestResult {
+    let fixture = support::Fixture::new().await?;
+    let mut blocker = fixture.pool.begin().await?;
+    sqlx::query("LOCK TABLE inventory.metadata IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *blocker)
+        .await?;
+    let result = inventory_read::pg::Database::open_configured(
+        fixture.url(),
+        1,
+        std::time::Duration::from_millis(250),
+    )
+    .await;
+    assert!(matches!(
+        result,
+        Err(inventory_read::StoreError::Sql(sqlx::Error::PoolTimedOut))
+    ));
+    blocker.rollback().await?;
+    fixture.finish().await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL; run through tooling/with-postgres.sh"]
+async fn reviewed_catalog_rejects_oversized_bytes() -> TestResult {
+    let fixture = support::Fixture::new().await?;
+    let byte_count = i64::try_from(
+        inventory_core::catalog::MAX_CATALOG_BYTES
+            .checked_add(1)
+            .ok_or("catalog test size overflow")?,
+    )?;
+    sqlx::query(
+        "UPDATE inventory.metadata SET value=decode(repeat('61',$1::integer),'hex') \
+         WHERE key='reviewed_catalog'",
+    )
+    .bind(byte_count)
+    .execute(&fixture.pool)
+    .await?;
+    let database = inventory_read::pg::Database::open(fixture.url()).await?;
+    let mut snapshot = database.snapshot().await?;
+    assert!(matches!(
+        snapshot.reviewed_catalog().await,
+        Err(inventory_read::StoreError::ReviewedCatalog(
+            "exceeds the catalog size bound"
+        ))
+    ));
+    snapshot.finish().await?;
+    drop(database);
+    fixture.finish().await
+}

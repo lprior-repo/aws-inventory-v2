@@ -1,86 +1,37 @@
 use crate::data::Estate;
-use crate::ontology::model::{OntologyModel, RelationSample, SchemaFold};
-use inventory_read::model::{GraphNode, TagFilter};
-use std::collections::{BTreeMap, BTreeSet};
-
-const PREFIX: &str = "Tag · ";
-const RELATION: &str = "has tag";
-
-fn hub(key: &str, value: &str) -> String {
-    let key = key.replace('%', "%25").replace('=', "%3D");
-    format!("{PREFIX}{key}={value}")
-}
+use crate::ontology::model::OntologyModel;
+use inventory_read::model::TagFilter;
+use inventory_relationships::tags::{self, Coverage, Limits};
+use inventory_relationships::topology::{Dependency, Directory};
 
 pub(super) fn filter(kind: &str) -> Option<TagFilter> {
-    let (key, value) = kind.strip_prefix(PREFIX)?.split_once('=')?;
+    let (key, value) = tags::split_tag_kind(kind)?;
     Some(TagFilter {
-        key: key.replace("%3D", "=").replace("%25", "%"),
+        key,
         value: Some(value.to_owned()),
     })
 }
 
-pub(super) fn project(estate: &Estate, query: &str) -> (OntologyModel, Vec<RelationSample>) {
-    let needle = query.trim().to_lowercase();
-    let mut counts = BTreeMap::<String, usize>::new();
-    let mut samples = BTreeMap::new();
-    let mut fold = SchemaFold::default();
-    let mut truncated = false;
-    for row in estate.nodes.iter() {
-        truncated |= row.tags_truncated;
-        let mut seen = BTreeSet::new();
-        for tag in &row.tags {
-            if !needle.is_empty()
-                && !format!("{}={}", tag.key, tag.value)
-                    .to_lowercase()
-                    .contains(&needle)
-            {
-                continue;
-            }
-            if !seen.insert((&tag.key, &tag.value)) {
-                continue;
-            }
-            let target = hub(&tag.key, &tag.value);
-            let count = counts.entry(target.clone()).or_default();
-            *count = count.saturating_add(1);
-            fold.add(&row.kind, RELATION, &target, "resource tags");
-            let sample = samples
-                .entry((&row.kind, target.clone()))
-                .or_insert_with(|| RelationSample {
-                    from_kind: row.kind.clone(),
-                    relation: RELATION.into(),
-                    to_kind: target.clone(),
-                    pairs: Vec::new(),
-                });
-            if sample.pairs.len() < 5 {
-                sample.pairs.push((
-                    GraphNode {
-                        account: row.account.clone(),
-                        region: row.region.clone(),
-                        kind: row.kind.clone(),
-                        id: row.id.clone(),
-                    },
-                    GraphNode {
-                        account: String::new(),
-                        region: String::new(),
-                        kind: target,
-                        id: format!("{}={}", tag.key, tag.value),
-                    },
-                ));
-            }
-        }
-        if !seen.is_empty() {
-            let count = counts.entry(row.kind.clone()).or_default();
-            *count = count.saturating_add(1);
-        }
-    }
-    let mut model = fold.finish(truncated, None);
-    for node in &mut model.kinds {
-        node.resources = counts.get(&node.kind).copied().unwrap_or_default();
-        if node.kind.starts_with(PREFIX) {
-            node.service = "Tags".into();
-        }
-    }
-    (model, samples.into_values().collect())
+pub(super) fn dependencies(estate: &Estate) -> (OntologyModel, Directory) {
+    let edges = estate.edges.iter().map(|edge| Dependency {
+        from: &edge.from,
+        to: &edge.to,
+        relation: &edge.label,
+        source: &edge.provenance,
+    });
+    let coverage = if estate.edges_truncated { Coverage::Partial } else { Coverage::Complete };
+    Directory::dependencies(&estate.nodes, edges, coverage)
+}
+
+pub(super) fn project(estate: &Estate, query: &str) -> (OntologyModel, Directory) {
+    Directory::memberships(
+        &estate.nodes,
+        query,
+        Limits {
+            nodes: usize::MAX,
+            memberships: crate::ontology::model::MAX_EDGES_SCANNED,
+        },
+    )
 }
 
 #[cfg(test)]
@@ -109,10 +60,11 @@ mod tests {
             nodes: rows.into(),
             ..Estate::default()
         };
-        let (model, samples) = project(&estate, "bLuE");
+        let (model, directory) = project(&estate, "bLuE");
         assert_eq!(model.kinds.len(), 3);
         assert_eq!(model.edges_scanned, 3);
-        assert_eq!(samples.len(), 2);
+        assert_eq!(model.relations.len(), 2);
+        assert!(model.relations.iter().all(|relation| directory.pairs(relation).len() == relation.count));
         assert_eq!(
             model.relations.iter().map(|r| r.count).collect::<Vec<_>>(),
             [2, 1]

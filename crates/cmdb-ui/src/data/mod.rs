@@ -1,4 +1,5 @@
 use crate::naming::grouped;
+use inventory_relationships::tags::{Coverage, TagPair, TaggedResource};
 
 const API_ONLY_KIND_PREFIX: &str = "AWS::ApiOnly::";
 
@@ -17,6 +18,42 @@ pub struct Row {
     pub tags: Vec<inventory_read::model::ResourceTag>,
     pub tags_truncated: bool,
     pub tag_observation: Option<inventory_read::model::StoredTagObservation>,
+}
+
+impl Row {
+    pub fn matches_node(&self, node: &inventory_read::model::GraphNode) -> bool {
+        self.account == node.account
+            && self.region == node.region
+            && self.kind == node.kind
+            && self.id == node.id
+    }
+}
+
+impl inventory_relationships::topology::Resource for Row {
+    fn kind(&self) -> &str {
+        &self.kind
+    }
+}
+
+impl TaggedResource for Row {
+    fn resource_key(&self) -> &str {
+        &self.key
+    }
+
+    fn coverage(&self) -> Coverage {
+        if self.tags_truncated {
+            Coverage::Partial
+        } else {
+            Coverage::Complete
+        }
+    }
+
+    fn tags(&self) -> impl Iterator<Item = TagPair<'_>> {
+        self.tags.iter().map(|tag| TagPair {
+            key: &tag.key,
+            value: &tag.value,
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -117,9 +154,33 @@ pub struct Filter {
     pub kind: Option<String>,
     pub query: String,
     pub tag: Option<inventory_read::model::TagFilter>,
+    pub required_tags: Vec<inventory_read::model::TagFilter>,
 }
 
 impl Filter {
+    pub fn tags(&self) -> impl Iterator<Item = &inventory_read::model::TagFilter> {
+        self.required_tags.iter().chain(&self.tag)
+    }
+
+    pub fn refine_tag(&mut self, tag: inventory_read::model::TagFilter) {
+        if self.tags().any(|existing| existing == &tag) {
+            return;
+        }
+        if let Some(previous) = self.tag.take() {
+            self.required_tags.push(previous);
+        }
+        self.required_tags
+            .retain(|existing| existing.key != tag.key || existing.value.is_some());
+        self.tag = Some(tag);
+    }
+
+    pub fn remove_last_tag(&mut self) {
+        if self.tag.is_none() {
+            self.required_tags.pop();
+        }
+        self.tag = self.required_tags.pop();
+    }
+
     pub fn initial() -> Self {
         let mut filter = Self::default();
         if std::env::var("CMDB_UI_RECORDS").as_deref() == Ok("all") {
@@ -194,7 +255,7 @@ impl Data {
 
     pub fn replace_page(&mut self, rows: Vec<Row>, total_matching: u64, has_more: bool) {
         self.facet_counts.clear();
-        let previous = self.selected.as_ref().map(|row| row.key.clone());
+        let previous = self.selected.take();
         self.observe_facets(&rows);
         self.rows = rows;
         self.total_matching = total_matching;
@@ -202,13 +263,11 @@ impl Data {
         self.more_pending = false;
         let new_search = self.filter.query.trim() != self.page_query;
         self.wanted = if new_search {
-            self.selected = None;
             Wanted::Exact
         } else {
-            match (&self.wanted, previous) {
-                (Wanted::Exact, _) => Wanted::Exact,
-                (_, Some(key)) => Wanted::Key(key),
-                (_, None) => Wanted::None,
+            match std::mem::take(&mut self.wanted) {
+                Wanted::None => previous.map_or(Wanted::None, |row| Wanted::Key(row.key)),
+                pending => pending,
             }
         };
         self.settle_selection();
@@ -226,8 +285,20 @@ impl Data {
         }
         .cloned();
         if let Some(row) = found {
+            if self
+                .selected
+                .as_ref()
+                .is_some_and(|prior| prior.key != row.key)
+            {
+                self.set_graph(Graph::default(), None);
+            }
+            if !self.has_more
+                || !matches!(self.wanted, Wanted::Exact)
+                || !row.kind.starts_with(API_ONLY_KIND_PREFIX)
+            {
+                self.wanted = Wanted::None;
+            }
             self.selected = Some(row);
-            self.wanted = Wanted::None;
         } else {
             let selected_loaded = self
                 .selected
@@ -273,7 +344,7 @@ impl Data {
         has_more: bool,
         error: Option<String>,
     ) -> bool {
-        if !self.more_pending || self.filter != *filter {
+        if self.loading || !self.more_pending || self.filter != *filter {
             return false;
         }
         self.more_pending = false;
@@ -288,8 +359,11 @@ impl Data {
         }
         self.set_error(None);
         self.observe_facets(&rows);
+        let settle = self.rows.is_empty() || !matches!(self.wanted, Wanted::None);
         self.rows.extend(rows);
-        self.settle_selection();
+        if settle {
+            self.settle_selection();
+        }
         true
     }
 
@@ -323,10 +397,7 @@ impl Data {
     }
 
     pub fn facet_count(&self, facet: Facet, value: &str) -> Option<u64> {
-        self.facet_counts
-            .iter()
-            .find(|((stored, probe), _)| *stored == facet && probe == value)
-            .map(|(_, count)| *count)
+        self.facet_counts.get(&(facet, value.to_owned())).copied()
     }
 
     pub fn set_counts(&mut self, counts: Counts) {
@@ -418,12 +489,10 @@ impl Data {
     }
 
     pub fn row_for_node(&self, node: &inventory_read::model::GraphNode) -> Option<&Row> {
-        self.rows.iter().chain(self.graph.nodes.iter()).find(|row| {
-            row.account == node.account
-                && row.region == node.region
-                && row.kind == node.kind
-                && row.id == node.id
-        })
+        self.rows.iter()
+            .chain(self.graph.nodes.iter())
+            .chain(self.estate.nodes.iter())
+            .find(|row| row.matches_node(node))
     }
 
     #[cfg(test)]

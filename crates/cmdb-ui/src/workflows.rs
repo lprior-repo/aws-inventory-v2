@@ -121,6 +121,7 @@ impl Workspace {
         };
         if !text.starts_with("# local CMDB investigation state v1\n")
             && !text.starts_with("# local CMDB investigation state v2\n")
+            && !text.starts_with("# local CMDB investigation state v3\n")
         {
             return Self {
                 storage_error: Some(
@@ -134,6 +135,7 @@ impl Workspace {
             revision: Some(revision(&text)),
             ..Self::default()
         };
+        let multi_tag = text.starts_with("# local CMDB investigation state v3\n");
         let mut lines = text.lines();
         for line in lines.by_ref().take(5001) {
             if out.views.len().saturating_add(out.bookmarks.len()) >= 5000 {
@@ -145,12 +147,15 @@ impl Workspace {
             let f: Vec<_> = line.split('\t').collect();
             match f.first().copied() {
                 Some(
-                    "# local CMDB investigation state v1" | "# local CMDB investigation state v2",
+                    "# local CMDB investigation state v1"
+                    | "# local CMDB investigation state v2"
+                    | "# local CMDB investigation state v3",
                 ) => {}
-                Some("view") if f.len() == 8 || f.len() == 9 => {
+                Some("view") if f.len() == 8 || f.len() == 9 || (multi_tag && f.len() == 10) => {
                     use crate::data::RecordClass;
                     let class = match f.get(8).copied() {
                         None => Some(RecordClass::Deployed),
+                        Some("Deployed") if multi_tag => Some(RecordClass::Deployed),
                         Some("Hide benchmarks") => Some(RecordClass::WithoutBenchmarks),
                         Some("All records") => Some(RecordClass::All),
                         Some("Excluded") => Some(RecordClass::Excluded),
@@ -186,6 +191,7 @@ impl Workspace {
                         dec(field(&f, 5)),
                     ) && tag_valid
                         && let Some(class) = class
+                        && let Some(required_tags) = decode_required_tags(f.get(9).copied())
                     {
                         out.generation = out.generation.saturating_add(1);
                         out.views.push(SavedView {
@@ -197,6 +203,7 @@ impl Workspace {
                                 kind: opt(kind),
                                 query,
                                 tag,
+                                required_tags,
                             },
                         })
                     }
@@ -450,7 +457,15 @@ impl Workspace {
                 "saved workspace was not fully loaded; reload before saving",
             ));
         }
-        let mut data = String::from("# local CMDB investigation state v2\n");
+        let mut data = if self
+            .views
+            .iter()
+            .any(|v| !v.filter.required_tags.is_empty())
+        {
+            String::from("# local CMDB investigation state v3\n")
+        } else {
+            String::from("# local CMDB investigation state v2\n")
+        };
         for v in &self.views {
             let f = &v.filter;
             let (k, val) = f.tag.as_ref().map_or(("N".into(), "N".into()), |t| {
@@ -470,7 +485,21 @@ impl Workspace {
                 enc(&f.query),
                 k,
                 val,
-                if f.class == crate::data::RecordClass::Deployed {
+                if !f.required_tags.is_empty() {
+                    let tags = f
+                        .required_tags
+                        .iter()
+                        .map(|tag| {
+                            let key = enc(&tag.key);
+                            match &tag.value {
+                                Some(value) => format!("{key}={}", enc(value)),
+                                None => key,
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join(";");
+                    format!("\t{}\t{tags}", f.class.label())
+                } else if f.class == crate::data::RecordClass::Deployed {
                     String::new()
                 } else {
                     format!("\t{}", f.class.label())
@@ -669,6 +698,22 @@ fn revision(text: &str) -> u64 {
 fn opt(s: String) -> Option<String> {
     if s.is_empty() { None } else { Some(s) }
 }
+fn decode_required_tags(field: Option<&str>) -> Option<Vec<TagFilter>> {
+    let Some(field) = field else {
+        return Some(Vec::new());
+    };
+    field
+        .split(';')
+        .map(|pair| {
+            let (key, value) = match pair.split_once('=') {
+                Some((key, value)) => (dec(key)?, Some(dec(value)?)),
+                None => (dec(pair)?, None),
+            };
+            (!key.is_empty()).then_some(TagFilter { key, value })
+        })
+        .collect()
+}
+
 fn enc(s: &str) -> String {
     let mut o = String::new();
     for b in s.bytes() {
@@ -885,6 +930,7 @@ mod tests {
             kind: Some("AWS::EC2::Instance".into()),
             query: "checkout".into(),
             tag: None,
+            required_tags: vec![],
         };
         let mut workspace = Workspace::default();
         workspace.views.push(SavedView {
@@ -893,6 +939,47 @@ mod tests {
         });
         workspace.persist_to(&path)?;
         let loaded = Workspace::load_from(&path);
+        assert_eq!(loaded.views, workspace.views);
+        Ok(())
+    }
+
+    #[test]
+    fn saved_drills_preserve_exact_and_presence_tags_without_changing_single_tag_views()
+    -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("workspace.tsv");
+        let mut workspace = Workspace::default();
+        for class in [
+            crate::data::RecordClass::Deployed,
+            crate::data::RecordClass::WithoutBenchmarks,
+        ] {
+            let mut filter = Filter {
+                class,
+                ..Filter::default()
+            };
+            for (key, value) in [
+                ("team;=ß", Some("a=b;c")),
+                ("stage", None),
+                ("empty", Some("")),
+                ("last", Some("one")),
+            ] {
+                filter.refine_tag(TagFilter {
+                    key: key.to_owned(),
+                    value: value.map(str::to_owned),
+                });
+            }
+            workspace.views.push(SavedView {
+                name: class.label().to_owned(),
+                filter,
+            });
+        }
+        workspace.views.push(SavedView {
+            name: "simple".into(),
+            filter: Filter::default(),
+        });
+        workspace.persist_to(&path)?;
+        let loaded = Workspace::load_from(&path);
+        assert!(!loaded.is_blocked());
         assert_eq!(loaded.views, workspace.views);
         Ok(())
     }

@@ -1,15 +1,123 @@
 use super::place::Column;
 use super::{DagLayout, LayoutRect, MAX_LAYOUT_NODES, NODE_W, PADDING, collect_edges, f32_index};
 use crate::dag::graph::DagGraph;
+use crate::dag::view::ViewTransform;
+use makepad_widgets::Rect;
 
 pub const GRID_NODE_W: f32 = NODE_W;
-pub const GRID_NODE_H: f32 = 44.0;
+pub const GRID_NODE_H: f32 = 40.0;
 pub const GRID_H_GAP: f32 = 36.0;
 pub const GRID_V_GAP: f32 = 10.0;
 pub const GRID_MAX_ROWS: usize = 8;
 
+#[derive(Clone, Copy)]
+struct Grid {
+    columns: usize,
+    rows: usize,
+    height: f32,
+    gap: f32,
+}
+
+impl Grid {
+    fn size(self) -> (f32, f32) {
+        let width = f32_index(self.columns) * (GRID_NODE_W + GRID_H_GAP) - GRID_H_GAP;
+        let height = f32_index(self.rows) * (self.height + self.gap) - self.gap;
+        (PADDING * 2.0 + width, PADDING * 2.0 + height)
+    }
+
+    fn best(nodes: usize, rect: Rect, height: f32, gap: f32) -> Option<(Self, f32)> {
+        (1..=nodes)
+            .filter_map(|columns| {
+                let rows = nodes.div_ceil(columns);
+                if nodes.div_ceil(rows) != columns {
+                    return None;
+                }
+                let grid = Self {
+                    columns,
+                    rows,
+                    height,
+                    gap,
+                };
+                let (width, height) = grid.size();
+                Some((grid, ViewTransform::fit_scale(rect, width, height)?))
+            })
+            .max_by(|(_, a), (_, b)| a.total_cmp(b))
+    }
+}
+
 impl DagLayout {
+    pub(in crate::dag) fn grid_for_canvas(graph: &DagGraph, rect: Rect) -> Self {
+        let nodes = graph.nodes().len().min(MAX_LAYOUT_NODES);
+        if let Some(center) = graph.kind_center().filter(|&index| index < nodes) {
+            return Self::centered_kinds(graph, nodes, center, rect);
+        }
+        let Some((normal, fit)) = Grid::best(nodes, rect, GRID_NODE_H, GRID_V_GAP) else {
+            return Self::grid(graph);
+        };
+        let grid = if fit < 0.78 {
+            Grid::best(nodes, rect, 26.0, 7.0).map_or(normal, |(compact, _)| compact)
+        } else {
+            normal
+        };
+        Self::place_grid(graph, grid)
+    }
+
     pub fn grid(graph: &DagGraph) -> Self {
+        let nodes = graph.nodes().len().min(MAX_LAYOUT_NODES);
+        let columns = nodes.div_ceil(GRID_MAX_ROWS).max(1);
+        Self::place_grid(
+            graph,
+            Grid {
+                columns,
+                rows: nodes.div_ceil(columns),
+                height: GRID_NODE_H,
+                gap: GRID_V_GAP,
+            },
+        )
+    }
+
+    fn centered_kinds(graph: &DagGraph, nodes: usize, center: usize, rect: Rect) -> Self {
+        let neighbors: Vec<_> = (0..nodes).filter(|index| *index != center).collect();
+        let (left, right) = neighbors.split_at(neighbors.len().div_ceil(2));
+        let mut groups = Vec::with_capacity(3);
+        if !left.is_empty() {
+            groups.push(left.to_vec());
+        }
+        groups.push(vec![center]);
+        if !right.is_empty() {
+            groups.push(right.to_vec());
+        }
+        let mut layers = vec![0; nodes];
+        for (level, group) in groups.iter().enumerate() {
+            for &index in group {
+                if let Some(layer) = layers.get_mut(index) {
+                    *layer = level;
+                }
+            }
+        }
+        let gap = if rect.size.x < 840.0 { 110.0 } else { 172.0 };
+        let mut placed = super::place::place_with_spacing(&groups, nodes, gap, 40.0);
+        for node in placed.rects.iter_mut().flatten() {
+            node.y = PADDING + (node.y - PADDING) * 1.45;
+            node.height = 54.0;
+        }
+        let height = (placed.height - PADDING * 2.0 - super::NODE_H) * 1.45 + 54.0 + PADDING * 2.0;
+        let (edges, dropped_edges) = collect_edges(graph, nodes, &vec![true; graph.edges().len()]);
+        Self {
+            rects: placed.rects,
+            edges,
+            order: placed.order,
+            columns: placed.columns,
+            layers,
+            back_edges: 0,
+            dropped_nodes: graph.nodes().len().saturating_sub(nodes),
+            dropped_edges,
+            width: placed.width,
+            height,
+        }
+    }
+
+    fn place_grid(graph: &DagGraph, grid: Grid) -> Self {
         let node_count = graph.nodes().len().min(MAX_LAYOUT_NODES);
         let dropped_nodes = graph.nodes().len().saturating_sub(node_count);
         if node_count == 0 {
@@ -18,8 +126,12 @@ impl DagLayout {
                 ..Self::default()
             };
         }
-        let columns = node_count.div_ceil(GRID_MAX_ROWS);
-        let rows = node_count.div_ceil(columns);
+        let Grid {
+            columns,
+            rows,
+            height,
+            gap,
+        } = grid;
         let mut rects = Vec::with_capacity(node_count);
         let mut layers = Vec::with_capacity(node_count);
         let mut grid_columns = Vec::with_capacity(columns);
@@ -28,9 +140,9 @@ impl DagLayout {
             let row = index.checked_rem(rows).unwrap_or(0);
             rects.push(Some(LayoutRect {
                 x: PADDING + f32_index(column) * (GRID_NODE_W + GRID_H_GAP),
-                y: PADDING + f32_index(row) * (GRID_NODE_H + GRID_V_GAP),
+                y: PADDING + f32_index(row) * (height + gap),
                 width: GRID_NODE_W,
-                height: GRID_NODE_H,
+                height,
             }));
             layers.push(column);
         }
@@ -43,8 +155,7 @@ impl DagLayout {
         }
         let kept = vec![true; graph.edges().len()];
         let (edges, dropped_edges) = collect_edges(graph, node_count, &kept);
-        let last_column = f32_index(columns.saturating_sub(1));
-        let last_row = f32_index(rows.saturating_sub(1));
+        let (width, height) = grid.size();
         Self {
             rects,
             edges,
@@ -54,8 +165,8 @@ impl DagLayout {
             back_edges: 0,
             dropped_nodes,
             dropped_edges,
-            width: PADDING * 2.0 + f32_index(columns) * GRID_NODE_W + last_column * GRID_H_GAP,
-            height: PADDING * 2.0 + f32_index(rows) * GRID_NODE_H + last_row * GRID_V_GAP,
+            width,
+            height,
         }
     }
 }

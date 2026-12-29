@@ -6,10 +6,10 @@ use super::path::decision::{PathDecision, classify_path_facts};
 use crate::evidence::view::AssessmentView;
 use std::fs::{self, File};
 use std::io;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 use std::io::Write;
 use std::path::{Path, PathBuf};
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", target_vendor = "apple", windows))]
 use std::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(windows)]
@@ -17,12 +17,12 @@ mod windows;
 #[cfg(windows)]
 use windows::{file_identity, publish_handle_relative};
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 const DIRECTORY_FLAGS: rustix::fs::OFlags = rustix::fs::OFlags::RDONLY
     .union(rustix::fs::OFlags::DIRECTORY)
     .union(rustix::fs::OFlags::NOFOLLOW)
     .union(rustix::fs::OFlags::CLOEXEC);
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", target_vendor = "apple", windows))]
 static NEXT_TEMPORARY_ID: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, thiserror::Error)]
@@ -222,7 +222,7 @@ fn is_allowed_extension(extension: &str) -> bool {
         .any(|allowed| extension.eq_ignore_ascii_case(allowed))
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 fn open_approved_root(root_path: &Path) -> Result<File, PathError> {
     use rustix::fs::{open, openat};
 
@@ -241,7 +241,7 @@ fn open_approved_root(root_path: &Path) -> Result<File, PathError> {
     Ok(directory)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 fn open_requested_parent(root: &File, requested: &str) -> Result<(File, String), PathError> {
     use rustix::fs::openat;
 
@@ -270,7 +270,7 @@ fn open_requested_parent(root: &File, requested: &str) -> Result<(File, String),
     Err(PathError::InvalidComponent)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 fn inspect_parent_component(parent: &File, component: &str) -> Result<(), PathError> {
     use rustix::fs::{AtFlags, FileType, statat};
 
@@ -286,7 +286,7 @@ fn inspect_parent_component(parent: &File, component: &str) -> Result<(), PathEr
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 fn inspect_target(parent: &File, file_name: &str) -> Result<(), PathError> {
     use rustix::fs::{AtFlags, FileType, statat};
 
@@ -312,7 +312,7 @@ pub fn resolve_output_path(
     if !fs::metadata(&root_path)?.is_dir() {
         return Err(PathError::DestinationNotDirectory);
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_vendor = "apple"))]
     {
         let root = open_approved_root(&root_path)?;
         let (parent, file_name) = open_requested_parent(&root, requested)?;
@@ -335,7 +335,7 @@ pub fn resolve_output_path(
             file_name,
         })
     }
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", target_vendor = "apple", windows)))]
     {
         let _ = root_path;
         Err(PathError::UnsupportedPlatform)
@@ -413,7 +413,7 @@ fn publish_approved_bytes(
     })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 fn publish_handle_relative(
     parent_path: &Path,
     parent: &File,
@@ -444,13 +444,13 @@ fn publish_handle_relative(
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 struct StagedFile {
     name: String,
     identity: FileIdentity,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 fn create_staged_file(parent: &File, bytes: &[u8]) -> Result<StagedFile, DeliveryError> {
     use rustix::fs::{Mode, OFlags, openat, unlinkat};
 
@@ -490,7 +490,7 @@ fn create_staged_file(parent: &File, bytes: &[u8]) -> Result<StagedFile, Deliver
     })
 }
 
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", target_vendor = "apple", windows))]
 fn staging_name(suffix: &str) -> Result<String, DeliveryError> {
     let nonce = NEXT_TEMPORARY_ID
         .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
@@ -503,7 +503,7 @@ fn staging_name(suffix: &str) -> Result<String, DeliveryError> {
     ))
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 fn publish_staged_file(
     parent_path: &Path,
     parent: &File,
@@ -535,7 +535,7 @@ fn publish_staged_file(
     )
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 fn finish_publication(
     parent_path: &Path,
     parent: &File,
@@ -569,7 +569,7 @@ fn finish_publication(
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 fn rename_entry(
     parent: &File,
     staged: &str,
@@ -591,23 +591,23 @@ fn rename_entry(
     }
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", target_vendor = "apple", windows)))]
 fn file_identity(_: &File) -> Result<FileIdentity, DeliveryError> {
     Err(DeliveryError::Path(PathError::UnsupportedPlatform))
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 fn file_identity(file: &File) -> Result<FileIdentity, DeliveryError> {
     use std::os::unix::fs::MetadataExt;
 
     let metadata = file.metadata().map_err(DeliveryError::Io)?;
     Ok(FileIdentity {
-        device: metadata.dev(),
-        inode: metadata.ino(),
+        device: identity_component(metadata.dev())?,
+        inode: identity_component(metadata.ino())?,
     })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 fn open_published_file(
     parent: &File,
     target: &str,
@@ -636,11 +636,11 @@ fn open_published_file(
 #[cfg(windows)]
 use windows::open_published_file;
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", target_vendor = "apple", windows)))]
 fn open_published_file(_: &File, _: &str, _: FileIdentity) -> Result<File, DeliveryError> {
     Err(DeliveryError::Path(PathError::UnsupportedPlatform))
 }
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 fn target_identity(
     parent: &File,
     target: &str,
@@ -652,12 +652,19 @@ fn target_identity(
         return Err(DeliveryError::Path(PathError::NonFileTarget));
     }
     Ok(FileIdentity {
-        device: metadata.st_dev,
-        inode: metadata.st_ino,
+        device: identity_component(metadata.st_dev)?,
+        inode: identity_component(metadata.st_ino)?,
     })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
+fn identity_component<T: TryInto<u64>>(value: T) -> Result<u64, DeliveryError> {
+    value
+        .try_into()
+        .map_err(|_| DeliveryError::Io(io::Error::other("invalid report file identity")))
+}
+
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 fn ensure_approved_parent_current(parent_path: &Path, expected: &File) -> Result<(), PathError> {
     use std::os::unix::fs::MetadataExt;
 
@@ -672,7 +679,7 @@ fn ensure_approved_parent_current(parent_path: &Path, expected: &File) -> Result
     Ok(())
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", target_vendor = "apple", windows)))]
 fn publish_handle_relative(
     _: &Path,
     _: &File,
@@ -727,7 +734,7 @@ pub fn publish_bundle_new(
     publish_bundle_linux(&root_path, dir_name, names, &files, byte_len)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 fn publish_bundle_linux(
     root_path: &Path,
     dir_name: &str,
@@ -770,7 +777,7 @@ fn publish_bundle_linux(
     })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 fn stage_and_rename_bundle(
     root_path: &Path,
     parent: &File,
@@ -803,7 +810,7 @@ fn stage_and_rename_bundle(
     Ok(identity)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 fn remove_staged_bundle(
     parent: &File,
     staged: &str,
@@ -829,7 +836,7 @@ fn remove_staged_bundle(
     }
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", target_vendor = "apple", windows)))]
 fn publish_bundle_linux(
     _: &Path,
     _: &str,
@@ -850,5 +857,5 @@ pub fn write_view_summary(
     publish_report(destination, requested, report, limits)
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_vendor = "apple")))]
 mod tests;

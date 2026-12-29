@@ -14,112 +14,8 @@ pub struct XmlCursor<'a, const SIMD: bool = false> {
     presence: WirePresenceMask,
 }
 
-#[cfg(all(feature = "simd", target_arch = "x86_64"))]
-mod simd {
-    use std::arch::x86_64::*;
-
-    #[inline(always)]
-    pub fn lt_amp(p: &[u8; 32]) -> (u32, u32, u32) {
-        unsafe {
-            let v = _mm256_loadu_si256(p.as_ptr().cast());
-            let lt =
-                _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'<' as i8))) as u32;
-            let amp =
-                _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'&' as i8))) as u32;
-            let bad = _mm256_movemask_epi8(_mm256_or_si256(
-                v,
-                _mm256_cmpeq_epi8(v, _mm256_setzero_si256()),
-            )) as u32;
-            (lt, amp, bad)
-        }
-    }
-
-    #[inline(always)]
-    pub fn json_special(p: &[u8; 32]) -> u32 {
-        unsafe {
-            let v = _mm256_loadu_si256(p.as_ptr().cast());
-            let q = _mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'"' as i8));
-            let bs = _mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'\\' as i8));
-            let ctl = _mm256_cmpeq_epi8(
-                _mm256_max_epu8(v, _mm256_set1_epi8(0x1f)),
-                _mm256_set1_epi8(0x1f),
-            );
-            _mm256_movemask_epi8(_mm256_or_si256(_mm256_or_si256(q, bs), ctl)) as u32
-        }
-    }
-
-    #[inline(always)]
-    pub fn name_end(p: &[u8; 32]) -> u32 {
-        unsafe {
-            let v = _mm256_loadu_si256(p.as_ptr().cast());
-            let eq = |b: u8| _mm256_cmpeq_epi8(v, _mm256_set1_epi8(b as i8));
-            let ws = _mm256_cmpeq_epi8(
-                _mm256_max_epu8(v, _mm256_set1_epi8(0x20)),
-                _mm256_set1_epi8(0x20),
-            );
-            let m = _mm256_or_si256(_mm256_or_si256(eq(b'>'), eq(b'/')), ws);
-            _mm256_movemask_epi8(m) as u32
-        }
-    }
-}
-
-#[cfg(all(feature = "simd", target_arch = "aarch64"))]
-mod simd {
-    use crate::json::simd::mask32;
-    use std::arch::aarch64::*;
-
-    #[inline(always)]
-    #[allow(unused_unsafe)]
-    fn load(p: &[u8; 32]) -> (uint8x16_t, uint8x16_t) {
-        unsafe { (vld1q_u8(p.as_ptr()), vld1q_u8(p.as_ptr().add(16))) }
-    }
-
-    #[inline(always)]
-    #[allow(unused_unsafe)]
-    fn eq(v: (uint8x16_t, uint8x16_t), b: u8) -> u32 {
-        unsafe {
-            let n = vdupq_n_u8(b);
-            mask32(vceqq_u8(v.0, n), vceqq_u8(v.1, n))
-        }
-    }
-
-    #[inline(always)]
-    #[allow(unused_unsafe)]
-    pub fn lt_amp(p: &[u8; 32]) -> (u32, u32, u32) {
-        let v = load(p);
-        let bad = unsafe {
-            let hi = vdupq_n_u8(0x80);
-            let zero = vdupq_n_u8(0);
-            mask32(
-                vorrq_u8(vcgeq_u8(v.0, hi), vceqq_u8(v.0, zero)),
-                vorrq_u8(vcgeq_u8(v.1, hi), vceqq_u8(v.1, zero)),
-            )
-        };
-        (eq(v, b'<'), eq(v, b'&'), bad)
-    }
-
-    #[inline(always)]
-    #[allow(unused_unsafe)]
-    pub fn json_special(p: &[u8; 32]) -> u32 {
-        let v = load(p);
-        let ctl = unsafe {
-            let t = vdupq_n_u8(0x20);
-            mask32(vcltq_u8(v.0, t), vcltq_u8(v.1, t))
-        };
-        eq(v, b'"') | eq(v, b'\\') | ctl
-    }
-
-    #[inline(always)]
-    #[allow(unused_unsafe)]
-    pub fn name_end(p: &[u8; 32]) -> u32 {
-        let v = load(p);
-        let ws = unsafe {
-            let t = vdupq_n_u8(0x20);
-            mask32(vcleq_u8(v.0, t), vcleq_u8(v.1, t))
-        };
-        eq(v, b'>') | eq(v, b'/') | ws
-    }
-}
+#[cfg(all(feature = "simd", any(target_arch = "x86_64", target_arch = "aarch64")))]
+use crate::simd;
 
 impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
     #[inline(always)]
@@ -181,7 +77,7 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
     #[inline(always)]
     fn find_lt(&self, from: usize) -> Result<(usize, bool, bool), DecodeError> {
         #[cfg(all(feature = "simd", any(target_arch = "x86_64", target_arch = "aarch64")))]
-        if SIMD {
+        if SIMD && crate::json::simd_supported() {
             let mut at = from;
             let mut amp = false;
             let mut dirty = false;
@@ -331,20 +227,15 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
         {
             let (a, b) = (s.start as usize, s.end as usize);
             let len = b - a;
-            if SIMD && s.kind == Kind::Str && len <= 32 {
+            if SIMD && crate::json::simd_supported() && s.kind == Kind::Str && len <= 32 {
                 if let Some(w) = self.b.get(a..a + 32) {
                     let w: &[u8; 32] = w.try_into().unwrap_or(&[0; 32]);
                     let special = simd::json_special(w) & (((1u64 << len) - 1) as u32);
                     if special == 0 && !s.dirty {
-                        out.reserve(34 + 32);
-                        let at = out.len();
-                        unsafe {
-                            let d = out.as_mut_ptr().add(at);
-                            d.write(b'"');
-                            (d.add(1) as *mut [u8; 32]).write_unaligned(*w);
-                            d.add(1 + len).write(b'"');
-                            out.set_len(at + len + 2);
-                        }
+                        out.reserve(len + 2);
+                        out.push(b'"');
+                        out.extend_from_slice(&w[..len]);
+                        out.push(b'"');
                         return Ok(());
                     }
                 }
@@ -373,7 +264,7 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
         let start = lt + 1;
         let mut at = start;
         #[cfg(all(feature = "simd", any(target_arch = "x86_64", target_arch = "aarch64")))]
-        if SIMD {
+        if SIMD && crate::json::simd_supported() {
             if let Some(w) = self.b.get(at..at + 32) {
                 let m = simd::name_end(w.try_into().unwrap_or(&[0; 32]));
                 at = if m != 0 {
@@ -440,60 +331,49 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
         }
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn text(&mut self, t: Tag) -> Result<Span, DecodeError> {
-        if t.empty {
-            return Ok(Span {
-                start: self.i as u32,
-                end: self.i as u32,
-                kind: Kind::Str,
-                dirty: false,
-                ctl: true,
-            });
-        }
-        let start = self.i;
-        let (lt, amp, dirty) = self.find_lt(start)?;
-        if !self.is_close(lt) {
-            return Err(DecodeError::Type(lt));
-        }
-        self.close_tag(lt, t)?;
-        Ok(Span {
-            start: start as u32,
-            end: lt as u32,
-            kind: if amp { Kind::StrEsc } else { Kind::Str },
-            dirty,
-            ctl: true,
-        })
+        self.read_text(t, |cursor, lt| cursor.close_tag(lt, t))
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn text_fixed<const L: usize>(
         &mut self,
         t: Tag,
         close_lit: &[u8; L],
     ) -> Result<Span, DecodeError> {
-        if t.empty {
-            return Ok(Span {
-                start: self.i as u32,
-                end: self.i as u32,
-                kind: Kind::Str,
-                dirty: false,
-                ctl: true,
-            });
-        }
+        self.read_text(t, |cursor, lt| cursor.expect_close_fixed(lt, close_lit, t))
+    }
+
+    fn read_text(
+        &mut self,
+        t: Tag,
+        close: impl FnOnce(&mut Self, usize) -> Result<(), DecodeError>,
+    ) -> Result<Span, DecodeError> {
         let start = self.i;
-        let (lt, amp, dirty) = self.find_lt(start)?;
-        if !self.is_close(lt) {
-            return Err(DecodeError::Type(lt));
+        if t.empty {
+            return text_span(start, start, Kind::Str, false);
         }
-        self.expect_close_fixed(lt, close_lit, t)?;
-        Ok(Span {
-            start: start as u32,
-            end: lt as u32,
-            kind: if amp { Kind::StrEsc } else { Kind::Str },
-            dirty,
-            ctl: true,
-        })
+        let (mut lt, amp, dirty) = self.find_lt(start)?;
+        if self.is_close(lt) {
+            close(self, lt)?;
+            return text_span(start, lt, if amp { Kind::StrEsc } else { Kind::Str }, dirty);
+        }
+        loop {
+            let section = text_section(self.b, lt)?;
+            if self.b.get(section.end..).is_some_and(|rest| rest.starts_with(b"</")) {
+                close(self, section.end)?;
+                if lt == start && let Some(content) = section.content {
+                    return text_span(content.start, content.end, Kind::Str, span_bad::<false>(&self.b[content]));
+                }
+                return text_span(start, section.end, Kind::StrEsc, true);
+            }
+            lt = self.find_byte(section.end, b'<')?;
+            if self.is_close(lt) {
+                close(self, lt)?;
+                return text_span(start, lt, Kind::StrEsc, true);
+            }
+        }
     }
 
     pub fn skip(&mut self, t: Tag) -> Result<(), DecodeError> {
@@ -517,20 +397,7 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
                         return Ok(());
                     }
                 }
-                Some(b'!') => {
-                    if self.b.get(lt..lt + 4) == Some(b"<!--") {
-                        let c_rest = self.b.get(lt + 4..).ok_or(DecodeError::Eof)?;
-                        let end = memchr::memmem::find(c_rest, b"-->").ok_or(DecodeError::Eof)?;
-                        at = lt + 4 + end + 3;
-                    } else {
-                        return Err(DecodeError::Unexpected(lt));
-                    }
-                }
-                Some(b'?') => {
-                    let p_rest = self.b.get(lt + 2..).ok_or(DecodeError::Eof)?;
-                    let end = memchr::memmem::find(p_rest, b"?>").ok_or(DecodeError::Eof)?;
-                    at = lt + 2 + end + 2;
-                }
+                Some(b'!' | b'?') => at = text_section(self.b, lt)?.end,
                 Some(_) => {
                     let mut scan = lt + 1;
                     let gt = loop {
@@ -564,6 +431,41 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
         }
         self.open(lt)
     }
+}
+
+fn text_span(start: usize, end: usize, kind: Kind, dirty: bool) -> Result<Span, DecodeError> {
+    Ok(Span {
+        start: u32::try_from(start).map_err(|_| DecodeError::TooLarge)?,
+        end: u32::try_from(end).map_err(|_| DecodeError::TooLarge)?,
+        kind,
+        dirty,
+        ctl: true,
+    })
+}
+
+struct TextSection {
+    content: Option<std::ops::Range<usize>>,
+    end: usize,
+}
+
+fn text_section(src: &[u8], at: usize) -> Result<TextSection, DecodeError> {
+    let rest = src.get(at..).ok_or(DecodeError::Eof)?;
+    let (body, delimiter, literal) = if let Some(body) = rest.strip_prefix(b"<![CDATA[") {
+        (body, b"]]>".as_slice(), true)
+    } else if let Some(body) = rest.strip_prefix(b"<!--") {
+        (body, b"-->".as_slice(), false)
+    } else if let Some(body) = rest.strip_prefix(b"<?") {
+        (body, b"?>".as_slice(), false)
+    } else {
+        return Err(DecodeError::Type(at));
+    };
+    let size = memchr::memmem::find(body, delimiter).ok_or(DecodeError::Eof)?;
+    let start = src.len() - body.len();
+    let end = start + size;
+    Ok(TextSection {
+        content: literal.then_some(start..end),
+        end: end + delimiter.len(),
+    })
 }
 
 pub fn scan_presence(
@@ -680,12 +582,21 @@ fn is_xml_char(c: char) -> bool {
 
 pub fn unescape_into(raw: &[u8], out: &mut Vec<u8>) -> Result<(), DecodeError> {
     let mut i = 0;
-    while let Some(off) = memchr::memchr(b'&', &raw[i..]) {
+    while let Some(off) = memchr::memchr2(b'&', b'<', &raw[i..]) {
         push_text(out, &raw[i..i + off]);
-        let (ch, n) = entity(raw, i + off)?;
-        let mut tmp = [0u8; 4];
-        out.extend_from_slice(ch.encode_utf8(&mut tmp).as_bytes());
-        i += off + n;
+        i += off;
+        if raw[i] == b'<' {
+            let section = text_section(raw, i)?;
+            if let Some(content) = section.content {
+                push_text(out, &raw[content]);
+            }
+            i = section.end;
+        } else {
+            let (ch, n) = entity(raw, i)?;
+            let mut tmp = [0u8; 4];
+            out.extend_from_slice(ch.encode_utf8(&mut tmp).as_bytes());
+            i += n;
+        }
     }
     push_text(out, &raw[i..]);
     Ok(())
@@ -710,9 +621,20 @@ pub fn json_str(out: &mut Vec<u8>, src: &[u8], s: Span) -> Result<(), DecodeErro
     Ok(())
 }
 
+fn decoded_text(src: &[u8], s: Span) -> Result<std::borrow::Cow<'_, [u8]>, DecodeError> {
+    let raw = s.as_bytes(src);
+    if s.kind != Kind::StrEsc {
+        return Ok(std::borrow::Cow::Borrowed(raw));
+    }
+    let mut decoded = Vec::with_capacity(raw.len());
+    unescape_into(raw, &mut decoded)?;
+    Ok(std::borrow::Cow::Owned(decoded))
+}
+
 #[inline(always)]
 pub fn json_num(out: &mut Vec<u8>, src: &[u8], s: Span) -> Result<(), DecodeError> {
-    let raw = trim(&src[s.start as usize..s.end as usize]);
+    let decoded = decoded_text(src, s)?;
+    let raw = trim(&decoded);
     if raw.is_empty() {
         out.extend_from_slice(b"null");
         return Ok(());
@@ -824,7 +746,7 @@ impl Drop for Scratch {
 
 #[inline(always)]
 pub fn json_bool(out: &mut Vec<u8>, src: &[u8], s: Span) -> Result<(), DecodeError> {
-    match trim(&src[s.start as usize..s.end as usize]) {
+    match trim(&decoded_text(src, s)?) {
         b"true" => out.extend_from_slice(b"true"),
         b"false" => out.extend_from_slice(b"false"),
         b"" => out.extend_from_slice(b"null"),
@@ -903,18 +825,73 @@ mod tests {
             format!("long={}", "v".repeat(70)),
         ];
         assert_eq!(walk::<false>(doc.as_bytes()), expect);
-        if crate::json::simd_supported() {
-            #[cfg(all(feature = "simd", target_arch = "x86_64"))]
-            assert_eq!(unsafe { walk_avx2(doc.as_bytes()) }, expect);
-            #[cfg(all(feature = "simd", target_arch = "aarch64"))]
-            assert_eq!(walk::<true>(doc.as_bytes()), expect);
-        }
+        assert_eq!(walk::<true>(doc.as_bytes()), expect);
     }
 
-    #[cfg(all(feature = "simd", target_arch = "x86_64"))]
-    #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-    unsafe fn walk_avx2(doc: &[u8]) -> Vec<String> {
-        walk::<true>(doc)
+    fn decode_text<const SIMD: bool>(doc: &[u8]) -> Result<Vec<u8>, DecodeError> {
+        let mut dynamic = XmlCursor::<SIMD>::new(doc);
+        let tag = dynamic.root()?;
+        let span = dynamic.text(tag)?;
+        let mut fixed = XmlCursor::<SIMD>::new(doc);
+        let tag = fixed.root()?;
+        assert_eq!(fixed.text_fixed(tag, b"</T>")?, span);
+        assert_eq!(dynamic.position(), doc.len());
+        assert_eq!(fixed.position(), doc.len());
+        let mut out = Vec::new();
+        dynamic.json_str(&mut out, span)?;
+        Ok(out)
+    }
+
+    #[test]
+    fn cdata_is_literal_while_adjacent_entities_are_decoded() -> Result<(), Box<dyn std::error::Error>> {
+        for (body, expected) in [
+            ("<![CDATA[<inner> &amp; \"x\" </T>]]>", "<inner> &amp; \"x\" </T>"),
+            ("α&amp;<![CDATA[ &lt; ]]>&#x1F642;", "α& &lt; 🙂"),
+            ("<![CDATA[]]>", ""),
+            ("<![CDATA[a]]><![CDATA[b]]>c", "abc"),
+            ("before<!--skip--><?thing test?><![CDATA[<]]>after", "before<after"),
+        ] {
+            for pad in [0, 1, 22, 31, 32, 63, 128] {
+                let prefix = "x".repeat(pad);
+                let doc = format!("<T>{prefix}{body}</T>");
+                let want = serde_json::to_vec(&format!("{prefix}{expected}"))?;
+                assert_eq!(decode_text::<false>(doc.as_bytes())?, want);
+                assert_eq!(decode_text::<true>(doc.as_bytes())?, want);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn cdata_does_not_hide_errors_or_create_phantom_children() -> Result<(), DecodeError> {
+        for doc in ["<T><![CDATA[x</T>", "<T><![CDATA[x]]></Z>", "<T>a<inner/></T>", "<T><!DOCTYPE x></T>"] {
+            for vector in [false, true] {
+                let mut c = XmlCursor::<true>::new(doc.as_bytes());
+                let t = c.root()?;
+                assert!(if vector { c.text_fixed(t, b"</T>") } else { c.text(t) }.is_err());
+            }
+        }
+        let doc = b"<R><A><![CDATA[</A><B/>]]></A><C/></R>";
+        let mask = scan_presence(doc, &[b"A", b"B", b"C"], false)?;
+        assert_eq!(mask.bits(), 0b101);
+        Ok(())
+    }
+
+    #[test]
+    fn cdata_in_scalar_values_is_concatenated() -> Result<(), DecodeError> {
+        for (doc, expected) in [("<T>1<![CDATA[23]]></T>", "123"), ("<T><![CDATA[tr]]>ue</T>", "true")] {
+            let mut c = XmlCursor::<false>::new(doc.as_bytes());
+            let tag = c.root()?;
+            let value = c.text(tag)?;
+            let mut out = Vec::new();
+            if expected == "true" {
+                json_bool(&mut out, doc.as_bytes(), value)?;
+            } else {
+                json_num(&mut out, doc.as_bytes(), value)?;
+            }
+            assert_eq!(out, expected.as_bytes());
+        }
+        Ok(())
     }
 
     #[test]

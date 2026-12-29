@@ -24,9 +24,8 @@ mod native_tests;
 #[cfg(test)]
 mod tests;
 
-pub const DEFAULT_JOBS: usize = 2;
+pub use super::graph_jobs::{DEFAULT_JOBS, valid_jobs};
 
-const MAX_JOBS: usize = 8;
 const REDIS_VERSION: &str = "8.10.3";
 const REDIS_ROOT: &str = "redis-8.10.3";
 const FALKOR_VERSION: &str = "6.0.4";
@@ -68,10 +67,6 @@ impl Write for HashWriter {
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
     }
-}
-
-pub fn valid_jobs(jobs: usize) -> bool {
-    (1..=MAX_JOBS).contains(&jobs)
 }
 
 struct Layout {

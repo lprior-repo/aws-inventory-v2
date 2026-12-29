@@ -17,7 +17,7 @@
 mod catalog_store;
 #[path = "postgres_support/pages.rs"]
 pub(super) mod pages;
-mod postgres_support;
+pub(super) mod postgres_support;
 
 #[path = "postgres_page/authority_pages.rs"]
 mod authority_pages;

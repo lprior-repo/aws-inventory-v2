@@ -46,7 +46,7 @@ service_policy! { "cognito-identity-provider";
                 expand: from_binding("UserPoolId", "ListUserPools", "Id")?)),
         ("ListClientMetadataURLs", project!(
                 read("ClientMetadataURLs", correlated(&["UserPoolId", "CIMDPolicyId"], &["URL"])?, Scope::Region, same_token("NextToken")?)?, ["URL"],
-                expand: bindings(&[("UserPoolId", "ListUserPools", "Id"), ("CIMDPolicyId", "ListCIMDPolicies", "CIMDPolicyId")])?)),
+                expand: bindings_with_context(&[("CIMDPolicyId", "ListCIMDPolicies", "CIMDPolicyId")], &[("UserPoolId", "ListCIMDPolicies", "UserPoolId")])?)),
         ("ListPointInTimeRecoveries", list_pool_correlated_items("RestoreId", "Restorations")?),
     ]
     review {

@@ -3,10 +3,10 @@ use makepad_widgets::*;
 use super::layout::EstateLayout;
 use super::model::EstateModel;
 use super::{Drag, EstateMap, EstateMapAction};
+use crate::dag::motion::scroll_zoom_factor;
 use crate::dag::view::{ViewTransform, f32_of};
 
-const CLICK_SLOP: f64 = 4.0;
-const FLING_WINDOW: f64 = 0.08;
+pub(super) const CLICK_SLOP: f64 = 4.0;
 const VELOCITY_BLEND: f64 = 0.6;
 const HIT_SLOP: f64 = 4.0;
 
@@ -83,21 +83,32 @@ fn release(map: &mut EstateMap, cx: &mut Cx, fe: &FingerUpEvent) {
     let Some(drag) = map.drag.take() else {
         return;
     };
-    if fe.cancelled {
-        return;
-    }
-    if drag.moved > CLICK_SLOP {
-        if !map.reduced_motion && fe.time - drag.last_time <= FLING_WINDOW {
-            map.camera.fling(drag.velocity);
-            map.kick(cx);
+    if fe.cancelled || drag.moved > CLICK_SLOP {
+        if !fe.cancelled {
+            map.camera.finish_pan(
+                &fe.device,
+                drag.velocity,
+                drag.moved,
+                fe.time - drag.last_time,
+                map.reduced_motion,
+            );
+            if map.camera.is_active() {
+                map.kick(cx);
+            }
         }
+        map.pointer = (!fe.cancelled && map.map_rect.contains(fe.abs)).then_some(fe.abs);
+        if !map.camera.is_active() {
+            let node = map.pointer.and_then(|abs| hit(map, abs));
+            map.set_hover(cx, node);
+        }
+        map.redraw(cx);
         return;
     }
     map.hold_tip(cx);
     match fe.tap_count {
-        1 => select(map, cx, hit(map, fe.abs)),
+        1 => select(map, cx, click_target(map, fe.abs)),
         2 => {
-            if let Some(key) = opened_key(&map.model, hit(map, fe.abs)) {
+            if let Some(key) = opened_key(&map.model, click_target(map, fe.abs)) {
                 cx.widget_action(
                     map.uid,
                     EstateMapAction {
@@ -133,18 +144,11 @@ fn scroll(map: &mut EstateMap, cx: &mut Cx, event: &Event, scroll: DVec2, abs: D
     if !owned {
         return;
     }
-    map.tip_changed(cx);
-    let delta = if scroll.y.abs() > f64::EPSILON {
-        scroll.y
-    } else {
-        scroll.x
-    };
-    if delta.abs() <= f64::EPSILON {
+    let Some(factor) = scroll_zoom_factor(scroll) else {
         return;
-    }
-    let steps = (delta.abs() / 64.0).clamp(0.05, 1.0);
-    let base = if delta > 0.0 { 0.9_f64 } else { 1.0 / 0.9 };
-    let factor = f32_of(base.powf(steps));
+    };
+    map.pointer = Some(abs);
+    map.tip_changed(cx);
     map.at_home = false;
     let floor = map.min_scale();
     if map.reduced_motion {
@@ -157,7 +161,63 @@ fn scroll(map: &mut EstateMap, cx: &mut Cx, event: &Event, scroll: DVec2, abs: D
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum LabelHit {
+    Node(Rect, usize),
+    Caption(Rect),
+}
+
+impl LabelHit {
+    fn contains(&self, abs: DVec2) -> bool {
+        match self {
+            Self::Node(area, _) | Self::Caption(area) => area.contains(abs),
+        }
+    }
+}
+
+pub(super) fn is_dense(layout: &EstateLayout, view: ViewTransform) -> bool {
+    layout.node_count() > 5_000 && view.scale < 0.35
+}
+
+pub(super) fn minimum_dot(layout: &EstateLayout, view: ViewTransform) -> f64 {
+    if is_dense(layout, view) { 1.15 } else { 2.0 }
+}
+
+pub(super) fn click_target(map: &EstateMap, abs: DVec2) -> Option<usize> {
+    if !map.message.is_empty() {
+        return None;
+    }
+    painted_at(map.model.layout(), map.view, map.map_rect, &map.label_hits, abs)
+}
+
+pub(super) fn painted_at(
+    layout: &EstateLayout,
+    view: ViewTransform,
+    map_rect: Rect,
+    labels: &[LabelHit],
+    abs: DVec2,
+) -> Option<usize> {
+    if let Some(label) = labels.iter().rev().find(|label| label.contains(abs)) {
+        return match label {
+            LabelHit::Node(_, node) => Some(*node),
+            LabelHit::Caption(_) => None,
+        };
+    }
+    let (x, y) = view.to_world(map_rect, abs);
+    let minimum = f32_of(minimum_dot(layout, view) / f64::from(view.scale.max(f32::EPSILON)));
+    layout.pick(x, y, 0.0, minimum)
+}
+
 pub(super) fn hit(map: &EstateMap, abs: DVec2) -> Option<usize> {
+    if !map.message.is_empty() {
+        return None;
+    }
+    if let Some(label) = map.label_hits.iter().rev().find(|label| label.contains(abs)) {
+        return match label {
+            LabelHit::Node(_, node) if map.hover == Some(*node) => Some(*node),
+            _ => None,
+        };
+    }
     hit_at(map.model.layout(), map.view, map.map_rect, abs)
 }
 

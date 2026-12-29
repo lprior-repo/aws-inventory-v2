@@ -65,6 +65,10 @@ impl ViewTransform {
         ))
     }
 
+    pub(super) fn zoom_floor(rect: Rect, width: f32, height: f32) -> f32 {
+        Self::fit_scale(rect, width, height).map_or(MIN_SCALE, |fit| fit.min(MIN_SCALE))
+    }
+
     pub fn fit_within(rect: Rect, width: f32, height: f32, min_scale: f32) -> Self {
         let Some(fit) = Self::fit_scale(rect, width, height) else {
             return Self::default();
@@ -192,13 +196,20 @@ impl ViewTransform {
 
     pub fn zoomed_within(self, factor: f32, anchor: DVec2, rect: Rect, min_scale: f32) -> Self {
         let scale = (self.scale * factor).clamp(min_scale.min(MAX_SCALE), MAX_SCALE);
-        let (world_x, world_y) = self.to_world(rect, anchor);
-        let scale_64 = f64::from(scale);
+        self.zoom_to(scale, anchor, rect)
+    }
+
+    pub(super) fn zoom_to(self, scale: f32, anchor: DVec2, rect: Rect) -> Self {
+        if self.scale == scale || self.scale <= 0.0 || !scale.is_finite() {
+            return self;
+        }
+        let ratio = f64::from(scale) / f64::from(self.scale);
+        let (x, y) = (anchor.x - rect.pos.x, anchor.y - rect.pos.y);
         Self {
             scale,
             offset: dvec2(
-                anchor.x - rect.pos.x - f64::from(world_x) * scale_64,
-                anchor.y - rect.pos.y - f64::from(world_y) * scale_64,
+                x + (self.offset.x - x) * ratio,
+                y + (self.offset.y - y) * ratio,
             ),
         }
     }
@@ -359,7 +370,7 @@ mod tests {
 
     #[test]
     fn a_lower_floor_frames_a_world_the_shared_floor_cannot() {
-        let fit = ViewTransform::fit_scale(CANVAS, 20_000.0, 2_000.0).unwrap_or(1.0);
+        let fit = ViewTransform::zoom_floor(CANVAS, 20_000.0, 2_000.0);
         assert!(fit < super::MIN_SCALE);
         assert_eq!(
             ViewTransform::fit(CANVAS, 20_000.0, 2_000.0).scale,
@@ -372,5 +383,19 @@ mod tests {
         assert!(corner.y <= CANVAS.pos.y + CANVAS.size.y);
         let out = framed.zoomed_within(0.5, dvec2(300.0, 600.0), CANVAS, fit);
         assert_eq!(out.scale, fit);
+    }
+
+    #[test]
+    fn zoom_limits_and_round_trips_do_not_shift_the_pointer_on_large_maps() {
+        let start = at(-60_000.375, -4_700.215);
+        let anchor = dvec2(549.812, 723.93);
+        let mut view = start;
+        for _ in 0..128 {
+            let close = view.zoomed(8.0, anchor, CANVAS);
+            assert_eq!(close.zoomed(1.1, anchor, CANVAS), close);
+            view = close.zoomed(0.125, anchor, CANVAS);
+        }
+        assert!((view.offset.x - start.offset.x).abs() < 1e-7);
+        assert!((view.offset.y - start.offset.y).abs() < 1e-7);
     }
 }

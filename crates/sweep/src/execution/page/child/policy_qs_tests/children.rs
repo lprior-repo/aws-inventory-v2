@@ -1,87 +1,41 @@
 use super::*;
 
 #[tokio::test]
-async fn instances_filter_root_volume_tasks_and_save_the_original_resource_identity() -> TestResult
-{
+async fn regional_root_volume_tasks_paginate_without_requiring_live_instances() -> TestResult {
     let catalog = fixture::catalog()?;
     let task_plan = fixture::plan(&catalog, "ec2", "DescribeReplaceRootVolumeTasks")?;
-    let binding = task_plan
-        .bindings()
-        .first()
-        .ok_or("root task filter binding missing after catalog decoding")?;
-    if !matches!(
-        &binding.source,
-        BindingSource::Transformed {
-            source,
-            transform: inventory_core::catalog::runtime::BindingTransform::FilterList {
-                name,
-                ..
-            }
-        } if matches!(
-            source.as_ref(),
-            BindingSource::Operation { service, operation, .. }
-                if service.as_ref() == "ec2" && operation.as_ref() == "DescribeInstances"
-        ) && name.as_ref() == "instance-id"
-    ) {
-        return Err(
-            "root task filter binding did not round-trip through the runtime catalog".into(),
-        );
-    }
-    let scenario = Scenario::new(&catalog, "ec2-instance-root-task-filter", "us-east-1").await?;
+    assert_eq!(task_plan.scope(), PlanScope::Region);
+    assert!(task_plan.bindings().is_empty());
+    let scenario = Scenario::new(&catalog, "ec2-regional-root-tasks", "us-east-1").await?;
+    scenario.seed(task_plan).await?;
+    let mut pages = BTreeSet::new();
     scenario
-        .seed(fixture::plan(&catalog, "ec2", "DescribeInstances")?)
-        .await?;
-    let mut filters = BTreeSet::new();
-    scenario
-        .run(&catalog, 3, |plan, _, wire| match plan.operation_name() {
-            "DescribeInstances" => bytes(json!({"Reservations":[{"OwnerId":"123456789012","Instances":[{"InstanceId":"i-aaa"},{"InstanceId":"i-bbb"}]}]})),
-            "DescribeReplaceRootVolumeTasks" => {
-                let request = std::str::from_utf8(wire.body())?;
-                let mut caps = request
-                    .split('&')
-                    .filter(|field| field.starts_with("MaxResults="));
-                if caps.next() != Some("MaxResults=50") || caps.next().is_some() {
-                    return Err("filtered request did not carry exactly one MaxResults=50".into());
-                }
-                let filter_params = request
-                    .split('&')
-                    .filter(|field| {
-                        field.starts_with("Filter.") || field.starts_with("NextToken=")
-                    })
-                    .collect::<BTreeSet<_>>();
-                let instance = if filter_params.contains("Filter.1.Value.1=i-aaa") {
-                    "i-aaa"
-                } else if filter_params.contains("Filter.1.Value.1=i-bbb") {
-                    "i-bbb"
-                } else {
-                    return Err("filtered request omitted its instance ID".into());
-                };
-                let expected = BTreeSet::from([
-                    "Filter.1.Name=instance-id",
-                    if instance == "i-aaa" {
-                        "Filter.1.Value.1=i-aaa"
-                    } else {
-                        "Filter.1.Value.1=i-bbb"
-                    },
-                ]);
-                if filter_params != expected {
-                    return Err(
-                        "filtered request has unexpected filter or pagination parameters".into(),
-                    );
-                }
-                if !filters.insert(instance.to_owned()) {
-                    return Err("duplicate instance task request".into());
-                }
-                let task = if instance == "i-aaa" { "rrv-aaa" } else { "rrv-bbb" };
-                bytes(json!({"ReplaceRootVolumeTasks":[{"ReplaceRootVolumeTaskId":task,"InstanceId":instance}]}))
+        .run(&catalog, 2, |plan, lease, wire| {
+            assert_eq!(plan.operation_name(), "DescribeReplaceRootVolumeTasks");
+            let second = lease.token().is_some();
+            assert!(pages.insert(second));
+            let request = std::str::from_utf8(wire.body())?;
+            let parameters = request.split('&').collect::<Vec<_>>();
+            assert!(!parameters.iter().any(|field| field.starts_with("Filter.")));
+            assert_eq!(
+                parameters.iter().copied().filter(|field| field.starts_with("MaxResults=")).collect::<Vec<_>>(),
+                ["MaxResults=50"]
+            );
+            let tokens = parameters.iter().copied().filter(|field| field.starts_with("NextToken=")).collect::<Vec<_>>();
+            if second {
+                assert_eq!(tokens, ["NextToken=page-two"]);
+            } else {
+                assert!(tokens.is_empty());
             }
-            operation => Err(format!("unexpected operation {operation}").into()),
+            let task = if second { "rrv-bbb" } else { "rrv-aaa" };
+            paginated(
+                json!({"ReplaceRootVolumeTasks":[{"ReplaceRootVolumeTaskId":task,"InstanceId":"i-terminated"}]}),
+                "NextToken",
+                second,
+            )
         })
         .await?;
-    assert_eq!(
-        filters,
-        BTreeSet::from(["i-aaa".to_owned(), "i-bbb".to_owned()])
-    );
+    assert_eq!(pages, BTreeSet::from([false, true]));
     let saved = scenario.saved().await?;
     assert_eq!(count(&saved, "AWS::ApiOnly::Ec2ReplaceRootVolumeTask"), 2);
     assert!(saved.iter().any(

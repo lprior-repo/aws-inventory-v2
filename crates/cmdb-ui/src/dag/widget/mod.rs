@@ -5,6 +5,7 @@ mod frame_harness;
 #[cfg(test)]
 mod framing_tests;
 mod input;
+mod lanes;
 mod paint;
 pub(crate) mod paint_style;
 mod relation_labels;
@@ -145,6 +146,11 @@ pub struct DagView {
     draw_text: DrawText,
     #[rust]
     drawn_node_labels: usize,
+    #[cfg(test)]
+    #[rust]
+    clipped_node_titles: usize,
+    #[rust]
+    detailed_cards: bool,
     #[rust]
     graph: DagGraph,
     #[rust]
@@ -177,6 +183,8 @@ pub struct DagView {
     focus: Option<Focus>,
     #[rust]
     presentation: Presentation,
+    #[rust]
+    lanes: Vec<lanes::Lane>,
     #[rust]
     relationship_labels: Vec<EdgeLabel>,
     #[rust]
@@ -342,7 +350,16 @@ impl DagView {
         self.presentation = mode;
         self.marks = marks;
         self.framing_anchor = None;
-        self.relationship_labels = if mode.relationships() {
+        self.lanes = lanes::plan(&graph);
+        self.relation_chips.clear();
+        self.relationship_labels = if graph.kind_center().is_some() {
+            graph.edges().iter().map(|edge| EdgeLabel {
+                from: edge.from,
+                to: edge.to,
+                text: edge.relation.clone(),
+                anchor: super::relations::LabelAnchor::Middle,
+            }).collect()
+        } else if mode.relationships() {
             relation_labels(&graph, &vec![true; graph.nodes().len()])
         } else {
             Vec::new()
@@ -352,12 +369,15 @@ impl DagView {
             && self.rect.size.x >= 1.0
             && self.dag.node_count() > 0;
         self.dag = if graph.grid_layout() {
-            DagLayout::grid(&graph)
+            DagLayout::grid_for_canvas(&graph, self.rect)
         } else if self.presentation.relationships() {
             DagLayout::compute_relationship(&graph)
         } else {
             DagLayout::compute(&graph)
         };
+        self.detailed_cards = mode == Presentation::Relationships
+            && !graph.grid_layout()
+            && self.dag.expand_small_relationship_cards();
         self.graph = graph;
         self.resolve_selected_edge();
         self.highlight_pair = None;
@@ -443,28 +463,34 @@ impl DagView {
         })
     }
 
-    pub fn resource_at(&self, cx: &Cx, abs: DVec2) -> Option<String> {
+    fn node_at(&self, cx: &Cx, abs: DVec2) -> Option<&DagNode> {
         let area = self.draw_bg.area();
         if !area.is_valid(cx) || !area.clipped_rect(cx).contains(abs) {
             return None;
         }
-        let node = self.graph.node(input::hit_node(self, abs)?)?;
+        self.graph.node(input::hit_node(self, abs)?)
+    }
+
+    pub fn node_id_at(&self, cx: &Cx, abs: DVec2) -> Option<&str> {
+        self.node_at(cx, abs).map(DagNode::id)
+    }
+
+    pub fn resource_at(&self, cx: &Cx, abs: DVec2) -> Option<String> {
+        let node = self.node_at(cx, abs)?;
         (node.kind().is_resource() && !crate::explore::canvas::is_stack(node.id()))
             .then(|| node.id().to_owned())
     }
 
     pub fn edge_at(&self, abs: DVec2) -> Option<usize> {
-        let mut curves = Vec::new();
-        let mut slots = Vec::new();
-        for (slot, edge) in self.dag.edges().iter().enumerate() {
-            let (Some(from), Some(to)) = (self.dag.rect(edge.from), self.dag.rect(edge.to)) else {
-                continue;
-            };
-            let (start, end, _, bend) = self.edge_anchors(from, to);
-            curves.push(edge_hit::curve(start, end, bend));
-            slots.push(slot);
+        if let Some(slot) = self.chip_at(abs) {
+            return Some(slot);
         }
-        edge_hit::nearest_edge(abs, &curves, 6.0).and_then(|index| slots.get(index).copied())
+        let curves = self.dag.edges().iter().enumerate().filter_map(|(slot, edge)| {
+            let (from, to) = (self.dag.rect(edge.from)?, self.dag.rect(edge.to)?);
+            let (start, end, _, bend) = self.routed_anchors(edge.source, from, to);
+            Some((slot, edge_hit::curve(start, end, bend)))
+        });
+        edge_hit::nearest(abs, curves, 6.0)
     }
 
     pub fn select_id(&mut self, cx: &mut Cx, id: &str) -> bool {
@@ -512,6 +538,27 @@ impl DagView {
         self.dag.node_count()
     }
 
+    pub fn displayed_resources_and_links(&self) -> (usize, usize) {
+        let resource = |index| {
+            self.graph.node(index).is_some_and(|node| {
+                node.kind().is_resource() && !crate::explore::canvas::is_stack(node.id())
+            })
+        };
+        let resources = self
+            .dag
+            .order()
+            .iter()
+            .filter(|&&index| resource(index))
+            .count();
+        let links = self
+            .dag
+            .edges()
+            .iter()
+            .filter(|edge| resource(edge.from) && resource(edge.to))
+            .count();
+        (resources, links)
+    }
+
     pub fn edge_count(&self) -> usize {
         self.graph.edges().len()
     }
@@ -546,6 +593,12 @@ impl DagView {
 
     fn fit_once(&mut self) {
         if self.needs_fit {
+            if self.detailed_cards && self.node_count() > 3 {
+                let inset = 2.0 * f64::from(super::view::FIT_MARGIN);
+                let aspect =
+                    (self.rect.size.x - inset).max(1.0) / (self.rect.size.y - inset).max(1.0);
+                self.dag.fit_fan_width(f32_of(aspect));
+            }
             self.view = self.home_view();
             self.needs_fit = false;
         }
@@ -572,8 +625,9 @@ impl Widget for DagView {
     fn draw_walk(&mut self, cx: &mut Cx2d, _scope: &mut Scope, walk: Walk) -> DrawStep {
         let previous_rect = self.rect;
         let next_rect = cx.walk_turtle(walk);
-        let refit_on_resize =
-            self.presentation == Presentation::Evidence || self.graph.grid_layout();
+        let refit_on_resize = self.presentation == Presentation::Evidence
+            || self.graph.grid_layout()
+            || self.detailed_cards;
         if refit_on_resize
             && previous_rect.size != next_rect.size
             && !self.needs_fit
@@ -598,6 +652,9 @@ impl Widget for DagView {
             } else {
                 self.view.resized(previous_rect, self.rect)
             };
+        }
+        if self.graph.grid_layout() && self.needs_fit && previous_rect.size != self.rect.size {
+            self.dag = DagLayout::grid_for_canvas(&self.graph, self.rect);
         }
         self.fit_once();
         self.draw_bg.offset = vec2(f32_of(self.view.offset.x), f32_of(self.view.offset.y));

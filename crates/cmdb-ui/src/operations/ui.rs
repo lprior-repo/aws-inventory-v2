@@ -215,9 +215,9 @@ script_mod! {
                     draw_text.color: mod.tokens.text
                     draw_text.text_style: theme.font_title_m
                 }
-                Label{
+                ops_checks_summary := Label{
                     width: Fill height: Fit
-                    text: "Each total counts API checks across services and regions. Unobserved includes skipped regions."
+                    text: "API check total unavailable. Unobserved includes skipped regions."
                     draw_text.color: mod.tokens.text_subtle
                     draw_text.text_style: theme.font_body_s
                 }
@@ -409,11 +409,11 @@ script_mod! {
                     ops_edges := Label{width: Fit height: Fit text: "—" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_bold}
                 }
                 View{width: Fill height: Fit flow: Right
-                    ops_connected_label := Label{width: Fill height: Fit text: "Connected records" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                    ops_connected_label := Label{width: Fill height: Fit text: "Connected resources" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
                     ops_connected := Label{width: Fit height: Fit text: "—" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_bold}
                 }
                 View{width: Fill height: Fit flow: Right
-                    ops_isolated_label := Label{width: Fill height: Fit text: "Isolated records" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                    ops_isolated_label := Label{width: Fill height: Fit text: "Isolated resources" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
                     ops_isolated := Label{width: Fit height: Fit text: "—" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_bold}
                 }
             }

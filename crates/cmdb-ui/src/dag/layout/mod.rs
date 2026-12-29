@@ -21,7 +21,7 @@ pub const NODE_H: f32 = 32.0;
 pub const H_GAP: f32 = 72.0;
 pub const V_GAP: f32 = 8.0;
 pub const PADDING: f32 = 20.0;
-const RELATIONSHIP_H_GAP: f32 = 90.0;
+pub(in crate::dag) const RELATIONSHIP_H_GAP: f32 = 90.0;
 const RELATIONSHIP_V_GAP: f32 = 24.0;
 pub(crate) const WRAP_ROWS: usize = 14;
 const SUB_COLUMN_GAP: f32 = 24.0;
@@ -89,6 +89,60 @@ impl DagLayout {
 
     pub fn compute_relationship(graph: &DagGraph) -> Self {
         Self::compute_with_spacing(graph, RELATIONSHIP_H_GAP, RELATIONSHIP_V_GAP)
+    }
+
+    pub(in crate::dag) fn expand_small_relationship_cards(&mut self) -> bool {
+        if self.node_count() > crate::explore::FOLD_OVER + 1
+            || self.columns.len() != 2
+            || self.edges.is_empty()
+            || self
+                .edges
+                .iter()
+                .any(|edge| self.layers.get(edge.from) == self.layers.get(edge.to))
+        {
+            return false;
+        }
+        if self.node_count() > 3 {
+            return self.expand_fan_cards();
+        }
+        for rect in self.rects.iter_mut().flatten() {
+            rect.y = PADDING + (rect.y - PADDING) * 2.0;
+            rect.height *= 2.0;
+        }
+        self.height = PADDING * 2.0 + (self.height - PADDING * 2.0) * 2.0;
+        true
+    }
+
+    fn expand_fan_cards(&mut self) -> bool {
+        if !self.columns.iter().any(|column| column.slots.len() == 1) {
+            return false;
+        }
+        let extra_height = RELATIONSHIP_V_GAP * 0.5;
+        for rect in self.rects.iter_mut().flatten() {
+            rect.height += extra_height;
+        }
+        self.height += extra_height;
+        self.size_fan_cards(NODE_W * 2.0);
+        true
+    }
+
+    fn size_fan_cards(&mut self, width: f32) {
+        let width = width.clamp(NODE_W * 1.6, NODE_W * 3.5);
+        for (index, column) in self.columns.iter_mut().enumerate() {
+            column.x = PADDING + f32_index(index) * (width + RELATIONSHIP_H_GAP);
+            for node in self.order.get(column.slots.clone()).into_iter().flatten() {
+                if let Some(Some(rect)) = self.rects.get_mut(*node) {
+                    rect.x = column.x;
+                    rect.width = width;
+                }
+            }
+        }
+        self.width = (PADDING + width) * 2.0 + RELATIONSHIP_H_GAP;
+    }
+
+    pub(in crate::dag) fn fit_fan_width(&mut self, aspect: f32) {
+        let width = (self.height * aspect - RELATIONSHIP_H_GAP) * 0.5 - PADDING;
+        self.size_fan_cards(width);
     }
 
     fn compute_with_spacing(graph: &DagGraph, h_gap: f32, v_gap: f32) -> Self {
@@ -186,9 +240,14 @@ impl DagLayout {
     }
 
     pub(in crate::dag) fn visible_columns(&self, bounds: LayoutRect) -> Range<usize> {
-        let start = self
-            .columns
-            .partition_point(|column| column.x + NODE_W < bounds.x);
+        let start = self.columns.partition_point(|column| {
+            let width = self
+                .order
+                .get(column.slots.start)
+                .and_then(|&node| self.rect(node))
+                .map_or(NODE_W, |rect| rect.width);
+            column.x + width < bounds.x
+        });
         let end = self
             .columns
             .partition_point(|column| column.x <= bounds.right());

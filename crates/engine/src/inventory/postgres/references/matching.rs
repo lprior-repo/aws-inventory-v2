@@ -2,9 +2,9 @@ mod query;
 
 use super::selection::Reference;
 use crate::inventory::{SchemaRegistry, StoreError};
-use futures_util::TryStreamExt;
+use futures_util::{TryStreamExt, stream};
 use inventory_core::catalog::runtime::RelationTargetMode;
-use inventory_core::inventory::{Kind, ReferenceTarget, ResourceId, ResourceKey};
+use inventory_core::inventory::{Kind, KindSchema, ReferenceTarget, ResourceId, ResourceKey};
 use inventory_core::record::{FieldId, MapRef, ValueRef};
 use sqlx::{Postgres, Row, Transaction};
 use std::collections::{BTreeMap, BTreeSet};
@@ -13,6 +13,34 @@ pub(super) struct Resolution {
     pub targets: BTreeSet<ResourceKey>,
     pub ambiguous: bool,
 }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Status {
+    Ambiguous,
+    Resolved,
+    Unresolved,
+}
+
+impl Resolution {
+    pub(super) fn status(&self) -> Status {
+        match (self.ambiguous, self.targets.is_empty()) {
+            (true, _) => Status::Ambiguous,
+            (false, true) => Status::Unresolved,
+            (false, false) => Status::Resolved,
+        }
+    }
+}
+
+const BOUND_PAGE: i64 = 128;
+
+struct FacetCursor {
+    id: String,
+    service: String,
+    operation: String,
+    source_key: Vec<u8>,
+}
+
+type Cursors = BTreeMap<usize, FacetCursor>;
 
 struct Request<'a> {
     reference: &'a Reference,
@@ -35,15 +63,40 @@ pub(super) async fn resolve(
         let schema = registry.schema(kind.as_str()).ok_or(StoreError::Invalid(
             "referenced kind is absent from schema registry",
         ))?;
-        let Some(mut query) = query::build(schema, &requests, &indexes)? else {
-            continue;
-        };
-        let mut rows = query.build().fetch(&mut **tx);
-        while let Some(row) = rows.try_next().await? {
-            collect(&mut requests, kind, &row)?;
-        }
+        resolve_group(tx, schema, &mut requests, indexes).await?;
     }
     resolutions(references.len(), requests)
+}
+
+async fn resolve_group(
+    tx: &mut Transaction<'_, Postgres>,
+    schema: &KindSchema,
+    requests: &mut [Request<'_>],
+    indexes: Vec<usize>,
+) -> Result<(), StoreError> {
+    let pages = stream::try_unfold(
+        (tx, requests, indexes, Cursors::new()),
+        |(tx, requests, indexes, after)| async move {
+            if indexes.is_empty() {
+                return Ok::<_, StoreError>(None);
+            }
+            let Some(mut query) = query::build(schema, requests, &indexes, &after)? else {
+                return Ok(None);
+            };
+            let next = query
+                .build()
+                .fetch(&mut **tx)
+                .map_err(StoreError::from)
+                .try_fold(Cursors::new(), |mut cursors, row| {
+                    let result = collect(requests, schema.kind(), &row, &mut cursors);
+                    std::future::ready(result.map(|()| cursors))
+                })
+                .await?;
+            let indexes = next.keys().copied().collect();
+            Ok(Some(((), (tx, requests, indexes, next))))
+        },
+    );
+    pages.try_for_each(|()| std::future::ready(Ok(()))).await
 }
 
 fn requests(references: &[Reference]) -> Result<Vec<Request<'_>>, StoreError> {
@@ -117,21 +170,35 @@ fn collect(
     requests: &mut [Request<'_>],
     kind: &Kind,
     row: &sqlx::postgres::PgRow,
+    next: &mut Cursors,
 ) -> Result<(), StoreError> {
     let index = usize::try_from(row.try_get::<i64, _>("reference_index")?)
         .map_err(|_| StoreError::Invalid("reference index exceeds bounds"))?;
     let request = requests
         .get_mut(index)
         .ok_or(StoreError::Invalid("reference index exceeds bounds"))?;
-    if request.ambiguous
-        || !matches_bound(
+    if !request.ambiguous
+        && matches_bound(
             &request.reference.value.target,
             row.try_get("bound_request")?,
         )?
     {
-        return Ok(());
+        record(request, kind, row.try_get("id")?)?;
     }
-    record(request, kind, row.try_get("id")?)
+    if request.ambiguous {
+        next.remove(&index);
+    } else if row.try_get::<i64, _>("position")? == BOUND_PAGE {
+        next.insert(
+            index,
+            FacetCursor {
+                id: row.try_get("id")?,
+                service: row.try_get("service")?,
+                operation: row.try_get("operation")?,
+                source_key: row.try_get("source_key")?,
+            },
+        );
+    }
+    Ok(())
 }
 
 fn record(request: &mut Request<'_>, kind: &Kind, id: &str) -> Result<(), StoreError> {
@@ -196,3 +263,6 @@ fn matches_bound(target: &ReferenceTarget, bytes: Option<&[u8]>) -> Result<bool,
         Ok(matched && matches!(crate::inventory::relation_permissions::scalar(root, path)?, Some(ValueRef::Text(text)) if text == value.as_str()))
     })
 }
+
+#[cfg(test)]
+mod tests;

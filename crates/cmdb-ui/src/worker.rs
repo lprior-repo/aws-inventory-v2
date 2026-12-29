@@ -268,6 +268,14 @@ impl DataWorker {
     }
 
     pub fn refresh(&self, filter: Filter) -> Result<(), String> {
+        self.request_rows(filter, protocol::RefreshSource::Database)
+    }
+
+    pub(crate) fn filter_rows(&self, filter: Filter) -> Result<(), String> {
+        self.request_rows(filter, protocol::RefreshSource::CurrentView)
+    }
+
+    fn request_rows(&self, filter: Filter, source: protocol::RefreshSource) -> Result<(), String> {
         let permit = self.commands.try_reserve().map_err(command_error)?;
         #[cfg(test)]
         self.check_test_command()?;
@@ -276,7 +284,7 @@ impl DataWorker {
         self.pending_test_events
             .borrow_mut()
             .begin(revision, true)?;
-        permit.send(Command::Refresh { revision, filter });
+        permit.send(Command::Refresh { revision, source, filter });
         Ok(())
     }
 
@@ -371,21 +379,21 @@ impl DataWorker {
 
     pub fn drain(&self) -> Vec<WorkerEvent> {
         self.events.as_ref().map_or_else(Vec::new, |events| {
-            let mut drained = self.drain_channel(events);
+            let mut drained = self.drain_channel(events.try_iter());
             self.note_terminal_error(&drained);
             self.report_disconnect(events, &mut drained);
             drained
         })
     }
 
-    fn drain_channel(&self, events: &Receiver<Output>) -> Vec<WorkerEvent> {
+    fn drain_channel(&self, outputs: impl Iterator<Item = Output>) -> Vec<WorkerEvent> {
         #[cfg(test)]
         {
-            self.drain_test_events(events.try_iter())
+            self.drain_test_events(outputs)
         }
         #[cfg(not(test))]
         {
-            current_events(events.try_iter(), &self.revisions)
+            current_events(outputs, &self.revisions)
         }
     }
 
@@ -408,7 +416,11 @@ impl DataWorker {
                     "inventory worker stopped without publishing a result".to_owned(),
                 ));
             }
-            Ok(output) => drained.push(output.event),
+            Ok(output) => {
+                let late = self.drain_channel(std::iter::once(output));
+                self.note_terminal_error(&late);
+                drained.extend(late);
+            }
             Err(TryRecvError::Empty) => {}
         }
     }
@@ -508,6 +520,15 @@ impl PageState {
             total,
             sent,
         }
+    }
+}
+
+fn report_timing(phase: &'static str, start: std::time::Instant) {
+    if std::env::var("CMDB_UI_WORKER_TIMING").as_deref() == Ok("1") {
+        eprintln!(
+            "cmdb-worker phase={phase} elapsed_ms={}",
+            start.elapsed().as_millis()
+        );
     }
 }
 

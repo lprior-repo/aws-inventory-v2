@@ -7,7 +7,7 @@ pub fn read_state_source(path: Option<&Path>) -> TerraformCoverage {
     let Some(path) = path else {
         return classify_state_source(StateFileEvidence::NotSupplied);
     };
-    let file = match open_regular_file(path) {
+    let file = match crate::input_file::open_leaf(path) {
         Ok(file) => file,
         Err(error) if error.kind() == ErrorKind::NotFound => {
             return classify_state_source(StateFileEvidence::Absent);
@@ -18,17 +18,6 @@ pub fn read_state_source(path: Option<&Path>) -> TerraformCoverage {
         Ok(bytes) => classify_state_source(StateFileEvidence::Readable(&bytes)),
         Err(_) => classify_state_source(StateFileEvidence::Unreadable),
     }
-}
-
-fn open_regular_file(path: &Path) -> io::Result<File> {
-    let mut options = File::options();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY);
-    }
-    options.open(path)
 }
 
 fn read_state_bytes(mut file: File) -> io::Result<Vec<u8>> {
@@ -86,6 +75,21 @@ mod tests {
                 eprintln!("failed to remove Terraform coverage fixture: {error}");
             }
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_cannot_supply_state_evidence() -> io::Result<()> {
+        let fixture = Fixture::new("symlink")?;
+        let target = fixture.0.join("real.tfstate");
+        fs::write(&target, b"{}")?;
+        let path = fixture.0.join("state.tfstate");
+        std::os::unix::fs::symlink(&target, &path)?;
+        assert_eq!(
+            read_state_source(Some(&path)),
+            TerraformCoverage::Failed(CoverageFailure::ReadFailed)
+        );
+        Ok(())
     }
 
     #[cfg(unix)]

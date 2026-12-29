@@ -18,6 +18,7 @@ const REPEL_REACH: f64 = LINK * 2.0;
 const GRID_CELLS_PER_POINT: usize = 4;
 const MAX_RINGS: u32 = 20_000;
 const MAX_SAMPLES: u32 = 4_096;
+const EDGES_PER_BLOCK: usize = 16;
 const HIT_CELL_SIZE: f64 = 32.0;
 const MAX_HIT_QUERY_CELLS: usize = 4_096;
 const ASPECT: f64 = 1.55;
@@ -52,6 +53,7 @@ pub struct EstateLayout {
     dropped_nodes: usize,
     dropped_edges: usize,
     pair_checks: usize,
+    edge_bounds: Vec<[f32; 4]>,
     hit_grid: HitGrid,
     width: f32,
     height: f32,
@@ -149,24 +151,6 @@ struct Item {
 
 pub(super) fn count_f64(value: usize) -> f64 {
     u32::try_from(value).map_or(f64::from(u32::MAX), f64::from)
-}
-
-fn floor_capacity(value: f64) -> usize {
-    if !value.is_finite() || value < 1.0 {
-        return 1;
-    }
-    let capped = value.min(count_f64(usize::MAX));
-    let mut low = 1_usize;
-    let mut high = usize::MAX;
-    while low < high {
-        let mid = low.saturating_add(high.saturating_sub(low).saturating_add(1) / 2);
-        if count_f64(mid) <= capped {
-            low = mid;
-        } else {
-            high = mid.saturating_sub(1);
-        }
-    }
-    low
 }
 
 fn to_f32(value: f64) -> f32 {
@@ -320,11 +304,10 @@ impl EstateLayout {
         }
         links.sort_unstable();
         let radii: Vec<f64> = members.iter().map(|&node| self.radius64(node)).collect();
-        if members.len() >= 8
-            && members
-                .first()
-                .is_some_and(|&hub| self.degree(hub) == members.len().saturating_sub(1))
-            && links.len() == members.len().saturating_sub(1)
+        if let Some((&center, leaves)) = members.split_first()
+            && leaves.len() >= 7
+            && self.degree(center) == leaves.len()
+            && links.len() == leaves.len()
         {
             return radial_star(members, &radii);
         }
@@ -402,6 +385,24 @@ impl EstateLayout {
             .map(|point| [to_f32(point[0] + shift[0]), to_f32(point[1] + shift[1])])
             .collect();
         self.hit_grid = HitGrid::build(&self.points, &self.radii);
+        self.edge_bounds = self
+            .edges
+            .chunks(EDGES_PER_BLOCK)
+            .map(|edges| {
+                let mut bounds = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+                for [x, y] in edges
+                    .iter()
+                    .flat_map(|edge| [edge.from, edge.to])
+                    .filter_map(|node| self.point(node))
+                {
+                    bounds[0] = bounds[0].min(x);
+                    bounds[1] = bounds[1].min(y);
+                    bounds[2] = bounds[2].max(x);
+                    bounds[3] = bounds[3].max(y);
+                }
+                bounds
+            })
+            .collect();
         self.groups = items
             .iter()
             .zip(&centres)
@@ -446,6 +447,19 @@ impl EstateLayout {
         &self.points
     }
 
+    pub(super) fn edge_candidates(
+        &self,
+        [left, top, right, bottom]: [f32; 4],
+    ) -> impl Iterator<Item = &[EstateEdge]> {
+        self.edges
+            .chunks(EDGES_PER_BLOCK)
+            .zip(&self.edge_bounds)
+            .filter(move |(_, bounds)| {
+                bounds[2] >= left && bounds[0] <= right && bounds[3] >= top && bounds[1] <= bottom
+            })
+            .map(|(edges, _)| edges)
+    }
+
     pub fn edges(&self) -> &[EstateEdge] {
         &self.edges
     }
@@ -487,21 +501,25 @@ impl EstateLayout {
     }
 
     pub fn hit_test(&self, x: f32, y: f32, slop: f32) -> Option<usize> {
+        self.pick(x, y, slop, 0.0)
+    }
+
+    pub(super) fn pick(&self, x: f32, y: f32, slop: f32, minimum: f32) -> Option<usize> {
         if !self.hit_grid.valid {
-            return self.hit_test_linear(x, y, slop);
+            return self.hit_test_linear(x, y, slop, minimum);
         }
-        let reach = self.hit_grid.max_radius + slop;
+        let reach = self.hit_grid.max_radius.max(minimum) + slop;
         if reach < 0.0 {
             return None;
         }
         if !reach.is_finite() {
-            return self.hit_test_linear(x, y, slop);
+            return self.hit_test_linear(x, y, slop, minimum);
         }
         let scale = f64::from(x.abs().max(y.abs()).max(reach.abs()).max(1.0));
         let margin = f64::from(f32::EPSILON) * scale * 4.0;
         let Some((min_x, max_x, min_y, max_y)) = hit_cell_bounds(x, y, f64::from(reach) + margin)
         else {
-            return self.hit_test_linear(x, y, slop);
+            return self.hit_test_linear(x, y, slop, minimum);
         };
         let mut best: Option<(usize, f32)> = None;
         for cell_x in min_x..=max_x {
@@ -518,7 +536,7 @@ impl EstateLayout {
                     let nearer = best.is_none_or(|(nearest_node, nearest)| {
                         distance < nearest || (distance == nearest && node < nearest_node)
                     });
-                    if distance <= *radius + slop && nearer {
+                    if distance <= radius.max(minimum) + slop && nearer {
                         best = Some((node, distance));
                     }
                 }
@@ -527,11 +545,13 @@ impl EstateLayout {
         best.map(|(node, _)| node)
     }
 
-    fn hit_test_linear(&self, x: f32, y: f32, slop: f32) -> Option<usize> {
+    fn hit_test_linear(&self, x: f32, y: f32, slop: f32, minimum: f32) -> Option<usize> {
         let mut best: Option<(usize, f32)> = None;
         for (node, (point, radius)) in self.points.iter().zip(&self.radii).enumerate() {
             let distance = (point[0] - x).hypot(point[1] - y);
-            if distance <= radius + slop && best.is_none_or(|(_, nearest)| distance < nearest) {
+            if distance <= radius.max(minimum) + slop
+                && best.is_none_or(|(_, nearest)| distance < nearest)
+            {
                 best = Some((node, distance));
             }
         }
@@ -613,19 +633,18 @@ fn radial_star(members: Vec<usize>, radii: &[f64]) -> Item {
         .copied()
         .fold(f64::from(DOT_RADIUS), f64::max);
     let pitch = leaf * 2.0 + f64::from(DOT_GAP);
-    let hub = match radii.first().copied() {
-        Some(radius) => radius,
-        None => f64::from(DOT_RADIUS),
-    };
+    let hub = radii.first().copied().unwrap_or(f64::from(DOT_RADIUS));
     let mut radius = hub + leaf + f64::from(DOT_GAP);
     let mut local = Vec::with_capacity(members.len());
     local.push([0.0, 0.0]);
     let mut phase = 0.0;
     while local.len() < members.len() {
-        let capacity = floor_capacity((std::f64::consts::PI / (pitch / (2.0 * radius)).asin()).floor());
-        let count = capacity
-            .max(1)
-            .min(members.len().saturating_sub(local.len()));
+        let capacity = std::f64::consts::PI / (pitch / (2.0 * radius)).asin();
+        let remaining = members.len().saturating_sub(local.len());
+        let count = (1..=remaining)
+            .take_while(|&n| count_f64(n) <= capacity)
+            .count()
+            .max(1);
         for n in 0..count {
             let angle = phase + TAU * count_f64(n) / count_f64(count);
             local.push([radius * angle.cos(), radius * angle.sin()]);
@@ -869,7 +888,7 @@ impl Grid {
     }
 }
 
-fn whole(value: f64) -> usize {
+pub(super) fn whole(value: f64) -> usize {
     if value.is_nan() || value < 1.0 {
         return 0;
     }
@@ -1132,7 +1151,7 @@ mod hit_grid_tests {
                     let y = to_f32(f64::from(y) * 0.75);
                     assert_eq!(
                         layout.hit_test(x, y, slop),
-                        layout.hit_test_linear(x, y, slop),
+                        layout.hit_test_linear(x, y, slop, 0.0),
                         "at ({x}, {y}) with slop {slop}"
                     );
                 }
@@ -1146,7 +1165,7 @@ mod hit_grid_tests {
         assert_eq!(layout.hit_test(32.0, 0.0, 0.0), Some(0));
         assert_eq!(
             layout.hit_test(32.0, 0.0, 0.0),
-            layout.hit_test_linear(32.0, 0.0, 0.0)
+            layout.hit_test_linear(32.0, 0.0, 0.0, 0.0)
         );
     }
 

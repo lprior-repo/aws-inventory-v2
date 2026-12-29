@@ -1,3 +1,8 @@
+#![allow(
+    dead_code,
+    reason = "Integration targets import different subsets of this fixture"
+)]
+
 use inventory_assessment::history::h01::{Completeness, IdentitySchema, Snapshot};
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,

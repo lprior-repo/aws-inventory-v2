@@ -2,7 +2,7 @@ use crate::evidence::view::{AssessmentView, FindingView};
 
 use super::{
     Assessment, CheckId, Classification, CleanupGuidance, DeployedDb, ObservationWindow,
-    ReservedDbScope, ResultItem, assess_deployed,
+    ReservedDbScope, ResultItem, try_assess_deployed,
 };
 
 pub const MAX_RDS_REPORT_ROWS: usize = crate::evidence::view::MAX_FINDINGS;
@@ -136,7 +136,7 @@ pub fn assess_report<'view>(
         return Err(ReportAssessmentError::NotCurrentFinding);
     }
     let (deployed_facts, index) = deduplicate_rows(deployed)?;
-    let assessment: Assessment = assess_deployed(&deployed_facts, reservations, window);
+    let assessment: Assessment = try_assess_deployed(&deployed_facts, reservations, window)?;
     let mut items =
         crate::try_vec_exact(assessment.items.len(), ReportAssessmentError::Allocation)?;
     for result in assessment.items {

@@ -1,6 +1,8 @@
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
-use std::fmt::{self, Write as _};
+use std::fmt;
+
+use crate::emit_line;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CodegenError {
@@ -888,7 +890,7 @@ pub fn rust_byte_literal(s: &str) -> String {
             b'\t' => out.push_str("\\t"),
             0x20..=0x7e => out.push(char::from(byte)),
             other => {
-                let _ = write!(out, "\\x{other:02x}");
+                out.push_str(&format!("\\x{other:02x}"));
             }
         }
     }
@@ -912,10 +914,12 @@ pub fn emit_uri_query_headers(
         .collect();
 
     if uri_labels.is_empty() {
-        let _ = writeln!(
+        emit_line(
             w,
-            "{indent}req.path.push_str({});",
-            rust_string_literal(&op.uri_template)
+            format_args!(
+                "{indent}req.path.push_str({});",
+                rust_string_literal(&op.uri_template)
+            ),
         );
     } else {
         emit_uri_template_interpolation(w, &op.uri_template, &uri_labels, indent);
@@ -936,79 +940,95 @@ pub fn emit_uri_query_headers(
         .any(|m| matches!(m.binding, InputBinding::QueryParamsMap));
 
     if !op.static_query.is_empty() || !query_members.is_empty() || has_query_map {
-        let _ = writeln!(w, "{indent}let mut has_query = false;");
+        emit_line(w, format_args!("{indent}let mut has_query = false;"));
         for (k, v) in &op.static_query {
-            let _ = writeln!(
+            emit_line(
                 w,
-                "{indent}aws_wire::encode::push_query_pair(&mut req.query, &mut has_query, {}, {});",
-                rust_string_literal(k),
-                rust_string_literal(v)
+                format_args!(
+                    "{indent}aws_wire::encode::push_query_pair(&mut req.query, &mut has_query, {}, {});",
+                    rust_string_literal(k),
+                    rust_string_literal(v)
+                ),
             );
         }
         for (qname, m) in &query_members {
-            let _ = writeln!(
+            emit_line(
                 w,
-                "{indent}if let Some(val) = input.get_str({}) {{",
-                rust_string_literal(&m.member_name)
+                format_args!(
+                    "{indent}if let Some(val) = input.get_str({}) {{",
+                    rust_string_literal(&m.member_name)
+                ),
             );
-            let _ = writeln!(
+            emit_line(
                 w,
-                "{indent}    aws_wire::encode::push_query_pair(&mut req.query, &mut has_query, {}, val);",
-                rust_string_literal(qname)
+                format_args!(
+                    "{indent}    aws_wire::encode::push_query_pair(&mut req.query, &mut has_query, {}, val);",
+                    rust_string_literal(qname)
+                ),
             );
-            let _ = writeln!(w, "{indent}}}");
+            emit_line(w, format_args!("{indent}}}"));
         }
         for m in op
             .inputs
             .iter()
             .filter(|m| matches!(m.binding, InputBinding::QueryParamsMap))
         {
-            let _ = writeln!(
+            emit_line(
                 w,
-                "{indent}if let Some(entries) = input.get_map({}) {{",
-                rust_string_literal(&m.member_name)
+                format_args!(
+                    "{indent}if let Some(entries) = input.get_map({}) {{",
+                    rust_string_literal(&m.member_name)
+                ),
             );
-            let _ = writeln!(w, "{indent}    for (k, v) in entries {{");
-            let _ = writeln!(
+            emit_line(w, format_args!("{indent}    for (k, v) in entries {{"));
+            emit_line(
                 w,
-                "{indent}        aws_wire::encode::push_query_pair(&mut req.query, &mut has_query, k, v);"
+                format_args!(
+                    "{indent}        aws_wire::encode::push_query_pair(&mut req.query, &mut has_query, k, v);"
+                ),
             );
-            let _ = writeln!(w, "{indent}    }}");
-            let _ = writeln!(w, "{indent}}}");
+            emit_line(w, format_args!("{indent}    }}"));
+            emit_line(w, format_args!("{indent}}}"));
         }
     }
 
     if let Some(target) = &op.target_header {
-        let _ = writeln!(
+        emit_line(
             w,
-            "{indent}req.push_header(\"x-amz-target\", {});",
-            rust_string_literal(target)
+            format_args!(
+                "{indent}req.push_header(\"x-amz-target\", {});",
+                rust_string_literal(target)
+            ),
         );
     }
     if protocol == Protocol::RpcV2Cbor {
-        let _ = writeln!(
+        emit_line(
             w,
-            "{indent}req.push_header(\"smithy-protocol\", \"rpc-v2-cbor\");"
+            format_args!("{indent}req.push_header(\"smithy-protocol\", \"rpc-v2-cbor\");"),
         );
-        let _ = writeln!(
+        emit_line(
             w,
-            "{indent}req.push_header(\"accept\", \"application/cbor\");"
+            format_args!("{indent}req.push_header(\"accept\", \"application/cbor\");"),
         );
     }
 
     for m in &op.inputs {
         if let InputBinding::Header(hname) = &m.binding {
-            let _ = writeln!(
+            emit_line(
                 w,
-                "{indent}if let Some(val) = input.get_str({}) {{",
-                rust_string_literal(&m.member_name)
+                format_args!(
+                    "{indent}if let Some(val) = input.get_str({}) {{",
+                    rust_string_literal(&m.member_name)
+                ),
             );
-            let _ = writeln!(
+            emit_line(
                 w,
-                "{indent}    req.push_header({}, val);",
-                rust_string_literal(hname)
+                format_args!(
+                    "{indent}    req.push_header({}, val);",
+                    rust_string_literal(hname)
+                ),
             );
-            let _ = writeln!(w, "{indent}}}");
+            emit_line(w, format_args!("{indent}}}"));
         }
     }
 }
@@ -1024,18 +1044,22 @@ fn emit_uri_template_interpolation(
         if let Some(prefix) = rest.get(..open)
             && !prefix.is_empty()
         {
-            let _ = writeln!(
+            emit_line(
                 w,
-                "{indent}req.path.push_str({});",
-                rust_string_literal(prefix)
+                format_args!(
+                    "{indent}req.path.push_str({});",
+                    rust_string_literal(prefix)
+                ),
             );
         }
         let after_open = rest.get(open.saturating_add(1)..).unwrap_or_default();
         let Some(close) = after_open.find('}') else {
-            let _ = writeln!(
+            emit_line(
                 w,
-                "{indent}req.path.push_str({});",
-                rust_string_literal(after_open)
+                format_args!(
+                    "{indent}req.path.push_str({});",
+                    rust_string_literal(after_open)
+                ),
             );
             return;
         };
@@ -1052,37 +1076,46 @@ fn emit_uri_template_interpolation(
         } else {
             "aws_wire::encode::push_uri_segment"
         };
-        let _ = writeln!(
+        emit_line(
             w,
-            "{indent}let label_val = input.get_str({}).ok_or_else(|| aws_wire::WireError::missing_field({}))?;",
-            rust_string_literal(member_key),
-            rust_string_literal(member_key)
+            format_args!(
+                "{indent}let label_val = input.get_str({}).ok_or_else(|| aws_wire::WireError::missing_field({}))?;",
+                rust_string_literal(member_key),
+                rust_string_literal(member_key)
+            ),
         );
-        let _ = writeln!(w, "{indent}{encode_fn}(&mut req.path, label_val);");
+        emit_line(
+            w,
+            format_args!("{indent}{encode_fn}(&mut req.path, label_val);"),
+        );
         rest = after_open
             .get(close.saturating_add(1)..)
             .unwrap_or_default();
     }
     if !rest.is_empty() {
-        let _ = writeln!(
+        emit_line(
             w,
-            "{indent}req.path.push_str({});",
-            rust_string_literal(rest)
+            format_args!("{indent}req.path.push_str({});", rust_string_literal(rest)),
         );
     }
 }
 
 pub fn emit_presence_constants(w: &mut String, outputs: &[OutputMember], indent: &str) {
-    let _ = writeln!(
+    emit_line(
         w,
-        "{indent}pub const OUTPUT_FIELD_COUNT: usize = {};",
-        outputs.len()
+        format_args!(
+            "{indent}pub const OUTPUT_FIELD_COUNT: usize = {};",
+            outputs.len()
+        ),
     );
     for (idx, m) in outputs.iter().enumerate() {
         let const_name = format!(
             "FIELD_{}",
             m.rust_ident.trim_start_matches("r#").to_ascii_uppercase()
         );
-        let _ = writeln!(w, "{indent}pub const {const_name}: usize = {idx};");
+        emit_line(
+            w,
+            format_args!("{indent}pub const {const_name}: usize = {idx};"),
+        );
     }
 }

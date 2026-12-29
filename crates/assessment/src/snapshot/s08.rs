@@ -14,6 +14,9 @@ use sha2::{Digest, Sha256};
 use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+#[cfg(target_vendor = "apple")]
+use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(not(target_vendor = "apple"))]
 use tempfile::Builder;
 
 mod decision;
@@ -22,6 +25,9 @@ mod partition;
 mod proofs;
 #[cfg(test)]
 mod tests;
+
+#[cfg(target_vendor = "apple")]
+static NEXT_STAGE_ID: AtomicU64 = AtomicU64::new(0);
 
 pub type PublishError = decision::Failure<FrameValidationError, io::Error>;
 
@@ -68,7 +74,16 @@ impl SnapshotIdentity<'_> {
         })?;
         let (directory, parent) = open_parent(destination).map_err(PublishError::BeforeRename)?;
         let lock = lock_directory(&directory, &parent).map_err(PublishError::BeforeRename)?;
-        let result = match admit(&parent) {
+        #[cfg(target_vendor = "apple")]
+        let admission = ensure_parent_current(&directory, &parent, destination)
+            .and_then(|()| {
+                let admission = admit(&parent);
+                ensure_parent_current(&directory, &parent, destination).map(|()| admission)
+            })
+            .map_err(PublishError::BeforeRename);
+        #[cfg(not(target_vendor = "apple"))]
+        let admission = Ok(admit(&parent));
+        let result = admission.and_then(|admission| match admission {
             Admission::Publish => publish_locked(
                 &directory,
                 &parent,
@@ -83,7 +98,7 @@ impl SnapshotIdentity<'_> {
                 .map(|()| Admission::Unchanged)
                 .map_err(PublishError::BeforeRename),
             refused @ Admission::Refuse(_) => Ok(refused),
-        };
+        });
         let unlocked = unlock_directory(&directory, lock);
         match (result, unlocked) {
             (Ok(Admission::Publish), Err(error)) => Err(PublishError::ReleaseFailed(error)),
@@ -165,10 +180,17 @@ fn publish_locked(
     ),
     replace: bool,
 ) -> Result<(), PublishError> {
+    #[cfg(target_vendor = "apple")]
+    let _ = parent;
+    #[cfg(not(target_vendor = "apple"))]
     let target = parent.join(name);
+    #[cfg(target_vendor = "apple")]
+    let baseline = baseline_profile_at(directory, name);
+    #[cfg(not(target_vendor = "apple"))]
+    let baseline = baseline_profile(&target);
     let plan = admit_baseline(
         input,
-        baseline_profile(&target),
+        baseline,
         FrameValidationError::MissingRequired,
         io::ErrorKind::InvalidData.into(),
     )?;
@@ -177,16 +199,23 @@ fn publish_locked(
     } else {
         ".stage1"
     };
+    #[cfg(target_vendor = "apple")]
+    let mut staged = create_staged_at(prefix, directory).map_err(PublishError::BeforeRename)?;
+    #[cfg(not(target_vendor = "apple"))]
     let mut staged = create_staged(prefix, parent).map_err(PublishError::BeforeRename)?;
     let result = write(staged.as_file_mut(), planned_bytes(&plan));
     let written = advance(plan, result).map_err(|(failure, _)| failure)?;
     let ready = advance(written, sync_file(staged.as_file())).map_err(|(failure, _)| failure)?;
     let staged_identity = staged_identity(staged.as_file()).map_err(PublishError::BeforeRename)?;
+    #[cfg(target_vendor = "apple")]
+    publish_staged_at(&mut staged, directory, name, replace, &staged_identity)?;
+    #[cfg(not(target_vendor = "apple"))]
     let persisted = if replace {
         replace_file(staged, &target)
     } else {
         staged.persist_noclobber(&target)
     };
+    #[cfg(not(target_vendor = "apple"))]
     let _published = persisted.map_err(|error| {
         if still_staged(error.file.path(), &target, &staged_identity) {
             PublishError::BeforeRename(error.error)
@@ -207,7 +236,7 @@ fn publish_locked(
         .map_err(|(failure, _)| failure)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 fn verify_published_leaf(
     directory: &File,
     name: &std::ffi::OsStr,
@@ -243,9 +272,10 @@ fn verify_published_leaf(
     }
     let current = statat(directory, name, AtFlags::SYMLINK_NOFOLLOW)?;
     if current.st_nlink != 1
-        || (current.st_dev, current.st_ino) != identity
+        || !stat_field_matches(current.st_dev, identity.0)
+        || current.st_ino != identity.1
         || current.st_ctime != before.ctime()
-        || i64::try_from(current.st_ctime_nsec) != Ok(before.ctime_nsec())
+        || !stat_field_matches(current.st_ctime_nsec, before.ctime_nsec())
     {
         return Err(io::Error::other("snapshot changed during readback"));
     }
@@ -285,7 +315,7 @@ fn verify_published_leaf(
     Ok(())
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", target_vendor = "apple", windows)))]
 fn verify_published_leaf(
     _: &File,
     _: &std::ffi::OsStr,
@@ -319,12 +349,12 @@ fn still_staged(path: &Path, target: &Path, expected: &StagedIdentity) -> bool {
         }
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", target_vendor = "apple", windows)))]
 fn still_staged(_: &Path, _: &Path, _: &StagedIdentity) -> bool {
     false
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 fn confirm_destination(
     directory: &File,
     resolved: &File,
@@ -342,7 +372,10 @@ fn confirm_destination(
     let leaf = destination.file_name().ok_or(io::ErrorKind::InvalidInput)?;
     let published = (expected.dev(), expected.ino());
     let anchored = rustix::fs::statat(resolved, leaf, rustix::fs::AtFlags::SYMLINK_NOFOLLOW)?;
-    if anchored.st_nlink != 1 || (anchored.st_dev, anchored.st_ino) != published {
+    if anchored.st_nlink != 1
+        || !stat_field_matches(anchored.st_dev, published.0)
+        || anchored.st_ino != published.1
+    {
         return Err(io::Error::other(
             "snapshot destination changed during publication",
         ));
@@ -359,6 +392,25 @@ fn confirm_destination(
         return Err(io::Error::other(
             "snapshot parent changed during confirmation",
         ));
+    }
+    Ok(())
+}
+
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
+fn stat_field_matches<T: TryInto<U>, U: PartialEq>(field: T, expected: U) -> bool {
+    field.try_into().is_ok_and(|actual| actual == expected)
+}
+
+#[cfg(target_vendor = "apple")]
+fn ensure_parent_current(expected: &File, parent: &Path, destination: &Path) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let current = open_directory(destination)?;
+    let expected = expected.metadata()?;
+    let observed = current.metadata()?;
+    let listed = parent.metadata()?;
+    let identity = (expected.dev(), expected.ino());
+    if identity != (observed.dev(), observed.ino()) || identity != (listed.dev(), listed.ino()) {
+        return Err(io::Error::other("snapshot parent changed during admission"));
     }
     Ok(())
 }
@@ -385,7 +437,7 @@ fn confirm_destination(
     Ok(())
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", target_vendor = "apple", windows)))]
 fn confirm_destination(_: &File, _: &File, _: &Path, _: &StagedIdentity) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
@@ -393,7 +445,7 @@ fn confirm_destination(_: &File, _: &File, _: &Path, _: &StagedIdentity) -> io::
 #[cfg(unix)]
 fn validate_destination_name(destination: &Path) -> io::Result<()> {
     use std::os::unix::ffi::OsStrExt;
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_vendor = "apple"))]
     if usize::try_from(libc::PATH_MAX).is_ok_and(|limit| destination.as_os_str().len() >= limit) {
         return Err(io::Error::from_raw_os_error(libc::ENAMETOOLONG));
     }
@@ -682,8 +734,8 @@ fn validate_record_list<'a>(
     Ok(())
 }
 
+#[cfg(not(target_vendor = "apple"))]
 fn baseline_profile(path: &Path) -> io::Result<Option<(u8, decision::ReaderPartition, File)>> {
-    use std::io::Read;
     let mut options = File::options();
     options.read(true);
     #[cfg(target_os = "linux")]
@@ -691,10 +743,35 @@ fn baseline_profile(path: &Path) -> io::Result<Option<(u8, decision::ReaderParti
         use std::os::unix::fs::OpenOptionsExt;
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY);
     }
-    let mut file = match options.open(path) {
+    let file = match options.open(path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         result => result?,
     };
+    baseline_profile_file(file)
+}
+
+#[cfg(target_vendor = "apple")]
+fn baseline_profile_at(
+    parent: &File,
+    name: &std::ffi::OsStr,
+) -> io::Result<Option<(u8, decision::ReaderPartition, File)>> {
+    use rustix::fs::{Mode, OFlags, openat};
+    let file = match openat(
+        parent,
+        name,
+        OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::NOCTTY,
+        Mode::empty(),
+    ) {
+        Err(rustix::io::Errno::NOENT) => return Ok(None),
+        result => File::from(result?),
+    };
+    baseline_profile_file(file)
+}
+
+fn baseline_profile_file(
+    mut file: File,
+) -> io::Result<Option<(u8, decision::ReaderPartition, File)>> {
+    use std::io::Read;
     let metadata = file.metadata()?;
     if !metadata.is_file() {
         return Err(io::Error::new(
@@ -702,7 +779,7 @@ fn baseline_profile(path: &Path) -> io::Result<Option<(u8, decision::ReaderParti
             "snapshot is not a regular file",
         ));
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_vendor = "apple"))]
     require_publisher_control(&metadata)?;
     const MAX_CBOR_HEAD: usize = 9;
     const MAX_DIRECTORY: usize =
@@ -817,7 +894,7 @@ fn read_typed_frame<'a>(
     })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 fn require_publisher_control(metadata: &std::fs::Metadata) -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
     if metadata.uid() != rustix::process::geteuid().as_raw() || metadata.mode() & 0o022 != 0 {
@@ -829,7 +906,7 @@ fn require_publisher_control(metadata: &std::fs::Metadata) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", target_vendor = "apple", windows))]
 fn destination_parent(destination: &Path) -> &Path {
     match destination.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
@@ -837,7 +914,7 @@ fn destination_parent(destination: &Path) -> &Path {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 fn open_directory(destination: &Path) -> io::Result<File> {
     use std::os::unix::fs::OpenOptionsExt;
     let directory = std::fs::OpenOptions::new()
@@ -857,7 +934,7 @@ fn open_directory(destination: &Path) -> io::Result<File> {
     Ok(directory)
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", target_vendor = "apple", windows)))]
 fn open_directory(_: &Path) -> io::Result<File> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
@@ -873,13 +950,13 @@ fn open_parent(destination: &Path) -> io::Result<(File, PathBuf)> {
         let anchored = PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd()));
         Ok((directory, anchored))
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, target_vendor = "apple"))]
     {
         let directory = open_directory(destination)?;
         let parent = std::fs::canonicalize(destination_parent(destination))?;
         Ok((directory, parent))
     }
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", target_vendor = "apple", windows)))]
     {
         let _ = destination;
         Err(io::ErrorKind::Unsupported.into())
@@ -901,7 +978,7 @@ fn staged_identity(file: &File) -> io::Result<StagedIdentity> {
     inventory_windows::file_id(file)
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_vendor = "apple")))]
 fn create_staged(prefix: &str, parent: &Path) -> io::Result<tempfile::NamedTempFile> {
     use std::os::unix::fs::PermissionsExt;
     let staged = Builder::new().prefix(prefix).tempfile_in(parent)?;
@@ -909,6 +986,146 @@ fn create_staged(prefix: &str, parent: &Path) -> io::Result<tempfile::NamedTempF
         .as_file()
         .set_permissions(std::fs::Permissions::from_mode(0o600))?;
     Ok(staged)
+}
+
+#[cfg(target_vendor = "apple")]
+struct StagedAt {
+    file: File,
+    parent: File,
+    name: String,
+    active: bool,
+}
+
+#[cfg(target_vendor = "apple")]
+impl StagedAt {
+    fn as_file(&self) -> &File {
+        &self.file
+    }
+
+    fn as_file_mut(&mut self) -> &mut File {
+        &mut self.file
+    }
+}
+
+#[cfg(target_vendor = "apple")]
+impl Drop for StagedAt {
+    fn drop(&mut self) {
+        if self.active
+            && self.file.metadata().is_ok_and(|identity| {
+                matches!(
+                    matches_staged_at(&self.parent, self.name.as_ref(), &identity),
+                    Ok(true)
+                )
+            })
+        {
+            let _cleanup = rustix::fs::unlinkat(
+                &self.parent,
+                self.name.as_str(),
+                rustix::fs::AtFlags::empty(),
+            );
+        }
+    }
+}
+
+#[cfg(target_vendor = "apple")]
+fn create_staged_at(prefix: &str, parent: &File) -> io::Result<StagedAt> {
+    use rustix::fs::{Mode, OFlags, openat};
+    let cleanup_parent = parent.try_clone()?;
+    for _ in 0..128 {
+        let nonce = NEXT_STAGE_ID
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+                current.checked_add(1)
+            })
+            .map_err(|_| io::Error::other("snapshot staging identity exhausted"))?;
+        let name = format!("{prefix}-{}-{nonce}", std::process::id());
+        match openat(
+            parent,
+            name.as_str(),
+            OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::WRONLY | OFlags::CLOEXEC,
+            Mode::RUSR | Mode::WUSR,
+        ) {
+            Ok(file) => {
+                return Ok(StagedAt {
+                    file: File::from(file),
+                    parent: cleanup_parent,
+                    name,
+                    active: true,
+                });
+            }
+            Err(rustix::io::Errno::EXIST) => continue,
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "could not reserve a snapshot staging name",
+    ))
+}
+
+#[cfg(target_vendor = "apple")]
+fn matches_staged_at(
+    parent: &File,
+    name: &std::ffi::OsStr,
+    expected: &StagedIdentity,
+) -> io::Result<bool> {
+    use rustix::fs::{AtFlags, statat};
+    use std::os::unix::fs::MetadataExt;
+
+    match statat(parent, name, AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(found) => {
+            Ok(stat_field_matches(found.st_dev, expected.dev()) && found.st_ino == expected.ino())
+        }
+        Err(rustix::io::Errno::NOENT) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
+#[cfg(target_vendor = "apple")]
+fn publish_staged_at(
+    staged: &mut StagedAt,
+    parent: &File,
+    target: &std::ffi::OsStr,
+    replace: bool,
+    expected: &StagedIdentity,
+) -> Result<(), PublishError> {
+    use rustix::fs::{RenameFlags, renameat, renameat_with};
+    use std::os::unix::fs::MetadataExt;
+    if expected.nlink() != 1
+        || !matches_staged_at(parent, staged.name.as_ref(), expected)
+            .map_err(PublishError::BeforeRename)?
+    {
+        return Err(PublishError::BeforeRename(io::Error::other(
+            "snapshot staging file changed",
+        )));
+    }
+    let renamed = if replace {
+        renameat(parent, staged.name.as_str(), parent, target)
+    } else {
+        renameat_with(
+            parent,
+            staged.name.as_str(),
+            parent,
+            target,
+            RenameFlags::NOREPLACE,
+        )
+    };
+    match renamed {
+        Ok(()) => {
+            staged.active = false;
+            Ok(())
+        }
+        Err(error) => {
+            if matches!(
+                matches_staged_at(parent, staged.name.as_ref(), expected),
+                Ok(true)
+            ) && matches!(matches_staged_at(parent, target, expected), Ok(false))
+            {
+                Err(PublishError::BeforeRename(error.into()))
+            } else {
+                Err(PublishError::DurabilityUnknown(error.into()))
+            }
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -920,7 +1137,7 @@ fn create_staged(prefix: &str, parent: &Path) -> io::Result<tempfile::NamedTempF
     })
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_vendor = "apple")))]
 fn replace_file(
     staged: tempfile::NamedTempFile,
     target: &Path,

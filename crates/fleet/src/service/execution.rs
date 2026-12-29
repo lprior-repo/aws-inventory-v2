@@ -94,6 +94,7 @@ async fn execute(
     let transport_before = runner.transport();
     let writer_before = runner.writer_statistics();
     let result = crate::run_parallel(plan, shard, runner, cancel.clone()).await;
+    let cancelled = cancel.is_cancelled();
     let flushed = runner.flush_writer().await;
     done.cancel();
     monitor::join_all(&mut tasks).await?;
@@ -104,13 +105,7 @@ async fn execute(
     }
     let (state, code, report) = match result {
         Ok(mut fleet) => {
-            let state = if cancel.is_cancelled() {
-                JobState::Cancelled
-            } else if fleet.complete {
-                JobState::Complete
-            } else {
-                JobState::Partial
-            };
+            let state = successful_state(fleet.complete, cancelled);
             fleet.transport = None;
             fleet.quota = Some(runner.quota_statistics());
             let report = Report::encode(
@@ -148,8 +143,31 @@ async fn execute(
     .state)
 }
 
+fn successful_state(complete: bool, cancelled: bool) -> JobState {
+    if cancelled {
+        JobState::Cancelled
+    } else if complete {
+        JobState::Complete
+    } else {
+        JobState::Partial
+    }
+}
+
 fn increment(value: u64) -> Result<u64> {
     value
         .checked_add(1)
         .ok_or(Error::Invalid("service counter overflow"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::successful_state;
+    use inventory_control::JobState;
+
+    #[test]
+    fn a_cancellation_after_execution_return_does_not_reclassify_success() {
+        assert_eq!(successful_state(true, false), JobState::Complete);
+        assert_eq!(successful_state(false, false), JobState::Partial);
+        assert_eq!(successful_state(true, true), JobState::Cancelled);
+    }
 }

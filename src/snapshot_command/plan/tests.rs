@@ -1,21 +1,9 @@
 use super::*;
 use inventory_assessment::snapshot::s08;
 use proptest::prelude::*;
-use std::fmt;
 use std::process::ExitCode;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
-
-#[derive(Debug)]
-struct TestError(String);
-
-impl fmt::Display for TestError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0)
-    }
-}
-
-impl std::error::Error for TestError {}
 
 const CATALOG: &[u8] = b"reviewed catalog bytes";
 const DIGEST: [u8; 32] = [7; 32];

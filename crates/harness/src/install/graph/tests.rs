@@ -1,6 +1,6 @@
 use super::archive::{Entry, Kind, parse, validate};
 use super::download::existing;
-use super::{MAX_EXTRACT, MAX_MEMBERS, valid_jobs};
+use super::{MAX_EXTRACT, MAX_MEMBERS};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -18,13 +18,6 @@ fn link(name: &str, target: &str) -> Entry {
         size: 0,
         name: name.to_owned(),
     }
-}
-
-#[test]
-fn jobs_are_bounded_to_one_through_eight() {
-    assert!(!valid_jobs(0));
-    assert!((1..=8).all(valid_jobs));
-    assert!(!valid_jobs(9));
 }
 
 #[test]

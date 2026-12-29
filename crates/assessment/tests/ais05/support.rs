@@ -1,3 +1,8 @@
+#![allow(
+    dead_code,
+    reason = "Integration targets import different subsets of this fixture"
+)]
+
 use inventory_assessment::snapshot::s01::{SectionDirectory, SectionKind};
 use inventory_assessment::snapshot::s05::{
     BoundContext, CodecError, Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference,
@@ -11,6 +16,10 @@ use proptest::test_runner::TestCaseError;
 
 #[path = "../../test_support/reference_records.rs"]
 mod reference_records;
+#[allow(
+    unused_imports,
+    reason = "Integration targets consume different re-exports"
+)]
 pub(crate) use reference_records::{
     ACCOUNT, complete_authority, endpoint_evidence, observation_for_endpoint, record_for_term,
     wildcard_grant, write_directory_header,

@@ -17,7 +17,7 @@ use protocol::{
     rust_string_literal,
 };
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
+use std::fmt;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,41 +26,58 @@ pub struct GeneratedFile {
     pub contents: String,
 }
 
+pub(crate) fn emit_line(out: &mut String, args: fmt::Arguments<'_>) {
+    if fmt::Write::write_fmt(out, args).is_err() {
+        return;
+    }
+    out.push('\n');
+}
+
 pub fn generate_service_module(service: &ServiceModel) -> Result<String, CodegenError> {
     let mut out = String::with_capacity(4096);
-    let _ = writeln!(
-        out,
-        "use aws_wire::{{Protocol, WireContext, WireError, WireInput, WirePage}};"
+    emit_line(
+        &mut out,
+        format_args!("use aws_wire::{{Protocol, WireContext, WireError, WireInput, WirePage}};"),
     );
-    let _ = writeln!(out);
-    let _ = writeln!(
-        out,
-        "pub const CATALOG_NAME: &str = {};",
-        rust_string_literal(&service.catalog_name)
+    emit_line(&mut out, format_args!(""));
+    emit_line(
+        &mut out,
+        format_args!(
+            "pub const CATALOG_NAME: &str = {};",
+            rust_string_literal(&service.catalog_name)
+        ),
     );
-    let _ = writeln!(
-        out,
-        "pub const SERVICE_NAME: &str = {};",
-        rust_string_literal(&service.service_name)
+    emit_line(
+        &mut out,
+        format_args!(
+            "pub const SERVICE_NAME: &str = {};",
+            rust_string_literal(&service.service_name)
+        ),
     );
-    let _ = writeln!(
-        out,
-        "pub const ENDPOINT_PREFIX: &str = {};",
-        rust_string_literal(&service.endpoint_prefix)
+    emit_line(
+        &mut out,
+        format_args!(
+            "pub const ENDPOINT_PREFIX: &str = {};",
+            rust_string_literal(&service.endpoint_prefix)
+        ),
     );
-    let _ = writeln!(
-        out,
-        "pub const SIGNING_NAME: &str = {};",
-        rust_string_literal(&service.signing_name)
+    emit_line(
+        &mut out,
+        format_args!(
+            "pub const SIGNING_NAME: &str = {};",
+            rust_string_literal(&service.signing_name)
+        ),
     );
-    let _ = writeln!(
-        out,
-        "pub const PROTOCOL: Protocol = {};",
-        service.protocol.wire_enum_variant()
+    emit_line(
+        &mut out,
+        format_args!(
+            "pub const PROTOCOL: Protocol = {};",
+            service.protocol.wire_enum_variant()
+        ),
     );
-    let _ = writeln!(out);
+    emit_line(&mut out, format_args!(""));
 
-    let _ = writeln!(out, "pub mod ops {{");
+    emit_line(&mut out, format_args!("pub mod ops {{"));
     for op in &service.operations {
         match service.protocol {
             Protocol::AwsQuery | Protocol::Ec2Query | Protocol::RestXml => {
@@ -73,47 +90,62 @@ pub fn generate_service_module(service: &ServiceModel) -> Result<String, Codegen
                 emit_cbor::emit_operation(service, op, &mut out)?;
             }
         }
-        let _ = writeln!(out);
+        emit_line(&mut out, format_args!(""));
     }
-    let _ = writeln!(out, "}}");
-    let _ = writeln!(out);
+    emit_line(&mut out, format_args!("}}"));
+    emit_line(&mut out, format_args!(""));
 
-    let _ = writeln!(out, "pub fn supports(operation: &str) -> bool {{");
-    let _ = writeln!(out, "    match operation {{");
-    for op in &service.operations {
-        let _ = writeln!(out, "        {} => true,", rust_string_literal(&op.name));
-    }
-    let _ = writeln!(out, "        _ => false,");
-    let _ = writeln!(out, "    }}");
-    let _ = writeln!(out, "}}");
-    let _ = writeln!(out);
-
-    let _ = writeln!(
-        out,
-        "pub fn invoke(ctx: &mut WireContext<'_>, operation: &str, input: &WireInput<'_>) -> Result<WirePage, WireError> {{"
+    emit_line(
+        &mut out,
+        format_args!("pub fn supports(operation: &str) -> bool {{"),
     );
-    let _ = writeln!(out, "    match operation {{");
+    emit_line(&mut out, format_args!("    match operation {{"));
+    for op in &service.operations {
+        emit_line(
+            &mut out,
+            format_args!("        {} => true,", rust_string_literal(&op.name)),
+        );
+    }
+    emit_line(&mut out, format_args!("        _ => false,"));
+    emit_line(&mut out, format_args!("    }}"));
+    emit_line(&mut out, format_args!("}}"));
+    emit_line(&mut out, format_args!(""));
+
+    emit_line(
+        &mut out,
+        format_args!(
+            "pub fn invoke(ctx: &mut WireContext<'_>, operation: &str, input: &WireInput<'_>) -> Result<WirePage, WireError> {{"
+        ),
+    );
+    emit_line(&mut out, format_args!("    match operation {{"));
     for op in &service.operations {
         let op_lit = rust_string_literal(&op.name);
         let mod_name = &op.module_name;
-        let _ = writeln!(out, "        {op_lit} => {{");
-        let _ = writeln!(
-            out,
-            "            let req = ops::{mod_name}::encode_request(input)?;"
+        emit_line(&mut out, format_args!("        {op_lit} => {{"));
+        emit_line(
+            &mut out,
+            format_args!("            let req = ops::{mod_name}::encode_request(input)?;"),
         );
-        let _ = writeln!(
-            out,
-            "            let body = ctx.execute(ENDPOINT_PREFIX, SIGNING_NAME, PROTOCOL, &req)?;"
+        emit_line(
+            &mut out,
+            format_args!(
+                "            let body = ctx.execute(ENDPOINT_PREFIX, SIGNING_NAME, PROTOCOL, &req)?;"
+            ),
         );
-        let _ = writeln!(out, "            ops::{mod_name}::decode_response(&body)");
-        let _ = writeln!(out, "        }}");
+        emit_line(
+            &mut out,
+            format_args!("            ops::{mod_name}::decode_response(&body)"),
+        );
+        emit_line(&mut out, format_args!("        }}"));
     }
-    let _ = writeln!(
-        out,
-        "        _ => Err(WireError::unsupported_operation(CATALOG_NAME, operation)),"
+    emit_line(
+        &mut out,
+        format_args!(
+            "        _ => Err(WireError::unsupported_operation(CATALOG_NAME, operation)),"
+        ),
     );
-    let _ = writeln!(out, "    }}");
-    let _ = writeln!(out, "}}");
+    emit_line(&mut out, format_args!("    }}"));
+    emit_line(&mut out, format_args!("}}"));
 
     Ok(out)
 }
@@ -125,74 +157,93 @@ pub fn generate_dispatch(
     let mut out = String::with_capacity(4096);
     let total_ops: usize = services.iter().map(|s| s.operations.len()).sum();
 
-    let _ = writeln!(out, "pub mod services;");
-    let _ = writeln!(out);
-    let _ = writeln!(
-        out,
-        "use aws_wire::{{Protocol, WireContext, WireError, WireInput, WirePage}};"
+    emit_line(&mut out, format_args!("pub mod services;"));
+    emit_line(&mut out, format_args!(""));
+    emit_line(
+        &mut out,
+        format_args!("use aws_wire::{{Protocol, WireContext, WireError, WireInput, WirePage}};"),
     );
-    let _ = writeln!(out);
-    let _ = writeln!(out, "pub const SERVICE_COUNT: usize = {};", services.len());
-    let _ = writeln!(out, "pub const OPERATION_COUNT: usize = {total_ops};");
-    let _ = writeln!(
-        out,
-        "pub const PUBLISHED_CATALOG_COUNT: usize = {};",
-        published.len()
+    emit_line(&mut out, format_args!(""));
+    emit_line(
+        &mut out,
+        format_args!("pub const SERVICE_COUNT: usize = {};", services.len()),
     );
-    let _ = writeln!(out);
+    emit_line(
+        &mut out,
+        format_args!("pub const OPERATION_COUNT: usize = {total_ops};"),
+    );
+    emit_line(
+        &mut out,
+        format_args!(
+            "pub const PUBLISHED_CATALOG_COUNT: usize = {};",
+            published.len()
+        ),
+    );
+    emit_line(&mut out, format_args!(""));
 
-    let _ = writeln!(out, "pub fn supports(service: &str, op: &str) -> bool {{");
-    let _ = writeln!(out, "    match service {{");
+    emit_line(
+        &mut out,
+        format_args!("pub fn supports(service: &str, op: &str) -> bool {{"),
+    );
+    emit_line(&mut out, format_args!("    match service {{"));
     for svc in services {
-        let _ = writeln!(
-            out,
-            "        {} => services::{}::supports(op),",
-            rust_string_literal(&svc.catalog_name),
-            svc.module_ident
+        emit_line(
+            &mut out,
+            format_args!(
+                "        {} => services::{}::supports(op),",
+                rust_string_literal(&svc.catalog_name),
+                svc.module_ident
+            ),
         );
     }
-    let _ = writeln!(out, "        _ => false,");
-    let _ = writeln!(out, "    }}");
-    let _ = writeln!(out, "}}");
-    let _ = writeln!(out);
+    emit_line(&mut out, format_args!("        _ => false,"));
+    emit_line(&mut out, format_args!("    }}"));
+    emit_line(&mut out, format_args!("}}"));
+    emit_line(&mut out, format_args!(""));
 
-    let _ = writeln!(
-        out,
-        "pub fn protocol_of(service: &str) -> Option<Protocol> {{"
+    emit_line(
+        &mut out,
+        format_args!("pub fn protocol_of(service: &str) -> Option<Protocol> {{"),
     );
-    let _ = writeln!(out, "    match service {{");
+    emit_line(&mut out, format_args!("    match service {{"));
     for svc in services {
-        let _ = writeln!(
-            out,
-            "        {} => Some(services::{}::PROTOCOL),",
-            rust_string_literal(&svc.catalog_name),
-            svc.module_ident
+        emit_line(
+            &mut out,
+            format_args!(
+                "        {} => Some(services::{}::PROTOCOL),",
+                rust_string_literal(&svc.catalog_name),
+                svc.module_ident
+            ),
         );
     }
-    let _ = writeln!(out, "        _ => None,");
-    let _ = writeln!(out, "    }}");
-    let _ = writeln!(out, "}}");
-    let _ = writeln!(out);
+    emit_line(&mut out, format_args!("        _ => None,"));
+    emit_line(&mut out, format_args!("    }}"));
+    emit_line(&mut out, format_args!("}}"));
+    emit_line(&mut out, format_args!(""));
 
-    let _ = writeln!(
-        out,
-        "pub fn invoke(ctx: &mut WireContext<'_>, service: &str, op: &str, input: &WireInput<'_>) -> Result<WirePage, WireError> {{"
+    emit_line(
+        &mut out,
+        format_args!(
+            "pub fn invoke(ctx: &mut WireContext<'_>, service: &str, op: &str, input: &WireInput<'_>) -> Result<WirePage, WireError> {{"
+        ),
     );
-    let _ = writeln!(out, "    match service {{");
+    emit_line(&mut out, format_args!("    match service {{"));
     for svc in services {
-        let _ = writeln!(
-            out,
-            "        {} => services::{}::invoke(ctx, op, input),",
-            rust_string_literal(&svc.catalog_name),
-            svc.module_ident
+        emit_line(
+            &mut out,
+            format_args!(
+                "        {} => services::{}::invoke(ctx, op, input),",
+                rust_string_literal(&svc.catalog_name),
+                svc.module_ident
+            ),
         );
     }
-    let _ = writeln!(
-        out,
-        "        _ => Err(WireError::unsupported_service(service)),"
+    emit_line(
+        &mut out,
+        format_args!("        _ => Err(WireError::unsupported_service(service)),"),
     );
-    let _ = writeln!(out, "    }}");
-    let _ = writeln!(out, "}}");
+    emit_line(&mut out, format_args!("    }}"));
+    emit_line(&mut out, format_args!("}}"));
 
     Ok(out)
 }
@@ -232,7 +283,7 @@ pub fn generate_workspace(
 
     for svc in &parsed_services {
         let source = generate_service_module(svc)?;
-        let _ = writeln!(mod_rs, "pub mod {};", svc.module_ident);
+        emit_line(&mut mod_rs, format_args!("pub mod {};", svc.module_ident));
         files.push(GeneratedFile {
             path: PathBuf::from(format!("services/{}.rs", svc.module_ident)),
             contents: source,

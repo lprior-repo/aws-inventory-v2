@@ -1,13 +1,14 @@
+#[cfg(any(target_os = "linux", windows))]
 use std::collections::{HashMap, VecDeque};
 use std::io;
-#[cfg(unix)]
-use std::io::Write;
 use std::net::SocketAddr;
+#[cfg(any(target_os = "linux", windows))]
 use std::time::Duration;
 
 use thiserror::Error;
 #[cfg(target_os = "linux")]
 use tracing::warn;
+#[cfg(any(target_os = "linux", windows))]
 use tracing::{debug, trace};
 
 use crate::bufpool::{BufPool, BufPoolConfig, BufPoolError, OwnedBuf};
@@ -20,6 +21,8 @@ use io_uring::{IoUring, opcode, squeue, types};
 
 #[cfg(windows)]
 mod iocp;
+#[cfg(not(any(target_os = "linux", windows)))]
+mod unsupported;
 #[cfg(windows)]
 use windows_sys::Win32::Networking::WinSock::LPFN_CONNECTEX;
 
@@ -91,8 +94,28 @@ pub enum IoError {
     #[error("invalid reactor configuration: {0}")]
     InvalidConfig(String),
 
-    #[error("io_uring reactor is only supported on Linux")]
+    #[error("the native reactor requires Linux or Windows")]
     UnsupportedPlatform,
+}
+
+#[derive(Debug, Error)]
+#[error("{error}")]
+pub struct BufferIoError {
+    pub buffer: Option<OwnedBuf>,
+    #[source]
+    pub error: IoError,
+}
+
+impl From<IoError> for BufferIoError {
+    fn from(error: IoError) -> Self {
+        Self { buffer: None, error }
+    }
+}
+
+impl From<(OwnedBuf, IoError)> for BufferIoError {
+    fn from((buffer, error): (OwnedBuf, IoError)) -> Self {
+        Self { buffer: Some(buffer), error }
+    }
 }
 
 impl IoError {
@@ -361,9 +384,13 @@ pub struct UringReactor {
     conns: HashMap<ConnId, ConnEntry>,
     #[cfg(any(target_os = "linux", windows))]
     ops: HashMap<OpId, InFlightOp>,
+    #[cfg(any(target_os = "linux", windows))]
     ready_queue: VecDeque<Completion>,
+    #[cfg(any(target_os = "linux", windows))]
     raw_cqes: Vec<(u64, i32)>,
+    #[cfg(any(target_os = "linux", windows))]
     next_conn_id: u64,
+    #[cfg(any(target_os = "linux", windows))]
     next_op_id: u64,
     #[cfg(target_os = "linux")]
     pending_sqes: usize,
@@ -440,7 +467,8 @@ impl UringReactor {
     }
 
     #[cfg(not(any(target_os = "linux", windows)))]
-    pub fn new(_config: ReactorConfig) -> Result<Self, IoError> {
+    pub fn new(config: ReactorConfig) -> Result<Self, IoError> {
+        config.validate()?;
         Err(IoError::UnsupportedPlatform)
     }
 
@@ -549,12 +577,14 @@ impl UringReactor {
         Err(IoError::UnsupportedPlatform)
     }
 
+    #[cfg(any(target_os = "linux", windows))]
     fn alloc_conn_id(&mut self) -> ConnId {
         let id = ConnId(self.next_conn_id);
         self.next_conn_id = self.next_conn_id.wrapping_add(1).max(1);
         id
     }
 
+    #[cfg(any(target_os = "linux", windows))]
     fn alloc_op_id(&mut self) -> OpId {
         let id = OpId(self.next_op_id);
         self.next_op_id = self.next_op_id.wrapping_add(1).max(1);
@@ -1023,7 +1053,7 @@ impl UringReactor {
                     if let Some(entry) = self.ops.get_mut(&timeout_op) {
                         entry.callback = Some(Box::new(|_| {}));
                     }
-                    let _ = self.flush();
+                    drop(self.flush());
                 }
                 return Ok(found);
             }
@@ -1073,7 +1103,7 @@ impl UringReactor {
                 }
                 if !deadline_cancelled {
                     deadline_cancelled = true;
-                    let _ = self.submit_cancel_inner(deadline, None);
+                    drop(self.submit_cancel_inner(deadline, None));
                 }
             } else if deadline_fired {
                 return false;
@@ -1296,37 +1326,20 @@ impl UringSocket {
         &self,
         reactor: &mut UringReactor,
         mut buf: OwnedBuf,
-    ) -> Result<OwnedBuf, (OwnedBuf, IoError)> {
+    ) -> Result<OwnedBuf, BufferIoError> {
         let max_steps = buf.len();
         for _ in 0..max_steps {
             if buf.is_empty() {
                 break;
             }
             let op_id = reactor.submit_send(self.conn_id, buf)?;
-            let completion = match reactor.wait_for_op(op_id) {
-                Ok(c) => c,
-                Err(err) => match reactor.acquire_buf() {
-                    Ok(b) => return Err((b, err)),
-                    Err(_) => {
-                        return Err((
-                            match reactor.buf_pool().try_acquire() {
-                                Some(b) => b,
-                                None => {
-                                    return self.send_all_err_fallback(reactor, err);
-                                }
-                            },
-                            err,
-                        ));
-                    }
-                },
-            };
-
+            let completion = reactor.wait_for_op(op_id)?;
             match completion.kind {
                 CompletionKind::Send {
                     buf: returned,
                     result: Ok(0),
                     ..
-                } => return Err((returned, IoError::Closed)),
+                } => return Err((returned, IoError::Closed).into()),
                 CompletionKind::Send {
                     buf: returned,
                     result: Ok(_),
@@ -1338,13 +1351,8 @@ impl UringSocket {
                     buf: returned,
                     result: Err(err),
                     ..
-                } => return Err((returned, err)),
-                _ => {
-                    if let Ok(b) = reactor.acquire_buf() {
-                        return Err((b, IoError::Closed));
-                    }
-                    return self.send_all_err_fallback(reactor, IoError::Closed);
-                }
+                } => return Err((returned, err).into()),
+                _ => return Err(IoError::Closed.into()),
             }
         }
         Ok(buf)
@@ -1369,7 +1377,7 @@ impl UringSocket {
                 break;
             };
             buf.extend_from_slice(chunk)?;
-            buf = self.send_all(reactor, buf).map_err(|(_, err)| err)?;
+            buf = self.send_all(reactor, buf).map_err(|failure| failure.error)?;
             data = data.get(chunk_len..).unwrap_or(&[]);
         }
         Ok(())
@@ -1380,23 +1388,9 @@ impl UringSocket {
         &self,
         reactor: &mut UringReactor,
         buf: OwnedBuf,
-    ) -> Result<(OwnedBuf, usize), (OwnedBuf, IoError)> {
+    ) -> Result<(OwnedBuf, usize), BufferIoError> {
         let op_id = reactor.submit_recv(self.conn_id, buf)?;
-        let completion = match reactor.wait_for_op(op_id) {
-            Ok(c) => c,
-            Err(err) => return self.recv_err_fallback(reactor, err),
-        };
-        match completion.kind {
-            CompletionKind::Recv {
-                buf, result: Ok(n), ..
-            } => Ok((buf, n)),
-            CompletionKind::Recv {
-                buf,
-                result: Err(err),
-                ..
-            } => Err((buf, err)),
-            _ => self.recv_err_fallback(reactor, IoError::Closed),
-        }
+        Self::receive_result(reactor.wait_for_op(op_id))
     }
 
     #[cfg(any(target_os = "linux", windows))]
@@ -1405,27 +1399,17 @@ impl UringSocket {
         reactor: &mut UringReactor,
         buf: OwnedBuf,
         timeout: Duration,
-    ) -> Result<(OwnedBuf, usize), (OwnedBuf, IoError)> {
+    ) -> Result<(OwnedBuf, usize), BufferIoError> {
         let op_id = reactor.submit_recv(self.conn_id, buf)?;
-        match reactor.wait_for_op_timeout(op_id, timeout) {
-            Ok(Completion {
-                kind:
-                    CompletionKind::Recv {
-                        buf, result: Ok(n), ..
-                    },
-                ..
-            }) => Ok((buf, n)),
-            Ok(Completion {
-                kind:
-                    CompletionKind::Recv {
-                        buf,
-                        result: Err(err),
-                        ..
-                    },
-                ..
-            }) => Err((buf, err)),
-            Ok(_) => self.recv_err_fallback(reactor, IoError::Closed),
-            Err(err) => self.recv_err_fallback(reactor, err),
+        Self::receive_result(reactor.wait_for_op_timeout(op_id, timeout))
+    }
+
+    #[cfg(any(target_os = "linux", windows, test))]
+    fn receive_result(completion: Result<Completion, IoError>) -> Result<(OwnedBuf, usize), BufferIoError> {
+        match completion?.kind {
+            CompletionKind::Recv { buf, result: Ok(n), .. } => Ok((buf, n)),
+            CompletionKind::Recv { buf, result: Err(error), .. } => Err((buf, error).into()),
+            _ => Err(IoError::Closed.into()),
         }
     }
 
@@ -1439,44 +1423,7 @@ impl UringSocket {
         }
     }
 
-    #[cfg(any(target_os = "linux", windows))]
-    fn send_all_err_fallback(
-        &self,
-        reactor: &UringReactor,
-        err: IoError,
-    ) -> Result<OwnedBuf, (OwnedBuf, IoError)> {
-        match reactor.buf_pool().acquire() {
-            Ok(b) => Err((b, err)),
-            Err(_) => {
-                match BufPool::new(BufPoolConfig::new(1, 64).with_page_align(false))
-                    .and_then(|p| p.acquire())
-                {
-                    Ok(b) => Err((b, err)),
-                    Err(e) => {
-                        let _ = e;
-                        match reactor.buf_pool().acquire() {
-                            Ok(b) => Err((b, err)),
-                            Err(_) => {
-                                std::process::abort();
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 
-    #[cfg(any(target_os = "linux", windows))]
-    fn recv_err_fallback(
-        &self,
-        reactor: &UringReactor,
-        err: IoError,
-    ) -> Result<(OwnedBuf, usize), (OwnedBuf, IoError)> {
-        match self.send_all_err_fallback(reactor, err) {
-            Ok(b) => Ok((b, 0)),
-            Err(pair) => Err(pair),
-        }
-    }
 }
 
 #[cfg(target_os = "linux")]
@@ -1689,6 +1636,30 @@ mod tests {
             .with_ring_entries(64)
             .with_sq_batch_threshold(8);
         assert!(good.validate().is_ok());
+    }
+
+    #[test]
+    fn failed_submission_keeps_the_original_bytes_without_allocating_another_buffer() -> Result<(), IoError> {
+        let pool = BufPool::new(BufPoolConfig::new(1, 64).with_page_align(false))?;
+        let mut buf = pool.acquire()?;
+        buf.extend_from_slice(b"original")?;
+        let failure = BufferIoError::from((buf, IoError::RingFull));
+        assert!(matches!(failure.error, IoError::RingFull));
+        assert_eq!(failure.buffer.as_ref().map(OwnedBuf::as_slice), Some(b"original".as_slice()));
+        Ok(())
+    }
+
+    #[test]
+    fn unknown_send_completion_keeps_error_without_an_emergency_allocation() {
+        let error = BufferIoError::from(IoError::TimedOut);
+        assert!(error.buffer.is_none());
+        assert!(matches!(error.error, IoError::TimedOut));
+    }
+
+    #[test]
+    fn failed_receive_wait_cannot_manufacture_a_buffer_or_end_of_stream() {
+        assert!(matches!(UringSocket::receive_result(Err(IoError::Cancelled)),
+            Err(BufferIoError { buffer: None, error: IoError::Cancelled })));
     }
 
     #[test]

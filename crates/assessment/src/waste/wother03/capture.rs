@@ -250,14 +250,19 @@ fn exact_meter_value(value: f64) -> Result<u64, MeterCaptureError> {
         return Err(MeterCaptureError::InvalidMeterValue);
     }
     let bits = value.to_bits();
-    let shift = (1023_u64 + 52)
-        .checked_sub(bits >> 52)
-        .and_then(|n| u32::try_from(n).ok())
-        .ok_or(MeterCaptureError::InvalidMeterValue)?;
+    let exponent = bits >> 52;
     let significand = (bits & 0x000f_ffff_ffff_ffff) | (1_u64 << 52);
-    significand
-        .checked_shr(shift)
-        .ok_or(MeterCaptureError::InvalidMeterValue)
+    let shift = u32::try_from(exponent.abs_diff(1023 + 52))
+        .map_err(|_| MeterCaptureError::InvalidMeterValue)?;
+    if exponent >= 1023 + 64 {
+        return Err(MeterCaptureError::InvalidMeterValue);
+    }
+    if exponent >= 1023 + 52 {
+        significand.checked_shl(shift)
+    } else {
+        significand.checked_shr(shift)
+    }
+    .ok_or(MeterCaptureError::InvalidMeterValue)
 }
 
 pub const MAX_CAPTURED_ASSESSMENTS: usize = 4096;
@@ -753,5 +758,32 @@ fn optional_mode(value: Option<ValueRef<'_>>) -> Result<Option<StreamMode>, Capt
         Some(ValueRef::Text("PROVISIONED")) => Ok(Some(StreamMode::Provisioned)),
         Some(ValueRef::Text("ON_DEMAND")) => Ok(Some(StreamMode::OnDemand)),
         Some(_) => Err(CaptureError::InvalidField("StreamMode")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MeterCaptureError, exact_meter_value};
+
+    #[test]
+    fn integral_meter_values_use_the_full_unsigned_range_without_wrapping() {
+        assert_eq!(
+            exact_meter_value(9_007_199_254_740_992.0).ok(),
+            Some(1_u64 << 53)
+        );
+        assert_eq!(
+            exact_meter_value(9_223_372_036_854_775_808.0).ok(),
+            Some(1_u64 << 63)
+        );
+        assert_eq!(
+            exact_meter_value(f64::from_bits((1087_u64 << 52) - 1)).ok(),
+            Some(u64::MAX - 2047)
+        );
+        for value in [18_446_744_073_709_551_616.0, f64::MAX, -1.0, 0.25, f64::NAN] {
+            assert!(matches!(
+                exact_meter_value(value),
+                Err(MeterCaptureError::InvalidMeterValue)
+            ));
+        }
     }
 }

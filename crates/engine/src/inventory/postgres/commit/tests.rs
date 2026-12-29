@@ -143,3 +143,13 @@ mod finding_3_upsert_preserves_root_provenance {
         Ok(())
     }
 }
+
+#[path = "../../../../tests/postgres_support/mod.rs"]
+mod postgres_support;
+
+use postgres_support::{TestResult, registry};
+#[path = "../../../../tests/postgres_support/pages.rs"]
+mod pages;
+
+#[path = "tests/transactions.rs"]
+mod transactions;

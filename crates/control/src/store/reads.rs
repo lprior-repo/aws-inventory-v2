@@ -124,8 +124,7 @@ impl ControlStore {
         .bind(id.as_str())
         .bind(sql_bound)
         .fetch_optional(&self.pool)
-        .await
-        .map_err(|_| Error::Protocol("legacy report read failed"))?
+        .await?
         .ok_or(Error::ReportUnavailable)?;
         let converted = tokio::task::spawn_blocking(move || {
             let _permit = permit;

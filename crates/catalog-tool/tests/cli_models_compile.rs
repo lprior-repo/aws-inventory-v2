@@ -227,18 +227,20 @@ fn prove_catalog(
     assert!(!catalog.plans().is_empty());
     for plan in catalog.plans() {
         let key = (plan.service_name(), plan.operation_name());
-        prove_plan(key, classes.get(&key), deny, &builtin)?;
+        prove_plan(plan, classes.get(&key), deny, &builtin)?;
     }
     Ok(())
 }
 
 fn prove_plan(
-    key: (&str, &str),
+    plan: &inventory_core::catalog::runtime::CallablePlan<'_>,
     class: Option<&catalog_tool::overlay::EffectiveClass>,
     deny: &catalog_tool::classes::DenyList<'_>,
     builtin: &catalog_tool::classes::DenyList<'_>,
 ) -> TestResult {
     use catalog_tool::overlay::EffectiveClass;
+    use inventory_core::catalog::runtime::BindingSource;
+    let key = (plan.service_name(), plan.operation_name());
     assert!(
         matches!(
             class,
@@ -246,7 +248,29 @@ fn prove_plan(
         ),
         "{key:?}"
     );
-    must_allow(key, deny)?;
+    if key == ("kms", "DescribeKey") {
+        assert_eq!(class, Some(&EffectiveClass::Expand));
+        assert!(plan.branches().is_empty());
+        let [binding] = plan.bindings() else {
+            return Err("DescribeKey must bind exactly one existing key".into());
+        };
+        let BindingSource::Operation {
+            service,
+            operation,
+            path,
+        } = &binding.source
+        else {
+            return Err("DescribeKey must use a listed key ARN and never an alias".into());
+        };
+        assert_eq!((service.as_ref(), operation.as_ref()), ("kms", "ListKeys"));
+        let ([target], [source]) = (binding.path.as_ref(), path.as_ref()) else {
+            return Err("expected direct KeyId and KeyArn fields".into());
+        };
+        assert_eq!(plan.service().field_name(*target)?, "KeyId");
+        assert_eq!(plan.service().field_name(*source)?, "KeyArn");
+    } else {
+        must_allow(key, deny)?;
+    }
     must_allow(key, builtin)
 }
 

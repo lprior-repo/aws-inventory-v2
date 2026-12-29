@@ -1,7 +1,7 @@
 use super::super::{empty, name, path};
 use crate::overlay::{
-    Binding, Identity, IdentityBranch, IdentityChoice, IdentityLeaf, IdentityPredicate,
-    ItemSelector, NameError, OperationOverlay, OverlayClass, Scope,
+    Binding, Identity, IdentityBranch, IdentityChoice, IdentityField, IdentityLeaf,
+    IdentityPredicate, ItemSelector, NameError, OperationOverlay, OverlayClass, Scope,
 };
 
 type Entry = (&'static str, OperationOverlay);
@@ -186,11 +186,17 @@ fn destination_identity() -> Result<Identity, NameError> {
     Ok(Identity::Choice(IdentityChoice::Discriminated(vec![
         IdentityBranch::new(
             IdentityPredicate::Present(path("Ipv4DestinationCidrBlock")?),
-            IdentityLeaf::Key(vec![path("Ipv4DestinationCidrBlock")?]),
+            IdentityLeaf::Fields(vec![
+                IdentityField::Request(path("VirtualEdgeNetworkGatewayRouteTableId")?),
+                IdentityField::Selected(path("Ipv4DestinationCidrBlock")?),
+            ]),
         )?,
         IdentityBranch::new(
             IdentityPredicate::Present(path("Ipv6DestinationCidrBlock")?),
-            IdentityLeaf::Key(vec![path("Ipv6DestinationCidrBlock")?]),
+            IdentityLeaf::Fields(vec![
+                IdentityField::Request(path("VirtualEdgeNetworkGatewayRouteTableId")?),
+                IdentityField::Selected(path("Ipv6DestinationCidrBlock")?),
+            ]),
         )?,
     ])))
 }

@@ -210,7 +210,10 @@ fn child(
 fn port_mapping_identity() -> Result<Identity, NameError> {
     Ok(Identity::CorrelatedKey(vec![
         IdentityField::Request(MemberPath::new("AcceleratorArn")?),
+        IdentityField::Selected(MemberPath::new("EndpointGroupArn")?),
+        IdentityField::Selected(MemberPath::new("AcceleratorPort")?),
         IdentityField::Selected(MemberPath::new("EndpointId")?),
+        IdentityField::Selected(MemberPath::new("DestinationSocketAddress.IpAddress")?),
         IdentityField::Selected(MemberPath::new("DestinationSocketAddress.Port")?),
     ]))
 }

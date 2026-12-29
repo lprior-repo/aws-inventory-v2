@@ -147,37 +147,46 @@ fn length_at(p: &str) -> String {
     )
 }
 
-const ACCOUNT_BAD: &str = "((a.p2 - 5) <> 12 OR encode(substring(d.scope_key FROM 5 FOR (a.p2 - 5)::integer),'hex') !~ '^(3[0-9]){12}$')";
+const ACCOUNT_BAD: &str = "((d.p2 - 5) <> 12 OR encode(substring(d.scope_key FROM 5 FOR (d.p2 - 5)::integer),'hex') !~ '^(3[0-9]){12}$')";
 
-const REGION_BAD: &str = "((b.p3 - a.p2 - 4) > 64 OR (encode(substring(d.scope_key FROM (a.p2 + 4)::integer FOR (b.p3 - a.p2 - 4)::integer),'hex') <> '676c6f62616c' AND encode(substring(d.scope_key FROM (a.p2 + 4)::integer FOR (b.p3 - a.p2 - 4)::integer),'hex') !~ '^(6[1-9a-f]|7[0-9a])((6[1-9a-f]|7[0-9a])|2d)*2d(3[0-9])+$'))";
+const REGION_BAD: &str = "((d.p3 - d.p2 - 4) > 64 OR (encode(substring(d.scope_key FROM (d.p2 + 4)::integer FOR (d.p3 - d.p2 - 4)::integer),'hex') <> '676c6f62616c' AND encode(substring(d.scope_key FROM (d.p2 + 4)::integer FOR (d.p3 - d.p2 - 4)::integer),'hex') !~ '^(6[1-9a-f]|7[0-9a])((6[1-9a-f]|7[0-9a])|2d)*2d(3[0-9])+$'))";
 
-const SERVICE_BAD: &str = "((c.p4 - b.p3 - 4) NOT BETWEEN 1 AND 128 OR encode(substring(d.scope_key FROM (b.p3 + 4)::integer FOR (c.p4 - b.p3 - 4)::integer),'hex') !~ '^(3[0-9]|6[1-9a-f]|7[0-9a])(3[0-9]|6[1-9a-f]|7[0-9a]|2d)*$')";
+const SERVICE_BAD: &str = "((d.p4 - d.p3 - 4) NOT BETWEEN 1 AND 128 OR encode(substring(d.scope_key FROM (d.p3 + 4)::integer FOR (d.p4 - d.p3 - 4)::integer),'hex') !~ '^(3[0-9]|6[1-9a-f]|7[0-9a])(3[0-9]|6[1-9a-f]|7[0-9a]|2d)*$')";
 
-const OPERATION_BAD: &str = "((e.p5 - c.p4 - 4) NOT BETWEEN 1 AND 256 OR encode(substring(d.scope_key FROM (c.p4 + 4)::integer FOR (e.p5 - c.p4 - 4)::integer),'hex') !~ '^(4[1-9a-f]|5[0-9a]|6[1-9a-f]|7[0-9a])(4[1-9a-f]|5[0-9a]|6[1-9a-f]|7[0-9a]|3[0-9])*$')";
+const OPERATION_BAD: &str = "((d.p5 - d.p4 - 4) NOT BETWEEN 1 AND 256 OR encode(substring(d.scope_key FROM (d.p4 + 4)::integer FOR (d.p5 - d.p4 - 4)::integer),'hex') !~ '^(4[1-9a-f]|5[0-9a]|6[1-9a-f]|7[0-9a])(4[1-9a-f]|5[0-9a]|6[1-9a-f]|7[0-9a]|3[0-9])*$')";
 
 static PAGE: LazyLock<String> = LazyLock::new(|| {
     format!(
-        "WITH keys AS (\
-             SELECT d.scope_key FROM (\
-                 SELECT DISTINCT scope_key FROM inventory.scope_outcomes \
-                 WHERE ($1::bytea IS NULL OR scope_key > $1::bytea)) d \
-             CROSS JOIN LATERAL (SELECT octet_length(d.scope_key)::bigint AS n OFFSET 0) z \
-             CROSS JOIN LATERAL (SELECT CASE WHEN z.n >= 4 THEN 5 + {a} END AS p2 OFFSET 0) a \
-             CROSS JOIN LATERAL (SELECT CASE WHEN a.p2 + 3 <= z.n THEN a.p2 + 4 + {b} END AS p3 OFFSET 0) b \
-             CROSS JOIN LATERAL (SELECT CASE WHEN b.p3 + 3 <= z.n THEN b.p3 + 4 + {c} END AS p4 OFFSET 0) c \
-             CROSS JOIN LATERAL (SELECT CASE WHEN c.p4 + 3 <= z.n THEN c.p4 + 4 + {e} END AS p5 OFFSET 0) e \
-             WHERE CASE WHEN e.p5 IS NULL OR e.p5 > z.n THEN TRUE ELSE \
-                 ($2::bytea IS NULL OR substring(d.scope_key FROM 1 FOR (a.p2 - 1)::integer) = $2::bytea OR {account_bad}) \
-                 AND ($3::bytea IS NULL OR substring(d.scope_key FROM a.p2::integer FOR (b.p3 - a.p2)::integer) = $3::bytea OR {region_bad}) \
-                 AND ($4::bytea[] IS NULL OR substring(d.scope_key FROM b.p3::integer FOR (e.p5 - b.p3)::integer) = ANY($4::bytea[]) OR {service_bad} OR {operation_bad}) \
-                 AND (NOT $5::boolean OR get_byte(d.scope_key, (e.p5 - 1)::integer) <> 1) END \
+        "WITH heads AS (\
+             SELECT DISTINCT scope_key FROM inventory.scope_outcomes \
+             WHERE ($1::bytea IS NULL OR scope_key > $1::bytea)\
+         ), accounts AS (\
+             SELECT d.*,octet_length(scope_key)::bigint AS n, \
+                    CASE WHEN octet_length(scope_key) >= 4 THEN 5 + {a} END AS p2 \
+             FROM heads d OFFSET 0\
+         ), regions AS (\
+             SELECT d.*,CASE WHEN d.p2 + 3 <= d.n THEN d.p2 + 4 + {b} END AS p3 \
+             FROM accounts d OFFSET 0\
+         ), services AS (\
+             SELECT d.*,CASE WHEN d.p3 + 3 <= d.n THEN d.p3 + 4 + {c} END AS p4 \
+             FROM regions d OFFSET 0\
+         ), operations AS (\
+             SELECT d.*,CASE WHEN d.p4 + 3 <= d.n THEN d.p4 + 4 + {e} END AS p5 \
+             FROM services d OFFSET 0\
+         ), keys AS (\
+             SELECT d.scope_key FROM operations d \
+             WHERE CASE WHEN d.p5 IS NULL OR d.p5 > d.n THEN TRUE ELSE \
+                 ($2::bytea IS NULL OR substring(d.scope_key FROM 1 FOR (d.p2 - 1)::integer) = $2::bytea OR {account_bad}) \
+                 AND ($3::bytea IS NULL OR substring(d.scope_key FROM d.p2::integer FOR (d.p3 - d.p2)::integer) = $3::bytea OR {region_bad}) \
+                 AND ($4::bytea[] IS NULL OR substring(d.scope_key FROM d.p3::integer FOR (d.p5 - d.p3)::integer) = ANY($4::bytea[]) OR {service_bad} OR {operation_bad}) \
+                 AND (NOT $5::boolean OR get_byte(d.scope_key, (d.p5 - 1)::integer) <> 1) END \
              ORDER BY d.scope_key LIMIT $6) \
          SELECT k.scope_key, latest.outcome FROM keys k CROSS JOIN LATERAL ({latest}) latest \
          ORDER BY k.scope_key",
         a = length_at("1"),
-        b = length_at("a.p2"),
-        c = length_at("b.p3"),
-        e = length_at("c.p4"),
+        b = length_at("d.p2"),
+        c = length_at("d.p3"),
+        e = length_at("d.p4"),
         account_bad = ACCOUNT_BAD,
         region_bad = REGION_BAD,
         service_bad = SERVICE_BAD,

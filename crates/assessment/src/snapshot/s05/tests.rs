@@ -503,3 +503,12 @@ fn same_selector_distinguishes_equal_paths_prefixes_and_root() -> Result<(), Cod
     }
     Ok(())
 }
+
+#[test]
+fn short_reference_array_cannot_reserve_all_declared_entries() {
+    let input = [0x83, VERSION, 0x19, 1, 0, 0x99, 1, 0, 0];
+    assert!(matches!(
+        ReferenceSection::decode(&input),
+        Err(CodecError::Malformed)
+    ));
+}

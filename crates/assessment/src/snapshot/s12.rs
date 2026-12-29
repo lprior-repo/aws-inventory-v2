@@ -1,6 +1,6 @@
 use super::SnapshotIdentity;
 use super::s01::{DirectoryError, SectionCodec, SectionDirectory, SectionFrame, SectionKind};
-use super::s08::{Admission, PublishError};
+use super::s08::PublishError;
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
@@ -103,9 +103,7 @@ pub fn compose_and_publish<S: SectionSource>(
     }
     let (stream, directory_length) = seal(&payloads).map_err(ComposeError::Layout)?;
     identity
-        .publish_new(destination, &stream, directory_length, |_| {
-            Admission::<()>::Publish
-        })
+        .publish(destination, &stream, directory_length)
         .map_err(ComposeError::Publish)?;
     Ok(())
 }
@@ -115,12 +113,19 @@ const SEAL_FRAME_BOUND: u64 = 64;
 const SEAL_MAX_PASSES: usize = 4;
 
 fn seal(payloads: &[(SectionKind, u32, Vec<u8>)]) -> Result<(Vec<u8>, usize), DirectoryError> {
+    seal_with_budget(payloads, SEAL_MAX_PASSES)
+}
+
+fn seal_with_budget(
+    payloads: &[(SectionKind, u32, Vec<u8>)],
+    passes: usize,
+) -> Result<(Vec<u8>, usize), DirectoryError> {
     let frames_len = u64::try_from(payloads.len()).map_err(|_| DirectoryError::SizeLimit)?;
     let mut offset = SEAL_FRAME_BOUND
         .checked_mul(frames_len)
         .and_then(|bound| bound.checked_add(SEAL_HEADER_BOUND))
         .ok_or(DirectoryError::SizeLimit)?;
-    for _ in 0..SEAL_MAX_PASSES {
+    for _ in 0..passes {
         let mut end = offset;
         let mut required = 0_u8;
         let mut frames = Vec::with_capacity(payloads.len());
@@ -150,5 +155,5 @@ fn seal(payloads: &[(SectionKind, u32, Vec<u8>)]) -> Result<(Vec<u8>, usize), Di
         }
         offset = header;
     }
-    Err(DirectoryError::InvalidBitmap)
+    Err(DirectoryError::Encode)
 }

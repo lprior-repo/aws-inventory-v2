@@ -199,10 +199,7 @@ fn read_manifest(cur_dir: &Path, period: &str) -> Result<Vec<u8>, Refusal> {
     for entry in entries {
         let entry = entry.map_err(|error| no_manifest(error.to_string()))?;
         let name = entry.file_name();
-        if !name
-            .as_encoded_bytes()
-            .ends_with(manifest::MANIFEST_SUFFIX.as_bytes())
-        {
+        if !manifest::is_manifest_name(&name) {
             continue;
         }
         if entry
@@ -327,17 +324,17 @@ async fn read_stored_keys(
     database_env: &str,
     keys: &[CandidateKey],
 ) -> Result<BTreeSet<CandidateKey>, Refusal> {
-    let unavailable = |why: String| refuse(Reason::DbUnavailable, why);
+    let unavailable = |_| refuse(Reason::DbUnavailable, "PostgreSQL operation failed");
     let url = std::env::var(database_env)
-        .map_err(|_| unavailable(format!("set {database_env} to a PostgreSQL reader URL")))?;
+        .map_err(|_| refuse(Reason::DbUnavailable, format!("set {database_env} to a PostgreSQL reader URL")))?;
     let database = inventory_read::pg::Database::open_topology(&url, Duration::from_secs(30))
         .await
-        .map_err(|error| unavailable(error.to_string()))?;
+        .map_err(unavailable)?;
     let result = async {
         let mut snapshot = database
             .snapshot()
             .await
-            .map_err(|error| unavailable(error.to_string()))?;
+            .map_err(unavailable)?;
         let mut stored = BTreeSet::new();
         for batch in keys.chunks(inventory_read::model::MAX_PAGE_LIMIT) {
             let ids: Vec<(&str, &str, &str)> = batch
@@ -348,13 +345,13 @@ async fn read_stored_keys(
             let found = snapshot
                 .stored_resource_ids(&ids)
                 .await
-                .map_err(|error| unavailable(error.to_string()))?;
+                .map_err(unavailable)?;
             stored.extend(found);
         }
         snapshot
             .finish()
             .await
-            .map_err(|error| unavailable(error.to_string()))?;
+            .map_err(unavailable)?;
         Ok(stored)
     }
     .await;

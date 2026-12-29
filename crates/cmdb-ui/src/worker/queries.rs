@@ -91,6 +91,17 @@ pub(super) async fn prepare_refresh(state: &WorkerState) -> Result<PreparedRefre
     prepare_class(state, Filter::initial().class).await
 }
 
+fn needs_reclassification(stale: bool, configured: impl Fn(&str) -> bool) -> bool {
+    stale
+        || [
+            "CMDB_UI_EDGE_FILE",
+            "CMDB_UI_TAG_FILE",
+            "CMDB_UI_CUSTOMER_KEYS",
+        ]
+        .into_iter()
+        .any(configured)
+}
+
 pub(super) async fn prepare_class(
     state: &WorkerState,
     class: crate::data::RecordClass,
@@ -132,6 +143,7 @@ pub(super) async fn prepare_class(
             limit.as_secs()
         )
     };
+    let start = std::time::Instant::now();
     let opened = tokio::time::timeout(timeouts.refresh, async {
         let mut snapshot = source
             .database
@@ -154,7 +166,18 @@ pub(super) async fn prepare_class(
     })
     .await;
     let (mut snapshot, revision) = opened.map_err(|_| timed_out(timeouts.refresh))??;
-    let stale = state.deployed.class != class || state.deployed.is_stale(&revision);
+    let stale = needs_reclassification(
+        state.deployed.class != class || state.deployed.is_stale(&revision),
+        |key| std::env::var_os(key).is_some(),
+    );
+    report_timing(
+        if stale {
+            "snapshot_changed"
+        } else {
+            "snapshot_reused"
+        },
+        start,
+    );
     let limit = if stale {
         timeouts.classify
     } else {
@@ -182,22 +205,27 @@ async fn reclassify(
     revision: Option<inventory_read::pg::SnapshotGeneration>,
     class: crate::data::RecordClass,
 ) -> Result<PreparedRefresh, String> {
-    let mut deployed = Deployed::classify(snapshot, rule, revision).await?;
+    let start = std::time::Instant::now();
+    let supplemental = super::extra_edges::Snapshot::load()?;
+    let mut deployed = Deployed::classify(snapshot, rule, revision, &supplemental).await?;
+    report_timing("classify", start);
+    let start = std::time::Instant::now();
     let (estate, error) = if matches!(
         class,
         crate::data::RecordClass::All | crate::data::RecordClass::WithoutBenchmarks
     ) {
         deployed.select_class(snapshot, class).await?;
-        let (mut estate, error) = deployed.estate(snapshot).await;
+        let (mut estate, error) = deployed.estate(snapshot, supplemental).await;
         estate.excluded = 0;
         estate.unclassified = 0;
         (estate, error)
     } else {
         deployed.replace_rows(deployed.read_rows(snapshot).await?);
-        let result = deployed.estate(snapshot).await;
+        let result = deployed.estate(snapshot, supplemental).await;
         deployed.select_class(snapshot, class).await?;
         result
     };
+    report_timing("rows_and_edges", start);
     if error.is_some() {
         deployed.invalidate_generation();
     }
@@ -716,5 +744,18 @@ pub(super) async fn query_page(
     match postgres_group_page(&source.database, &node, &group).await {
         Ok(graph) => WorkerEvent::Graph { graph, error: None },
         Err(error) => scoped_graph_failure(&node, error),
+    }
+}
+
+#[test]
+fn database_refresh_rechecks_file_evidence_even_when_the_database_is_unchanged() {
+    assert!(!needs_reclassification(false, |_| false));
+    assert!(needs_reclassification(true, |_| false));
+    for file in [
+        "CMDB_UI_EDGE_FILE",
+        "CMDB_UI_TAG_FILE",
+        "CMDB_UI_CUSTOMER_KEYS",
+    ] {
+        assert!(needs_reclassification(false, |name| name == file));
     }
 }

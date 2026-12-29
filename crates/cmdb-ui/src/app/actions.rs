@@ -13,6 +13,9 @@ const SORT_HEADS: [(&[LiveId], SortKey, &str); 5] = [
 
 impl MatchEvent for App {
     fn handle_actions(&mut self, cx: &mut Cx, actions: &Actions) {
+        if self.handle_resource_menu(cx, actions) {
+            return;
+        }
         self.handle_tabs(cx, actions);
         self.handle_palette(cx, actions);
         self.handle_filters(cx, actions);
@@ -41,9 +44,11 @@ impl MatchEvent for App {
             }
         }
         if self.view_mode == ViewMode::Graph && self.topology_graph().is_none() {
-            if self.ui.button(cx, ids!(map_back)).clicked(actions)
-                && let Some(previous) = self.back_target()
-            {
+            if self.ui.button(cx, ids!(map_back)).clicked(actions) {
+                let Some(previous) = self.back_target() else {
+                    self.set_view_mode(cx, ViewMode::Table);
+                    return;
+                };
                 let already_selected = self
                     .table(cx)
                     .borrow::<ResourceTable>()
@@ -304,6 +309,8 @@ impl App {
             self.map_history.clear();
             self.ontology.reset_session();
             self.topology_worker.stop();
+            self.topology_worker.set_deployments(None);
+            self.topology_worker.set_deployment_count(None);
             self.topology_path = Default::default();
             self.topology_impact = Default::default();
             self.comparison_path_queued = false;
@@ -331,6 +338,13 @@ impl App {
                 || self.ui.button(cx, overview).clicked(actions)
             {
                 let mut filter = self.filter(cx);
+                let class = if class == crate::data::RecordClass::WithoutBenchmarks
+                    && filter.class == class
+                {
+                    crate::data::RecordClass::Deployed
+                } else {
+                    class
+                };
                 if filter.class != class {
                     filter.class = class;
                     self.request_filter(cx, filter);
@@ -350,18 +364,25 @@ impl App {
             self.reset_filters(cx);
         }
         if self.ui.button(cx, ids!(refresh_button)).clicked(actions) {
-            if crate::data::deployed_only() && self.view_mode == ViewMode::Table {
-                self.explore_refresh_due = true;
-                self.reset_filters(cx);
-                self.refresh_ontology(cx);
-            } else {
-                self.refresh_estate(cx);
-            }
+            self.refresh_current_view(cx);
+        }
+    }
+
+    pub(super) fn refresh_current_view(&mut self, cx: &mut Cx) {
+        if self.sql_action.is_open() {
+            self.sql_action.toggle(cx, &self.ui);
+        }
+        if crate::data::deployed_only() && self.view_mode == ViewMode::Table {
+            self.estate_reload_pending = true;
+            self.reset_filters(cx);
+            self.refresh_ontology(cx);
+        } else {
+            self.refresh_estate(cx);
         }
     }
 
     pub(super) fn refresh_estate(&mut self, cx: &mut Cx) {
-        self.explore_refresh_due = true;
+        self.estate_reload_pending = true;
         self.request_page(cx);
         self.refresh_ontology(cx);
         if let Some(mut operations) = self
@@ -375,6 +396,10 @@ impl App {
 
     pub(super) fn handle_filters(&mut self, cx: &mut Cx, actions: &Actions) {
         for controls in &FACET_CONTROLS {
+            if self.ui.button(cx, controls.browse).clicked(actions) {
+                self.open_command_palette(cx, Some(controls.facet));
+                return;
+            }
             for (index, &(button, _, _)) in controls.chips.iter().enumerate() {
                 if !self.ui.button(cx, button).clicked(actions) {
                     continue;
@@ -417,6 +442,20 @@ impl App {
     }
 
     pub(super) fn handle_tag_filter(&mut self, cx: &mut Cx, actions: &Actions) {
+        let clear = self.ui.button(cx, ids!(clear_tags)).clicked(actions);
+        if clear || self.ui.button(cx, ids!(remove_last_tag)).clicked(actions) {
+            let mut filter = self.filter(cx);
+            if clear {
+                filter.required_tags.clear();
+                filter.tag = None;
+            } else {
+                filter.remove_last_tag();
+            }
+            if self.request_filter(cx, filter.clone()) {
+                self.sync_filter_inputs(cx, &filter);
+            }
+            return;
+        }
         let key = self.ui.text_input(cx, ids!(tag_key_input));
         let value = self.ui.text_input(cx, ids!(tag_value_input));
         let exact = self.ui.check_box(cx, ids!(tag_value_exact));
@@ -495,9 +534,16 @@ impl AppMain for App {
         if self.shutting_down {
             return;
         }
-        if let Event::MouseDown(mouse) = event
-            && self.drill_mouse(cx, mouse)
+        if let Event::KeyDown(key) = event
+            && key.key_code == KeyCode::F10
+            && key.modifiers.shift
         {
+            if !self.palette_open(cx) && !self.ui.menu_layer(cx, ids!(menus)).is_open() {
+                self.open_selected_menu(cx);
+            }
+            return;
+        }
+        if self.drill_event(cx, event) {
             return;
         }
         self.prepare_event(cx, event);
@@ -525,6 +571,9 @@ impl App {
         let Event::KeyDown(key) = event else {
             return;
         };
+        if self.ui.menu_layer(cx, ids!(menus)).is_open() {
+            return;
+        }
         if key.key_code == KeyCode::KeyK
             && (key.modifiers.control || key.modifiers.logo)
             && !key.modifiers.alt
@@ -621,6 +670,12 @@ impl App {
             let open = self.explore_panel_open();
             self.window_width = change.new_geom.inner_size.x;
             self.window_height = change.new_geom.inner_size.y;
+            let mut search = self.ui.view(cx, ids!(search_box));
+            let width = (self.window_width - 1090.0).clamp(176.0, 350.0);
+            script_apply_eval!(cx, search, {width: #(width)});
+            let mut panel = self.ui.view(cx, ids!(ontology_panel));
+            let panel_width = (self.window_width * 0.265).clamp(300.0, 378.0);
+            script_apply_eval!(cx, panel, {width: #(panel_width)});
             let known = self.window_width > 0.0 && self.window_height > 0.0;
             let small = super::exploration::compact(self.window_width, self.window_height);
             if known && small != self.hint_in_footer {

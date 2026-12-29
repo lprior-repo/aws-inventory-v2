@@ -10,8 +10,9 @@ use inventory_core::catalog::Catalog;
 use inventory_core::inventory::ResourceKey;
 use inventory_core::record::MAX_RECORD_BYTES;
 use inventory_deployment::{ClassifyError, Deployment, Evidence, Stored};
-use inventory_read::model::{GraphNode, MAX_PAGE_LIMIT, resource_key};
+use inventory_read::model::{GraphEdge, GraphNode, MAX_PAGE_LIMIT, resource_key};
 use inventory_read::pg::{RecordRef, RecordVisitError, SnapshotGeneration};
+use inventory_relationships::tags::TagQuery;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 pub type DeploymentRule =
@@ -27,6 +28,31 @@ pub(super) const NO_CATALOG: &str =
 pub(super) const UNREADABLE_CATALOG: &str =
     "Can't tell which resources are deployed · This database's AWS service catalog can't be read.";
 
+struct ClassificationInput {
+    identity: [Box<str>; 4],
+    record: Box<[u8]>,
+}
+
+impl ClassificationInput {
+    fn capture(row: Stored<'_>) -> Self {
+        Self {
+            identity: [row.account, row.region, row.kind, row.id].map(Box::from),
+            record: Box::from(row.record),
+        }
+    }
+
+    fn stored(&self) -> Stored<'_> {
+        let [account, region, kind, id] = &self.identity;
+        Stored {
+            account,
+            region,
+            kind,
+            id,
+            record: &self.record,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Deployed {
     pub(super) class: crate::data::RecordClass,
@@ -38,6 +64,7 @@ pub(super) struct Deployed {
     unreadable: u64,
     records: std::sync::Arc<Vec<inventory_assessment::evidence::estate::EstateRecord>>,
     unavailable: Option<&'static str>,
+    observed_links: Vec<GraphEdge>,
     rows: std::sync::Arc<Vec<Row>>,
 }
 
@@ -64,6 +91,10 @@ impl Deployed {
 
     pub(super) fn is_stale(&self, generation: &Option<SnapshotGeneration>) -> bool {
         generation.is_none() || &self.generation != generation
+    }
+
+    pub(super) fn can_filter(&self, class: crate::data::RecordClass) -> bool {
+        self.generation.is_some() && self.unavailable.is_none() && self.class == class
     }
 
     pub(super) fn invalidate_generation(&mut self) {
@@ -95,6 +126,7 @@ impl Deployed {
         snapshot: &mut DatabaseSnapshot,
         rule: DeploymentRule,
         generation: Option<SnapshotGeneration>,
+        supplemental: &super::extra_edges::Snapshot,
     ) -> Result<Self, String> {
         let unavailable = |reason| Self {
             generation: generation.clone(),
@@ -112,6 +144,7 @@ impl Deployed {
         let confirmed = super::customer::confirmed()?;
         let mut policies = HashSet::new();
         let mut classifier = EstateClassifier::with_rule(rule);
+        let mut inputs = Vec::new();
         snapshot
             .visit_records_bounded(
                 RECORD_BATCH,
@@ -125,67 +158,76 @@ impl Deployed {
                                 .map(str::to_owned),
                         );
                     }
+                    let input = stored(&record);
                     classifier
-                        .observe(stored(&record), catalog)
-                        .map_err(|error| error.to_string())
+                        .observe(input, catalog)
+                        .map_err(|error| error.to_string())?;
+                    inputs.try_reserve(1).map_err(|error| error.to_string())?;
+                    inputs.push(ClassificationInput::capture(input));
+                    Ok(())
                 },
             )
             .await
             .map_err(record_visit_error)?;
-        let assigned = super::extra_edges::attached_sso_roles(&policies)?;
+        let assigned = supplemental.attached_sso_roles(&policies);
         let mut pass = Self {
             generation,
             ..Self::default()
         };
-        snapshot
-            .visit_records_bounded(
-                RECORD_BATCH,
-                MAX_ESTATE_ROWS,
-                MAX_ESTATE_INPUT_BYTES,
-                MAX_RECORD_BYTES,
-                |record| {
-                    classifier
-                        .verify_classification_input(stored(&record))
-                        .map_err(|error| error.to_string())
-                },
-            )
-            .await
-            .map_err(record_visit_error)?;
+        pass.classify_observed(classifier, catalog, inputs, &confirmed, &assigned)
+            .await?;
+        Ok(pass)
+    }
+
+    async fn classify_observed(
+        &mut self,
+        mut classifier: EstateClassifier,
+        catalog: Catalog<'_>,
+        inputs: Vec<ClassificationInput>,
+        confirmed: &HashSet<[String; 4]>,
+        assigned: &HashSet<[String; 4]>,
+    ) -> Result<(), String> {
+        for batch in inputs.chunks(RECORD_BATCH) {
+            tokio::task::yield_now().await;
+            for input in batch {
+                classifier
+                    .verify_classification_input(input.stored())
+                    .map_err(|error| error.to_string())?;
+            }
+        }
         classifier
             .finish_input_verification()
             .map_err(|error| error.to_string())?;
-        snapshot
-            .visit_records_bounded(
-                RECORD_BATCH,
-                MAX_ESTATE_ROWS,
-                MAX_ESTATE_INPUT_BYTES,
-                MAX_RECORD_BYTES,
-                |record| {
-                    let parts = [record.account, record.region, record.kind, record.id];
-                    let mut classified = classifier
-                        .classify(stored(&record), catalog)
-                        .map_err(|error| error.to_string())?;
-                    if classified.disposition == EstateDisposition::Unknown
-                        && record.kind == "AWS::KMS::Key"
-                        && confirmed.contains(&parts.map(str::to_owned))
-                    {
-                        classified.disposition = EstateDisposition::Deployed;
-                    }
-                    if classified.disposition == EstateDisposition::Excluded
-                        && record.kind == "AWS::IAM::Role"
-                        && assigned.contains(&parts.map(str::to_owned))
-                    {
-                        classified.disposition = EstateDisposition::Deployed;
-                    }
-                    pass.record_classification(classified, parts)
-                },
-            )
-            .await
-            .map_err(record_visit_error)?;
+        self.observed_links = inventory_assessment::evidence::estate::iam_edges(
+            inputs.iter().map(ClassificationInput::stored),
+            catalog,
+        );
+        for (index, input) in inputs.into_iter().enumerate() {
+            if index.is_multiple_of(RECORD_BATCH) {
+                tokio::task::yield_now().await;
+            }
+            let record = input.stored();
+            let parts = [record.account, record.region, record.kind, record.id];
+            let mut classified = classifier
+                .classify(record, catalog)
+                .map_err(|error| error.to_string())?;
+            if classified.disposition == EstateDisposition::Unknown
+                && record.kind == "AWS::KMS::Key"
+                && confirmed.contains(&parts.map(str::to_owned))
+            {
+                classified.disposition = EstateDisposition::Deployed;
+            }
+            if classified.disposition == EstateDisposition::Excluded
+                && record.kind == "AWS::IAM::Role"
+                && assigned.contains(&parts.map(str::to_owned))
+            {
+                classified.disposition = EstateDisposition::Deployed;
+            }
+            self.record_classification(classified, parts)?;
+        }
         classifier
             .finish_classification()
-            .map_err(|error| error.to_string())?;
-        Ok(pass)
+            .map_err(|error| error.to_string())
     }
 
     fn record_classification(
@@ -272,7 +314,11 @@ impl Deployed {
         self.counts = self.compute_counts();
     }
 
-    pub(super) async fn estate(&self, snapshot: &mut DatabaseSnapshot) -> (Estate, Option<String>) {
+    pub(super) async fn estate(
+        &self,
+        snapshot: &mut DatabaseSnapshot,
+        supplemental: super::extra_edges::Snapshot,
+    ) -> (Estate, Option<String>) {
         if let Some(reason) = self.unavailable {
             return (Estate::default(), Some(reason.to_owned()));
         }
@@ -288,7 +334,7 @@ impl Deployed {
         let error = self
             .collect_edges(snapshot, &mut estate)
             .await
-            .and_then(|()| super::extra_edges::apply(&mut estate))
+            .map(|()| supplemental.apply(&mut estate))
             .err();
         (estate, error)
     }
@@ -306,12 +352,21 @@ impl Deployed {
             .await
             .map_err(connection_read_error)?;
         if connections.error.is_none() && !connections.truncated {
+            for edge in &self.observed_links {
+                if edge.relation != "SCOPES"
+                    && !connections.record(&edge.from, &edge.to, &edge.relation, &edge.provenance)
+                {
+                    break;
+                }
+            }
+        }
+        if connections.error.is_none() && !connections.truncated {
             snapshot
                 .visit_parent_links(MAX_PAGE_LIMIT, |link| {
                     connections.record(
                         &link.child,
                         &link.parent,
-                        CONTAINED_IN,
+                        parent_relation(&link.child.kind, &link.parent.kind),
                         CONTAINMENT_PROVENANCE,
                     )
                 })
@@ -325,8 +380,7 @@ impl Deployed {
     #[cfg(test)]
     pub(super) fn matching<'a>(&'a self, filter: &'a Filter) -> impl Iterator<Item = &'a Row> {
         let mut text = String::new();
-        let mut query = filter.query.clone();
-        query.make_ascii_lowercase();
+        let query = Search::parse(&filter.query);
         self.rows
             .iter()
             .filter(move |row| matches(row, filter, &query, &mut text))
@@ -338,8 +392,7 @@ impl Deployed {
         start: usize,
     ) -> impl Iterator<Item = (usize, &'a Row)> {
         let mut text = String::new();
-        let mut query = filter.query.clone();
-        query.make_ascii_lowercase();
+        let query = Search::parse(&filter.query);
         self.rows
             .iter()
             .enumerate()
@@ -348,10 +401,19 @@ impl Deployed {
     }
 }
 
+fn parent_relation(child: &str, parent: &str) -> &'static str {
+    match (child, parent) {
+        ("AWS::IAM::InstanceProfile", "AWS::IAM::Role") => "HAS_ROLE",
+        ("AWS::IAM::RolePolicy", "AWS::IAM::Role") => "POLICY_OF",
+        _ => CONTAINED_IN,
+    }
+}
+
 struct Connections<'a> {
     drawn: HashMap<(&'a str, &'a str, &'a str, &'a str), usize>,
     row_keys: Vec<&'a str>,
-    seen: HashSet<(usize, usize)>,
+    relations: HashMap<Box<str>, usize>,
+    seen: HashSet<(usize, usize, usize)>,
     edges: &'a mut Vec<Edge>,
     truncated: bool,
     error: Option<String>,
@@ -381,6 +443,7 @@ impl<'a> Connections<'a> {
                 .take(MAX_ESTATE_NODES)
                 .map(|row| row.key.as_str())
                 .collect(),
+            relations: HashMap::new(),
             seen: HashSet::new(),
             edges,
             truncated: false,
@@ -413,7 +476,18 @@ impl<'a> Connections<'a> {
         else {
             return true;
         };
-        if a == b || !self.seen.insert((a.min(b), a.max(b))) {
+        if a == b {
+            return true;
+        }
+        let relation = match self.relations.get(label) {
+            Some(id) => *id,
+            None => {
+                let id = self.relations.len();
+                self.relations.insert(label.into(), id);
+                id
+            }
+        };
+        if !self.seen.insert((a, b, relation)) {
             return true;
         }
         if self.edges.len() >= MAX_ESTATE_EDGES {
@@ -460,7 +534,46 @@ fn record_visit_error(error: RecordVisitError<String>) -> String {
     }
 }
 
-fn matches(row: &Row, filter: &Filter, query: &str, text: &mut String) -> bool {
+enum Search<'a> {
+    All,
+    ExactId(&'a str),
+    Tag(TagQuery),
+    Text(String),
+}
+
+impl<'a> Search<'a> {
+    fn parse(query: &'a str) -> Self {
+        if query.is_empty() {
+            Self::All
+        } else if let Some(id) = query.strip_prefix("id=") {
+            Self::ExactId(id)
+        } else if let Some(search) = query.strip_prefix("tag:") {
+            Self::Tag(TagQuery::new(search))
+        } else {
+            Self::Text(query.to_ascii_lowercase())
+        }
+    }
+
+    fn includes(&self, row: &Row, text: &mut String) -> bool {
+        match self {
+            Self::All => true,
+            Self::ExactId(id) => row.id == *id,
+            Self::Tag(query) => query.includes(row),
+            Self::Text(query) => {
+                text.clear();
+                text.push_str(&row.name);
+                text.push(' ');
+                text.push_str(&row.id);
+                text.push(' ');
+                text.push_str(&row.kind);
+                text.make_ascii_lowercase();
+                text.contains(query)
+            }
+        }
+    }
+}
+
+fn matches(row: &Row, filter: &Filter, query: &Search<'_>, text: &mut String) -> bool {
     filter
         .account
         .as_ref()
@@ -470,28 +583,8 @@ fn matches(row: &Row, filter: &Filter, query: &str, text: &mut String) -> bool {
             .as_ref()
             .is_none_or(|region| *region == row.region)
         && filter.kind.as_ref().is_none_or(|kind| *kind == row.kind)
-        && (query.is_empty()
-            || if let Some(id) = filter.query.strip_prefix("id=") {
-                row.id == id
-            } else if let Some(search) = filter.query.strip_prefix("tag:") {
-                let needle = search.trim().to_lowercase();
-                row.tags.iter().any(|t| {
-                    format!("{}={}", t.key, t.value)
-                        .to_lowercase()
-                        .contains(&needle)
-                })
-            } else {
-                text.clear();
-                for (index, field) in [&row.name, &row.id, &row.kind].into_iter().enumerate() {
-                    if index > 0 {
-                        text.push(' ');
-                    }
-                    text.push_str(field);
-                }
-                text.make_ascii_lowercase();
-                text.contains(query)
-            })
-        && filter.tag.as_ref().is_none_or(|tag| {
+        && query.includes(row, text)
+        && filter.tags().all(|tag| {
             row.tags.iter().any(|stored| {
                 stored.key == tag.key
                     && tag
@@ -518,7 +611,12 @@ fn drill_ids_require_case_sensitive_equality() {
             ..Default::default()
         };
         assert_eq!(
-            matches(&row, &filter, &filter.query, &mut String::new()),
+            matches(
+                &row,
+                &filter,
+                &Search::parse(&filter.query),
+                &mut String::new()
+            ),
             want
         );
     }

@@ -468,3 +468,76 @@ fn records_aws_services_or_the_account_itself_own_are_excluded() -> Result<()> {
     assert_eq!((counts.excluded, counts.unclassified), (10, 0));
     Ok(())
 }
+
+#[test]
+fn lambda_alias_requires_its_exact_regional_arn_and_a_named_qualifier() -> Result<()> {
+    let kind = "AWS::Lambda::Alias";
+    let parent = format!("arn:aws:lambda:{REGION}:{ACCOUNT}:function:checkout");
+    let arn = format!("{parent}:stable");
+    let version = format!("{parent}:7");
+    let latest = format!("{parent}:$LATEST");
+    let alias = |id: &str, name: &str| {
+        map(vec![
+            ("AliasArn", text_value(id)),
+            ("Name", text_value(name)),
+        ])
+    };
+    let (counts, selected) = run(&[
+        (kind, &arn, alias(&arn, "stable")),
+        (kind, &arn, alias(&arn, "canary")),
+        (kind, &version, alias(&version, "7")),
+        (kind, &latest, alias(&latest, "$LATEST")),
+        (kind, &parent, alias(&parent, "checkout")),
+        (kind, &parent, alias(&arn, "stable")),
+        (
+            "AWS::Lambda::Version",
+            &latest,
+            map(vec![("Version", text_value("$LATEST"))]),
+        ),
+    ])?;
+    assert_eq!(selected, [Some(arn.as_str())]);
+    assert_eq!(
+        (counts.deployed, counts.excluded, counts.unclassified),
+        (1, 1, 5)
+    );
+    assert_eq!(
+        lambda_alias_parent(&arn, "stable", ACCOUNT, REGION),
+        Some(parent.as_str())
+    );
+    assert!(lambda_alias_parent(&arn, "stable", ACCOUNT, "us-west-2").is_none());
+    assert!(lambda_alias_parent(&arn, "stable", "111111111111", REGION).is_none());
+    Ok(())
+}
+
+#[test]
+fn service_linked_role_paths_are_distinct_from_owner_created_service_roles() -> Result<()> {
+    let role = |name: &str, path: &str| {
+        map(vec![
+            ("RoleName", text_value(name)),
+            ("Path", text_value(path)),
+        ])
+    };
+    let (counts, selected) = run(&[
+        (
+            "AWS::IAM::Role",
+            "linked",
+            role(
+                "AWSServiceRoleForExample",
+                "/aws-service-role/example.amazonaws.com/",
+            ),
+        ),
+        (
+            "AWS::IAM::Role",
+            "custom",
+            role("task-execution", "/service-role/"),
+        ),
+        (
+            "AWS::IAM::Role",
+            "reserved",
+            role("reserved", "/aws-reserved/sso.amazonaws.com/"),
+        ),
+    ])?;
+    assert_eq!(selected, [Some("custom")]);
+    assert_eq!((counts.deployed, counts.excluded), (1, 2));
+    Ok(())
+}

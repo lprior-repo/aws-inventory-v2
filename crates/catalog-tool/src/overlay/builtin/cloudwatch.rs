@@ -1,12 +1,30 @@
-use super::lowering::{arn, cursor, from_binding, keys, operations, plan};
+use super::lowering::{arn, cursor, from_binding, operations, plan};
 use super::path;
-use crate::overlay::{FixedValue, Identity, ItemSelector, Paginator, ResourceEmission};
+use crate::overlay::{
+    FixedValue, Identity, IdentityBranch, IdentityChoice, IdentityField, IdentityLeaf,
+    IdentityPredicate, ItemSelector, Paginator, ResourceEmission,
+};
 
 super::lowering::reviewed_service! {
     "cloudwatch", "2026-11-15", "Automated Sol model review";
     plans operations! {
         "DescribeAnomalyDetectors" => plan!(
-            Enumerate Region "AnomalyDetectors", keys(&["AnomalyDetectorId"])?, cursor("NextToken", "NextToken")?,
+            Enumerate Region "AnomalyDetectors", Identity::Choice(IdentityChoice::Discriminated(vec![
+                IdentityBranch::new(
+                    IdentityPredicate::Present(path("AnomalyDetectorId")?),
+                    IdentityLeaf::Key(vec![path("AnomalyDetectorId")?]),
+                )?,
+                IdentityBranch::new(
+                    IdentityPredicate::Present(path("SingleMetricAnomalyDetector")?),
+                    IdentityLeaf::Fields(vec![
+                        IdentityField::SelectedDigest(path("SingleMetricAnomalyDetector")?),
+                    ]),
+                )?,
+                IdentityBranch::new(
+                    IdentityPredicate::Present(path("MetricMathAnomalyDetector")?),
+                    IdentityLeaf::Fields(vec![IdentityField::SelectedDigest(path("MetricMathAnomalyDetector")?)]),
+                )?,
+            ])), cursor("NextToken", "NextToken")?,
             page_size: Some(100),
             exclude_from_hash: vec![path("StateValue")?],
             queryable: vec![path("AnomalyDetectorId")?, path("Namespace")?, path("MetricName")?, path("Stat")?],

@@ -69,7 +69,14 @@ fn given_symlink_temporary_sibling_when_packaged_then_victim_is_untouched() -> T
 
     assert_eq!(fs::read(&victim)?, b"unrelated\n");
     assert_eq!(fs::read_link(&sibling)?, victim);
-    assert_eq!(receipt.path, destination.to_string_lossy());
+    assert_eq!(
+        receipt.path,
+        fs::canonicalize(&root)?
+            .parent()
+            .ok_or("canonical source parent missing")?
+            .join("out.zip")
+            .to_string_lossy()
+    );
     Ok(())
 }
 
@@ -86,7 +93,9 @@ fn given_regular_temporary_sibling_when_packaged_then_existing_file_is_untouched
     assert_eq!(fs::read(&sibling)?, b"unrelated\n");
     assert_eq!(
         receipt.path,
-        fs::canonicalize(fixture.path())?
+        fs::canonicalize(&root)?
+            .parent()
+            .ok_or("canonical source parent missing")?
             .join("out.zip")
             .to_string_lossy()
     );
@@ -151,7 +160,14 @@ fn given_destination_symlink_when_packaged_then_link_is_replaced_not_followed() 
     let receipt = package(&root, &destination)?;
     assert_eq!(fs::read(&victim)?, b"precious\n");
     assert!(fs::symlink_metadata(&destination)?.file_type().is_file());
-    assert_eq!(receipt.path, destination.to_string_lossy());
+    assert_eq!(
+        receipt.path,
+        fs::canonicalize(&root)?
+            .parent()
+            .ok_or("canonical source parent missing")?
+            .join("out.zip")
+            .to_string_lossy()
+    );
     Ok(())
 }
 

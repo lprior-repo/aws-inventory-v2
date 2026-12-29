@@ -1,9 +1,6 @@
 use super::lowering::{arn, cursor, from_binding, operations, plan};
-use super::{empty, path};
-use crate::overlay::{
-    Identity, IdentityField, ItemSelector, OperationOverlay, OverlayClass, Paginator,
-    ResourceEmission, Scope,
-};
+use super::path;
+use crate::overlay::{Identity, IdentityField, ItemSelector, Paginator, ResourceEmission};
 
 super::lowering::reviewed_service! {
     "lambda", "2026-11-15", "Automated Sol model review; no human approval";
@@ -44,7 +41,7 @@ super::lowering::reviewed_service! {
             exclude_response_members: vec![path("Functions.Environment")?, path("Functions.ImageConfigResponse")?],
             page_size: Some(50)),
         "ListVersionsByFunction" => plan!(
-            Enumerate Region "Versions", arn("FunctionArn")?, cursor("Marker", "NextMarker")?,
+            Expand Region "Versions", arn("FunctionArn")?, cursor("Marker", "NextMarker")?,
             exclude_response_members: vec![
                 path("Versions.Environment.Variables")?,
                 path("Versions.Environment.Error")?,
@@ -66,13 +63,10 @@ super::lowering::reviewed_service! {
         ]), cursor("Marker", "NextMarker")?,
             bind: from_binding("FunctionName", "ListFunctions", "FunctionName")?,
             page_size: Some(50)),
-        "ListFunctionsByCodeSigningConfig" => OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        scope: Some(Scope::Region),
-        identity: Some(arn("$")?),
-        bind: from_binding("CodeSigningConfigArn", "ListCodeSigningConfigs", "CodeSigningConfigArn")?,
-        ..empty()
-    },
+        "ListFunctionsByCodeSigningConfig" => plan!(
+            Expand Region "FunctionArns", arn("$")?, cursor("Marker", "NextMarker")?,
+            bind: from_binding("CodeSigningConfigArn", "ListCodeSigningConfigs", "CodeSigningConfigArn")?,
+            page_size: Some(50)),
         "ListProvisionedConcurrencyConfigs" => plan!(
             Expand Region "ProvisionedConcurrencyConfigs", arn("FunctionArn")?, cursor("Marker", "NextMarker")?,
             bind: from_binding("FunctionName", "ListFunctions", "FunctionName")?,

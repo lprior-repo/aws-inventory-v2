@@ -70,3 +70,24 @@ fn complete_arguments() -> Vec<String> {
 mod part1;
 #[path = "tests/part2.rs"]
 mod part2;
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn comparison_records_local_machine_details() -> TestResult {
+    let details = machine()?;
+    for field in ["os", "architecture", "cpu", "memory", "kernel"] {
+        assert!(
+            details
+                .get(field)
+                .and_then(Value::as_str)
+                .is_some_and(|value| !value.is_empty())
+        );
+    }
+    assert!(
+        details
+            .get("logical_cpus")
+            .and_then(Value::as_u64)
+            .is_some_and(|value| value > 0)
+    );
+    Ok(())
+}

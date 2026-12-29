@@ -116,7 +116,7 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
             }
         }
     };
-    let _ = selected_tx.send(());
+    let _selection_delivered = selected_tx.send(());
     let catalog: &RuntimeCatalog<'_> = match &selected {
         Some(catalog) => catalog,
         None => full_catalog,

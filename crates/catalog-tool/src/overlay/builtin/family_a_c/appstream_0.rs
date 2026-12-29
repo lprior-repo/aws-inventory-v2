@@ -13,7 +13,20 @@ service_policy! { "appstream";
         arn_listing("DescribeImageBuilders", "ImageBuilders", "Arn", "NextToken")?,
         ("DescribeImages", project!(
                 super::regional_arn("Images", "Arn", NEXT_TOKEN_UPPER)?, ["Arn"],
-                fixed: fixed_string("Type", "PRIVATE")?)),
+                branches: vec![
+                    ExecutionBranch {
+                        discriminator: "private".to_owned(),
+                        fixed: [(path("Type")?, FixedValue::String("PRIVATE".to_owned()))].into_iter().collect(),
+                        bind: Default::default(), emission: None, row_policy: None,
+                        scope: Scope::Region, request_region: None,
+                    },
+                    ExecutionBranch {
+                        discriminator: "shared".to_owned(),
+                        fixed: [(path("Type")?, FixedValue::String("SHARED".to_owned()))].into_iter().collect(),
+                        bind: Default::default(), emission: None, row_policy: None,
+                        scope: Scope::Region, request_region: None,
+                    },
+                ])),
         arn_listing("DescribeStacks", "Stacks", "Arn", "NextToken")?,
         key_listing("DescribeUsageReportSubscriptions", "UsageReportSubscriptions", "S3BucketName", "NextToken")?,
         key_listing("ListExportImageTasks", "ExportImageTasks", "TaskId", "NextToken")?,

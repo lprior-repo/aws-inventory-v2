@@ -9,10 +9,9 @@ use crate::{Error, Id, JobState, Result};
 impl ControlStore {
     pub async fn acquire(&self) -> Result<Lease> {
         let mut tx = self.pool.begin().await?;
-        let row = sqlx::query("SELECT owner,epoch,lease_until > clock_timestamp() AS live FROM inventory.fleet_control_services WHERE name=$1 FOR UPDATE")
+        let row = sqlx::query("SELECT owner,epoch,COALESCE(lease_until > clock_timestamp(),false) AS live FROM inventory.fleet_control_services WHERE name=$1 FOR UPDATE")
             .bind(self.name.as_str()).fetch_one(&mut *tx).await?;
-        let live: bool = sqlx::query_scalar("SELECT COALESCE(lease_until > clock_timestamp(),false) FROM inventory.fleet_control_services WHERE name=$1")
-            .bind(self.name.as_str()).fetch_one(&mut *tx).await?;
+        let live: bool = row.try_get("live")?;
         if live {
             return Err(Error::Busy);
         }

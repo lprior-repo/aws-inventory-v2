@@ -181,16 +181,11 @@ fn build_crypto_provider(classical_tls: bool) -> CryptoProvider {
 
 fn build_root_store(options: &TlsConfigOptions) -> Result<RootCertStore, TlsError> {
     let mut roots = RootCertStore::empty();
+    let mut native_error = None;
     if options.native_roots {
         let native = rustls_native_certs::load_native_certs();
-        if let Some(error) = native.errors.first() {
-            return Err(TlsError::InvalidConfig(error.to_string()));
-        }
-        for certificate in native.certs {
-            roots
-                .add(certificate)
-                .map_err(|error| TlsError::InvalidConfig(error.to_string()))?;
-        }
+        native_error = native.errors.first().map(ToString::to_string);
+        add_native_certificates(&mut roots, native.certs);
     }
     if let Some(pem) = options.extra_ca_pem.as_deref() {
         let mut certificate_count = 0_usize;
@@ -208,7 +203,29 @@ fn build_root_store(options: &TlsConfigOptions) -> Result<RootCertStore, TlsErro
             ));
         }
     }
+    if let Some(error) = native_store_error(&roots, options.native_roots, native_error) {
+        return Err(TlsError::InvalidConfig(error));
+    }
     Ok(roots)
+}
+
+fn add_native_certificates(
+    roots: &mut RootCertStore,
+    certificates: impl IntoIterator<Item = CertificateDer<'static>>,
+) {
+    for certificate in certificates {
+        drop(roots.add(certificate));
+    }
+}
+
+fn native_store_error(
+    roots: &RootCertStore,
+    native_roots: bool,
+    first_error: Option<String>,
+) -> Option<String> {
+    (native_roots && roots.is_empty()).then(|| {
+        first_error.unwrap_or_else(|| "native certificate store contains no usable roots".to_owned())
+    })
 }
 
 #[derive(Clone)]
@@ -565,6 +582,34 @@ mod tests {
         haystack
             .windows(needle.len())
             .any(|window| window == needle)
+    }
+
+    #[test]
+    fn usable_native_roots_survive_partial_provider_errors() {
+        let certificates = CertificateDer::pem_slice_iter(include_bytes!(
+            "../../../../crates/harness/tests/integration/proxy/amazon-root-ca-1.crt"
+        ))
+        .map(|certificate| certificate.expect("fixture certificate should parse"))
+        .collect::<Vec<_>>();
+        let mut roots = RootCertStore::empty();
+        add_native_certificates(&mut roots, certificates);
+
+        assert!(roots.len() > 0);
+        assert_eq!(
+            native_store_error(&roots, true, Some("partial provider error".to_owned())),
+            None
+        );
+    }
+
+    #[test]
+    fn native_store_error_requires_empty_roots() {
+        let roots = RootCertStore::empty();
+
+        assert_eq!(
+            native_store_error(&roots, true, Some("provider failed".to_owned())),
+            Some("provider failed".to_owned())
+        );
+        assert_eq!(native_store_error(&roots, false, None), None);
     }
 
     #[test]

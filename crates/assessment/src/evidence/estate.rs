@@ -4,7 +4,9 @@ use inventory_core::{
 };
 #[path = "estate/decision.rs"]
 mod decision;
+mod iam;
 use decision::{EstateDecision, decide};
+pub use iam::iam_edges;
 use inventory_deployment::{Deployment, Evidence, EvidenceProvenance, Stored, needs_evidence};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};

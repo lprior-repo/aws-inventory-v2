@@ -22,6 +22,10 @@ use inventory_core::{
     record::FieldId,
 };
 
+#[expect(
+    dead_code,
+    reason = "the shared model fixture also supports generated relation tests"
+)]
 #[path = "../src/overlay/builtin/family_a_c/consumer_fixture.rs"]
 mod model;
 

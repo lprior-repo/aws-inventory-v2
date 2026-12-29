@@ -482,7 +482,13 @@ fn given_saturated_real_intake_when_app_rejects_actions_then_inputs_selection_an
         ))?;
         let (mut cx, mut app) = app()?;
         app.worker = Some(fixture.worker(None));
-        wait_for(&mut app, &mut cx, |app, cx| status(app, cx) == "2 deployed")?;
+        wait_for(&mut app, &mut cx, |app, cx| {
+            app.table(cx)
+                .borrow::<ResourceTable>()
+                .is_some_and(|table| {
+                    table.status_line() == "2 deployed" && table.estate().nodes.len() == 2
+                })
+        })?;
         let previous = selected(&app, &mut cx).ok_or("initial selection missing")?;
         let previous_graph = graph(&app, &mut cx);
         let QueuedWorker { worker, start } = support::queued(
@@ -509,7 +515,7 @@ fn given_saturated_real_intake_when_app_rejects_actions_then_inputs_selection_an
         assert!(!app.ui.check_box(&cx, ids!(tag_value_exact)).active(&cx));
         assert_eq!(
             status(&app, &mut cx),
-            "Database error · inventory worker queue is full"
+            "Database error · inventory worker queue is full · Last loaded snapshot: 2 deployed · 0 excluded · 0 unknown · 0 unreadable"
         );
         let rejected = expected
             .iter()

@@ -26,6 +26,7 @@ pub struct Totals {
     pub relationships: usize,
     pub expanded: usize,
     pub loaded: usize,
+    pub loaded_relationships: usize,
 }
 
 pub const NODE_LIMIT: usize = super::MAX_NODES;
@@ -109,22 +110,24 @@ pub fn seed_hood(graph: &Graph, root: &Row) -> Hood {
 }
 
 pub fn totals(graph: &ExploreGraph) -> Totals {
-    Totals {
-        resources: graph
-            .visible()
-            .nodes
-            .iter()
-            .filter(|node| node.stack.is_none())
-            .count(),
+    let mut totals = Totals {
+        resources: graph.nodes.keys().filter(|id| graph.drawn(id)).count(),
         loaded: graph.nodes.len(),
-        relationships: graph
-            .legend()
-            .relations
-            .iter()
-            .map(|row| row.count)
-            .fold(0_usize, usize::saturating_add),
         expanded: graph.expanded.len(),
+        ..Totals::default()
+    };
+    for edge in &graph.edges {
+        if graph.nodes.contains_key(&edge.from) && graph.nodes.contains_key(&edge.to) {
+            totals.loaded_relationships = totals.loaded_relationships.saturating_add(1);
+            if !graph.hidden_relations.contains(&edge.relation)
+                && graph.drawn(&edge.from)
+                && graph.drawn(&edge.to)
+            {
+                totals.relationships = totals.relationships.saturating_add(1);
+            }
+        }
     }
+    totals
 }
 
 fn count(value: usize) -> String {
@@ -149,15 +152,25 @@ pub fn status_uses_warning(limit: Option<&str>) -> bool {
 }
 
 pub fn status_text(totals: Totals, truncated: bool, limit: Option<&str>) -> String {
+    let shown = |visible, loaded, one, many| {
+        let all = crate::naming::items(loaded, one, many);
+        if loaded > visible {
+            format!("{} of {all}", count(visible))
+        } else {
+            all
+        }
+    };
     let mut text = format!(
-        "{} resources · {} relationships · {} expanded",
-        count(totals.resources),
-        count(totals.relationships),
+        "{} · {} · {} expanded",
+        shown(totals.resources, totals.loaded, "resource", "resources"),
+        shown(
+            totals.relationships,
+            totals.loaded_relationships,
+            "relationship",
+            "relationships"
+        ),
         count(totals.expanded),
     );
-    if totals.loaded > totals.resources {
-        text.push_str(&format!(" · {} loaded", count(totals.loaded)));
-    }
     if truncated {
         text.push_str(" · some neighbours not loaded");
     }
@@ -330,6 +343,7 @@ mod tests {
             relationships: 41,
             expanded: 3,
             loaded: 2986,
+            loaded_relationships: 41,
         };
 
         assert_eq!(
@@ -349,10 +363,11 @@ mod tests {
             relationships: 13,
             expanded: 1,
             loaded: 4_013,
+            loaded_relationships: 4_012,
         };
         assert_eq!(
             status_text(totals, false, None),
-            "13 resources · 13 relationships · 1 expanded · 4,013 loaded"
+            "13 of 4,013 resources · 13 of 4,012 relationships · 1 expanded"
         );
     }
 
@@ -366,8 +381,33 @@ mod tests {
 
         assert_eq!(totals.resources, 9);
         assert_eq!(totals.loaded, 14);
-        assert_eq!(totals.relationships, 13);
+        assert_eq!(totals.relationships, 8);
+        assert_eq!(totals.loaded_relationships, 13);
         assert_eq!(totals.expanded, 1);
+    }
+
+    #[test]
+    fn folded_fan_counts_only_visible_resource_links_and_preserves_loaded_totals() {
+        let mut graph = ExploreGraph::default();
+        graph.seed(&fan("role", "function", "Function", 2_556));
+        let status = |graph: &ExploreGraph| status_text(totals(graph), false, None);
+        assert_eq!(
+            status(&graph),
+            "9 of 2,557 resources · 8 of 2,556 relationships · 1 expanded"
+        );
+        graph.set_relation_hidden("uses", true);
+        assert_eq!(
+            status(&graph),
+            "9 of 2,557 resources · 0 of 2,556 relationships · 1 expanded"
+        );
+        graph.set_kind_hidden("Function", true);
+        assert_eq!(
+            status(&graph),
+            "1 of 2,557 resources · 0 of 2,556 relationships · 1 expanded"
+        );
+        graph.set_kind_hidden("Function", false);
+        graph.set_relation_hidden("uses", false);
+        assert_eq!(totals(&graph).relationships, 8);
     }
 
     #[test]

@@ -451,8 +451,8 @@ services! {
         context("IsoCountryCode, NumberCapabilities, NumberType") => [ListAvailablePhoneNumbers],
         context("PoolId") => [ListPoolOriginationIdentities],
         context("ProtectConfigurationId") => [ListProtectConfigurationRuleSetNumberOverrides],
-        context("VerifiedDestinationNumberId, VerificationCode") => [VerifyDestinationNumber],
-    }
+            deny(DenyReason::Mutating) => [VerifyDestinationNumber],
+}
 
     "pinpoint-sms-voice" {
         calls [
@@ -559,13 +559,13 @@ services! {
         calls [
             Account ListSubscriptions("subscriptionSummaries", LowerNext, Arn["arn", "status"]),
         ]
-        context("arn, ifMatch") => [ApprovePaidSubscription],
         deny(DenyReason::Mutating) => [
             AssociateResourcesToSubscription, CancelSubscription, CancelSubscriptionChange,
             CreateSubscription, DisassociateResourcesFromSubscription, UpdateSubscription,
         ],
         context("arn") => [GetSubscription],
-    }
+            deny(DenyReason::Mutating) => [ApprovePaidSubscription],
+}
 
     "pricing" {
         deny(DenyReason::ReferenceData) => [

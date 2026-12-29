@@ -35,14 +35,13 @@ pub(super) async fn lock_isolated(
     let locks = sqlx::query(
         "WITH base AS MATERIALIZED (
             SELECT * FROM UNNEST($1::text[],$2::text[],$3::text[],$4::bytea[]) u(a,r,k,scope)
-        )
-        SELECT pg_advisory_xact_lock(key)
-        FROM (SELECT DISTINCT hashtextextended(ROW(a,r,k)::text,14) AS key FROM base) groups
+        ), ordered AS MATERIALIZED (
+            SELECT DISTINCT hashtextextended(ROW(a,r,k)::text,14) AS key FROM base
         WHERE NOT EXISTS (SELECT 1 FROM base b JOIN unresolved_ref_candidates c
                           ON (c.target_scope,c.candidate_kind)=(b.scope,b.k))
           AND NOT EXISTS (SELECT 1 FROM base b JOIN unresolved_ref_candidates c
                           ON (c.from_account,c.from_region,c.from_kind)=(b.a,b.r,b.k))
-        ORDER BY key",
+        ORDER BY key) SELECT pg_advisory_xact_lock(key) FROM ordered",
     )
     .bind(&request.arrays.accounts)
     .bind(&request.arrays.regions)

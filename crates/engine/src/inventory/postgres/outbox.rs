@@ -246,6 +246,9 @@ pub(super) async fn ack(
     ack: ProjectionAck,
     identity: Option<&crate::inventory::ProjectionIdentity>,
 ) -> Result<u64, StoreError> {
+    if ack.revision < 1 {
+        return Err(StoreError::Invalid("projection revision must be positive"));
+    }
     let key = match ack.key.as_ref() {
         Some(key) => resource_bytes(key)?,
         None => vec![0],

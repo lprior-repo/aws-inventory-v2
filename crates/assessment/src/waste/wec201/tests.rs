@@ -70,6 +70,26 @@ fn ec2_identity(
 }
 
 #[test]
+fn charge_deltas_preserve_exact_values_overflow_and_missing_evidence() {
+    assert_eq!(
+        stopped_charge_delta(&stopped(Some(100), Some(10), Some(5))),
+        Ok(1005)
+    );
+    assert_eq!(
+        stopped_charge_delta(&stopped(Some(i128::MAX), Some(1), Some(1))),
+        Err(NotAssessedReason::ArithmeticOverflow)
+    );
+    assert_eq!(
+        low_peak_cpu_delta(&running(None, None, None, Some(100), Some(40))),
+        Ok(60)
+    );
+    assert_eq!(
+        low_peak_cpu_delta(&running(None, None, None, Some(100), None)),
+        Err(NotAssessedReason::MissingTargetCost)
+    );
+}
+
+#[test]
 fn stopped_priced_ebs_only() {
     let c = classify(
         CheckId::StoppedWithAttachedCharges,
@@ -807,4 +827,15 @@ fn check_id_strings_are_stable() {
         CheckId::LowPeakCpuMemoryHeadroom.as_str(),
         "ec2.low_peak_cpu_memory_headroom"
     );
+}
+
+#[test]
+fn over_limit_subject_batch_is_rejected_before_partial_scope_indexing() {
+    let row = subject(
+        ec2_identity("111111111111", "us-east-1", "i-example"),
+        stopped(None, None, None),
+    );
+    let rows = vec![row; crate::waste::batch::MAX_BATCH_ROWS + 1];
+    assert!(try_run_slice(&rows, &T).is_err());
+    assert!(run_slice(&rows, &T).is_empty());
 }

@@ -61,10 +61,6 @@ fn offer_product(
     })
 }
 
-fn offer_term(sku: &str, unit: &str, currency: &str, amount: &str) -> serde_json::Value {
-    offer_term_at(sku, unit, currency, amount, "2026-01-01T00:00:00Z")
-}
-
 fn offer_term_at(
     sku: &str,
     unit: &str,
@@ -432,34 +428,6 @@ fn resource_key() -> Result<ResourceKey, Box<dyn Error>> {
         kind: Kind::parse("AWS::EC2::Volume")?,
         id: ResourceId::parse("vol-0abc1234")?,
     })
-}
-
-fn evidence_finding(
-    check: CheckId,
-    amount_micros: Option<u64>,
-    source: &[u8],
-) -> Result<Finding, Box<dyn Error>> {
-    let evidence_reference = EvidenceReference::from_bytes([23; 32]);
-    let (evidence_source, price_reference) = if amount_micros.is_some() {
-        let index = storage_index("USD", "GB-Mo", AWS_REGION)?;
-        let region = Region::parse(AWS_REGION)?;
-        let mut evidence_source = price_evidence_source(&index, check, &region);
-        evidence_source.push(b'/');
-        evidence_source.extend_from_slice(source);
-        (
-            evidence_source,
-            Some(EvidenceReference::from_bytes(*index.source_sha256())),
-        )
-    } else {
-        (source.to_vec(), None)
-    };
-    evidence_finding_bound(
-        check,
-        amount_micros,
-        &evidence_source,
-        evidence_reference,
-        price_reference,
-    )
 }
 
 fn evidence_finding_bound(

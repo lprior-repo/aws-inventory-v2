@@ -943,7 +943,6 @@ fn competing_amount_is_rejected_by_the_ledger() {
     let key = key();
     let mut log = FindingLog::new();
     let mut publications = Vec::new();
-    let builder = ViewBuilder::new();
     assert!(
         record_observation(
             &mut log,

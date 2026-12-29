@@ -376,6 +376,28 @@ exit 0"#,
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
+fn process_stopped(pid: i32) -> std::io::Result<bool> {
+    crate::emulator::darwin::process_stopped(pid)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn process_stopped(pid: i32) -> std::io::Result<bool> {
+    match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+        Ok(stat) => Ok(stat
+            .rsplit_once(") ")
+            .and_then(|(_, tail)| tail.chars().next())
+            == Some('Z')),
+        Err(error)
+            if error.kind() == std::io::ErrorKind::NotFound
+                || error.raw_os_error() == Some(rustix::io::Errno::SRCH.raw_os_error()) =>
+        {
+            Ok(true)
+        }
+        Err(error) => Err(error),
+    }
+}
+
 pub(super) async fn descendant_stopped(pid: i32) -> Result<bool, std::io::Error> {
     let deadline = tokio::time::Instant::now()
         .checked_add(Duration::from_secs(30))
@@ -385,26 +407,11 @@ pub(super) async fn descendant_stopped(pid: i32) -> Result<bool, std::io::Error>
             if tokio::time::Instant::now() >= deadline {
                 return Ok(Some(false));
             }
-            match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
-                Ok(stat)
-                    if stat
-                        .rsplit_once(") ")
-                        .and_then(|(_, tail)| tail.chars().next())
-                        == Some('Z') =>
-                {
-                    Ok(Some(true))
-                }
-                Ok(_) => {
-                    tokio::time::sleep(Duration::from_millis(10)).await;
-                    Ok(None)
-                }
-                Err(error)
-                    if error.kind() == std::io::ErrorKind::NotFound
-                        || error.raw_os_error() == Some(rustix::io::Errno::SRCH.raw_os_error()) =>
-                {
-                    Ok(Some(true))
-                }
-                Err(error) => Err(error),
+            if process_stopped(pid)? {
+                Ok::<_, std::io::Error>(Some(true))
+            } else {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+                Ok(None)
             }
         })
         .filter_map(|result| std::future::ready(result.transpose()));
@@ -834,7 +841,7 @@ fn given_directory_collector_when_loading_then_definition_is_rejected() -> TestR
         format!(
             "tool other definition {}: collector {} is not a regular file",
             path.display(),
-            root.path().display()
+            root.path().canonicalize()?.display()
         )
     );
     Ok(())

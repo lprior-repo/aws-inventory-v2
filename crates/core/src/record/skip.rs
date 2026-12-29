@@ -34,6 +34,18 @@ fn skip_item(d: &mut Decoder<'_>, pending: u64) -> Result<u64, RecordError> {
     };
     let children = match d.datatype()? {
         found @ (Type::Array | Type::Map) => definite_arity(d, found)?,
+        Type::U8 | Type::U16 | Type::U32 | Type::U64 => {
+            d.u64()?;
+            0
+        }
+        Type::String => {
+            d.str()?;
+            0
+        }
+        Type::Bytes => {
+            d.bytes()?;
+            0
+        }
         Type::Tag => {
             d.tag()?;
             1

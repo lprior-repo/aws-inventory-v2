@@ -494,3 +494,14 @@ fn invalid_version_count_and_offset_fail_before_digest() -> TestResult {
         "frame arithmetic overflow was accepted",
     )
 }
+
+#[test]
+fn raw_frame_zero_offset_does_not_allow_a_section_to_cover_its_directory() -> TestResult {
+    let identity = frame(SectionKind::Identity, 0, b"section")?;
+    validate_frames(1, &[identity], 7, b"section")?;
+    assert_eq!(
+        SectionDirectory::build(1, vec![identity], 256),
+        Err(DirectoryError::Overlap)
+    );
+    Ok(())
+}

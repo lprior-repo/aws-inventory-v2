@@ -10,6 +10,20 @@ const ZOOM_RATE: f64 = 16.0;
 pub const GLIDE_SECONDS: f64 = 0.5;
 const PULSE_SECONDS: f64 = 0.7;
 
+pub(super) fn scroll_zoom_factor(scroll: DVec2) -> Option<f32> {
+    let delta = if scroll.y.abs() > f64::EPSILON {
+        scroll.y
+    } else {
+        scroll.x
+    };
+    if !delta.is_finite() {
+        return None;
+    }
+    let steps = (delta / 64.0).clamp(-3.0, 3.0);
+    let factor = f32_of(0.9_f64.powf(steps));
+    (factor != 1.0).then_some(factor)
+}
+
 fn approach(rate: f64, dt: f64) -> f64 {
     1.0 - (-rate * dt).exp()
 }
@@ -49,7 +63,28 @@ impl Camera {
         *self = Self::default();
     }
 
-    pub fn fling(&mut self, velocity: DVec2) {
+    pub(super) fn finish_pan(
+        &mut self,
+        device: &makepad_widgets::event::DigitDevice,
+        velocity: DVec2,
+        moved: f64,
+        idle: f64,
+        reduced_motion: bool,
+    ) {
+        self.stop();
+        if reduced_motion || !device.is_touch() || !(0.0..=0.08).contains(&idle) {
+            return;
+        }
+        let speed = velocity.x.hypot(velocity.y);
+        if !speed.is_finite() || speed < MIN_SPEED || !moved.is_finite() {
+            return;
+        }
+        let travel = (moved * 0.5).clamp(0.0, 180.0);
+        let factor = (travel * FRICTION / speed).min(1.0);
+        self.fling(dvec2(velocity.x * factor, velocity.y * factor));
+    }
+
+    fn fling(&mut self, velocity: DVec2) {
         self.glide = None;
         let speed = velocity.x.hypot(velocity.y);
         self.inertia = if speed < MIN_SPEED || !speed.is_finite() {
@@ -73,8 +108,9 @@ impl Camera {
         self.inertia = DVec2::default();
         let floor = floor.min(MAX_SCALE);
         let base = self.zoom.map_or(current.scale, |zoom| zoom.target);
-        self.zoom = Some(Zoom {
-            target: (base * factor).clamp(floor, MAX_SCALE),
+        let target = (base * factor).clamp(floor, MAX_SCALE);
+        self.zoom = (target != current.scale).then_some(Zoom {
+            target,
             anchor,
             floor,
         });
@@ -111,7 +147,11 @@ impl Camera {
                 scale = target;
                 self.zoom = None;
             }
-            view = view.zoomed_within(f32_of(scale / current), zoom.anchor, rect, zoom.floor);
+            view = view.zoom_to(
+                f32_of(scale).clamp(zoom.floor, MAX_SCALE),
+                zoom.anchor,
+                rect,
+            );
         }
         if self.inertia != DVec2::default() {
             let decay = (-FRICTION * dt).exp();
@@ -220,6 +260,32 @@ mod tests {
     }
 
     #[test]
+    fn releasing_a_mouse_pan_stops_at_the_pointer_and_touch_coasting_is_bounded() {
+        use makepad_widgets::event::{DigitDevice, MouseButton};
+        let touch = DigitDevice::Touch { uid: 1 };
+        let mouse = DigitDevice::Mouse {
+            button: MouseButton::PRIMARY,
+        };
+        let mut camera = Camera::default();
+        let fast = dvec2(-6_000.0, -8_000.0);
+        for (device, idle, reduced) in [
+            (&mouse, 0.001, false),
+            (&touch, 0.09, false),
+            (&touch, 0.01, true),
+        ] {
+            camera.finish_pan(device, fast, 100.0, idle, reduced);
+            assert!(!camera.is_active());
+        }
+        camera.finish_pan(&touch, fast, 100.0, 0.01, false);
+        let start = ViewTransform::default();
+        let end = run(&mut camera, start, 2.0);
+        let delta = end.offset - start.offset;
+        assert!(delta.x < 0.0 && delta.y < 0.0);
+        assert!(delta.x.hypot(delta.y) <= 50.0);
+        assert!(!camera.is_active());
+    }
+
+    #[test]
     fn slow_release_does_not_fling() {
         let mut camera = Camera::default();
         camera.fling(dvec2(3.0, 4.0));
@@ -298,5 +364,26 @@ mod tests {
         }
         assert!(fade.settled());
         assert_eq!(fade.value, 1.0);
+    }
+
+    #[test]
+    fn trackpad_zoom_depends_on_distance_instead_of_event_count() {
+        let factor = |delta| scroll_zoom_factor(dvec2(0.0, delta)).unwrap_or(1.0);
+        assert!((factor(0.5).powi(128) - factor(64.0)).abs() < 1e-5);
+        assert!((factor(128.0) * factor(-64.0).powi(2) - 1.0).abs() < 1e-5);
+        assert_eq!(factor(10_000.0), factor(192.0));
+        assert_eq!(scroll_zoom_factor(dvec2(-64.0, 0.0)), Some(factor(-64.0)));
+        assert_eq!(scroll_zoom_factor(dvec2(0.0, 0.0)), None);
+    }
+
+    #[test]
+    fn pushing_past_a_zoom_limit_does_not_animate() {
+        let mut camera = Camera::default();
+        let start = ViewTransform {
+            scale: 0.025,
+            ..ViewTransform::default()
+        };
+        camera.zoom_within(start, 0.9, dvec2(230.0, 180.0), start.scale);
+        assert!(!camera.is_active());
     }
 }

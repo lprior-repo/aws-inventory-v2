@@ -59,8 +59,7 @@ fn fixture() -> TestValue<(NodeKey, [EdgeRow; 2], EdgeRow)> {
 
 fn stateful_peer(owner: &NodeKey, edges: &[EdgeRow; 2], state: Edges) -> TestValue<peer::Peer> {
     let [first, second] = edges.clone();
-    let replace = cypher::replace_edges(owner, std::slice::from_ref(&first))?;
-    let append = cypher::append_edges(owner, std::slice::from_ref(&second))?;
+    let replace = cypher::Replacement::new(owner).stage(edges)?.finish()?;
     let digest = crate::encoding::digest(owner)?;
     let owner = owner.clone();
     peer::Peer::start(move |query| {
@@ -71,7 +70,6 @@ fn stateful_peer(owner: &NodeKey, edges: &[EdgeRow; 2], state: Edges) -> TestVal
         if query == replace {
             stored.retain(|edge| edge.from != owner && edge.to != owner);
             stored.push(first.clone());
-        } else if query == append {
             stored.push(second.clone());
         } else {
             return Err(format!("unexpected paged query {query}"));
@@ -85,7 +83,7 @@ async fn replay_after(failure: Failure) -> TestResult {
     let [first, second] = &edges;
     let mut stale = first.clone();
     stale.provenance = Provenance::parse("stale")?;
-    let state = Arc::new(Mutex::new(vec![stale, foreign.clone()]));
+    let state = Arc::new(Mutex::new(vec![stale.clone(), foreign.clone()]));
     let peer = stateful_peer(&owner, &edges, Arc::clone(&state))?;
     let graph = FalkorDb::connect(&peer.endpoint, "paged-replay")?;
     graph.claim_projection(1).await?;
@@ -99,7 +97,7 @@ async fn replay_after(failure: Failure) -> TestResult {
     assert_eq!(error.to_string(), failure.message());
     assert_eq!(
         *state.lock().map_err(|error| error.to_string())?,
-        vec![foreign.clone(), first.clone()]
+        vec![stale, foreign.clone()]
     );
     let pages = futures_util::stream::iter(
         edges
@@ -113,9 +111,9 @@ async fn replay_after(failure: Failure) -> TestResult {
     );
     drop(graph);
     let queries = peer.finish().await?;
-    let replace = cypher::replace_edges(&owner, std::slice::from_ref(first))?;
-    assert_eq!(queries.iter().filter(|query| **query == replace).count(), 2);
-    assert_eq!(queries.len(), 5);
+    let replace = cypher::Replacement::new(&owner).stage(&edges)?.finish()?;
+    assert_eq!(queries.iter().filter(|query| **query == replace).count(), 1);
+    assert_eq!(queries.len(), 3);
     Ok(())
 }
 

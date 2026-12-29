@@ -33,7 +33,7 @@ click path=ops_outcome_all
 click path=ops_stale
 expect_text path=ops_status "1 check older than 7 days · oldest first"
 expect_text path=scope_title "222222222222/us-east-1 rds:DescribeDBInstances"
-expect_text path=scope_meta "sweep-24 · Never completed"
+expect_text path=scope_meta "Never completed · sweep-24"
 snapshot oldest-checks
 click path=outcome_complete
 expect_text path=empty_message "No complete checks older than 7 days in saved inventory"
@@ -108,7 +108,8 @@ expect_text path=table_status "1 of 1,201 deployed"
 expect_text path=detail_id "i-000001"
 click path=open_resource_graph
 click path=path_start
-expect_text path=path_from_label "Start · Checkout worker 1   i-000001"
+expect_text path=path_from_label "Start · Checkout worker 1 · us-east-1"
+expect_text path=detail_id "i-000001"
 key k ctrl
 sleep_frames 4
 click path=search_input @ 8 12
@@ -181,7 +182,7 @@ click path=ops_outcome_all
 expect_text path=ops_status "7 checks · oldest first"
 click path=ops_stale
 expect_text path=ops_status "1 check older than 7 days · oldest first"
-expect_text path=scope_meta "sweep-24 · Never completed"
+expect_text path=scope_meta "Never completed · sweep-24"
 snapshot stale-compact
 click path=ops_stale
 click path=outcome_partial

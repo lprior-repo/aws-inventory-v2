@@ -96,14 +96,10 @@ async fn statuses(
     identity(&mut query, references);
     let statuses: Vec<_> = resolutions
         .iter()
-        .map(|resolution| {
-            if !resolution.targets.is_empty() {
-                "resolved"
-            } else if resolution.ambiguous {
-                "ambiguous"
-            } else {
-                "unresolved"
-            }
+        .map(|resolution| match resolution.status() {
+            super::matching::Status::Resolved => "resolved",
+            super::matching::Status::Ambiguous => "ambiguous",
+            super::matching::Status::Unresolved => "unresolved",
         })
         .collect();
     query.push(",").push_bind(statuses).push("::text[]) i(a,r,k,id,scope,kind,path,value,relation,source,status) WHERE (u.from_account,u.from_region,u.from_kind,u.from_id,u.target_scope,u.target_kind,u.target_path,u.target_value,u.relation,u.source)=(i.a,i.r,i.k,i.id,i.scope,i.kind,i.path,i.value,i.relation,i.source) AND u.resolution IS DISTINCT FROM i.status");

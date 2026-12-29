@@ -15,7 +15,7 @@
 
 use super::{TestResult, peer};
 use crate::falkor::{FalkorDb, server_timeout_ms};
-use crate::{GraphError, cypher};
+use crate::{GraphBackend, GraphError, cypher};
 use std::sync::mpsc;
 use std::time::Duration;
 use tokio::time::Instant;
@@ -113,5 +113,96 @@ async fn other_server_errors_remain_command_failures() -> TestResult {
     drop(graph);
     assert!(matches!(result, Err(GraphError::Command(_))));
     assert_eq!(peer.finish().await?, vec!["RETURN 1"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn graph_write_has_only_the_budget_left_after_admission() -> TestResult {
+    let (send, receive) = mpsc::channel();
+    let peer = peer::Peer::start_commands(move |cmd| {
+        if cmd.get(2).is_some_and(|query| query == "RETURN 1") {
+            let timeout = cmd
+                .get(4)
+                .ok_or("missing timeout")?
+                .parse::<u32>()
+                .map_err(|e| e.to_string())?;
+            send.send(timeout).map_err(|e| e.to_string())?;
+        }
+        Ok(peer::empty())
+    })?;
+    let graph = FalkorDb::connect(&peer.endpoint, "remaining-write-budget")?;
+    graph.claim_projection(1).await?;
+    let held = graph.session.lock().await;
+    let deadline = Instant::now()
+        .checked_add(Duration::from_secs(3))
+        .ok_or("time overflow")?;
+    let (reply, ()) = tokio::join!(graph.request_before("RETURN 1", deadline), async move {
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        drop(held);
+    });
+    reply?;
+    let budget = receive.try_recv()?;
+    assert!((1..=2_930).contains(&budget));
+    drop(graph);
+    assert_eq!(peer.finish().await?.len(), 3);
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_second_index_does_not_expose_a_claimed_session() -> TestResult {
+    let peer = peer::Peer::start(|query| match query {
+        cypher::RESOURCE_INDEX => Ok(peer::empty()),
+        cypher::TAG_INDEX => Ok("-ERR cannot build index\r\n".into()),
+        _ => Err("unexpected write without indexes".into()),
+    })?;
+    let graph = FalkorDb::connect(&peer.endpoint, "failed-index")?;
+    assert!(matches!(
+        graph.claim_projection(1).await,
+        Err(GraphError::Command(_))
+    ));
+    assert!(matches!(
+        graph.request("RETURN 1").await,
+        Err(GraphError::ProjectionNotClaimed)
+    ));
+    drop(graph);
+    assert_eq!(
+        peer.finish().await?,
+        [cypher::RESOURCE_INDEX, cypher::TAG_INDEX]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn cancelling_an_inflight_write_discards_its_connection() -> TestResult {
+    let (started, waiting) = tokio::sync::oneshot::channel();
+    let mut started = Some(started);
+    let (release, released) = mpsc::channel();
+    let peer = peer::Peer::start(move |query| {
+        if query == "RETURN 1" {
+            started
+                .take()
+                .ok_or("duplicate write")?
+                .send(())
+                .map_err(|_| "receiver gone")?;
+            released
+                .recv_timeout(Duration::from_secs(4))
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(peer::empty())
+    })?;
+    let graph = FalkorDb::connect(&peer.endpoint, "cancel-write")?;
+    graph.claim_projection(1).await?;
+    tokio::select! {
+        result = waiting => result?,
+        result = graph.request("RETURN 1") => return Err(format!("write ended before cancel {result:?}").into()),
+    }
+    release.send(())?;
+    assert!(graph.session.try_lock()?.is_none());
+    assert!(matches!(
+        graph.request("RETURN 2").await,
+        Err(GraphError::ProjectionNotClaimed)
+    ));
+    drop(graph);
+    let _response = peer.finish().await;
     Ok(())
 }

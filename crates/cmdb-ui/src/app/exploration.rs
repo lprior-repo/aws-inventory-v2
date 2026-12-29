@@ -496,7 +496,7 @@ impl App {
     }
 
     pub(super) fn refresh_explorer(&mut self, cx: &mut Cx) {
-        if !std::mem::take(&mut self.explore_refresh_due) {
+        if !std::mem::take(&mut self.estate_reload_pending) || crate::data::deployed_only() {
             return;
         }
         let Some(row) = self
@@ -513,15 +513,51 @@ impl App {
         self.explore_seed_row(cx, row);
     }
 
-    fn explore_seed_row(&mut self, cx: &mut Cx, row: Row) {
-        self.explore = ExploreGraph::default();
-        self.explore_rows.clear();
-        self.explore_seed = None;
-        self.explore_seed_rows.clear();
+    pub(super) fn replace_explorer_scope(&mut self, cx: &mut Cx, rows: &[Row], usable: bool) {
+        let waiting = self.explore_pending.waiting_seed();
+        let root = self
+            .explore
+            .root()
+            .or_else(|| waiting.as_ref().map(|row| row.key.as_str()));
+        let replacement = root
+            .filter(|_| usable)
+            .and_then(|key| rows.iter().find(|row| row.key == key))
+            .cloned();
+        self.clear_explorer_cache();
         self.explore_failed = None;
-        self.map_history.clear();
-        self.explore_pending.restart();
-        self.explore_outbox.clear();
+        self.drill_gesture = Default::default();
+        self.resource_menu = None;
+        if self
+            .inventory_return_key
+            .as_ref()
+            .is_some_and(|key| !rows.iter().any(|row| &row.key == key))
+        {
+            self.inventory_return_key = None;
+        }
+        if self
+            .selected_row(cx)
+            .is_some_and(|old| !rows.iter().any(|row| row.key == old.key))
+        {
+            self.investigation_override = None;
+            self.clear_explore_selection(cx);
+        } else {
+            self.clear_explore_edge(cx);
+        }
+        if let Some(row) = replacement {
+            if self.view_mode == ViewMode::Graph {
+                self.explore_select_row(cx, row.clone());
+            }
+            self.enqueue_explorer_seed(cx, row);
+        }
+    }
+
+    fn explore_seed_row(&mut self, cx: &mut Cx, row: Row) {
+        self.clear_explorer_cache();
+        self.explore_failed = None;
+        self.enqueue_explorer_seed(cx, row);
+    }
+
+    fn enqueue_explorer_seed(&mut self, cx: &mut Cx, row: Row) {
         let ticket = self.next_explore_ticket();
         self.explore_pending
             .request(Purpose::Seed, row.clone(), ticket);
@@ -607,11 +643,10 @@ impl App {
 
     fn explore_answer(
         &mut self,
-        ticket: u64,
+        pending: crate::explore::pending::Pending,
         graph: &Graph,
         successful: bool,
     ) -> Option<ExploreAnswer> {
-        let pending = self.explore_pending.take(ticket)?;
         if !successful {
             self.explore_failed =
                 crate::explore::pending::Pendings::retry_target(&pending.purpose, &pending.row);
@@ -730,11 +765,31 @@ impl App {
         ticket: u64,
         outcome: crate::worker::ExploreOutcome,
     ) {
+        if let Some(pending) = self.explore_pending.take(ticket) {
+            self.complete_explore_load(cx, pending, outcome);
+        }
+        if let Some(next) = self.explore_outbox.settled(ticket) {
+            self.send_explore_loads(cx, next);
+        }
+    }
+
+    fn complete_explore_load(
+        &mut self,
+        cx: &mut Cx,
+        pending: crate::explore::pending::Pending,
+        outcome: crate::worker::ExploreOutcome,
+    ) {
         match outcome {
             crate::worker::ExploreOutcome::Loaded { mut graph, error } => {
                 self.scope_graph(cx, &mut graph);
                 let successful = error.is_none();
-                let answer = self.explore_answer(ticket, &graph, successful);
+                if successful
+                    && crate::data::deployed_only()
+                    && !graph.nodes.iter().any(|row| row.key == pending.root)
+                {
+                    return;
+                }
+                let answer = self.explore_answer(pending, &graph, successful);
                 let page = matches!(
                     answer.as_ref().map(|answer| &answer.purpose),
                     Some(Purpose::Page(_))
@@ -752,16 +807,11 @@ impl App {
                 }
             }
             crate::worker::ExploreOutcome::Superseded => {
-                if let Some(pending) = self.explore_pending.take(ticket) {
-                    self.explore_failed = crate::explore::pending::Pendings::retry_target(
-                        &pending.purpose,
-                        &pending.row,
-                    );
-                }
+                self.explore_failed = crate::explore::pending::Pendings::retry_target(
+                    &pending.purpose,
+                    &pending.row,
+                );
             }
-        }
-        if let Some(next) = self.explore_outbox.settled(ticket) {
-            self.send_explore_loads(cx, next);
         }
     }
 
@@ -847,6 +897,14 @@ impl App {
 
     pub(super) fn reset_explorer(&mut self, cx: &mut Cx) {
         let interrupted = self.explore_pending.waiting_seed();
+        self.clear_explorer_cache();
+        self.explore_failed = interrupted;
+        self.estate_reload_pending = false;
+        self.clear_explore_selection(cx);
+    }
+
+    fn clear_explorer_cache(&mut self) {
+        self.explore_find_at = None;
         self.explore = ExploreGraph::default();
         self.explore_rows.clear();
         self.explore_seed = None;
@@ -856,9 +914,6 @@ impl App {
         self.explore_pending.restart();
         self.explore_outbox.clear();
         self.map_history.clear();
-        self.explore_failed = interrupted;
-        self.explore_refresh_due = false;
-        self.clear_explore_selection(cx);
     }
 
     pub(super) fn explore_reset(&mut self, cx: &mut Cx) {
@@ -899,11 +954,7 @@ impl App {
         };
         let widget = self.ui.widget(cx, ids!(dag));
         if let Some(mut dag) = widget.borrow_mut::<DagView>() {
-            if self.explore_rows.len() <= 12 {
-                dag.fit_graph(cx);
-            } else {
-                dag.fit_around(cx, &root);
-            }
+            dag.fit_around(cx, &root);
         }
     }
 
@@ -999,7 +1050,12 @@ impl App {
         } else if self.explore.is_empty() {
             String::new()
         } else {
-            let totals: Totals = canvas::totals(&self.explore);
+            let mut totals: Totals = canvas::totals(&self.explore);
+            if marks.is_some()
+                && let Some(dag) = self.ui.widget(cx, ids!(dag)).borrow::<DagView>()
+            {
+                (totals.resources, totals.relationships) = dag.displayed_resources_and_links();
+            }
             canvas::status_text(totals, self.explore.any_truncated(), limit)
         };
         let mut status_label = self.ui.label(cx, ids!(explore_status));
@@ -1023,12 +1079,13 @@ impl App {
             match window.get(index) {
                 Some(entry) => {
                     let name = self.explore.name(entry);
-                    let label = if name.is_empty() {
-                        entry.as_str()
+                    let label = cmdb_ui::naming::short_name(name, entry);
+                    let max = if window.len() == 1 && !self.compact_layout {
+                        64
                     } else {
-                        name
+                        CRUMB_CHARS
                     };
-                    button.set_text(cx, &canvas::crumb_text(label, CRUMB_CHARS));
+                    button.set_text(cx, &canvas::crumb_text(label, max));
                     button.set_visible(cx, true);
                 }
                 None => button.set_visible(cx, false),
@@ -1063,7 +1120,17 @@ impl App {
             (false, _, _) => "Select a resource to list its neighbours.".to_owned(),
             (true, false, _) => "Not expanded yet. Expand it to load its neighbours.".to_owned(),
             (true, true, true) => "No neighbours are loaded for this resource.".to_owned(),
-            (true, true, false) => format!("{} groups around this resource.", rows.len()),
+            (true, true, false) => {
+                let related = rows
+                    .iter()
+                    .fold(0_usize, |total, row| total.saturating_add(row.shown));
+                let label = if related == 1 {
+                    "relationship"
+                } else {
+                    "relationships"
+                };
+                format!("{related} {label} shown")
+            }
         };
         let fold = |closed: bool| if closed { "▸" } else { "▾" };
         self.ui
@@ -1071,7 +1138,7 @@ impl App {
             .set_text(
                 cx,
                 &format!(
-                    "{} NEIGHBOURS · {}",
+                    "{} NEIGHBOUR GROUPS · {}",
                     fold(self.explore_neighbours_closed),
                     rows.len()
                 ),
@@ -1086,9 +1153,14 @@ impl App {
         self.ui
             .button(cx, ids!(neighbour_expand))
             .set_visible(cx, selected.is_some() && !expanded);
-        self.ui
-            .button(cx, ids!(neighbour_add_all))
-            .set_visible(cx, !rows.is_empty());
+        self.ui.button(cx, ids!(neighbour_add_all)).set_visible(
+            cx,
+            rows.iter().any(|row| {
+                row.stack
+                    .as_deref()
+                    .is_some_and(|stack| !self.explore.page_refused(stack))
+            }),
+        );
         for (index, row_id) in NEIGHBOUR_ROW_IDS.iter().enumerate() {
             let row = rows.get(index);
             self.ui.widget(cx, row_id).set_visible(cx, row.is_some());
@@ -1145,10 +1217,10 @@ impl App {
         self.ui.button(cx, ids!(explore_legend_toggle)).set_text(
             cx,
             &format!(
-                "{} LEGEND · {} kinds · {} relations",
+                "{} LEGEND · {} · {}",
                 fold(self.explore_legend_closed),
-                kinds.len(),
-                relations.len()
+                cmdb_ui::naming::items(kinds.len(), "kind", "kinds"),
+                cmdb_ui::naming::items(relations.len(), "relation", "relations")
             ),
         );
         let extra_kinds = self.sync_kind_rows(cx, &kinds);

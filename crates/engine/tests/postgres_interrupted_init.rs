@@ -92,18 +92,24 @@ async fn given_concurrent_creators_when_database_is_empty_then_both_finish_ready
 }
 
 #[tokio::test]
-#[ignore = "requires INVENTORY_POSTGRES_URL"]
+#[ignore = "requires INVENTORY_POSTGRES_URL and preloaded pg_stat_statements"]
 async fn given_5000_kinds_when_initialized_then_batch_sql_counts_are_bounded() -> TestResult {
-    check_batch_sql_counts(PgWriteConfig::default(), 40, 84).await
+    check_batch_sql_counts(PgWriteConfig::default(), 40, 80).await
 }
 
 #[tokio::test]
-#[ignore = "requires INVENTORY_POSTGRES_URL"]
+#[ignore = "requires INVENTORY_POSTGRES_URL and preloaded pg_stat_statements"]
 async fn given_5000_kinds_when_serial_then_original_sql_budget_is_preserved() -> TestResult {
-    check_batch_sql_counts(PgWriteConfig::new(1)?, 10, 14).await
+    check_batch_sql_counts(PgWriteConfig::new(1)?, 10, 10).await
 }
 
-async fn check_batch_sql_counts(config: PgWriteConfig, batches: i64, locks: i64) -> TestResult {
+async fn check_batch_sql_counts(
+    config: PgWriteConfig,
+    batches: i64,
+    batch_locks: i64,
+) -> TestResult {
+    const SCHEMA_LOCKS: i64 = 4;
+    const EXTENSION_TABLE_LOCKS: i64 = 2;
     let database = TestDatabase::create(&admin_url()?).await?;
     let (registry, _) = registry(5_000, None)?;
     let pool = PgPool::connect(database.url()).await?;
@@ -127,8 +133,8 @@ async fn check_batch_sql_counts(config: PgWriteConfig, batches: i64, locks: i64)
         ),
         (
             "locks",
-            after.kind_locks.checked_sub(before.kind_locks),
-            locks,
+            after.advisory_locks.checked_sub(before.advisory_locks),
+            batch_locks + SCHEMA_LOCKS + EXTENSION_TABLE_LOCKS,
         ),
         (
             "tables",
@@ -166,7 +172,7 @@ async fn check_batch_sql_counts(config: PgWriteConfig, batches: i64, locks: i64)
 struct KindSqlCounts {
     state_checks: i64,
     presence_checks: i64,
-    kind_locks: i64,
+    advisory_locks: i64,
     created_tables: i64,
 }
 
@@ -178,7 +184,7 @@ async fn kind_sql_counts(pool: &PgPool) -> TestResult<KindSqlCounts> {
         )
         .await?,
         presence_checks: query_calls(pool, "SELECT kind FROM inventory.kind_schemas%").await?,
-        kind_locks: query_calls(pool, "%pg_advisory_xact_lock%").await?,
+        advisory_locks: query_calls(pool, "%pg_advisory_xact_lock%").await?,
         created_tables: query_calls_regex(pool, r#"^CREATE TABLE inventory\."kind_[0-9]+"#).await?,
     })
 }

@@ -1267,6 +1267,23 @@ mod tests {
 
     const THRESHOLD: i128 = 100;
 
+    #[test]
+    fn oversized_target_and_evidence_guards_cover_boundary_values() {
+        use super::super::flux_core::{
+            checked_oversized_target, guest_observation_admissible, source_rate_present,
+            target_rate_present,
+        };
+        assert_eq!(checked_oversized_target(-1), None);
+        assert_eq!(checked_oversized_target(0), Some(0));
+        assert_eq!(checked_oversized_target(i128::MAX), Some(i128::MAX));
+        for present in [false, true] {
+            assert_eq!(source_rate_present(present), present);
+            assert_eq!(target_rate_present(present), present);
+            assert!(!guest_observation_admissible(present, false));
+            assert_eq!(guest_observation_admissible(present, true), present);
+        }
+    }
+
     fn standard_vol(gib: i128) -> VolumeEvidence {
         VolumeEvidence {
             volume_id: VolumeId(1),

@@ -213,8 +213,8 @@ const PINNED: &[(&str, &str, usize, &str)] = &[
     (
         "bedrock-agent",
         "2023-06-05",
-        62,
-        "d7a49601aa2f99b3f192ba2bcbf389edc3efceb0a88571886f9e047c01e2862a",
+        61,
+        "908a48af5f9a53144adea477e131c5c12db2fef7033239fb88918a24f9808666",
     ),
     (
         "config-service",
@@ -754,7 +754,7 @@ fn qs_modeled_deferrals_match_legacy_bytes_without_changing_decisions() -> TestR
             recipes.iter().map(|(names, _)| names.len()).sum::<usize>()
         );
     }
-    assert_eq!(count, 887);
+    assert_eq!(count, 846);
     let actual = digest
         .finalize()
         .iter()
@@ -762,7 +762,7 @@ fn qs_modeled_deferrals_match_legacy_bytes_without_changing_decisions() -> TestR
         .collect::<String>();
     assert_eq!(
         actual,
-        "059f20ac955e04d3902da079ce586737981b8a8d22d6dcfd45fa2d44c80e8e2a"
+        "3fd8469d2ffa7c38d03ded14b5d4f31e40d0a8b3e2188d030df90e97029ab838"
     );
     Ok(())
 }

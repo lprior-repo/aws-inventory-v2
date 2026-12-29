@@ -132,7 +132,14 @@ impl BlockedGraph {
     }
 
     pub fn await_query(&self) -> TestResult<Vec<String>> {
-        Ok(self.received.recv_timeout(Duration::from_secs(3))?)
+        match self.received.recv_timeout(Duration::from_secs(3)) {
+            Ok(command) => Ok(command),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                self.closed.recv_timeout(Duration::from_secs(2))??;
+                Err("RESP peer ended without a graph query".into())
+            }
+            Err(error) => Err(error.into()),
+        }
     }
 
     pub fn finish(mut self) -> TestResult {
@@ -173,7 +180,9 @@ fn serve(listener: TcpListener, sent: mpsc::Sender<Vec<String>>) -> TestResult {
             Err(error) => Some(Err(error)),
         })
         .ok_or("RESP peer accept budget exhausted")??;
+    stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(5)))?;
     let mut reader = BufReader::new(stream);
     for _ in 0..8 {
         let command = read_command(&mut reader)?;
@@ -196,7 +205,9 @@ fn serve(listener: TcpListener, sent: mpsc::Sender<Vec<String>>) -> TestResult {
 
 fn read_command(reader: &mut BufReader<TcpStream>) -> TestResult<Vec<String>> {
     let mut line = String::new();
-    reader.read_line(&mut line)?;
+    if reader.read_line(&mut line)? == 0 {
+        return Err("RESP client closed before a graph query".into());
+    }
     let count: usize = line
         .strip_prefix('*')
         .ok_or("expected RESP array")?
@@ -215,7 +226,7 @@ fn read_command(reader: &mut BufReader<TcpStream>) -> TestResult<Vec<String>> {
                 .trim()
                 .parse()?;
             if length > 65_536 {
-                return Err("RESP value exceeds test bound".into());
+                return Err(format!("RESP value of {length} bytes exceeds test bound").into());
             }
             let mut bytes = vec![0; length];
             reader.read_exact(&mut bytes)?;

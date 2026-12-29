@@ -131,7 +131,9 @@ async fn workflow_case(fail: bool) -> TestResult {
     let database = TestDatabase::create(&admin).await?;
     let name = database.name().to_owned();
     let children = [StubChild::start()?, StubChild::start()?];
-    let pids = children.each_ref().map(|child| child.0.id());
+    let pids = children
+        .each_ref()
+        .map(|child| rustix::process::Pid::from_child(&child.0));
     let result = workflow::drive(StubSession {
         root: root.path().into(),
         database,
@@ -142,8 +144,14 @@ async fn workflow_case(fail: bool) -> TestResult {
     .await;
     assert_eq!(result.is_err(), fail);
     assert_events(root.path(), fail)?;
-    pids.iter()
-        .for_each(|pid| assert!(!PathBuf::from(format!("/proc/{pid}")).exists()));
+    for pid in pids {
+        use rustix::process::{WaitId, WaitIdOptions, waitid};
+        let flags = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+        assert!(matches!(
+            waitid(WaitId::Pid(pid), flags),
+            Err(rustix::io::Errno::CHILD)
+        ));
+    }
     assert_database_dropped(&admin, &name).await
 }
 

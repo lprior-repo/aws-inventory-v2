@@ -48,11 +48,13 @@ async fn given_incomplete_pinned_metadata_when_installing_then_it_is_rejected_ea
     let error = install(root, &destination)
         .err()
         .ok_or("incomplete metadata is refused")?;
-    assert!(
-        error
-            .to_string()
-            .contains("upstream.toml lacks package_url")
-    );
+    let expected = match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("linux", "x86_64") => "upstream.toml lacks package_url",
+        ("linux", "aarch64") => "upstream.toml lacks package_signing_key_url",
+        ("macos", "aarch64") => "AWS Emulator has no pinned artifact for macos/aarch64",
+        _ => "unsupported platform",
+    };
+    assert!(error.to_string().contains(expected), "{error}");
     assert!(
         !destination.exists(),
         "nothing is created before verification"

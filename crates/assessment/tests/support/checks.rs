@@ -11,6 +11,7 @@ macro_rules! check {
     };
 }
 
+#[allow(unused_macros, reason = "Some integration targets require only check!")]
 macro_rules! check_eq {
     ($left:expr, $right:expr $(,)?) => {
         match (&$left, &$right) {

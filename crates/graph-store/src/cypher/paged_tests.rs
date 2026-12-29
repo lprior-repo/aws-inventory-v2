@@ -51,8 +51,7 @@ fn append_rejects_a_nonincident_edge_with_exact_error() -> TestResult {
     Ok(())
 }
 
-fn partition_case(count: usize, expected_sizes: &[usize]) -> TestResult {
-    use super::{EdgeChunk, edge_chunks};
+fn partition_case(count: usize) -> TestResult {
     let key = owner()?;
     let edges = (0..count)
         .map(|index| {
@@ -66,52 +65,47 @@ fn partition_case(count: usize, expected_sizes: &[usize]) -> TestResult {
             })
         })
         .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
-    let plan: Vec<_> = edge_chunks(&edges, true).collect();
-    assert_eq!(plan.first(), Some(&EdgeChunk::Clear));
-    assert_eq!(
-        plan.iter()
-            .filter(|step| matches!(step, EdgeChunk::Clear))
-            .count(),
-        1
-    );
-    let batches: Vec<_> = plan
-        .iter()
-        .filter_map(|step| match step {
-            EdgeChunk::Clear => None,
-            EdgeChunk::Append(rows) => Some(*rows),
-        })
-        .collect();
-    assert_eq!(
-        batches.iter().map(|rows| rows.len()).collect::<Vec<_>>(),
-        expected_sizes
-    );
-    assert_eq!(
-        batches.into_iter().flatten().collect::<Vec<_>>(),
-        edges.iter().collect::<Vec<_>>()
-    );
-    assert_eq!(
-        edge_chunks(&edges, false)
-            .filter(|step| matches!(step, EdgeChunk::Clear))
-            .count(),
-        0
-    );
+    let plan = edges
+        .chunks(crate::MAX_EDGES)
+        .try_fold(super::Replacement::new(&key), |plan, batch| {
+            plan.stage(batch)
+        })?;
+    let query = plan.finish()?;
+    assert_eq!(query.matches("DELETE old").count(), 1);
+    assert_eq!(query.matches(" UNWIND ").count(), 1);
+    assert_eq!(query.matches("'fixture'").count(), count);
+    assert!(query.len() <= MAX_QUERY_BYTES);
     Ok(())
 }
 
 #[test]
 fn replacement_plan_clears_once_and_preserves_every_edge_at_2000_2001_and_5000() -> TestResult {
-    partition_case(2_000, &[1_000, 1_000])?;
-    partition_case(2_001, &[1_000, 1_000, 1])?;
-    partition_case(5_000, &[1_000, 1_000, 1_000, 1_000, 1_000])
+    partition_case(2_000)?;
+    partition_case(2_001)?;
+    partition_case(5_000)
 }
 
 #[test]
 fn empty_replacement_still_clears_once() -> TestResult {
-    assert_eq!(
-        super::edge_chunks(&[], true).collect::<Vec<_>>(),
-        vec![super::EdgeChunk::Clear]
-    );
-    assert_eq!(super::edge_chunks(&[], false).count(), 0);
+    let owner = owner()?;
+    let query = super::Replacement::new(&owner).stage(&[])?.finish()?;
+    assert_eq!(query, super::replace_edges(&owner, &[])?);
+    assert_eq!(query.matches("DELETE old").count(), 1);
+    Ok(())
+}
+
+#[test]
+fn paged_replacement_checks_the_cumulative_encoded_budget() -> TestResult {
+    let key = owner()?;
+    let edge = EdgeRow {
+        from: key.clone(),
+        to: key.clone(),
+        relation: Relation::parse("attached")?,
+        provenance: Provenance::parse(&"\\".repeat(128))?,
+    };
+    let page = vec![edge; 2_000];
+    let first = super::Replacement::new(&key).stage(&page)?;
+    assert!(matches!(first.stage(&page), Err(GraphError::QueryTooLarge)));
     Ok(())
 }
 

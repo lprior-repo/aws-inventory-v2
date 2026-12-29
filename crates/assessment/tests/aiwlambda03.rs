@@ -221,10 +221,6 @@ fn resource_key(account: &str, subject: &str) -> Result<ResourceKey, Box<dyn Err
     })
 }
 
-fn finding(check: CheckId, subject: &str) -> Result<Finding, Box<dyn Error>> {
-    finding_in_scope(check, subject, "123456789012", evidence_reference(check))
-}
-
 fn finding_in_scope(
     check: CheckId,
     subject: &str,

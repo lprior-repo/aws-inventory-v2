@@ -10,7 +10,7 @@ service_policy! {
         "ListConnections" => listed("Connections", karn("ConnectionArn"), next_token(),
             &["ConnectionArn", "Name", "ConnectionState", "StateReason", "AuthorizationType"]),
         "ListEndpoints" => listed("Endpoints", karn("Arn"), next_token(),
-            &["Arn", "Name", "EndpointId", "State", "StateReason"]).account(),
+            &["Arn", "Name", "EndpointId", "State", "StateReason"]),
         "DescribeEventBus" => bound("$", karn("Arn"), page(), &[("Name", "ListEventBuses", "Name")],
             &["Arn", "Name", "Policy", "Description"]),
         "DescribeEventSource" => bound("$", karn("Arn"), page(), &[("Name", "ListEventSources", "Name")],

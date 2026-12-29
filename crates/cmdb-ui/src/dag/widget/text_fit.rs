@@ -58,6 +58,8 @@ pub(super) fn fit_label(
 pub(crate) struct FittedText {
     pub fit: LabelFit,
     pub width: f64,
+    pub height: f32,
+    pub ink_offset: f32,
 }
 
 pub(crate) fn measure(
@@ -69,11 +71,15 @@ pub(crate) fn measure(
     let scale = draw_text.font_scale.max(0.0001);
     let laid = draw_text.layout(cx, 0.0, 0.0, None, false, Align::default(), text);
     let full = laid.size_in_lpxs.width;
+    let height = laid.size_in_lpxs.height * scale;
+    let ink_offset = laid.ink_center_offset_in_lpxs() * scale;
     let max = f32_of(max_width) / scale;
     if full <= max {
         return FittedText {
             fit: LabelFit::Whole,
             width: f64::from(full * scale),
+            height,
+            ink_offset,
         };
     }
     let ellipsis = draw_text
@@ -102,7 +108,45 @@ pub(crate) fn measure(
     FittedText {
         fit,
         width: f64::from(width * scale),
+        height,
+        ink_offset,
     }
+}
+
+pub(super) fn title_lines(
+    mut text: &str,
+    limit: usize,
+    mut measure: impl FnMut(&str) -> FittedText,
+) -> [Option<(&str, FittedText)>; 3] {
+    let mut lines = [None; 3];
+    let limit = limit.min(lines.len());
+    for (row, line) in lines.iter_mut().take(limit).enumerate() {
+        let fit = measure(text);
+        if fit.fit == LabelFit::Hidden {
+            break;
+        }
+        *line = Some((text, fit));
+        let LabelFit::Truncated { end, .. } = fit.fit else {
+            break;
+        };
+        if row.saturating_add(1) >= limit || end == 0 {
+            break;
+        }
+        let Some(prefix) = text.get(..end) else {
+            break;
+        };
+        let cut = prefix
+            .rfind(['-', '_', '/', ' '])
+            .map(|position| position.saturating_add(1))
+            .filter(|&position| position >= end.saturating_mul(2) / 3)
+            .unwrap_or(end);
+        let Some((head, tail)) = text.split_at_checked(cut) else {
+            break;
+        };
+        *line = Some((head, measure(head)));
+        text = tail;
+    }
+    lines
 }
 
 pub(crate) fn draw(
@@ -215,5 +259,36 @@ mod tests {
     fn box_too_narrow_for_one_glyph_and_ellipsis_hides_the_label() {
         let (glyphs, width) = run("subnet-0bb002", 6.0);
         assert_eq!(fit_label(glyphs, width, 10.0, 6.0), LabelFit::Hidden);
+    }
+
+    #[test]
+    fn wrapping_preserves_the_complete_policy_name_and_breaks_at_separators() {
+        let title = "backstage-provisioner-load-balancing";
+        let measure = |part: &str| {
+            let (glyphs, width) = run(part, 6.0);
+            super::FittedText {
+                fit: fit_label(glyphs, width, 144.0, 6.0),
+                width: f64::from(width.min(144.0)),
+                height: 14.0,
+                ink_offset: 0.0,
+            }
+        };
+        let lines = super::title_lines(title, 3, measure);
+        let parts = lines
+            .into_iter()
+            .flatten()
+            .map(|(part, fit)| {
+                assert_eq!(fit.fit, LabelFit::Whole);
+                part
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(parts, ["backstage-provisioner-", "load-balancing"]);
+        assert_eq!(parts.concat(), title);
+        let single = super::title_lines(title, 1, measure);
+        assert_eq!(single.into_iter().flatten().count(), 1);
+        assert_eq!(
+            single.first().copied().flatten(),
+            Some((title, measure(title)))
+        );
     }
 }

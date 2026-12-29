@@ -13,7 +13,7 @@
     reason = "integration tests are checked for behavior, not production lint policy"
 )]
 
-use DenyReason::{Content, Mutating, Paid, ReferenceData, Secret};
+use DenyReason::{Content, Paid, ReferenceData, Secret};
 use catalog_tool::classes::{Class, DenyList, DenyReason, OperationFacts, classify};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -53,7 +53,6 @@ const VERIFIED: &[(&str, &str, DenyReason)] = &[
     ("gamelift", "DescribeFleetEvents", Content),
     ("glue", "ListStatements", Content),
     ("iot-data-plane", "ListRetainedMessages", Paid),
-    ("kms", "DescribeKey", Mutating),
     ("lex-models-v2", "DescribeBotRecommendation", Content),
     ("lex-models-v2", "DescribeExport", Content),
     ("lex-models-v2", "DescribeTestSetDiscrepancyReport", Content),
@@ -102,6 +101,7 @@ const NOT_DENIED: &[(&str, &str)] = &[
     ("codebuild", "ListSourceCredentials"),
     ("ec2", "DescribeVerifiedAccessTrustProviders"),
     ("kafka", "ListScramSecrets"),
+    ("kms", "DescribeKey"),
     ("cognito-identity-provider", "ListUserPoolClientSecrets"),
     ("appstream", "DescribeDirectoryConfigs"),
     (
@@ -149,7 +149,7 @@ fn assert_denials(entries: &[(&str, &str, DenyReason)]) -> TestResult {
 
 #[test]
 fn documentation_verified_list_describe_denials_are_service_scoped() -> TestResult {
-    assert_eq!(VERIFIED.len(), 65);
+    assert_eq!(VERIFIED.len(), 64);
     assert_denials(VERIFIED)
 }
 

@@ -1,5 +1,6 @@
-use crate::topology_worker::{Pending, Worker};
+use crate::topology_worker::{Deployments, Pending, TraceScope, Worker};
 use inventory_read::model::{EdgeDirection, FRONTIER_BATCH};
+use inventory_relationships::traversal::Limits;
 use std::collections::HashMap;
 use std::sync::mpsc::TryRecvError;
 #[cfg(test)]
@@ -73,6 +74,13 @@ impl TopologyPath {
             if let Some(pending) = &mut self.pending {
                 pending.response.invalidate();
             }
+        }
+    }
+
+    pub fn reverse(&mut self) {
+        if self.can_search() {
+            std::mem::swap(&mut self.start, &mut self.target);
+            self.invalidate_result();
         }
     }
 
@@ -163,11 +171,40 @@ impl TopologyPath {
     }
 }
 
+pub(crate) async fn trace_estate(
+    snapshot: &Deployments,
+    from: &GraphNode,
+    to: &GraphNode,
+) -> Result<PathResult, String> {
+    let trace = snapshot
+        .trace(
+            from,
+            Some(to),
+            Limits {
+                hops: usize::from(MAX_HOPS),
+                reached: MAX_RESOURCES.saturating_sub(1),
+                branch: MAX_BRANCH,
+            },
+        )
+        .await?;
+    let graph = trace.graph()?;
+    if graph.edges.is_empty() && from != to {
+        return Ok(no_path(trace.limited(), true));
+    }
+    describe_path(from, graph, trace.limited(), true)
+}
+
 pub(crate) async fn trace(
     database: &Database,
     from: &GraphNode,
     to: &GraphNode,
+    scope: &TraceScope<'_>,
 ) -> Result<PathResult, String> {
+    if !scope.contains(from) || !scope.contains(to) {
+        return Err(
+            "Path unavailable · select both endpoints in the current deployed estate".into(),
+        );
+    }
     let mut snapshot = database
         .snapshot()
         .await
@@ -201,7 +238,7 @@ pub(crate) async fn trace(
                 .map_err(|error| error.to_string())?;
             for (edges, more) in pages {
                 limited |= more;
-                for edge in edges {
+                for edge in edges.into_iter().filter(|edge| scope.permits(edge)) {
                     let neighbor = edge.to.resource_key().map_err(|error| error.to_string())?;
                     if discovered.contains_key(&neighbor) {
                         continue;
@@ -226,21 +263,27 @@ pub(crate) async fn trace(
     }
     if discovered.contains_key(&target) {
         let edges = path_edges(target, &discovered)?;
-        let result = path_result(&mut snapshot, from, edges, limited).await?;
+        let result = path_result(&mut snapshot, from, edges, limited, scope.restricted()).await?;
         snapshot.finish().await.map_err(|error| error.to_string())?;
         return Ok(result);
     }
     snapshot.finish().await.map_err(|error| error.to_string())?;
-    Ok(PathResult {
+    Ok(no_path(limited, scope.restricted()))
+}
+
+fn no_path(limited: bool, restricted: bool) -> PathResult {
+    PathResult {
         graph: None,
         message: if limited {
             "No directed path found before reaching the search limits".to_owned()
+        } else if restricted {
+            "No directed path found among verified deployments".to_owned()
         } else {
             "No directed path exists in the recorded relationships".to_owned()
         },
         chain: String::new(),
         evidence: String::new(),
-    })
+    }
 }
 
 fn path_edges(
@@ -264,8 +307,8 @@ async fn path_result(
     root: &GraphNode,
     edges: Vec<GraphEdge>,
     limited: bool,
+    restricted: bool,
 ) -> Result<PathResult, String> {
-    let hops = edges.len();
     let mut graph = graph_from_edges(root, edges)?;
     let keys: Vec<_> = graph
         .nodes
@@ -285,6 +328,16 @@ async fn path_result(
     for (node, stored) in graph.nodes.iter_mut().zip(rows) {
         apply_resource_row(node, stored)?;
     }
+    describe_path(root, graph, limited, restricted)
+}
+
+fn describe_path(
+    root: &GraphNode,
+    graph: Graph,
+    limited: bool,
+    restricted: bool,
+) -> Result<PathResult, String> {
+    let hops = graph.edges.len();
     let identities: HashMap<_, _> = graph
         .nodes
         .iter()
@@ -323,21 +376,25 @@ async fn path_result(
     {
         evidence = format!("{identity} · start and target are the same resource");
     }
-    let mut chain = root.id.clone();
+    let mut chain = cmdb_ui::naming::short_name("", &root.id).to_owned();
     for edge in &graph.edges {
         let to = graph
             .nodes
             .iter()
             .find(|node| node.key == edge.to)
             .ok_or_else(|| "A path edge is missing its target resource".to_owned())?;
-        chain.push_str(&format!("  — {} →  {}", edge.label, to.id));
+        chain.push_str(&format!("  — {} →  {}", edge.label, cmdb_ui::naming::short_name("", &to.id)));
     }
     let noun = if hops == 1 { "hop" } else { "hops" };
-    let message = if limited {
+    let mut message = if limited {
         format!("Directed path found · {hops} {noun} · search hit at least one limit")
     } else {
         format!("Directed path found · {hops} {noun}")
     };
+    if restricted {
+        message.push_str(" · verified deployments only");
+        evidence = format!("{message}\n{evidence}");
+    }
     Ok(PathResult {
         graph: Some(graph),
         evidence,
@@ -395,6 +452,18 @@ mod tests {
         path.launch(&mut worker, database, SignalToUI::default());
         assert!(settle(path), "path worker never replied");
         path.status().to_owned()
+    }
+
+    #[test]
+    fn swapping_endpoints_invalidates_the_previous_direction() {
+        let mut path = TopologyPath::default();
+        both(&mut path, endpoint("a"), endpoint("b"));
+        path.result = Some(Ok(no_path(false, true)));
+        path.reverse();
+        assert!(path.start == Some(endpoint("b")));
+        assert!(path.target == Some(endpoint("a")));
+        assert!(path.result.is_none());
+        assert!(path.can_search());
     }
 
     #[test]
@@ -605,6 +674,75 @@ mod tests {
             assert!(path.graph().is_none());
             assert!(path.chain().is_empty());
             assert!(path.can_search());
+            fixture.finish().await
+        })
+    }
+
+    #[test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB"]
+    fn deployed_path_skips_an_excluded_shortcut_and_rejects_hidden_endpoints() -> TestResult {
+        supervised_async(|| async {
+            let fixture = fixtures::Fixture::new().await?;
+            let edge = |from: &str, to: &str| {
+                fixtures::edge(
+                    &endpoint(from).node,
+                    &endpoint(to).node,
+                    "references",
+                    "model",
+                )
+            };
+            fixture
+                .commit(
+                    "topo-path-deployments",
+                    fixtures::ACCOUNT,
+                    fixtures::REGION,
+                    &[
+                        ("a", "A"),
+                        ("b", "B"),
+                        ("c", "C"),
+                        ("d", "D"),
+                        ("hidden", "Hidden"),
+                    ],
+                    &[
+                        edge("a", "hidden"),
+                        edge("hidden", "d"),
+                        edge("a", "b"),
+                        edge("b", "c"),
+                        edge("c", "d"),
+                    ],
+                    1,
+                )
+                .await?;
+            let estate = crate::data::Estate {
+                nodes: ["a", "b", "c", "d"]
+                    .into_iter()
+                    .map(|id| Row {
+                        account: fixtures::ACCOUNT.into(),
+                        region: fixtures::REGION.into(),
+                        kind: fixtures::KIND.into(),
+                        id: id.into(),
+                        ..Default::default()
+                    })
+                    .collect::<Vec<_>>()
+                    .into(),
+                ..Default::default()
+            };
+            let mut worker = Worker::default();
+            worker.set_deployment_count(Some(4));
+            worker.set_deployments(Some(&estate));
+            let mut path = TopologyPath::default();
+            both(&mut path, endpoint("a"), endpoint("d"));
+            path.launch(&mut worker, fixture.url(), SignalToUI::default());
+            assert!(settle(&mut path));
+            assert!(path.status().contains("3 hops"));
+            assert!(!path.evidence().contains("hidden"));
+            assert_eq!(path.graph().ok_or("missing deployed path")?.nodes.len(), 4);
+            path.update(endpoint("hidden"), false);
+            path.launch(&mut worker, fixture.url(), SignalToUI::default());
+            assert!(settle(&mut path));
+            assert!(path.status().contains("unavailable"));
+            assert!(path.graph().is_none() && path.evidence().is_empty());
+            worker.stop();
             fixture.finish().await
         })
     }

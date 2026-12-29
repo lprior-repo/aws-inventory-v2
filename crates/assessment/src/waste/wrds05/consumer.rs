@@ -1187,6 +1187,12 @@ pub(crate) mod consumer_tests {
                 }
             );
             assert_eq!(resolved.rate(case.check), Some(case.unit_rate_micros));
+            assert_eq!(
+                super::super::classify(case.check, case.evidence, resolved, 100),
+                Classification::Priced {
+                    monthly_savings: case.monthly_micros
+                }
+            );
             with_live_report(true, &[case], |view, safe, findings| {
                 let finding = finding_for(findings, case.check)?;
                 let observation = DbObservation::from_finding(finding, case.evidence)?;

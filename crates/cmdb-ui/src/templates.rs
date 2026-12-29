@@ -181,6 +181,11 @@ script_mod! {
 
     mod.widgets.InspectorAction = InventoryButton{
         width: Fit height: 26
+        draw_icon +: {
+            color: mod.tokens.text_secondary
+            color_hover: mod.tokens.text_strong
+            color_down: mod.tokens.text
+        }
         padding: Inset{left: 10 right: 10 top: 0 bottom: 0}
         align: Align{x: 0.5 y: 0.5}
         draw_bg +: {

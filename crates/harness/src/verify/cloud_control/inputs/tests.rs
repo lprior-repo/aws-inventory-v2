@@ -87,6 +87,10 @@ fn given_real_seeds_when_known_input_gaps_are_removed_then_remaining_kinds_are_a
     assert!(!inputs.seeded.contains("AWS::ApiOnly::SSMActivation"));
     assert!(inputs.seeded.contains("AWS::SNS::Topic"));
     assert!(inputs.seeded.contains("AWS::CloudWatch::Alarm"));
+    assert!(inputs.seeded.contains("AWS::ControlTower::LandingZone"));
+    assert!(inputs.targets.iter().any(|target| {
+        target.kind == "AWS::ControlTower::LandingZone" && target.type_name == target.kind
+    }));
     let alarm = inputs
         .targets
         .iter()

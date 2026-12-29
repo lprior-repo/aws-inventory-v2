@@ -22,7 +22,27 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 #[test]
 fn given_metadata_list_plans_when_compiled_then_no_body_credential_paid_or_mutating_plan_is_callable()
 -> TestResult {
+    use inventory_core::catalog::runtime::BindingSource;
     let catalog = fixture::catalog()?;
+    let metadata = fixture::plan(&catalog, "kms", "DescribeKey")?;
+    let [binding] = metadata.bindings() else {
+        return Err("DescribeKey requires one KeyId from an existing key".into());
+    };
+    let BindingSource::Operation {
+        service,
+        operation,
+        path,
+    } = &binding.source
+    else {
+        return Err("DescribeKey must use a listed key ARN".into());
+    };
+    let ([input], [source]) = (binding.path.as_ref(), path.as_ref()) else {
+        return Err("expected direct KMS fields".into());
+    };
+    assert_eq!((service.as_ref(), operation.as_ref()), ("kms", "ListKeys"));
+    assert_eq!(metadata.service().field_name(*input)?, "KeyId");
+    assert_eq!(metadata.service().field_name(*source)?, "KeyArn");
+    assert!(metadata.branches().is_empty());
     for (service, operations) in [
         (
             "iot",
@@ -46,7 +66,7 @@ fn given_metadata_list_plans_when_compiled_then_no_body_credential_paid_or_mutat
                 "ResetServiceSpecificCredential",
             ][..],
         ),
-        ("kms", &["GetKeyPolicy", "DescribeKey"][..]),
+        ("kms", &["GetKeyPolicy"][..]),
     ] {
         for operation in operations {
             assert!(

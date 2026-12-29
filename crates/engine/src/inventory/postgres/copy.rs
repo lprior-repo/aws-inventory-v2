@@ -3,7 +3,7 @@ mod binary;
 mod tests;
 
 use crate::inventory::StoreError;
-pub(super) use binary::{Field, field, row};
+pub(super) use binary::{Field, field, row, timestamp};
 use futures_util::{TryStreamExt, stream};
 use inventory_core::inventory::{MAX_SQL_NAME_BYTES, SqlName};
 use sha2::{Digest, Sha224};

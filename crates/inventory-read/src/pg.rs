@@ -99,16 +99,21 @@ impl Database {
             .map_err(open_error)?;
         #[cfg(test)]
         probes::record_pool(&pool);
-        let version: Option<Vec<u8>> = match sqlx::query_scalar(
-            "SELECT value FROM inventory.metadata WHERE key='schema_version'",
+        let version: Option<Vec<u8>> = match tokio::time::timeout(
+            acquire_timeout,
+            sqlx::query_scalar("SELECT value FROM inventory.metadata WHERE key='schema_version'")
+                .fetch_optional(&pool),
         )
-        .fetch_optional(&pool)
         .await
         {
-            Ok(version) => version,
-            Err(error) => {
+            Ok(Ok(version)) => version,
+            Ok(Err(error)) => {
                 pool.close().await;
                 return Err(open_error(error));
+            }
+            Err(_) => {
+                pool.close().await;
+                return Err(StoreError::Sql(sqlx::Error::PoolTimedOut));
             }
         };
         if version.as_deref() != Some(b"14".as_slice()) {

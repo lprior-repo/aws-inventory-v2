@@ -4,7 +4,7 @@ use crate::model::{
 };
 use inventory_core::inventory::ScopeOutcome;
 
-const FRESHNESS: &str = r#"WITH RECURSIVE provider_codes(code,class) AS (
+const FRESHNESS: &str = r#"WITH provider_codes(code,class) AS (
     VALUES ('OptInRequired','disabled'),
            ('OptInRequiredException','disabled'),
            ('AWSServiceNotEnabledException','disabled'),
@@ -91,31 +91,64 @@ const FRESHNESS: &str = r#"WITH RECURSIVE provider_codes(code,class) AS (
             AND u.issue=$5::text
       ))
 ), candidates AS (
-    (SELECT * FROM selected WHERE $3::text IS NULL ORDER BY observed_at FETCH FIRST $1 ROWS WITH TIES)
-    UNION ALL
-    SELECT * FROM selected WHERE $3::text IS NOT NULL
+    SELECT * FROM selected
+    WHERE $3::text IS NOT NULL OR observed_at <= (
+        SELECT max(observed_at) FROM (
+            SELECT observed_at FROM selected ORDER BY observed_at LIMIT $1
+        ) earliest
+    )
+), field1 AS (
+    SELECT c.*,1::bigint AS p1,
+           CASE WHEN octet_length(c.scope_key)>=4
+                THEN get_byte(c.scope_key,0)::bigint*16777216
+                   + get_byte(c.scope_key,1)::bigint*65536
+                   + get_byte(c.scope_key,2)::bigint*256
+                   + get_byte(c.scope_key,3)::bigint END AS n1
+    FROM candidates c OFFSET 0
+), field2 AS (
+    SELECT f.*,CASE WHEN n1 IS NOT NULL THEN p1+4+n1 END AS p2,
+           CASE WHEN n1 IS NOT NULL AND p1+4+n1 BETWEEN 1 AND octet_length(scope_key)-3
+                THEN get_byte(scope_key,(p1+4+n1-1)::integer)::bigint*16777216
+                   + get_byte(scope_key,(p1+4+n1)::integer)::bigint*65536
+                   + get_byte(scope_key,(p1+4+n1+1)::integer)::bigint*256
+                   + get_byte(scope_key,(p1+4+n1+2)::integer)::bigint END AS n2
+    FROM field1 f OFFSET 0
+), field3 AS (
+    SELECT f.*,CASE WHEN n2 IS NOT NULL THEN p2+4+n2 END AS p3,
+           CASE WHEN n2 IS NOT NULL AND p2+4+n2 BETWEEN 1 AND octet_length(scope_key)-3
+                THEN get_byte(scope_key,(p2+4+n2-1)::integer)::bigint*16777216
+                   + get_byte(scope_key,(p2+4+n2)::integer)::bigint*65536
+                   + get_byte(scope_key,(p2+4+n2+1)::integer)::bigint*256
+                   + get_byte(scope_key,(p2+4+n2+2)::integer)::bigint END AS n3
+    FROM field2 f OFFSET 0
+), field4 AS (
+    SELECT f.*,CASE WHEN n3 IS NOT NULL THEN p3+4+n3 END AS p4,
+           CASE WHEN n3 IS NOT NULL AND p3+4+n3 BETWEEN 1 AND octet_length(scope_key)-3
+                THEN get_byte(scope_key,(p3+4+n3-1)::integer)::bigint*16777216
+                   + get_byte(scope_key,(p3+4+n3)::integer)::bigint*65536
+                   + get_byte(scope_key,(p3+4+n3+1)::integer)::bigint*256
+                   + get_byte(scope_key,(p3+4+n3+2)::integer)::bigint END AS n4
+    FROM field3 f OFFSET 0
 ), decoded AS (
-    SELECT l.*,0 AS field,1 AS position,ARRAY[]::text[] COLLATE "C" AS names FROM candidates l
-    UNION ALL
-    SELECT d.scope_key,d.sweep_id,d.outcome,d.observed_at,d.field+1,
-           CASE WHEN n.size<=octet_length(d.scope_key)-d.position-3
-                THEN (d.position+4+n.size)::integer END,
-           array_append(d.names,
-               CASE WHEN n.size<=octet_length(d.scope_key)-d.position-3
-                    THEN encode(substring(d.scope_key FROM d.position+4 FOR n.size::integer),'hex') END)
-    FROM decoded d CROSS JOIN LATERAL (
-        SELECT CASE WHEN d.position BETWEEN 1 AND octet_length(d.scope_key)-3
-                    THEN get_byte(d.scope_key,d.position-1)::bigint*16777216
-                       + get_byte(d.scope_key,d.position)::bigint*65536
-                       + get_byte(d.scope_key,d.position+1)::bigint*256
-                       + get_byte(d.scope_key,d.position+2)::bigint END AS size
-    ) n WHERE d.field<4
+    SELECT scope_key,sweep_id,outcome,observed_at,
+           CASE WHEN n1<=octet_length(scope_key)-p1-3
+                     AND n2<=octet_length(scope_key)-p2-3
+                     AND n3<=octet_length(scope_key)-p3-3
+                     AND n4<=octet_length(scope_key)-p4-3
+                THEN ARRAY[
+                    encode(substring(scope_key FROM (p1+4)::integer FOR n1::integer),'hex'),
+                    encode(substring(scope_key FROM (p2+4)::integer FOR n2::integer),'hex'),
+                    encode(substring(scope_key FROM (p3+4)::integer FOR n3::integer),'hex'),
+                    encode(substring(scope_key FROM (p4+4)::integer FOR n4::integer),'hex')
+                ]::text[] COLLATE "C"
+                ELSE ARRAY[NULL,NULL,NULL,NULL]::text[] COLLATE "C" END AS names
+    FROM field4 OFFSET 0
 ), matched AS (
     SELECT d.scope_key,d.sweep_id,d.outcome,d.observed_at,d.names
     FROM decoded d
-    WHERE d.field=4 AND ($3::text IS NULL OR array_position(d.names,NULL) IS NOT NULL OR strpos(lower(
-        encode(decode(d.names[1],'hex'),'escape')||'/'||encode(decode(d.names[2],'hex'),'escape')||' '||
-        encode(decode(d.names[3],'hex'),'escape')||':'||encode(decode(d.names[4],'hex'),'escape')||' '||
+    WHERE ($3::text IS NULL OR array_position(d.names,NULL) IS NOT NULL OR strpos(lower(
+        convert_from(decode(d.names[1],'hex'),'UTF8')||'/'||convert_from(decode(d.names[2],'hex'),'UTF8')||' '||
+        convert_from(decode(d.names[3],'hex'),'UTF8')||':'||convert_from(decode(d.names[4],'hex'),'UTF8')||' '||
         d.sweep_id),$3::text)>0)
 ), matching AS (
     SELECT CASE WHEN $3::text IS NULL THEN (SELECT count(*) FROM selected)

@@ -7,6 +7,10 @@ use crate::table::badge_colour;
 use cmdb_ui::explore::source_words;
 use cmdb_ui::naming::{grouped, write_friendly_kind};
 use makepad_widgets::Vec4f;
+use inventory_relationships::neighborhood::{Neighborhood, View};
+
+pub(crate) const ACCOUNT_SCOPE: &str = "scope:account";
+
 
 pub(crate) const PANEL_ROWS: usize = 10;
 pub(crate) const RELATION_ROWS: usize = 12;
@@ -42,11 +46,23 @@ pub(crate) fn selected_relation<'a>(
     model: &'a OntologyModel,
     selection: &Selection,
 ) -> Option<&'a KindRelation> {
-    let key = selection.relation.as_ref()?;
-    model
-        .relations
-        .iter()
-        .find(|relation| is_relation(relation, key))
+    selection.relation.as_ref()?;
+    model.relations.iter().find(|relation| is_selected(relation, selection))
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum KindPanel {
+    #[default]
+    Connections,
+    Members,
+}
+
+#[derive(Debug)]
+pub(crate) struct ReturnPoint {
+    pub selection: Selection,
+    pub page: usize,
+    pub query: String,
+    pub panel: KindPanel,
 }
 
 #[derive(Debug, Default)]
@@ -54,7 +70,7 @@ pub(crate) struct OntologyScreen {
     pub requested: bool,
     pub refresh_pending: bool,
     pub loading: bool,
-    pub model: Option<OntologyModel>,
+    pub model: Option<std::sync::Arc<OntologyModel>>,
     pub samples: Vec<RelationSample>,
     pub error: Option<String>,
     pub selection: Selection,
@@ -62,6 +78,15 @@ pub(crate) struct OntologyScreen {
     pub find_matches: Vec<String>,
     pub find_cursor: usize,
     pub targets: Vec<Option<Row>>,
+    pub destinations: Vec<Option<Row>>,
+    pub directory: Option<(std::sync::Arc<Vec<Row>>, inventory_relationships::topology::Directory)>,
+    pub return_selection: Option<ReturnPoint>,
+    pub panel: KindPanel,
+    pub tag_filter: Option<String>,
+    pub view: View,
+    pub relation_page: usize,
+    pub resource_page: usize,
+    pub resource_query: String,
 }
 
 impl OntologyScreen {
@@ -105,10 +130,14 @@ pub(crate) fn status_text(model: &OntologyModel) -> String {
         return String::from("No relationships recorded yet");
     }
     let mut text = format!(
-        "{} kinds · {} relationship types · {} relationships scanned",
-        count(model.kinds.len()),
-        count(model.relations.len()),
-        count(model.edges_scanned),
+        "{} · {} · {} scanned",
+        cmdb_ui::naming::items(model.kinds.len(), "kind", "kinds"),
+        cmdb_ui::naming::items(
+            model.relations.len(),
+            "relationship type",
+            "relationship types"
+        ),
+        cmdb_ui::naming::items(model.edges_scanned, "relationship", "relationships"),
     );
     if model.truncated {
         match model.stopped_after_secs {
@@ -167,11 +196,78 @@ pub(crate) fn schema_graph(model: &OntologyModel) -> SchemaGraph {
     }
 }
 
+pub(crate) fn centered_schema(
+    model: &OntologyModel,
+    center: &KindNode,
+    accounts: &std::collections::BTreeSet<&str>,
+    directory: Option<&inventory_relationships::topology::Directory>,
+) -> SchemaGraph {
+    let neighborhood = Neighborhood::of(model, center);
+    let mut graph = DagGraph::default();
+    graph.set_grid_layout(true);
+    let scope = accounts.first().map(|first| {
+        if accounts.len() == 1 {
+            format!("Account scope\n{first}")
+        } else {
+            format!("Account scope\n{} accounts", count(accounts.len()))
+        }
+    });
+    if let Some(label) = scope {
+        graph.add_node_styled(NodeKind::Other, ACCOUNT_SCOPE, label, 0x81aaff);
+    }
+    let linked = directory.map(|index| index.linked_members(&center.kind)).unwrap_or_default();
+    for node in neighborhood.neighbors.iter().copied().chain(std::iter::once(center)) {
+        let caption = linked.get(node.kind.as_str())
+            .filter(|members| members.len() < node.resources)
+            .map_or_else(|| node_label(node), |members| format!("{}
+{} of {} linked", friendly_kind(&node.kind), count(members.len()), count(node.resources)));
+        graph.add_node_styled(NodeKind::Other, &node.kind, caption, packed(badge_colour(&node.kind)));
+    }
+    graph.center_kind(&center.kind);
+    let mut relation_of_edge = Vec::new();
+    for (index, relation) in &neighborhood.relations {
+        let endpoints = graph.index_of(&relation.from_kind).zip(graph.index_of(&relation.to_kind));
+        if let Some((from, to)) = endpoints {
+            let label = format!("{} · {}", link_caption(&relation.relation), count(relation.count));
+            if graph.add_relationship_edge(from, to, label, String::new()) {
+                relation_of_edge.push(*index);
+            }
+        }
+    }
+    let undrawn_relations = neighborhood.relations.len().saturating_sub(relation_of_edge.len());
+    if let Some((from, to)) = graph.index_of(ACCOUNT_SCOPE).zip(graph.kind_center()) {
+        graph.add_relationship_edge(from, to, "Contains".to_owned(), String::new());
+    }
+    SchemaGraph { graph, relation_of_edge, undrawn_relations }
+}
+
+pub(crate) fn link_caption(relation: &str) -> String {
+    match relation {
+        "ASSUMES_ROLE" => "Assumes role".into(),
+        "ATTACHED_TO" => "Attached to".into(),
+        "PERMISSIONS_BOUNDARY_FOR" => "Boundary for".into(),
+        "POLICY_OF" => "Inline policy".into(),
+        "HAS_ROLE" => "Has role".into(),
+        "USES_EXECUTION_ROLE" => "Execution role".into(),
+        "USES_TASK_ROLE" => "Task role".into(),
+        "SUBSCRIPTION_PRINCIPAL" => "Principal".into(),
+        "DECLARES_TRUST" => "Declares trust".into(),
+        "ASSIGNS_PERMISSION_SET" => "Assigns permission set".into(),
+        "ASSIGNED_TO_ACCOUNT" => "Assigned to account".into(),
+        _ => {
+            let words = relation.replace('_', " ").to_ascii_lowercase();
+            let mut chars = words.chars();
+            chars.next().map(|c| format!("{}{}", c.to_uppercase(), chars.as_str())).unwrap_or_default()
+        }
+    }
+}
+
 fn node_label(node: &KindNode) -> String {
     format!(
-        "{}\n{} resources",
+        "{}\n{} {}",
         friendly_kind(&node.kind),
-        count(node.resources)
+        count(node.resources),
+        kind_member_noun(&node.kind, node.resources)
     )
 }
 
@@ -207,10 +303,31 @@ pub(crate) fn relations_of(model: &OntologyModel, kind: &str) -> Vec<usize> {
 
 pub(crate) fn kind_title(node: &KindNode) -> String {
     format!(
-        "{} · {} resources",
+        "{} · {} {}",
         friendly_kind(&node.kind),
-        count(node.resources)
+        count(node.resources),
+        kind_member_noun(&node.kind, node.resources)
     )
+}
+
+fn kind_member_noun(kind: &str, total: usize) -> &'static str {
+    if kind.starts_with(inventory_relationships::tags::TAG_KIND_PREFIX) {
+        if total == 1 { "member" } else { "members" }
+    } else {
+        resource_noun(total)
+    }
+}
+
+pub(crate) fn resource_noun(total: usize) -> &'static str {
+    if total == 1 { "resource" } else { "resources" }
+}
+
+pub(crate) fn relation_count_unit(tag_membership: bool) -> &'static str {
+    if tag_membership {
+        "RESOURCE MEMBERSHIPS"
+    } else {
+        "RELATIONSHIPS"
+    }
 }
 
 pub(crate) fn relation_title(relation: &KindRelation) -> String {
@@ -239,13 +356,38 @@ pub(crate) fn relation_choice(relation: &KindRelation, kind: &str) -> String {
 }
 
 pub(crate) fn pair_lines(sample: Option<&RelationSample>) -> Vec<String> {
-    sample.map_or_else(Vec::new, |sample| {
-        sample
-            .pairs
-            .iter()
-            .map(|(from, to)| format!("{} → {}", from.id, to.id))
-            .collect()
-    })
+    sample_pairs(sample)
+        .into_iter()
+        .map(|(from, to)| format!("{} → {}", from.id, to.id))
+        .collect()
+}
+
+pub(crate) fn sample_pairs(
+    sample: Option<&RelationSample>,
+) -> Vec<&(
+    inventory_read::model::GraphNode,
+    inventory_read::model::GraphNode,
+)> {
+    let Some(sample) = sample else {
+        return Vec::new();
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    sample
+        .pairs
+        .iter()
+        .filter(|(from, to)| {
+            seen.insert((
+                from.account.as_str(),
+                from.region.as_str(),
+                from.kind.as_str(),
+                from.id.as_str(),
+                to.account.as_str(),
+                to.region.as_str(),
+                to.kind.as_str(),
+                to.id.as_str(),
+            ))
+        })
+        .collect()
 }
 
 pub(crate) fn sample_for<'a>(
@@ -377,7 +519,7 @@ mod tests {
         big.edges_scanned = 8819;
         assert_eq!(
             status_text(&big),
-            "2 kinds · 1 relationship types · 8,819 relationships scanned"
+            "2 kinds · 1 relationship type · 8,819 relationships scanned"
         );
     }
 
@@ -400,6 +542,59 @@ mod tests {
         let accents: Vec<u32> = graph.nodes().iter().map(|node| node.accent()).collect();
         assert_eq!(accents.len(), 2);
         assert_eq!(accents.first(), accents.get(1));
+    }
+
+    #[test]
+    fn given_one_resource_when_kind_title_is_built_then_resource_is_singular() {
+        let node = KindNode {
+            kind: "AWS::EC2::Subnet".to_owned(),
+            service: "EC2".to_owned(),
+            resources: 1,
+        };
+        assert_eq!(kind_title(&node), "EC2 · Subnet · 1 resource");
+    }
+
+    #[test]
+    fn given_one_shared_tag_member_when_kind_title_is_built_then_membership_is_clear() {
+        let node = KindNode {
+            kind: "Tag · Project=demo".to_owned(),
+            service: "Tags".to_owned(),
+            resources: 1,
+        };
+        assert_eq!(kind_title(&node), "Tag · Project=demo · 1 member");
+    }
+
+    #[test]
+    fn given_tag_and_relationship_rows_when_formatted_then_the_unit_is_named_once() {
+        assert_eq!(relation_count_unit(true), "RESOURCE MEMBERSHIPS");
+        assert_eq!(relation_count_unit(false), "RELATIONSHIPS");
+    }
+
+    #[test]
+    fn given_repeated_sample_pairs_when_rendered_then_member_arns_appear_once() {
+        let node = inventory_read::model::GraphNode {
+            account: "account".to_owned(),
+            region: "region".to_owned(),
+            kind: "AWS::EC2::Instance".to_owned(),
+            id: "arn:aws:ec2:region:account:instance/example".to_owned(),
+        };
+        let tag = inventory_read::model::GraphNode {
+            account: String::new(),
+            region: String::new(),
+            kind: "Tag · Project=demo".to_owned(),
+            id: "Project=demo".to_owned(),
+        };
+        let sample = RelationSample {
+            from_kind: node.kind.clone(),
+            relation: "has tag".to_owned(),
+            to_kind: tag.kind.clone(),
+            pairs: vec![(node.clone(), tag.clone()), (node, tag)],
+        };
+        assert_eq!(
+            pair_lines(Some(&sample)),
+            vec!["arn:aws:ec2:region:account:instance/example → Project=demo"]
+        );
+        assert_eq!(sample_pairs(Some(&sample)).len(), 1);
     }
 
     #[test]
@@ -451,7 +646,7 @@ mod tests {
     #[test]
     fn given_selected_kind_removed_from_model_when_pruned_then_selection_clears() {
         let mut screen = OntologyScreen {
-            model: Some(model(&[], &[("AWS::EC2::Subnet", 1)])),
+            model: Some(model(&[], &[("AWS::EC2::Subnet", 1)]).into()),
             selection: Selection {
                 kind: Some("AWS::S3::Bucket".to_string()),
                 relation: None,
@@ -576,7 +771,7 @@ mod tests {
             ("AWS::EC2::Subnet", "USES", "AWS::S3::Bucket", 3),
         ]);
         let mut screen = OntologyScreen {
-            model: Some(first),
+            model: Some(first.into()),
             selection: Selection {
                 kind: Some("AWS::EC2::Subnet".to_string()),
                 relation: Some((
@@ -591,7 +786,7 @@ mod tests {
             ("AWS::EC2::Subnet", "USES", "AWS::S3::Bucket", 30),
             ("AWS::EC2::Subnet", "IN_VPC", "AWS::EC2::Vpc", 9),
             ("AWS::S3::Bucket", "ENCRYPTED_BY", "AWS::EC2::Vpc", 5),
-        ]));
+        ]).into());
         screen.prune_selection();
         let selected = screen
             .model
@@ -639,7 +834,7 @@ mod tests {
                 "IN_VPC",
                 "AWS::EC2::Vpc",
                 4,
-            )])),
+            )]).into()),
             selection: Selection {
                 kind: Some("AWS::EC2::Subnet".to_string()),
                 relation: Some((
@@ -664,7 +859,7 @@ mod tests {
                 "ENCRYPTED_BY",
                 "AWS::EC2::Vpc",
                 2,
-            )])),
+            )]).into()),
             selection: Selection {
                 kind: Some("AWS::S3::Bucket".to_string()),
                 relation: Some((
@@ -680,7 +875,7 @@ mod tests {
             "IN_VPC",
             "AWS::EC2::Vpc",
             1,
-        )]));
+        )]).into());
         screen.prune_selection();
         assert_eq!(screen.selection, Selection::default());
     }
@@ -697,7 +892,7 @@ mod tests {
                 "IN_VPC",
                 "AWS::EC2::Vpc",
                 1,
-            )])),
+            )]).into()),
             samples: Vec::new(),
             error: Some(String::from("failed")),
             selection: Selection {
@@ -707,6 +902,7 @@ mod tests {
             find_matches: vec![String::from("AWS::EC2::Subnet")],
             find_cursor: 1,
             targets: vec![None],
+            ..OntologyScreen::default()
         };
         screen.reset_session();
         assert!(!screen.requested);

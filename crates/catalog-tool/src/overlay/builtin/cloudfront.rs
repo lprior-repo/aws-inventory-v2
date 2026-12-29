@@ -1,6 +1,8 @@
 use super::lowering::{arn, cursor, from_binding, keys, operations, plan, truncated};
 use super::path;
-use crate::overlay::{FixedValue, MemberPath, NameError, Paginator, TokenPair};
+use crate::overlay::{
+    ExecutionBranch, FixedValue, MemberPath, NameError, Paginator, Scope, TokenPair,
+};
 use std::collections::BTreeMap;
 
 super::lowering::reviewed_service! {
@@ -137,19 +139,17 @@ super::lowering::reviewed_service! {
             ],
             bind: from_binding("Id", "ListDistributions", "Id")?),
         "ListDistributions" => plan!(
-            Enumerate Account "DistributionList.Items", arn("ARN")?, cursor("Marker", "DistributionList.NextMarker")?,
+            Enumerate Account "DistributionList.Items", arn("ARN")?, truncated(path, "Marker", "DistributionList.NextMarker", "DistributionList.IsTruncated")?,
             exclude_response_members: vec![
                 path("DistributionList.Items.Origins.Items.CustomHeaders.Items.HeaderValue")?,
                 path("DistributionList.Items.Comment")?,
                 ]),
         "ListConnectionFunctions" => plan!(
-            Enumerate Account "ConnectionFunctions", keys(&["Id"])?, cursor("Marker", "NextMarker")?,
-            fixed: [
-                    (path("MaxItems")?, FixedValue::Integer(100)),
-                    (path("Stage")?, FixedValue::String("DEVELOPMENT".to_owned())),
-                ]
+            Enumerate Account "ConnectionFunctions", keys(&["Id", "Stage"])?, cursor("Marker", "NextMarker")?,
+            fixed: [(path("MaxItems")?, FixedValue::Integer(100))]
                 .into_iter()
                 .collect(),
+            branches: connection_function_branches()?,
             exclude_from_hash: vec![path("LastModifiedTime")?]),
     }?;
     deny {
@@ -212,6 +212,25 @@ super::lowering::reviewed_service! {
         "ListInvalidationsForDistributionTenant" => "Can obtain tenant Id from ListDistributionTenants, but InvalidationList.Items omit that tenant Id. Need request-context composite identity to distinguish invalidations scoped to different tenants.",
         "ListTagsForResource" => "Requires Resource ARN across heterogeneous eligible CloudFront kinds. Tags output omits the resource ARN; need multi-source bindings and request-context identity/tag attachment, not independent tag resources.",
     }
+}
+
+fn connection_function_branches() -> Result<Vec<ExecutionBranch>, NameError> {
+    ["DEVELOPMENT", "LIVE"]
+        .into_iter()
+        .map(|stage| {
+            Ok(ExecutionBranch {
+                discriminator: stage.to_owned(),
+                fixed: [(path("Stage")?, FixedValue::String(stage.to_owned()))]
+                    .into_iter()
+                    .collect(),
+                bind: Default::default(),
+                emission: None,
+                row_policy: None,
+                scope: Scope::Account,
+                request_region: None,
+            })
+        })
+        .collect()
 }
 
 fn max_items() -> Result<BTreeMap<MemberPath, FixedValue>, NameError> {

@@ -170,11 +170,22 @@ struct DriverShared {
 
 impl DriverShared {
     fn dispatch(&self, command: Command) -> io::Result<()> {
-        self.cmd_tx
-            .send(command)
-            .map_err(|_| io::ErrorKind::BrokenPipe)?;
-        if self.sleeping.swap(false, Ordering::AcqRel) {
-            self.wake()?;
+        self.dispatch_with_status(command)
+            .map_err(|(error, _)| error)
+    }
+
+    fn dispatch_with_status(&self, command: Command) -> Result<(), (io::Error, bool)> {
+        self.cmd_tx.send(command).map_err(|_| {
+            (
+                io::Error::from(io::ErrorKind::BrokenPipe),
+                false,
+            )
+        })?;
+        if self.sleeping.swap(false, Ordering::AcqRel)
+            && let Err(error) = self.wake()
+        {
+            self.sleeping.store(true, Ordering::Release);
+            return Err((error, true));
         }
         Ok(())
     }
@@ -194,7 +205,7 @@ impl DriverShared {
 impl Drop for DriverShared {
     fn drop(&mut self) {
         drop(std::mem::replace(&mut self.cmd_tx, channel().0));
-        let _ = self.wake();
+        drop(self.wake());
     }
 }
 
@@ -357,10 +368,21 @@ impl UringTcp {
         let len = len.min(self.write_high_water.saturating_sub(guard.tx_queued));
         guard.tx_queued = guard.tx_queued.saturating_add(len);
         drop(guard);
-        self.driver.dispatch(Command::Send {
+        let dispatch = self.driver.dispatch_with_status(Command::Send {
             conn: self.conn,
             data: copy(len),
-        })?;
+        });
+        if let Err(error) = settle_write_dispatch(
+            &mut lock_conn_io(&self.conn_shared.io).tx_queued,
+            len,
+            dispatch,
+        ) {
+            let mut guard = lock_conn_io(&self.conn_shared.io);
+            if let Some(waker) = guard.write_waker.take() {
+                waker.wake();
+            }
+            return Poll::Ready(Err(error));
+        }
         Poll::Ready(Ok(len))
     }
 
@@ -375,7 +397,7 @@ impl UringTcp {
 
 impl Drop for UringTcp {
     fn drop(&mut self) {
-        let _ = self.close();
+        drop(self.close());
     }
 }
 
@@ -513,13 +535,13 @@ fn driver_loop(
     match built {
         Ok(mut state) => {
             #[cfg(unix)]
-            let _ = startup_tx.send(Ok(()));
+            drop(startup_tx.send(Ok(())));
             #[cfg(windows)]
-            let _ = startup_tx.send(Ok(state.reactor.create_waker()));
+            drop(startup_tx.send(Ok(state.reactor.create_waker())));
             run_driver(&mut state);
         }
         Err(err) => {
-            let _ = startup_tx.send(Err(err));
+            drop(startup_tx.send(Err(err)));
         }
     }
 }
@@ -626,7 +648,7 @@ impl DriverState {
                     self.pending_replies.insert(conn, reply);
                 }
                 Err(err) => {
-                    let _ = reply.sender.send(Err(err));
+                    drop(reply.sender.send(Err(err)));
                 }
             },
             Command::Adopt {
@@ -638,7 +660,7 @@ impl DriverState {
                     self.register_conn(conn, peer_addr, reply);
                 }
                 Err(err) => {
-                    let _ = reply.sender.send(Err(err));
+                    drop(reply.sender.send(Err(err)));
                 }
             },
             Command::Send { conn, data } => {
@@ -679,7 +701,7 @@ impl DriverState {
         self.conns
             .insert(conn, DriverConn::new(Arc::clone(&shared)));
         let tcp = reply.driver.build_tcp(conn, shared);
-        let _ = reply.sender.send(Ok(tcp));
+        drop(reply.sender.send(Ok(tcp)));
     }
 
     fn arm_recv(&mut self, conn: ConnId) {
@@ -795,7 +817,7 @@ impl DriverState {
                 self.register_conn(conn, peer_addr, reply);
             }
             Err(err) => {
-                let _ = reply.sender.send(Err(err));
+                drop(reply.sender.send(Err(err)));
             }
         }
     }
@@ -927,11 +949,60 @@ fn wake_optional(waker: Option<Waker>) {
     }
 }
 
+fn settle_write_dispatch(
+    tx_queued: &mut usize,
+    len: usize,
+    dispatch: Result<(), (io::Error, bool)>,
+) -> Result<usize, io::Error> {
+    match dispatch {
+        Ok(()) => Ok(len),
+        Err((_, true)) => Ok(len),
+        Err((error, false)) => {
+            *tx_queued = tx_queued.saturating_sub(len);
+            Err(error)
+        }
+    }
+}
+
 fn io_error_kind(err: &IoError) -> io::ErrorKind {
     match err {
         IoError::Os(io_err) => io_err.kind(),
         _ => io::ErrorKind::ConnectionReset,
     }
 }
-#[cfg(test)]
+#[cfg(all(test, any(target_os = "linux", windows)))]
 mod tests;
+
+#[cfg(test)]
+mod dispatch_tests {
+    use super::settle_write_dispatch;
+    use std::io;
+
+    #[test]
+    fn channel_failure_rolls_back_reserved_bytes() {
+        let mut tx_queued = 11;
+
+        let result = settle_write_dispatch(
+            &mut tx_queued,
+            4,
+            Err((io::Error::from(io::ErrorKind::BrokenPipe), false)),
+        );
+
+        assert_eq!(result.expect_err("send must fail").kind(), io::ErrorKind::BrokenPipe);
+        assert_eq!(tx_queued, 7);
+    }
+
+    #[test]
+    fn wake_failure_after_enqueue_keeps_reserved_bytes() {
+        let mut tx_queued = 11;
+
+        let result = settle_write_dispatch(
+            &mut tx_queued,
+            4,
+            Err((io::Error::from(io::ErrorKind::BrokenPipe), true)),
+        );
+
+        assert_eq!(result.expect("enqueued bytes remain accepted"), 4);
+        assert_eq!(tx_queued, 11);
+    }
+}

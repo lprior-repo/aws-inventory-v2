@@ -1,3 +1,8 @@
+#![allow(
+    dead_code,
+    reason = "Integration targets import different subsets of this fixture"
+)]
+
 #[allow(dead_code)]
 #[path = "../../../engine/tests/postgres_support/mod.rs"]
 pub(crate) mod catalog;

@@ -497,16 +497,17 @@ pub fn assess_dynamodb(view: &AssessmentView<'_>, request: &DynamoDbRequest) -> 
     assessment_from_items(items)
 }
 
-fn assessment_from_items(items: Vec<DynamoDbResult>) -> DynamoDbAssessment {
-    let mut priced_total_monthly_savings: i128 = 0;
-    let mut publication: Vec<DynamoDbResult> = Vec::new();
-    for item in &items {
-        if let Classification::Priced { monthly_savings } = item.classification {
-            priced_total_monthly_savings =
-                priced_total_monthly_savings.saturating_add(monthly_savings);
-            publication.push(item.clone());
-        }
-    }
+pub(super) fn assessment_from_items(mut items: Vec<DynamoDbResult>) -> DynamoDbAssessment {
+    let (priced_total_monthly_savings, publication) = live_consumer::publish_checked(
+        &mut items,
+        |item| match item.classification {
+            Classification::Priced { monthly_savings } => Some(monthly_savings),
+            _ => None,
+        },
+        |item| {
+            item.classification = Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+        },
+    );
     DynamoDbAssessment {
         items,
         priced_total_monthly_savings,

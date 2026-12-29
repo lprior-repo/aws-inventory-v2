@@ -58,17 +58,11 @@ Key parity tests in `crates/sdk-services-fastpath/tests/parity.rs`:
 - `dial_gate_halves_rate_on_slow_tcp_and_slow_tls_signals` — `DialGate` live-rate halving on slow TCP and slow TLS signals, pinned-rate stability, and `MIN_RATE` floor.
 - `wire_error_classification_parity_across_protocols_and_fastpath` — AWS error code/status/`Retry-After`/header-body-disagreement parity across protocols and `SdkServiceError`.
 
-## Running `aws-codegen` for All 352 Services
+## Generated dispatch
 
-`aws-codegen` exposes `aws_codegen::generate_workspace` (plus `generate_service_module` and `generate_dispatch`) over your Smithy JSON service models directory (pinned by `models.lock` in `aws-inventory-v2`) and `published.tsv`:
+The default build uses the checked-in packed table in `crates/sdk-services-fastpath/src/generated_dispatch.rs`. It lists 2,417 operations across 344 services. Dispatch checks the protocol for each operation and rejects unsupported protocols before sending a request. The `generated-dispatch` feature remains available for compatibility with existing build commands.
 
-1. Point to an `aws-models` checkout matching `models.lock`.
-2. Invoke `aws_codegen::generate_workspace(&models_dir, &published_tsv, &out_dir)` from a small driver or `build.rs` targeting `crates/sdk-services-fastpath/src/generated/` (and `generated_dispatch.rs`).
-3. Enable the `generated-dispatch` feature on `sdk-services-fastpath` to compile all 352 generated services into the fast-path dispatch table:
-
-```bash
-cargo check -p sdk-services-fastpath --features generated-dispatch
-```
+Run `cargo test -p sdk-services-fastpath --features generated-dispatch generated_table_tests` to verify every entry against the protocol gate. The separate `aws_codegen::generate_workspace(&models, published_tsv)` function accepts pairs of service names and Smithy JSON strings and returns generated files in memory. Its output format differs from the packed table.
 
 ## Migrating `aws-inventory-v2` Off `aws-sdk-*`
 

@@ -304,9 +304,10 @@ mod tests {
                     WaitId::Pid(pid),
                     WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
                 )
+                .map(|status| status.and_then(|exit| exit.exit_status()))
             })
             .await??;
-            assert!(matches!(status, Some(exit) if exit.exit_status() == Some(0)));
+            assert_eq!(status, Some(0));
             stream.write_all(&REDIS_OK).await?;
             Ok::<_, Box<dyn std::error::Error>>(stream.read_to_end(&mut Vec::new()).await?)
         };

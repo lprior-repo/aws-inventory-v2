@@ -1,3 +1,4 @@
+#[cfg_attr(target_os = "macos", path = "tests/process_macos.rs")]
 mod process;
 
 use std::path::{Path, PathBuf};
@@ -91,7 +92,7 @@ fn given_running_child_when_emulator_stops_then_process_is_killed_and_reaped() -
 
 #[test]
 fn given_unreaped_exited_child_when_emulator_stops_then_stop_succeeds() -> TestResult {
-    let owner = ChildOwner::spawn(&mut Command::new("/bin/true"))?;
+    let owner = ChildOwner::spawn(&mut Command::new("/usr/bin/true"))?;
     let identity = capture(&owner)?;
     await_zombie(identity)?;
     emulator(owner).stop()?;

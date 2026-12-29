@@ -63,7 +63,7 @@ pub(super) fn reserve(buffer: &mut Vec<u8>, additional: usize) -> Result<(), Sto
         .map_err(|_| StoreError::Invalid("PostgreSQL COPY buffer exceeds capacity"))
 }
 
-fn timestamp(value: Time) -> Result<i64, StoreError> {
+pub(in crate::inventory::postgres) fn timestamp(value: Time) -> Result<i64, StoreError> {
     const POSTGRES_EPOCH_UNIX_SECONDS: i64 = 946_684_800;
     i128::from(value.seconds())
         .checked_sub(i128::from(POSTGRES_EPOCH_UNIX_SECONDS))

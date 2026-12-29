@@ -126,7 +126,7 @@ def verify(
 
     title = visible_text(title_text)
     issue = visible_text(issue_text)
-    meta = visible_text("sweep-24 · Never completed")
+    meta = visible_text("Never completed · sweep-24")
     if title.bottom > issue.y or abs(issue.y - meta.y) > 2 or issue.right >= meta.x:
         fail(path, "failure hint must sit beside the sweep details below the check name")
 

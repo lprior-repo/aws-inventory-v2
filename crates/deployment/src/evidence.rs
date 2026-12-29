@@ -466,6 +466,9 @@ impl Evidence {
                 }
             }
             ROLE => {
+                if !super::identity::consistent(stored, root, catalog)? {
+                    return Ok(());
+                }
                 let name = super::role_name(root, catalog)?;
                 let Some(path) = text(root, &["Path"], catalog)?.filter(|path| !path.is_empty())
                 else {

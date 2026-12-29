@@ -391,14 +391,19 @@ macro_rules! impl_bound_batch {
         }
 
         pub fn $assess(view: &AssessmentView<'_>, request: &$request) -> $assessment {
-            let items = classify_batch(view, &request.inputs, request.policy, request.rates);
+            let mut items = classify_batch(view, &request.inputs, request.policy, request.rates);
             let (priced_total_monthly_savings, publication) =
-                $crate::waste::live_consumer::publish_saturating(&items, |item| {
-                    match item.classification {
+                $crate::waste::live_consumer::publish_checked(
+                    &mut items,
+                    |item| match item.classification {
                         Classification::Priced { monthly_savings } => Some(monthly_savings),
                         _ => None,
-                    }
-                });
+                    },
+                    |item| {
+                        item.classification =
+                            Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+                    },
+                );
             $assessment {
                 items,
                 priced_total_monthly_savings,
@@ -487,18 +492,28 @@ pub(crate) fn project_recommendations<'view, 'data, R, S>(
         .collect()
 }
 
-pub(crate) fn publish_saturating<R: Clone>(
-    items: &[R],
+pub(crate) fn publish_checked<R: Clone>(
+    items: &mut [R],
     priced: impl Fn(&R) -> Option<i128>,
+    mark_overflow: impl Fn(&mut R),
 ) -> (i128, Vec<R>) {
-    let mut total: i128 = 0;
-    let mut publication = Vec::new();
-    for item in items {
-        if let Some(monthly_savings) = priced(item) {
-            total = total.saturating_add(monthly_savings);
-            publication.push(item.clone());
+    let total = items
+        .iter()
+        .filter_map(&priced)
+        .try_fold(0_i128, i128::checked_add);
+    let Some(total) = total else {
+        for item in items {
+            if priced(item).is_some() {
+                mark_overflow(item);
+            }
         }
-    }
+        return (0, Vec::new());
+    };
+    let publication = items
+        .iter()
+        .filter(|item| priced(item).is_some())
+        .cloned()
+        .collect();
     (total, publication)
 }
 
@@ -558,6 +573,24 @@ where
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn overflowing_publications_are_all_rejected_and_exact_boundary_recovers() {
+        let publish = |items: &mut [Option<i128>]| {
+            super::publish_checked(items, |item| *item, |item| *item = None)
+        };
+        for mut items in [
+            [Some(i128::MAX), None, Some(1)],
+            [Some(1), None, Some(i128::MAX)],
+        ] {
+            assert_eq!(publish(&mut items), (0, Vec::new()));
+            assert_eq!(items, [None; 3]);
+        }
+        let mut items = [Some(i128::MAX - 1), None, Some(1)];
+        assert_eq!(
+            publish(&mut items),
+            (i128::MAX, vec![Some(i128::MAX - 1), Some(1)])
+        );
+    }
     use super::collect_first_valid;
 
     #[test]

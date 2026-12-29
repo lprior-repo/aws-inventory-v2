@@ -7,6 +7,31 @@ use uring_net::tls::{NegotiatedProtocol, TlsConfig, TlsError, TlsStream};
 
 const READ_BUF_CAP: usize = 16 * 1024;
 
+fn feed_all_ciphertext(
+    tls: &mut TlsStream,
+    mut remaining: &[u8],
+    plaintext: &mut Vec<u8>,
+) -> Result<(), PoolError> {
+    while !remaining.is_empty() {
+        let status = tls.feed_ciphertext(remaining).map_err(tls_error_to_pool)?;
+        if status.bytes_consumed == 0 {
+            let drained = tls
+                .read_plaintext_into(plaintext)
+                .map_err(tls_error_to_pool)?;
+            if drained == 0 {
+                return Err(PoolError::Io(io::Error::other(
+                    "TLS ciphertext feed made no forward progress",
+                )));
+            }
+            continue;
+        }
+        remaining = remaining
+            .get(status.bytes_consumed..)
+            .ok_or_else(|| PoolError::Io(io::Error::other("TLS consumed length out of bounds")))?;
+    }
+    Ok(())
+}
+
 pub struct WireConn<S> {
     stream: S,
     origin: OriginKey,
@@ -74,6 +99,7 @@ where
         let mut tls_stream = tls.connect(&origin.host).map_err(tls_error_to_pool)?;
         let mut read_buf = vec![0_u8; READ_BUF_CAP];
         let mut tls_scratch: Vec<u8> = Vec::new();
+        let mut plain_buf = Vec::new();
         loop {
             drain_tls_ciphertext(&mut tls_stream, &mut stream, &mut tls_scratch).await?;
             if !tls_stream.is_handshaking() {
@@ -88,9 +114,7 @@ where
                     "read buffer shorter than reported read size",
                 )));
             };
-            tls_stream
-                .feed_ciphertext(chunk)
-                .map_err(tls_error_to_pool)?;
+            feed_all_ciphertext(&mut tls_stream, chunk, &mut plain_buf)?;
         }
         let protocol = match tls_stream.negotiated_protocol() {
             Some(NegotiatedProtocol::Http2) => WireProtocol::Http2,
@@ -104,11 +128,15 @@ where
             h1: Http1Decoder::new(),
             h2: None,
             read_buf,
-            plain_buf: Vec::new(),
+            plain_buf,
             send_buf: Vec::new(),
             tls_scratch,
             reusable: true,
         };
+        if let Some(tls) = conn.tls.as_mut() {
+            tls.read_plaintext_into(&mut conn.plain_buf)
+                .map_err(tls_error_to_pool)?;
+        }
         if protocol == WireProtocol::Http2 {
             let mut h2 = H2Connection::new();
             h2.init_client_preface()?;
@@ -289,14 +317,20 @@ where
             Some(tls) => {
                 tls.write_all_plaintext(h2.pending_send())
                     .map_err(tls_error_to_pool)?;
-                drain_tls_ciphertext(tls, &mut self.stream, &mut self.tls_scratch).await?;
+                h2.consume_sent(pending_len);
+                if let Err(err) =
+                    drain_tls_ciphertext(tls, &mut self.stream, &mut self.tls_scratch).await
+                {
+                    self.reusable = false;
+                    return Err(err);
+                }
             }
             None => {
                 self.stream.write_all(h2.pending_send()).await?;
                 self.stream.flush().await?;
+                h2.consume_sent(pending_len);
             }
         }
-        h2.consume_sent(pending_len);
         Ok(())
     }
 
@@ -312,7 +346,7 @@ where
         };
         match &mut self.tls {
             Some(tls) => {
-                tls.feed_ciphertext(chunk).map_err(tls_error_to_pool)?;
+                feed_all_ciphertext(tls, chunk, &mut self.plain_buf)?;
                 drain_tls_ciphertext(tls, &mut self.stream, &mut self.tls_scratch).await?;
                 tls.read_plaintext_into(&mut self.plain_buf)
                     .map_err(tls_error_to_pool)?;
@@ -485,6 +519,38 @@ mod tests {
         assert!(matches!(result, Err(PoolError::ConnectionClosed)));
         assert!(!conn.is_reusable());
         server.await??;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn h2_tls_flush_failure_consumes_accepted_plaintext_and_closes_connection()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let tls = TlsConfig::new(&TlsConfigOptions::default())
+            .map_err(|err| io::Error::other(err.to_string()))?;
+        let origin = OriginKey::https("localhost", 443);
+        let (client_stream, server_stream) = tokio::io::duplex(1024);
+        drop(server_stream);
+        let mut conn = WireConn {
+            stream: client_stream,
+            origin: origin.clone(),
+            tls: Some(
+                tls.connect(&origin.host)
+                    .map_err(|err| io::Error::other(err.to_string()))?,
+            ),
+            protocol: WireProtocol::Http2,
+            h1: Http1Decoder::new(),
+            h2: Some(H2Connection::new()),
+            read_buf: vec![0; READ_BUF_CAP],
+            plain_buf: Vec::new(),
+            send_buf: Vec::new(),
+            tls_scratch: Vec::new(),
+            reusable: true,
+        };
+        conn.h2.as_mut().unwrap().init_client_preface()?;
+
+        assert!(conn.flush_pending_h2().await.is_err());
+        assert!(conn.h2.as_ref().unwrap().pending_send().is_empty());
+        assert!(!conn.is_reusable());
         Ok(())
     }
 

@@ -83,7 +83,7 @@ fn indexed_offer(
                 (sku): {
                     (term_key.clone()): {
                         "sku": sku,
-                        "offerTermCode": term_code.clone(),
+                        "offerTermCode": term_code,
                         "effectiveDate": "2026-03-01T00:00:00Z",
                         "termAttributes": {},
                         "priceDimensions": {

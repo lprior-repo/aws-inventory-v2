@@ -593,6 +593,10 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
         .env(ENV, "postgres://nobody@127.0.0.1:9/none")
         .output()?;
     check_eq!(refusal(&unreachable)?, "db_unavailable");
+    check!(
+        std::str::from_utf8(&unreachable.stderr)?.contains("PostgreSQL operation failed"),
+        "database errors should have a stable, sanitized diagnostic"
+    );
     check_eq!(fixture.out_entries()?, entries);
 
     let written = Command::new(env!("CARGO_BIN_EXE_aws-inventory"))

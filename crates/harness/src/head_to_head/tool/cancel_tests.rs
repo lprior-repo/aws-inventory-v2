@@ -226,8 +226,15 @@ fn given_parent_aws_credentials_when_external_command_runs_then_sentinels_are_no
 
 #[test]
 fn given_inherited_ignored_sigchld_when_tool_exits_then_leader_can_be_reaped() -> TestResult {
-    let output = std::process::Command::new("/usr/bin/env")
-        .arg("--ignore-signal=CHLD")
+    #[cfg(target_os = "macos")]
+    let mut launcher = std::process::Command::new("/bin/sh");
+    #[cfg(target_os = "macos")]
+    launcher.args(["-c", r#"trap "" CHLD; exec "$@""#, "ignored-sigchld"]);
+    #[cfg(not(target_os = "macos"))]
+    let mut launcher = std::process::Command::new("/usr/bin/env");
+    #[cfg(not(target_os = "macos"))]
+    launcher.arg("--ignore-signal=CHLD");
+    let output = launcher
         .arg(std::env::current_exe()?)
         .args([
             "--exact",

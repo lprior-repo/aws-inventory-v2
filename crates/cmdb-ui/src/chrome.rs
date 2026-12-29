@@ -7,6 +7,7 @@ type WidgetPath = &'static [LiveId];
 
 pub(crate) struct FacetControls {
     pub facet: Facet,
+    pub browse: WidgetPath,
     pub heading: (WidgetPath, &'static str),
     pub input: WidgetPath,
     pub chips: &'static [(WidgetPath, WidgetPath, WidgetPath)],
@@ -15,6 +16,7 @@ pub(crate) struct FacetControls {
 pub(crate) const FACET_CONTROLS: [FacetControls; 3] = [
     FacetControls {
         facet: Facet::Account,
+        browse: ids!(account_browse),
         heading: (ids!(account_heading), "ACCOUNTS"),
         input: ids!(account_filter_input),
         chips: &[
@@ -37,6 +39,7 @@ pub(crate) const FACET_CONTROLS: [FacetControls; 3] = [
     },
     FacetControls {
         facet: Facet::Region,
+        browse: ids!(region_browse),
         heading: (ids!(region_heading), "REGIONS"),
         input: ids!(region_filter_input),
         chips: &[
@@ -54,6 +57,7 @@ pub(crate) const FACET_CONTROLS: [FacetControls; 3] = [
     },
     FacetControls {
         facet: Facet::Kind,
+        browse: ids!(kind_browse),
         heading: (ids!(kind_heading), "KINDS"),
         input: ids!(kind_filter_input),
         chips: &[
@@ -106,9 +110,9 @@ impl FacetControls {
     }
 }
 
-type RecordClassRow = (&'static [LiveId], &'static [LiveId], &'static [LiveId], crate::data::RecordClass);
+type RecordClassControls = (&'static [LiveId], &'static [LiveId], &'static [LiveId], crate::data::RecordClass);
 
-pub(crate) const RECORD_CLASSES: [RecordClassRow; 5] = [
+pub(crate) const RECORD_CLASSES: [RecordClassControls; 5] = [
     (
         ids!(class_normal),
         ids!(class_normal_mark),
@@ -163,10 +167,9 @@ fn read_state(ui: &WidgetRef, cx: &mut Cx) -> Option<ChromeState> {
     let filter = table.filter();
     ui.button(cx, ids!(open_resource_graph))
         .set_enabled(cx, table.can_drill() && table.selected_key().is_some());
-    let show_counts = FACET_CONTROLS
-        .iter()
-        .all(|controls| controls.value(&filter).is_none());
     let facets = FACET_CONTROLS.map(|controls| {
+        let show_counts =
+            table.can_drill() && !table.more_pending() && controls.value(&filter).is_none();
         let options = table.options(controls.facet);
         let total = options.len();
         let shown = displayed_options(options, controls.chips.len(), controls.value(&filter))
@@ -202,12 +205,12 @@ pub(crate) fn sync_chrome(ui: &WidgetRef, cx: &mut Cx, expanded_tags: Option<&st
     for (controls, FacetRows { total, shown }) in FACET_CONTROLS.iter().zip(state.facets) {
         let active = controls.value(&state.filter);
         let (heading, title) = controls.heading;
-        let heading_text = if total > shown.len() {
-            format!("{title} · {} of {total}", shown.len())
-        } else {
-            title.to_owned()
-        };
-        ui.label(cx, heading).set_text(cx, &heading_text);
+        ui.label(cx, heading).set_text(cx, title);
+        let browse = ui.button(cx, controls.browse);
+        browse.set_visible(cx, total > shown.len());
+        if total > shown.len() {
+            browse.set_text(cx, &format!("All {total} ›"));
+        }
         for (index, &(button, mark, row)) in controls.chips.iter().enumerate() {
             let option = shown.get(index);
             ui.widget(cx, row).set_visible(cx, option.is_some());
@@ -253,6 +256,19 @@ fn displayed_options(mut options: Vec<String>, slots: usize, active: Option<&str
 fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
     ui.label(cx, ids!(summary)).set_text(cx, &state.summary);
     ui.label(cx, ids!(table_status)).set_text(cx, &state.status);
+    let tags: Vec<_> = state
+        .filter
+        .tags()
+        .map(crate::overview::tag_label)
+        .collect();
+    ui.view(cx, ids!(active_tags_bar))
+        .set_visible(cx, !tags.is_empty());
+    if !tags.is_empty() {
+        ui.label(cx, ids!(active_tags_label))
+            .set_text(cx, &tags.join("  ·  "));
+        ui.button(cx, ids!(remove_last_tag))
+            .set_visible(cx, tags.len() > 1);
+    }
     ui.view(cx, ids!(account_head)).set_visible(
         cx,
         state
@@ -276,7 +292,9 @@ fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
     for (button, mark, overview, class) in RECORD_CLASSES {
         ui.widget(cx, overview)
             .set_visible(cx, !restricted || class.is_deployment_scope());
-        let active = class == state.filter.class;
+        let active = class == state.filter.class
+            || (class == crate::data::RecordClass::Deployed
+                && state.filter.class == crate::data::RecordClass::WithoutBenchmarks);
         set_chip_selection(ui.widget(cx, button), ui.widget(cx, mark), cx, active);
         let label = if active {
             format!("✓ {}", class.label())
@@ -366,7 +384,20 @@ fn set_chip_selection(mut button: WidgetRef, mark: WidgetRef, cx: &mut Cx, selec
     }
 }
 
-fn write_details(ui: &WidgetRef, cx: &mut Cx, selected: Option<Row>, expanded_tags: Option<&str>) {
+pub(crate) fn write_details(
+    ui: &WidgetRef,
+    cx: &mut Cx,
+    selected: Option<Row>,
+    expanded_tags: Option<&str>,
+) {
+    let selected = if ui.view(cx, ids!(estate_pane)).visible() {
+        let canvas = ui.widget(cx, ids!(estate_canvas));
+        let map = canvas.borrow::<crate::dag::estate::EstateMap>();
+        selected
+            .filter(|row| map.as_deref().and_then(|m| m.selected_key()) == Some(row.key.as_str()))
+    } else {
+        selected
+    };
     ui.widget(cx, ids!(inspect_configuration))
         .set_visible(cx, selected.is_some());
     match selected {

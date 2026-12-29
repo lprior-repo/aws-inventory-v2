@@ -7,8 +7,7 @@ use crate::{
 
 const GROUPS: &[Group] = decision_groups! {
     deny(DenyReason::Mutating) => [
-        BatchGetCollection, BatchGetCollectionGroup, BatchGetEffectiveLifecyclePolicy,
-        BatchGetLifecyclePolicy, BatchGetVpcEndpoint, CancelIngestionJob, CreateAccessPolicy,
+        CancelIngestionJob, CreateAccessPolicy,
         CreateCollection, CreateCollectionGroup, CreateIndex, CreateIngestionJob,
         CreateIngestionStream, CreateLifecyclePolicy, CreateSecurityConfig, CreateSecurityPolicy,
         CreateVpcEndpoint, DeleteAccessPolicy, DeleteCollection, DeleteCollectionGroup, DeleteIndex,
@@ -17,6 +16,7 @@ const GROUPS: &[Group] = decision_groups! {
         UpdateCollection, UpdateCollectionGroup, UpdateIndex, UpdateLifecyclePolicy,
         UpdateSecurityConfig, UpdateSecurityPolicy, UpdateVpcEndpoint,
     ],
+    defer("Read-only batch lookups need explicit per-item ownership and result-error semantics before inventory emission.") => [BatchGetCollection, BatchGetCollectionGroup, BatchGetEffectiveLifecyclePolicy, BatchGetLifecyclePolicy, BatchGetVpcEndpoint],
     context("type, name") => [GetAccessPolicy, GetSecurityPolicy],
     summary => [GetAccountSettings, GetPoliciesStats],
     context("id, indexName") => [GetIndex],

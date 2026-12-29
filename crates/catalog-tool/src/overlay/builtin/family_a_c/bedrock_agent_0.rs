@@ -5,17 +5,20 @@ service_policy! { "bedrock-agent";
         ("GetKnowledgeBase", key_query_cursor("knowledgeBase", &["knowledgeBaseId"], Paginator::None, &["knowledgeBaseId"], None, Some(("knowledgeBaseId", "ListKnowledgeBases", "knowledgeBaseId")))?),
         ("GetPrompt", denied(DenyReason::Content)),
         ("ListAgentActionGroups", project!(
-                expanded_correlated("actionGroupSummaries", "agentId", "ListAgents", "agentId", "actionGroupId", &["actionGroupId"], same_token("nextToken")?)?, ["actionGroupId"],
-                fixed: fixed_string("agentVersion", "DRAFT")?)),
+                read("actionGroupSummaries", correlated(&["agentId", "agentVersion"], &["actionGroupId"])?, Scope::Region, same_token("nextToken")?)?, ["actionGroupId"],
+                expand: bindings_with_context(&[("agentVersion", "ListAgentVersions", "agentVersion")], &[("agentId", "ListAgentVersions", "agentId")])?)),
         ("ListAgentAliases", expanded_correlated("agentAliasSummaries", "agentId", "ListAgents", "agentId", "agentAliasId", &["agentAliasId"], same_token("nextToken")?)?),
         ("ListAgentCollaborators", project!(
-                expanded_correlated("agentCollaboratorSummaries", "agentId", "ListAgents", "agentId", "collaboratorId", &["collaboratorId"], same_token("nextToken")?)?, ["collaboratorId"],
-                fixed: fixed_string("agentVersion", "DRAFT")?,
-                exclude: paths(&["agentCollaboratorSummaries.collaborationInstruction"])?)),
+                read("agentCollaboratorSummaries", correlated(&["agentId", "agentVersion"], &["collaboratorId"])?, Scope::Region, same_token("nextToken")?)?, ["collaboratorId"],
+                exclude: paths(&["agentCollaboratorSummaries.collaborationInstruction"])?,
+                expand: bindings_with_context(&[("agentVersion", "ListAgentVersions", "agentVersion")], &[("agentId", "ListAgentVersions", "agentId")])?)),
         ("ListAgentKnowledgeBases", project!(
-                expanded_correlated("agentKnowledgeBaseSummaries", "agentId", "ListAgents", "agentId", "knowledgeBaseId", &["knowledgeBaseId"], same_token("nextToken")?)?, ["knowledgeBaseId"],
-                fixed: fixed_string("agentVersion", "DRAFT")?)),
+                read("agentKnowledgeBaseSummaries", correlated(&["agentId", "agentVersion"], &["knowledgeBaseId"])?, Scope::Region, same_token("nextToken")?)?, ["knowledgeBaseId"],
+                expand: bindings_with_context(&[("agentVersion", "ListAgentVersions", "agentVersion")], &[("agentId", "ListAgentVersions", "agentId")])?)),
         key_listing("ListAgents", "agentSummaries", "agentId", "nextToken")?,
+        ("ListAgentVersions", project!(
+                read("agentVersionSummaries", correlated(&["agentId"], &["agentVersion"])?, Scope::Region, same_token("nextToken")?)?, ["agentVersion"],
+                expand: from_binding("agentId", "ListAgents", "agentId")?)),
         ("ListDataSources", project!(
                 read("dataSourceSummaries", Identity::Key(vec![path("knowledgeBaseId")?, path("dataSourceId")?]), Scope::Region, same_token("nextToken")?)?, ["knowledgeBaseId", "dataSourceId"],
                 expand: from_binding("knowledgeBaseId", "ListKnowledgeBases", "knowledgeBaseId")?)),
@@ -48,7 +51,7 @@ service_policy! { "bedrock-agent";
         DisassociateAgentKnowledgeBase, GetAgentActionGroup, GetAgentAlias, GetAgentCollaborator,
         GetAgentKnowledgeBase, GetAgentVersion, GetDataSource, GetFlowAlias, GetFlowVersion,
         GetIngestionJob, GetKnowledgeBaseDocuments, GetRetrievalInstruction, GetVpcConfiguration,
-        IngestKnowledgeBaseDocuments, ListAgentVersions, ListFlowVersions, ListIngestionJobs,
+        IngestKnowledgeBaseDocuments, ListFlowVersions, ListIngestionJobs,
         ListKnowledgeBaseDocuments, ListRetrievalInstructionVersions, PrepareAgent, PrepareFlow,
         StartIngestionJob, StopIngestionJob, TagResource, UntagResource, UpdateAgent,
         UpdateAgentActionGroup, UpdateAgentAlias, UpdateAgentCollaborator, UpdateAgentKnowledgeBase,

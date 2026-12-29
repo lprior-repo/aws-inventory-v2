@@ -8,6 +8,7 @@
 use super::super::bounds::{BoundedReport, OutputLimits, PreparedReport};
 use super::*;
 use std::error::Error;
+use std::os::unix::fs::symlink;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -143,6 +144,55 @@ fn no_replace_rename_refuses_a_target_created_after_the_check() -> TestResult {
     assert_eq!(fs::read(directory.path().join("out.pdf"))?, b"theirs");
     rename_entry(&parent, "staged", "out.pdf", Clobber::Replace)?;
     assert_eq!(fs::read(directory.path().join("out.pdf"))?, b"ours");
+    Ok(())
+}
+
+#[test]
+fn resolution_rejects_live_and_dangling_symlinks() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let root = directory.path();
+    fs::create_dir(root.join("real"))?;
+    fs::write(root.join("real/existing.json"), b"existing")?;
+    symlink("real", root.join("linked"))?;
+    symlink("missing", root.join("dangling-parent"))?;
+    symlink("missing.json", root.join("dangling.json"))?;
+    symlink("real/existing.json", root.join("linked-file.json"))?;
+
+    for requested in ["linked/report.json", "dangling-parent/report.json"] {
+        let result = resolve_output_path(root, requested);
+        assert!(
+            matches!(result, Err(PathError::SymlinkComponent)),
+            "{requested}: {result:?}"
+        );
+    }
+    for requested in ["dangling.json", "linked-file.json"] {
+        let result = resolve_output_path(root, requested);
+        assert!(
+            matches!(result, Err(PathError::SymlinkComponent)),
+            "{requested}: {result:?}"
+        );
+    }
+    assert_eq!(fs::read(root.join("real/existing.json"))?, b"existing");
+    Ok(())
+}
+
+#[test]
+fn publication_refuses_a_parent_renamed_after_approval() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let root = directory.path().join("root");
+    fs::create_dir(&root)?;
+    let approved = resolve_output_path(&root, "report.json")?;
+    let moved = directory.path().join("moved");
+    fs::rename(&root, &moved)?;
+    fs::create_dir(&root)?;
+
+    let result = approved.publish(prepared(&[b"report"])?, LIMITS);
+    assert!(matches!(
+        result,
+        Err(DeliveryError::Path(PathError::ApprovedParentChanged))
+    ));
+    assert!(entries(&root)?.is_empty());
+    assert!(entries(&moved)?.is_empty());
     Ok(())
 }
 

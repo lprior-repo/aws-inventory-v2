@@ -441,9 +441,8 @@ async fn incomplete_scope_and_sensitive_declaration_remain_unknown() -> Result<(
         &PropertyResult::Unknown(ComparisonUnknownReason::IncompleteEvidence)
     );
     let complete = [ScopeOutcome::Complete];
-    let native_authority = NativeAuthorityEvidence::new(&evidence)?;
     let scope = ScopeEvidence::new(fixture.endpoint, 1, &complete, &outcomes[0])?
-        .with_native_authority(&native_authority, 0)?;
+        .with_native_authority(&native, 0)?;
     let complete_index =
         EdgeIndex::build_with_scope_evidence(&outcomes, std::slice::from_ref(&scope))?;
     let pulumi_inputs = Map::from_iter([(

@@ -40,11 +40,10 @@ pub(super) async fn record(
             break;
         }
         insert(tx, sweep, &rows).await?;
-        query = if rows.len() == PAGE_SIZE {
-            CONTINUATION
-        } else {
-            HISTORY
-        };
+        if rows.len() < PAGE_SIZE {
+            break;
+        }
+        query = CONTINUATION;
         after = rows
             .last()
             .map(|row| row.try_get("scope_key"))
@@ -72,4 +71,62 @@ async fn insert(
             .bind(sweep.as_str()).bind(scopes).bind(times).execute(&mut **tx).await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use inventory_core::inventory::{OperationId, Region, ScopeKey, ServiceId};
+    use inventory_harness::postgres::{TestDatabase, admin_url};
+    use sqlx::PgPool;
+
+    type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+    #[tokio::test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL with preloaded pg_stat_statements"]
+    async fn partial_final_history_page_is_processed_without_a_third_query() -> TestResult {
+        let db = TestDatabase::create(&admin_url()?).await?;
+        let pool = PgPool::connect(db.url()).await?;
+        let result = check(&pool).await;
+        pool.close().await;
+        db.finish().await?;
+        result
+    }
+
+    async fn check(pool: &PgPool) -> TestResult {
+        let account = AccountId::parse("123456789012")?;
+        let keys = (0..=PAGE_SIZE)
+            .map(|index| {
+                let scope = ScopeKey::new(
+                    account.clone(),
+                    Region::parse("us-east-1")?,
+                    ServiceId::parse("example")?,
+                    OperationId::parse(&format!("ListItems{index}"))?,
+                    None,
+                )?;
+                Ok(crate::inventory::encode_scope_key(&scope)?)
+            })
+            .collect::<TestResult<Vec<_>>>()?;
+        let mut tx = pool.begin().await?;
+        sqlx::raw_sql(
+            "CREATE EXTENSION pg_stat_statements;
+             CREATE TEMP TABLE scope_outcomes(sweep_id text,scope_key bytea,observed_at bigint,
+               outcome text,detail text,PRIMARY KEY(sweep_id,scope_key));
+             CREATE TEMP TABLE work_queue(sweep_id text,scope_key bytea);",
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("INSERT INTO scope_outcomes SELECT 'old',scope_key,1,'complete' FROM unnest($1::bytea[]) AS k(scope_key)")
+            .bind(keys).execute(&mut *tx).await?;
+        record(&mut tx, &SweepId::new("new".to_owned())?, &account).await?;
+        let result: (i64,i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM scope_outcomes WHERE sweep_id='new' AND outcome='unobserved'),
+                (SELECT sum(calls)::bigint FROM pg_stat_statements
+                 WHERE dbid=(SELECT oid FROM pg_database WHERE datname=current_database())
+                 AND query LIKE 'SELECT o.scope_key,max(o.observed_at)%')",
+        ).fetch_one(&mut *tx).await?;
+        assert_eq!(result, (1001, 2));
+        tx.rollback().await?;
+        Ok(())
+    }
 }

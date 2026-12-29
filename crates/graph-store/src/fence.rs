@@ -1,5 +1,7 @@
+use crate::falkor::{deadline_after, is_query_timeout, server_timeout_ms};
 use crate::{GraphError, cypher, response};
 use redis::aio::MultiplexedConnection;
+use tokio::time::{Duration, Instant};
 
 const CLAIM: &str = r"
 local current = redis.call('GET', KEYS[1])
@@ -56,7 +58,9 @@ impl Session {
         &mut self,
         graph: &str,
         query: &str,
+        deadline: Instant,
     ) -> Result<redis::Value, GraphError> {
+        server_timeout_ms(deadline, Instant::now())?;
         let ((), current): ((), Option<String>) = redis::pipe()
             .cmd("WATCH")
             .arg(&self.key)
@@ -78,7 +82,7 @@ impl Session {
             .arg(graph)
             .arg(query)
             .arg("TIMEOUT")
-            .arg(10_000_u32)
+            .arg(server_timeout_ms(deadline, Instant::now())?)
             .query_async(&mut self.connection)
             .await;
         let response = match response {
@@ -88,6 +92,7 @@ impl Session {
             {
                 return Ok(redis::Value::Nil);
             }
+            Err(error) if is_query_timeout(&error) => return Err(GraphError::Timeout),
             result => result?,
         };
         response
@@ -101,16 +106,17 @@ pub(crate) async fn clear_pages(
     exists: &str,
     delete: &str,
 ) -> Result<(), GraphError> {
+    let deadline = deadline_after(Duration::from_secs(120))?;
     let mut remaining = 10_000_usize;
     while remaining > 0 {
-        let value = graph.request(exists).await?;
+        let value = graph.request_before(exists, deadline).await?;
         if !has_row(&value)? {
             return Ok(());
         }
-        graph.request(delete).await?;
+        graph.request_before(delete, deadline).await?;
         remaining = remaining.saturating_sub(1);
     }
-    let value = graph.request(exists).await?;
+    let value = graph.request_before(exists, deadline).await?;
     if !has_row(&value)? {
         Ok(())
     } else {

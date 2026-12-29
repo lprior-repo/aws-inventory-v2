@@ -497,3 +497,13 @@ fn assessment_time_that_underflows_the_cutoff_fails_closed() {
         ))]
     );
 }
+
+#[test]
+fn over_limit_stack_batch_returns_no_partial_assessments() {
+    let records = vec![
+        record(RESOURCE_A, evidence(Some(NOW)));
+        inventory_assessment::waste::batch::MAX_BATCH_ROWS + 1
+    ];
+    assert!(inventory_assessment::waste::wother08::try_assess(&records).is_err());
+    assert!(assess(&records).is_empty());
+}

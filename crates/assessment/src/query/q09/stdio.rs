@@ -716,7 +716,7 @@ mod tests {
     use super::*;
     use std::io::Cursor;
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn output_failure_cancels_and_joins_blocked_input_reader()
     -> Result<(), Box<dyn std::error::Error>> {
         let (mut input_tx, input) = tokio::io::duplex(4_096);

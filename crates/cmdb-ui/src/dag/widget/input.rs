@@ -2,10 +2,10 @@ use makepad_widgets::event::DigitId;
 use makepad_widgets::*;
 
 use super::{DagEdgeAction, DagOpenAction, DagSelectAction, DagView, DragState};
-use crate::dag::view::{ViewTransform, f32_of};
+use crate::dag::motion::scroll_zoom_factor;
+use crate::dag::view::ViewTransform;
 
 const CLICK_SLOP: f64 = 4.0;
-const FLING_WINDOW: f64 = 0.08;
 const VELOCITY_BLEND: f64 = 0.6;
 
 pub(super) fn harness_single_tap(view: &mut DagView, cx: &mut Cx, abs: DVec2) {
@@ -20,7 +20,10 @@ pub(super) fn handle_event(view: &mut DagView, cx: &mut Cx, event: &Event) {
         }
         Hit::FingerMove(fe) => moved(view, cx, fe.abs, fe.time),
         Hit::FingerUp(fe) => release(view, cx, &fe),
-        Hit::FingerHoverIn(_) => cx.set_cursor(MouseCursor::Grab),
+        Hit::FingerHoverIn(fe) | Hit::FingerHoverOver(fe) if view.drag.is_none() => {
+            cx.set_cursor(MouseCursor::Grab);
+            update_hover(view, cx, fe.abs);
+        }
         Hit::FingerHoverOut(_) => leave(view, cx),
         Hit::FingerScroll(fs) => scroll(view, cx, event, fs.scroll, fs.abs, area),
         Hit::KeyDown(ke) if ke.key_code == KeyCode::Escape => view.clear_focus(cx),
@@ -44,8 +47,8 @@ fn press(view: &mut DagView, cx: &mut Cx, abs: DVec2, time: f64, digit: DigitId,
 }
 
 fn moved(view: &mut DagView, cx: &mut Cx, abs: DVec2, time: f64) {
-    update_hover(view, cx, abs);
     let Some(mut drag) = view.drag else {
+        update_hover(view, cx, abs);
         return;
     };
     let delta = dvec2(abs.x - drag.start_abs.x, abs.y - drag.start_abs.y);
@@ -64,6 +67,10 @@ fn moved(view: &mut DagView, cx: &mut Cx, abs: DVec2, time: f64) {
         drag.last_time = time;
     }
     view.drag = Some(drag);
+    if drag.moved <= CLICK_SLOP {
+        return;
+    }
+    leave(view, cx);
     let panned = ViewTransform {
         scale: view.view.scale,
         offset: drag.start_offset,
@@ -82,9 +89,17 @@ fn release(view: &mut DagView, cx: &mut Cx, fe: &FingerUpEvent) {
         return;
     }
     if drag.moved > CLICK_SLOP {
-        if !view.reduced_motion && fe.time - drag.last_time <= FLING_WINDOW {
-            view.camera.fling(drag.velocity);
+        view.camera.finish_pan(
+            &fe.device,
+            drag.velocity,
+            drag.moved,
+            fe.time - drag.last_time,
+            view.reduced_motion,
+        );
+        if view.camera.is_active() {
             view.kick(cx);
+        } else {
+            update_hover(view, cx, fe.abs);
         }
         return;
     }
@@ -132,12 +147,17 @@ fn scroll(view: &mut DagView, cx: &mut Cx, event: &Event, scroll: DVec2, abs: DV
     if !owned {
         return;
     }
-    let delta = if scroll.y.abs() > f64::EPSILON {
-        scroll.y
-    } else {
-        scroll.x
+    let Some(factor) = scroll_zoom_factor(scroll) else {
+        return;
     };
-    zoom_at(view, cx, delta, abs);
+    let floor = ViewTransform::zoom_floor(view.rect, view.dag.width(), view.dag.height());
+    if view.reduced_motion {
+        view.view = view.bounded(view.view.zoomed_within(factor, abs, view.rect, floor));
+        view.redraw(cx);
+    } else {
+        view.camera.zoom_within(view.view, factor, abs, floor);
+        view.kick(cx);
+    }
 }
 
 pub(super) fn hit_node(view: &DagView, abs: DVec2) -> Option<usize> {
@@ -181,20 +201,4 @@ fn emit_selection(view: &mut DagView, cx: &mut Cx) {
     }
     let id = view.selected_id().map(str::to_owned);
     cx.widget_action(view.uid, DagSelectAction { id });
-}
-
-fn zoom_at(view: &mut DagView, cx: &mut Cx, scroll: f64, anchor: DVec2) {
-    if scroll.abs() <= f64::EPSILON {
-        return;
-    }
-    let steps = (scroll.abs() / 64.0).clamp(0.05, 1.0);
-    let base = if scroll > 0.0 { 0.9_f64 } else { 1.0 / 0.9 };
-    let factor = f32_of(base.powf(steps));
-    if view.reduced_motion {
-        view.view = view.bounded(view.view.zoomed(factor, anchor, view.rect));
-        view.redraw(cx);
-    } else {
-        view.camera.zoom_by(view.view, factor, anchor);
-        view.kick(cx);
-    }
 }

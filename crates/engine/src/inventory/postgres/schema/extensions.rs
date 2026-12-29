@@ -1,6 +1,9 @@
 use crate::inventory::StoreError;
-use sqlx::{Connection, PgConnection, PgPool};
+use futures_util::{TryStreamExt, stream};
+use inventory_core::inventory::SqlName;
+use sqlx::{AssertSqlSafe, Connection, PgConnection, PgPool, Row, postgres::PgRow};
 
+const DISPERSED_INDEX_NAME: &str = "inventory.work_queue_pending_dispersed";
 const DRAIN_INDEX_NAME: &str = "inventory.projection_drain_order";
 
 const TAG_SOURCE_COLUMNS: &str = "ALTER TABLE inventory.tag_observations \
@@ -95,17 +98,17 @@ const READY: &str = "SELECT \
     AND a.attname='dedicated_observed_at' AND NOT a.attisdropped) \
     AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
     AND a.attname='dedicated_last_complete_at' AND NOT a.attisdropped)) AS tag_source_ready, \
-    (to_regclass('inventory.work_queue_pending_dispersed') IS NOT NULL \
+    (COALESCE((SELECT indisvalid FROM pg_index WHERE indexrelid=to_regclass('inventory.work_queue_pending_dispersed')),false) \
      AND EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('inventory.work_queue') \
-                AND attname='early_start' AND NOT attisdropped)), \
+                AND attname='early_start' AND NOT attisdropped)) AS dispersed_ready, \
     COALESCE((SELECT indisvalid FROM pg_index \
-    WHERE indexrelid=to_regclass('inventory.resources_cursor_order')),false), \
+    WHERE indexrelid=to_regclass('inventory.resources_cursor_order')),false) AS cursor_ready, \
     COALESCE((SELECT indisvalid FROM pg_index \
-    WHERE indexrelid=to_regclass('inventory.edges_to_ordered_endpoint')),false), \
+    WHERE indexrelid=to_regclass('inventory.edges_to_ordered_endpoint')),false) AS edge_order_ready, \
     COALESCE((SELECT indisvalid FROM pg_index \
-    WHERE indexrelid=to_regclass('inventory.projection_drain_order')),false), \
+    WHERE indexrelid=to_regclass('inventory.projection_drain_order')),false) AS drain_ready, \
     COALESCE((SELECT indisvalid FROM pg_index \
-    WHERE indexrelid=to_regclass('inventory.unresolved_refs_pending')),false), \
+    WHERE indexrelid=to_regclass('inventory.unresolved_refs_pending')),false) AS unresolved_pending_ready, \
     NOT EXISTS(SELECT 1 FROM inventory.kind_schemas s WHERE NOT EXISTS( \
         SELECT 1 FROM pg_class c WHERE c.relnamespace='inventory'::regnamespace \
         AND c.relname=s.table_name::name AND c.relkind='r')) AS kinds_ready, \
@@ -128,61 +131,42 @@ const READY: &str = "SELECT \
      EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('inventory.work_queue') \
      AND attname='planned_root_scope_key' AND NOT attisdropped)) AS miss_authority_ready, \
     EXISTS(SELECT 1 FROM inventory.metadata WHERE key='projection_batch_accounting' \
-           AND value=convert_to('1','UTF8')) AS batch_accounting_ready";
+           AND value=convert_to('1','UTF8')) AS batch_accounting_ready, \
+    COALESCE((SELECT indisvalid FROM pg_index WHERE indexrelid=to_regclass('inventory.resource_scopes_observed_sweep')),false) AS observed_ready, \
+    (SELECT count(*)=2 FROM pg_constraint WHERE conrelid='inventory.work_queue'::regclass AND contype='c' AND convalidated \
+        AND conname IN('work_queue_admitted_by_scope_check','work_queue_planned_root_scope_key_check')) AS scope_bounds_ready";
 
 pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
-    let (
-        legacy_ready,
-        tag_source_ready,
-        dispersed_ready,
-        cursor_ready,
-        edge_order_ready,
-        drain_ready,
-        unresolved_pending_ready,
-        kinds_ready,
-        authority_ready,
-        miss_authority_ready,
-        batch_accounting_ready,
-    ): (
-        bool,
-        bool,
-        bool,
-        bool,
-        bool,
-        bool,
-        bool,
-        bool,
-        bool,
-        bool,
-        bool,
-    ) = sqlx::query_as(READY).fetch_one(pool).await?;
-    if !kinds_ready {
+    let ready = sqlx::query(READY).fetch_one(pool).await?;
+    if !ready.try_get::<bool, _>("kinds_ready")? {
         return Err(StoreError::Invalid("inventory kind table is missing"));
     }
-    if drain_ready && !batch_accounting_ready {
+    let drain_ready = ready.try_get::<bool, _>("drain_ready")?;
+    if drain_ready && !ready.try_get::<bool, _>("batch_accounting_ready")? {
         let mut connection = pool.acquire().await?;
         reconcile_batch_accounting(&mut connection, false).await?;
     }
-    if !legacy_ready {
+    if !ready.try_get::<bool, _>("legacy_ready")? {
         ensure_legacy(pool).await?;
     }
-    if !authority_ready {
-        sqlx::query(
-            "ALTER TABLE inventory.work_queue ADD COLUMN IF NOT EXISTS authority_key bytea",
-        )
-        .execute(pool)
-        .await?;
+    if !columns_ready(&ready)? {
+        ensure_columns(pool).await?;
     }
-    if !miss_authority_ready {
-        ensure_miss_authority(pool).await?;
-    }
-    if !tag_source_ready {
-        ensure_tag_source(pool).await?;
-    }
-    if !dispersed_ready {
+    if !ready.try_get::<bool, _>("dispersed_ready")? {
         ensure_dispersed(pool).await?;
     }
-    if !cursor_ready {
+    ensure_indexes(pool, &ready).await
+}
+
+async fn ensure_indexes(pool: &PgPool, ready: &PgRow) -> Result<(), StoreError> {
+    if !ready.try_get::<bool, _>("observed_ready")? {
+        ensure_concurrent_index(pool,
+            "inventory.resource_scopes_observed_sweep",
+            "CREATE INDEX CONCURRENTLY resource_scopes_observed_sweep ON inventory.resource_scopes(observed_sweep)",
+            "DROP INDEX CONCURRENTLY inventory.resource_scopes_observed_sweep",
+        ).await?;
+    }
+    if !ready.try_get::<bool, _>("cursor_ready")? {
         ensure_concurrent_index(
             pool,
             "inventory.resources_cursor_order",
@@ -191,7 +175,7 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
         )
         .await?;
     }
-    if !edge_order_ready {
+    if !ready.try_get::<bool, _>("edge_order_ready")? {
         ensure_concurrent_index(
             pool,
             "inventory.edges_to_ordered_endpoint",
@@ -200,7 +184,7 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
         )
         .await?;
     }
-    if !drain_ready {
+    if !ready.try_get::<bool, _>("drain_ready")? {
         ensure_concurrent_index(
             pool,
             DRAIN_INDEX_NAME,
@@ -209,7 +193,7 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
         )
         .await?;
     }
-    if !unresolved_pending_ready {
+    if !ready.try_get::<bool, _>("unresolved_pending_ready")? {
         ensure_concurrent_index(
             pool,
             "inventory.unresolved_refs_pending",
@@ -249,6 +233,11 @@ async fn ensure_concurrent_index(
             .fetch_one(&mut *connection)
             .await?;
         if !ready {
+            if index_name == DISPERSED_INDEX_NAME {
+                sqlx::query("SET lock_timeout='1s'")
+                    .execute(&mut *connection)
+                    .await?;
+            }
             if index_name == DRAIN_INDEX_NAME {
                 reconcile_batch_accounting(&mut connection, true).await?;
             }
@@ -284,39 +273,40 @@ async fn ensure_concurrent_index(
 async fn ensure_dispersed(pool: &PgPool) -> Result<(), StoreError> {
     let mut tx = pool.begin().await?;
     super::kinds::lock(&mut tx).await?;
-    let (_, _, dispersed_ready, _, _, _): (bool, bool, bool, bool, bool, bool) =
-        sqlx::query_as(READY).fetch_one(&mut *tx).await?;
-    if !dispersed_ready {
-        let has_priority: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='inventory.work_queue'::regclass \
-             AND attname='early_start' AND NOT attisdropped)",
-        ).fetch_one(&mut *tx).await?;
-        if has_priority {
-            sqlx::query("LOCK TABLE inventory.work_queue IN SHARE MODE NOWAIT")
-                .execute(&mut *tx)
-                .await?;
-        } else {
-            sqlx::query("LOCK TABLE inventory.work_queue IN ACCESS EXCLUSIVE MODE NOWAIT")
-                .execute(&mut *tx)
-                .await?;
-            sqlx::query("ALTER TABLE inventory.work_queue ADD COLUMN early_start boolean NOT NULL DEFAULT false")
-                .execute(&mut *tx).await?;
-            sqlx::query("DROP INDEX IF EXISTS inventory.work_queue_pending_dispersed")
-                .execute(&mut *tx)
-                .await?;
-        }
-        sqlx::query(DISPERSED_INDEX).execute(&mut *tx).await?;
+    let ready = sqlx::query(READY).fetch_one(&mut *tx).await?;
+    if ready.try_get::<bool, _>("dispersed_ready")? {
+        tx.commit().await?;
+        return Ok(());
+    }
+    let has_priority: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='inventory.work_queue'::regclass \
+         AND attname='early_start' AND NOT attisdropped)",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if !has_priority {
+        sqlx::query("SET LOCAL lock_timeout='1s'")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("ALTER TABLE inventory.work_queue ADD COLUMN early_start boolean NOT NULL DEFAULT false")
+            .execute(&mut *tx).await?;
+        sqlx::query("DROP INDEX IF EXISTS inventory.work_queue_pending_dispersed")
+            .execute(&mut *tx)
+            .await?;
     }
     tx.commit().await?;
-    Ok(())
+    ensure_concurrent_index(
+        pool, DISPERSED_INDEX_NAME,
+        "CREATE INDEX CONCURRENTLY work_queue_pending_dispersed ON inventory.work_queue(sweep_id,last_complete,early_start DESC,(md5(scope_key)::uuid),scope_key) WHERE state<>2",
+        "DROP INDEX CONCURRENTLY inventory.work_queue_pending_dispersed",
+    ).await
 }
 
 async fn ensure_legacy(pool: &PgPool) -> Result<(), StoreError> {
     let mut tx = pool.begin().await?;
     super::kinds::lock(&mut tx).await?;
-    let (legacy_ready, _, _, _, _, _): (bool, bool, bool, bool, bool, bool) =
-        sqlx::query_as(READY).fetch_one(&mut *tx).await?;
-    if legacy_ready {
+    let ready = sqlx::query(READY).fetch_one(&mut *tx).await?;
+    if ready.try_get::<bool, _>("legacy_ready")? {
         tx.commit().await?;
         return Ok(());
     }
@@ -335,29 +325,99 @@ async fn ensure_legacy(pool: &PgPool) -> Result<(), StoreError> {
     sqlx::query("CREATE INDEX IF NOT EXISTS resources_kind ON inventory.resources(kind)")
         .execute(&mut *tx)
         .await?;
-    sqlx::query("DO $migration$ DECLARE table_name text; BEGIN FOR table_name IN SELECT k.table_name FROM inventory.kinds AS k LOOP EXECUTE format('ALTER TABLE inventory.%I DROP COLUMN IF EXISTS nested', table_name); END LOOP; END $migration$")
-        .execute(&mut *tx)
-        .await?;
+    let obsolete = sqlx::query_scalar::<_, String>(
+        "SELECT k.table_name FROM inventory.kinds k
+         JOIN pg_class c ON c.relname=k.table_name::name AND c.relnamespace='inventory'::regnamespace
+         JOIN pg_attribute a ON a.attrelid=c.oid AND a.attname='nested' AND NOT a.attisdropped
+         ORDER BY k.table_name",
+    ).fetch_all(&mut *tx).await?;
     sqlx::query(super::super::fleet::CREATE)
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(())
+    stream::iter(obsolete.into_iter().map(Ok))
+        .try_for_each(|name| remove_nested(pool, name))
+        .await
 }
 
-async fn ensure_tag_source(pool: &PgPool) -> Result<(), StoreError> {
+async fn remove_nested(pool: &PgPool, name: String) -> Result<(), StoreError> {
+    let table = SqlName::parse(&name)?;
     let mut tx = pool.begin().await?;
-    sqlx::query(TAG_SOURCE_COLUMNS).execute(&mut *tx).await?;
-    tx.commit().await?;
-    Ok(())
-}
-
-async fn ensure_miss_authority(pool: &PgPool) -> Result<(), StoreError> {
-    let mut tx = pool.begin().await?;
-    sqlx::raw_sql(MISS_AUTHORITY_COLUMNS)
+    super::kinds::lock(&mut tx).await?;
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM inventory.kinds k
+          JOIN pg_class c ON c.relname=k.table_name::name AND c.relnamespace='inventory'::regnamespace
+          JOIN pg_attribute a ON a.attrelid=c.oid AND a.attname='nested' AND NOT a.attisdropped
+          WHERE k.table_name=$1)",
+    ).bind(table.as_str()).fetch_one(&mut *tx).await?;
+    if exists {
+        sqlx::query(AssertSqlSafe(format!(
+            "ALTER TABLE inventory.\"{}\" DROP COLUMN nested",
+            table.as_str()
+        )))
         .execute(&mut *tx)
         .await?;
+    }
     tx.commit().await?;
+    Ok(())
+}
+
+fn columns_ready(ready: &PgRow) -> Result<bool, StoreError> {
+    Ok(ready.try_get::<bool, _>("authority_ready")?
+        && ready.try_get::<bool, _>("miss_authority_ready")?
+        && ready.try_get::<bool, _>("tag_source_ready")?
+        && ready.try_get::<bool, _>("scope_bounds_ready")?)
+}
+
+const INSTALL_BOUNDS: &str = "DO $bounds$ BEGIN
+    IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='inventory.work_queue'::regclass
+                  AND conname='work_queue_admitted_by_scope_check') THEN
+        ALTER TABLE inventory.work_queue ADD CONSTRAINT work_queue_admitted_by_scope_check
+            CHECK(octet_length(admitted_by_scope)<=16384) NOT VALID;
+    END IF;
+    IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='inventory.work_queue'::regclass
+                  AND conname='work_queue_planned_root_scope_key_check') THEN
+        ALTER TABLE inventory.work_queue ADD CONSTRAINT work_queue_planned_root_scope_key_check
+            CHECK(octet_length(planned_root_scope_key)<=16384) NOT VALID;
+    END IF;
+END $bounds$";
+
+async fn ensure_columns(pool: &PgPool) -> Result<(), StoreError> {
+    let mut tx = pool.begin().await?;
+    super::kinds::lock(&mut tx).await?;
+    let ready = sqlx::query(READY).fetch_one(&mut *tx).await?;
+    if !ready.try_get::<bool, _>("authority_ready")? {
+        sqlx::query(
+            "ALTER TABLE inventory.work_queue ADD COLUMN IF NOT EXISTS authority_key bytea",
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    if !ready.try_get::<bool, _>("miss_authority_ready")? {
+        sqlx::raw_sql(MISS_AUTHORITY_COLUMNS)
+            .execute(&mut *tx)
+            .await?;
+    }
+    if !ready.try_get::<bool, _>("tag_source_ready")? {
+        sqlx::query(TAG_SOURCE_COLUMNS).execute(&mut *tx).await?;
+    }
+    let add_bounds = !ready.try_get::<bool, _>("scope_bounds_ready")?;
+    if add_bounds {
+        sqlx::query(INSTALL_BOUNDS).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    if add_bounds {
+        let mut tx = pool.begin().await?;
+        super::kinds::lock(&mut tx).await?;
+        sqlx::query(
+            "ALTER TABLE inventory.work_queue
+            VALIDATE CONSTRAINT work_queue_admitted_by_scope_check,
+            VALIDATE CONSTRAINT work_queue_planned_root_scope_key_check",
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+    }
     Ok(())
 }
 

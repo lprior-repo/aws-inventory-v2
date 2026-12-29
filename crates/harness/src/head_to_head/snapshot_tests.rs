@@ -1,8 +1,9 @@
 use super::*;
-use rustix::process::{Pid, Signal, WaitId, WaitIdOptions};
+use crate::emulator::ChildOwner;
+use rustix::process::{Signal, WaitId, WaitIdOptions};
 use std::{
-    os::unix::{fs::PermissionsExt, process::CommandExt},
-    process::{Child, Command, Stdio},
+    os::unix::fs::PermissionsExt,
+    process::{Command, Stdio},
     time::{Duration, Instant},
 };
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -51,23 +52,6 @@ async fn snapshot_signal_fixture() -> TestResult {
     Err(error.into())
 }
 
-struct SnapshotChild {
-    child: Child,
-    pid: Pid,
-}
-impl Drop for SnapshotChild {
-    fn drop(&mut self) {
-        if let Err(error) = rustix::process::kill_process_group(self.pid, Signal::KILL)
-            && error != rustix::io::Errno::SRCH
-        {
-            eprintln!("snapshot fixture cleanup failed: {error}");
-        }
-        if let Err(error) = self.child.wait() {
-            eprintln!("snapshot fixture reap failed: {error}");
-        }
-    }
-}
-
 fn wait_for(mut predicate: impl FnMut() -> Result<bool, Box<dyn std::error::Error>>) -> TestResult {
     let deadline = Instant::now()
         .checked_add(Duration::from_secs(35))
@@ -104,20 +88,19 @@ fn given_snapshot_in_progress_when_signal_arrives_then_no_stack_starts_and_exit_
         ),
     )?;
     std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o755))?;
-    let child = Command::new(std::env::current_exe()?)
-        .args([
-            "--exact",
-            "head_to_head::snapshot_tests::snapshot_signal_fixture",
-            "--nocapture",
-        ])
-        .env("H2H_SNAPSHOT_SIGNAL_ROOT", root.path())
-        .env("INVENTORY_EMULATOR_BINARY", runtime)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()?;
-    let pid = Pid::from_raw(i32::try_from(child.id())?).ok_or("invalid snapshot fixture PID")?;
-    let _child = SnapshotChild { child, pid };
+    let child = ChildOwner::spawn(
+        Command::new(std::env::current_exe()?)
+            .args([
+                "--exact",
+                "head_to_head::snapshot_tests::snapshot_signal_fixture",
+                "--nocapture",
+            ])
+            .env("H2H_SNAPSHOT_SIGNAL_ROOT", root.path())
+            .env("INVENTORY_EMULATOR_BINARY", runtime)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+    )?;
+    let pid = child.pid();
     wait_for(|| Ok(root.path().join("snapshot-started").is_file()))?;
     rustix::process::kill_process(pid, Signal::INT)?;
     wait_for(|| {

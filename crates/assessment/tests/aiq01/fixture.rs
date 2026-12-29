@@ -1,3 +1,8 @@
+#![allow(
+    dead_code,
+    reason = "Integration targets import different subsets of this fixture"
+)]
+
 use inventory_assessment::snapshot::s01::{
     SectionCodec, SectionDirectory, SectionFrame, SectionKind,
 };

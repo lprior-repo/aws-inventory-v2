@@ -353,19 +353,55 @@ fn classify_stored(rows: &[Stored<'_>], catalog: Catalog<'_>) -> TestResult<Depl
     for row in rows.iter().copied() {
         classifier.observe(row, catalog)?;
     }
-    for row in rows.iter().copied() {
-        classifier.verify_classification_input(row)?;
-    }
-    classifier.finish_input_verification()?;
+    let inputs = rows
+        .iter()
+        .copied()
+        .map(ClassificationInput::capture)
+        .collect();
     let mut cache = Deployed::default();
-    for row in rows.iter().copied() {
-        let classification = classifier.classify(row, catalog)?;
-        cache
-            .record_classification(classification, [row.account, row.region, row.kind, row.id])
-            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
-    }
-    classifier.finish_classification()?;
+    tokio::runtime::Builder::new_current_thread()
+        .build()?
+        .block_on(cache.classify_observed(
+            classifier,
+            catalog,
+            inputs,
+            &HashSet::new(),
+            &HashSet::new(),
+        ))?;
     Ok(cache)
+}
+
+#[tokio::test]
+async fn changed_buffered_input_is_rejected_before_any_rows_are_classified() -> TestResult {
+    let catalog = test_catalog()?;
+    let original = encode_fields([("IsDefault", Value::Bool(false))])?;
+    let changed = encode_fields([("IsDefault", Value::Bool(true))])?;
+    let first = stored("AWS::EC2::VPC", "vpc-1", &original);
+    let second = stored("AWS::EC2::VPC", "vpc-2", &original);
+    let mut classifier = EstateClassifier::default();
+    classifier.observe(first, catalog)?;
+    classifier.observe(second, catalog)?;
+    let inputs = vec![
+        ClassificationInput::capture(first),
+        ClassificationInput::capture(Stored {
+            record: &changed,
+            ..second
+        }),
+    ];
+    let mut pass = Deployed::default();
+    let result = pass
+        .classify_observed(
+            classifier,
+            catalog,
+            inputs,
+            &HashSet::new(),
+            &HashSet::new(),
+        )
+        .await;
+    assert!(result.is_err());
+    assert!(pass.records.is_empty());
+    assert!(pass.keys.is_empty());
+    Ok(())
 }
 
 #[test]
@@ -413,8 +449,7 @@ fn vpc(id: &str) -> GraphNode {
 }
 
 #[test]
-fn given_repeated_and_reversed_relationships_when_recording_then_each_pair_is_drawn_once_with_the_first_label()
- {
+fn preserve_each_directed_relationship_once_and_keep_the_first_provenance() {
     let a = vpc("vpc-a");
     let b = vpc("vpc-b");
     let mut edges = Vec::new();
@@ -423,10 +458,27 @@ fn given_repeated_and_reversed_relationships_when_recording_then_each_pair_is_dr
     assert!(connections.record(&a, &b, "peered", "reviewed-rule"));
     assert!(connections.record(&b, &a, "IN", CONTAINMENT_PROVENANCE));
     assert!(connections.record(&a, &b, "peered", "model"));
+    assert!(connections.record(&b, &a, "peered", "model"));
+    assert!(connections.record(&a, &b, "attached", "model"));
     assert!(!connections.truncated);
     assert!(connections.error.is_none());
     drop(connections);
-    assert_eq!(edges.len(), 1);
+    assert_eq!(
+        edges
+            .iter()
+            .map(|edge| edge.label.as_str())
+            .collect::<Vec<_>>(),
+        ["peered", "IN", "peered", "attached"]
+    );
+    let directions: Vec<_> = edges
+        .iter()
+        .map(|edge| (edge.from.as_str(), edge.to.as_str()))
+        .collect();
+    if let [forward, reverse, peer_reverse, attached] = directions.as_slice() {
+        assert_eq!(*forward, (reverse.1, reverse.0));
+        assert_eq!(reverse, peer_reverse);
+        assert_eq!(forward, attached);
+    }
     if let Some(edge) = edges.first() {
         assert_eq!(
             (edge.from.as_str(), edge.to.as_str()),
@@ -543,7 +595,8 @@ fn given_every_classification_when_classifying_then_deployed_excluded_unclassifi
         let result = async {
             let mut snapshot = snapshot_of(&fixture).await?;
             let revision = snapshot.cache_generation().await?;
-            let pass = Deployed::classify(&mut snapshot, mixed_rule, revision).await?;
+            let pass = Deployed::classify(&mut snapshot, mixed_rule, revision, &Default::default())
+                .await?;
             assert_eq!(pass.keys.len(), 1);
             assert_eq!(
                 (pass.excluded, pass.unclassified, pass.unreadable),
@@ -590,14 +643,16 @@ fn given_an_edge_to_an_excluded_record_when_building_the_estate_then_only_deploy
         let result = async {
             let mut snapshot = snapshot_of(&fixture).await?;
             let revision = snapshot.cache_generation().await?;
-            let mut pass = Deployed::classify(&mut snapshot, mixed_rule, revision).await?;
+            let mut pass =
+                Deployed::classify(&mut snapshot, mixed_rule, revision, &Default::default())
+                    .await?;
             let rows = pass.read_rows(&mut snapshot).await?;
             assert_eq!(
                 rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
                 ["b", "shared"]
             );
             pass.replace_rows(rows);
-            let (estate, error) = pass.estate(&mut snapshot).await;
+            let (estate, error) = pass.estate(&mut snapshot, Default::default()).await;
             assert_eq!(error, None);
             assert_eq!(estate.excluded, 1);
             assert_eq!(estate.nodes.len(), 2);
@@ -627,13 +682,73 @@ fn given_an_unavailable_classification_when_building_the_estate_then_nothing_is_
             .await?;
         let mut snapshot = snapshot_of(&fixture).await?;
         let revision = snapshot.cache_generation().await?;
-        let mut pass = Deployed::classify(&mut snapshot, everything_deployed, revision).await?;
+        let mut pass = Deployed::classify(
+            &mut snapshot,
+            everything_deployed,
+            revision,
+            &Default::default(),
+        )
+        .await?;
         pass.unavailable = Some(NO_CATALOG);
         pass.replace_rows(vec![row(ACCOUNT, REGION, KIND, "shared", "root")]);
-        let (estate, error) = pass.estate(&mut snapshot).await;
+        let (estate, error) = pass.estate(&mut snapshot, Default::default()).await;
         assert_eq!(estate, Estate::default());
         assert_eq!(error.as_deref(), Some(NO_CATALOG));
         drop(fixture.finish().await);
         Ok(())
     })
+}
+
+#[test]
+fn successive_tag_drills_intersect_and_can_be_undone_without_losing_the_scope() {
+    let policy = |id| row(ACCOUNT, REGION, KIND, id, "policy");
+    let resources = deployed(vec![
+        tagged(tagged(policy("a"), "owner", "team"), "v=1", ""),
+        tagged(policy("b"), "owner", "team"),
+        tagged(policy("c"), "v=1", ""),
+        tagged(tagged(policy("d"), "owner", "TEAM"), "v=1", ""),
+        policy("unobserved"),
+    ]);
+    let mut filter = Filter {
+        kind: Some(KIND.into()),
+        ..Default::default()
+    };
+    filter.refine_tag(TagFilter {
+        key: "owner".into(),
+        value: None,
+    });
+    assert_eq!(ids(&resources, &filter), ["a", "b", "d"]);
+    for (key, value) in [("owner", "team"), ("v=1", ""), ("owner", "team")] {
+        filter.refine_tag(TagFilter {
+            key: key.into(),
+            value: Some(value.into()),
+        });
+    }
+    assert_eq!(filter.tags().count(), 2);
+    assert_eq!(ids(&resources, &filter), ["a"]);
+    filter.remove_last_tag();
+    assert_eq!(ids(&resources, &filter), ["a", "b"]);
+    filter.remove_last_tag();
+    assert_eq!(filter.tags().count(), 0);
+    assert_eq!(filter.kind.as_deref(), Some(KIND));
+}
+
+#[test]
+fn listed_iam_associations_agree_with_observed_roles_without_changing_other_parents() {
+    assert_eq!(
+        parent_relation("AWS::IAM::InstanceProfile", "AWS::IAM::Role"),
+        "HAS_ROLE"
+    );
+    assert_eq!(
+        parent_relation("AWS::IAM::RolePolicy", "AWS::IAM::Role"),
+        "POLICY_OF"
+    );
+    assert_eq!(
+        parent_relation("AWS::IAM::Role", "AWS::IAM::InstanceProfile"),
+        "IN"
+    );
+    assert_eq!(
+        parent_relation("AWS::IAM::RolePolicy", "AWS::IAM::User"),
+        "IN"
+    );
 }

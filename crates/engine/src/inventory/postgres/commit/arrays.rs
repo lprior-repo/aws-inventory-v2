@@ -114,17 +114,10 @@ fn timestamp(value: ValueRef<'_>) -> Result<PgInterval, StoreError> {
     let ValueRef::Time(value) = value else {
         return Err(mismatch());
     };
-    let microseconds = value
-        .seconds()
-        .checked_mul(1_000_000)
-        .and_then(|seconds| seconds.checked_add(i64::from(value.nanoseconds() / 1_000)))
-        .ok_or(StoreError::Invalid(
-            "timestamp exceeds PostgreSQL microsecond range",
-        ))?;
     Ok(PgInterval {
         months: 0,
         days: 0,
-        microseconds,
+        microseconds: super::super::copy::timestamp(value)?,
     })
 }
 
@@ -136,5 +129,36 @@ mod tests {
     fn text_with_nul_is_rejected_before_postgres() {
         assert!(matches!(text(ValueRef::Text("plain")), Ok("plain")));
         assert!(text(ValueRef::Text("a\0b")).is_err());
+    }
+
+    #[test]
+    fn timestamp_interval_matches_copy_epoch_and_rejects_infinity()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use inventory_core::record::Time;
+        let epoch = 946_684_800;
+        assert_eq!(
+            timestamp(ValueRef::Time(Time::new(epoch, 999)?))?.microseconds,
+            0
+        );
+        assert_eq!(
+            timestamp(ValueRef::Time(Time::new(epoch - 1, 999_999_999)?))?.microseconds,
+            -1
+        );
+        assert_eq!(
+            timestamp(ValueRef::Time(Time::new(
+                epoch + 9_223_372_036_854,
+                775_806_000
+            )?))?
+            .microseconds,
+            i64::MAX - 1
+        );
+        for (seconds, nanos) in [
+            (epoch + 9_223_372_036_854, 775_807_000),
+            (epoch - 9_223_372_036_855, 224_192_000),
+            (i64::MAX, 0),
+        ] {
+            assert!(timestamp(ValueRef::Time(Time::new(seconds, nanos)?)).is_err());
+        }
+        Ok(())
     }
 }

@@ -26,7 +26,6 @@ use inventory_assessment::iac::config_comparison::{
 };
 use inventory_assessment::iac::declared_config::DeclaredConfigPreviewInput;
 use inventory_assessment::iac::declared_config::preview::preview_declared_configurations;
-use inventory_assessment::snapshot::s01::SectionDirectory;
 use inventory_assessment::snapshot::s05::{
     Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
 };
@@ -37,7 +36,7 @@ use inventory_core::catalog::runtime::{
 use inventory_core::inventory::{
     EdgeSource, Observation, Region, ResourceKey, ScalarType, ScopeOutcome,
 };
-use inventory_core::record::{Exclusions, FieldId, Float, KeyRef, RecordBuilder, Value, ValueRef};
+use inventory_core::record::{Exclusions, FieldId, Float, KeyRef, RecordBuilder, ValueRef};
 use inventory_sdk_runtime::{Context, ContextOptions, HttpClientOptions, shared_http_client};
 use serde_json::{Map, json};
 use sha2::{Digest, Sha256};

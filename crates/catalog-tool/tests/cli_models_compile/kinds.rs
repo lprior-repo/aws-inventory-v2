@@ -145,3 +145,46 @@ fn given_thin_slice_when_catalog_is_compiled_then_all_eight_services_have_review
     assert_eq!(seen.len(), SERVICES.len());
     Ok(())
 }
+
+#[test]
+fn sagemaker_associations_always_bind_a_supported_source_arn() -> TestResult {
+    use inventory_core::catalog::runtime::{BindingSource, ContextSource};
+    let bytes = read_catalog("catalog/aws-api.catalog")?;
+    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    let plan = catalog
+        .lookup("sagemaker", "ListAssociations")
+        .ok_or("missing association expansion")?;
+    let [binding] = plan.bindings() else {
+        return Err("ListAssociations must bind a source ARN".into());
+    };
+    let [target] = binding.path.as_ref() else {
+        return Err("missing direct source ARN field".into());
+    };
+    assert_eq!(plan.service().field_name(*target)?, "SourceArn");
+    let BindingSource::Alternatives(parents) = &binding.source else {
+        return Err("missing modeled lineage sources".into());
+    };
+    let mut sources = BTreeSet::new();
+    for parent in parents {
+        assert_eq!(parent.service.as_ref(), "sagemaker");
+        assert_eq!(parent.source, ContextSource::SelectedItem);
+        let [field] = parent.path.as_ref() else {
+            return Err("invalid lineage source ARN path".into());
+        };
+        assert!(sources.insert((
+            parent.operation.as_ref(),
+            plan.service().field_name(*field)?
+        )));
+    }
+    assert_eq!(
+        sources,
+        BTreeSet::from([
+            ("ListActions", "ActionArn"),
+            ("ListArtifacts", "ArtifactArn"),
+            ("ListContexts", "ContextArn"),
+            ("ListExperiments", "ExperimentArn"),
+            ("ListTrialComponents", "TrialComponentArn"),
+        ])
+    );
+    Ok(())
+}

@@ -52,6 +52,7 @@ mod query_cli;
 mod query_library_cli;
 mod read_freshness;
 mod read_get;
+#[expect(dead_code, reason = "the CLI uses a subset of the shared PostgreSQL fixtures")]
 #[path = "../../crates/inventory-read/tests/postgres_support/mod.rs"]
 mod read_support;
 mod report_cli;

@@ -56,7 +56,7 @@ fn receipt_bytes(receipt: &PublishedReport) -> Result<Vec<u8>, DeliveryError> {
     Ok(bytes)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[test]
 fn report_consumer_rejects_traversal_after_success_and_recovers_exactly() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
@@ -123,7 +123,7 @@ fn report_consumer_rejects_traversal_after_success_and_recovers_exactly() -> io:
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[test]
 fn public_report_consumer_replaces_prior_with_exact_output_and_no_temporary() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
@@ -148,7 +148,7 @@ fn public_report_consumer_replaces_prior_with_exact_output_and_no_temporary() ->
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[test]
 fn bounded_publication_rejection_keeps_last_good_and_allows_recovery() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
@@ -178,7 +178,7 @@ fn bounded_publication_rejection_keeps_last_good_and_allows_recovery() -> io::Re
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[test]
 fn public_report_consumer_atomically_replaces_with_zero_bytes() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
@@ -214,7 +214,7 @@ fn public_report_consumer_atomically_replaces_with_zero_bytes() -> io::Result<()
     Ok(())
 }
 
-#[cfg(all(target_os = "linux", unix))]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[test]
 fn approved_target_replaced_by_symlink_never_redirects_report_output() -> io::Result<()> {
     use std::os::unix::fs::symlink;

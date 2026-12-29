@@ -15,6 +15,7 @@
 
 mod enrichment;
 mod isolated;
+#[expect(dead_code, reason = "the UI uses a subset of the shared PostgreSQL fixtures")]
 #[path = "../../../../inventory-read/tests/postgres_support/mod.rs"]
 mod pg;
 
@@ -110,7 +111,8 @@ async fn await_ontology(worker: &DataWorker) -> TestResult<crate::ontology::mode
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn postgres_given_a_self_edge_when_ontology_runs_then_the_relation_appear() -> TestResult {
+async fn postgres_given_self_and_non_self_edges_when_ontology_runs_then_only_non_self_edges_count()
+-> TestResult {
     let fixture = fixtures::Fixture::new().await?;
     let worker = fixture.worker(None);
     let result: TestResult = async {
@@ -120,14 +122,16 @@ async fn postgres_given_a_self_edge_when_ontology_runs_then_the_relation_appear(
             fixtures::KIND,
             "self-ref",
         );
-        let link = fixtures::edge(&root, &root, "references", "model");
+        let peer = fixtures::node(fixtures::ACCOUNT, fixtures::REGION, fixtures::KIND, "peer");
+        let self_edge = fixtures::edge(&root, &root, "references", "model");
+        let peer_edge = fixtures::edge(&root, &peer, "references", "model");
         fixture
             .commit(
                 "ontology-self",
                 fixtures::ACCOUNT,
                 fixtures::REGION,
-                &[("self-ref", "Self")],
-                &[link],
+                &[("self-ref", "Self"), ("peer", "Peer")],
+                &[self_edge, peer_edge],
                 1,
             )
             .await?;
@@ -137,14 +141,15 @@ async fn postgres_given_a_self_edge_when_ontology_runs_then_the_relation_appear(
             .relations
             .iter()
             .find(|relation| relation.relation == "references")
-            .ok_or("the self-edge relation is missing from the ontology")?;
+            .ok_or("the non-self relation is missing from the ontology")?;
         assert_eq!(relation.from_kind, fixtures::KIND);
         assert_eq!(
             relation.to_kind,
             fixtures::KIND,
-            "a self edge folds kind onto itself"
+            "a relation between resources of one kind folds kind onto itself"
         );
-        assert!(relation.count >= 1, "the self edge must be counted");
+        assert_eq!(relation.count, 1, "only the non-self edge is counted");
+        assert_eq!(model.edges_scanned, 1);
         Ok(())
     }
     .await;

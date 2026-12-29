@@ -208,7 +208,9 @@ impl<'a> ReferenceSection<'a> {
             return Err(CodecError::Bound);
         }
         let declared = u64::try_from(count).map_err(|_| CodecError::Bound)?;
-        if decoder.array()? != Some(declared) {
+        if decoder.array()? != Some(declared)
+            || count > input.len().saturating_sub(decoder.position())
+        {
             return Err(CodecError::Malformed);
         }
         let mut entries = crate::try_vec_exact(count, CodecError::Bound)?;

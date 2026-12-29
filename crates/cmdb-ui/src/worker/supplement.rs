@@ -41,7 +41,7 @@ pub(super) fn apply(rows: &mut [Row]) -> Result<(), String> {
 }
 
 fn apply_bytes(rows: &mut [Row], bytes: &[u8]) -> Result<(), String> {
-    if u64::try_from(bytes.len()).map_or(true, |len| len > MAX_BYTES) {
+    if u64::try_from(bytes.len()).map_or(true, |size| size > MAX_BYTES) {
         return Err(INVALID.into());
     }
     let entries: Vec<Entry> = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
@@ -69,9 +69,7 @@ fn apply_bytes(rows: &mut [Row], bytes: &[u8]) -> Result<(), String> {
             });
         }
         tags.sort_unstable_by(|a, b| a.key.cmp(&b.key));
-        if tags
-            .windows(2)
-            .any(|pair| pair.first().map(|tag| tag.key.as_str()) == pair.get(1).map(|tag| tag.key.as_str()))
+        if tags.windows(2).any(|pair| matches!(pair, [left, right] if left.key == right.key))
             || index.insert(key, tags).is_some()
         {
             return Err(INVALID.into());

@@ -10,6 +10,9 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         "ListAliases" => plan!(
             Enumerate Region "Aliases", arn("AliasArn")?, Paginator::Tokens { pairs: vec![TokenPair { input: path("Marker")?, output: path("NextMarker")?, optional: false }], truncated: Some(path("Truncated")?) },
             page_size: Some(50)),
+        "DescribeKey" => plan!(
+            Expand Region "KeyMetadata", arn("Arn")?, Paginator::None,
+            bind: from_binding("KeyId", "ListKeys", "KeyArn")?),
         "DescribeCustomKeyStores" => plan!(
             Enumerate Region "CustomKeyStores", keys(&["CustomKeyStoreId"])?, Paginator::Tokens { pairs: vec![TokenPair { input: path("Marker")?, output: path("NextMarker")?, optional: false }], truncated: Some(path("Truncated")?) },
             page_size: Some(50)),

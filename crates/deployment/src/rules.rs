@@ -77,6 +77,7 @@ pub(crate) enum Rule {
         absent: Deployment,
     },
     OrganizationAccount,
+    LambdaAlias,
     EngineGroup {
         engine: Engine,
         name: &'static str,
@@ -342,6 +343,7 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
             matched: Deployed,
             unmatched: Excluded,
         },
+        "AWS::Lambda::Alias" => Rule::LambdaAlias,
         "AWS::Lambda::Version" => aws_default(&["Version"], Test::In(&["$LATEST"])),
         "AWS::Logs::ResourcePolicy" => {
             aws_default(&["policyName"], Test::Prefix(&["AWSLogDeliveryWrite"]))

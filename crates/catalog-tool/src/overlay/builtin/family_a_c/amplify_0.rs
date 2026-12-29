@@ -7,10 +7,7 @@ service_policy! { "amplify";
         ("GetBranch", project!(
                 super::regional_arn("branch", "branchArn", None)?, [],
                 exclude: paths(&["branch.basicAuthCredentials", "branch.buildSpec", "branch.environmentVariables"])?,
-                expand: bindings(&[
-                    ("appId", "ListApps", "appId"),
-                    ("branchName", "ListBranches", "branchName"),
-                ])?)),
+                expand: bindings_with_context(&[("branchName", "ListBranches", "branchName")], &[("appId", "ListBranches", "appId")])?)),
         ("ListApps", project!(
                 super::regional_arn("apps", "appArn", NEXT_TOKEN)?, [],
                 exclude: paths(&["apps.basicAuthCredentials", "apps.buildSpec", "apps.autoBranchCreationConfig.basicAuthCredentials", "apps.autoBranchCreationConfig.buildSpec", "apps.environmentVariables", "apps.autoBranchCreationConfig.environmentVariables"])?)),

@@ -192,6 +192,7 @@ fn current_recommendations<'view>(
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HygieneBatchError {
+    Allocation,
     TooManyObservations { actual: usize, max: usize },
 }
 
@@ -212,7 +213,7 @@ pub fn recommendations_for_view<'view>(
             max: MAX_DYNAMODB_OBSERVATIONS,
         });
     }
-    let mut rows = Vec::with_capacity(observations.len());
+    let mut rows = crate::try_vec_exact(observations.len(), HygieneBatchError::Allocation)?;
     for observation in observations {
         if observation.observed_at_ms == 0 {
             continue;

@@ -43,7 +43,7 @@ async fn check_leases(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,
 ) -> Result<(), StoreError> {
-    let mut rows = sqlx::query("SELECT state,generation,lease_until>(EXTRACT(EPOCH FROM statement_timestamp()) * 1000)::bigint AS live FROM work_queue WHERE sweep_id=$1 ORDER BY scope_key FOR UPDATE")
+    let mut rows = sqlx::query("SELECT state,generation,lease_until>(EXTRACT(EPOCH FROM statement_timestamp()) * 1000)::bigint AS live FROM work_queue WHERE sweep_id=$1 AND state IN(0,1) ORDER BY scope_key FOR UPDATE")
         .bind(sweep.as_str()).fetch(&mut **tx);
     let mut live = false;
     while let Some(row) = rows.try_next().await? {

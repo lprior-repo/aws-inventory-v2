@@ -412,8 +412,15 @@ fn project_report_evidence(assessment: Assessment) -> ReportEvidence {
 }
 
 pub fn consume_subjects(rows: &[Evidence]) -> Vec<Assessment> {
+    try_consume_subjects(rows).unwrap_or_default()
+}
+
+pub fn try_consume_subjects(
+    rows: &[Evidence],
+) -> Result<Vec<Assessment>, super::batch::BatchError> {
     use std::collections::BTreeMap;
 
+    super::batch::validate(rows.len())?;
     let mut subjects = BTreeMap::<SubjectId, [Option<(Evidence, bool)>; POLICIES.len()]>::new();
     for &row in rows {
         let policies = subjects
@@ -431,7 +438,7 @@ pub fn consume_subjects(rows: &[Evidence]) -> Vec<Assessment> {
         }
     }
 
-    let mut results = Vec::with_capacity(subjects.len().saturating_mul(POLICIES.len()));
+    let mut results = super::batch::output(subjects.len(), POLICIES.len())?;
     for (subject_id, policies) in subjects {
         for (policy, slot) in POLICIES.iter().zip(policies) {
             results.push(match slot {
@@ -445,7 +452,7 @@ pub fn consume_subjects(rows: &[Evidence]) -> Vec<Assessment> {
             });
         }
     }
-    results
+    Ok(results)
 }
 
 const fn result(subject_id: SubjectId, id: PolicyId, outcome: Outcome) -> Assessment {
@@ -459,6 +466,13 @@ const fn result(subject_id: SubjectId, id: PolicyId, outcome: Outcome) -> Assess
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn over_limit_subjects_reject_the_entire_batch() {
+        let rows = vec![reservation(); crate::waste::batch::MAX_BATCH_ROWS + 1];
+        assert!(try_consume_subjects(&rows).is_err());
+        assert!(consume_subjects(&rows).is_empty());
+    }
 
     fn reservation() -> Evidence {
         Evidence {

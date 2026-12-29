@@ -42,7 +42,24 @@ pub fn assess_deployed(
     reservations: &[ReservedDbScope],
     window: Option<ObservationWindow>,
 ) -> Assessment {
-    let mut inputs = Vec::with_capacity(deployed.len().saturating_mul(2));
+    try_assess_deployed(deployed, reservations, window).unwrap_or_default()
+}
+
+pub fn try_assess_deployed(
+    deployed: &[DeployedDb],
+    reservations: &[ReservedDbScope],
+    window: Option<ObservationWindow>,
+) -> Result<Assessment, consumer::ReportAssessmentError> {
+    if deployed.len() > consumer::MAX_RDS_REPORT_ROWS
+        || reservations.len() > consumer::MAX_RDS_RESERVATION_SCOPES
+    {
+        return Err(consumer::ReportAssessmentError::TooManyRows);
+    }
+    let capacity = deployed
+        .len()
+        .checked_mul(2)
+        .ok_or(consumer::ReportAssessmentError::Allocation)?;
+    let mut inputs = crate::try_vec_exact(capacity, consumer::ReportAssessmentError::Allocation)?;
     for db in deployed {
         let (lookback_hours, observed_hours) = match window {
             Some(w) => (Some(w.lookback_hours), Some(w.observed_hours)),
@@ -164,7 +181,7 @@ pub fn assess_deployed(
     assessment
         .items
         .retain(|item| item.classification != Classification::NotEligible);
-    assessment
+    Ok(assessment)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -183,7 +200,7 @@ pub enum CleanupGuidance {
     ReviewOnly,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Assessment {
     pub items: Vec<ResultItem>,
 }
@@ -266,6 +283,21 @@ mod tests {
     fn policy_thresholds_require_complete_thirty_day_observations() {
         assert_eq!(super::decision::UNMATCHED_THRESHOLD_HOURS, 30 * 24);
         assert_eq!(STOPPED_THRESHOLD_HOURS, 30 * 24);
+    }
+
+    #[test]
+    fn deployed_batch_caps_reservations_even_if_no_deployments_are_present() {
+        let fact = ReservedDbScope {
+            scope: scope(),
+            reserved_units: None,
+            active_matching_units: None,
+            continuously_unmatched: None,
+        };
+        let rows = vec![fact; consumer::MAX_RDS_RESERVATION_SCOPES + 1];
+        assert_eq!(
+            try_assess_deployed(&[], &rows, None),
+            Err(consumer::ReportAssessmentError::TooManyRows)
+        );
     }
 
     fn scope() -> ReservationScope {

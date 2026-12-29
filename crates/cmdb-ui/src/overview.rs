@@ -25,9 +25,11 @@ fn folded() -> Vec4f {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OverviewAction {
+    Browse(crate::data::Facet),
     Account(String),
     Region(String),
     Kind(String),
+    Tag(inventory_read::model::TagFilter),
 }
 
 struct ListSlot {
@@ -215,6 +217,65 @@ const REGION_SLOTS: [ListSlot; LIST_SLOTS] = [
     },
 ];
 
+const TAG_SLOTS: [ListSlot; LIST_SLOTS] = [
+    ListSlot {
+        row: ids!(overview_tag_0_row),
+        button: ids!(overview_tag_0),
+        name: ids!(overview_tag_0_name),
+        count: ids!(overview_tag_0_count),
+        bar: ids!(overview_tag_0_bar),
+    },
+    ListSlot {
+        row: ids!(overview_tag_1_row),
+        button: ids!(overview_tag_1),
+        name: ids!(overview_tag_1_name),
+        count: ids!(overview_tag_1_count),
+        bar: ids!(overview_tag_1_bar),
+    },
+    ListSlot {
+        row: ids!(overview_tag_2_row),
+        button: ids!(overview_tag_2),
+        name: ids!(overview_tag_2_name),
+        count: ids!(overview_tag_2_count),
+        bar: ids!(overview_tag_2_bar),
+    },
+    ListSlot {
+        row: ids!(overview_tag_3_row),
+        button: ids!(overview_tag_3),
+        name: ids!(overview_tag_3_name),
+        count: ids!(overview_tag_3_count),
+        bar: ids!(overview_tag_3_bar),
+    },
+    ListSlot {
+        row: ids!(overview_tag_4_row),
+        button: ids!(overview_tag_4),
+        name: ids!(overview_tag_4_name),
+        count: ids!(overview_tag_4_count),
+        bar: ids!(overview_tag_4_bar),
+    },
+    ListSlot {
+        row: ids!(overview_tag_5_row),
+        button: ids!(overview_tag_5),
+        name: ids!(overview_tag_5_name),
+        count: ids!(overview_tag_5_count),
+        bar: ids!(overview_tag_5_bar),
+    },
+    ListSlot {
+        row: ids!(overview_tag_6_row),
+        button: ids!(overview_tag_6),
+        name: ids!(overview_tag_6_name),
+        count: ids!(overview_tag_6_count),
+        bar: ids!(overview_tag_6_bar),
+    },
+    ListSlot {
+        row: ids!(overview_tag_7_row),
+        button: ids!(overview_tag_7),
+        name: ids!(overview_tag_7_name),
+        count: ids!(overview_tag_7_count),
+        bar: ids!(overview_tag_7_bar),
+    },
+];
+
 const FIRST_SEEN_SLOTS: [(&[LiveId], &[LiveId]); 5] = [
     (ids!(overview_first_0), ids!(overview_first_0_count)),
     (ids!(overview_first_1), ids!(overview_first_1_count)),
@@ -374,6 +435,58 @@ pub struct OverviewPanel {
 }
 
 impl OverviewPanel {
+    pub fn sync_table(&mut self, cx: &mut Cx, table: &crate::table::ResourceTable, animate: bool) {
+        let ready = table.can_drill() && !table.more_pending();
+        let filter = table.filter();
+        let scope = if let Some(error) = table.inventory_error() {
+            format!("Inventory unavailable · {error}")
+        } else if !ready {
+            if table.more_pending() {
+                format!(
+                    "Loading inventory…  {} resources read",
+                    count_text(table.loaded_rows().len())
+                )
+            } else {
+                "Loading inventory…".to_owned()
+            }
+        } else {
+            scope_label(&filter)
+        };
+        self.view
+            .label(cx, ids!(overview_scope))
+            .set_text(cx, &scope);
+        for id in [ids!(overview_breakdown), ids!(overview_history)] {
+            self.view
+                .widget(cx, id)
+                .set_visible(cx, ready && !table.loaded_rows().is_empty());
+        }
+        if !ready {
+            self.growth = None;
+            self.next_frame = NextFrame::default();
+            self.view
+                .widget(cx, ids!(overview_empty))
+                .set_visible(cx, false);
+            for id in [
+                ids!(overview_total),
+                ids!(overview_accounts),
+                ids!(overview_regions),
+                ids!(overview_kinds),
+                ids!(overview_untagged),
+                ids!(overview_isolated),
+            ] {
+                self.view.label(cx, id).set_text(cx, NO_FIGURE);
+            }
+            self.isolated = None;
+            return;
+        }
+        let now = crate::table::now_ms();
+        if animate {
+            self.show(cx, table.loaded_rows(), now);
+        } else {
+            self.set_rows(cx, table.loaded_rows(), now);
+        }
+    }
+
     pub fn show(&mut self, cx: &mut Cx, rows: &[Row], now_ms: i64) {
         self.rebuild(cx, rows, now_ms);
         if self.reduced_motion {
@@ -418,6 +531,25 @@ impl OverviewPanel {
     }
 
     pub fn handle_actions(&mut self, cx: &mut Cx, actions: &Actions) -> Option<OverviewAction> {
+        use crate::data::Facet;
+        for (facet, folded, slots) in [
+            (Facet::Kind, self.model.kinds_folded, &KIND_SLOTS),
+            (Facet::Region, self.model.regions_folded, &REGION_SLOTS),
+            (Facet::Account, self.model.accounts_folded, &ACCOUNT_SLOTS),
+        ] {
+            if folded
+                && slots
+                    .last()
+                    .is_some_and(|slot| self.view.button(cx, slot.button).clicked(actions))
+            {
+                return Some(OverviewAction::Browse(facet));
+            }
+        }
+        for (slot, tag) in TAG_SLOTS.iter().zip(&self.model.tag_filters) {
+            if self.view.button(cx, slot.button).clicked(actions) {
+                return Some(OverviewAction::Tag(tag.clone()));
+            }
+        }
         if let Some(name) = self.clicked(
             cx,
             actions,
@@ -558,6 +690,10 @@ impl OverviewPanel {
         self.view
             .label(cx, ids!(overview_coverage_note))
             .set_text(cx, &note);
+        self.view
+            .widget(cx, ids!(overview_no_tags))
+            .set_visible(cx, model.tags.is_empty());
+        self.paint_list(cx, &model.tags, false, &TAG_SLOTS, false);
         self.paint_list(cx, &model.kinds, model.kinds_folded, &KIND_SLOTS, true);
         self.paint_list(
             cx,
@@ -595,7 +731,7 @@ impl OverviewPanel {
             };
             let folded = is_folded_entry(list_folded, index, entries.len());
             let name = if folded {
-                OTHER.to_owned()
+                format!("{OTHER}  ·  Browse ›")
             } else if kinds {
                 friendly_kind(value)
             } else {
@@ -612,7 +748,7 @@ impl OverviewPanel {
                 .set_text(cx, &count_text(*count));
             self.view
                 .button(cx, slot.button)
-                .set_enabled(cx, can_drill(value, folded));
+                .set_enabled(cx, folded || can_drill(value, folded));
         }
     }
 
@@ -641,6 +777,43 @@ impl Widget for OverviewPanel {
     }
 }
 
+pub(crate) fn tag_label(tag: &inventory_read::model::TagFilter) -> String {
+    use inventory_relationships::tags::{TagPair, escaped_key};
+    match tag.value.as_deref() {
+        Some(value) => TagPair {
+            key: &tag.key,
+            value,
+        }
+        .label(),
+        None => escaped_key(&tag.key),
+    }
+}
+
+fn scope_label(filter: &crate::data::Filter) -> String {
+    let mut parts = Vec::new();
+    if filter.class == crate::data::RecordClass::WithoutBenchmarks {
+        parts.push("Benchmarks hidden".to_owned());
+    }
+    if let Some(account) = &filter.account {
+        parts.push(account.clone());
+    }
+    if let Some(region) = &filter.region {
+        parts.push(region.clone());
+    }
+    if let Some(kind) = &filter.kind {
+        parts.push(friendly_kind(kind));
+    }
+    if !filter.query.is_empty() {
+        parts.push(format!("Search “{}”", filter.query));
+    }
+    parts.extend(filter.tags().map(tag_label));
+    if parts.is_empty() {
+        "Select a kind, account, region or tag to open Inventory.".to_owned()
+    } else {
+        format!("Filtered inventory  ·  {}", parts.join("  ·  "))
+    }
+}
+
 fn plan_bars(model: &OverviewModel) -> Vec<BarPlan> {
     let mut bars = Vec::new();
     plan_list(
@@ -664,6 +837,9 @@ fn plan_bars(model: &OverviewModel) -> Vec<BarPlan> {
         &REGION_SLOTS,
         |_| accent(),
     );
+    plan_list(&mut bars, &model.tags, false, &TAG_SLOTS, |_| {
+        vec4(0.47, 0.68, 0.98, 1.0)
+    });
     plan_histogram(&mut bars, &model.first_seen, &FIRST_SEEN_SLOTS);
     plan_histogram(&mut bars, &model.changed, &CHANGED_SLOTS);
     bars

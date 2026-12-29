@@ -771,7 +771,9 @@ fn a_rate_below_one_micro_dollar_keeps_the_savings_priced() -> Result<(), Report
         [Publication { savings: Savings::Priced(amount), .. }]
             if amount.minor() == 500_000_000_010
     ));
-    assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
+    let csv = consumer.savings_csv(&priced_policy())?;
+    assert_eq!(amounts(&csv), ["50"]);
+    assert_eq!(currencies(&csv), ["USD"]);
     Ok(())
 }
 

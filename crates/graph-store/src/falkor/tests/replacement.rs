@@ -57,8 +57,11 @@ async fn maximum_width_2000_edge_replacement_emits_only_bounded_queries() -> Tes
         .into_iter()
         .filter(|query| !matches!(query.as_str(), cypher::RESOURCE_INDEX | cypher::TAG_INDEX))
         .collect::<Vec<_>>();
-    assert_eq!(queries.len(), 3);
-    assert_eq!(queries.first(), Some(&cypher::replace_edges(&key, &[])?));
+    assert_eq!(queries.len(), 1);
+    assert_eq!(
+        queries.first(),
+        Some(&cypher::Replacement::new(&key).stage(&edges)?.finish()?)
+    );
     assert_eq!(
         queries
             .iter()
@@ -71,7 +74,7 @@ async fn maximum_width_2000_edge_replacement_emits_only_bounded_queries() -> Tes
             .iter()
             .map(|query| query.matches("FOREACH").count())
             .collect::<Vec<_>>(),
-        vec![0, 1, 1]
+        vec![1]
     );
     let bytes = queries.iter().map(String::len).collect::<Vec<_>>();
     println!("2000 maximum-width edges: emitted query bytes={bytes:?}; limit={MAX_QUERY_BYTES}");
@@ -101,8 +104,8 @@ async fn a_foreign_edge_in_a_large_replacement_is_rejected_before_the_clear() ->
 }
 
 #[tokio::test]
-async fn mixed_relation_replacement_preserves_labels_and_order_without_clause_chains() -> TestResult
-{
+async fn mixed_relation_replacement_writes_once_with_one_clause_per_label_and_direction()
+-> TestResult {
     let key = owner()?;
     let edges = ["FIRST", "SECOND", "FIRST"]
         .into_iter()
@@ -128,27 +131,16 @@ async fn mixed_relation_replacement_preserves_labels_and_order_without_clause_ch
     graph.claim_projection(1).await?;
     graph.replace_edges(&key, &edges).await?;
     drop(graph);
-    let expected = [
-        cypher::RESOURCE_INDEX.to_owned(),
-        cypher::TAG_INDEX.to_owned(),
-        cypher::replace_edges(&key, &[])?,
-    ]
-    .into_iter()
-    .chain(
-        edges
-            .iter()
-            .map(|edge| cypher::append_edges(&key, std::slice::from_ref(edge)))
-            .collect::<Result<Vec<_>, _>>()?,
-    )
-    .collect::<Vec<_>>();
     let queries = peer.finish().await?;
-    assert_eq!(queries, expected);
-    assert_eq!(
-        queries
-            .iter()
-            .map(|query| query.matches(" UNWIND ").count())
-            .collect::<Vec<_>>(),
-        vec![0, 0, 0, 1, 1, 1]
-    );
+    assert_eq!(queries.len(), 3);
+    let query = queries.last().ok_or("missing replacement")?;
+    assert_eq!(query.matches("DELETE old").count(), 1);
+    assert_eq!(query.matches(" UNWIND ").count(), 2);
+    for label in ["FIRST", "SECOND"] {
+        assert!(query.contains(&format!("[:`{label}`")));
+    }
+    for edge in &edges {
+        assert!(query.contains(edge.provenance.as_str()));
+    }
     Ok(())
 }

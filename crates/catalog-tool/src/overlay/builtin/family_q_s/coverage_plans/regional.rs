@@ -156,7 +156,16 @@ fn globalresolver(service: &mut ServiceOverlay) -> Result<(), NameError> {
     .try_for_each(|(operation, items, field, source)| {
         let mut plan = match field {
             Some(field) => arn(items, field, Some(("nextToken", "nextToken")))?,
-            None => qualified(items, &[], &["id"], Some(("nextToken", "nextToken")))?,
+            None => qualified(
+                items,
+                if operation == "ListFirewallRules" {
+                    &["dnsViewId"]
+                } else {
+                    &[]
+                },
+                &["id"],
+                Some(("nextToken", "nextToken")),
+            )?,
         };
         if let Some((input, source)) = source {
             parent(&mut plan, input, source, "id")?;

@@ -35,16 +35,14 @@ const RESOURCE_SOURCE: &str = "inventory.resources r";
 const METADATA_JOINS: &str = " LEFT JOIN LATERAL (SELECT coalesce(array_agg((t.tag_key,t.tag_value) ORDER BY t.tag_key COLLATE \"C\"),ARRAY[]::record[]) AS tag_pairs FROM (SELECT tag_key,tag_value FROM inventory.tags t WHERE (t.account,t.region,t.kind,t.id)=(r.account,r.region,r.kind,r.id) ORDER BY tag_key COLLATE \"C\" LIMIT 1001) t) tags ON true LEFT JOIN inventory.tag_observations o USING(account,region,kind,id)";
 const RESOURCE_CURSOR: &str = " AND (r.account COLLATE \"C\",r.region COLLATE \"C\",r.kind COLLATE \"C\",r.id COLLATE \"C\")>($7,$8,$9,$10)";
 const RESOURCE_ORDER: &str = " ORDER BY r.account COLLATE \"C\",r.region COLLATE \"C\",r.kind COLLATE \"C\",r.id COLLATE \"C\"";
-const NODE_EDGES: &str = "((from_account,from_region,from_kind,from_id)=($1,$2,$3,$4) OR (to_account,to_region,to_kind,to_id)=($1,$2,$3,$4))";
+const NODE_EDGES: &str = "((from_account COLLATE \"C\",from_region COLLATE \"C\",from_kind COLLATE \"C\",from_id COLLATE \"C\")=($1,$2,$3,$4) OR (to_account COLLATE \"C\",to_region COLLATE \"C\",to_kind COLLATE \"C\",to_id COLLATE \"C\")=($1,$2,$3,$4))";
 const EDGE_PAGE: &str = " AND ($5::text IS NULL OR (from_account COLLATE \"C\",from_region COLLATE \"C\",from_kind COLLATE \"C\",from_id COLLATE \"C\",to_account COLLATE \"C\",to_region COLLATE \"C\",to_kind COLLATE \"C\",to_id COLLATE \"C\",relation COLLATE \"C\",source COLLATE \"C\")>($5,$6,$7,$8,$9,$10,$11,$12,$13,$14)) ORDER BY from_account COLLATE \"C\",from_region COLLATE \"C\",from_kind COLLATE \"C\",from_id COLLATE \"C\",to_account COLLATE \"C\",to_region COLLATE \"C\",to_kind COLLATE \"C\",to_id COLLATE \"C\",relation COLLATE \"C\",source COLLATE \"C\" LIMIT $15";
 
 const EDGE_FIRST_OUT: &str = r#"SELECT * FROM ((SELECT * FROM inventory.edges WHERE
-    (from_account,from_region,from_kind,from_id)=($1,$2,$3,$4)
-    AND (from_account COLLATE "C",from_region COLLATE "C",from_kind COLLATE "C",from_id COLLATE "C")=($1,$2,$3,$4)"#;
+    (from_account COLLATE "C",from_region COLLATE "C",from_kind COLLATE "C",from_id COLLATE "C")=($1,$2,$3,$4)"#;
 const EDGE_FIRST_IN: &str = r#") UNION ALL (SELECT * FROM inventory.edges WHERE
-    (to_account,to_region,to_kind,to_id)=($1,$2,$3,$4)
-    AND (to_account COLLATE "C",to_region COLLATE "C",to_kind COLLATE "C",to_id COLLATE "C")=($1,$2,$3,$4)
-    AND (from_account,from_region,from_kind,from_id)<>($1,$2,$3,$4)"#;
+    (to_account COLLATE "C",to_region COLLATE "C",to_kind COLLATE "C",to_id COLLATE "C")=($1,$2,$3,$4)
+    AND (from_account COLLATE "C",from_region COLLATE "C",from_kind COLLATE "C",from_id COLLATE "C")<>($1,$2,$3,$4)"#;
 const EDGE_FIRST_ORDER: &str = r#" ORDER BY
     from_account COLLATE "C",from_region COLLATE "C",from_kind COLLATE "C",from_id COLLATE "C",
     to_account COLLATE "C",to_region COLLATE "C",to_kind COLLATE "C",to_id COLLATE "C",
@@ -519,8 +517,8 @@ fn decode_edge(row: PgRow) -> Result<GraphEdge, StoreError> {
 }
 
 const OUTGOING: (&str, &str) = (
-    "(from_account,from_region,from_kind,from_id)",
-    "to_account,to_region,to_kind,to_id,relation,source",
+    "(from_account COLLATE \"C\",from_region COLLATE \"C\",from_kind COLLATE \"C\",from_id COLLATE \"C\")",
+    "to_account COLLATE \"C\",to_region COLLATE \"C\",to_kind COLLATE \"C\",to_id COLLATE \"C\",relation COLLATE \"C\",source COLLATE \"C\"",
 );
 const INCOMING: (&str, &str) = (
     "(to_account COLLATE \"C\",to_region COLLATE \"C\",to_kind COLLATE \"C\",to_id COLLATE \"C\")",

@@ -59,6 +59,7 @@ fn outputs(worker: &DataWorker) -> TestResult<Vec<Output>> {
 fn protocol_refresh(worker: &DataWorker, filter: Filter) -> Result<Command, String> {
     Ok(Command::Refresh {
         revision: worker.revisions.refresh()?,
+        source: crate::worker::protocol::RefreshSource::Database,
         filter,
     })
 }
@@ -436,4 +437,57 @@ fn given_full_queue_when_expansion_is_rejected_then_real_graph_is_delivered_unti
         result?;
         cleanup
     })
+}
+
+#[test]
+fn explorer_failure_is_visible_even_after_plain_graph_selection_changes() -> TestResult {
+    let (worker, context) = context(2);
+    let revision = worker.revisions.explore()?;
+    let _next = worker.revisions.expand()?;
+    let failed = || WorkerEvent::GraphStatus {
+        error: Some("transport offline".into()),
+    };
+    assert!(context.emit(revision, failed()));
+    assert!(context.answer_explore(43, revision, Some(failed())));
+    let events =
+        super::super::protocol::current_events(outputs(&worker)?.into_iter(), &worker.revisions);
+    assert!(matches!(events.as_slice(), [
+        WorkerEvent::GraphStatus { error: Some(status) },
+        WorkerEvent::ExploreAnswer {
+            ticket: 43,
+            outcome: ExploreOutcome::Loaded { error: Some(detail), .. }
+        },
+    ] if status == "transport offline" && detail == status));
+    Ok(())
+}
+
+#[test]
+fn queued_explorer_answer_is_settled_once_when_superseded_before_delivery() -> TestResult {
+    let (worker, context) = context(2);
+    let revision = worker.revisions.explore()?;
+    assert!(context.emit(
+        revision,
+        WorkerEvent::GraphStatus {
+            error: Some("old".into())
+        }
+    ));
+    assert!(context.answer_explore(
+        31,
+        revision,
+        Some(WorkerEvent::Graph {
+            graph: Graph::default(),
+            error: None,
+        })
+    ));
+    let _next = worker.revisions.explore()?;
+    let events =
+        super::super::protocol::current_events(outputs(&worker)?.into_iter(), &worker.revisions);
+    assert!(matches!(
+        events.as_slice(),
+        [WorkerEvent::ExploreAnswer {
+            ticket: 31,
+            outcome: ExploreOutcome::Superseded
+        },]
+    ));
+    Ok(())
 }

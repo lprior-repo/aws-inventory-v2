@@ -1420,3 +1420,25 @@ fn consumer_publishes_only_priced_and_never_republishes_after_rejection() {
     assert_eq!(mixed.publication()[0].binding.resource.id.as_str(), "db-1");
     assert_eq!(mixed.priced_total_monthly_savings(), 1);
 }
+
+#[test]
+fn overflow_rejects_priced_publication_without_losing_observations() {
+    let priced = |subject: &str, monthly_savings| {
+        let input = zero_connection_input(subject, 1);
+        RdsResult {
+            binding: input.binding,
+            check: input.check,
+            evidence: input.evidence,
+            classification: Classification::Priced { monthly_savings },
+        }
+    };
+    let rejected = assessment_from_items(vec![priced("first", i128::MAX), priced("second", 1)]);
+    assert!(rejected.publication().is_empty());
+    assert_eq!(rejected.priced_total_monthly_savings(), 0);
+    assert_eq!(rejected.items().len(), 2);
+    assert!(rejected.items().iter().all(|item| item.classification
+        == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)));
+    let valid = assessment_from_items(vec![priced("first", i128::MAX - 1), priced("second", 1)]);
+    assert_eq!(valid.priced_total_monthly_savings(), i128::MAX);
+    assert_eq!(valid.publication().len(), 2);
+}

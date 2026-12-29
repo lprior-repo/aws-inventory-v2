@@ -157,6 +157,20 @@ fn wait_for_marker(child: &OwnedChild, marker: &Path, stderr: &Path) -> TestResu
     })
 }
 
+#[cfg(target_os = "macos")]
+fn stopped(pid: i32) -> Result<bool, Box<dyn std::error::Error>> {
+    if pid <= 0 {
+        return Err("invalid runtime process identifier".into());
+    }
+    let process = Pid::from_raw(pid).ok_or("missing runtime process identifier")?;
+    match rustix::process::test_kill_process(process) {
+        Err(rustix::io::Errno::SRCH) => Ok(true),
+        Ok(()) | Err(rustix::io::Errno::PERM) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
 fn stopped(pid: i32) -> Result<bool, Box<dyn std::error::Error>> {
     match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
         Ok(stat) => Ok(stat

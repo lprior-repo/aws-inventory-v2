@@ -38,15 +38,34 @@ pub(crate) fn find_edge(slots: &[Option<EdgeKey>], key: &EdgeKey) -> Option<usiz
     slots.iter().position(|slot| slot.as_ref() == Some(key))
 }
 
+#[cfg(test)]
 pub(crate) fn nearest_edge(point: DVec2, edges: &[EdgeCurve], tolerance: f64) -> Option<usize> {
+    nearest(point, edges.iter().copied().enumerate(), tolerance)
+}
+
+pub(super) fn nearest(point: DVec2, edges: impl Iterator<Item = (usize, EdgeCurve)>, tolerance: f64) -> Option<usize> {
     let mut best: Option<(usize, f64)> = None;
-    for (index, curve) in edges.iter().enumerate() {
-        let distance = curve_distance(point, curve);
+    for (index, curve) in edges {
+        let margin = best.map_or(tolerance, |(_, distance)| distance);
+        if !curve.near_bounds(point, margin) {
+            continue;
+        }
+        let distance = curve_distance(point, &curve);
         if distance <= tolerance && best.is_none_or(|(_, nearest)| distance < nearest) {
             best = Some((index, distance));
         }
     }
     best.map(|(index, _)| index)
+}
+
+impl EdgeCurve {
+    fn near_bounds(&self, point: DVec2, gap: f64) -> bool {
+        let within = |v: f64, a: f64, b: f64, c: f64, d: f64| {
+            v >= a.min(b).min(c).min(d) - gap && v <= a.max(b).max(c).max(d) + gap
+        };
+        within(point.x, self.start.x, self.control1.x, self.control2.x, self.end.x)
+            && within(point.y, self.start.y, self.control1.y, self.control2.y, self.end.y)
+    }
 }
 
 fn curve_distance(point: DVec2, curve: &EdgeCurve) -> f64 {
@@ -155,5 +174,21 @@ mod tests {
             return Err("a relationship that is gone must resolve to nothing".to_owned());
         }
         Ok(())
+    }
+
+    #[test]
+    fn bounds_pruning_preserves_bent_curve_hits_and_sparse_slot_ids() {
+        let cases = [flat(4.0), curve(dvec2(0.0, 10.0),dvec2(0.0,100.0),60.0),
+            curve(dvec2(110.0,80.0), dvec2(10.0,0.0), -50.0)];
+        for x in -9..120 {
+            for y in (-8..111).step_by(7) {
+                let point = dvec2(f64::from(x), f64::from(y));
+                let indexed = cases.into_iter().zip([2,5,9]).map(|(curve,slot)|(slot,curve));
+                let expected = indexed.clone().map(|(slot,link)|(slot,curve_distance(point,&link)))
+                    .filter(|(_,distance)| *distance <= 6.0)
+                    .min_by(|(_,a),(_,b)| a.total_cmp(b)).map(|(slot,_)|slot);
+                assert_eq!(nearest(point, indexed, 6.0), expected, "{x}, {y}");
+            }
+        }
     }
 }

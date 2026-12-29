@@ -1,3 +1,4 @@
+mod endpoint;
 pub mod inspect;
 mod isolated;
 use crate::cypher::Direction;
@@ -35,7 +36,6 @@ pub struct FalkorDb {
     requests: Semaphore,
     endpoint: String,
 
-    claims: Mutex<()>,
     session: Mutex<Option<crate::fence::Session>>,
 }
 
@@ -46,25 +46,17 @@ pub(crate) struct ReadSession<'a> {
     deadline: Instant,
 }
 
-fn redacted_endpoint(endpoint: &str) -> String {
-    let Some((scheme, rest)) = endpoint.split_once("://") else {
-        return endpoint.to_owned();
-    };
-    let host = rest.rsplit_once('@').map_or(rest, |(_, host)| host);
-    format!("{scheme}://{host}")
-}
-
 impl FalkorDb {
     pub fn connect(endpoint: &str, graph: &str) -> Result<Self, GraphError> {
         if graph.is_empty() || graph.len() > 128 || graph.chars().any(char::is_control) {
             return Err(GraphError::GraphName);
         }
+        let (client, endpoint) = endpoint::connect(endpoint)?;
         Ok(Self {
-            client: redis::Client::open(endpoint)?,
+            client,
             graph: graph.to_owned(),
             requests: Semaphore::new(16),
-            endpoint: redacted_endpoint(endpoint),
-            claims: Mutex::new(()),
+            endpoint,
             session: Mutex::new(None),
         })
     }
@@ -83,10 +75,20 @@ impl FalkorDb {
     }
 
     pub(crate) async fn request(&self, query: &str) -> Result<redis::Value, GraphError> {
+        let deadline = deadline_after(Duration::from_secs(10))?;
+        self.request_before(query, deadline).await
+    }
+
+    pub(crate) async fn request_before(
+        &self,
+        query: &str,
+        deadline: Instant,
+    ) -> Result<redis::Value, GraphError> {
         if query.len() > MAX_QUERY_BYTES {
             return Err(GraphError::QueryTooLarge);
         }
-        tokio::time::timeout(Duration::from_secs(10), self.execute(query))
+        let deadline = deadline.min(deadline_after(Duration::from_secs(10))?);
+        timeout_at(deadline, self.execute(query, deadline))
             .await
             .map_err(|_| GraphError::Timeout)?
     }
@@ -125,15 +127,18 @@ impl FalkorDb {
         self.read_session().await?.request(query).await
     }
 
-    async fn execute(&self, query: &str) -> Result<redis::Value, GraphError> {
+    async fn execute(&self, query: &str, deadline: Instant) -> Result<redis::Value, GraphError> {
         let _permit = self
             .requests
             .acquire()
             .await
             .map_err(|_| GraphError::AdmissionClosed)?;
-        let mut session = self.session.lock().await;
-        let session = session.as_mut().ok_or(GraphError::ProjectionNotClaimed)?;
-        session.request(&self.graph, query).await
+        let mut slot = self.session.lock().await;
+        server_timeout_ms(deadline, Instant::now())?;
+        let mut session = slot.take().ok_or(GraphError::ProjectionNotClaimed)?;
+        let result = session.request(&self.graph, query, deadline).await?;
+        *slot = Some(session);
+        Ok(result)
     }
 
     async fn neighborhood(
@@ -150,35 +155,10 @@ impl FalkorDb {
         .map_err(|_| GraphError::Timeout)?
     }
 
-    async fn apply_edge_chunks(
-        &self,
-        owner: &NodeKey,
-        edges: &[EdgeRow],
-        clear: bool,
-    ) -> Result<(), GraphError> {
-        use futures_util::TryStreamExt;
-        futures_util::stream::iter(cypher::edge_chunks(edges, clear).map(Ok::<_, GraphError>))
-            .try_for_each(|chunk| async move {
-                let reply = self
-                    .request(&cypher::edge_chunk_query(owner, chunk)?)
-                    .await?;
-                response::replacement_owner(&reply, owner)
-            })
-            .await
+    async fn apply_replacement(&self, key: &NodeKey, query: String) -> Result<(), GraphError> {
+        let reply = self.request(&query).await?;
+        response::replacement_owner(&reply, key)
     }
-}
-
-fn validate_replacement(owner: &NodeKey, edges: &[EdgeRow]) -> Result<(), GraphError> {
-    if edges.len() > crate::MAX_EDGES {
-        return Err(GraphError::Limits);
-    }
-    if edges
-        .iter()
-        .any(|edge| &edge.from != owner && &edge.to != owner)
-    {
-        return Err(GraphError::UnrelatedEdge);
-    }
-    Ok(())
 }
 
 impl GraphBackend for FalkorDb {
@@ -187,22 +167,34 @@ impl GraphBackend for FalkorDb {
     }
 
     async fn claim_projection(&self, generation: i64) -> Result<(), GraphError> {
-        let _claims = self.claims.lock().await;
-        let session = tokio::time::timeout(Duration::from_secs(5), async {
+        if generation < 0 {
+            return Err(GraphError::InvalidRow);
+        }
+        let deadline = deadline_after(Duration::from_secs(10))?;
+        timeout_at(deadline, async {
+            let _permit = self
+                .requests
+                .acquire()
+                .await
+                .map_err(|_| GraphError::AdmissionClosed)?;
+            let mut slot = self.session.lock().await;
             let connection = self
                 .client
                 .get_multiplexed_async_connection_with_config(
                     &redis::AsyncConnectionConfig::new().set_response_timeout(None),
                 )
                 .await?;
-            crate::fence::Session::claim(connection, &self.graph, generation).await
+            *slot = None;
+            let mut session =
+                crate::fence::Session::claim(connection, &self.graph, generation).await?;
+            for query in [cypher::RESOURCE_INDEX, cypher::TAG_INDEX] {
+                session.request(&self.graph, query, deadline).await?;
+            }
+            *slot = Some(session);
+            Ok(())
         })
         .await
-        .map_err(|_| GraphError::Timeout)??;
-        *self.session.lock().await = Some(session);
-        self.request(cypher::RESOURCE_INDEX).await?;
-        self.request(cypher::TAG_INDEX).await?;
-        Ok(())
+        .map_err(|_| GraphError::Timeout)?
     }
 
     async fn clear_tags(&self, key: &NodeKey) -> Result<(), GraphError> {
@@ -231,20 +223,12 @@ impl GraphBackend for FalkorDb {
     }
 
     async fn delete_node(&self, key: &NodeKey) -> Result<(), GraphError> {
-        self.clear_tags(key).await?;
         self.request(&cypher::delete(key)?).await.map(|_| ())
     }
 
     async fn replace_edges(&self, key: &NodeKey, edges: &[EdgeRow]) -> Result<(), GraphError> {
-        validate_replacement(key, edges)?;
-        let one_relation = edges
-            .first()
-            .is_none_or(|first| edges.iter().all(|edge| edge.relation == first.relation));
-        if edges.len() > cypher::EDGE_BATCH_ROWS || !one_relation {
-            return self.apply_edge_chunks(key, edges, true).await;
-        }
-        let reply = self.request(&cypher::replace_edges(key, edges)?).await?;
-        response::replacement_owner(&reply, key)
+        let query = cypher::Replacement::new(key).stage(edges)?.finish()?;
+        self.apply_replacement(key, query).await
     }
 
     async fn replace_edges_paged<Pages, E>(&self, key: &NodeKey, pages: Pages) -> Result<(), E>
@@ -253,19 +237,14 @@ impl GraphBackend for FalkorDb {
         E: From<GraphError> + Send,
     {
         use futures_util::TryStreamExt;
-        let mut pages = std::pin::pin!(pages);
-        let Some(first) = pages.try_next().await? else {
-            return Ok(self.replace_edges(key, &[]).await?);
-        };
-        self.replace_edges(key, &first).await?;
-        pages
-            .try_for_each(|edges| async move {
-                validate_replacement(key, &edges)?;
-                self.apply_edge_chunks(key, &edges, false)
-                    .await
-                    .map_err(E::from)
+        let plan = pages
+            .try_fold(cypher::Replacement::new(key), |plan, page| {
+                std::future::ready(plan.stage(&page).map_err(E::from))
             })
+            .await?;
+        self.apply_replacement(key, plan.finish()?)
             .await
+            .map_err(E::from)
     }
 
     async fn clear(&self) -> Result<(), GraphError> {
@@ -348,14 +327,20 @@ impl ReadSession<'_> {
     }
 }
 
-fn is_query_timeout(error: &redis::RedisError) -> bool {
+pub(crate) fn is_query_timeout(error: &redis::RedisError) -> bool {
     matches!(
         (error.code(), error.detail()),
         (Some("ERR"), Some("Query timed out")) | (Some("Query"), Some("timed out"))
     )
 }
 
-fn server_timeout_ms(deadline: Instant, now: Instant) -> Result<u32, GraphError> {
+pub(crate) fn deadline_after(duration: Duration) -> Result<Instant, GraphError> {
+    Instant::now()
+        .checked_add(duration)
+        .ok_or(GraphError::Timeout)
+}
+
+pub(crate) fn server_timeout_ms(deadline: Instant, now: Instant) -> Result<u32, GraphError> {
     let remaining = deadline.saturating_duration_since(now).as_millis();
     match u32::try_from(remaining) {
         Ok(0) | Err(_) => Err(GraphError::Timeout),

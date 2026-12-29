@@ -147,7 +147,7 @@ fn identity_payload(digest: &[u8; 32]) -> Result<Vec<u8>, Box<dyn Error>> {
     Ok(encoder.into_writer())
 }
 
-fn sweep_payload() -> Result<Vec<u8>, Box<dyn Error>> {
+fn sweep_payload(id: &str) -> Result<Vec<u8>, Box<dyn Error>> {
     let identity = SweepIdentity::new(SweepIdentityInput {
         partition: Partition::AwsCn,
         accounts: vec![AccountId::parse("111111111111")?],
@@ -158,7 +158,7 @@ fn sweep_payload() -> Result<Vec<u8>, Box<dyn Error>> {
         started_at: EpochMillis::new(10)?,
         finished_at: EpochMillis::new(11)?,
         completion: SweepCompletion::Incomplete,
-        sweep_id: ResourceId::parse("sweep-1")?,
+        sweep_id: ResourceId::parse(id)?,
     })?;
     Ok(SweepSnapshot::new(identity, Vec::new())?.to_bytes()?)
 }
@@ -178,7 +178,7 @@ fn payload(section: Section, digest: &[u8; 32]) -> Result<Vec<u8>, Box<dyn Error
             retirement_members: Vec::new(),
         }
         .encode()?,
-        Section::Scope => sweep_payload()?,
+        Section::Scope => sweep_payload("sweep-1")?,
         Section::Edge => ReferenceSection::new(Vec::new())?.encode_to_vec()?,
         Section::Durability => identity_payload(digest)?,
     })
@@ -233,13 +233,22 @@ fn digest() -> [u8; 32] {
 }
 
 #[test]
-fn composes_and_publishes_when_every_section_is_verified_at_zero() -> Result<(), Box<dyn Error>> {
+fn verified_zero_rows_reach_the_platform_publication_boundary() -> Result<(), Box<dyn Error>> {
     let directory = tempfile::tempdir()?;
     let digest = digest();
     let destination = directory.path().join("a.snap");
     let mut source = fully_verified(&digest)?;
-    compose_and_publish(&identity(&digest), &destination, &mut source).map_err(debug_err)?;
-    ensure(destination.is_file())?;
+    let result = compose_and_publish(&identity(&digest), &destination, &mut source);
+    if cfg!(any(target_os = "linux", target_vendor = "apple", windows)) {
+        result.map_err(debug_err)?;
+        ensure(destination.is_file())?;
+    } else {
+        assert!(
+            matches!(result, Err(Err_::Publish(super::PublishError::BeforeRename(error))) if error.kind() == std::io::ErrorKind::Unsupported)
+        );
+        assert!(!destination.exists());
+        assert_eq!(fs::read_dir(directory.path())?.count(), 0);
+    }
     Ok(())
 }
 
@@ -248,12 +257,24 @@ fn refused_section_leaves_previous_file_untouched() -> Result<(), Box<dyn Error>
     let directory = tempfile::tempdir()?;
     let digest = digest();
     let destination = directory.path().join("a.snap");
-    compose_and_publish(
-        &identity(&digest),
-        &destination,
-        &mut fully_verified(&digest)?,
-    )
-    .map_err(debug_err)?;
+    if cfg!(any(target_os = "linux", target_vendor = "apple", windows)) {
+        compose_and_publish(
+            &identity(&digest),
+            &destination,
+            &mut fully_verified(&digest)?,
+        )
+        .map_err(debug_err)?;
+    } else {
+        let mut payloads = Vec::new();
+        for section in ALL_SECTIONS {
+            payloads.push((
+                section.kind(),
+                u32::from(section == Section::Durability),
+                payload(section, &digest)?,
+            ));
+        }
+        fs::write(&destination, super::seal(&payloads)?.0)?;
+    }
     let before = fs::read(&destination)?;
 
     let mut failed = fully_verified(&digest)?;
@@ -328,4 +349,40 @@ fn ensure_eq<T: PartialEq + std::fmt::Debug>(left: T, right: T) -> Result<(), Bo
     } else {
         Err(format!("{left:?} != {right:?}").into())
     }
+}
+
+#[cfg(any(target_os = "linux", target_vendor = "apple", windows))]
+#[test]
+fn verified_second_sweep_replaces_existing_publication() -> Result<(), Box<dyn Error>> {
+    let directory = tempfile::tempdir()?;
+    let destination = directory.path().join("a.snap");
+    let digest = digest();
+    let identity = identity(&digest);
+    compose_and_publish(&identity, &destination, &mut fully_verified(&digest)?)
+        .map_err(debug_err)?;
+    let previous = fs::read(&destination)?;
+    let mut next = fully_verified(&digest)?;
+    next.0.insert(
+        Section::Scope,
+        Read_::Read {
+            payload: sweep_payload("sweep-2")?,
+            sql_rows: 0,
+            reopened_rows: 0,
+        },
+    );
+    compose_and_publish(&identity, &destination, &mut next).map_err(debug_err)?;
+    let published = fs::read(&destination)?;
+    assert_ne!(previous, published);
+    assert!(published.windows(7).any(|window| window == b"sweep-2"));
+    Ok(())
+}
+
+#[test]
+fn seal_reports_encoding_failure_when_offsets_do_not_converge() {
+    let payloads = [(SectionKind::Identity, 1, vec![0x80])];
+    assert!(matches!(
+        super::seal_with_budget(&payloads, 1),
+        Err(super::DirectoryError::Encode)
+    ));
+    assert!(super::seal(&payloads).is_ok());
 }

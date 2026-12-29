@@ -369,6 +369,9 @@ fn decode_list<T>(
         .and_then(|count| usize::try_from(count).ok())
         .filter(|count| *count <= max)
         .ok_or(SweepCodecError::Bounds)?;
+    if count > decoder.input().len().saturating_sub(decoder.position()) {
+        return Err(SweepCodecError::Invalid);
+    }
     let mut values = crate::try_vec_exact(count, SweepCodecError::Allocation)?;
     (0..count).try_for_each(|_| decode(decoder).map(|value| values.push(value)))?;
     Ok(values)
@@ -558,6 +561,14 @@ fn canonicalize<T: Ord>(mut values: Vec<T>, max: usize) -> Result<Vec<T>, SweepC
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn truncated_list_is_rejected_before_reservation_or_decoding() {
+        let mut decoder = Decoder::new(&[0x99, 0x10, 0x00, 0]);
+        let result = decode_list(&mut decoder, MAX_SWEEP_OPERATIONS, decode_operation);
+        assert!(matches!(result, Err(SweepCodecError::Invalid)));
+        assert_eq!(decoder.position(), 3);
+    }
 
     #[test]
     fn interval_predicate_rejects_reverse_and_accepts_equal() {

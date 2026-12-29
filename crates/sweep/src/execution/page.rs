@@ -3,6 +3,8 @@ mod assembly;
 pub(crate) mod child;
 pub(crate) mod consumer_index;
 pub(crate) mod cursor;
+#[cfg(test)]
+mod iam_collection_tests;
 mod preparation;
 mod resource_emissions;
 pub(crate) mod rows;

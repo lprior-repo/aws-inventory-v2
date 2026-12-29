@@ -45,30 +45,6 @@ fn endpoint(id: &str) -> Result<Endpoint<'_>, inventory_assessment::snapshot::s0
     aiv_common::instance_endpoint(id)
 }
 
-fn unresolved_edge<'a>(
-    from_id: &'a str,
-    to_id: &'a str,
-    relation: &'a str,
-) -> Result<ReferenceOutcome<'a>, inventory_assessment::snapshot::s05::CodecError> {
-    let from = endpoint(from_id)?;
-    let reference = Reference::new(
-        "123456789012",
-        "us-east-1",
-        "aws::ec2::instance",
-        RelationTargetMode::CanonicalId,
-        &[],
-        to_id,
-        CANDIDATE_KINDS,
-    )?;
-    ReferenceOutcome::unresolved(
-        from,
-        relation,
-        EdgeSource::ReviewedRule,
-        reference,
-        &["instance-id"],
-    )
-}
-
 fn edge<'a>(
     from_id: &'a str,
     to_id: &'a str,

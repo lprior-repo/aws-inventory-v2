@@ -103,6 +103,7 @@ pub struct DagGraph {
     dropped_nodes: usize,
     dropped_edges: usize,
     grid_layout: bool,
+    center_kind: Option<usize>,
     quiet_edges: bool,
 }
 
@@ -113,6 +114,14 @@ impl DagGraph {
 
     pub fn grid_layout(&self) -> bool {
         self.grid_layout
+    }
+
+    pub fn center_kind(&mut self, kind: &str) {
+        self.center_kind = self.index_of(kind);
+    }
+
+    pub fn kind_center(&self) -> Option<usize> {
+        self.center_kind
     }
 
     pub fn set_quiet_edges(&mut self, quiet: bool) {

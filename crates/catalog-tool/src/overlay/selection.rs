@@ -85,6 +85,11 @@ pub struct IdentityBranch {
 }
 
 impl IdentityBranch {
+    pub(crate) fn digests_only(&self, path: &MemberPath) -> bool {
+        matches!(&self.identity, IdentityLeaf::Fields(fields)
+            if matches!(fields.as_slice(), [IdentityField::SelectedDigest(selected)] if selected == path))
+    }
+
     pub fn new(predicate: IdentityPredicate, identity: IdentityLeaf) -> Result<Self, NameError> {
         if let IdentityPredicate::TextEquals { value, .. }
         | IdentityPredicate::RequestTextEquals { value, .. } = &predicate

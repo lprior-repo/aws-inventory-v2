@@ -128,9 +128,13 @@ fn update_dag(
 }
 
 pub(crate) fn click_id(ui: &WidgetRef, cx: &mut Cx, actions: &Actions) -> Option<Option<String>> {
-    let uid = ui.widget(cx, ids!(dag)).widget_uid();
-    let item = actions.find_widget_action(uid)?;
-    Some(item.cast::<DagSelectAction>().id)
+    ui.widget(cx, ids!(dag))
+        .filter_actions(actions)
+        .find_map(|item| {
+            item.action
+                .downcast_ref::<DagSelectAction>()
+                .map(|select| select.id.clone())
+        })
 }
 
 pub(crate) fn open_id(ui: &WidgetRef, cx: &mut Cx, actions: &Actions) -> Option<String> {
@@ -479,6 +483,21 @@ mod tests {
                 Some(Some("node-7".to_owned()))
             );
             assert_eq!(click_id(&ui, &mut cx, &[]), None);
+            let other = cx.capture_actions(|cx| {
+                cx.widget_action(
+                    uid,
+                    DagOpenAction {
+                        id: Some("node-7".into()),
+                    },
+                );
+                cx.widget_action(uid, crate::dag::widget::DagEdgeAction { slot: Some(2) });
+            });
+            assert_eq!(click_id(&ui, &mut cx, &other), None);
+            let clear = cx.capture_actions(|cx| {
+                cx.widget_action(uid, crate::dag::widget::DagEdgeAction { slot: Some(2) });
+                cx.widget_action(uid, DagSelectAction { id: None });
+            });
+            assert_eq!(click_id(&ui, &mut cx, &clear), Some(None));
             Ok(())
         })
     }

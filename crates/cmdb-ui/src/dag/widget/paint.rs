@@ -107,6 +107,9 @@ impl DagView {
     }
 
     pub(super) fn overview_mode(&self) -> bool {
+        if self.graph.grid_layout() {
+            return self.view.scale < LABEL_MIN_SCALE;
+        }
         let nodes = self.graph.nodes().len();
         let edges = self.graph.edges().len();
         let threshold = if nodes >= MAX_OVERVIEW_NODES || edges >= MAX_OVERVIEW_EDGES {
@@ -153,22 +156,29 @@ impl DagView {
             let (Some(from), Some(to)) = (self.dag.rect(edge.from), self.dag.rect(edge.to)) else {
                 continue;
             };
-            let (start, end, forward, bend) = self.edge_anchors(from, to);
+            let (start, end, forward, bend) = self.routed_anchors(edge.source, from, to);
             let edge_hit::EdgeCurve {
                 control1, control2, ..
             } = edge_hit::curve(start, end, bend);
             if !bezier_box(start, control1, control2, end).intersects(visible) {
                 continue;
             }
-            let (style, style_width) = edge_style(edge, self.selection);
+            let center = self.graph.kind_center();
+            let selected_neighbor = self.selection.filter(|selected| Some(*selected) != center);
+            let (style, style_width) = edge_style(edge, selected_neighbor);
             let is_tag = self
                 .graph
                 .node(edge.to)
                 .is_some_and(|node| node.kind() == crate::dag::graph::NodeKind::Tag);
             let chosen = self.selected_edge == Some(slot);
-            let highlighted = self.highlight_pair == Some((edge.from, edge.to));
-            let color = if chosen || highlighted {
+            let highlighted = self.highlight_pair == Some((edge.from, edge.to)) && (center.is_none() || self.selected_edge.is_none());
+            let accent_neighbor = selected_neighbor.or(self.hover).is_some_and(|node| Some(node) != center && (node == edge.from || node == edge.to));
+            let color = if chosen || highlighted || (center.is_some() && accent_neighbor && self.selected_edge.is_none()) {
                 AMBER
+            } else if center == Some(edge.to) {
+                0x49c8bb
+            } else if center.is_some() {
+                0x83acff
             } else if is_tag {
                 0x60bda5
             } else {
@@ -186,14 +196,25 @@ impl DagView {
             } else {
                 rgb(color)
             };
-            let alpha = if quiet {
+            let grid = self.graph.grid_layout();
+            let alpha = if center.is_some() && !chosen && !highlighted {
+                alpha * if self.selected_edge.is_some() {0.35} else if accent_neighbor {1.0} else {0.82}
+            } else if grid && quiet {
+                alpha * 0.60
+            } else if quiet {
                 alpha * QUIET_EDGE_ALPHA
             } else if overview && !emphasized {
                 alpha * 0.42
             } else {
                 alpha
             };
-            let line_width = if (overview || quiet) && !emphasized {
+            let line_width = if center.is_some() {
+                if chosen || highlighted || accent_neighbor { 2.8 } else { 1.8 }
+            } else if grid && quiet {
+                1.3
+            } else if grid && emphasized {
+                style_width + 1.0 + glow * 0.9
+            } else if (overview || quiet) && !emphasized {
                 0.8
             } else if chosen {
                 style_width + 1.6 + glow * 0.9
@@ -203,7 +224,9 @@ impl DagView {
             let color = vec4(paint[0], paint[1], paint[2], alpha);
             let chord = (end - start).length();
             let complexity = chord + bend.abs() * 0.55;
-            let steps = if overview && !emphasized {
+            let steps = if self.detailed_cards || center.is_some() {
+                16_u32
+            } else if overview && !emphasized {
                 4_u32
             } else if overview {
                 8
@@ -260,7 +283,11 @@ impl DagView {
             }
             self.draw_line.flow = 0.0;
             if (!overview || emphasized) && !is_tag {
-                let size = (6.0 * self.view.scale).clamp(6.0, 12.0);
+                let size = if self.detailed_cards {
+                    (8.0 * self.view.scale).clamp(8.0, 14.0)
+                } else {
+                    (6.0 * self.view.scale).clamp(6.0, 12.0)
+                };
                 let direction = if forward { -1.0 } else { 1.0 };
                 let base = dvec2(end.x + f64::from(size) * direction, end.y);
                 let half = f64::from(size) * 0.5;
@@ -511,6 +538,12 @@ impl DagView {
         } else {
             (from.x, from.center_y(), to.right(), to.center_y())
         };
+        if same_tier && self.graph.grid_layout() {
+            let spread = if from == to { from.height * 0.22 } else { 0.0 };
+            let start = self.view.to_screen(self.rect, sx, sy - spread);
+            let end = self.view.to_screen(self.rect, tx, ty + spread);
+            return (start, end, false, 24.0 * f64::from(self.view.scale));
+        }
         let start = self.view.to_screen(self.rect, sx, sy);
         let end = self.view.to_screen(self.rect, tx, ty);
         let end = dvec2(end.x + if forward { -ARROW_GAP } else { ARROW_GAP }, end.y);
@@ -597,8 +630,11 @@ impl DagView {
         } else {
             0.0
         };
+        let grid = self.graph.grid_layout();
         let fill = if selected {
             rgb(NODE_FILL_SELECTED)
+        } else if grid {
+            mix_rgb(0x102536, 0x26485c, hover)
         } else {
             mix_rgb(NODE_FILL, NODE_FILL_HOVER, hover)
         };
@@ -606,12 +642,18 @@ impl DagView {
             .graph
             .node(index)
             .map_or(FALLBACK_ACCENT, |node| node.accent());
-        let highlighted = selected || focused;
+        let highlighted = selected || focused || self.graph.kind_center() == Some(index);
         NodeStyle {
             fill,
             stroke: if highlighted { ACCENT } else { accent },
-            width: if highlighted { 2.4 } else { 1.0 + 0.8 * hover },
-            stroke_alpha: if highlighted {
+            width: if highlighted {
+                2.4
+            } else if grid {
+                1.6 + 0.8 * hover
+            } else {
+                1.0 + 0.8 * hover
+            },
+            stroke_alpha: if highlighted || grid {
                 1.0
             } else {
                 0.75 + 0.25 * hover
@@ -622,8 +664,16 @@ impl DagView {
 
     fn paint_labels(&mut self, cx: &mut Cx2d, visible: LayoutRect) {
         self.drawn_node_labels = 0;
-        let full = self.view.scale >= LABEL_MIN_SCALE;
-        let font = (10.0 * self.view.scale).clamp(7.5, 10.0);
+        #[cfg(test)]
+        {
+            self.clipped_node_titles = 0;
+        }
+        let full = self.detailed_cards || self.view.scale >= LABEL_MIN_SCALE;
+        let font = if self.graph.grid_layout() {
+            (10.0 * self.view.scale).clamp(8.5, 10.5)
+        } else {
+            (10.0 * self.view.scale).clamp(7.5, 10.0)
+        };
         self.draw_text.text_style.font_size = font;
         let mut drawn = 0_usize;
         let priority = [self.selection, self.focus_node(), self.hover];
@@ -672,51 +722,99 @@ impl DagView {
             return false;
         };
         let (top_left, width, height) = self.label_metrics(rect);
-        let text_width = width - LABEL_PAD_X * 2.0;
+        let grid = self.graph.grid_layout();
+        let pad = if (grid && width < 140.0) || (self.detailed_cards && width < 180.0) {
+            5.0
+        } else {
+            LABEL_PAD_X
+        };
+        let text_width = width - pad * 2.0;
         if text_width <= 0.0 {
             return false;
         }
         let (title, kind) = node.label().split_once('\n').unwrap_or((node.label(), ""));
+        let title = if grid {
+            title
+                .strip_prefix(inventory_relationships::tags::TAG_KIND_PREFIX)
+                .unwrap_or(title)
+        } else {
+            title
+        };
         let selected = self.selection == Some(index);
         let alpha = self.emphasis(index);
         let title_font = font.min(as_f32(height / 1.6).max(6.5));
-        let kind_font = (title_font * 0.68).clamp(5.0, 7.5);
+        let kind_font = if self.detailed_cards {
+            (title_font * 0.8).clamp(6.5, 8.0)
+        } else {
+            (title_font * 0.68).clamp(5.0, 7.5)
+        };
         let title_line_height = f64::from(title_font) * 1.6;
         let line_height = title_line_height + f64::from(kind_font) * 1.45;
-        let show_kind = !kind.is_empty() && self.view.scale >= 0.78 && height >= line_height;
+        let focused_kinds = self.graph.kind_center().is_some();
+        let show_kind =
+            !kind.is_empty() && (focused_kinds || self.view.scale >= 0.78) && height >= line_height;
         self.draw_text.text_style.font_size = title_font;
-        self.draw_text.color = label_color(selected, alpha);
-        let fitted = text_fit::measure(&self.draw_text, cx, title, text_width);
-        if fitted.fit == text_fit::LabelFit::Hidden {
+        self.draw_text.color = label_color(selected || grid, alpha);
+        let kind_height = if show_kind {
+            f64::from(kind_font) * 1.45
+        } else {
+            0.0
+        };
+        let room = height - kind_height;
+        let limit = if focused_kinds && room >= title_line_height * 2.0 {
+            2
+        } else if self.detailed_cards && room >= title_line_height * 3.0 {
+            3
+        } else if self.detailed_cards && room >= title_line_height * 2.0 {
+            2
+        } else {
+            1
+        };
+        let original_scale = self.draw_text.font_scale;
+        if self.detailed_cards && limit == 1 {
+            let full = text_fit::measure(&self.draw_text, cx, title, f64::MAX);
+            if full.width > text_width {
+                self.draw_text.font_scale *= as_f32(text_width / full.width)
+                    .next_down()
+                    .clamp(2.0 / 3.0, 1.0);
+            }
+        }
+        let lines = text_fit::title_lines(title, limit, |text| {
+            text_fit::measure(&self.draw_text, cx, text, text_width)
+        });
+        #[cfg(test)]
+        if lines
+            .iter()
+            .flatten()
+            .any(|(_, fit)| fit.fit != text_fit::LabelFit::Whole)
+            || lines
+                .iter()
+                .flatten()
+                .map(|(text, _)| text.len())
+                .sum::<usize>()
+                != title.len()
+        {
+            self.clipped_node_titles = self.clipped_node_titles.saturating_add(1);
+        }
+        let count = lines.iter().flatten().count();
+        if count == 0 {
+            self.draw_text.font_scale = original_scale;
+            self.draw_text.text_style.font_size = font;
             return false;
         }
-        let title_y = top_left.y
-            + (height
-                - if show_kind {
-                    line_height
-                } else {
-                    title_line_height
-                })
-                * 0.5;
-        let text_x = top_left.x + LABEL_PAD_X;
-        text_fit::draw(
-            &mut self.draw_text,
-            cx,
-            dvec2(text_x, title_y),
-            title,
-            fitted,
-        );
+        let title_height = f64::from(u8::try_from(count).unwrap_or(1)) * title_line_height;
+        let mut y = top_left.y + (room - title_height) * 0.5;
+        let text_x = top_left.x + pad;
+        for (line, fit) in lines.into_iter().flatten() {
+            text_fit::draw(&mut self.draw_text, cx, dvec2(text_x, y), line, fit);
+            y += title_line_height;
+        }
+        self.draw_text.font_scale = original_scale;
         if show_kind {
             self.draw_text.text_style.font_size = kind_font;
             self.draw_text.color = label_color(selected, alpha * 0.82);
             let fitted = text_fit::measure(&self.draw_text, cx, kind, text_width);
-            text_fit::draw(
-                &mut self.draw_text,
-                cx,
-                dvec2(text_x, title_y + title_line_height),
-                kind,
-                fitted,
-            );
+            text_fit::draw(&mut self.draw_text, cx, dvec2(text_x, y), kind, fitted);
         }
         self.draw_text.text_style.font_size = font;
         true

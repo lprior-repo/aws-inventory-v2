@@ -314,9 +314,19 @@ pub(super) fn apply(mut service: ServiceOverlay) -> Result<ServiceOverlay, NameE
             }),
             None => Paginator::None,
         };
-        let mut operation = endpoint.operation(Scope::Region, paginator)?;
+        let scope = match spec.service {
+            "route-53-domains"
+            | "route53-recovery-readiness"
+            | "route53-recovery-control-config"
+            | "savingsplans"
+            | "shield"
+            | "synthetics" => Scope::Account,
+            _ => Scope::Region,
+        };
+        let mut operation = endpoint.operation(scope, paginator)?;
         if spec.service == "s3-control" {
             operation.bind.insert(path("AccountId")?, Binding::Account);
+            operation.routing = RequestRouting::S3Control;
         }
         if let Some(region) = match spec.service {
             "route-53-domains" => Some("us-east-1"),

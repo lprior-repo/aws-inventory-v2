@@ -1,4 +1,4 @@
-use super::{Request, bound, terms};
+use super::{BOUND_PAGE, Cursors, Request, bound, terms};
 use crate::inventory::StoreError;
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{KindSchema, ReferenceTarget, ScalarType};
@@ -10,6 +10,7 @@ pub(super) fn build(
     schema: &KindSchema,
     requests: &[Request<'_>],
     indexes: &[usize],
+    after: &Cursors,
 ) -> Result<Option<QueryBuilder<Postgres>>, StoreError> {
     let input = input(requests, indexes)?;
     let first = input
@@ -21,7 +22,32 @@ pub(super) fn build(
     }
     let mut query = QueryBuilder::new("WITH input AS (SELECT * FROM UNNEST(");
     arguments(&mut query, &input, first)?;
-    header(&mut query, schema, first);
+    if !after.is_empty() {
+        let ids: Vec<_> = after.values().map(|cursor| cursor.id.as_str()).collect();
+        let services: Vec<_> = after
+            .values()
+            .map(|cursor| cursor.service.as_str())
+            .collect();
+        let operations: Vec<_> = after
+            .values()
+            .map(|cursor| cursor.operation.as_str())
+            .collect();
+        let keys: Vec<_> = after
+            .values()
+            .map(|cursor| cursor.source_key.as_slice())
+            .collect();
+        query
+            .push(",")
+            .push_bind(ids)
+            .push("::text[],")
+            .push_bind(services)
+            .push("::text[],")
+            .push_bind(operations)
+            .push("::text[],")
+            .push_bind(keys)
+            .push("::bytea[]");
+    }
+    header(&mut query, schema, first, !after.is_empty());
     predicates(&mut query, schema, first)?;
     query.push(") p");
     Ok(Some(query))
@@ -110,23 +136,34 @@ fn values(query: &mut QueryBuilder<Postgres>, input: &Input<'_, '_>, count: usiz
     }
 }
 
-fn header(query: &mut QueryBuilder<Postgres>, schema: &KindSchema, target: &ReferenceTarget) {
+fn header(
+    query: &mut QueryBuilder<Postgres>,
+    schema: &KindSchema,
+    target: &ReferenceTarget,
+    continuation: bool,
+) {
     query.push(") u(reference_index,account,region,expected");
     for (index, _) in terms(target).enumerate() {
         query.push(",v").push(index);
     }
-    query.push(")) SELECT i.reference_index,p.id,p.bound_request FROM input i CROSS JOIN LATERAL (SELECT p.id,");
+    if continuation {
+        query.push(",after_id,after_service,after_operation,after_key");
+    }
+    query.push(")) SELECT i.reference_index,p.* FROM input i CROSS JOIN LATERAL (SELECT p.id,");
     if terms(target).any(|(mode, _, _)| bound(mode)) {
-        query.push("f.bound_request FROM \"").push(schema.table().as_str()).push("\" p JOIN resource_facets f ON f.account=p.account AND f.region=p.region AND f.id=p.id AND f.kind=")
+        query.push("f.bound_request,f.service,f.operation,f.source_key,row_number() OVER (ORDER BY f.id,f.service,f.operation,f.source_key) AS position FROM \"").push(schema.table().as_str()).push("\" p JOIN resource_facets f ON f.account=p.account AND f.region=p.region AND f.id=p.id AND f.kind=")
             .push_bind(schema.kind().as_str())
             .push(" AND f.source_authority IS NOT NULL AND f.bound_request IS NOT NULL");
     } else {
         query
-            .push("NULL::bytea AS bound_request FROM \"")
+            .push("NULL::bytea AS bound_request,0::bigint AS position FROM \"")
             .push(schema.table().as_str())
             .push("\" p");
     }
     query.push(" WHERE p.account=i.account AND p.region=i.region AND (i.expected IS NULL OR p.id=i.expected)");
+    if continuation {
+        query.push(" AND (f.id,f.service,f.operation,f.source_key)>(i.after_id,i.after_service,i.after_operation,i.after_key)");
+    }
 }
 
 fn predicates(
@@ -154,7 +191,11 @@ fn predicates(
             RelationTargetMode::BoundContextFields | RelationTargetMode::BoundContextRootText => {}
         }
     }
-    if !terms(target).any(|(mode, _, _)| bound(mode)) {
+    if terms(target).any(|(mode, _, _)| bound(mode)) {
+        query
+            .push(" ORDER BY f.id,f.service,f.operation,f.source_key LIMIT ")
+            .push(BOUND_PAGE);
+    } else {
         query.push(" ORDER BY p.id LIMIT 2");
     }
     Ok(())

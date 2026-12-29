@@ -73,6 +73,8 @@ impl AccountBarrier {
     pub(crate) async fn wait(&self, deadline: Instant) -> Result<(), StoreError> {
         loop {
             let notified = self.settled.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
             if self.accepted.load(Ordering::Acquire) == 0 {
                 return if self.uncertain.load(Ordering::Acquire) {
                     Err(error::unknown())

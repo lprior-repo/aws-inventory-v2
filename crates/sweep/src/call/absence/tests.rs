@@ -218,3 +218,26 @@ fn customer_profiles_masked_denial_is_not_authoritative_absence() -> TestResult 
     ));
     Ok(())
 }
+
+#[test]
+fn quicksight_approval_policy_absence_requires_a_specific_denial() {
+    let service = "quicksight";
+    let operation = "ListApprovalPolicies";
+    let code = "AccessDeniedException";
+    let disabled = "Governance approval workflows is not enabled for this account.";
+    assert_eq!(
+        messages::verdict(service, operation, code, disabled, ACCOUNT, REGION),
+        Some(Verdict::Absent)
+    );
+    for (source, action, reason, message) in [
+        (service, operation, code, "not authorized"),
+        (service, operation, "ValidationException", disabled),
+        (service, "ListActionConnectors", code, disabled),
+        ("other", operation, code, disabled),
+    ] {
+        assert_eq!(
+            messages::verdict(source, action, reason, message, ACCOUNT, REGION),
+            None
+        );
+    }
+}

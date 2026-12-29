@@ -1,6 +1,10 @@
 use crate::inventory::StoreError;
-use sqlx::postgres::PgConnectOptions;
+use sqlx::{
+    ConnectOptions,
+    postgres::{PgConnectOptions, PgSslMode},
+};
 use std::fmt;
+use std::net::IpAddr;
 
 #[derive(Clone)]
 pub struct DatabaseUrl(String);
@@ -34,7 +38,73 @@ impl fmt::Debug for DatabaseUrl {
 }
 
 fn parse_options(value: &str) -> Result<PgConnectOptions, StoreError> {
-    value
-        .parse()
-        .map_err(|_| StoreError::Invalid("invalid PostgreSQL database URL"))
+    const INVALID: StoreError = StoreError::Invalid("invalid PostgreSQL database URL");
+    let url = value.parse().map_err(|_| INVALID)?;
+    let options = PgConnectOptions::from_url(&url).map_err(|_| INVALID)?;
+    let override_address = url
+        .query_pairs()
+        .filter(|(key, _)| key == "hostaddr")
+        .filter_map(|(_, value)| value.parse::<IpAddr>().ok())
+        .last()
+        .or_else(|| std::env::var("PGHOSTADDR").ok()?.parse().ok());
+    validate_transport(&options, override_address)?;
+    Ok(options)
+}
+
+fn validate_transport(
+    options: &PgConnectOptions,
+    override_address: Option<IpAddr>,
+) -> Result<(), StoreError> {
+    let host = options.get_host();
+    if options.get_socket().is_some()
+        || host.starts_with('/')
+        || matches!(
+            options.get_ssl_mode(),
+            PgSslMode::Require | PgSslMode::VerifyCa | PgSslMode::VerifyFull
+        )
+    {
+        return Ok(());
+    }
+    if is_loopback(host) && override_address.is_none_or(|ip| ip.is_loopback()) {
+        return Ok(());
+    }
+    Err(StoreError::Invalid(
+        "remote PostgreSQL connections require TLS (use sslmode=verify-full)",
+    ))
+}
+
+fn is_loopback(host: &str) -> bool {
+    let ip = match host.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+        Some(inner) => inner,
+        None => host,
+    };
+    host.eq_ignore_ascii_case("localhost") || ip.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DatabaseUrl;
+
+    #[test]
+    fn remote_connections_require_tls_but_local_transports_can_use_plaintext() {
+        for url in [
+            "postgres://db.example/inventory?sslmode=disable",
+            "postgres://db.example/inventory?sslmode=prefer",
+            "postgres://localhost/inventory?host=db.example&sslmode=allow",
+            "postgres://localhost/inventory?host%61ddr=192.0.2.1&sslmode=disable",
+            "postgres://[2001:db8::1]/inventory?sslmode=require&ssl-mode=prefer",
+        ] {
+            assert!(DatabaseUrl::parse(url).is_err());
+        }
+        for url in [
+            "postgres://127.0.0.1/inventory?sslmode=disable&hostaddr=127.0.0.1",
+            "postgres://localhost/inventory?sslmode=disable&hostaddr=127.0.0.1",
+            "postgres://[::1]/inventory?sslmode=disable&hostaddr=::1",
+            "postgres://localhost/inventory?host=/tmp&sslmode=disable",
+            "postgres://db.example/inventory?sslmode=require",
+            "postgres://db.example/inventory?sslmode=verify-full",
+        ] {
+            assert!(DatabaseUrl::parse(url).is_ok());
+        }
+    }
 }

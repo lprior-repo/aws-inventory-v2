@@ -197,7 +197,7 @@ mod tests {
     async fn oversized_collector_log_is_rejected_before_parsing() -> Result<(), String> {
         let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
         let mut command = Command::new("/bin/sh");
-        command.args(["-c", "truncate -s 16777217 /proc/self/fd/1"]);
+        command.args(["-c", "dd if=/dev/zero bs=1048576 count=16 2>/dev/null && printf x"]);
         let error = sweep(
             command,
             &directory.path().join("sparse-log"),

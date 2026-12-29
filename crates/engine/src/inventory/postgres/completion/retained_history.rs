@@ -1,4 +1,5 @@
 use crate::inventory::{StoreError, SweepId, SweepPlan, WorkSpec};
+use futures_util::TryStreamExt;
 use inventory_core::inventory::AccountId;
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Row, Transaction};
@@ -548,49 +549,65 @@ async fn outcome_seal(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,
 ) -> Result<(i64, [u8; 32]), StoreError> {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM inventory.retained_sweep_scope_outcomes WHERE sweep_id=$1",
+    )
+    .bind(sweep.as_str())
+    .fetch_one(&mut **tx)
+    .await?;
+    let mut digest = Sha256::new();
+    digest.update(b"aws-inventory/retained-sweep-outcomes/v1\0");
+    digest.update(count.to_be_bytes());
     let rows = sqlx::query(
         "SELECT scope_key,root_scope_key,queue_state,generation,authority_generation,outcome \
          FROM inventory.retained_sweep_scope_outcomes WHERE sweep_id=$1 ORDER BY scope_key",
     )
     .bind(sweep.as_str())
-    .fetch_all(&mut **tx)
-    .await?;
-    let count = i64::try_from(rows.len())
-        .map_err(|_| StoreError::Invalid("retained sweep outcome count exceeds bounds"))?;
-    let mut digest = Sha256::new();
-    digest.update(b"aws-inventory/retained-sweep-outcomes/v1\0");
-    digest.update(
-        u64::try_from(rows.len())
-            .map_err(|_| StoreError::Invalid("retained sweep outcome count exceeds bounds"))?
-            .to_be_bytes(),
-    );
-    for row in rows {
-        let scope: Vec<u8> = row.try_get("scope_key")?;
-        hash_sealed_bytes(&mut digest, &scope)?;
-        let root: Option<Vec<u8>> = row.try_get("root_scope_key")?;
-        match root {
-            Some(root) => {
-                digest.update([1]);
-                hash_sealed_bytes(&mut digest, &root)?;
-            }
-            None => digest.update([0]),
-        }
-        let queue_state: i64 = row.try_get("queue_state")?;
-        let generation: i64 = row.try_get("generation")?;
-        let authority_generation: i64 = row.try_get("authority_generation")?;
-        digest.update(queue_state.to_be_bytes());
-        digest.update(generation.to_be_bytes());
-        digest.update(authority_generation.to_be_bytes());
-        let outcome: Option<String> = row.try_get("outcome")?;
-        match outcome {
-            Some(outcome) => {
-                digest.update([1]);
-                hash_sealed_bytes(&mut digest, outcome.as_bytes())?;
-            }
-            None => digest.update([0]),
-        }
+    .fetch(&mut **tx);
+    let (remaining, digest) = rows
+        .map_err(StoreError::from)
+        .try_fold((count, digest), |(remaining, mut digest), row| async move {
+            seal_outcome(&mut digest, &row)?;
+            let remaining = remaining.checked_sub(1).ok_or(StoreError::Invalid(
+                "retained sweep outcome count exceeds bounds",
+            ))?;
+            Ok((remaining, digest))
+        })
+        .await?;
+    if remaining != 0 {
+        return Err(StoreError::Invalid(
+            "retained sweep outcomes changed during sealing",
+        ));
     }
     Ok((count, digest.finalize().into()))
+}
+
+fn seal_outcome(digest: &mut Sha256, row: &sqlx::postgres::PgRow) -> Result<(), StoreError> {
+    let scope: &[u8] = row.try_get("scope_key")?;
+    hash_sealed_bytes(digest, scope)?;
+    let root: Option<&[u8]> = row.try_get("root_scope_key")?;
+    match root {
+        Some(root) => {
+            digest.update([1]);
+            hash_sealed_bytes(digest, root)?;
+        }
+        None => digest.update([0]),
+    }
+    let queue_state: i64 = row.try_get("queue_state")?;
+    let generation: i64 = row.try_get("generation")?;
+    let authority_generation: i64 = row.try_get("authority_generation")?;
+    digest.update(queue_state.to_be_bytes());
+    digest.update(generation.to_be_bytes());
+    digest.update(authority_generation.to_be_bytes());
+    let outcome: Option<&str> = row.try_get("outcome")?;
+    match outcome {
+        Some(outcome) => {
+            digest.update([1]);
+            hash_sealed_bytes(digest, outcome.as_bytes())?;
+        }
+        None => digest.update([0]),
+    }
+    Ok(())
 }
 
 fn hash_sealed_bytes(digest: &mut Sha256, bytes: &[u8]) -> Result<(), StoreError> {

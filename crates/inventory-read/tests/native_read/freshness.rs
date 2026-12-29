@@ -143,6 +143,58 @@ async fn search_reports_a_malformed_scope_key_instead_of_hiding_it() -> TestResu
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn search_does_not_match_bytea_octal_escape_rendering() -> TestResult {
+    let fixture = support::Fixture::new().await?;
+    outcomes(&fixture).await?;
+    let mut scope_key = Vec::new();
+    for value in ["111111111111", "é", "example", "ListThings0"] {
+        scope_key.extend(u32::try_from(value.len())?.to_be_bytes());
+        scope_key.extend(value.as_bytes());
+    }
+    scope_key.push(0);
+    sqlx::query(
+        "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) \
+         VALUES('octal',$1,'failed',50)",
+    )
+    .bind(scope_key)
+    .execute(&fixture.pool)
+    .await?;
+    let result = report(&fixture, 250, ScopeOutcomeSelection::All, r"\303\251").await?;
+    assert_eq!(result.matching_scopes, 0);
+    assert!(result.scopes.is_empty());
+    fixture.finish().await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn equal_timestamp_candidates_keep_the_requested_page_bound() -> TestResult {
+    let fixture = support::Fixture::new().await?;
+    outcomes(&fixture).await?;
+    sqlx::query(
+        "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) \
+         SELECT 'tied', int4send(12)||convert_to('111111111111','UTF8')|| \
+                int4send(9)||convert_to('us-east-1','UTF8')|| \
+                int4send(7)||convert_to('example','UTF8')|| \
+                int4send(octet_length('ListThing'||n)::integer)|| \
+                convert_to('ListThing'||n,'UTF8')||decode('00','hex'), 'complete', 5 \
+         FROM generate_series(1,10000) AS n",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    let result = report(&fixture, 2, ScopeOutcomeSelection::All, "").await?;
+    assert_eq!(result.total_scopes, 10_004);
+    assert_eq!(result.matching_scopes, 10_004);
+    let operations: Vec<_> = result
+        .scopes
+        .iter()
+        .map(|scope| scope.operation.as_str())
+        .collect();
+    assert_eq!(operations, ["ListThing1", "ListThing10"]);
+    fixture.finish().await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn observation_cutoff_is_exclusive_and_composes_before_paging() -> TestResult {
     let fixture = support::Fixture::new().await?;
     outcomes(&fixture).await?;

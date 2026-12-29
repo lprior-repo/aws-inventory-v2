@@ -18,9 +18,44 @@ fn result<T>(pending: &Pending<T>) -> TestResult<Result<T, String>> {
 }
 
 #[test]
+fn deployed_traces_require_a_complete_snapshot_and_keep_their_own_scope() -> TestResult {
+    let mut worker = Worker::default();
+    assert!(matches!(
+        worker.trace_source(false)?,
+        TraceSource::Database(None)
+    ));
+    assert!(worker.trace_source(true).is_err());
+    let mut estate = Estate::default();
+    worker.set_deployments(Some(&estate));
+    assert!(worker.trace_source(true).is_err());
+    estate.nodes = vec![Row::default()].into();
+    worker.set_deployment_count(Some(1));
+    estate.edges_truncated = true;
+    worker.set_deployments(Some(&estate));
+    assert!(worker.trace_source(true).is_err());
+    estate.edges_truncated = false;
+    worker.set_deployments(Some(&estate));
+    let TraceSource::Estate(snapshot) = worker.trace_source(true)? else {
+        return Err("missing deployed scope".into());
+    };
+    worker.set_deployment_count(None);
+    assert!(worker.trace_source(true).is_err());
+    worker.set_deployment_count(Some(2));
+    assert!(worker.trace_source(true).is_err());
+    worker.set_deployment_count(Some(1));
+    assert!(matches!(worker.trace_source(true)?, TraceSource::Estate(_)));
+    worker.set_deployments(None);
+    assert!(worker.trace_source(true).is_err());
+    assert!(Arc::ptr_eq(&snapshot.rows, &estate.nodes));
+    Ok(())
+}
+
+#[test]
 fn backpressure_and_cancellation_apply_before_a_job_starts() -> TestResult {
     let (jobs, mut queued) = queue::channel(QUEUE_LIMIT);
     let mut worker = Worker {
+        deployments: None,
+        deployment_count: None,
         active: Some(Session {
             target: "fixture".into(),
             jobs,
@@ -36,7 +71,7 @@ fn backpressure_and_cancellation_apply_before_a_job_starts() -> TestResult {
         Err(message) if message.contains("full")
     ));
     pending.invalidate();
-    let Job::Impact(_, mut ticket) = queued.try_recv()? else {
+    let Job::Impact(_, _, mut ticket) = queued.try_recv()? else {
         return Err("wrong queue order".into());
     };
     assert!(matches!(

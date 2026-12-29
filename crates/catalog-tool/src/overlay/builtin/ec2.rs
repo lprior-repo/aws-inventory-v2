@@ -3,8 +3,9 @@ mod part_15;
 use super::lowering::{cursor, from_binding, keys, operations, plan};
 use super::{empty, lowering, path};
 use crate::overlay::{
-    Binding, BindingTransform, FixedValue, Identity, IdentityField, ItemSelector, NameError,
-    NestedItems, OperationName, OperationOverlay, OverlayClass, Paginator, Scope,
+    FixedValue, Identity, IdentityBranch, IdentityChoice, IdentityField, IdentityLeaf,
+    IdentityPredicate, ItemSelector, NameError, NestedItems, OperationOverlay, OverlayClass,
+    Paginator, Scope,
 };
 
 super::lowering::reviewed_service! {
@@ -51,7 +52,16 @@ super::lowering::reviewed_service! {
                 Enumerate Region "AddressTransfers", keys(&["AllocationId"])?, cursor("NextToken", "NextToken")?,
                 page_size: Some(10)),
             "DescribeAddresses" => plan!(
-                Enumerate Region "Addresses", keys(&["PublicIp"])?, Paginator::None, tags: Some(path("Tags")?)),
+                Enumerate Region "Addresses", Identity::Choice(IdentityChoice::Discriminated(vec![
+                    IdentityBranch::new(
+                        IdentityPredicate::Present(path("AllocationId")?),
+                        IdentityLeaf::Key(vec![path("AllocationId")?]),
+                    )?,
+                    IdentityBranch::new(
+                        IdentityPredicate::Present(path("PublicIp")?),
+                        IdentityLeaf::Key(vec![path("PublicIp")?]),
+                    )?,
+                ])), Paginator::None, tags: Some(path("Tags")?)),
             "DescribeAddressesAttribute" => regional_list("Addresses", "AllocationId")?,
             "DescribeApplicationStatusChecks" => tagged_list("ApplicationStatusChecks", "ApplicationStatusCheckId")?,
             "DescribeBundleTasks" => plan!(Enumerate Region "BundleTasks", keys(&["BundleId"])?, Paginator::None,
@@ -166,19 +176,7 @@ super::lowering::reviewed_service! {
             "DescribePublicIpv4Pools" => tagged_list("PublicIpv4Pools", "PoolId")?,
             "DescribeReplaceRootVolumeTasks" => plan!(
                 Enumerate Region "ReplaceRootVolumeTasks", keys(&["ReplaceRootVolumeTaskId"])?, cursor("NextToken", "NextToken")?,
-                tags: Some(path("Tags")?),
-                bind: [(
-                path("Filters")?,
-                Binding::Transformed {
-                    binding: Box::new(Binding::From {
-                        operation: OperationName::new("DescribeInstances")?,
-                        path: path("InstanceId")?,
-                    }),
-                    transform: BindingTransform::FilterList("instance-id".to_owned()),
-                },
-            )]
-            .into_iter()
-            .collect()),
+                tags: Some(path("Tags")?)),
             "DescribeReservedInstances" => plan!(
                 Enumerate Region "ReservedInstances", keys(&["ReservedInstancesId"])?, Paginator::None, tags: Some(path("Tags")?)),
             "DescribeReservedInstancesListings" => plan!(

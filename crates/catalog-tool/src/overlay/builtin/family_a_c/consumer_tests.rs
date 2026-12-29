@@ -316,3 +316,132 @@ fn given_archives_and_buses_when_compiled_then_exact_account_region_dependency_s
     assert_eq!(relation.scope, RelationScope::AccountRegion);
     Ok(())
 }
+
+#[test]
+fn backup_vault_encryption_targets_the_same_key_as_kms_metadata() -> TestResult {
+    let compiled = super::consumer_fixture::compile_many_with_generated_relations(
+        &[
+            ("backup", "2018-11-15", &["ListBackupVaults"]),
+            ("kms", "2014-11-01", &["ListKeys", "DescribeKey"]),
+        ],
+        &[("AWS::Backup::BackupVault", "AWS::KMS::Key")],
+    )?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let listed = catalog
+        .lookup("kms", "ListKeys")
+        .ok_or("missing key list")?;
+    let metadata = catalog
+        .lookup("kms", "DescribeKey")
+        .ok_or("missing key metadata")?;
+    assert_eq!(listed.kind(), metadata.kind());
+    assert_eq!(metadata.kind().as_str(), "AWS::KMS::Key");
+    assert_eq!(
+        metadata.identity(),
+        &IdentityPlan::Arn(vec![field(&compiled.fields, "Arn")?].into_boxed_slice())
+    );
+    let relation = catalog
+        .relationships()
+        .iter()
+        .find(|relation| {
+            relation.source_kind.as_str() == "AWS::Backup::BackupVault"
+                && relation.target_kind.as_str() == listed.kind().as_str()
+        })
+        .ok_or("missing backup vault encryption relation")?;
+    assert_eq!(relation.relation.as_str(), "ENCRYPTED_BY");
+    assert_eq!(relation.scope, RelationScope::AccountRegion);
+    assert_eq!(
+        relation.target_path.as_ref(),
+        &[field(&compiled.fields, "KeyArn")?]
+    );
+    Ok(())
+}
+
+#[test]
+fn cloudwatch_detector_fallbacks_digest_only_the_present_structure() -> TestResult {
+    use inventory_core::catalog::runtime::{
+        IdentityChoicePlan, IdentityFieldPlan, IdentityLeafPlan, IdentityPredicatePlan,
+    };
+    let compiled = compile("cloudwatch", "2010-08-01", &["DescribeAnomalyDetectors"])?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let plan = catalog
+        .lookup("cloudwatch", "DescribeAnomalyDetectors")
+        .ok_or("missing detector plan")?;
+    let IdentityPlan::Choice(IdentityChoicePlan::Discriminated(branches)) = plan.identity() else {
+        return Err("missing detector fallbacks".into());
+    };
+    let [id, single, math] = branches.as_ref() else {
+        return Err("unexpected detector branches".into());
+    };
+    let detector_id = vec![field(&compiled.fields, "AnomalyDetectorId")?].into_boxed_slice();
+    assert_eq!(
+        id.predicate,
+        IdentityPredicatePlan::Present(detector_id.clone())
+    );
+    assert_eq!(
+        id.identity,
+        IdentityLeafPlan::Key(vec![detector_id].into_boxed_slice())
+    );
+    for (branch, name) in [
+        (single, "SingleMetricAnomalyDetector"),
+        (math, "MetricMathAnomalyDetector"),
+    ] {
+        let path = vec![field(&compiled.fields, name)?].into_boxed_slice();
+        assert_eq!(
+            branch.predicate,
+            IdentityPredicatePlan::Present(path.clone())
+        );
+        assert_eq!(
+            branch.identity,
+            IdentityLeafPlan::Fields(
+                vec![IdentityFieldPlan::SelectedDigest(path)].into_boxed_slice()
+            )
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn structured_presence_rejects_mismatched_digests_lists_and_scalar_keys() -> TestResult {
+    use crate::overlay::{
+        Identity, IdentityBranch, IdentityChoice, IdentityField, IdentityLeaf, IdentityPredicate,
+        MemberPath,
+    };
+    for (predicate, digest) in [
+        (
+            "SingleMetricAnomalyDetector",
+            Some("MetricMathAnomalyDetector"),
+        ),
+        ("Dimensions", Some("Dimensions")),
+        ("SingleMetricAnomalyDetector", None),
+    ] {
+        let result = super::consumer_fixture::compile_many_with(
+            &[("cloudwatch", "2010-08-01", &["DescribeAnomalyDetectors"])],
+            |_, mut policy| {
+                let plan = policy
+                    .operations
+                    .values_mut()
+                    .next()
+                    .ok_or("missing detector")?;
+                let leaf = match digest {
+                    Some(path) => IdentityLeaf::Fields(vec![IdentityField::SelectedDigest(
+                        MemberPath::new(path)?,
+                    )]),
+                    None => IdentityLeaf::Key(vec![MemberPath::new("AnomalyDetectorId")?]),
+                };
+                plan.identity = Some(Identity::Choice(IdentityChoice::Discriminated(vec![
+                    IdentityBranch::new(
+                        IdentityPredicate::Present(MemberPath::new(predicate)?),
+                        leaf,
+                    )?,
+                ])));
+                Ok(policy)
+            },
+        );
+        let error = result.err().ok_or("invalid identity accepted")?;
+        assert!(
+            error.to_string().contains("conditional identity source"),
+            "{error}"
+        );
+    }
+    Ok(())
+}

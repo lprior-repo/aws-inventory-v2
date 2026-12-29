@@ -23,10 +23,8 @@ policies! {
                 .lower(),
         ];
         selectors [
-            GetPermission, GetResourcePolicies, GetResourceShareAssociations,
-            ListPendingInvitationResources, ListPermissionVersions, ListPrincipals,
-            ListResourceSharePermissions, ListResources, PromotePermissionCreatedFromPolicy,
-            PromoteResourceShareCreatedFromPolicy,
+            GetPermission, GetResourcePolicies, GetResourceShareAssociations, ListPendingInvitationResources, ListPermissionVersions,
+            ListPrincipals, ListResourceSharePermissions, ListResources,
         ];
         rules {
             deny Mutating => [
@@ -36,26 +34,29 @@ policies! {
                 DisassociateResourceSharePermission, EnableSharingWithAwsOrganization,
                 RejectResourceShareInvitation, ReplacePermissionAssociations,
                 SetDefaultPermissionVersion, TagResource, UntagResource, UpdatePermission,
-                UpdateResourceShare,
-            ];
+                UpdateResourceShare, PromotePermissionCreatedFromPolicy, PromoteResourceShareCreatedFromPolicy];
             deny ReferenceData => [ListResourceTypes];
-        }
+}
     }
 
     "rbin" {
-        selectors [GetRule, LockRule, UnlockRule];
+        selectors [
+            GetRule,
+        ];
         tags [ListTagsForResource];
         rules {
-            deny Mutating => [CreateRule, DeleteRule, TagResource, UntagResource, UpdateRule];
-        }
+            deny Mutating => [CreateRule, DeleteRule, TagResource, UntagResource, UpdateRule, LockRule, UnlockRule];
+}
     }
 
     "rds-data" {
-        selectors [CommitTransaction, RollbackTransaction];
+        selectors [
+
+        ];
         rules {
             deny Paid => [BatchExecuteStatement, ExecuteSql, ExecuteStatement];
-            deny Mutating => [BeginTransaction];
-        }
+            deny Mutating => [BeginTransaction, CommitTransaction, RollbackTransaction];
+}
     }
 
     "redshift" {
@@ -117,11 +118,8 @@ policies! {
             key("ListRecommendations", "Recommendations", &["Id"]).marker(),
         ];
         selectors [
-            AuthorizeDataShare, AuthorizeEndpointAccess, AuthorizeSnapshotAccess,
-            DeauthorizeDataShare, DescribeClusterParameters, DescribeDefaultClusterParameters,
-            DescribeLoggingStatus, DescribeNodeConfigurationOptions, DescribePartners,
-            DescribeResize, GetIdentityCenterAuthToken, GetReservedNodeExchangeConfigurationOptions,
-            GetReservedNodeExchangeOfferings, GetResourcePolicy,
+            DescribeClusterParameters, DescribeDefaultClusterParameters, DescribeLoggingStatus, DescribeNodeConfigurationOptions, DescribePartners,
+            DescribeResize, GetIdentityCenterAuthToken, GetReservedNodeExchangeConfigurationOptions, GetReservedNodeExchangeOfferings, GetResourcePolicy,
         ];
         tags [DescribeTags];
         rules {
@@ -171,12 +169,11 @@ policies! {
                 PurchaseReservedNodeOffering, PutResourcePolicy, RegisterNamespace, RejectDataShare,
                 ResetClusterParameterGroup, RestoreTableFromClusterSnapshot,
                 RevokeClusterSecurityGroupIngress, RevokeEndpointAccess, RevokeSnapshotAccess,
-                UpdatePartnerStatus, ModifyAccountAttributes,
-            ];
+                UpdatePartnerStatus, ModifyAccountAttributes, AuthorizeDataShare, AuthorizeEndpointAccess, AuthorizeSnapshotAccess, DeauthorizeDataShare];
             deny Secret => [
                 ResizeCluster, RestoreFromClusterSnapshot, ResumeCluster, RotateEncryptionKey,
             ];
-        }
+}
     }
 
     "redshift-data" {
@@ -214,9 +211,8 @@ policies! {
                 .lower(),
         ];
         selectors [
-            ConvertRecoveryPointToSnapshot, GetCustomDomainAssociation, GetEndpointAccess,
-            GetIdentityCenterAuthToken, GetNamespace, GetRecoveryPoint, GetReservation,
-            GetReservationOffering, GetResourcePolicy, GetScheduledAction, GetTableRestoreStatus,
+            GetCustomDomainAssociation, GetEndpointAccess, GetIdentityCenterAuthToken, GetNamespace, GetRecoveryPoint,
+            GetReservation, GetReservationOffering, GetResourcePolicy, GetScheduledAction, GetTableRestoreStatus,
             GetTrack, GetUsageLimit, GetWorkgroup,
         ];
         rules {
@@ -232,11 +228,10 @@ policies! {
                 RestoreTableFromSnapshot, TagResource, UntagResource, UpdateCustomDomainAssociation,
                 UpdateEndpointAccess, UpdateLakehouseConfiguration, UpdateNamespace,
                 UpdateScheduledAction, UpdateSnapshot, UpdateSnapshotCopyConfiguration,
-                UpdateUsageLimit, UpdateWorkgroup,
-            ];
+                UpdateUsageLimit, UpdateWorkgroup, ConvertRecoveryPointToSnapshot];
             deny Secret => [GetCredentials];
             deny ReferenceData => [ListReservationOfferings, ListTracks];
-        }
+}
     }
 
     "rekognition" {
@@ -248,11 +243,10 @@ policies! {
             key("ListMediaAnalysisJobs", "MediaAnalysisJobs", &["JobId"]),
         ];
         selectors [
-            DescribeCollection, DescribeDataset, DescribeStreamProcessor, DistributeDatasetEntries,
-            GetCelebrityInfo, GetCelebrityRecognition, GetFaceDetection,
-            GetFaceLivenessSessionResults, GetFaceSearch, GetLabelDetection, GetPersonTracking,
-            GetSegmentDetection, GetTextDetection, IndexFaces, ListDatasetEntries,
-            ListDatasetLabels, SearchUsers, SearchUsersByImage,
+            DescribeCollection, DescribeDataset, DescribeStreamProcessor, GetCelebrityInfo, GetCelebrityRecognition,
+            GetFaceDetection, GetFaceLivenessSessionResults, GetFaceSearch, GetLabelDetection, GetPersonTracking,
+            GetSegmentDetection, GetTextDetection, ListDatasetEntries, ListDatasetLabels, SearchUsers,
+            SearchUsersByImage,
         ];
         tags [ListTagsForResource];
         rules {
@@ -276,16 +270,17 @@ policies! {
                 StartContentModeration, StartFaceDetection, StartFaceSearch, StartLabelDetection,
                 StartMediaAnalysisJob, StartPersonTracking, StartProjectVersion, StartSegmentDetection,
                 StartStreamProcessor, StartTextDetection, StopProjectVersion, StopStreamProcessor,
-                TagResource, UntagResource, UpdateDatasetEntries, UpdateStreamProcessor,
-            ];
-        }
+                TagResource, UntagResource, UpdateDatasetEntries, UpdateStreamProcessor, DistributeDatasetEntries, IndexFaces];
+}
     }
 
     "repostspace" {
         calls [
             arn("ListSpaces", "spaces", "arn").lower(),
         ];
-        selectors [GetChannel, GetSpace, ListChannels];
+        selectors [
+            GetChannel, GetSpace, ListChannels,
+        ];
         rules {
             defer ListTagsForResource => "Tag-only observation must join the originating resource identity with complete-snapshot semantics, not be persisted as a separate resource. Required request members: resourceArn. Pinned purpose: Returns the tags that are associated with the AWS re:Post Private resource specified by the resourceArn. The only resource that can be tagged is a private re:Post.";
             deny Mutating => [
@@ -308,16 +303,11 @@ policies! {
                 .tags("tags"),
         ];
         selectors [
-            DescribeApp, DescribeAppAssessment, DescribeAppVersion, DescribeAppVersionAppComponent,
-            DescribeAppVersionResource, DescribeAppVersionResourcesResolutionStatus,
-            DescribeAppVersionTemplate, DescribeDraftAppVersionResourcesImportStatus,
-            DescribeMetricsExport, DescribeResiliencyPolicy,
-            DescribeResourceGroupingRecommendationTask, ListAlarmRecommendations,
-            ListAppAssessmentComplianceDrifts, ListAppAssessmentResourceDrifts,
-            ListAppComponentCompliances, ListAppComponentRecommendations, ListAppInputSources,
-            ListAppVersionAppComponents, ListAppVersionResourceMappings, ListAppVersionResources,
-            ListAppVersions, ListSopRecommendations, ListTestRecommendations,
-            ListUnsupportedAppVersionResources, PublishAppVersion, ResolveAppVersionResources,
+            DescribeApp, DescribeAppAssessment, DescribeAppVersion, DescribeAppVersionAppComponent, DescribeAppVersionResource,
+            DescribeAppVersionResourcesResolutionStatus, DescribeAppVersionTemplate, DescribeDraftAppVersionResourcesImportStatus, DescribeMetricsExport, DescribeResiliencyPolicy,
+            DescribeResourceGroupingRecommendationTask, ListAlarmRecommendations, ListAppAssessmentComplianceDrifts, ListAppAssessmentResourceDrifts, ListAppComponentCompliances,
+            ListAppComponentRecommendations, ListAppInputSources, ListAppVersionAppComponents, ListAppVersionResourceMappings, ListAppVersionResources,
+            ListAppVersions, ListSopRecommendations, ListTestRecommendations, ListUnsupportedAppVersionResources,
         ];
         rules {
             defer ListMetrics => "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members rows, nextToken. Pinned request/ownership contract: Lists the metrics that can be exported.";
@@ -337,9 +327,8 @@ policies! {
             deny ReferenceData => [ListSuggestedResiliencyPolicies];
             deny Mutating => [
                 UpdateAppVersion, UpdateAppVersionAppComponent, UpdateAppVersionResource,
-                UpdateResiliencyPolicy,
-            ];
-        }
+                UpdateResiliencyPolicy, PublishAppVersion, ResolveAppVersionResources];
+}
     }
 
     "resiliencehubv2" {
@@ -361,12 +350,11 @@ policies! {
                 .input(&[Input::Parent("serviceArn", "ListServices", "serviceArn")]),
         ];
         selectors [
-            GetDependencyInsights, GetFailureModeFinding, GetPolicy, GetService, GetSystem, GetTest,
-            GetTestRun, GetTestTemplate, GetUserJourney, ListAssertions, ListFailureModeAssessments,
-            ListFailureModeFindings, ListPolicyEvents, ListResolvedTestRunTargetResources,
-            ListServiceEvents, ListServiceFunctions, ListServiceTopologyEdges, ListSystemEvents,
-            ListTestRunDependencies, ListTestRunEvents, ListTestRunSourceEvents, ListTestRunSources,
-            ListTestRuns,
+            GetDependencyInsights, GetFailureModeFinding, GetPolicy, GetService, GetSystem,
+            GetTest, GetTestRun, GetTestTemplate, GetUserJourney, ListAssertions,
+            ListFailureModeAssessments, ListFailureModeFindings, ListPolicyEvents, ListResolvedTestRunTargetResources, ListServiceEvents,
+            ListServiceFunctions, ListServiceTopologyEdges, ListSystemEvents, ListTestRunDependencies, ListTestRunEvents,
+            ListTestRunSourceEvents, ListTestRunSources, ListTestRuns,
         ];
         rules {
             defer ListReports => "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members reportGenerationResults, nextToken. Pinned request/ownership contract: List reports for a service, or all reports owned by the account if serviceArn is not provided.";
@@ -399,8 +387,8 @@ policies! {
                 &["ServicePrincipal"]),
         ];
         selectors [
-            GetManagedView, GetResourceExplorerSetup, GetServiceView, GetView,
-            ListIndexesForMembers, Search,
+            GetManagedView, GetResourceExplorerSetup, GetServiceView, GetView, ListIndexesForMembers,
+            Search,
         ];
         rules {
             defer BatchGetView => "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members Views, Errors. Pinned request/ownership contract: Retrieves details about a list of views.";
@@ -426,7 +414,9 @@ policies! {
             arn("ListGroups", "GroupIdentifiers", "GroupArn"),
             arn("ListTagSyncTasks", "TagSyncTasks", "TaskArn"),
         ];
-        selectors [GetTagSyncTask, ListGroupingStatuses, SearchResources];
+        selectors [
+            GetTagSyncTask, ListGroupingStatuses, SearchResources,
+        ];
         rules {
             defer GetAccountSettings => "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members AccountSettings. Pinned request/ownership contract: Retrieves the current status of optional features in Resource Groups.";
             defer GetGroup => "Requires one of Group (ARN/name) or deprecated GroupName despite neither being a Smithy required member; unrestricted empty request is invalid. ListGroups supplies the complete root.";
@@ -443,7 +433,9 @@ policies! {
     }
 
     "resource-groups-tagging-api" {
-        selectors [GetTagValues];
+        selectors [
+            GetTagValues,
+        ];
         rules {
             defer DescribeReportCreation => "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members Status, S3Location, StartDate, ErrorMessage. Pinned request/ownership contract: Describes the status of the StartReportCreation operation. You can call this operation only from the organization's management account and from the us-east-1 Region.";
             defer GetComplianceSummary => "ComplianceSummary aggregates by optional target, Region and resource type, rather than identifying an account-owned resource. Cross-account/Region aggregation cannot be given the caller request scope.";
@@ -461,7 +453,9 @@ policies! {
             arn("ListTrustAnchors", "trustAnchors", "trustAnchorArn").lower(),
             arn("ListSubjects", "subjects", "subjectArn").lower(),
         ];
-        selectors [GetCrl, GetProfile, GetSubject, GetTrustAnchor];
+        selectors [
+            GetCrl, GetProfile, GetSubject, GetTrustAnchor,
+        ];
         rules {
             defer ListTagsForResource => "Tag-only observation must join the originating resource identity with complete-snapshot semantics, not be persisted as a separate resource. Required request members: resourceArn. Pinned purpose: Lists the tags attached to the resource. Required permissions: rolesanywhere:ListTagsForResource .";
             deny Mutating => [
@@ -476,16 +470,14 @@ policies! {
 
     "route-53-domains" {
         selectors [
-            CheckDomainAvailability, CheckDomainTransferability, GetDomainDetail, GetDomainPrices,
-            GetDomainSuggestions, GetOperationDetail, PushDomain, RenewDomain,
-            ResendOperationAuthorization, TransferDomain,
+            CheckDomainAvailability, CheckDomainTransferability, GetDomainDetail, GetDomainPrices, GetDomainSuggestions,
+            GetOperationDetail,
         ];
         rules {
             defer GetContactReachabilityStatus => "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members domainName, status. Pinned request/ownership contract: For operations that require confirmation that the email address for the registrant contact is valid, such as registering a new domain, this operation returns information about whether the registrant contact has responded. If you want us to resend the email, use the ResendContactReachabilityEmail operation.";
             defer ListDomains => "route-53-domains has fixed control-plane routing (us-east-1), while the pinned endpoint rules are parameterized by Region and Account/HomeRegion uses caller home. Requires service-specific fixed routing; regional fan-out would misstate scope or fail.";
             defer ListOperations => "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members Operations, NextPageMarker. Pinned request/ownership contract: Returns information about all of the operations that return an operation ID and that have ever been performed on domains that were registered by the current account. This command runs only in the us-east-1 Region.";
             defer ListTagsForDomain => "Tag-only observation must join the originating resource identity with complete-snapshot semantics, not be persisted as a separate resource. Required request members: DomainName. Pinned purpose: This operation returns all of the tags that are associated with the specified domain. All tag operations are eventually consistent; subsequent operations might not immediately represent all issued operations.";
-            defer ResendContactReachabilityEmail => "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members domainName, emailAddress, isAlreadyVerified. Pinned request/ownership contract: For operations that require confirmation that the email address for the registrant contact is valid, such as registering a new domain, this operation resends the confirmation email to the current email address for the registrant contact.";
             defer ViewBilling => "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members NextPageMarker, BillingRecords. Pinned request/ownership contract: Returns all the domain-related billing records for the current Amazon Web Services account for a specified period";
             deny Mutating => [
                 AcceptDomainTransferFromAnotherAwsAccount, AssociateDelegationSignerToDomain,
@@ -494,16 +486,17 @@ policies! {
                 DisassociateDelegationSignerFromDomain, EnableDomainAutoRenew, EnableDomainTransferLock,
                 RegisterDomain, RejectDomainTransferFromAnotherAwsAccount, RestoreDomain,
                 UpdateDomainContact, UpdateDomainContactPrivacy, UpdateDomainNameservers,
-                UpdateTagsForDomain,
-            ];
+                UpdateTagsForDomain, PushDomain, RenewDomain, ResendOperationAuthorization, TransferDomain, ResendContactReachabilityEmail];
             deny ReferenceData => [ListPrices];
             deny Content => [RetrieveDomainAuthCode];
             deny Secret => [TransferDomainToAnotherAwsAccount];
-        }
+}
     }
 
     "route53-recovery-cluster" {
-        selectors [GetRoutingControlState];
+        selectors [
+            GetRoutingControlState,
+        ];
         rules {
             defer ListRoutingControls => "Data-plane API requires a cluster endpoint from recovery-control-config DescribeCluster.ClusterEndpoints rather than the fixed regional endpoint. The current route catalog has no parent-derived endpoint injection; the configuration API ListRoutingControls is the safe root.";
             deny Mutating => [UpdateRoutingControlState, UpdateRoutingControlStates];
@@ -519,8 +512,8 @@ policies! {
                 .scope(Scope::Account),
         ];
         selectors [
-            DescribeCluster, DescribeControlPanel, DescribeRoutingControl, DescribeSafetyRule,
-            GetResourcePolicy, ListAssociatedRoute53HealthChecks,
+            DescribeCluster, DescribeControlPanel, DescribeRoutingControl, DescribeSafetyRule, GetResourcePolicy,
+            ListAssociatedRoute53HealthChecks,
         ];
         rules {
             defer ListTagsForResource => "Tag-only observation must join the originating resource identity with complete-snapshot semantics, not be persisted as a separate resource. Required request members: ResourceArn. Pinned purpose: Lists the tags for a resource.";
@@ -535,9 +528,7 @@ policies! {
 
     "route53-recovery-readiness" {
         selectors [
-            GetArchitectureRecommendations, GetCellReadinessSummary,
-            GetReadinessCheckResourceStatus, GetReadinessCheckStatus,
-            GetRecoveryGroupReadinessSummary,
+            GetArchitectureRecommendations, GetCellReadinessSummary, GetReadinessCheckResourceStatus, GetReadinessCheckStatus, GetRecoveryGroupReadinessSummary,
         ];
         rules {
             defer GetCell => "Required selectors CellName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members CellArn, CellName, Cells, ParentReadinessScopes, Tags. Pinned purpose: Gets information about a cell including cell name, cell Amazon Resource Name (ARN), ARNs of nested cells for this cell, and a list of those cell ARNs with their associated recovery group ARNs.";
@@ -562,9 +553,8 @@ policies! {
 
     "route53globalresolver" {
         selectors [
-            GetAccessToken, GetDNSView, GetFirewallDomainList, GetFirewallRule,
-            GetHostedZoneAssociation, GetManagedFirewallDomainList, ListAccessTokens,
-            ListFirewallDomains, ListManagedFirewallDomainLists,
+            GetAccessToken, GetDNSView, GetFirewallDomainList, GetFirewallRule, GetHostedZoneAssociation,
+            GetManagedFirewallDomainList, ListAccessTokens, ListFirewallDomains, ListManagedFirewallDomainLists,
         ];
         tags [ListTagsForResource];
         rules {
@@ -595,7 +585,9 @@ policies! {
             key("ListProfileResourceAssociations", "ProfileResourceAssociations", &["Id"])
                 .input(&[Input::Parent("ProfileId", "ListProfiles", "Id")]),
         ];
-        selectors [GetProfile, GetProfileAssociation, GetProfileResourceAssociation];
+        selectors [
+            GetProfile, GetProfileAssociation, GetProfileResourceAssociation,
+        ];
         rules {
             defer ListTagsForResource => "Tag-only observation must join the originating resource identity with complete-snapshot semantics, not be persisted as a separate resource. Required request members: ResourceArn. Pinned purpose: Lists the tags that you associated with the specified resource.";
             deny Mutating => [
@@ -626,11 +618,9 @@ policies! {
             key("ListResolverDnssecConfigs", "ResolverDnssecConfigs", &["Id"]),
         ];
         selectors [
-            GetFirewallConfig, GetFirewallRuleGroup, GetFirewallRuleGroupAssociation,
-            GetFirewallRuleGroupPolicy, GetOutpostResolver, GetResolverConfig,
-            GetResolverDnssecConfig, GetResolverEndpoint, GetResolverQueryLogConfig,
-            GetResolverQueryLogConfigAssociation, GetResolverQueryLogConfigPolicy, GetResolverRule,
-            GetResolverRuleAssociation, GetResolverRulePolicy, ListFirewallDomains,
+            GetFirewallConfig, GetFirewallRuleGroup, GetFirewallRuleGroupAssociation, GetFirewallRuleGroupPolicy, GetOutpostResolver,
+            GetResolverConfig, GetResolverDnssecConfig, GetResolverEndpoint, GetResolverQueryLogConfig, GetResolverQueryLogConfigAssociation,
+            GetResolverQueryLogConfigPolicy, GetResolverRule, GetResolverRuleAssociation, GetResolverRulePolicy, ListFirewallDomains,
             ListFirewallRules, ListResolverEndpointIpAddresses,
         ];
         adjust [Adjustment::RowPolicy { operation: "ListFirewallDomainLists", field: "ManagedOwnerName" }];
@@ -665,7 +655,9 @@ policies! {
             key("ListRequesterGateways", "gatewayIds", &["$"]).lower(),
             key("ListResponderGateways", "gatewayIds", &["$"]).lower(),
         ];
-        selectors [ListCertificateAssociations, ListLinkRoutingRules, ListLinks];
+        selectors [
+            ListCertificateAssociations, ListLinkRoutingRules, ListLinks,
+        ];
         tags [ListTagsForResource];
         rules {
             defer GetCertificateAssociation => "Required selectors gatewayId, acmCertificateArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members gatewayId, acmCertificateArn, status, associatedAt, updatedAt. Pinned purpose: Retrieves the details of a certificate association with a responder gateway.";
@@ -698,8 +690,7 @@ policies! {
             key("ListAppMonitors", "AppMonitorSummaries", &["Id"]),
         ];
         selectors [
-            BatchGetRumMetricDefinitions, GetAppMonitorData, GetResourcePolicy,
-            ListRumMetricsDestinations,
+            BatchGetRumMetricDefinitions, GetAppMonitorData, GetResourcePolicy, ListRumMetricsDestinations,
         ];
         tags [ListTagsForResource];
         rules {

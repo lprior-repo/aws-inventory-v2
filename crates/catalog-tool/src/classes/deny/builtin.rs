@@ -101,7 +101,6 @@ pub(super) fn list() -> DenyList<'static> {
         entry("gamelift/DescribeFleetEvents", DenyReason::Content, 102),
         entry("glue/ListStatements", DenyReason::Content, 104),
         entry("iot-data-plane/ListRetainedMessages", DenyReason::Paid, 106),
-        entry("kms/DescribeKey", DenyReason::Mutating, 109),
         entry(
             "lex-models-v2/DescribeBotRecommendation",
             DenyReason::Content,

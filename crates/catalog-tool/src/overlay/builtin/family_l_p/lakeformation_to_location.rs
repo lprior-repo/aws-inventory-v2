@@ -376,8 +376,7 @@ services! {
             GetDistributionBundles, GetDistributionLatestCacheReset, GetExportSnapshotRecords,
             GetKeyPairs, GetLoadBalancerTlsPolicies, GetOperations, GetProfile, GetRegions,
             GetRelationalDatabaseBlueprints, GetRelationalDatabaseBundles, GetSubdomains, IsVpcPeered,
-            PeerVpc, UnpeerVpc,
-        ],
+            ],
         context("resourceName") => [GetAutoSnapshots, GetOperationsForResource, GetSetupHistory],
         context("bucketName, metricName, startTime, endTime, period, statistics, unit") => [
             GetBucketMetricData,
@@ -408,9 +407,8 @@ services! {
         context("relationalDatabaseName, metricName, period, startTime, endTime, unit, statistics") => [
             GetRelationalDatabaseMetricData,
         ],
-        context("portInfo, instanceName") => [OpenInstancePublicPorts],
-        context("alarmName, state") => [TestAlarm],
-    }
+            deny(DenyReason::Mutating) => [PeerVpc, UnpeerVpc, OpenInstancePublicPorts, TestAlarm],
+}
 
     "location" {
         calls [
@@ -422,7 +420,7 @@ services! {
         ]
         deny(DenyReason::Mutating) => [
             AssociateTrackerConsumer, BatchDeleteDevicePositionHistory, BatchDeleteGeofence,
-            BatchEvaluateGeofences, BatchGetDevicePosition, BatchPutGeofence, BatchUpdateDevicePosition,
+            BatchEvaluateGeofences, BatchPutGeofence, BatchUpdateDevicePosition,
             CancelJob, CreateGeofenceCollection, CreateKey, CreateMap, CreatePlaceIndex,
             CreateRouteCalculator, CreateTracker, DeleteGeofenceCollection, DeleteKey, DeleteMap,
             DeletePlaceIndex, DeleteRouteCalculator, DeleteTracker, DisassociateTrackerConsumer,
@@ -441,7 +439,7 @@ services! {
         context("TrackerName") => [DescribeTracker, ListTrackerConsumers],
         deny(DenyReason::Content) => [
             GetDevicePosition, GetDevicePositionHistory, GetGeofence, GetMapGlyphs, GetMapSprites,
-            GetMapStyleDescriptor, GetMapTile, ListDevicePositions, ListGeofences,
+            GetMapStyleDescriptor, GetMapTile, ListDevicePositions, ListGeofences, BatchGetDevicePosition,
         ],
         context("JobId") => [GetJob],
         summary => [ListJobs, ListKeys],

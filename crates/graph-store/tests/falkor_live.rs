@@ -329,7 +329,7 @@ async fn paged_conformance(graph: &FalkorDb) -> TestResult {
         .await?;
     assert_eq!(
         paged_edges(graph).await?,
-        sorted_edges(vec![retained, foreign_edge.clone()])
+        sorted_edges(vec![retained.clone(), foreign_edge.clone()])
     );
     let error = graph
         .replace_edges_paged(
@@ -346,12 +346,10 @@ async fn paged_conformance(graph: &FalkorDb) -> TestResult {
         error.to_string(),
         "replacement edge is not incident to its owner"
     );
-    let mut partial = expected
-        .get(..2_000)
-        .ok_or("missing applied prefix")?
-        .to_vec();
-    partial.push(foreign_edge.clone());
-    assert_eq!(paged_edges(graph).await?, sorted_edges(partial));
+    assert_eq!(
+        paged_edges(graph).await?,
+        sorted_edges(vec![retained, foreign_edge.clone()])
+    );
     graph.replace_edges_paged(&owner, pages()).await?;
     let mut replayed = expected;
     replayed.push(foreign_edge);

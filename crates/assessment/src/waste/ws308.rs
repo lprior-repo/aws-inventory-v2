@@ -21,6 +21,8 @@ macro_rules! ws308_constants {
 
 ws308_constants! {
 pub const EARLY_DELETION_MINIMUM_AGE_DAYS: u64 = 30;
+pub const GLACIER_MINIMUM_AGE_DAYS: u64 = 90;
+pub const DEEP_ARCHIVE_MINIMUM_AGE_DAYS: u64 = 180;
 pub const EARLY_DELETION_LOOKBACK_DAYS: u64 = 366;
 pub const S3_EVIDENCE_SOURCE: &str = "s3:CloudTrailDataEvents+s3:Inventory+cur:GetCostAndUsage";
 pub const CURRENCY: &str = "USD";
@@ -54,6 +56,36 @@ pub enum StorageClass {
     Standard,
     StandardInfrequentAccess,
     OneZoneInfrequentAccess,
+    GlacierInstantRetrieval,
+    GlacierFlexibleRetrieval,
+    GlacierDeepArchive,
+}
+
+#[cfg(inventory_verus)]
+verus! {
+pub open spec fn minimum_age_days_spec(storage: StorageClass) -> u64 {
+    match storage {
+        StorageClass::Standard => 0,
+        StorageClass::StandardInfrequentAccess | StorageClass::OneZoneInfrequentAccess => EARLY_DELETION_MINIMUM_AGE_DAYS,
+        StorageClass::GlacierInstantRetrieval | StorageClass::GlacierFlexibleRetrieval => GLACIER_MINIMUM_AGE_DAYS,
+        StorageClass::GlacierDeepArchive => DEEP_ARCHIVE_MINIMUM_AGE_DAYS,
+    }
+}
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == minimum_age_days_spec(storage)))]
+pub fn minimum_age_days(storage: StorageClass) -> u64 {
+    match storage {
+        StorageClass::Standard => 0,
+        StorageClass::StandardInfrequentAccess | StorageClass::OneZoneInfrequentAccess => {
+            EARLY_DELETION_MINIMUM_AGE_DAYS
+        }
+        StorageClass::GlacierInstantRetrieval | StorageClass::GlacierFlexibleRetrieval => {
+            GLACIER_MINIMUM_AGE_DAYS
+        }
+        StorageClass::GlacierDeepArchive => DEEP_ARCHIVE_MINIMUM_AGE_DAYS,
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -181,6 +213,9 @@ pub static S3_POLICIES: [CheckPolicy; 1] = [CheckPolicy {
     eligible_storage_classes: &[
         StorageClass::StandardInfrequentAccess,
         StorageClass::OneZoneInfrequentAccess,
+        StorageClass::GlacierInstantRetrieval,
+        StorageClass::GlacierFlexibleRetrieval,
+        StorageClass::GlacierDeepArchive,
     ],
     quantity_unit: "observed CUR charge in USD minor units; never estimated savings",
     signal: "exact positive CUR early-deletion fee line joined to object storage class and deletion timestamp",
@@ -239,17 +274,18 @@ pub open spec fn classify_spec(ev: S3Evidence) -> CheckResult {
                         result_spec(ev, None, Disposition::NotAssessed(NotAssessedReason::OutsideLookback), no_claim_spec())
                     } else {
                         let age = (deleted - created) as u64;
+                        let minimum = minimum_age_days_spec(storage_class);
                         match storage_class {
                             StorageClass::Standard => result_spec(ev, Some(age), Disposition::NoFinding(NoFindingReason::NotEligible), no_claim_spec()),
-                            StorageClass::StandardInfrequentAccess | StorageClass::OneZoneInfrequentAccess =>
+                            _ =>
                                 match ev.cur_charge_minor {
                                     Observed::Missing | Observed::Partial => result_spec(ev, Some(age), Disposition::NotAssessed(NotAssessedReason::MissingCurCharge), no_claim_spec()),
                                     Observed::Known(charge) if charge < 0 => result_spec(ev, Some(age), Disposition::NotAssessed(NotAssessedReason::InvalidCurCharge), no_claim_spec()),
-                                    Observed::Known(_) if age >= EARLY_DELETION_MINIMUM_AGE_DAYS => result_spec(
+                                    Observed::Known(_) if age >= minimum => result_spec(
                                         ev, Some(age),
                                         Disposition::NoFinding(NoFindingReason::PredicateFalse {
                                             observed: PredicateObserved::AgeDays(age),
-                                            threshold_or_counterexample: PredicateObserved::MinimumAgeDays(EARLY_DELETION_MINIMUM_AGE_DAYS),
+                                            threshold_or_counterexample: PredicateObserved::MinimumAgeDays(minimum),
                                         }), no_claim_spec(),
                                     ),
                                     Observed::Known(0) => result_spec(ev, Some(age), Disposition::NoFinding(NoFindingReason::NoObservedFee), no_claim_spec()),
@@ -379,6 +415,7 @@ pub fn classify(ev: S3Evidence) -> CheckResult {
             EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
         );
     };
+    let minimum = minimum_age_days(storage_class);
     match storage_class {
         StorageClass::Standard => result(
             ev,
@@ -386,52 +423,48 @@ pub fn classify(ev: S3Evidence) -> CheckResult {
             Disposition::NoFinding(NoFindingReason::NotEligible),
             EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
         ),
-        StorageClass::StandardInfrequentAccess | StorageClass::OneZoneInfrequentAccess => {
-            match ev.cur_charge_minor {
-                Observed::Missing | Observed::Partial => result(
-                    ev,
-                    Some(age),
-                    Disposition::NotAssessed(NotAssessedReason::MissingCurCharge),
-                    EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
-                ),
-                Observed::Known(charge) if charge < 0 => result(
-                    ev,
-                    Some(age),
-                    Disposition::NotAssessed(NotAssessedReason::InvalidCurCharge),
-                    EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
-                ),
-                Observed::Known(_) if age >= EARLY_DELETION_MINIMUM_AGE_DAYS => result(
-                    ev,
-                    Some(age),
-                    Disposition::NoFinding(NoFindingReason::PredicateFalse {
-                        observed: PredicateObserved::AgeDays(age),
-                        threshold_or_counterexample: PredicateObserved::MinimumAgeDays(
-                            EARLY_DELETION_MINIMUM_AGE_DAYS,
-                        ),
-                    }),
-                    EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
-                ),
-                Observed::Known(0) => result(
-                    ev,
-                    Some(age),
-                    Disposition::NoFinding(NoFindingReason::NoObservedFee),
-                    EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
-                ),
-                Observed::Known(charge) => result(
-                    ev,
-                    Some(age),
-                    Disposition::Finding {
-                        class: FindingClass::Waste,
-                        reason: FindingReason::EarlyDeletionFee,
-                    },
-                    EconomicEffect::IncurredCost {
-                        observed_charge_minor: charge,
-                        currency: CURRENCY,
-                        period: BILLING_PERIOD,
-                    },
-                ),
-            }
-        }
+        _ => match ev.cur_charge_minor {
+            Observed::Missing | Observed::Partial => result(
+                ev,
+                Some(age),
+                Disposition::NotAssessed(NotAssessedReason::MissingCurCharge),
+                EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
+            ),
+            Observed::Known(charge) if charge < 0 => result(
+                ev,
+                Some(age),
+                Disposition::NotAssessed(NotAssessedReason::InvalidCurCharge),
+                EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
+            ),
+            Observed::Known(_) if age >= minimum => result(
+                ev,
+                Some(age),
+                Disposition::NoFinding(NoFindingReason::PredicateFalse {
+                    observed: PredicateObserved::AgeDays(age),
+                    threshold_or_counterexample: PredicateObserved::MinimumAgeDays(minimum),
+                }),
+                EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
+            ),
+            Observed::Known(0) => result(
+                ev,
+                Some(age),
+                Disposition::NoFinding(NoFindingReason::NoObservedFee),
+                EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
+            ),
+            Observed::Known(charge) => result(
+                ev,
+                Some(age),
+                Disposition::Finding {
+                    class: FindingClass::Waste,
+                    reason: FindingReason::EarlyDeletionFee,
+                },
+                EconomicEffect::IncurredCost {
+                    observed_charge_minor: charge,
+                    currency: CURRENCY,
+                    period: BILLING_PERIOD,
+                },
+            ),
+        },
     }
 }
 
@@ -451,6 +484,40 @@ mod tests {
             storage_class: Observed::Known(StorageClass::StandardInfrequentAccess),
             cur_charge_minor: charge,
             complete_evidence: true,
+        }
+    }
+
+    #[test]
+    fn glacier_thresholds_apply_per_storage_class_and_preserve_observed_fees() {
+        for (storage, days) in [
+            (StorageClass::GlacierInstantRetrieval, 90),
+            (StorageClass::GlacierFlexibleRetrieval, 90),
+            (StorageClass::GlacierDeepArchive, 180),
+        ] {
+            assert!(S3_POLICIES[0].eligible_storage_classes.contains(&storage));
+            assert_eq!(minimum_age_days(storage), days);
+            let mut ev = evidence(
+                Observed::Known(1),
+                Observed::Known(days),
+                Observed::Known(7),
+            );
+            ev.observed_at_epoch_day = 200;
+            ev.storage_class = Observed::Known(storage);
+            assert!(matches!(
+                classify(ev).economic_effect,
+                EconomicEffect::IncurredCost {
+                    observed_charge_minor: 7,
+                    ..
+                }
+            ));
+            ev.created_at_epoch_day = Observed::Known(0);
+            assert_eq!(
+                classify(ev).disposition,
+                Disposition::NoFinding(NoFindingReason::PredicateFalse {
+                    observed: PredicateObserved::AgeDays(days),
+                    threshold_or_counterexample: PredicateObserved::MinimumAgeDays(days),
+                })
+            );
         }
     }
 

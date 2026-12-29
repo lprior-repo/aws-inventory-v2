@@ -64,6 +64,17 @@ const OVERVIEW_KIND_TIPS: [(&[LiveId], &[LiveId]); 8] = [
     (ids!(overview_kind_7_row), ids!(overview_kind_7_name)),
 ];
 
+const OVERVIEW_TAG_TIPS: [(&[LiveId], &[LiveId]); 8] = [
+    (ids!(overview_tag_0_row), ids!(overview_tag_0_name)),
+    (ids!(overview_tag_1_row), ids!(overview_tag_1_name)),
+    (ids!(overview_tag_2_row), ids!(overview_tag_2_name)),
+    (ids!(overview_tag_3_row), ids!(overview_tag_3_name)),
+    (ids!(overview_tag_4_row), ids!(overview_tag_4_name)),
+    (ids!(overview_tag_5_row), ids!(overview_tag_5_name)),
+    (ids!(overview_tag_6_row), ids!(overview_tag_6_name)),
+    (ids!(overview_tag_7_row), ids!(overview_tag_7_name)),
+];
+
 const ESTATE_CHIPS: [(&[LiveId], &[LiveId]); CHIP_SLOTS] = [
     (ids!(estate_service_0), ids!(estate_swatch_0)),
     (ids!(estate_service_1), ids!(estate_swatch_1)),
@@ -179,7 +190,29 @@ impl App {
         if self.workspace_chrome_state == Some(state) {
             return;
         }
+        let first_sync = self.workspace_chrome_state.is_none();
         self.workspace_chrome_state = Some(state);
+        if cfg!(target_os = "macos") && first_sync {
+            let mut search = self.ui.text_input(cx, ids!(search_input));
+            script_apply_eval!(cx, search, {empty_text: "Find name or ID · Cmd K"});
+        }
+        let commands = self.ui.button(cx, ids!(command_search));
+        commands.set_visible(cx, !self.compact_layout);
+        commands.set_text(
+            cx,
+            if cfg!(target_os = "macos") {
+                "Commands · Cmd P"
+            } else {
+                "Commands · Ctrl P"
+            },
+        );
+        let mut tag_search = self.ui.text_input(cx, ids!(estate_tag_search));
+        let width = if self.compact_layout {
+            150.0_f64
+        } else {
+            210.0
+        };
+        script_apply_eval!(cx, tag_search, {width: #(width)});
         for (pane, visible) in [
             (
                 ids!(inventory_workspace),
@@ -324,6 +357,7 @@ impl App {
         }
         self.hover_label_tips(cx, actions, &INSPECTOR_TIPS, TooltipPosition::Left);
         self.hover_label_tips(cx, actions, &OVERVIEW_KIND_TIPS, TooltipPosition::Right);
+        self.hover_label_tips(cx, actions, &OVERVIEW_TAG_TIPS, TooltipPosition::Left);
     }
 
     fn hover_label_tips(
@@ -375,6 +409,10 @@ impl App {
         self.handle_hover_tips(cx, actions);
         self.handle_operations_tips(cx, actions);
         self.hold_pane_widths(cx);
+        if self.ui.button(cx, ids!(command_search)).clicked(actions) {
+            self.toggle_command_palette(cx);
+            return;
+        }
         if self.ui.button(cx, ids!(details_toggle)).clicked(actions) {
             self.compact_inspector_open = !self.compact_inspector_open;
             self.workspace_chrome_state = None;
@@ -490,7 +528,7 @@ impl App {
                     panel.sync(cx, &filter, row.as_ref());
                 }
             }
-            ViewMode::Estate => self.sync_estate_map(cx),
+            ViewMode::Estate => {}
             ViewMode::Overview => self.activate_overview(cx),
             ViewMode::Ontology => self.activate_ontology(cx),
             ViewMode::Graph | ViewMode::Table => {}
@@ -505,7 +543,9 @@ impl App {
         {
             panel.poll(cx);
         }
-        self.sync_overview_isolated(cx);
+        if self.view_mode == ViewMode::Overview && !crate::data::deployed_only() {
+            self.sync_overview_isolated(cx);
+        }
         let path_completed = self.topology_path.poll();
         let impact_completed = self.topology_impact.poll();
         if path_completed {
@@ -635,12 +675,18 @@ impl App {
         self.ui.view(cx, ids!(estate_pane)).set_visible(cx, estate);
         if leaving_estate {
             self.apply_tip(cx, TipRequest::Hide);
+            let selected = self
+                .table(cx)
+                .borrow::<ResourceTable>()
+                .and_then(|table| table.selected_row());
+            crate::chrome::write_details(&self.ui, cx, selected, self.expanded_tags.as_deref());
         }
         for (id, visible) in [
-            (ids!(table_status), !estate),
+            (ids!(table_status), mode == ViewMode::Table),
             (ids!(inventory_header_spacer), !estate),
+            (ids!(search_box), !estate),
             (ids!(search_input), !estate),
-            (ids!(open_resource_graph), !estate),
+            (ids!(open_resource_graph), mode == ViewMode::Table),
             (ids!(estate_status), estate),
             (ids!(estate_tags), estate && crate::data::deployed_only()),
             (ids!(estate_tag_search), estate && self.tag_mode),
@@ -650,12 +696,16 @@ impl App {
         ] {
             self.ui.widget(cx, id).set_visible(cx, visible);
         }
+        let refresh = self.ui.button(cx, ids!(refresh_button));
+        refresh.set_text(cx, if mode == ViewMode::Table && crate::data::deployed_only() {
+            "Refresh all"
+        } else {
+            "Refresh"
+        });
         if estate {
             self.sync_estate_map(cx);
         } else {
-            self.ui
-                .button(cx, ids!(refresh_button))
-                .set_visible(cx, true);
+            refresh.set_visible(cx, true);
         }
     }
 
@@ -707,10 +757,11 @@ impl App {
         toggle.set_visible(cx, can_sample && self.view_mode == ViewMode::Estate);
         toggle.set_text(cx, if sample { "Show all" } else { "12k view" });
         let no_bench = table.filter().class == crate::data::RecordClass::WithoutBenchmarks;
-        let projection = self
-            .tag_mode
-            .then(|| super::tag_map::project(table.estate(), &self.tag_query));
-        let shown = projection.as_ref().unwrap_or(table.estate());
+        let (shown, fingerprint) = if self.tag_mode {
+            self.tag_projection.get(table.estate(), &self.tag_query)
+        } else {
+            (table.estate(), table.estate_fingerprint())
+        };
         self.ui.button(cx, ids!(estate_tags)).set_text(
             cx,
             if self.tag_mode {
@@ -722,9 +773,23 @@ impl App {
         self.ui
             .widget(cx, ids!(estate_tag_search))
             .set_visible(cx, self.tag_mode && self.view_mode == ViewMode::Estate);
-        map.set_display(cx, shown, state, self.tag_mode || all || no_bench, sample);
+        let display_state =
+            if ready && self.tag_mode && shown.nodes.is_empty() && !table.estate().nodes.is_empty()
+            {
+                EstateState::EmptyTags(&self.tag_query)
+            } else {
+                state
+            };
+        map.set_display(
+            cx,
+            shown,
+            display_state,
+            self.tag_mode || all || no_bench,
+            sample,
+            fingerprint,
+        );
         map.reveal_scope();
-        let selected = table.selected_row().map(|row| row.key);
+        let selected = table.selected_key();
         map.select_key(cx, selected.as_deref());
         let mut status = if matches!(state, EstateState::FailedWithUnverified { .. })
             || (matches!(state, EstateState::Failed(_)) && table.estate().excluded > 0)
@@ -773,13 +838,17 @@ impl App {
             let tags = shown
                 .nodes
                 .iter()
-                .filter(|r| r.key.starts_with("tag-hub:"))
+                .filter(|r| r.key.starts_with(inventory_relationships::tags::HUB_PREFIX))
                 .count();
             status = format!(
-                "{} resources · {} tags · {} memberships",
-                shown.nodes.len().saturating_sub(tags),
-                tags,
-                shown.edges.len()
+                "{} · {} · {}",
+                cmdb_ui::naming::items(
+                    shown.nodes.len().saturating_sub(tags),
+                    "resource",
+                    "resources"
+                ),
+                cmdb_ui::naming::items(tags, "tag", "tags"),
+                cmdb_ui::naming::items(shown.edges.len(), "membership", "memberships")
             );
             if shown.edges_truncated {
                 status.push_str(" · incomplete");
@@ -790,8 +859,12 @@ impl App {
         }
         let can_retry = inventory_error.is_some();
         let has_selection = map.selected_key().is_some();
+        let selected = has_selection.then(|| table.selected_row()).flatten();
         drop(map);
         drop(table);
+        if self.view_mode == ViewMode::Estate {
+            crate::chrome::write_details(&self.ui, cx, selected, self.expanded_tags.as_deref());
+        }
         self.ui.label(cx, ids!(estate_status)).set_text(cx, &status);
         if self.view_mode == ViewMode::Estate {
             self.ui
@@ -1072,7 +1145,8 @@ impl App {
 
 fn scoped_isolated(table: &ResourceTable) -> Option<u64> {
     let estate = table.estate();
-    if table.more_pending()
+    if !table.can_drill()
+        || table.more_pending()
         || !table.estate_loaded()
         || table.estate_error().is_some()
         || estate.edges_truncated
@@ -1081,15 +1155,13 @@ fn scoped_isolated(table: &ResourceTable) -> Option<u64> {
     }
     let linked: std::collections::HashSet<_> =
         estate.edges.iter().flat_map(|e| [&e.from, &e.to]).collect();
-    Some(
+    u64::try_from(
         table
             .loaded_rows()
             .iter()
             .filter(|r| !linked.contains(&r.key))
-            .count()
-            .try_into()
-            .unwrap_or(u64::MAX),
-    )
+            .count(),
+    ).ok()
 }
 
 fn estate_status(
@@ -1098,9 +1170,7 @@ fn estate_status(
     truncated: bool,
 ) -> String {
     let layout = model.layout();
-    let plural = |count: usize, one: &str, many: &str| {
-        format!("{count} {}", if count == 1 { one } else { many })
-    };
+    use cmdb_ui::naming::items as plural;
     let mut parts = if layout.node_count() == 0 {
         vec!["No deployed resources verified in this snapshot".to_owned()]
     } else {
@@ -1113,7 +1183,7 @@ fn estate_status(
         )];
     }
     parts.extend([
-        plural(layout.edges().len(), "connection", "connections"),
+        plural(estate.edges.len(), "connection", "connections"),
         plural(layout.connected_groups(), "group", "groups"),
     ]);
     if truncated {
@@ -1180,7 +1250,6 @@ impl App {
     }
 
     fn activate_overview(&mut self, cx: &mut Cx) {
-        let now = crate::table::now_ms();
         let table = self.table(cx);
         if let (Some(table), Some(mut panel)) = (
             table.borrow::<ResourceTable>(),
@@ -1188,7 +1257,7 @@ impl App {
                 .widget(cx, ids!(overview_panel))
                 .borrow_mut::<OverviewPanel>(),
         ) {
-            panel.show(cx, table.loaded_rows(), now);
+            panel.sync_table(cx, &table, true);
         }
         if !crate::data::deployed_only()
             && let Some(mut ops) = self
@@ -1205,7 +1274,6 @@ impl App {
         if self.view_mode != ViewMode::Overview {
             return;
         }
-        let now = crate::table::now_ms();
         let table = self.table(cx);
         let Some(table) = table.borrow::<ResourceTable>() else {
             return;
@@ -1215,14 +1283,14 @@ impl App {
             .widget(cx, ids!(overview_panel))
             .borrow_mut::<OverviewPanel>()
         {
-            panel.set_rows(cx, table.loaded_rows(), now);
+            panel.sync_table(cx, &table, false);
             if crate::data::deployed_only() {
                 panel.set_isolated(cx, scoped_isolated(&table));
             }
         }
     }
 
-    fn sync_overview_isolated(&self, cx: &mut Cx) {
+    pub(super) fn sync_overview_isolated(&self, cx: &mut Cx) {
         let isolated = if crate::data::deployed_only() {
             self.table(cx)
                 .borrow::<ResourceTable>()
@@ -1243,6 +1311,13 @@ impl App {
     }
 
     fn handle_overview_actions(&mut self, cx: &mut Cx, actions: &Actions) {
+        if !self
+            .table(cx)
+            .borrow::<ResourceTable>()
+            .is_some_and(|table| table.can_drill() && !table.more_pending())
+        {
+            return;
+        }
         let action = self
             .ui
             .widget(cx, ids!(overview_panel))
@@ -1251,16 +1326,13 @@ impl App {
         let Some(action) = action else {
             return;
         };
-        let value = match &action {
-            OverviewAction::Account(value)
-            | OverviewAction::Region(value)
-            | OverviewAction::Kind(value) => value,
-        };
-        if value.is_empty() {
-            return;
-        }
         let mut filter = self.filter(cx);
         match action {
+            OverviewAction::Browse(facet) => {
+                self.open_command_palette(cx, Some(facet));
+                return;
+            }
+            OverviewAction::Tag(tag) => filter.refine_tag(tag),
             OverviewAction::Account(value) => filter.account = Some(value),
             OverviewAction::Region(value) => filter.region = Some(value),
             OverviewAction::Kind(value) => filter.kind = Some(value),
@@ -1279,15 +1351,22 @@ impl App {
             account, region, ..
         }) = action
         {
-            self.open_inventory_filter(
-                cx,
-                Filter {
-                    account: Some(account),
-                    region: Some(region),
-                    ..Filter::default()
-                },
-            );
+            self.open_collection_region(cx, account, region);
         }
+    }
+
+    fn open_collection_region(&mut self, cx: &mut Cx, account: String, region: String) {
+        let class = self.filter(cx).class;
+        self.set_changed_within(cx, ChangedWithin::Any);
+        self.open_inventory_filter(
+            cx,
+            Filter {
+                class,
+                account: Some(account),
+                region: Some(region),
+                ..Filter::default()
+            },
+        );
     }
 
     pub(super) fn open_inventory_filter(&mut self, cx: &mut Cx, filter: Filter) {
@@ -1364,7 +1443,9 @@ impl App {
             }
             self.sync_view(cx);
         }
-        if self.ui.button(cx, ids!(path_run)).clicked(actions)
+        let reverse = self.ui.button(cx, ids!(path_reverse)).clicked(actions);
+        if (reverse || self.ui.button(cx, ids!(path_run)).clicked(actions))
+            && self.topology_path.can_search()
             && let Some(database) = self
                 .worker_config
                 .as_ref()
@@ -1374,6 +1455,9 @@ impl App {
             self.topology_overlay_hidden = false;
             let displaying_path = self.topology_graph().is_some();
             self.topology_impact.clear();
+            if reverse {
+                self.topology_path.reverse();
+            }
             self.topology_path
                 .launch(&mut self.topology_worker, database, self.signal.clone());
             if displaying_path && self.topology_graph().is_none() {
@@ -1450,14 +1534,11 @@ impl App {
         self.ui
             .button(cx, ids!(path_target))
             .set_enabled(cx, has_selection);
-        self.ui.button(cx, ids!(path_run)).set_enabled(
-            cx,
-            self.topology_path.can_search()
-                && self
-                    .worker_config
-                    .as_ref()
-                    .is_some_and(|config| config.database.is_some()),
-        );
+        let can_trace = self.topology_path.can_search()
+            && self.worker_config.as_ref().is_some_and(|config| config.database.is_some());
+        for action in [ids!(path_run), ids!(path_reverse)] {
+            self.ui.button(cx, action).set_enabled(cx, can_trace);
+        }
         self.ui.button(cx, ids!(path_clear)).set_enabled(
             cx,
             self.topology_path.start.is_some() || self.topology_path.target.is_some(),
@@ -1471,7 +1552,10 @@ impl App {
         ] {
             let value = endpoint.as_ref().map_or_else(
                 || format!("{label} · not set"),
-                |node| format!("{label} · {}   {}", node.title, node.node.id),
+                |node| {
+                    let name = cmdb_ui::naming::short_name(&node.title, &node.node.id);
+                    format!("{label} · {name} · {}", node.node.region)
+                },
             );
             self.ui.label(cx, widget).set_text(cx, &value);
         }
@@ -1500,4 +1584,4 @@ fn tsv_copy_status(count: usize, loaded: usize) -> String {
 
 #[cfg(test)]
 #[path = "workspace_tests.rs"]
-mod tests;
+pub(in crate::app) mod tests;

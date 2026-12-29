@@ -19,6 +19,22 @@ fn reason(result: Result<ManifestPlan, Refusal>) -> Option<Reason> {
     result.err().map(|refusal| refusal.reason)
 }
 
+#[cfg(unix)]
+#[test]
+fn native_names_are_selected_before_any_lossy_display_conversion() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let first = OsStr::from_bytes(b"\xff-Manifest.json");
+    let second = OsStr::from_bytes(b"\xfe-Manifest.json");
+    let unrelated = OsStr::from_bytes(b"\xff-unrelated");
+    assert_eq!(first.to_string_lossy(), second.to_string_lossy());
+    assert_ne!(first, second);
+    let only = [first, unrelated].into_iter().filter(|name| is_manifest_name(name));
+    assert_eq!(select_candidates(only, PERIOD).ok(), Some(first));
+    let both = [first, second].into_iter().filter(|name| is_manifest_name(name));
+    assert_eq!(select_candidates(both, PERIOD).err().map(|r|r.reason), Some(Reason::AmbiguousManifest));
+}
+
 #[test]
 fn an_aws_manifest_lists_parts_in_order_with_their_local_paths() {
     let files = [

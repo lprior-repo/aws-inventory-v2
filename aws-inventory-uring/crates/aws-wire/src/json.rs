@@ -180,256 +180,8 @@ pub struct JsonCursor<'a, const SIMD: bool = false> {
 
 pub type Cursor<'a, const SIMD: bool = false> = JsonCursor<'a, SIMD>;
 
-#[cfg(all(feature = "simd", target_arch = "x86_64"))]
-mod simd {
-    use std::arch::x86_64::*;
-
-    pub struct Masks {
-        pub quote: u64,
-        pub backslash: u64,
-        pub open: u64,
-        pub close: u64,
-        pub bad: u64,
-        pub ctl: u64,
-    }
-
-    #[inline(always)]
-    fn ctl_lanes(v: __m256i) -> __m256i {
-        unsafe {
-            _mm256_cmpeq_epi8(
-                _mm256_max_epu8(v, _mm256_set1_epi8(0x1f)),
-                _mm256_set1_epi8(0x1f),
-            )
-        }
-    }
-
-    #[inline(always)]
-    fn half(p: &[u8; 32]) -> (u32, u32, u32, u32, u32, u32) {
-        unsafe {
-            let v = _mm256_loadu_si256(p.as_ptr().cast());
-            let folded = _mm256_or_si256(v, _mm256_set1_epi8(0x20));
-            let q = _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'"' as i8))) as u32;
-            let b =
-                _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'\\' as i8))) as u32;
-            let o = _mm256_movemask_epi8(_mm256_cmpeq_epi8(folded, _mm256_set1_epi8(b'{' as i8)))
-                as u32;
-            let c = _mm256_movemask_epi8(_mm256_cmpeq_epi8(folded, _mm256_set1_epi8(b'}' as i8)))
-                as u32;
-            let bad = _mm256_movemask_epi8(_mm256_or_si256(
-                v,
-                _mm256_cmpeq_epi8(v, _mm256_setzero_si256()),
-            )) as u32;
-            let ctl = _mm256_movemask_epi8(ctl_lanes(v)) as u32;
-            (q, b, o, c, bad, ctl)
-        }
-    }
-
-    #[inline(always)]
-    pub fn masks(block: &[u8; 64]) -> Masks {
-        let (lo, hi) = block.split_at(32);
-        let (q0, b0, o0, c0, d0, k0) = half(lo.try_into().unwrap_or(&[0; 32]));
-        let (q1, b1, o1, c1, d1, k1) = half(hi.try_into().unwrap_or(&[0; 32]));
-        let j = |a: u32, b: u32| a as u64 | ((b as u64) << 32);
-        Masks {
-            quote: j(q0, q1),
-            backslash: j(b0, b1),
-            open: j(o0, o1),
-            close: j(c0, c1),
-            bad: j(d0, d1),
-            ctl: j(k0, k1),
-        }
-    }
-
-    #[inline(always)]
-    pub fn string_window(p: &[u8; 32]) -> (u32, u32, u32) {
-        unsafe {
-            let v = _mm256_loadu_si256(p.as_ptr().cast());
-            let q = _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'"' as i8))) as u32;
-            let b =
-                _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'\\' as i8))) as u32;
-            let bad = _mm256_movemask_epi8(_mm256_or_si256(v, ctl_lanes(v))) as u32;
-            (q, b, bad)
-        }
-    }
-}
-
-#[cfg(all(feature = "simd", target_arch = "aarch64"))]
-pub(crate) mod simd {
-    use std::arch::aarch64::*;
-
-    pub struct Masks {
-        pub quote: u64,
-        pub backslash: u64,
-        pub open: u64,
-        pub close: u64,
-        pub bad: u64,
-        pub ctl: u64,
-    }
-
-    const WEIGHTS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];
-
-    #[inline(always)]
-    #[allow(unused_unsafe)]
-    pub(crate) fn mask64(c: [uint8x16_t; 4]) -> u64 {
-        unsafe {
-            let w = vld1q_u8(WEIGHTS.as_ptr());
-            let s0 = vpaddq_u8(vandq_u8(c[0], w), vandq_u8(c[1], w));
-            let s1 = vpaddq_u8(vandq_u8(c[2], w), vandq_u8(c[3], w));
-            let s = vpaddq_u8(s0, s1);
-            let s = vpaddq_u8(s, s);
-            vgetq_lane_u64::<0>(vreinterpretq_u64_u8(s))
-        }
-    }
-
-    #[inline(always)]
-    #[allow(unused_unsafe)]
-    pub(crate) fn mask32(c0: uint8x16_t, c1: uint8x16_t) -> u32 {
-        unsafe {
-            let w = vld1q_u8(WEIGHTS.as_ptr());
-            let s = vpaddq_u8(vandq_u8(c0, w), vandq_u8(c1, w));
-            let s = vpaddq_u8(s, s);
-            let s = vpaddq_u8(s, s);
-            vgetq_lane_u32::<0>(vreinterpretq_u32_u8(s))
-        }
-    }
-
-    #[inline(always)]
-    #[allow(unused_unsafe)]
-    pub fn masks(block: &[u8; 64]) -> Masks {
-        unsafe {
-            let p = block.as_ptr();
-            let v = [
-                vld1q_u8(p),
-                vld1q_u8(p.add(16)),
-                vld1q_u8(p.add(32)),
-                vld1q_u8(p.add(48)),
-            ];
-            let fold = vdupq_n_u8(0x20);
-            let f = [
-                vorrq_u8(v[0], fold),
-                vorrq_u8(v[1], fold),
-                vorrq_u8(v[2], fold),
-                vorrq_u8(v[3], fold),
-            ];
-            let eq = |x: &[uint8x16_t; 4], b: u8| {
-                let n = vdupq_n_u8(b);
-                mask64([
-                    vceqq_u8(x[0], n),
-                    vceqq_u8(x[1], n),
-                    vceqq_u8(x[2], n),
-                    vceqq_u8(x[3], n),
-                ])
-            };
-            let hi = vdupq_n_u8(0x80);
-            let zero = vdupq_n_u8(0);
-            let bad_of = |x: &[uint8x16_t; 4]| {
-                mask64([
-                    vorrq_u8(vcgeq_u8(x[0], hi), vceqq_u8(x[0], zero)),
-                    vorrq_u8(vcgeq_u8(x[1], hi), vceqq_u8(x[1], zero)),
-                    vorrq_u8(vcgeq_u8(x[2], hi), vceqq_u8(x[2], zero)),
-                    vorrq_u8(vcgeq_u8(x[3], hi), vceqq_u8(x[3], zero)),
-                ])
-            };
-            let ctl_of = |x: &[uint8x16_t; 4]| {
-                let lim = vdupq_n_u8(0x1f);
-                mask64([
-                    vcleq_u8(x[0], lim),
-                    vcleq_u8(x[1], lim),
-                    vcleq_u8(x[2], lim),
-                    vcleq_u8(x[3], lim),
-                ])
-            };
-            Masks {
-                ctl: ctl_of(&v),
-                bad: bad_of(&v),
-                quote: eq(&v, b'"'),
-                backslash: eq(&v, b'\\'),
-                open: eq(&f, b'{'),
-                close: eq(&f, b'}'),
-            }
-        }
-    }
-
-    #[inline(always)]
-    #[allow(unused_unsafe)]
-    pub fn string_window(p: &[u8; 32]) -> (u32, u32, u32) {
-        unsafe {
-            let a = vld1q_u8(p.as_ptr());
-            let b = vld1q_u8(p.as_ptr().add(16));
-            let q = vdupq_n_u8(b'"');
-            let bs = vdupq_n_u8(b'\\');
-            let hi = vdupq_n_u8(0x80);
-            let lim = vdupq_n_u8(0x1f);
-            let bad_a = vorrq_u8(vcgeq_u8(a, hi), vcleq_u8(a, lim));
-            let bad_b = vorrq_u8(vcgeq_u8(b, hi), vcleq_u8(b, lim));
-            (
-                mask32(vceqq_u8(a, q), vceqq_u8(b, q)),
-                mask32(vceqq_u8(a, bs), vceqq_u8(b, bs)),
-                mask32(bad_a, bad_b),
-            )
-        }
-    }
-
-    #[inline(always)]
-    #[allow(unused_unsafe)]
-    pub fn bad_lanes(v: uint8x16_t) -> uint8x16_t {
-        unsafe { vcgtq_u8(vsubq_u8(v, vdupq_n_u8(1)), vdupq_n_u8(0x7e)) }
-    }
-
-    #[inline(always)]
-    #[allow(unused_unsafe)]
-    pub fn fold_bad(acc: uint8x16_t, p: &[u8; 32]) -> uint8x16_t {
-        unsafe {
-            let a = vld1q_u8(p.as_ptr());
-            let b = vld1q_u8(p.as_ptr().add(16));
-            vorrq_u8(acc, vorrq_u8(bad_lanes(a), bad_lanes(b)))
-        }
-    }
-
-    #[inline(always)]
-    #[allow(unused_unsafe)]
-    pub fn has_quote_or_slash(p: &[u8; 32]) -> bool {
-        unsafe {
-            let a = vld1q_u8(p.as_ptr());
-            let b = vld1q_u8(p.as_ptr().add(16));
-            let q = vdupq_n_u8(b'"');
-            let bs = vdupq_n_u8(b'\\');
-            let hit = vorrq_u8(
-                vorrq_u8(vceqq_u8(a, q), vceqq_u8(a, bs)),
-                vorrq_u8(vceqq_u8(b, q), vceqq_u8(b, bs)),
-            );
-            vmaxvq_u8(hit) != 0
-        }
-    }
-
-    #[inline(always)]
-    #[allow(unused_unsafe)]
-    pub fn any(v: uint8x16_t) -> bool {
-        unsafe { vmaxvq_u8(v) != 0 }
-    }
-
-    #[inline(always)]
-    #[allow(unused_unsafe)]
-    pub fn zero() -> uint8x16_t {
-        unsafe { vdupq_n_u8(0) }
-    }
-
-    #[inline(always)]
-    #[allow(unused_unsafe)]
-    pub fn text_window(p: &[u8; 32]) -> (u32, u32, u32) {
-        unsafe {
-            let a = vld1q_u8(p.as_ptr());
-            let b = vld1q_u8(p.as_ptr().add(16));
-            let q = vdupq_n_u8(b'"');
-            let bs = vdupq_n_u8(b'\\');
-            (
-                mask32(vceqq_u8(a, q), vceqq_u8(b, q)),
-                mask32(vceqq_u8(a, bs), vceqq_u8(b, bs)),
-                mask32(bad_lanes(a), bad_lanes(b)),
-            )
-        }
-    }
-}
+#[cfg(all(feature = "simd", any(target_arch = "x86_64", target_arch = "aarch64")))]
+use crate::simd;
 
 #[cfg(all(feature = "simd", any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[inline(always)]
@@ -480,35 +232,6 @@ fn bad_fold<const CTL: bool>(acc: u64, x: u64) -> u64 {
     acc | x | (x.wrapping_sub(lo) & !x)
 }
 
-#[cfg(all(feature = "simd", target_arch = "x86_64"))]
-#[inline(always)]
-pub fn span_bad<const CTL: bool>(raw: &[u8]) -> bool {
-    use std::arch::x86_64::{
-        __m128i, _mm_cmplt_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_set1_epi8,
-    };
-    let n = raw.len();
-    if n < 16 {
-        return span_bad_words::<CTL>(raw);
-    }
-    let limit = if CTL { 0x20 } else { 1 };
-    unsafe {
-        let lim = _mm_set1_epi8(limit);
-        let bad16 = |at: usize| {
-            let v: __m128i = _mm_loadu_si128(raw.as_ptr().add(at).cast());
-            _mm_movemask_epi8(_mm_cmplt_epi8(v, lim)) != 0
-        };
-        let mut i = 0;
-        while i + 16 <= n {
-            if bad16(i) {
-                return true;
-            }
-            i += 16;
-        }
-        i < n && bad16(n - 16)
-    }
-}
-
-#[cfg(not(all(feature = "simd", target_arch = "x86_64")))]
 #[inline(always)]
 pub fn span_bad<const CTL: bool>(raw: &[u8]) -> bool {
     span_bad_words::<CTL>(raw)
@@ -672,13 +395,9 @@ impl<'a, const SIMD: bool> JsonCursor<'a, SIMD> {
 
     #[inline(always)]
     fn string_body(&mut self) -> Result<(usize, usize, bool, bool), DecodeError> {
-        #[cfg(all(feature = "simd", target_arch = "aarch64"))]
-        if SIMD {
-            return self.string_body_text();
-        }
-        #[cfg(all(feature = "simd", target_arch = "x86_64"))]
-        if SIMD {
-            return self.string_body_simd();
+        #[cfg(all(feature = "simd", any(target_arch = "x86_64", target_arch = "aarch64")))]
+        if SIMD && simd_supported() {
+            return self.string_body_simd::<false>();
         }
         let start = self.i;
         self.string_text(start, start, false, false)
@@ -730,45 +449,11 @@ impl<'a, const SIMD: bool> JsonCursor<'a, SIMD> {
         }
     }
 
-    #[cfg(all(feature = "simd", target_arch = "aarch64"))]
-    #[inline(always)]
-    fn string_body_text(&mut self) -> Result<(usize, usize, bool, bool), DecodeError> {
-        let start = self.i;
-        let mut at = start;
-        let mut esc = false;
-        let mut dirty = false;
-        let mut bad = simd::zero();
-        loop {
-            let Some(w) = self.b.get(at..at + 32) else {
-                let dirty = dirty || simd::any(bad);
-                return self.string_text(start, at, esc, dirty);
-            };
-            let w: &[u8; 32] = w.try_into().unwrap_or(&[0; 32]);
-            if !simd::has_quote_or_slash(w) {
-                bad = simd::fold_bad(bad, w);
-                at += 32;
-                continue;
-            }
-            let (q, bs, bd) = simd::text_window(w);
-            let tq = q.trailing_zeros();
-            let tb = bs.trailing_zeros();
-            if tq < tb {
-                let pos = at + tq as usize;
-                self.i = pos + 1;
-                let dirty = dirty || simd::any(bad) || bd & ((1u32 << tq) - 1) != 0;
-                return Ok((start, pos, esc, dirty));
-            }
-            dirty |= bd & ((1u32 << tb) - 1) != 0;
-            esc = true;
-            at += tb as usize + 2;
-        }
-    }
-
     #[inline(always)]
     fn string_body_ctl(&mut self) -> Result<(usize, usize, bool, bool), DecodeError> {
         #[cfg(all(feature = "simd", any(target_arch = "x86_64", target_arch = "aarch64")))]
-        if SIMD {
-            return self.string_body_simd();
+        if SIMD && simd_supported() {
+            return self.string_body_simd::<true>();
         }
         let start = self.i;
         self.string_tail(start, start, false, false)
@@ -776,16 +461,20 @@ impl<'a, const SIMD: bool> JsonCursor<'a, SIMD> {
 
     #[cfg(all(feature = "simd", any(target_arch = "x86_64", target_arch = "aarch64")))]
     #[inline(always)]
-    fn string_body_simd(&mut self) -> Result<(usize, usize, bool, bool), DecodeError> {
+    fn string_body_simd<const CTL: bool>(&mut self) -> Result<(usize, usize, bool, bool), DecodeError> {
         let start = self.i;
         let mut at = start;
         let mut esc = false;
         let mut dirty = false;
         loop {
             let Some(w) = self.b.get(at..at + 32) else {
-                return self.string_tail(start, at, esc, dirty);
+                return if CTL {
+                    self.string_tail(start, at, esc, dirty)
+                } else {
+                    self.string_text(start, at, esc, dirty)
+                };
             };
-            let (q, bs, bad) = simd::string_window(w.try_into().unwrap_or(&[0; 32]));
+            let (q, bs, bad) = simd::string_window::<CTL>(w.try_into().unwrap_or(&[0; 32]));
             if q == 0 && bs == 0 {
                 dirty |= bad != 0;
                 at += 32;
@@ -873,7 +562,7 @@ impl<'a, const SIMD: bool> JsonCursor<'a, SIMD> {
                 let (s, e, esc, dirty) = self.string_body()?;
                 Ok(Span {
                     dirty,
-                    ctl: !(SIMD && cfg!(all(feature = "simd", target_arch = "x86_64"))),
+                    ctl: true,
                     ..span(s, e, if esc { Kind::StrEsc } else { Kind::Str })
                 })
             }
@@ -919,7 +608,7 @@ impl<'a, const SIMD: bool> JsonCursor<'a, SIMD> {
     #[inline(always)]
     fn skip_container(&mut self) -> Result<bool, DecodeError> {
         #[cfg(all(feature = "simd", any(target_arch = "x86_64", target_arch = "aarch64")))]
-        if SIMD {
+        if SIMD && simd_supported() {
             return self.skip_container_simd();
         }
         self.skip_container_swar()
@@ -1120,30 +809,6 @@ pub fn needs_text_check(raw: &[u8]) -> bool {
     bytes_flagged(raw)
 }
 
-#[cfg(all(feature = "simd", target_arch = "x86_64"))]
-#[inline(always)]
-fn bytes_flagged(raw: &[u8]) -> bool {
-    use std::arch::x86_64::{
-        __m128i, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_or_si128,
-        _mm_setzero_si128,
-    };
-    let n = raw.len();
-    let mut i = 0;
-    unsafe {
-        let zero = _mm_setzero_si128();
-        while i + 16 <= n {
-            let v: __m128i = _mm_loadu_si128(raw.as_ptr().add(i).cast());
-            let f = _mm_or_si128(v, _mm_cmpeq_epi8(v, zero));
-            if _mm_movemask_epi8(f) != 0 {
-                return true;
-            }
-            i += 16;
-        }
-    }
-    raw[i..].iter().any(|&b| b == 0 || b >= 0x80)
-}
-
-#[cfg(not(all(feature = "simd", target_arch = "x86_64")))]
 #[inline(always)]
 fn bytes_flagged(raw: &[u8]) -> bool {
     span_bad::<false>(raw)
@@ -1538,24 +1203,8 @@ mod tests {
         c.finish().unwrap();
     }
 
-    #[cfg(all(feature = "simd", target_arch = "x86_64"))]
-    #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-    unsafe fn capture_avx2(b: &[u8]) -> Span {
-        let mut c: JsonCursor<'_, true> = JsonCursor::new(b);
-        c.capture().unwrap()
-    }
-
-    #[allow(unused_variables)]
     fn capture_simd(b: &[u8]) -> Option<Span> {
-        if !simd_supported() {
-            return None;
-        }
-        #[cfg(all(feature = "simd", target_arch = "x86_64"))]
-        return Some(unsafe { capture_avx2(b) });
-        #[cfg(all(feature = "simd", target_arch = "aarch64"))]
-        return Some(JsonCursor::<'_, true>::new(b).capture().unwrap());
-        #[allow(unreachable_code)]
-        None
+        simd_supported().then(|| JsonCursor::<'_, true>::new(b).capture().unwrap())
     }
 
     #[test]

@@ -24,8 +24,6 @@ sleep_frames 60
 snapshot ontology-hub-layout
 click path=table_tab
 click path=all_button
-# Explorer: the hub seeds as folded stacks (200 loaded, not 600 nodes), then the
-# instance seed expands one neighbour in place and Start over returns to the seed.
 click path=table_tab
 key k ctrl
 sleep_frames 4
@@ -35,14 +33,14 @@ text "vpc-hub"
 expect_text path=detail_id "vpc-hub"
 click path=open_resource_graph
 sleep_frames 120
-expect_text path=explore_status "37 resources · 341 relationships · 1 expanded · 145 loaded"
+expect_text path=explore_status "37 of 145 resources · 51 of 341 relationships · 1 expanded"
 snapshot ontology-explorer-hub
 click path=neighbour_add_0
 sleep_frames 60
-expect_text path=explore_status "58 resources · 341 relationships · 1 expanded · 145 loaded"
+expect_text path=explore_status "58 of 145 resources · 84 of 341 relationships · 1 expanded"
 click path=neighbour_add_0
 sleep_frames 150
-expect_text path=explore_status "82 resources · 365 relationships · 1 expanded · 169 loaded"
+expect_text path=explore_status "82 of 169 resources · 108 of 365 relationships · 1 expanded"
 click path=table_tab
 click path=search_input @ 8 12
 key a ctrl

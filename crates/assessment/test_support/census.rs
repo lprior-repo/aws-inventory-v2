@@ -1,3 +1,8 @@
+#![allow(
+    dead_code,
+    reason = "Integration targets import different subsets of this fixture"
+)]
+
 use inventory_assessment::snapshot::s06;
 
 pub(crate) fn complete(resource_count: u32, generation: u64) -> s06::AuthoritySnapshot<'static> {

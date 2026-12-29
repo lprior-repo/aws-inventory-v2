@@ -830,7 +830,7 @@ fn filter_summary(f: &Filter) -> String {
     if !f.query.is_empty() {
         p.push(format!("query ‘{}’", f.query));
     }
-    if let Some(t) = &f.tag {
+    for t in f.tags() {
         p.push(format!(
             "tag {}={}",
             t.key,

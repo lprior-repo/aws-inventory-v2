@@ -2,6 +2,7 @@ pub(crate) mod badge;
 mod csv;
 mod facet_rank;
 mod glide;
+mod row_style;
 mod sort;
 mod state;
 mod widget;
@@ -45,6 +46,7 @@ fn row_tip(cx: &mut Cx, item: &WidgetRef) -> Option<String> {
     row_group_tip(&cells)
 }
 use glide::{glide, place_bar};
+use row_style::{RowStyle, VisibleStyles};
 use sort::sorted_order;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -223,11 +225,15 @@ pub struct ResourceTable {
     draw_sheen: DrawTableSheen,
     #[rust]
     data: Data,
+    #[rust]
+    estate_fingerprint: std::cell::OnceCell<u64>,
 
     #[rust]
     pressed: Option<usize>,
     #[rust]
     row_hits: Vec<(Area, String)>,
+    #[rust]
+    row_styles: VisibleStyles,
 
     #[rust]
     hover: Option<usize>,
@@ -318,14 +324,21 @@ impl ResourceTable {
             }
             DisplayChange::Keep => {}
         }
-        let hidden = self
-            .data
-            .selected_row()
-            .is_some_and(|selected| !self.display_rows().any(|row| row.key == selected.key));
-        if hidden && let Some(row) = self.display_row(0).cloned() {
-            self.data.select_automatically(row);
-        }
+        self.reconcile_selection(None);
+    }
+
+    pub(crate) fn reconcile_selection(&mut self, previous: Option<&str>) -> bool {
         self.selected_index = self.selected_position();
+        if self.selected_index.is_some() || self.data.selected_row().is_none() {
+            return false;
+        }
+        let position = previous.and_then(|key| self.display_position(key)).unwrap_or(0);
+        if let Some(row) = self.display_row(position).cloned() {
+            self.selected_index = Some(position);
+            self.data.select_automatically(row)
+        } else {
+            self.data.clear_selection()
+        }
     }
 
     pub(crate) fn changed_within(&self) -> ChangedWithin {
@@ -394,12 +407,16 @@ impl ResourceTable {
         let index = self.click_index(cx, actions)?;
         cx.set_key_focus(Area::Empty);
         self.selected_index = Some(index);
-        let row = self.display_row(index)?;
-        (!self
+        let row = self.display_row(index)?.clone();
+        if self
             .data
             .selected_row()
-            .is_some_and(|selected| selected.key == row.key))
-        .then(|| row.clone())
+            .is_some_and(|selected| selected.key == row.key)
+        {
+            self.data.select_row(row);
+            return None;
+        }
+        Some(row)
     }
 
     pub fn empty_clear_clicked(&mut self, cx: &mut Cx, actions: &Actions) -> bool {
@@ -516,6 +533,21 @@ impl ResourceTable {
         bar_moving || !self.hover_fade.settled()
     }
 
+    pub(crate) fn record_class(&self) -> crate::data::RecordClass {
+        self.data.filter().class
+    }
+
+    pub(crate) fn selected_anchor(&self, cx: &Cx) -> Option<Vec2d> {
+        let row = self.data.selected_row()?;
+        self.row_hits.iter().find_map(|(area, key)| {
+            if *key != row.key || !area.is_valid(cx) {
+                return None;
+            }
+            let rect = area.clipped_rect(cx);
+            (rect.size.x > 0.0 && rect.size.y > 0.0).then(|| rect.center())
+        })
+    }
+
     pub fn filter(&self) -> crate::data::Filter {
         self.data.filter().clone()
     }
@@ -548,6 +580,12 @@ impl ResourceTable {
         self.data.estate()
     }
 
+    pub(crate) fn estate_fingerprint(&self) -> u64 {
+        *self
+            .estate_fingerprint
+            .get_or_init(|| crate::dag::estate::model::fingerprint(self.estate()))
+    }
+
     pub fn estate_error(&self) -> Option<&str> {
         self.data.estate_error()
     }
@@ -566,6 +604,7 @@ impl ResourceTable {
         estate: crate::data::Estate,
         error: Option<String>,
     ) {
+        self.estate_fingerprint = Default::default();
         self.data.set_estate(estate, error);
         self.view.redraw(cx);
     }
@@ -632,7 +671,18 @@ impl ResourceTable {
     }
 
     pub fn options(&self, facet: crate::data::Facet) -> Vec<String> {
-        self.facet_rank.rank(facet, self.data.options(facet))
+        use crate::data::Facet;
+        let filter = self.data.filter();
+        let selected = match facet {
+            Facet::Account => filter.account.is_some(),
+            Facet::Region => filter.region.is_some(),
+            Facet::Kind => filter.kind.is_some(),
+        };
+        let mut choices = self.data.options(facet);
+        if !selected && !self.more_pending() && self.can_drill() && !self.loaded_rows().is_empty() {
+            choices.retain(|value| self.data.facet_count(facet, value).is_some());
+        }
+        self.facet_rank.rank(facet, choices)
     }
 
     pub fn facet_count(&self, facet: crate::data::Facet, value: &str) -> Option<u64> {
@@ -652,7 +702,11 @@ impl ResourceTable {
     }
 
     fn learn_facet_rank(&mut self) {
-        if *self.data.filter() == Filter::default() && self.changed == ChangedWithin::Any {
+        if !self.more_pending()
+            && self.can_drill()
+            && *self.data.filter() == Filter::default()
+            && self.changed == ChangedWithin::Any
+        {
             self.facet_rank.learn(self.data.loaded_rows());
         }
     }
@@ -696,6 +750,7 @@ impl ResourceTable {
     }
 
     pub fn apply_portable_error(&mut self, cx: &mut Cx, error: String, preserve_view: bool) {
+        self.estate_fingerprint = Default::default();
         super::table::state::apply_portable_error_data(&mut self.data, error, preserve_view);
         clear_note_on_view_change(&mut self.status_note, true);
         if !preserve_view {
@@ -801,6 +856,7 @@ impl ResourceTable {
         list.set_item_range(cx, 0, item_count(visible));
         if visible == 0 {
             self.row_hits.clear();
+            self.row_styles = VisibleStyles::default();
             self.bar_target = None;
             self.bar_y = None;
             let table_height = cx.turtle().size().y;
@@ -824,14 +880,20 @@ impl ResourceTable {
         let mut selected_rect = None;
         let mut hovered_rect = None;
         let mut hits = std::mem::take(&mut self.row_hits);
+        let mut styles = std::mem::take(&mut self.row_styles);
+        styles.begin_draw();
         hits.clear();
         while let Some(item_id) = list.next_visible_item(cx) {
             let Some(row) = self.display_row(item_id) else {
                 continue;
             };
-            let item = list.item(cx, item_id, id!(Row));
+            let (item, existed) = list.item_with_existed(cx, item_id, id!(Row));
             cmdb_ui::naming::write_friendly_kind(&row.kind, &mut kind);
-            Self::fill_row(cx, &item, row, &kind, accounts, row_bucket(row, now));
+            Self::fill_row(cx, &item, row, &kind, accounts);
+            let style = RowStyle::new(&row.kind, &kind, row_bucket(row, now));
+            if styles.needs_apply(item.widget_uid(), existed, style) {
+                style.apply(cx, &item);
+            }
             item.draw_all_unscoped(cx);
             hits.push((item.view(cx, ids!(row_head)).area(), row.key.clone()));
             let rect = item.area().rect(cx);
@@ -843,6 +905,7 @@ impl ResourceTable {
             }
         }
         self.row_hits = hits;
+        self.row_styles = styles;
         self.bar_target = selected_rect;
         self.bar_y = match selected_rect {
             None => None,
@@ -878,14 +941,7 @@ impl ResourceTable {
         }
     }
 
-    fn fill_row(
-        cx: &mut Cx2d,
-        item: &WidgetRef,
-        row: &Row,
-        kind: &str,
-        accounts: bool,
-        bucket: Option<AgeBucket>,
-    ) {
+    fn fill_row(cx: &mut Cx2d, item: &WidgetRef, row: &Row, kind: &str, accounts: bool) {
         let name = cmdb_ui::naming::short_name(&row.name, &row.id);
         item.label(cx, ids!(name)).set_text(cx, name);
         item.label(cx, ids!(res_id))
@@ -895,29 +951,6 @@ impl ResourceTable {
         item.view(cx, ids!(account_cell)).set_visible(cx, accounts);
         item.label(cx, ids!(account))
             .set_text(cx, if accounts { &row.account } else { "" });
-
-        let mut pill = item.view(cx, ids!(kind_pill));
-        let mut label = item.label(cx, ids!(kind));
-        if kind_pill_hugs(kind) {
-            script_apply_eval!(cx, pill, { width: mod.turtle.Fit });
-            script_apply_eval!(cx, label, { width: mod.turtle.Fit });
-        } else {
-            script_apply_eval!(cx, pill, { width: mod.turtle.Fill });
-            script_apply_eval!(cx, label, { width: mod.turtle.Fill });
-        }
-        let fill = badge::pill_fill(&row.kind);
-        let border = badge::pill_border(&row.kind);
-        script_apply_eval!(cx, pill, { draw_bg +: { color: #(fill), border_color: #(border) } });
-
-        let mut dot = item.view(cx, ids!(age_dot));
-        match bucket.and_then(AgeBucket::dot_rgb) {
-            Some(rgb) => {
-                let colour = badge::hex(rgb);
-                dot.set_visible(cx, true);
-                script_apply_eval!(cx, dot, { draw_bg +: { color: #(colour) } });
-            }
-            None => dot.set_visible(cx, false),
-        }
     }
 }
 

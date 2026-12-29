@@ -10,7 +10,6 @@ fn service_ev(
     observed_mib: i128,
     tasks_observed: bool,
     desired: i128,
-    _peak: i128,
     minimum: i128,
     workload_active_periods: i128,
     age_days: i128,
@@ -72,7 +71,7 @@ fn memory_input(subject: &str, reclaimable_mib: i128) -> ContainersInput {
         account_id: "123456789012".to_string(),
         region: "us-east-1".to_string(),
         check: CheckId::UnderutilizedEcsMemory,
-        evidence: service_ev(true, provisioned, observed, true, 1, 1, 1, 0, 45),
+        evidence: service_ev(true, provisioned, observed, true, 1, 1, 0, 45),
     }
 }
 
@@ -82,7 +81,7 @@ fn desired_input(subject: &str, excess_tasks: i128) -> ContainersInput {
         account_id: "123456789012".to_string(),
         region: "us-east-1".to_string(),
         check: CheckId::ExcessDesiredMinimum,
-        evidence: service_ev(true, 100, 100, true, 1 + excess_tasks, 1, 1, 0, 45),
+        evidence: service_ev(true, 100, 100, true, 1 + excess_tasks, 1, 0, 45),
     }
 }
 
@@ -98,7 +97,7 @@ fn request(inputs: Vec<ContainersInput>, rates: ContainersRates) -> ContainersRe
 fn positive_memory_and_desired_isolate_their_ids() {
     let policy = ContainersPolicy::default_policy();
     let rates = ContainersRates::resolved(1, 10);
-    let mem = service_ev(true, 100, 25, true, 1, 1, 1, 0, 45);
+    let mem = service_ev(true, 100, 25, true, 1, 1, 0, 45);
     assert_eq!(
         classify(CheckId::UnderutilizedEcsMemory, mem, policy, rates),
         Classification::Priced {
@@ -109,7 +108,7 @@ fn positive_memory_and_desired_isolate_their_ids() {
         classify(CheckId::ExcessDesiredMinimum, mem, policy, rates),
         Classification::BelowThreshold { monthly_cost: 0 }
     );
-    let des = service_ev(true, 100, 100, true, 3, 1, 1, 0, 45);
+    let des = service_ev(true, 100, 100, true, 3, 1, 0, 45);
     assert_eq!(
         classify(CheckId::ExcessDesiredMinimum, des, policy, rates),
         Classification::Priced {
@@ -147,8 +146,8 @@ fn positive_memory_and_desired_isolate_their_ids() {
 fn threshold_exact_and_either_side() {
     let policy = ContainersPolicy::default_policy();
     let rates = ContainersRates::resolved(1, 10);
-    let mem = service_ev(true, 100, 25, true, 1, 1, 1, 0, 45);
-    let des = |q: i128| service_ev(true, 100, 100, true, 1 + q, 1, 1, 0, 45);
+    let mem = service_ev(true, 100, 25, true, 1, 1, 0, 45);
+    let des = |q: i128| service_ev(true, 100, 100, true, 1 + q, 1, 0, 45);
     let memory_at_threshold = ContainersPolicy {
         memory_threshold: 75,
         ..policy
@@ -273,7 +272,7 @@ fn duplicate_evidence_is_one_item_per_subject_and_id() {
 
 #[test]
 fn protected_service_precedes_missing_observation() {
-    let mut evidence = service_ev(false, 100, 90, true, 1, 1, 1, 0, 45);
+    let mut evidence = service_ev(false, 100, 90, true, 1, 1, 0, 45);
     evidence.protected = true;
     assert_eq!(
         classify(
@@ -295,7 +294,7 @@ fn missing_rate_is_not_assessed_with_no_savings() {
     assert_eq!(
         classify(
             CheckId::UnderutilizedEcsMemory,
-            service_ev(true, 100, 25, true, 1, 1, 1, 0, 45),
+            service_ev(true, 100, 25, true, 1, 1, 0, 45),
             ContainersPolicy::default_policy(),
             rates
         ),
@@ -304,7 +303,7 @@ fn missing_rate_is_not_assessed_with_no_savings() {
     assert_eq!(
         classify(
             CheckId::ExcessDesiredMinimum,
-            service_ev(true, 100, 100, true, 3, 1, 1, 0, 45),
+            service_ev(true, 100, 100, true, 3, 1, 0, 45),
             ContainersPolicy::default_policy(),
             rates
         ),
@@ -320,14 +319,14 @@ fn incomplete_or_stale_observation_windows_are_not_assessed() {
         CheckId::UnderutilizedEcsMemory,
         CheckId::ExcessDesiredMinimum,
     ] {
-        let mut short_window = service_ev(true, 100, 25, true, 3, 1, 1, 0, 45);
+        let mut short_window = service_ev(true, 100, 25, true, 3, 1, 0, 45);
         short_window.observation_started_at_ms += 86_400_000;
         assert_eq!(
             classify(check, short_window, policy, rates),
             Classification::NotAssessed(NotAssessedReason::MissingObservation)
         );
 
-        let mut stale_window = service_ev(true, 100, 25, true, 3, 1, 1, 0, 45);
+        let mut stale_window = service_ev(true, 100, 25, true, 3, 1, 0, 45);
         stale_window.assessment_observed_at_ms += 2 * 86_400_000;
         assert_eq!(
             classify(check, stale_window, policy, rates),
@@ -340,7 +339,7 @@ fn incomplete_or_stale_observation_windows_are_not_assessed() {
 fn desired_minimum_must_hold_throughout_the_complete_schedule() {
     let policy = ContainersPolicy::default_policy();
     let rates = ContainersRates::resolved(1, 10);
-    let mut dropped_below_minimum = service_ev(true, 100, 100, true, 3, 1, 1, 0, 45);
+    let mut dropped_below_minimum = service_ev(true, 100, 100, true, 3, 1, 0, 45);
     dropped_below_minimum.minimum_maintained = false;
     assert_eq!(
         classify(
@@ -352,7 +351,7 @@ fn desired_minimum_must_hold_throughout_the_complete_schedule() {
         Classification::NotEligible
     );
 
-    let below_minimum = service_ev(true, 100, 100, true, 0, 0, 1, 0, 45);
+    let below_minimum = service_ev(true, 100, 100, true, 0, 1, 0, 45);
     assert_eq!(
         classify(CheckId::ExcessDesiredMinimum, below_minimum, policy, rates,),
         Classification::NotEligible
@@ -366,7 +365,7 @@ fn zero_minimum_scale_to_zero_service_is_priced_on_full_desired_count() {
     assert_eq!(
         classify(
             CheckId::ExcessDesiredMinimum,
-            service_ev(true, 100, 100, true, 3, 0, 0, 0, 30),
+            service_ev(true, 100, 100, true, 3, 0, 0, 30),
             policy,
             rates,
         ),
@@ -377,7 +376,7 @@ fn zero_minimum_scale_to_zero_service_is_priced_on_full_desired_count() {
     assert_eq!(
         classify(
             CheckId::ExcessDesiredMinimum,
-            service_ev(true, 100, 100, true, 3, 0, -1, 0, 30),
+            service_ev(true, 100, 100, true, 3, -1, 0, 30),
             policy,
             rates,
         ),
@@ -392,7 +391,7 @@ fn missing_observation_is_not_assessed() {
     assert_eq!(
         classify(
             CheckId::UnderutilizedEcsMemory,
-            service_ev(false, 100, 90, true, 1, 1, 1, 0, 45),
+            service_ev(false, 100, 90, true, 1, 1, 0, 45),
             policy,
             rates
         ),
@@ -401,7 +400,7 @@ fn missing_observation_is_not_assessed() {
     assert_eq!(
         classify(
             CheckId::ExcessDesiredMinimum,
-            service_ev(true, 100, 100, false, 3, 1, 1, 0, 45),
+            service_ev(true, 100, 100, false, 3, 1, 0, 45),
             policy,
             rates
         ),
@@ -421,7 +420,7 @@ fn active_counterexamples_are_not_eligible() {
         classify(CheckId::ExcessDesiredMinimum, cluster_ev(), policy, rates),
         Classification::NotEligible
     );
-    let mut protected = service_ev(true, 100, 0, true, 10, 0, 1, 0, 45);
+    let mut protected = service_ev(true, 100, 0, true, 10, 1, 0, 45);
     protected.protected = true;
     assert_eq!(
         classify(CheckId::UnderutilizedEcsMemory, protected, policy, rates),
@@ -431,12 +430,12 @@ fn active_counterexamples_are_not_eligible() {
         classify(CheckId::ExcessDesiredMinimum, protected, policy, rates),
         Classification::NotEligible
     );
-    let near_miss = service_ev(true, 1000, 251, true, 1, 1, 1, 0, 45);
+    let near_miss = service_ev(true, 1000, 251, true, 1, 1, 0, 45);
     assert_eq!(
         classify(CheckId::UnderutilizedEcsMemory, near_miss, policy, rates),
         Classification::NotEligible
     );
-    let exactly_25_percent = service_ev(true, 1000, 250, true, 1, 1, 1, 0, 45);
+    let exactly_25_percent = service_ev(true, 1000, 250, true, 1, 1, 0, 45);
     assert_eq!(
         classify(
             CheckId::UnderutilizedEcsMemory,
@@ -448,7 +447,7 @@ fn active_counterexamples_are_not_eligible() {
             monthly_savings: 750
         }
     );
-    let one_active_period = service_ev(true, 100, 100, true, 3, 1, 1, 1, 45);
+    let one_active_period = service_ev(true, 100, 100, true, 3, 1, 1, 45);
     assert_eq!(
         classify(
             CheckId::ExcessDesiredMinimum,
@@ -467,7 +466,7 @@ fn exclusions_suppress_pricing() {
     assert_eq!(
         classify(
             CheckId::UnderutilizedEcsMemory,
-            service_ev(true, 1000, 250, true, 1, 1, 1, 0, 45),
+            service_ev(true, 1000, 250, true, 1, 1, 0, 45),
             policy,
             rates
         ),
@@ -475,13 +474,13 @@ fn exclusions_suppress_pricing() {
             monthly_savings: 750
         }
     );
-    let mut headroom = service_ev(true, 1000, 250, true, 1, 1, 1, 0, 45);
+    let mut headroom = service_ev(true, 1000, 250, true, 1, 1, 0, 45);
     headroom.oom_headroom_mib = 745;
     assert_eq!(
         classify(CheckId::UnderutilizedEcsMemory, headroom, policy, rates),
         Classification::BelowThreshold { monthly_cost: 5 }
     );
-    let mut fully_excluded = service_ev(true, 1000, 250, true, 1, 1, 1, 0, 45);
+    let mut fully_excluded = service_ev(true, 1000, 250, true, 1, 1, 0, 45);
     fully_excluded.oom_headroom_mib = 1000;
     assert_eq!(
         classify(
@@ -492,13 +491,13 @@ fn exclusions_suppress_pricing() {
         ),
         Classification::BelowThreshold { monthly_cost: 0 }
     );
-    let mut floored = service_ev(true, 100, 100, true, 6, 1, 2, 0, 45);
+    let mut floored = service_ev(true, 100, 100, true, 6, 2, 0, 45);
     floored.scaling_floor_tasks = 5;
     assert_eq!(
         classify(CheckId::ExcessDesiredMinimum, floored, policy, rates),
         Classification::BelowThreshold { monthly_cost: 10 }
     );
-    let mut floor_at_desired = service_ev(true, 100, 100, true, 6, 1, 2, 0, 45);
+    let mut floor_at_desired = service_ev(true, 100, 100, true, 6, 2, 0, 45);
     floor_at_desired.deployment_floor_tasks = 6;
     assert_eq!(
         classify(
@@ -518,7 +517,7 @@ fn retention_blocks_guidance_including_adjacent_and_invalid() {
     assert_eq!(
         classify(
             CheckId::UnderutilizedEcsMemory,
-            service_ev(true, 100, 25, true, 1, 1, 1, 0, 29),
+            service_ev(true, 100, 25, true, 1, 1, 0, 29),
             policy,
             rates
         ),
@@ -527,7 +526,7 @@ fn retention_blocks_guidance_including_adjacent_and_invalid() {
     assert_eq!(
         classify(
             CheckId::UnderutilizedEcsMemory,
-            service_ev(true, 100, 25, true, 1, 1, 1, 0, 30),
+            service_ev(true, 100, 25, true, 1, 1, 0, 30),
             policy,
             rates
         ),
@@ -538,7 +537,7 @@ fn retention_blocks_guidance_including_adjacent_and_invalid() {
     assert_eq!(
         classify(
             CheckId::ExcessDesiredMinimum,
-            service_ev(true, 100, 100, true, 3, 1, 1, 0, 29),
+            service_ev(true, 100, 100, true, 3, 1, 0, 29),
             policy,
             rates
         ),
@@ -547,7 +546,7 @@ fn retention_blocks_guidance_including_adjacent_and_invalid() {
     assert_eq!(
         classify(
             CheckId::UnderutilizedEcsMemory,
-            service_ev(true, 100, 90, true, 1, 1, 1, 0, -1),
+            service_ev(true, 100, 90, true, 1, 1, 0, -1),
             policy,
             rates
         ),
@@ -560,7 +559,7 @@ fn retention_blocks_guidance_including_adjacent_and_invalid() {
     assert_eq!(
         classify(
             CheckId::UnderutilizedEcsMemory,
-            service_ev(true, 100, 90, true, 1, 1, 1, 0, 30),
+            service_ev(true, 100, 90, true, 1, 1, 0, 30),
             bad_policy,
             rates
         ),
@@ -573,7 +572,7 @@ fn retention_blocks_guidance_including_adjacent_and_invalid() {
     assert_eq!(
         classify(
             CheckId::UnderutilizedEcsMemory,
-            service_ev(false, 100, 25, true, 1, 1, 1, 0, 0),
+            service_ev(false, 100, 25, true, 1, 1, 0, 0),
             zero_policy,
             rates
         ),
@@ -588,7 +587,7 @@ fn negative_or_overflowing_quantities_are_invalid() {
     assert_eq!(
         classify(
             CheckId::UnderutilizedEcsMemory,
-            service_ev(true, -1, 0, true, 1, 1, 1, 0, 45),
+            service_ev(true, -1, 0, true, 1, 1, 0, 45),
             policy,
             rates
         ),
@@ -597,7 +596,7 @@ fn negative_or_overflowing_quantities_are_invalid() {
     assert_eq!(
         classify(
             CheckId::ExcessDesiredMinimum,
-            service_ev(true, 100, 100, true, -1, 1, 1, 0, 45),
+            service_ev(true, 100, 100, true, -1, 1, 0, 45),
             policy,
             rates
         ),
@@ -610,7 +609,7 @@ fn negative_or_overflowing_quantities_are_invalid() {
     assert_eq!(
         classify(
             CheckId::UnderutilizedEcsMemory,
-            service_ev(true, 100, 25, true, 1, 1, 1, 0, 45),
+            service_ev(true, 100, 25, true, 1, 1, 0, 45),
             policy,
             negative_rate
         ),
@@ -623,7 +622,7 @@ fn negative_or_overflowing_quantities_are_invalid() {
     assert_eq!(
         classify(
             CheckId::UnderutilizedEcsMemory,
-            service_ev(true, 100, 25, true, 1, 1, 1, 0, 45),
+            service_ev(true, 100, 25, true, 1, 1, 0, 45),
             policy,
             huge
         ),
@@ -678,7 +677,7 @@ fn consumer_publishes_only_priced_and_never_republishes_after_rejection() {
                 account_id: "123456789012".to_string(),
                 region: "us-east-1".to_string(),
                 check: CheckId::UnderutilizedEcsMemory,
-                evidence: service_ev(false, 100, 90, true, 1, 1, 1, 0, 45),
+                evidence: service_ev(false, 100, 90, true, 1, 1, 0, 45),
             },
             desired_input("svc-3", 1),
         ],
@@ -700,14 +699,14 @@ fn consumer_publishes_only_priced_and_never_republishes_after_rejection() {
             account_id: "123456789012".to_string(),
             region: "us-east-1".to_string(),
             check: CheckId::UnderutilizedEcsMemory,
-            evidence: service_ev(true, large_quantity, 0, true, 1, 1, 1, 0, 45),
+            evidence: service_ev(true, large_quantity, 0, true, 1, 1, 0, 45),
         },
         ContainersInput {
             subject_id: "svc-2".to_string(),
             account_id: "123456789012".to_string(),
             region: "us-east-1".to_string(),
             check: CheckId::UnderutilizedEcsMemory,
-            evidence: service_ev(true, large_quantity, 0, true, 1, 1, 1, 0, 45),
+            evidence: service_ev(true, large_quantity, 0, true, 1, 1, 0, 45),
         },
     ];
     let mut overflow_request = request(overflow_inputs, ContainersRates::resolved(1, 1));
@@ -1871,14 +1870,14 @@ mod bridge_tests {
                 account_id: "123456789012".to_string(),
                 region: "us-east-1".to_string(),
                 check: CheckId::UnderutilizedEcsMemory,
-                evidence: service_ev(true, large_quantity, 0, true, 1, 1, 1, 0, 45),
+                evidence: service_ev(true, large_quantity, 0, true, 1, 1, 0, 45),
             },
             ContainersInput {
                 subject_id: "svc-2".to_string(),
                 account_id: "123456789012".to_string(),
                 region: "us-east-1".to_string(),
                 check: CheckId::UnderutilizedEcsMemory,
-                evidence: service_ev(true, large_quantity, 0, true, 1, 1, 1, 0, 45),
+                evidence: service_ev(true, large_quantity, 0, true, 1, 1, 0, 45),
             },
         ];
         let mut overflow_request = request(overflow_inputs, ContainersRates::resolved(1, 1));

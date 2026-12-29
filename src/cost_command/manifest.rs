@@ -26,11 +26,15 @@ pub fn metadata_dir(period: &str) -> Result<String, Refusal> {
     Ok(format!("metadata/BILLING_PERIOD={period}"))
 }
 
+pub(super) fn is_manifest_name(name: &std::ffi::OsStr) -> bool {
+    name.as_encoded_bytes().ends_with(MANIFEST_SUFFIX.as_bytes())
+}
+
 pub fn select_manifest<'a>(names: &'a [String], period: &str) -> Result<&'a str, Refusal> {
     let manifests = names
         .iter()
         .map(String::as_str)
-        .filter(|name| name.ends_with(MANIFEST_SUFFIX));
+        .filter(|name| is_manifest_name(name.as_ref()));
     select_candidates(manifests, period)
 }
 

@@ -797,6 +797,11 @@ pub fn classify_batch(
 #[cfg(not(inventory_verus))]
 pub fn assess_rds(view: &AssessmentView<'_>, request: &RdsRequest) -> RdsAssessment {
     let items = classify_batch(view, &request.inputs, request.policy, request.rates.clone());
+    assessment_from_items(items)
+}
+
+#[cfg(not(inventory_verus))]
+fn assessment_from_items(mut items: Vec<RdsResult>) -> RdsAssessment {
     let priced: Vec<(i128, &RdsResult)> = items
         .iter()
         .filter_map(|item| match item.classification {
@@ -817,9 +822,22 @@ pub fn assess_rds(view: &AssessmentView<'_>, request: &RdsRequest) -> RdsAssessm
             }
         },
     );
-    let priced_total_monthly_savings = publication
+    let Some(priced_total_monthly_savings) = publication
         .iter()
-        .fold(0i128, |total, (savings, _)| total.saturating_add(*savings));
+        .try_fold(0i128, |total, (savings, _)| total.checked_add(*savings))
+    else {
+        for item in &mut items {
+            if matches!(item.classification, Classification::Priced { .. }) {
+                item.classification =
+                    Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
+            }
+        }
+        return RdsAssessment {
+            items,
+            priced_total_monthly_savings: 0,
+            publication: Vec::new(),
+        };
+    };
     let publication = publication
         .into_iter()
         .map(|(_, result)| result.clone())

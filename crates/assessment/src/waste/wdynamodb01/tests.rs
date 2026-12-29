@@ -2270,3 +2270,31 @@ fn fractional_micro_capacity_rate_truncates_after_sum() {
         Classification::BelowThreshold { monthly_cost: 0 }
     );
 }
+
+#[test]
+fn overflow_rejects_priced_publication_without_losing_observations() {
+    let priced = |subject: &str, monthly_savings| {
+        let input = table_input(subject, 1);
+        DynamoDbResult {
+            binding: input.binding,
+            check: input.check,
+            evidence: input.evidence,
+            classification: Classification::Priced { monthly_savings },
+        }
+    };
+    let rejected = super::consumer::assessment_from_items(vec![
+        priced("first", i128::MAX),
+        priced("second", 1),
+    ]);
+    assert!(rejected.publication().is_empty());
+    assert_eq!(rejected.priced_total_monthly_savings(), 0);
+    assert_eq!(rejected.items().len(), 2);
+    assert!(rejected.items().iter().all(|item| item.classification
+        == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)));
+    let valid = super::consumer::assessment_from_items(vec![
+        priced("first", i128::MAX - 1),
+        priced("second", 1),
+    ]);
+    assert_eq!(valid.priced_total_monthly_savings(), i128::MAX);
+    assert_eq!(valid.publication().len(), 2);
+}

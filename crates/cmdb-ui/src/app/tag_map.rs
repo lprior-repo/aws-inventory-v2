@@ -1,62 +1,83 @@
 use crate::dag::estate::layout::MAX_ESTATE_NODES;
 use crate::data::{Edge, Estate, Row};
-use std::collections::HashSet;
+#[cfg(test)]
+use inventory_relationships::tags::HUB_PREFIX as HUB;
+use inventory_relationships::tags::{self, Coverage, Limits, Node};
 
-const HUB: &str = "tag-hub:";
 const MAX_EDGES: usize = 20_000;
 
-pub(super) fn project(estate: &Estate, query: &str) -> Estate {
-    let query = query.trim().to_lowercase();
-    let mut nodes = Vec::new();
-    let mut edges = Vec::new();
-    let mut included = HashSet::new();
-    let mut memberships = HashSet::new();
-    let mut truncated = false;
-    'rows: for row in estate.nodes.iter() {
-        if row.key.starts_with(HUB) {
-            continue;
+#[derive(Default)]
+pub(super) struct Cache {
+    source: std::sync::Weak<Vec<Row>>,
+    query: String,
+    graph: Estate,
+    fingerprint: u64,
+}
+
+impl Cache {
+    pub(super) fn get(&mut self, estate: &Estate, query: &str) -> (&Estate, u64) {
+        let source = std::sync::Arc::downgrade(&estate.nodes);
+        let query = query.trim();
+        if !self.source.ptr_eq(&source) || self.query != query {
+            self.source = source;
+            self.query.clear();
+            self.query.push_str(query);
+            self.graph = project(estate, query);
+            self.fingerprint = crate::dag::estate::model::fingerprint(&self.graph);
         }
-        truncated |= row.tags_truncated;
-        for tag in &row.tags {
-            let label = format!("{}={}", tag.key, tag.value);
-            if !query.is_empty() && !label.to_lowercase().contains(&query) {
-                continue;
-            }
-            if !memberships.insert((&row.key, &tag.key, &tag.value)) {
-                continue;
-            }
-            let hub = format!("{HUB}{}:{}{}", tag.key.len(), tag.key, tag.value);
-            let needed =
-                usize::from(!included.contains(&row.key))
-                    .saturating_add(usize::from(!included.contains(&hub)));
-            if edges.len() == MAX_EDGES || MAX_ESTATE_NODES.saturating_sub(nodes.len()) < needed {
-                truncated = true;
-                break 'rows;
-            }
-            if included.insert(row.key.clone()) {
-                nodes.push(row.clone());
-            }
-            if included.insert(hub.clone()) {
-                nodes.push(Row {
-                    key: hub.clone(),
+        (&self.graph, self.fingerprint)
+    }
+}
+
+fn project(estate: &Estate, query: &str) -> Estate {
+    let graph = tags::project(
+        &estate.nodes,
+        query,
+        Limits {
+            nodes: MAX_ESTATE_NODES,
+            memberships: MAX_EDGES,
+        },
+    );
+    let nodes = graph
+        .nodes
+        .into_iter()
+        .map(|node| match node {
+            Node::Resource(row) => Row {
+                key: row.key.clone(),
+                kind: row.kind.clone(),
+                account: row.account.clone(),
+                region: row.region.clone(),
+                id: row.id.clone(),
+                name: row.name.clone(),
+                last_changed_ms: row.last_changed_ms,
+                ..Row::default()
+            },
+            Node::Hub(tag) => {
+                let label = tag.label();
+                Row {
+                    key: tag.hub_id(),
                     kind: "AWS::Tags::SharedTag".into(),
                     id: label.clone(),
                     name: label,
                     ..Row::default()
-                });
+                }
             }
-            edges.push(Edge {
-                from: row.key.clone(),
-                to: hub,
-                label: "HAS_TAG".into(),
-                provenance: "resource-tags".into(),
-            });
-        }
-    }
+        })
+        .collect::<Vec<_>>();
+    let edges = graph
+        .memberships
+        .into_iter()
+        .map(|membership| Edge {
+            from: membership.resource.key.clone(),
+            to: membership.tag.hub_id(),
+            label: "HAS_TAG".into(),
+            provenance: "resource-tags".into(),
+        })
+        .collect();
     Estate {
         nodes: nodes.into(),
         edges,
-        edges_truncated: truncated,
+        edges_truncated: graph.coverage == Coverage::Partial,
         ..Estate::default()
     }
 }
@@ -78,6 +99,27 @@ mod tests {
                 .collect(),
             ..Row::default()
         }
+    }
+
+    #[test]
+    fn cached_tags_follow_the_query_and_replaced_snapshot() {
+        let mut estate = Estate {
+            nodes: vec![row("one", &[("Team", "A")])].into(),
+            ..Default::default()
+        };
+        let mut cache = Cache::default();
+        let (graph, first) = cache.get(&estate, "Team");
+        let nodes = graph.nodes.clone();
+        assert!(std::sync::Arc::ptr_eq(
+            &nodes,
+            &cache.get(&estate, " Team ").0.nodes
+        ));
+        assert!(cache.get(&estate, "Team=B").0.nodes.is_empty());
+        std::sync::Arc::make_mut(&mut estate.nodes).push(row("two", &[("Team", "B")]));
+        let (next, second) = cache.get(&estate, "Team=B");
+        assert_eq!(next.edges.len(), 1);
+        assert_ne!(first, second);
+        assert_eq!(cache.get(&estate, "Team").0.edges.len(), 2);
     }
 
     #[test]
@@ -116,6 +158,13 @@ mod tests {
         };
         let result = project(&estate, "");
         assert_eq!(result.nodes.len(), 3);
+        let labels: Vec<_> = result
+            .nodes
+            .iter()
+            .skip(1)
+            .map(|n| n.name.as_str())
+            .collect();
+        assert_eq!(labels, ["a%3Db=\"\"", "a=b="]);
         assert_eq!(result.edges.len(), 2);
         assert!(!result.edges_truncated);
     }

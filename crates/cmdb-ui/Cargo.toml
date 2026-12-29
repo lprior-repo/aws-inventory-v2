@@ -14,6 +14,7 @@ cmdb-view = { path = "../cmdb-view" }
 inventory-read.workspace = true
 inventory-assessment = { path = "../assessment" }
 inventory-deployment.workspace = true
+inventory-relationships.workspace = true
 inventory-core = { workspace = true, default-features = false }
 tokio.workspace = true
 tracing.workspace = true

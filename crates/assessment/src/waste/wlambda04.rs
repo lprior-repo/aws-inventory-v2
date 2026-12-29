@@ -664,12 +664,17 @@ fn merge_duplicates(
     merged
 }
 
-fn assessment_from_items(items: Vec<LambdaResult>) -> LambdaAssessment {
-    let (priced_total_window_savings, publication) =
-        crate::waste::live_consumer::publish_saturating(&items, |item| match item.classification {
+fn assessment_from_items(mut items: Vec<LambdaResult>) -> LambdaAssessment {
+    let (priced_total_window_savings, publication) = crate::waste::live_consumer::publish_checked(
+        &mut items,
+        |item| match item.classification {
             Classification::Priced { window_savings } => Some(window_savings),
             _ => None,
-        });
+        },
+        |item| {
+            item.classification = Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+        },
+    );
     LambdaAssessment {
         items,
         priced_total_window_savings,

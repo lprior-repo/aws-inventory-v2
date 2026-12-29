@@ -19,6 +19,8 @@ pub(crate) struct OverviewModel {
     pub accounts: Vec<(String, usize)>,
     pub regions: Vec<(String, usize)>,
     pub kinds: Vec<(String, usize)>,
+    pub tags: Vec<(String, usize)>,
+    pub tag_filters: Vec<inventory_read::model::TagFilter>,
     pub accounts_seen: usize,
     pub regions_seen: usize,
     pub kinds_seen: usize,
@@ -62,8 +64,20 @@ pub(crate) fn overview_model(rows: &[Row], now_ms: i64) -> OverviewModel {
             *count = count.saturating_add(1);
         }
     }
+    let (tags, tag_filters) = ranked_tags(rows)
+        .into_iter()
+        .map(|((key, value), count)| {
+            let tag = inventory_read::model::TagFilter {
+                key: key.to_owned(),
+                value: Some(value.to_owned()),
+            };
+            ((super::tag_label(&tag), count), tag)
+        })
+        .unzip();
     OverviewModel {
         total,
+        tags,
+        tag_filters,
         accounts,
         regions,
         kinds,
@@ -84,24 +98,72 @@ pub(crate) fn overview_model(rows: &[Row], now_ms: i64) -> OverviewModel {
     }
 }
 
+fn ranked_tags(rows: &[Row]) -> Vec<((&str, &str), usize)> {
+    let mut counts = HashMap::<(&str, &str), (usize, usize)>::new();
+    for (index, row) in rows.iter().enumerate() {
+        for tag in &row.tags {
+            if tag.key.is_empty() {
+                continue;
+            }
+            let pair = (tag.key.as_str(), tag.value.as_str());
+            let (count, last) = counts.entry(pair).or_insert((0, usize::MAX));
+            if *last != index {
+                *count = count.saturating_add(1);
+                *last = index;
+            }
+        }
+    }
+    let mut list: Vec<_> = counts
+        .into_iter()
+        .map(|(key, (count, _))| (key, count))
+        .collect();
+    let by_frequency = |a: &((&str, &str), usize), b: &((&str, &str), usize)| {
+        b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0))
+    };
+    if list.len() > LIST_SLOTS {
+        list.select_nth_unstable_by(LIST_SLOTS, by_frequency);
+        list.truncate(LIST_SLOTS);
+    }
+    list.sort_unstable_by(by_frequency);
+    list
+}
+
 fn confirmed_untagged(row: &Row) -> bool {
     row.tag_observation.as_ref().is_some_and(|observation| {
         observation.coverage == inventory_core::inventory::TagCoverage::Complete
     })
 }
 
-fn ranked<'a>(values: impl Iterator<Item = &'a str>) -> (Vec<(String, usize)>, usize, bool) {
+fn by_frequency<'a>(values: impl Iterator<Item = &'a str>) -> Vec<(String, usize)> {
     let mut counts: HashMap<&str, usize> = HashMap::new();
     for value in values {
         let count = counts.entry(value).or_insert(0);
         *count = count.saturating_add(1);
     }
-    let seen = counts.len();
     let mut list: Vec<(String, usize)> = counts
         .into_iter()
         .map(|(value, count)| (value.to_owned(), count))
         .collect();
     list.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    list
+}
+
+pub(crate) fn remaining(rows: &[Row], facet: crate::data::Facet) -> Vec<String> {
+    use crate::data::Facet;
+    by_frequency(rows.iter().map(|row| match facet {
+        Facet::Kind => row.kind.as_str(),
+        Facet::Account => row.account.as_str(),
+        Facet::Region => row.region.as_str(),
+    }))
+    .into_iter()
+    .skip(LIST_SLOTS.saturating_sub(1))
+    .map(|(value, _)| value)
+    .collect()
+}
+
+fn ranked<'a>(values: impl Iterator<Item = &'a str>) -> (Vec<(String, usize)>, usize, bool) {
+    let mut list = by_frequency(values);
+    let seen = list.len();
     let folded = list.len() > LIST_SLOTS;
     if folded {
         let rest = list.split_off(LIST_SLOTS.saturating_sub(1));
@@ -411,5 +473,61 @@ mod tests {
         ];
         let model = overview_model(&rows, NOW);
         assert_eq!(model.changed, [1, 1, 1, 1]);
+    }
+}
+
+#[cfg(test)]
+mod tag_tests {
+    use super::*;
+    use inventory_read::model::ResourceTag;
+
+    #[test]
+    fn tag_drills_preserve_exact_identity_and_count_each_row_once() {
+        let tag = |key: &str, value: &str| ResourceTag {
+            key: key.into(),
+            value: value.into(),
+        };
+        let rows = [
+            Row {
+                tags: vec![tag("A=B", "C"), tag("A", "B=C"), tag("A", "B=C")],
+                ..Default::default()
+            },
+            Row {
+                tags: vec![tag("A", "B=C"), tag("env", "")],
+                ..Default::default()
+            },
+        ];
+        let model = overview_model(&rows, 0);
+        assert_eq!(
+            model.tags,
+            [
+                ("A=B=C".into(), 2),
+                ("A%3DB=C".into(), 1),
+                ("env=\"\"".into(), 1)
+            ]
+        );
+        assert_eq!(model.tag_filters[0].key, "A");
+        assert_eq!(model.tag_filters[1].key, "A=B");
+        assert_eq!(model.tag_filters[2].value.as_deref(), Some(""));
+    }
+
+    #[test]
+    fn top_tag_ties_have_stable_order_and_never_invent_an_other_tag() {
+        let row = Row {
+            tags: (0..31)
+                .rev()
+                .map(|i| ResourceTag {
+                    key: format!("k{i:02}"),
+                    value: "test".into(),
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let model = overview_model(&[row], 0);
+        assert_eq!(model.tags.len(), LIST_SLOTS);
+        assert_eq!(
+            model.tag_filters.last().map(|t| t.key.as_str()),
+            Some("k07")
+        );
     }
 }

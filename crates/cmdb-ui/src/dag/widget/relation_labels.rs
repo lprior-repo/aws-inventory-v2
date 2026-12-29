@@ -7,6 +7,7 @@ use super::DagView;
 use super::focus::Focus;
 use super::paint_style::{edge_box, rgb};
 use super::text_fit::{self, FittedText, LabelFit};
+use crate::dag::graph::DagGraph;
 use crate::dag::layout::LayoutRect;
 use crate::dag::relations::{EdgeLabel, LabelAnchor};
 use crate::dag::view::{LABEL_MIN_SCALE, f32_of};
@@ -52,11 +53,30 @@ impl ScreenBox {
 #[derive(Clone, Copy, Debug)]
 pub(super) struct PlacedChip {
     label: usize,
+    caption_end: usize,
     screen: ScreenBox,
     text: FittedText,
 }
 
 impl DagView {
+    #[cfg(test)]
+    pub(super) fn rendered_links(&self) -> impl Iterator<Item = (usize,DVec2)> + '_ {
+        self.relation_chips.iter().map(|chip| {
+            let area = chip.screen;
+            (chip.label, dvec2(area.x + 3.0, area.y + area.height * 0.5))
+        })
+    }
+
+    pub(super) fn chip_at(&self, position: DVec2) -> Option<usize> {
+        self.graph.kind_center()?;
+        let chip = self.relation_chips.iter().rev().find(|chip| {
+            let area = chip.screen;
+            position.x >= area.x && position.x <= area.x + area.width
+                && position.y >= area.y && position.y <= area.y + area.height
+        })?;
+        self.dag.edges().iter().position(|edge| edge.source == chip.label)
+    }
+
     pub(super) fn paint_relation_chips(&mut self, cx: &mut Cx2d) {
         self.relation_chips.clear();
         let alpha = self.relation_alpha();
@@ -64,14 +84,18 @@ impl DagView {
             return;
         }
         self.place_relations(cx);
-        let [r, g, b] = rgb(CHIP_FILL);
-        let [sr, sg, sb] = rgb(CHIP_STROKE);
+        let active = self.graph.kind_center().and(self.selected_edge)
+            .and_then(|slot| self.dag.edges().get(slot)).map(|edge|edge.source);
         self.draw_node.begin_many_instances(cx);
         for slot in 0..self.relation_chips.len() {
             let Some(chip) = self.relation_chips.get(slot).copied() else {
                 continue;
             };
             let screen = chip.screen;
+            let selected = active == Some(chip.label);
+            let [r, g, b] = rgb(if selected { 0x503918 } else if self.graph.kind_center().is_some() { 0x0e2638 } else { CHIP_FILL });
+            let [sr, sg, sb] = rgb(if selected { super::paint_style::ACCENT } else { CHIP_STROKE });
+            let strength = if selected {1.0} else {0.3};
             self.draw_shape(
                 cx,
                 Rect {
@@ -79,7 +103,7 @@ impl DagView {
                     size: dvec2(screen.width, screen.height),
                 },
                 vec4(r, g, b, 0.92 * alpha),
-                vec4(sr, sg, sb, 0.3 * alpha),
+                vec4(sr, sg, sb, strength * alpha),
                 1.0,
                 f32_of(screen.height * 0.5),
             );
@@ -103,11 +127,12 @@ impl DagView {
             let Some(label) = labels.get(chip.label) else {
                 continue;
             };
+            let offset = f64::from(chip.text.ink_offset).clamp(-PAD_Y, PAD_Y);
             text_fit::draw(
                 &mut self.draw_text,
                 cx,
-                dvec2(chip.screen.x + PAD_X, chip.screen.y + PAD_Y),
-                &label.text,
+                dvec2(chip.screen.x + PAD_X, chip.screen.y + PAD_Y + offset),
+                label.text.get(..chip.caption_end).unwrap_or(&label.text),
                 chip.text,
             );
         }
@@ -131,8 +156,15 @@ impl DagView {
     fn place_relations(&mut self, cx: &mut Cx2d) {
         let font = self.relation_font();
         self.draw_text.text_style.font_size = font;
-        let max_text = MAX_TEXT_WIDTH * f64::from(font) / 9.0;
-        let height = f64::from(font) + PAD_Y * 2.0;
+        let mut max_text = MAX_TEXT_WIDTH * f64::from(font) / 9.0;
+        if self.detailed_cards {
+            let gap = f64::from(crate::dag::layout::RELATIONSHIP_H_GAP * self.view.scale);
+            let available = gap - 2.0 * PAD_X - 18.0;
+            if available < 36.0 {
+                return;
+            }
+            max_text = max_text.min(available);
+        }
         let visible = self.visible_world();
         let overview = self.overview_mode() && self.focus.is_none();
         let mut chips = std::mem::take(&mut self.relation_chips);
@@ -142,7 +174,7 @@ impl DagView {
             self.presentation.relationships(),
         );
         let dense = self.presentation.relationships() && labels.len() > DENSE_EDGES;
-        let grid = self.graph.grid_layout();
+        let grid = self.graph.grid_layout() && self.graph.kind_center().is_none();
         if (grid && self.highlight_pair.is_none() && self.hover.is_none())
             || (dense && self.selection.is_none() && self.hover.is_none())
         {
@@ -204,11 +236,12 @@ impl DagView {
             if !edge_box(from, to).intersects(visible) {
                 continue;
             }
+            let caption = chip_caption(label, &self.graph, self.detailed_cards);
             let text = match last_fit {
-                Some((previous, fit)) if previous == label.text.as_str() => fit,
+                Some((previous, fit)) if previous == caption => fit,
                 _ => {
-                    let fit = text_fit::measure(&self.draw_text, cx, &label.text, max_text);
-                    last_fit = Some((&label.text, fit));
+                    let fit = text_fit::measure(&self.draw_text, cx, caption, max_text);
+                    last_fit = Some((caption, fit));
                     fit
                 }
             };
@@ -216,13 +249,14 @@ impl DagView {
                 continue;
             }
             let width = text.width + PAD_X * 2.0;
+            let height = f64::from(text.height) + PAD_Y * 2.0;
             if width + VIEWPORT_PADDING * 2.0 > self.rect.size.x
                 || height + VIEWPORT_PADDING * 2.0 > self.rect.size.y
             {
                 continue;
             }
-            let (start, end, _, bend) = self.edge_anchors(from, to);
-            let over_nodes_ok = self.graph.grid_layout() && self.selection.is_some();
+            let (start, end, _, bend) = self.routed_anchors(index, from, to);
+            let over_nodes_ok = grid && self.selection.is_some();
             let spot = placements(label.anchor).iter().find_map(|&t| {
                 let centre = self.inside_viewport(curve_point(start, end, bend, t), width, height);
                 let screen = ScreenBox::centred(centre, width, height);
@@ -235,6 +269,7 @@ impl DagView {
             if let Some(screen) = spot {
                 chips.push(PlacedChip {
                     label: index,
+                    caption_end: caption.len(),
                     screen,
                     text,
                 });
@@ -281,6 +316,25 @@ impl DagView {
     }
 }
 
+fn chip_caption<'a>(label: &'a EdgeLabel, graph: &DagGraph, detailed_cards: bool) -> &'a str {
+    if !detailed_cards || label.anchor != LabelAnchor::Middle {
+        return &label.text;
+    }
+    let mut matching = graph
+        .edges()
+        .iter()
+        .filter(|edge| edge.from == label.from && edge.to == label.to && !edge.relation.is_empty());
+    if let Some(edge) = matching.next()
+        && !edge.provenance.is_empty()
+        && matching.next().is_none()
+        && let Some(relation) = label.text.get(..edge.relation.len())
+        && relation == edge.relation
+    {
+        return relation;
+    }
+    &label.text
+}
+
 fn label_focus(focus: Option<&Focus>, grid: bool) -> Option<&Focus> {
     if grid { None } else { focus }
 }
@@ -323,8 +377,52 @@ fn curve_point(start: DVec2, end: DVec2, bend: f64, t: f64) -> DVec2 {
 
 #[cfg(test)]
 mod tests {
-    use super::{ScreenBox, curve_point};
+    use super::{ScreenBox, chip_caption, curve_point};
+    use crate::dag::graph::{DagGraph, NodeKind};
+    use crate::dag::relations::relation_labels;
     use makepad_widgets::dvec2;
+
+    #[test]
+    fn small_policy_chips_fit_the_relation_without_appending_iam_provenance() {
+        let mut graph = DagGraph::default();
+        for id in ["policy", "role-a", "role-b"] {
+            assert!(graph.add_node(NodeKind::Other, id, id).is_some());
+        }
+        for role in [1, 2] {
+            assert!(graph.add_relationship_edge(
+                0,
+                role,
+                "ATTACHED_TO".into(),
+                "iam:ListEntitiesForPolicy".into(),
+            ));
+        }
+        let labels = relation_labels(&graph, &[true; 3]);
+        assert_eq!(labels.len(), 2);
+        for label in labels {
+            assert_eq!(chip_caption(&label, &graph, true), "ATTACHED_TO");
+            assert_eq!(
+                chip_caption(&label, &graph, false),
+                "ATTACHED_TO · iam:ListEntitiesForPolicy"
+            );
+        }
+    }
+
+    #[test]
+    fn compact_chips_preserve_counts_and_parallel_relations() {
+        let mut graph = DagGraph::default();
+        for id in ["a", "b", "c"] {
+            assert!(graph.add_node(NodeKind::Other, id, id).is_some());
+        }
+        assert!(graph.add_relationship_edge(0, 1, "USES · 2".into(), "source".into()));
+        assert!(graph.add_relationship_edge(0, 2, "READS".into(), "source".into()));
+        assert!(graph.add_relationship_edge(0, 2, "WRITES".into(), String::new()));
+        let labels = relation_labels(&graph, &[true; 3]);
+        let captions = labels
+            .iter()
+            .map(|label| chip_caption(label, &graph, true))
+            .collect::<Vec<_>>();
+        assert_eq!(captions, ["USES · 2", "READS · source / WRITES"]);
+    }
 
     #[test]
     fn curve_point_matches_the_drawn_curve_ends_and_midpoint() {

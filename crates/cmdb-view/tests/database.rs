@@ -21,6 +21,10 @@ mod parity;
 mod postgres;
 #[path = "database/postgres_freshness.rs"]
 mod postgres_freshness;
+#[expect(
+    dead_code,
+    reason = "view tests use the shared PostgreSQL fixture without its padded record writers"
+)]
 #[path = "../../inventory-read/tests/postgres_support/mod.rs"]
 mod postgres_support;
 #[cfg(feature = "native-graph-integration")]

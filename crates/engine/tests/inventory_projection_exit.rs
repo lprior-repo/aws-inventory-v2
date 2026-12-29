@@ -13,16 +13,12 @@
     reason = "integration tests are checked for behavior, not production lint policy"
 )]
 
-mod postgres_support;
+use crate::postgres_page::{
+    pages,
+    postgres_support::{TestResult, registry},
+};
 use inventory_core::{inventory::Observation, record::Value};
 use inventory_engine::inventory::{PgStore, ProjectionAck, ProjectionStore};
-use postgres_support::{TestResult, registry};
-#[path = "postgres_support/pages.rs"]
-#[allow(
-    dead_code,
-    reason = "shared via #[path]; this target only needs terminal pages"
-)]
-mod pages;
 use pages::{key, observation, terminal_page};
 
 async fn commit_sweep(

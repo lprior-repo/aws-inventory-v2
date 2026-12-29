@@ -15,7 +15,7 @@ service_policy! {
             &["vlanId", "cidr", "subnetId", "vlanState", "networkAclId"]),
         "ListVmEntitlements" => bound("entitlements",
             corr(&["environmentId", "connectorId", "entitlementType"], &["vmId"]), next(),
-            &[("environmentId", "ListEnvironments", "environmentId"), ("connectorId", "ListEnvironmentConnectors", "connectorId")],
+            &[("environmentId", "ListEnvironmentConnectors", "environmentId"), ("connectorId", "ListEnvironmentConnectors", "connectorId")],
             &["environmentId", "connectorId", "vmId", "vmName", "type", "status", "lastSyncedAt", "startedAt", "stoppedAt"])
             .string("entitlementType", "WINDOWS_SERVER"),
     }?;

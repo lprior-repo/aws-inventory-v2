@@ -41,6 +41,27 @@ fn given_the_same_id_in_two_accounts_when_an_endpoint_is_looked_up_then_its_own_
 }
 
 #[test]
+fn ontology_examples_can_open_outside_the_filtered_page_by_full_identity() {
+    let hidden = row("111111111111", "AWS::IAM::Role", "provisioner");
+    let visible = row("222222222222", "AWS::IAM::Role", "provisioner");
+    let mut data = Data::default();
+    data.replace_page(vec![visible], 1, false);
+    data.set_estate(Estate {
+        nodes: std::sync::Arc::new(vec![hidden.clone()]),
+        ..Estate::default()
+    }, None);
+    let mut endpoint = inventory_read::model::GraphNode {
+        account: hidden.account.clone(),
+        region: hidden.region.clone(),
+        kind: hidden.kind.clone(),
+        id: hidden.id.clone(),
+    };
+    assert_eq!(data.row_for_node(&endpoint), Some(&hidden));
+    endpoint.region = "eu-west-1".into();
+    assert_eq!(data.row_for_node(&endpoint), None);
+}
+
+#[test]
 fn page_replacement_selects_first_and_preserves_visible_selection() {
     let mut data = Data::default();
     data.replace_page(
@@ -577,6 +598,10 @@ fn given_accepted_candidate_filter_when_committed_then_all_owned_fields_replace_
         region: Some("us-west-2".into()),
         kind: Some("AWS::EC2::VPC".into()),
         query: "exact query".into(),
+        required_tags: vec![inventory_read::model::TagFilter {
+            key: "environment".into(),
+            value: None,
+        }],
         tag: Some(inventory_read::model::TagFilter {
             key: " owner ".into(),
             value: Some(String::new()),
@@ -842,4 +867,103 @@ fn summary_names_records_for_each_inventory_class() {
             );
         }
     }
+}
+
+#[test]
+fn repeated_refresh_restores_the_wanted_key_and_discards_the_fallback_graph()
+-> Result<(), &'static str> {
+    let mut data = Data::default();
+    let wanted = row("111111111111", "AWS::EC2::VPC", "wanted");
+    let fallback = row("111111111111", "AWS::EC2::VPC", "fallback");
+    data.replace_page(vec![wanted.clone()], 1, false);
+    data.replace_page(vec![fallback.clone()], 2, true);
+    let stale = data.begin_more().ok_or("missing first continuation")?;
+    data.set_loading(true);
+    assert!(!data.apply_more(&stale, vec![wanted.clone()], false, None));
+    data.set_loading(false);
+    let updated = Row {
+        name: "updated fallback".into(),
+        ..fallback
+    };
+    data.replace_page(vec![updated.clone()], 2, true);
+    assert_eq!(data.selected_row(), Some(&updated));
+    data.set_graph(
+        Graph {
+            nodes: vec![updated],
+            ..Graph::default()
+        },
+        Some("outdated".into()),
+    );
+    let filter = data.begin_more().ok_or("missing second continuation")?;
+    assert!(data.apply_more(&filter, vec![wanted.clone()], false, None));
+    assert_eq!(data.selected_row(), Some(&wanted));
+    assert_eq!(data.graph, Graph::default());
+    assert_eq!(data.graph_error, None);
+    Ok(())
+}
+
+#[test]
+fn final_page_without_the_wanted_key_keeps_the_fallback_and_stops_waiting()
+-> Result<(), &'static str> {
+    let mut data = Data::default();
+    let wanted = row("111111111111", "AWS::EC2::VPC", "wanted");
+    let fallback = row("111111111111", "AWS::EC2::VPC", "fallback");
+    data.replace_page(vec![wanted.clone()], 1, false);
+    data.replace_page(vec![fallback.clone()], 2, true);
+    let filter = data.begin_more().ok_or("missing continuation")?;
+    let graph = Graph {
+        nodes: vec![fallback.clone()],
+        ..Graph::default()
+    };
+    data.set_graph(graph.clone(), None);
+    assert!(data.apply_more(
+        &filter,
+        vec![row("222222222222", "AWS::EC2::VPC", "wanted")],
+        false,
+        None
+    ));
+    assert_eq!(data.selected_row(), Some(&fallback));
+    assert_eq!(data.graph, graph);
+    data.replace_page(vec![wanted, fallback.clone()], 2, false);
+    assert_eq!(data.selected_row(), Some(&fallback));
+    Ok(())
+}
+
+#[test]
+fn later_page_respects_deselection_and_explicit_fallback_choice() -> Result<(), &'static str> {
+    for clear in [false, true] {
+        let mut data = Data::default();
+        let fallback = row("111111111111", "AWS::EC2::VPC", "fallback");
+        data.set_query("exact");
+        data.replace_page(vec![fallback.clone()], 2, true);
+        let filter = data.begin_more().ok_or("missing continuation")?;
+        if clear {
+            assert!(data.choose_no_selection());
+        } else {
+            assert!(!data.select_row(fallback.clone()));
+        }
+        assert!(data.apply_more(
+            &filter,
+            vec![row("111111111111", "AWS::EC2::VPC", "exact")],
+            false,
+            None
+        ));
+        assert_eq!(data.selected_row(), (!clear).then_some(&fallback));
+    }
+    Ok(())
+}
+
+#[test]
+fn exact_api_only_match_yields_to_the_matching_resource_on_a_later_page() -> Result<(), &'static str>
+{
+    let mut data = Data::default();
+    let api = row("111111111111", "AWS::ApiOnly::Ec2TagDescription", "vpc-1");
+    let resource = row("111111111111", "AWS::EC2::VPC", "vpc-1");
+    data.set_query("vpc-1");
+    data.replace_page(vec![api.clone()], 2, true);
+    assert_eq!(data.selected_row(), Some(&api));
+    let filter = data.begin_more().ok_or("missing continuation")?;
+    assert!(data.apply_more(&filter, vec![resource.clone()], false, None));
+    assert_eq!(data.selected_row(), Some(&resource));
+    Ok(())
 }

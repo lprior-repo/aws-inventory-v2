@@ -6,7 +6,28 @@ use serde_json::{Value, json};
 use crate::HarnessError;
 use crate::provenance::file_sha256;
 
+#[cfg(target_os = "linux")]
 pub mod graph;
+mod graph_jobs;
+#[cfg(not(target_os = "linux"))]
+pub mod graph {
+    pub use super::graph_jobs::{DEFAULT_JOBS, valid_jobs};
+    use super::{HarnessError, Path, Platform, Value};
+
+    pub fn install(_destination: &Path, _jobs: usize) -> Result<Value, HarnessError> {
+        Err(Platform::current()?.unsupported("FalkorDB module"))
+    }
+
+    #[test]
+    fn an_unsupported_install_never_creates_the_destination() -> Result<(), HarnessError> {
+        let root = tempfile::tempdir()?;
+        let destination = root.path().join("graph");
+        let result = install(&destination, DEFAULT_JOBS);
+        assert!(matches!(result, Err(HarnessError::Invalid(_))));
+        assert!(!destination.exists());
+        Ok(())
+    }
+}
 mod metadata;
 mod platform;
 mod signature;

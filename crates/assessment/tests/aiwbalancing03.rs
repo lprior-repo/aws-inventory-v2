@@ -142,12 +142,9 @@ fn unpriced_checks_are_never_published() {
 
 #[test]
 fn identical_batch_rows_collapse_without_publishing() -> Result<(), Box<dyn Error>> {
-    let requests = [
-        request(CheckId::UnattachedTargetGroup),
-        request(CheckId::UnusedCapacityReservation),
-        request(CheckId::UnattachedTargetGroup),
-        request(CheckId::UnusedCapacityReservation),
-    ];
+    let target = request(CheckId::UnattachedTargetGroup);
+    let reservation = request(CheckId::UnusedCapacityReservation);
+    let requests = [target, reservation, target, reservation];
     let prices = [Err(UnpricedReason::MissingRate); 4];
     let contexts = [context(), context(), context(), context()];
     let batch = consume_batch_and_publish(&requests, &prices, &contexts)?;

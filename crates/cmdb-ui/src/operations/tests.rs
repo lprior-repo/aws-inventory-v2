@@ -51,6 +51,12 @@ fn report(view: QueueView, rows: usize, matching: u64, total: u64) -> Operations
     }
 }
 
+fn consistent_report(view: QueueView, rows: usize, matching: u64, total: u64) -> OperationsReport {
+    let mut value = report(view, rows, matching, total);
+    value.freshness.counts.complete = total;
+    value
+}
+
 fn view(filter: OutcomeFilter, search: &str) -> QueueView {
     QueueView {
         filter,
@@ -140,6 +146,149 @@ fn empty_search_names_the_loaded_outcome_and_needle() {
     );
     let unswept = report(view(OutcomeFilter::All, ""), 0, 0, 0);
     assert_eq!(empty_queue(&unswept), "No API check results saved");
+}
+
+#[test]
+fn api_check_summary_names_the_full_scope_total_and_skipped_regions() {
+    let value = consistent_report(view(OutcomeFilter::All, ""), 2, 2, 2);
+    assert_eq!(
+        api_checks_summary(Some(&value), &OperationsState::Ready),
+        "2 API checks across services and regions. Unobserved includes skipped regions."
+    );
+}
+
+#[test]
+fn api_check_summary_separates_truncated_queue_and_stale_or_failed_reports() {
+    let value = consistent_report(view(OutcomeFilter::All, ""), 250, 26902, 26902);
+    let summary = api_checks_summary(Some(&value), &OperationsState::Ready);
+    assert!(summary.contains("26,902 API checks across services and regions"));
+    assert!(summary.contains("Queue shows 250 matching rows"));
+    assert!(!summary.contains("Last loaded report"));
+
+    let summary = api_checks_summary(
+        Some(&value),
+        &OperationsState::Error("refresh failed".to_owned()),
+    );
+    assert!(summary.starts_with("Last loaded report: 26,902 API checks"));
+    assert!(summary.contains("Latest refresh failed"));
+
+    assert_eq!(
+        api_checks_summary(None, &OperationsState::Error("offline".to_owned())),
+        "API check total unavailable. Unobserved includes skipped regions."
+    );
+}
+
+#[test]
+fn api_check_summary_with_inconsistent_outcomes_does_not_show_a_total() {
+    let value = report(view(OutcomeFilter::All, ""), 0, 0, 26902);
+    assert_eq!(
+        api_checks_summary(Some(&value), &OperationsState::Ready),
+        "API check total unavailable because saved outcome counts do not reconcile."
+    );
+}
+
+#[test]
+fn deployed_footprint_counts_distinct_accounts_and_regions_including_global() {
+    let estate = crate::data::Estate {
+        nodes: std::sync::Arc::new(vec![
+            crate::data::Row {
+                account: "111111111111".to_owned(),
+                region: "us-east-1".to_owned(),
+                key: "a".to_owned(),
+                ..crate::data::Row::default()
+            },
+            crate::data::Row {
+                account: "111111111111".to_owned(),
+                region: "global".to_owned(),
+                key: "b".to_owned(),
+                ..crate::data::Row::default()
+            },
+            crate::data::Row {
+                account: "222222222222".to_owned(),
+                region: "global".to_owned(),
+                key: "c".to_owned(),
+                ..crate::data::Row::default()
+            },
+        ]),
+        edges: vec![crate::data::Edge {
+            from: "a".to_owned(),
+            to: "b".to_owned(),
+            label: "references".to_owned(),
+            provenance: "test".to_owned(),
+        }],
+        ..crate::data::Estate::default()
+    };
+    assert_eq!(
+        deployed_footprint(&estate, false),
+        DeployedFootprint {
+            resources: Some(3),
+            accounts: Some(2),
+            regions: Some(2),
+            relationships: Some(1),
+            connected: Some(2),
+            isolated: Some(1),
+            partial: false,
+        }
+    );
+}
+
+#[test]
+fn errored_deployed_estate_keeps_loaded_node_counts_and_hides_unknown_relationship_counts() {
+    let estate = crate::data::Estate {
+        nodes: std::sync::Arc::new(vec![crate::data::Row {
+            account: "111111111111".to_owned(),
+            region: "global".to_owned(),
+            key: "a".to_owned(),
+            ..crate::data::Row::default()
+        }]),
+        ..crate::data::Estate::default()
+    };
+    assert_eq!(
+        deployed_footprint(&estate, true),
+        DeployedFootprint {
+            resources: Some(1),
+            accounts: Some(1),
+            regions: Some(1),
+            relationships: None,
+            connected: None,
+            isolated: None,
+            partial: true,
+        }
+    );
+    assert_eq!(
+        deployed_footprint(&crate::data::Estate::default(), true),
+        DeployedFootprint {
+            resources: None,
+            accounts: None,
+            regions: None,
+            relationships: None,
+            connected: None,
+            isolated: None,
+            partial: true,
+        }
+    );
+}
+
+#[test]
+fn truncated_deployed_relationships_are_not_shown_as_complete_counts() {
+    let estate = crate::data::Estate {
+        nodes: std::sync::Arc::new(vec![crate::data::Row {
+            account: "111111111111".to_owned(),
+            region: "global".to_owned(),
+            key: "a".to_owned(),
+            ..crate::data::Row::default()
+        }]),
+        edges_truncated: true,
+        ..crate::data::Estate::default()
+    };
+    let footprint = deployed_footprint(&estate, false);
+    assert_eq!(footprint.resources, Some(1));
+    assert_eq!(footprint.accounts, Some(1));
+    assert_eq!(footprint.regions, Some(1));
+    assert_eq!(footprint.relationships, None);
+    assert_eq!(footprint.connected, None);
+    assert_eq!(footprint.isolated, None);
+    assert!(footprint.partial);
 }
 
 #[test]
@@ -493,7 +642,7 @@ mod native_frame {
                 "HTTP 404".to_owned(),
                 "Failed".to_owned(),
                 "1m ago".to_owned(),
-                "sweep-1 · Never completed".to_owned(),
+                "Never completed · sweep-1".to_owned(),
             )
         );
 

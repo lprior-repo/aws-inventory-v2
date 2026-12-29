@@ -26,6 +26,7 @@ use crate::inventory::{
     WorkBatchFailure, WorkCommit, WorkCommitResult, WorkLease,
 };
 use facets::Context;
+use futures_util::FutureExt;
 use grants::Grant;
 use inventory_core::inventory::{
     Observation, ResourceId, ResourceKey, ScopeOutcome, UnresolvedReference,
@@ -202,42 +203,84 @@ impl PgStore {
             if attempt == locking::MAX_ATTEMPTS.saturating_sub(1) {
                 plan.fallback();
             }
-            let mut tx = self
-                .pool
-                .begin_with("BEGIN ISOLATION LEVEL READ COMMITTED")
-                .await?;
-            let Some(held) = plan.acquire(&mut tx, prepared).await? else {
-                tx.rollback().await?;
-                continue;
-            };
-            let mut pending = outbox::Pending::default();
-            let Some(outcomes) = persist_and_drain(
-                self,
-                &mut tx,
-                prepared,
-                &mut plan,
-                &mut pending,
-                held.drains,
-                TerminalMode::Durable,
-            )
-            .await?
-            else {
-                tx.rollback().await?;
-                continue;
-            };
-            pending.flush(&mut tx).await?;
-            let outcomes = C::collect(outcomes)?;
-            if let Some(deferred) = held.deferred
-                && !deferred.settle(&mut tx).await?
-            {
-                plan.fallback();
-                tx.rollback().await?;
-                continue;
+            match self.try_commit::<C>(prepared, &mut plan).await {
+                Ok(Some(outcomes)) => return Ok(outcomes),
+                Ok(None) => continue,
+                Err(error)
+                    if error.is_retryable_transaction_abort()
+                        && attempt < locking::MAX_ATTEMPTS.saturating_sub(1) =>
+                {
+                    plan.fallback()
+                }
+                Err(error) => return Err(error),
             }
-            tx.commit().await?;
-            return Ok(outcomes);
         }
         Err(StoreError::Invalid("commit lock fallback was exhausted"))
+    }
+
+    async fn try_commit<C: batching::Collect>(
+        &self,
+        prepared: &batching::Prepared<'_>,
+        plan: &mut locking::Plan,
+    ) -> Result<Option<C::Output>, StoreError> {
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN ISOLATION LEVEL READ COMMITTED")
+            .await?;
+        match self.write_prepared::<C>(&mut tx, prepared, plan).await {
+            Ok(Some(outcome)) => {
+                tx.commit().await?;
+                Ok(Some(outcome))
+            }
+            result => {
+                tx.rollback().await?;
+                result
+            }
+        }
+    }
+
+    async fn write_prepared<C: batching::Collect>(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        prepared: &batching::Prepared<'_>,
+        plan: &mut locking::Plan,
+    ) -> Result<Option<C::Output>, StoreError> {
+        let Some(held) = plan.acquire(tx, prepared).await? else {
+            return Ok(None);
+        };
+        let mut pending = outbox::Pending::default();
+        let Some(outcomes) = persist_and_drain(
+            self,
+            tx,
+            prepared,
+            plan,
+            &mut pending,
+            held.drains,
+            TerminalMode::Durable,
+        )
+        .boxed()
+        .await?
+        else {
+            return Ok(None);
+        };
+        pending.flush(tx).await?;
+        let outcomes = C::collect(outcomes)?;
+        if let Some(deferred) = held.deferred
+            && !deferred.settle(tx).await?
+        {
+            plan.fallback();
+            return Ok(None);
+        }
+        Ok(Some(outcomes))
+    }
+}
+
+impl StoreError {
+    pub fn is_retryable_transaction_abort(&self) -> bool {
+        let Self::Postgres(sqlx::Error::Database(error)) = self else {
+            return false;
+        };
+        matches!(error.code().as_deref(), Some("40P01" | "40001"))
     }
 }
 

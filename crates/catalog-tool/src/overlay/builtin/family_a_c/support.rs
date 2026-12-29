@@ -4,8 +4,8 @@ pub(super) use super::super::lowering::{deferred, denied};
 pub(super) use super::super::{name, path, service};
 pub(super) use crate::classes::DenyReason;
 pub(super) use crate::overlay::{
-    Binding, ExecutionBranch, FixedValue, Identity, MemberPath, NameError, OperationOverlay,
-    OverlayClass, Paginator, Scope, ServiceOverlay,
+    Binding, ContextSource, ExecutionBranch, FixedValue, Identity, MemberPath, NameError,
+    OperationName, OperationOverlay, OverlayClass, Paginator, Scope, ServiceOverlay,
 };
 pub(super) use std::collections::BTreeMap;
 
@@ -36,6 +36,24 @@ pub(super) fn bindings(
     values: &[(&str, &str, &str)],
 ) -> Result<BTreeMap<MemberPath, Binding>, NameError> {
     lowering::from_entries(path, path, values)
+}
+
+pub(super) fn bindings_with_context(
+    values: &[(&str, &str, &str)],
+    contexts: &[(&str, &str, &str)],
+) -> Result<BTreeMap<MemberPath, Binding>, NameError> {
+    let mut result = bindings(values)?;
+    for (member, operation, source_path) in contexts {
+        result.insert(
+            path(member)?,
+            Binding::Context {
+                operation: OperationName::new(operation)?,
+                source: ContextSource::Request,
+                path: path(source_path)?,
+            },
+        );
+    }
+    Ok(result)
 }
 
 pub(super) fn paths(values: &[&str]) -> Result<Vec<MemberPath>, NameError> {

@@ -483,6 +483,14 @@ fn economic_effect_for(
 
 #[cfg(not(inventory_verus))]
 pub fn evaluate_webs03(volumes: &[Gp3VolumeEvidence]) -> Vec<Finding> {
+    try_evaluate_webs03(volumes).unwrap_or_default()
+}
+
+#[cfg(not(inventory_verus))]
+pub fn try_evaluate_webs03(
+    volumes: &[Gp3VolumeEvidence],
+) -> Result<Vec<Finding>, super::batch::BatchError> {
+    super::batch::validate(volumes.len())?;
     let mut first: BTreeMap<VolumeId, Gp3VolumeEvidence> = BTreeMap::new();
     let mut conflicted: BTreeSet<VolumeId> = BTreeSet::new();
     for ev in volumes {
@@ -497,7 +505,7 @@ pub fn evaluate_webs03(volumes: &[Gp3VolumeEvidence]) -> Vec<Finding> {
             }
         }
     }
-    let mut items: Vec<Finding> = Vec::with_capacity(first.len().saturating_mul(2));
+    let mut items: Vec<Finding> = super::batch::output(first.len(), 2)?;
     for (volume_id, ev) in &first {
         for check in [CheckId::ExcessGp3Throughput, CheckId::ExcessGp3Iops] {
             let disposition = if conflicted.contains(volume_id) {
@@ -514,12 +522,20 @@ pub fn evaluate_webs03(volumes: &[Gp3VolumeEvidence]) -> Vec<Finding> {
             });
         }
     }
-    items
+    Ok(items)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn over_limit_gp3_batch_is_rejected_before_deduplication() {
+        let rows =
+            vec![throughput_evidence(Some(100), None); crate::waste::batch::MAX_BATCH_ROWS + 1];
+        assert!(try_evaluate_webs03(&rows).is_err());
+        assert!(evaluate_webs03(&rows).is_empty());
+    }
 
     fn obs(p95: i128) -> UtilizationObservation {
         UtilizationObservation {

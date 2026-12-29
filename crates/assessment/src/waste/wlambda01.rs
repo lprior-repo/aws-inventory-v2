@@ -248,12 +248,17 @@ fn reconcile_pair(
 
 #[cfg(not(inventory_verus))]
 pub fn assess_lambda(view: &AssessmentView<'_>, request: &LambdaRequest) -> LambdaAssessment {
-    let items = classify_batch(view, &request.inputs, request.policy, request.rate);
-    let (priced_total_monthly_savings, publication) =
-        live_consumer::publish_saturating(&items, |item| match item.classification {
+    let mut items = classify_batch(view, &request.inputs, request.policy, request.rate);
+    let (priced_total_monthly_savings, publication) = live_consumer::publish_checked(
+        &mut items,
+        |item| match item.classification {
             Classification::Priced { monthly_savings } => Some(monthly_savings),
             _ => None,
-        });
+        },
+        |item| {
+            item.classification = Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+        },
+    );
     LambdaAssessment {
         items,
         priced_total_monthly_savings,

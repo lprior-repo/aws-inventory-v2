@@ -7,7 +7,7 @@ pub(super) struct WaitState {
     graph: bool,
     selected: bool,
     pending: Vec<WorkerEvent>,
-    estate: Option<WorkerEvent>,
+    estate: Option<Output>,
     last_status: Option<(Option<u64>, String)>,
 }
 
@@ -64,7 +64,7 @@ impl WaitState {
                 continue;
             }
             if let WorkerEvent::Estate { .. } = output.event {
-                self.estate = Some(output.event);
+                self.estate = Some(output);
                 continue;
             }
             if let WorkerEvent::PageMore { .. } = output.event {
@@ -119,8 +119,8 @@ impl WaitState {
         let revision = Some(self.revision);
         let pending = std::mem::take(&mut self.pending)
             .into_iter()
-            .chain(self.estate.take())
-            .map(|event| Output { revision, event });
+            .map(|event| Output { revision, event })
+            .chain(self.estate.take());
         let events = super::current_events(
             pending.chain(outputs).inspect(|output| {
                 if let WorkerEvent::GraphStatus { error } = &output.event {
@@ -153,11 +153,10 @@ impl DataWorker {
             return Ok(());
         }
         if let Some(outputs) = &self.events {
-            state.receive(
-                outputs
-                    .try_iter()
-                    .filter(|output| self.revisions.accepts(output)),
-            )?;
+            state.receive(outputs.try_iter().filter(|output| {
+                matches!(output.event, WorkerEvent::ExploreAnswer { .. })
+                    || self.revisions.accepts(output)
+            }))?;
         }
         state.ready()
     }
@@ -189,7 +188,7 @@ impl DataWorker {
         if let Some(outputs) = &self.events {
             state.receive(outputs.try_iter())?;
         }
-        Ok(state.estate.take())
+        Ok(state.estate.take().map(|output| output.event))
     }
 
     pub(super) fn last_test_graph_status(&self) -> String {

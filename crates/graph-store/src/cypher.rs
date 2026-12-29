@@ -36,7 +36,7 @@ pub fn node(row: &NodeRow) -> Result<String, GraphError> {
 
 pub fn delete(key: &NodeKey) -> Result<String, GraphError> {
     let mut query = keyed(key)?;
-    query.push(" MATCH (n:Resource {key:$key}) DETACH DELETE n")?;
+    query.push(" MATCH (n:Resource {key:$key}) OPTIONAL MATCH (n)-[:HAS_TAG]->(t:Tag) WITH n,collect(DISTINCT t) AS tags DETACH DELETE n WITH tags UNWIND tags AS t WITH t WHERE NOT (:Resource)-[:HAS_TAG]->(t) DELETE t")?;
     Ok(query.finish())
 }
 
@@ -48,6 +48,7 @@ pub fn replace_edges(key: &NodeKey, edges: &[EdgeRow]) -> Result<String, GraphEr
     edge_query(key, edges, true)
 }
 
+#[cfg(any(test, feature = "test-fixtures"))]
 pub(crate) fn append_edges(key: &NodeKey, edges: &[EdgeRow]) -> Result<String, GraphError> {
     edge_query(key, edges, false)
 }
@@ -85,30 +86,8 @@ fn edge_query(key: &NodeKey, edges: &[EdgeRow], clear: bool) -> Result<String, G
     Ok(query.finish())
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum EdgeChunk<'a> {
-    Clear,
-    Append(&'a [EdgeRow]),
-}
-
-pub(crate) fn edge_chunks(edges: &[EdgeRow], clear: bool) -> impl Iterator<Item = EdgeChunk<'_>> {
-    clear.then_some(EdgeChunk::Clear).into_iter().chain(
-        edges
-            .chunk_by(|left, right| left.relation == right.relation)
-            .flat_map(|group| group.chunks(EDGE_BATCH_ROWS))
-            .map(EdgeChunk::Append),
-    )
-}
-
-pub(crate) fn edge_chunk_query(
-    owner: &NodeKey,
-    chunk: EdgeChunk<'_>,
-) -> Result<String, GraphError> {
-    match chunk {
-        EdgeChunk::Clear => replace_edges(owner, &[]),
-        EdgeChunk::Append(edges) => append_edges(owner, edges),
-    }
-}
+mod replacement;
+pub(crate) use replacement::Replacement;
 
 fn edge_parameters(query: &mut Query, edges: &[EdgeRow]) -> Result<(), GraphError> {
     query.push(" rows=[")?;

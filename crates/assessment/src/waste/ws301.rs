@@ -1660,6 +1660,14 @@ mod tests {
     const GIB: i128 = BYTES_PER_GIB;
     const S3_STANDARD_OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-15T23:10:41Z","products":{"S3STANDARD":{"sku":"S3STANDARD","productFamily":"Storage","attributes":{"servicecode":"AmazonS3","regionCode":"us-east-1","storageClass":"General Purpose"}}},"terms":{"OnDemand":{"S3STANDARD":{"S3STANDARD.MONTHLY":{"offerTermCode":"MONTHLY","sku":"S3STANDARD","effectiveDate":"2026-12-01T00:00:00Z","termAttributes":{},"priceDimensions":{"S3STANDARD.MONTHLY.MONTH":{"rateCode":"S3STANDARD.MONTHLY.MONTH","description":"Standard storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.023"}}}}}}}}"#;
 
+    #[test]
+    fn whole_gib_policy_drops_fractional_units_before_applying_monthly_rate() {
+        assert_eq!(flux_core::monthly_delta(GIB - 1, 100), Some(0));
+        assert_eq!(flux_core::monthly_delta(GIB + GIB / 2, 100), Some(100));
+        assert_eq!(flux_core::monthly_delta(GIB, i128::MAX), Some(i128::MAX));
+        assert_eq!(flux_core::monthly_delta(2 * GIB, i128::MAX), None);
+    }
+
     fn test_price_context<'a>(
         index: &'a crate::prices::p02::PriceIndex,
         region: &'a inventory_core::inventory::Region,

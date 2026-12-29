@@ -20,10 +20,7 @@ service_policy! { "appsync";
         ("ListResolvers", project!(
                 super::regional_arn("resolvers", "resolverArn", NEXT_TOKEN)?, [],
                 exclude: paths(&["resolvers.code", "resolvers.requestMappingTemplate", "resolvers.responseMappingTemplate"])?,
-                expand: bindings(&[
-                    ("apiId", "ListGraphqlApis", "apiId"),
-                    ("typeName", "ListTypes", "name"),
-                ])?)),
+                expand: bindings_with_context(&[("typeName", "ListTypes", "name")], &[("apiId", "ListTypes", "apiId")])?)),
         ("ListTypes", project!(
                 super::regional_arn("types", "arn", NEXT_TOKEN)?, [],
                 fixed: fixed_string("format", "SDL")?,

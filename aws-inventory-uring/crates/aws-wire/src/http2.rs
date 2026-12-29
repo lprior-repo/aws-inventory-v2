@@ -80,6 +80,7 @@ pub enum H2Error {
         error_code: u32,
     },
     BodyTooLarge,
+    HeaderBlockTooLarge,
     GzipDecode(String),
     FlowControlOverflow,
     OutOfMemory,
@@ -104,6 +105,7 @@ impl fmt::Display for H2Error {
                 "HTTP/2 connection received GOAWAY (last_stream_id={last_stream_id}, error_code={error_code})"
             ),
             Self::BodyTooLarge => write!(f, "HTTP/2 response body exceeds {MAX_BODY} bytes"),
+            Self::HeaderBlockTooLarge => write!(f, "HTTP/2 header block exceeds configured limit"),
             Self::GzipDecode(msg) => write!(f, "HTTP/2 gzip decode error: {msg}"),
             Self::FlowControlOverflow => write!(f, "HTTP/2 flow-control window overflow"),
             Self::OutOfMemory => write!(f, "HTTP/2 buffer allocation failed"),
@@ -352,10 +354,6 @@ impl DynamicTable {
 
     fn len(&self) -> usize {
         self.entries.len()
-    }
-
-    fn size(&self) -> usize {
-        self.size
     }
 
     fn set_max_size(&mut self, new_max: usize) {
@@ -1803,6 +1801,22 @@ impl H2Connection {
                     self.remote_settings.max_concurrent_streams = val;
                 }
                 SETTINGS_INITIAL_WINDOW_SIZE => {
+                    let new_window =
+                        i32::try_from(val).map_err(|_| H2Error::FlowControlOverflow)?;
+                    let old_window = i32::try_from(self.remote_settings.initial_window_size)
+                        .map_err(|_| H2Error::FlowControlOverflow)?;
+                    let delta = new_window
+                        .checked_sub(old_window)
+                        .ok_or(H2Error::FlowControlOverflow)?;
+                    for stream in self.streams.values() {
+                        stream
+                            .send_window
+                            .checked_add(delta)
+                            .ok_or(H2Error::FlowControlOverflow)?;
+                    }
+                    for stream in self.streams.values_mut() {
+                        stream.send_window += delta;
+                    }
                     self.remote_settings.initial_window_size = val;
                 }
                 SETTINGS_MAX_FRAME_SIZE => {
@@ -1943,6 +1957,9 @@ impl H2Connection {
         if (hdr.flags & FLAG_END_HEADERS) != 0 {
             self.finish_header_block(hdr.stream_id, end_stream, fragment, events)
         } else {
+            if fragment.len() > self.local_settings.max_header_list_size as usize {
+                return Err(H2Error::HeaderBlockTooLarge);
+            }
             self.pending_headers = Some(PendingHeaderBlock {
                 stream_id: hdr.stream_id,
                 end_stream,
@@ -1961,6 +1978,14 @@ impl H2Connection {
         let Some(mut pending) = self.pending_headers.take() else {
             return Err(H2Error::MalformedFrame("unexpected CONTINUATION frame"));
         };
+        let new_len = pending
+            .buf
+            .len()
+            .checked_add(payload.len())
+            .ok_or(H2Error::HeaderBlockTooLarge)?;
+        if new_len > self.local_settings.max_header_list_size as usize {
+            return Err(H2Error::HeaderBlockTooLarge);
+        }
         try_reserve(&mut pending.buf, payload.len())?;
         pending.buf.extend_from_slice(payload);
 
@@ -2266,6 +2291,58 @@ mod tests {
         assert_eq!(completed.header("x-amzn-requestid"), Some("req-h2-001"));
         assert_eq!(completed.response_body, b"<GetCallerIdentityResponse/>");
         assert_eq!(conn.active_stream_count(), 1);
+    }
+
+    #[test]
+    fn settings_initial_window_updates_existing_stream_windows() {
+        let mut conn = H2Connection::new();
+        let stream_id = conn
+            .open_request("POST", "example.com", "/", &[], b"")
+            .unwrap();
+        assert_eq!(
+            conn.streams[&stream_id].send_window,
+            DEFAULT_INITIAL_WINDOW_SIZE as i32
+        );
+
+        let payload = [0, 4, 0, 0, 0x80, 0];
+        let mut frame = Vec::new();
+        encode_frame(FrameType::Settings, 0, 0, &payload, &mut frame).unwrap();
+        conn.feed_bytes(&frame).unwrap();
+        assert_eq!(conn.remote_settings.initial_window_size, 0x8000);
+        assert_eq!(conn.streams[&stream_id].send_window, 0x8000);
+    }
+
+    #[test]
+    fn settings_initial_window_rejects_invalid_values_without_partial_updates() {
+        let mut conn = H2Connection::new();
+        let stream_id = conn
+            .open_request("POST", "example.com", "/", &[], b"")
+            .unwrap();
+        let before = conn.streams[&stream_id].send_window;
+        let payload = [0, 4, 0x80, 0, 0, 0];
+        let mut frame = Vec::new();
+        encode_frame(FrameType::Settings, 0, 0, &payload, &mut frame).unwrap();
+        assert_eq!(conn.feed_bytes(&frame), Err(H2Error::FlowControlOverflow));
+        assert_eq!(
+            conn.remote_settings.initial_window_size,
+            DEFAULT_INITIAL_WINDOW_SIZE
+        );
+        assert_eq!(conn.streams[&stream_id].send_window, before);
+    }
+
+    #[test]
+    fn continuation_header_block_is_capped_across_frames() {
+        let mut conn = H2Connection::new();
+        conn.local_settings.max_header_list_size = 4;
+        let mut first = Vec::new();
+        encode_frame(FrameType::Headers, 0, 1, b"1234", &mut first).unwrap();
+        conn.feed_bytes(&first).unwrap();
+        let mut continuation = Vec::new();
+        encode_frame(FrameType::Continuation, 0, 1, b"5", &mut continuation).unwrap();
+        assert_eq!(
+            conn.feed_bytes(&continuation),
+            Err(H2Error::HeaderBlockTooLarge)
+        );
     }
 
     #[test]

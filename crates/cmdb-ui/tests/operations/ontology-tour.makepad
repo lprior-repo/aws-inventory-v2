@@ -16,16 +16,19 @@ sleep_frames 30
 snapshot tour-21-schema-kind
 click path=ontology_explore_0
 sleep_frames 120
-expect_text path=explore_status "15 resources · 25 relationships · 1 expanded · 17 loaded"
+expect_text path=explore_status "15 of 17 resources · 22 of 25 relationships · 1 expanded"
 expect_text path=inventory_workspace_title "Relationships"
 expect_text path=detail_name "checkout-private-3"
 sleep_frames 30
 snapshot tour-23-explorer-from-schema
 click path=ontology_tab
 sleep_frames 120
+expect_text path=ontology_relation_name_0 "In subnet"
+expect_text path=ontology_relation_count_0 "956"
 click path=ontology_relation_row_0
 sleep_frames 60
-expect_text path=ontology_relation_name_0 "IN_SUBNET"
+expect_text path=ontology_relation_title "EC2 · Instance — IN_SUBNET → EC2 · Subnet\nStated by the AWS API model · 356\nInferred from an exact identifier match · 300\nFrom a reviewed reference rule · 300"
+expect_text path=ontology_list_note "10 of 956 pairs"
 snapshot tour-22-schema-relation
 click path=table_tab
 key k ctrl
@@ -36,20 +39,20 @@ text "vpc-hub"
 expect_text path=detail_id "vpc-hub"
 click path=open_resource_graph
 sleep_frames 120
-expect_text path=explore_status "37 resources · 341 relationships · 1 expanded · 145 loaded"
+expect_text path=explore_status "37 of 145 resources · 51 of 341 relationships · 1 expanded"
 sleep_frames 30
 snapshot tour-24-explorer-hub
 click path=neighbour_add_0
 sleep_frames 60
-expect_text path=explore_status "58 resources · 341 relationships · 1 expanded · 145 loaded"
+expect_text path=explore_status "58 of 145 resources · 84 of 341 relationships · 1 expanded"
 click path=neighbour_add_0
 sleep_frames 150
-expect_text path=explore_status "82 resources · 365 relationships · 1 expanded · 169 loaded"
+expect_text path=explore_status "82 of 169 resources · 108 of 365 relationships · 1 expanded"
 sleep_frames 30
 snapshot tour-25-explorer-hub-more
 click path=explore_panel_toggle
 sleep_frames 30
-expect_text path=explore_status "82 resources · 365 relationships · 1 expanded · 169 loaded"
+expect_text path=explore_status "82 of 169 resources · 108 of 365 relationships · 1 expanded"
 snapshot tour-26-explorer-panel-closed
 click path=estate_tab
 sleep_frames 90
@@ -83,10 +86,10 @@ click path=open_resource_graph
 sleep_frames 120
 click path=explore_reset
 sleep_frames 60
-expect_text path=explore_status "37 resources · 341 relationships · 1 expanded · 145 loaded"
+expect_text path=explore_status "37 of 145 resources · 51 of 341 relationships · 1 expanded"
 click path=explore_panel_toggle
 sleep_frames 30
 resize 960 600
 sleep_frames 60
-expect_text path=explore_status "37 resources · 341 relationships · 1 expanded · 145 loaded"
+expect_text path=explore_status "37 of 145 resources · 51 of 341 relationships · 1 expanded"
 snapshot tour-30-explorer-compact

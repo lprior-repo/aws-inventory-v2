@@ -13,7 +13,7 @@ use makepad_widgets::*;
 
 use self::model::EstateModel;
 use crate::dag::motion::{Camera, Fade, MAX_STEP};
-use crate::dag::view::{MIN_SCALE, ViewTransform};
+use crate::dag::view::ViewTransform;
 use crate::dag::widget::paint_style::{
     advance_phase, change_requests_frame, flow_live, keeps_frames, selection_flow,
 };
@@ -45,6 +45,7 @@ script_mod! {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EstateState<'a> {
     Loading,
+    EmptyTags(&'a str),
     Failed(&'a str),
     FailedWithUnverified {
         error: &'a str,
@@ -144,9 +145,15 @@ pub struct EstateMap {
     #[rust]
     placed: Vec<Rect>,
     #[rust]
+    label_hits: Vec<input::LabelHit>,
+    #[rust]
     pointer: Option<DVec2>,
     #[rust]
     labels: Vec<paint::LabelSlot>,
+    #[rust]
+    label_bands: paint::LabelBands,
+    #[rust]
+    drawn_labels: Vec<paint::Placed>,
     #[rust]
     scope: Option<String>,
     #[rust]
@@ -183,9 +190,18 @@ fn sample_rows(estate: &Estate) -> Vec<crate::data::Row> {
         .collect()
 }
 
+pub fn empty_tags(query: &str) -> &'static str {
+    if query.trim().is_empty() {
+        "No tags recorded for these resources"
+    } else {
+        "No tags match this search"
+    }
+}
+
 fn estate_message(state: EstateState<'_>, estate: &Estate) -> String {
     match state {
         EstateState::Loading => "Loading estate…".to_owned(),
+        EstateState::EmptyTags(query) => empty_tags(query).to_owned(),
         EstateState::Failed(error) => {
             let mut message = error.to_owned();
             append_excluded(&mut message, estate.excluded);
@@ -229,7 +245,7 @@ fn estate_message(state: EstateState<'_>, estate: &Estate) -> String {
 
 impl EstateMap {
     pub fn set_estate(&mut self, cx: &mut Cx, estate: &Estate, state: EstateState<'_>) -> bool {
-        self.set_display(cx, estate, state, false, false)
+        self.set_display(cx, estate, state, false, false, model::fingerprint(estate))
     }
 
     pub fn set_display(
@@ -239,10 +255,10 @@ impl EstateMap {
         state: EstateState<'_>,
         all: bool,
         sample: bool,
+        fingerprint: u64,
     ) -> bool {
         self.message = estate_message(state, estate);
-        let fingerprint =
-            model::fingerprint(estate) ^ (u64::from(sample) << 63) ^ (u64::from(all) << 62);
+        let fingerprint = fingerprint ^ (u64::from(sample) << 63) ^ (u64::from(all) << 62);
         if fingerprint == self.model.fingerprint() {
             self.model.refresh_recent(crate::age::now_ms());
             self.redraw(cx);
@@ -259,7 +275,7 @@ impl EstateMap {
                 cached
             } else {
                 let display;
-                let input = if all || sample {
+                let input = if (all && !estate.records.is_empty()) || sample {
                     let mut view = Estate {
                         nodes: estate.nodes.clone(),
                         edges: estate.edges.clone(),
@@ -276,10 +292,13 @@ impl EstateMap {
                 EstateModel::build_with_fingerprint(input, fingerprint)
             };
         let old = std::mem::replace(&mut self.model, replacement);
-        if all && old.fingerprint() == (fingerprint ^ (1_u64 << 63)) {
+        if (all && old.fingerprint() == (fingerprint ^ (1_u64 << 63)))
+            || (crate::data::deployed_only() && !old.layout().edges().is_empty())
+        {
             self.alternate_layout = Some(old);
         }
         self.labels.clear();
+        self.label_hits.clear();
         self.lit = vec![false; self.model.layout().node_count()];
         self.hover = None;
         self.hover_fade = Fade::default();
@@ -355,7 +374,9 @@ impl EstateMap {
         if !area.is_valid(cx) || !area.clipped_rect(cx).contains(abs) {
             return None;
         }
-        self.model.key(input::hit(self, abs)?).map(str::to_owned)
+        self.model
+            .key(input::click_target(self, abs)?)
+            .map(str::to_owned)
     }
 
     pub fn selected_key(&self) -> Option<&str> {
@@ -420,8 +441,7 @@ impl EstateMap {
 
     fn min_scale(&self) -> f32 {
         let layout = self.model.layout();
-        ViewTransform::fit_scale(self.map_rect, layout.width(), layout.height())
-            .map_or(MIN_SCALE, |fit| fit.min(MIN_SCALE))
+        ViewTransform::zoom_floor(self.map_rect, layout.width(), layout.height())
     }
 
     fn bounded(&self, view: ViewTransform) -> ViewTransform {

@@ -133,12 +133,6 @@ const HOT_PATH_OPS: &[HotPathOp] = &[
     },
 ];
 
-#[cfg(feature = "generated-dispatch")]
-mod generated {
-    use super::*;
-    include!(concat!(env!("OUT_DIR"), "/generated_dispatch.rs"));
-}
-
 pub fn hot_path_operations() -> &'static [HotPathOp] {
     HOT_PATH_OPS
 }
@@ -150,21 +144,38 @@ fn lookup_hot_path(service: &str, operation: &str) -> Option<HotPathOp> {
         .find(|op| op.service == service && op.operation == operation)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Unsupported {
+    UnknownOperation,
+    RpcV2Cbor,
+}
+
+fn resolve_operation(service: &str, operation: &str) -> Result<HotPathOp, Unsupported> {
+    if let Some(op) = lookup_hot_path(service, operation) {
+        return Ok(op);
+    }
+    let op = crate::generated_dispatch::lookup(service, operation)
+        .ok_or(Unsupported::UnknownOperation)?;
+    let protocol = wire_protocol_for(op.protocol).ok_or(Unsupported::RpcV2Cbor)?;
+    Ok(HotPathOp {
+        service: op.service,
+        operation: op.operation,
+        signing_name: op.signing_name,
+        endpoint_prefix: if op.endpoint_prefix.is_empty() {
+            op.service
+        } else {
+            op.endpoint_prefix
+        },
+        protocol,
+        api_version: op.api_version,
+        target_prefix: (!op.target_prefix.is_empty()).then_some(op.target_prefix),
+        http_method: op.method,
+        request_uri: op.uri,
+    })
+}
+
 pub fn supports(service: &str, operation: &str) -> bool {
-    if lookup_hot_path(service, operation).is_some()
-        || crate::generated_dispatch::lookup(service, operation)
-            .is_some_and(|op| wire_protocol_for(op.protocol).is_some())
-    {
-        return true;
-    }
-    #[cfg(feature = "generated-dispatch")]
-    {
-        return generated::supports(service, operation);
-    }
-    #[cfg(not(feature = "generated-dispatch"))]
-    {
-        false
-    }
+    resolve_operation(service, operation).is_ok()
 }
 
 pub fn invoke<'a>(
@@ -173,53 +184,17 @@ pub fn invoke<'a>(
     operation: &'a str,
     input: Value,
 ) -> InvokeFuture<'a> {
-    if let Some(op) = lookup_hot_path(service, operation) {
-        return Box::pin(invoke_hot_path(context, op, input));
-    }
-    if let Some(gen_op) = crate::generated_dispatch::lookup(service, operation) {
-        let Some(protocol) = wire_protocol_for(gen_op.protocol) else {
-            let service_owned = service.to_owned();
-            let operation_owned = operation.to_owned();
-            return Box::pin(async move {
-                Err(SdkServiceError::invalid_input(format!(
-                    "unsupported fast-path protocol rpc-v2-cbor for {service_owned}:{operation_owned}"
-                )))
-            });
-        };
-        let hot = HotPathOp {
-            service: gen_op.service,
-            operation: gen_op.operation,
-            signing_name: gen_op.signing_name,
-            endpoint_prefix: if gen_op.endpoint_prefix.is_empty() {
-                gen_op.service
-            } else {
-                gen_op.endpoint_prefix
-            },
-            protocol,
-            api_version: gen_op.api_version,
-            target_prefix: if gen_op.target_prefix.is_empty() {
-                None
-            } else {
-                Some(gen_op.target_prefix)
-            },
-            http_method: gen_op.method,
-            request_uri: gen_op.uri,
-        };
-        return Box::pin(invoke_hot_path(context, hot, input));
-    }
-    #[cfg(feature = "generated-dispatch")]
-    {
-        return generated::invoke(context, service, operation, input);
-    }
-    #[cfg(not(feature = "generated-dispatch"))]
-    {
-        let service_owned = service.to_owned();
-        let operation_owned = operation.to_owned();
-        Box::pin(async move {
+    match resolve_operation(service, operation) {
+        Ok(op) => Box::pin(invoke_hot_path(context, op, input)),
+        Err(reason) => Box::pin(async move {
+            let detail = match reason {
+                Unsupported::UnknownOperation => "AWS operation",
+                Unsupported::RpcV2Cbor => "protocol rpc-v2-cbor for",
+            };
             Err(SdkServiceError::invalid_input(format!(
-                "unsupported fast-path AWS operation {service_owned}:{operation_owned}"
+                "unsupported fast-path {detail} {service}:{operation}"
             )))
-        })
+        }),
     }
 }
 
@@ -1852,6 +1827,17 @@ mod tests {
 mod generated_table_tests {
     use super::supports;
     use crate::generated_dispatch::{GENERATED_OP_COUNT, GENERATED_SERVICE_COUNT, lookup};
+
+    #[test]
+    fn all_generated_operations_resolve_through_the_same_protocol_gate() {
+        use crate::generated_dispatch::PACKED_OPS;
+        for packed in &PACKED_OPS {
+            let op = packed.to_generated_op();
+            let supported = super::lookup_hot_path(op.service, op.operation).is_some()
+                || super::wire_protocol_for(op.protocol).is_some();
+            assert_eq!(supports(op.service, op.operation), supported, "{}:{}", op.service, op.operation);
+        }
+    }
 
     #[test]
     fn full_344_service_2417_op_dispatch_table_is_wired() {

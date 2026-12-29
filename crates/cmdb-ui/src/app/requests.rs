@@ -40,7 +40,13 @@ impl App {
         }
         let result = self.worker.as_ref().map_or_else(
             || Err("inventory worker is not running".to_owned()),
-            |worker| worker.refresh(filter.clone()),
+            |worker| {
+                if crate::data::deployed_only() && !self.estate_reload_pending {
+                    worker.filter_rows(filter.clone())
+                } else {
+                    worker.refresh(filter.clone())
+                }
+            },
         );
         if result.is_err() {
             self.retry_worker = self.worker.as_ref().is_none_or(DataWorker::is_closed);
@@ -58,6 +64,17 @@ impl App {
             self.sync_filter_inputs(cx, &accepted_filter);
         } else {
             self.map_history.clear();
+            if crate::data::deployed_only() {
+                self.topology_worker.set_deployment_count(None);
+                if previous
+                    .as_ref()
+                    .is_some_and(|old| old.class != filter.class)
+                {
+                    self.invalidate_topology_scope();
+                    self.reset_explorer(cx);
+                    self.explore_failed = None;
+                }
+            }
             let current = self
                 .table(cx)
                 .borrow::<ResourceTable>()
@@ -69,6 +86,7 @@ impl App {
             }
             self.reset_copy_feedback(cx);
         }
+        self.sync_overview_rows(cx);
         self.refresh(cx);
         accepted
     }

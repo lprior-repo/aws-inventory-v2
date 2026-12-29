@@ -84,7 +84,7 @@ fn public_findings_are_evidence_only_and_keep_their_stable_ids()
         Some(30),
         ProtectionState::Unprotected,
     )?;
-    let assessment = evaluate_webs04(&[io2.clone(), unmounted.clone()])?;
+    let baseline = evaluate_webs04(&[io2.clone(), unmounted.clone()])?;
     let missing_iops = EbsVolumeInput {
         evidence: inventory_assessment::waste::webs04::VolumeEvidence {
             observed_iops_p95: None,
@@ -159,6 +159,8 @@ fn public_findings_are_evidence_only_and_keep_their_stable_ids()
         .collect();
     assert_eq!(io2_periods, [1, 2]);
     let assessment = evaluate_webs04(&[io2.clone(), unmounted.clone()])?;
+    assert_eq!(baseline.findings, assessment.findings);
+    assert_eq!(baseline.missing_producers, assessment.missing_producers);
     let findings = &assessment.findings;
     assert_eq!(findings.len(), 3);
     assert_eq!(assessment.finding_log.len(), 3);

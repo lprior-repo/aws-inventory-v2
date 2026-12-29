@@ -122,7 +122,7 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
         ApiOnly::EcsGatewayRoute => [ListGatewayRoutes, DescribeGatewayRoute],
     },
     "kms" => {
-        KMS::Key => [ListKeys],
+        KMS::Key => [ListKeys, DescribeKey],
         KMS::Alias => [ListAliases],
         ApiOnly::KMSKeyPolicy => [ListKeyPolicies],
         ApiOnly::KmsCustomKeyStore => [DescribeCustomKeyStores],

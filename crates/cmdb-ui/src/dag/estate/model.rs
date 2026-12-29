@@ -6,6 +6,7 @@ use crate::age::{now_ms, recently_changed};
 use crate::data::{Estate, Row};
 use inventory_assessment::evidence::estate::EstateDisposition;
 
+pub(super) const HUB_DEGREE: usize = 10;
 const PALETTE: [u32; 11] = [
     0x6f9fd8, 0xd2b06e, 0x6fbf9a, 0xd48c8c, 0xa696d4, 0x6fb5c2, 0xd4a072, 0x9ebd7d, 0xc69ab8,
     0x8e9ed6, 0xbcb27e,
@@ -36,6 +37,7 @@ pub struct EstateModel {
     layout: EstateLayout,
     keys: Vec<String>,
     labels: Vec<String>,
+    hub_labels: HashMap<usize, String>,
     kinds: Vec<String>,
     tips: Vec<String>,
     colors: Vec<u32>,
@@ -132,6 +134,23 @@ impl EstateModel {
             })
             .collect();
         let labels: Vec<String> = rows.iter().map(label_of).collect();
+        let hub_labels = rows
+            .iter()
+            .zip(&labels)
+            .enumerate()
+            .filter_map(|(node, (row, label))| {
+                let degree = layout.degree(node);
+                if degree < HUB_DEGREE {
+                    return None;
+                }
+                let unit = if row.kind == "AWS::Tags::SharedTag" {
+                    "resources"
+                } else {
+                    "links"
+                };
+                Some((node, format!("{degree} {unit} · {label}")))
+            })
+            .collect();
         let kinds: Vec<String> = rows
             .iter()
             .map(|row| {
@@ -169,6 +188,7 @@ impl EstateModel {
             captions,
             keys: rows.iter().map(|row| row.key.clone()).collect(),
             labels,
+            hub_labels,
             kinds,
             tips,
             index,
@@ -197,6 +217,12 @@ impl EstateModel {
 
     pub fn label(&self, node: usize) -> &str {
         self.labels.get(node).map_or("", String::as_str)
+    }
+
+    pub(super) fn map_label(&self, node: usize) -> &str {
+        self.hub_labels
+            .get(&node)
+            .map_or_else(|| self.label(node), String::as_str)
     }
 
     pub fn kind(&self, node: usize) -> &str {

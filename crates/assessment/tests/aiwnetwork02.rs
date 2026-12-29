@@ -1293,16 +1293,8 @@ fn rejected_case_immediately_after_success_has_no_stale_result() {
     }
 }
 
-#[derive(Debug)]
-enum BatchDiagnostic {
-    Batch(BatchError),
-    NonCanonicalOrder,
-    WrongLength,
-    MissingSavings,
-}
-
 #[test]
-fn duplicate_batch_collapses_and_reordering_is_canonical() -> Result<(), BatchDiagnostic> {
+fn duplicate_batch_collapses_and_reordering_is_canonical() -> Result<(), BatchError> {
     let nat = input(NAT);
     let endpoint = input_for_subject(
         ENDPOINT,
@@ -1311,20 +1303,15 @@ fn duplicate_batch_collapses_and_reordering_is_canonical() -> Result<(), BatchDi
             ..SUBJECT
         },
     );
-    let forward = assess_batch(&[nat, endpoint, nat]).map_err(BatchDiagnostic::Batch)?;
-    let reverse = assess_batch(&[endpoint, nat, endpoint]).map_err(BatchDiagnostic::Batch)?;
-    if forward != reverse {
-        return Err(BatchDiagnostic::NonCanonicalOrder);
-    }
-    if forward.len() != 2 {
-        return Err(BatchDiagnostic::WrongLength);
-    }
-    if forward
-        .iter()
-        .any(|assessment| assessment.savings_minor().is_none())
-    {
-        return Err(BatchDiagnostic::MissingSavings);
-    }
+    let forward = assess_batch(&[nat, endpoint, nat])?;
+    let reverse = assess_batch(&[endpoint, nat, endpoint])?;
+    assert_eq!(forward, reverse);
+    assert_eq!(forward.len(), 2);
+    assert!(
+        forward
+            .iter()
+            .all(|assessment| assessment.savings_minor().is_some())
+    );
     Ok(())
 }
 

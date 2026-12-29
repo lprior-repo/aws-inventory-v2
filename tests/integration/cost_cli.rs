@@ -371,11 +371,13 @@ fn manifest_selection_uses_exact_native_filenames() -> Result {
     let dir = ExportDir::new()?;
     let metadata = dir.path().join(format!("metadata/BILLING_PERIOD={PERIOD}"));
     dir.manifest(&[], 0)?;
-    std::fs::rename(
-        metadata.join("cost-export-Manifest.json"),
-        metadata.join(OsStr::from_bytes(b"\xff-Manifest.json")),
-    )?;
-    std::fs::write(metadata.join(OsStr::from_bytes(b"\xfe-unrelated")), b"")?;
+    let (candidate, unrelated) = if cfg!(target_os = "macos") {
+        (OsStr::new("費用-Manifest.json"), OsStr::new("費用-unrelated"))
+    } else {
+        (OsStr::from_bytes(b"\xff-Manifest.json"), OsStr::from_bytes(b"\xfe-unrelated"))
+    };
+    std::fs::rename(metadata.join("cost-export-Manifest.json"), metadata.join(candidate))?;
+    std::fs::write(metadata.join(unrelated), b"")?;
     check_eq!(read_export(&dir.path(), PERIOD)?.claimed_rows, 0);
 
     dir.manifest(&[], 0)?;
@@ -601,6 +603,15 @@ async fn the_binary_writes_the_report_once_and_refusals_write_nothing() -> Resul
         String::from_utf8(unset.stderr)?.contains("(db_unavailable)"),
         "db refusal"
     );
+
+    let unavailable = binary(&dir, &["--database-env", "COST_TEST_DATABASE_URL"])
+        .env("COST_TEST_DATABASE_URL", "postgres://sample@127.0.0.1:9/test?sslmode=invalid-option")
+        .output()?;
+    check_eq!(unavailable.status.code(), Some(1));
+    check!(unavailable.stdout.is_empty(), "a refusal wrote to stdout");
+    let diagnostic = String::from_utf8(unavailable.stderr)?;
+    check!(diagnostic.contains("PostgreSQL operation failed"), "database diagnostic");
+    check!(!diagnostic.contains("invalid-option"), "database parameter disclosed");
 
     for period in ["2026-13", "2026-1", "202601", "26-01"] {
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_aws-inventory"))

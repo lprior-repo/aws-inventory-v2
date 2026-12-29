@@ -9,7 +9,9 @@ policies! {
                 .tags("tags")
                 .scope(Scope::Account),
         ];
-        selectors [DescribeSavingsPlanRates, ReturnSavingsPlan];
+        selectors [
+            DescribeSavingsPlanRates, ReturnSavingsPlan,
+        ];
         rules {
             defer ListTagsForResource => "Tag-only observation must join the originating resource identity with complete-snapshot semantics, not be persisted as a separate resource. Required request members: resourceArn. Pinned purpose: Lists the tags for the specified resource.";
             deny Mutating => [CreateSavingsPlan, DeleteQueuedSavingsPlan, TagResource, UntagResource];
@@ -22,7 +24,9 @@ policies! {
             arn("ListScheduleGroups", "ScheduleGroups", "Arn"),
             arn("ListSchedules", "Schedules", "Arn"),
         ];
-        selectors [GetSchedule, GetScheduleGroup];
+        selectors [
+            GetSchedule, GetScheduleGroup,
+        ];
         rules {
             defer ListTagsForResource => "Tag-only observation must join the originating resource identity with complete-snapshot semantics, not be persisted as a separate resource. Required request members: ResourceArn. Pinned purpose: Lists the tags associated with the Scheduler resource.";
             deny Mutating => [
@@ -44,8 +48,8 @@ policies! {
                 .tags("Tags"),
         ];
         selectors [
-            DescribeCodeBinding, DescribeDiscoverer, DescribeRegistry, DescribeSchema,
-            GetCodeBindingSource, GetDiscoveredSchema, ListSchemaVersions, SearchSchemas,
+            DescribeCodeBinding, DescribeDiscoverer, DescribeRegistry, DescribeSchema, GetCodeBindingSource,
+            GetDiscoveredSchema, ListSchemaVersions, SearchSchemas,
         ];
         rules {
             defer GetResourcePolicy => "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members Policy, RevisionId. Pinned request/ownership contract: Retrieves the resource-based policy attached to a given registry.";
@@ -66,19 +70,17 @@ policies! {
                 .tags("Tags"),
         ];
         selectors [
-            DescribeSecret, GetResourcePolicy, ListResourcePolicies, ListSecretVersionIds,
-            ReplicateSecretToRegions, ValidateResourcePolicy,
+            DescribeSecret, GetResourcePolicy, ListResourcePolicies, ListSecretVersionIds, ValidateResourcePolicy,
         ];
         rules {
             deny Mutating => [
                 AssociateCrossAccountReplica, CancelRotateSecret, CreateSecret, DeleteResourcePolicy,
                 DeleteSecret, DisassociateCrossAccountReplica, PutResourcePolicy, PutSecretValue,
                 RemoveRegionsFromReplication, RestoreSecret, RotateSecret, StopReplicationToReplica,
-                TagResource, UntagResource, UpdateSecret, UpdateSecretVersionStage,
-            ];
+                TagResource, UntagResource, UpdateSecret, UpdateSecretVersionStage, ReplicateSecretToRegions];
             deny Secret => [BatchGetSecretValue, GetSecretValue];
             deny Content => [GetRandomPassword];
-        }
+}
     }
 
     "security-ir" {
@@ -86,20 +88,19 @@ policies! {
             arn("ListMemberships", "items", "membershipArn").lower(),
         ];
         selectors [
-            BatchGetMemberAccountDetails, CloseCase, GetFindingMetrics, GetMembership,
-            ListCaseEdits, ListComments, ListInvestigations,
+            BatchGetMemberAccountDetails, GetFindingMetrics, GetMembership, ListCaseEdits, ListComments,
+            ListInvestigations,
         ];
         rules {
             defer ListTagsForResource => "Tag-only observation must join the originating resource identity with complete-snapshot semantics, not be persisted as a separate resource. Required request members: resourceArn. Pinned purpose: Returns currently configured tags on a resource.";
             deny Mutating => [
                 CancelMembership, CreateCase, CreateCaseComment, CreateMembership, SendFeedback,
                 TagResource, UntagResource, UpdateCase, UpdateCaseComment, UpdateCaseStatus,
-                UpdateMembership, UpdateResolverType,
-            ];
+                UpdateMembership, UpdateResolverType, CloseCase];
             deny Content => [
                 GetCase, GetCaseAttachmentDownloadUrl, GetCaseAttachmentUploadUrl, ListCases,
             ];
-        }
+}
     }
 
     "securityagent" {
@@ -114,18 +115,14 @@ policies! {
             key("ListTargetDomains", "targetDomainSummaries", &["targetDomainId"]).lower(),
         ];
         selectors [
-            BatchGetAgentSpaces, BatchGetArtifactMetadata, BatchGetCodeReviewJobTasks,
-            BatchGetCodeReviewJobs, BatchGetCodeReviews, BatchGetFindings, BatchGetPentestJobTasks,
-            BatchGetPentestJobs, BatchGetPentests, BatchGetSecurityRequirements,
-            BatchGetTargetDomains, BatchGetThreatModelJobTasks, BatchGetThreatModelJobs,
-            BatchGetThreatModels, BatchGetThreats, DescribePrivateConnection, GetApplication,
-            GetArtifact, GetIntegration, GetSecurityRequirementPack, InitiateProviderRegistration,
-            ListActorMessages, ListArtifacts, ListCodeReviewJobTasks,
-            ListCodeReviewJobsForCodeReview, ListCodeReviews, ListDiscoveredEndpoints, ListFindings,
-            ListIntegratedResources, ListMemberships, ListPentestJobTasks,
-            ListPentestJobsForPentest, ListPentests, ListSecurityRequirements,
-            ListThreatModelJobTasks, ListThreatModelJobs, ListThreatModels, ListThreats,
-            VerifyTargetDomain,
+            BatchGetAgentSpaces, BatchGetArtifactMetadata, BatchGetCodeReviewJobTasks, BatchGetCodeReviewJobs, BatchGetCodeReviews,
+            BatchGetFindings, BatchGetPentestJobTasks, BatchGetPentestJobs, BatchGetPentests, BatchGetSecurityRequirements,
+            BatchGetTargetDomains, BatchGetThreatModelJobTasks, BatchGetThreatModelJobs, BatchGetThreatModels, BatchGetThreats,
+            DescribePrivateConnection, GetApplication, GetArtifact, GetIntegration, GetSecurityRequirementPack,
+            ListActorMessages, ListArtifacts, ListCodeReviewJobTasks, ListCodeReviewJobsForCodeReview, ListCodeReviews,
+            ListDiscoveredEndpoints, ListFindings, ListIntegratedResources, ListMemberships, ListPentestJobTasks,
+            ListPentestJobsForPentest, ListPentests, ListSecurityRequirements, ListThreatModelJobTasks, ListThreatModelJobs,
+            ListThreatModels, ListThreats,
         ];
         tags [ListTagsForResource];
         rules {
@@ -143,9 +140,8 @@ policies! {
                 UntagResource, UpdateAgentSpace, UpdateApplication, UpdateCodeReview, UpdateFinding,
                 UpdateIntegratedResources, UpdateIntegration, UpdatePentest,
                 UpdatePrivateConnectionCertificate, UpdateSecurityRequirementPack, UpdateTargetDomain,
-                UpdateThreat, UpdateThreatModel, ResumePentestJob,
-            ];
-        }
+                UpdateThreat, UpdateThreatModel, ResumePentestJob, InitiateProviderRegistration, VerifyTargetDomain];
+}
     }
 
     "securityhub" {
@@ -171,14 +167,11 @@ policies! {
             key("ListOrganizationAdminAccounts", "AdminAccounts", &["AccountId"]),
         ];
         selectors [
-            BatchGetAutomationRules, BatchGetConfigurationPolicyAssociations,
-            BatchGetSecurityControls, BatchGetStandardsControlAssociations,
-            DescribeStandardsControls, GenerateRecommendedPolicyV2, GetAggregatorV2,
-            GetAutomationRuleV2, GetConfigurationPolicy, GetConfigurationPolicyAssociation,
+            BatchGetAutomationRules, BatchGetConfigurationPolicyAssociations, BatchGetSecurityControls, BatchGetStandardsControlAssociations, DescribeStandardsControls,
+            GenerateRecommendedPolicyV2, GetAggregatorV2, GetAutomationRuleV2, GetConfigurationPolicy, GetConfigurationPolicyAssociation,
             GetConnector, GetConnectorV2, GetExportJobV2, GetFindingAggregator, GetFindingsTrendsV2,
-            GetInsightResults, GetMembers, GetRecommendedPolicyV2, GetResourcesStatisticsV2,
-            GetResourcesTrendsV2, GetSecurityControlDefinition, GetSoftwareResourcesV2,
-            GetSoftwareStatisticsV2, InviteMembers, ListExposuresByRemediationV2,
+            GetInsightResults, GetMembers, GetRecommendedPolicyV2, GetResourcesStatisticsV2, GetResourcesTrendsV2,
+            GetSecurityControlDefinition, GetSoftwareResourcesV2, GetSoftwareStatisticsV2, ListExposuresByRemediationV2,
         ];
         adjust [Adjustment::SecurityHub];
         rules {
@@ -213,22 +206,23 @@ policies! {
                 UpdateActionTarget, UpdateAggregatorV2, UpdateAutomationRuleV2,
                 UpdateConfigurationPolicy, UpdateConnector, UpdateConnectorV2, UpdateFindingAggregator,
                 UpdateFindings, UpdateInsight, UpdateOrganizationConfiguration, UpdateSecurityControl,
-                UpdateSecurityHubConfiguration, UpdateStandardsControl,
-            ];
+                UpdateSecurityHubConfiguration, UpdateStandardsControl, InviteMembers];
             deny Content => [
                 GetFindingHistory, GetFindingStatisticsV2, GetFindingsV2, GetRemediationsV2,
                 GetResourcesV2, GetSoftwareV2,
             ];
             deny Secret => [GetFindings];
             deny ReferenceData => [ListSecurityControlDefinitions];
-        }
+}
     }
 
     "securitylake" {
         calls [
             arn("ListSubscribers", "subscribers", "subscriberArn").lower(),
         ];
-        selectors [GetSubscriber];
+        selectors [
+            GetSubscriber,
+        ];
         rules {
             defer GetDataLakeExceptionSubscription => "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members subscriptionProtocol, notificationEndpoint, exceptionTimeToLive. Pinned request/ownership contract: Retrieves the protocol and endpoint that were provided when subscribing to Amazon SNS topics for exception notifications.";
             defer GetDataLakeOrganizationConfiguration => "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members autoEnableNewAccount. Pinned request/ownership contract: Retrieves the configuration that will be automatically set up for accounts added to the organization after the organization has onboarded to Amazon Security Lake. This API does not take input parameters.";
@@ -254,16 +248,14 @@ policies! {
             arn("ListApplications", "Applications", "ApplicationId"),
         ];
         selectors [
-            GetApplication, GetApplicationPolicy, GetCloudFormationTemplate,
-            ListApplicationDependencies, ListApplicationVersions, UnshareApplication,
+            GetApplication, GetApplicationPolicy, GetCloudFormationTemplate, ListApplicationDependencies, ListApplicationVersions,
         ];
         rules {
             deny Mutating => [
                 CreateApplication, CreateApplicationVersion, CreateCloudFormationChangeSet,
                 CreateCloudFormationTemplate, DeleteApplication, PutApplicationPolicy,
-                UpdateApplication,
-            ];
-        }
+                UpdateApplication, UnshareApplication];
+}
     }
 
     "service-catalog" {
@@ -277,17 +269,11 @@ policies! {
                     "self")])]),
         ];
         selectors [
-            DescribeConstraint, DescribeCopyProductStatus, DescribePortfolio,
-            DescribePortfolioShareStatus, DescribePortfolioShares, DescribeProductView,
-            DescribeProvisionedProductPlan, DescribeRecord, DescribeServiceAction,
-            DescribeServiceActionExecutionParameters, DescribeTagOption, ListBudgetsForResource,
-            ListLaunchPaths, ListOrganizationPortfolioAccess, ListPortfolioAccess,
-            ListPortfoliosForProduct, ListProvisioningArtifacts,
-            ListProvisioningArtifactsForServiceAction, ListResourcesForTagOption,
-            ListServiceActionsForProvisioningArtifact, ListStackInstancesForProvisionedProduct,
-            NotifyProvisionProductEngineWorkflowResult,
-            NotifyTerminateProvisionedProductEngineWorkflowResult,
-            NotifyUpdateProvisionedProductEngineWorkflowResult,
+            DescribeConstraint, DescribeCopyProductStatus, DescribePortfolio, DescribePortfolioShareStatus, DescribePortfolioShares,
+            DescribeProductView, DescribeProvisionedProductPlan, DescribeRecord, DescribeServiceAction, DescribeServiceActionExecutionParameters,
+            DescribeTagOption, ListBudgetsForResource, ListLaunchPaths, ListOrganizationPortfolioAccess, ListPortfolioAccess,
+            ListPortfoliosForProduct, ListProvisioningArtifacts, ListProvisioningArtifactsForServiceAction, ListResourcesForTagOption, ListServiceActionsForProvisioningArtifact,
+            ListStackInstancesForProvisionedProduct,
         ];
         adjust [Adjustment::PageSize("ListPortfolios", 20)];
         rules {
@@ -323,9 +309,8 @@ policies! {
                 ProvisionProduct, RejectPortfolioShare, TerminateProvisionedProduct, UpdateConstraint,
                 UpdatePortfolio, UpdatePortfolioShare, UpdateProduct, UpdateProvisionedProduct,
                 UpdateProvisionedProductProperties, UpdateProvisioningArtifact, UpdateServiceAction,
-                UpdateTagOption,
-            ];
-        }
+                UpdateTagOption, NotifyProvisionProductEngineWorkflowResult, NotifyTerminateProvisionedProductEngineWorkflowResult, NotifyUpdateProvisionedProductEngineWorkflowResult];
+}
     }
 
     "service-catalog-appregistry" {
@@ -334,8 +319,8 @@ policies! {
             arn("ListAttributeGroups", "attributeGroups", "arn").lower(),
         ];
         selectors [
-            GetApplication, GetAssociatedResource, GetAttributeGroup, ListAssociatedAttributeGroups,
-            ListAssociatedResources, ListAttributeGroupsForApplication, SyncResource,
+            GetApplication, GetAssociatedResource, GetAttributeGroup, ListAssociatedAttributeGroups, ListAssociatedResources,
+            ListAttributeGroupsForApplication,
         ];
         rules {
             defer GetConfiguration => "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members configuration. Pinned request/ownership contract: Retrieves a TagKey configuration from an account.";
@@ -344,9 +329,8 @@ policies! {
                 AssociateAttributeGroup, AssociateResource, CreateApplication, CreateAttributeGroup,
                 DeleteApplication, DeleteAttributeGroup, DisassociateAttributeGroup,
                 DisassociateResource, PutConfiguration, TagResource, UntagResource, UpdateApplication,
-                UpdateAttributeGroup,
-            ];
-        }
+                UpdateAttributeGroup, SyncResource];
+}
     }
 
     "service-quotas" {
@@ -355,10 +339,8 @@ policies! {
                 .input(&[Input::String("QuotaRequestedAtLevel", "ALL")]),
         ];
         selectors [
-            GetAWSDefaultServiceQuota, GetQuotaUtilizationReport, GetRequestedServiceQuotaChange,
-            GetServiceQuota, GetServiceQuotaIncreaseRequestFromTemplate,
-            ListAWSDefaultServiceQuotas, ListRequestedServiceQuotaChangeHistoryByQuota,
-            ListServiceQuotas,
+            GetAWSDefaultServiceQuota, GetQuotaUtilizationReport, GetRequestedServiceQuotaChange, GetServiceQuota, GetServiceQuotaIncreaseRequestFromTemplate,
+            ListAWSDefaultServiceQuotas, ListRequestedServiceQuotaChangeHistoryByQuota, ListServiceQuotas,
         ];
         tags [ListTagsForResource];
         rules {
@@ -414,10 +396,8 @@ policies! {
                 &["TemplateName"]),
         ];
         selectors [
-            DescribeConfigurationSet, DescribeReceiptRule, DescribeReceiptRuleSet,
-            GetIdentityDkimAttributes, GetIdentityMailFromDomainAttributes,
-            GetIdentityNotificationAttributes, GetIdentityPolicies, ListIdentityPolicies,
-            ReorderReceiptRuleSet, VerifyDomainDkim, VerifyEmailAddress,
+            DescribeConfigurationSet, DescribeReceiptRule, DescribeReceiptRuleSet, GetIdentityDkimAttributes, GetIdentityMailFromDomainAttributes,
+            GetIdentityNotificationAttributes, GetIdentityPolicies, ListIdentityPolicies, VerifyDomainDkim, VerifyEmailAddress,
         ];
         adjust [Adjustment::ExcludeMembers("ListCustomVerificationEmailTemplates", &["CustomVerificationEmailTemplates.FromEmailAddress"])];
         rules {
@@ -447,9 +427,8 @@ policies! {
             deny Mutating => [
                 UpdateConfigurationSetReputationMetricsEnabled, UpdateConfigurationSetSendingEnabled,
                 UpdateConfigurationSetTrackingOptions, UpdateCustomVerificationEmailTemplate,
-                UpdateReceiptRule, UpdateTemplate, VerifyDomainIdentity, VerifyEmailIdentity,
-            ];
-        }
+                UpdateReceiptRule, UpdateTemplate, VerifyDomainIdentity, VerifyEmailIdentity, ReorderReceiptRuleSet];
+}
     }
 
     "sesv2" {
@@ -477,12 +456,10 @@ policies! {
             key("ListRecommendations", "Recommendations", &["ResourceArn", "Type"]),
         ];
         selectors [
-            BatchGetMetricData, GetBlacklistReports, GetConfigurationSet,
-            GetConfigurationSetEventDestinations, GetContactList, GetDedicatedIp,
-            GetDedicatedIpPool, GetDeliverabilityTestReport, GetDomainDeliverabilityCampaign,
-            GetDomainStatisticsReport, GetEmailAddressInsights, GetEmailIdentity,
-            GetEmailIdentityPolicies, GetExportJob, GetImportJob, GetMultiRegionEndpoint,
-            GetReputationEntity, GetTenant, ListDomainDeliverabilityCampaigns, ListResourceTenants,
+            BatchGetMetricData, GetBlacklistReports, GetConfigurationSet, GetConfigurationSetEventDestinations, GetContactList,
+            GetDedicatedIp, GetDedicatedIpPool, GetDeliverabilityTestReport, GetDomainDeliverabilityCampaign, GetDomainStatisticsReport,
+            GetEmailAddressInsights, GetEmailIdentity, GetEmailIdentityPolicies, GetExportJob, GetImportJob,
+            GetMultiRegionEndpoint, GetReputationEntity, GetTenant, ListDomainDeliverabilityCampaigns, ListResourceTenants,
             ListTenantResources,
         ];
         adjust [Adjustment::ExcludeMembers("ListCustomVerificationEmailTemplates", &["CustomVerificationEmailTemplates.FromEmailAddress"]), Adjustment::ExcludeMembers("ListDeliverabilityTestReports", &["DeliverabilityTestReports.FromEmailAddress"]), Adjustment::PageSize("ListMultiRegionEndpoints", 100)];
@@ -537,7 +514,9 @@ policies! {
             arn("ListProtections", "Protections", "ProtectionArn").scope(Scope::Account),
             key("ListAttacks", "AttackSummaries", &["AttackId"]).scope(Scope::Account),
         ];
-        selectors [DescribeAttack, DescribeProtectionGroup, ListResourcesInProtectionGroup];
+        selectors [
+            DescribeAttack, DescribeProtectionGroup, ListResourcesInProtectionGroup,
+        ];
         rules {
             defer DescribeAttackStatistics => "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members TimeRange, DataItems. Pinned request/ownership contract: Provides information about the number and type of attacks Shield has detected in the last year for all resources that belong to your account, regardless of whether you've defined Shield protections for them. This operation is available to Shield customers as well as to Shield Advanced customers. The operation returns data for the time range of midnight UTC, one year ago, to midnight UTC, today. For example, if the current time is 2020-10-26 15:39";
             defer DescribeDRTAccess => "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members RoleArn, LogBucketList. Pinned request/ownership contract: Returns the current role and list of Amazon S3 log buckets used by the Shield Response Team (SRT) to access your Amazon Web Services account while assisting with attack mitigation.";
@@ -568,8 +547,8 @@ policies! {
             key("ListSigningJobs", "jobs", &["jobId"]).lower(),
         ];
         selectors [
-            DescribeSigningJob, GetRevocationStatus, GetSigningPlatform, GetSigningProfile,
-            ListProfilePermissions, SignPayload,
+            DescribeSigningJob, GetRevocationStatus, GetSigningPlatform, GetSigningProfile, ListProfilePermissions,
+            SignPayload,
         ];
         rules {
             defer ListTagsForResource => "Tag-only observation must join the originating resource identity with complete-snapshot semantics, not be persisted as a separate resource. Required request members: resourceArn. Pinned purpose: Returns a list of the tags associated with a signing profile resource.";
@@ -608,7 +587,9 @@ policies! {
     }
 
     "simpledbv2" {
-        selectors [GetExport];
+        selectors [
+            GetExport,
+        ];
         rules {
             defer ListExports => "Service route is unconfirmed: the pinned endpoint tests publish only the us-east-1 exception https://sdb.amazonaws.com in the commercial partition, so no published case confirms the regional template https://sdb.{region}.amazonaws.com. Must gain a published commercial-partition regional case or a reviewed routing overlay before enabling; no unverified host is called. Response members exportSummaries (exportArn, exportStatus, requestedAt, domainName), nextToken. Pinned purpose: Lists all exports that were created.";
             deny Mutating => [StartDomainExport];
@@ -621,8 +602,8 @@ policies! {
             arn("ListTasks", "tasks", "taskArn").lower().tags("tags"),
         ];
         selectors [
-            DescribeDevice, DescribeDeviceEc2Instances, DescribeExecution, DescribeTask,
-            ListDeviceResources, ListExecutions,
+            DescribeDevice, DescribeDeviceEc2Instances, DescribeExecution, DescribeTask, ListDeviceResources,
+            ListExecutions,
         ];
         rules {
             defer ListTagsForResource => "Tag-only observation must join the originating resource identity with complete-snapshot semantics, not be persisted as a separate resource. Required request members: resourceArn. Pinned purpose: Returns a list of tags for a managed device or task.";
@@ -636,9 +617,8 @@ policies! {
             key("ListLongTermPricing", "LongTermPricingEntries", &["LongTermPricingId"]),
         ];
         selectors [
-            DescribeAddress, DescribeCluster, DescribeJob, DescribeReturnShippingLabel,
-            GetJobManifest, GetJobUnlockCode, GetSoftwareUpdates, ListClusterJobs,
-            ListServiceVersions,
+            DescribeAddress, DescribeCluster, DescribeJob, DescribeReturnShippingLabel, GetJobManifest,
+            GetJobUnlockCode, GetSoftwareUpdates, ListClusterJobs, ListServiceVersions,
         ];
         rules {
             defer ListJobs => "The modeled US endpoints return jobs from all US Regions; regional persistence would misattribute and duplicate them. A geography-aware identity/scope contract is required.";
@@ -659,12 +639,9 @@ policies! {
             arn("ListLinkedWhatsAppBusinessAccounts", "linkedAccounts", "arn").lower(),
         ];
         selectors [
-            DeprecateWhatsAppFlow, GetLinkedWhatsAppBusinessAccount,
-            GetLinkedWhatsAppBusinessAccountPhoneNumber, GetWhatsAppBusinessPublicKey,
-            GetWhatsAppCallPermission, GetWhatsAppFlow, GetWhatsAppFlowPreview,
-            GetWhatsAppMessageMedia, GetWhatsAppMessageTemplate, ListWhatsAppFlowAssets,
-            ListWhatsAppFlows, ListWhatsAppMessageTemplates, ListWhatsAppTemplateLibrary,
-            PostWhatsAppMessageMedia, PublishWhatsAppFlow,
+            GetLinkedWhatsAppBusinessAccount, GetLinkedWhatsAppBusinessAccountPhoneNumber, GetWhatsAppBusinessPublicKey, GetWhatsAppCallPermission, GetWhatsAppFlow,
+            GetWhatsAppFlowPreview, GetWhatsAppMessageMedia, GetWhatsAppMessageTemplate, ListWhatsAppFlowAssets, ListWhatsAppFlows,
+            ListWhatsAppMessageTemplates, ListWhatsAppTemplateLibrary,
         ];
         rules {
             defer ListTagsForResource => "Tag-only observation must join the originating resource identity with complete-snapshot semantics, not be persisted as a separate resource. Required request members: resourceArn. Pinned purpose: List all tags associated with a resource, such as a phone number or WABA.";
@@ -676,8 +653,7 @@ policies! {
                 PutWhatsAppBusinessAccountEventDestinations, PutWhatsAppBusinessPublicKey,
                 SendWhatsAppCallEvent, SendWhatsAppConversionEvent, SendWhatsAppMessage, TagResource,
                 UntagResource, UpdateLinkedWhatsAppBusinessAccountPhoneNumber, UpdateWhatsAppFlow,
-                UpdateWhatsAppFlowAssets, UpdateWhatsAppMessageTemplate,
-            ];
-        }
+                UpdateWhatsAppFlowAssets, UpdateWhatsAppMessageTemplate, DeprecateWhatsAppFlow, PostWhatsAppMessageMedia, PublishWhatsAppFlow];
+}
     }
 }

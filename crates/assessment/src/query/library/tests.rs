@@ -1062,3 +1062,28 @@ async fn cancellation_and_output_budget_remain_query_runner_outcomes()
     );
     Ok(())
 }
+
+#[test]
+fn account_region_and_kind_coverage_select_the_same_unique_scope()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (_, fixture) = fixture()?;
+    let source = fixture.capture();
+    let subject = Subject::Instances;
+    let rebuilt = inventory_questions::CapturedQuestionFixture::two_account_with_mixed_kinds(
+        subject,
+        source.schemas().to_vec(),
+        source.subject_fields().to_vec(),
+        source.resources().to_vec(),
+        0xA11B_0002,
+    )?;
+    let account = "111111111111";
+    let adverse = rebuilt.without_coverage(account)?;
+    let regional = rebuilt.without_coverage_at(account, "us-east-1")?;
+    let specific =
+        rebuilt.without_coverage_for_kind_at(account, "us-east-1", subject.catalog_kind())?;
+    assert_ne!(adverse.capture(), rebuilt.capture());
+    assert_eq!(regional.capture(), adverse.capture());
+    assert_eq!(specific.capture(), adverse.capture());
+    assert!(rebuilt.without_coverage_at(account, "us-west-2").is_err());
+    Ok(())
+}

@@ -1,5 +1,6 @@
-use crate::topology_worker::{Pending, Worker};
+use crate::topology_worker::{Deployments, Pending, TraceScope, Worker};
 use inventory_read::model::{EdgeDirection, FRONTIER_BATCH};
+use inventory_relationships::traversal::Limits;
 use std::collections::HashSet;
 use std::fmt::Write;
 #[cfg(test)]
@@ -118,11 +119,50 @@ impl TopologyImpact {
             }
             None => "Ready to trace incoming relationships.",
         };
-        format!("{} · {status}", root.node.id)
+        format!("{} · {status}", cmdb_ui::naming::short_name("", &root.node.id))
     }
 }
 
-pub(crate) async fn trace(database: &Database, root: &GraphNode) -> Result<ImpactReport, String> {
+pub(crate) async fn trace_estate(
+    snapshot: &Deployments,
+    root: &GraphNode,
+) -> Result<ImpactReport, String> {
+    let trace = snapshot
+        .trace(
+            root,
+            None,
+            Limits {
+                hops: MAX_HOPS,
+                reached: MAX_DEPENDENTS,
+                branch: MAX_EDGES_PER_NODE,
+            },
+        )
+        .await?;
+    let witnesses = trace.witnesses()?;
+    let mut hops = [0_usize; MAX_HOPS];
+    for (depth, _) in &witnesses {
+        let Some(layer) = depth.checked_sub(1).and_then(|n| hops.get_mut(n)) else {
+            return Err("Invalid relationship distance".to_owned());
+        };
+        *layer = layer.saturating_add(1);
+    }
+    let mut status = impact_status(witnesses.len(), hops, trace.limited());
+    status.push_str(" · verified deployments only");
+    Ok(ImpactReport {
+        graph: trace.graph()?,
+        evidence: impact_evidence(root, &status, &witnesses)?,
+        status,
+    })
+}
+
+pub(crate) async fn trace(
+    database: &Database,
+    root: &GraphNode,
+    scope: &TraceScope<'_>,
+) -> Result<ImpactReport, String> {
+    if !scope.contains(root) {
+        return Err("Trace unavailable · select a resource in the current deployed estate".into());
+    }
     let mut snapshot = database
         .snapshot()
         .await
@@ -142,7 +182,7 @@ pub(crate) async fn trace(database: &Database, root: &GraphNode) -> Result<Impac
         witnesses,
         status,
         evidence,
-    } = impact_trace(root, &mut reader).await?;
+    } = impact_trace(root, &mut reader, scope).await?;
     let mut graph = graph_from_edges(root, witnesses.into_iter().map(|(_, edge)| edge).collect())?;
     let keys = graph
         .nodes
@@ -203,6 +243,7 @@ impl<'a> Frontier for FrontierReader<'a> {
 async fn impact_trace<F: Frontier>(
     root: &GraphNode,
     reader: &mut F,
+    scope: &TraceScope<'_>,
 ) -> Result<ImpactTrace, String> {
     let root_key = root.resource_key().map_err(|error| error.to_string())?;
     let mut seen = HashSet::from([root_key]);
@@ -222,7 +263,7 @@ async fn impact_trace<F: Frontier>(
                 .map_err(|error| error.to_string())?
             {
                 limited |= more;
-                for edge in edges {
+                for edge in edges.into_iter().filter(|edge| scope.permits(edge)) {
                     let from = edge
                         .from
                         .resource_key()
@@ -244,7 +285,10 @@ async fn impact_trace<F: Frontier>(
         }
         frontier = next;
     }
-    let status = impact_status(witnesses.len(), hops, limited);
+    let mut status = impact_status(witnesses.len(), hops, limited);
+    if scope.restricted() {
+        status.push_str(" · verified deployments only");
+    }
     let evidence = impact_evidence(root, &status, &witnesses)?;
     Ok(ImpactTrace {
         witnesses,
@@ -565,7 +609,7 @@ mod tests {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .build()
             .map_err(|error| error.to_string())?;
-        runtime.block_on(impact_trace(root, &mut reader))
+        runtime.block_on(impact_trace(root, &mut reader, &TraceScope::default()))
     }
 
     fn witness_distances(trace: &ImpactTrace) -> Vec<usize> {
@@ -574,6 +618,36 @@ mod tests {
             .iter()
             .map(|(distance, _)| *distance)
             .collect()
+    }
+
+    #[tokio::test]
+    async fn deployed_trace_excludes_hidden_intermediates_and_their_dependents() -> TestResult {
+        let node =
+            |id: &str| fixtures::node(fixtures::ACCOUNT, fixtures::REGION, fixtures::KIND, id);
+        let mut elsewhere = node("visible");
+        elsewhere.region = "eu-central-1".into();
+        let root = node("root");
+        let mut reader = TableReader(incoming(vec![
+            fixtures::edge(&node("visible"), &root, "references", "model"),
+            fixtures::edge(&elsewhere, &root, "references", "model"),
+            fixtures::edge(&node("excluded"), &root, "references", "model"),
+            fixtures::edge(&node("behind"), &node("excluded"), "references", "model"),
+        ]));
+        let rows = ["root", "visible", "behind"].map(|id| crate::data::Row {
+            account: fixtures::ACCOUNT.into(),
+            region: fixtures::REGION.into(),
+            kind: fixtures::KIND.into(),
+            id: id.into(),
+            ..Default::default()
+        });
+        let scope = TraceScope::new(Some(&rows));
+        let trace = impact_trace(&root, &mut reader, &scope).await?;
+        assert_eq!(witness_distances(&trace), vec![1]);
+        assert!(trace.evidence.contains("visible"));
+        assert!(!trace.evidence.contains("excluded"));
+        assert!(!trace.evidence.contains("behind"));
+        assert!(trace.status.contains("verified deployments only"));
+        Ok(())
     }
 
     #[test]

@@ -13,6 +13,9 @@ use std::time::{Duration, Instant};
 #[path = "integration_tests/lifecycle.rs"]
 mod lifecycle;
 
+#[path = "integration_tests/resource_menu.rs"]
+mod resource_menu;
+
 #[path = "integration_tests/sql.rs"]
 mod sql;
 #[path = "integration_tests/table.rs"]

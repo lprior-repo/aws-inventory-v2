@@ -51,30 +51,16 @@ impl ControlStore {
     }
 
     async fn admit(&self, tx: &mut Transaction<'_, Postgres>) -> Result<()> {
-        let accepting: bool = sqlx::query_scalar(
-            "SELECT accepting FROM inventory.fleet_control_services WHERE name=$1",
+        let row = sqlx::query(
+            "SELECT s.accepting, count(j.sequence) FILTER (WHERE j.state<2) AS pending, count(j.sequence) AS retained, COALESCE(bool_or(j.state>=2),false) AS terminal_available FROM inventory.fleet_control_services s LEFT JOIN inventory.fleet_control_jobs j ON j.service=s.name WHERE s.name=$1 GROUP BY s.accepting",
         )
         .bind(self.name.as_str())
         .fetch_one(&mut **tx)
         .await?;
-        let pending: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM inventory.fleet_control_jobs WHERE service=$1 AND state<2",
-        )
-        .bind(self.name.as_str())
-        .fetch_one(&mut **tx)
-        .await?;
-        let retained: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM inventory.fleet_control_jobs WHERE service=$1",
-        )
-        .bind(self.name.as_str())
-        .fetch_one(&mut **tx)
-        .await?;
-        let terminal_available: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM inventory.fleet_control_jobs WHERE service=$1 AND state>=2)",
-        )
-        .bind(self.name.as_str())
-        .fetch_one(&mut **tx)
-        .await?;
+        let accepting: bool = row.try_get("accepting")?;
+        let pending: i64 = row.try_get("pending")?;
+        let retained: i64 = row.try_get("retained")?;
+        let terminal_available: bool = row.try_get("terminal_available")?;
         let decision = admission_decision(
             accepting,
             pending,
@@ -206,7 +192,7 @@ impl ControlStore {
             return Err(Error::LeaseLost);
         }
         let sql = rows::job_sql!(
-            "UPDATE inventory.fleet_control_jobs SET state=CASE WHEN cancellation_requested THEN 4 ELSE $6 END,owner=NULL,owner_epoch=NULL,finished_ms=(extract(epoch FROM clock_timestamp())*1000)::bigint,error_code=CASE WHEN cancellation_requested THEN 'cancelled' ELSE $7 END,report=$8,report_hash=$9,report_bytes=$10,report_format=$11 WHERE service=$1 AND id=$2 AND state=1 AND owner=$3 AND owner_epoch=$4 AND attempt=$5 RETURNING ",
+            "UPDATE inventory.fleet_control_jobs SET state=CASE WHEN cancellation_requested THEN 4 ELSE $6 END,owner=NULL,owner_epoch=NULL,finished_ms=(extract(epoch FROM clock_timestamp())*1000)::bigint,error_code=CASE WHEN cancellation_requested THEN 'cancelled' ELSE $7 END,report=CASE WHEN cancellation_requested THEN NULL ELSE $8 END,report_hash=CASE WHEN cancellation_requested THEN NULL ELSE $9 END,report_bytes=CASE WHEN cancellation_requested THEN 0 ELSE $10 END,report_format=CASE WHEN cancellation_requested THEN 1 ELSE $11 END WHERE service=$1 AND id=$2 AND state=1 AND owner=$3 AND owner_epoch=$4 AND attempt=$5 RETURNING ",
             ""
         );
         let row = sqlx::query(sql)

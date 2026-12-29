@@ -13,7 +13,7 @@
     reason = "integration tests are checked for behavior, not production lint policy"
 )]
 
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", target_vendor = "apple"))]
 
 use inventory_assessment::evidence::view::{
     ResourceDenominator, ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
@@ -263,7 +263,7 @@ fn invalid_extensions_empty_stems_absolute_and_windows_paths_are_rejected_withou
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[test]
 fn approved_parent_handle_rejects_path_replacement_without_stale_success() -> io::Result<()> {
     use std::os::unix::fs::symlink;
@@ -327,7 +327,7 @@ fn approved_parent_handle_rejects_path_replacement_without_stale_success() -> io
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[test]
 fn descendant_symlinks_are_rejected_without_touching_remote_files() -> io::Result<()> {
     use std::os::unix::fs::symlink;

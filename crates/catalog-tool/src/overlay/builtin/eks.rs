@@ -10,7 +10,7 @@ super::lowering::reviewed_service! {
         "DescribeAddon" => plan!(Expand Region "addon", arn("addonArn")?, Paginator::None,
             bind: [(path("clusterName")?, Binding::Context { operation: name("ListAddons")?, source: ContextSource::Request, path: path("clusterName")? }), (path("addonName")?, Binding::From { operation: name("ListAddons")?, path: path("$")? })].into_iter().collect(),
             exclude_response_members: vec![path("addon.configurationValues")?]),
-        "DescribeCluster" => plan!(Enumerate Region "cluster", arn("arn")?, Paginator::None,
+        "DescribeCluster" => plan!(Expand Region "cluster", arn("arn")?, Paginator::None,
             exclude_response_members: vec![path("cluster.connectorConfig.activationCode")?],
             bind: from_binding("name", "ListClusters", "$")?),
         "DescribeEksAnywhereSubscription" => plan!(Expand Region "subscription", arn("arn")?, Paginator::None,
@@ -28,43 +28,43 @@ super::lowering::reviewed_service! {
             tags: Some(path("tags")?),
             bind: [(path("clusterName")?, Binding::From { operation: name("ListPodIdentityAssociations")?, path: path("clusterName")? }), (path("associationId")?, Binding::From { operation: name("ListPodIdentityAssociations")?, path: path("associationId")? })].into_iter().collect()),
         "ListAccessEntries" => plan!(
-            Enumerate Region "accessEntries", keys(&["$"])?, cursor("nextToken", "nextToken")?,
+            Expand Region "accessEntries", keys(&["$"])?, cursor("nextToken", "nextToken")?,
             page_size: Some(100),
             bind: from_binding("clusterName", "ListClusters", "$")?),
-        "ListAddons" => plan!(Enumerate Region "addons", keys(&["$"])?, cursor("nextToken", "nextToken")?,
+        "ListAddons" => plan!(Expand Region "addons", keys(&["$"])?, cursor("nextToken", "nextToken")?,
             page_size: Some(100),
             bind: from_binding("clusterName", "ListClusters", "$")?),
         "ListAssociatedAccessPolicies" => plan!(
             Expand Region "associatedAccessPolicies", Identity::CorrelatedKey(vec![IdentityField::Request(path("clusterName")?), IdentityField::Request(path("principalArn")?), IdentityField::Selected(path("policyArn")?)]), cursor("nextToken", "nextToken")?,
             bind: [(path("clusterName")?, Binding::Context { operation: name("ListAccessEntries")?, source: ContextSource::Request, path: path("clusterName")? }), (path("principalArn")?, Binding::From { operation: name("ListAccessEntries")?, path: path("$")? })].into_iter().collect()),
         "ListCapabilities" => plan!(Expand Region "capabilities", arn("arn")?, cursor("nextToken", "nextToken")?,
-            page_size: Some(5),
+            page_size: Some(100),
             bind: from_binding("clusterName", "ListClusters", "$")?),
         "ListCertificateAuthorities" => plan!(
             Expand Region "certificateAuthorities", Identity::CorrelatedKey(vec![IdentityField::Request(path("clusterName")?), IdentityField::Selected(path("id")?)]), cursor("nextToken", "nextToken")?,
             bind: from_binding("clusterName", "ListClusters", "$")?),
         "ListClusters" => plan!(
             Enumerate Region "clusters", Identity::Template("arn:{partition}:eks:{region}:{account}:cluster/{$}".to_owned()), cursor("nextToken", "nextToken")?,
-            page_size: Some(5),
+            page_size: Some(100),
             fixed: [(path("include")?, FixedValue::Strings(vec!["all".to_owned()]))].into_iter().collect()),
         "ListEksAnywhereSubscriptions" => plan!(
             Enumerate Region "subscriptions", arn("arn")?, cursor("nextToken", "nextToken")?,
             exclude_response_members: vec![path("subscriptions.licenses.token")?]),
         "ListFargateProfiles" => plan!(
-            Enumerate Region "fargateProfileNames", keys(&["$"])?, cursor("nextToken", "nextToken")?,
+            Expand Region "fargateProfileNames", keys(&["$"])?, cursor("nextToken", "nextToken")?,
             page_size: Some(100),
             bind: from_binding("clusterName", "ListClusters", "$")?),
         "ListIdentityProviderConfigs" => plan!(
-            Enumerate Region "identityProviderConfigs", keys(&["type", "name"])?, cursor("nextToken", "nextToken")?,
+            Expand Region "identityProviderConfigs", keys(&["type", "name"])?, cursor("nextToken", "nextToken")?,
             page_size: Some(100),
             bind: from_binding("clusterName", "ListClusters", "$")?),
         "ListNodegroups" => plan!(
-            Enumerate Region "nodegroups", keys(&["$"])?, cursor("nextToken", "nextToken")?,
+            Expand Region "nodegroups", keys(&["$"])?, cursor("nextToken", "nextToken")?,
             page_size: Some(100),
             bind: from_binding("clusterName", "ListClusters", "$")?),
         "ListPodIdentityAssociations" => plan!(
             Expand Region "associations", arn("associationArn")?, cursor("nextToken", "nextToken")?,
-            page_size: Some(5),
+            page_size: Some(100),
             bind: from_binding("clusterName", "ListClusters", "$")?),
     }?;
     deny {

@@ -13,14 +13,10 @@
     reason = "integration tests are checked for behavior, not production lint policy"
 )]
 
-#[path = "postgres_support/pages.rs"]
-mod pages;
-mod postgres_support;
-
+use crate::postgres_page::{pages, postgres_support::TestResult};
 use inventory_core::inventory::{Observation, ScopeOutcome};
 use inventory_core::record::{Exclusions, Value};
 use inventory_engine::inventory::PgStore;
-use postgres_support::{TestResult, registry};
 use sqlx::PgPool;
 use std::time::Instant;
 

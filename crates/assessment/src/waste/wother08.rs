@@ -435,9 +435,20 @@ impl<'a> Group<'a> {
     }
 }
 
+#[cfg(not(inventory_verus))]
 pub fn assess<'a>(records: &[Record<'a>]) -> Vec<Assessment<'a>> {
-    let mut groups: HashMap<&'a str, Group<'a>> = HashMap::with_capacity(records.len());
-    let mut order: Vec<&'a str> = Vec::with_capacity(records.len());
+    try_assess(records).unwrap_or_default()
+}
+
+#[cfg(not(inventory_verus))]
+pub fn try_assess<'a>(
+    records: &[Record<'a>],
+) -> Result<Vec<Assessment<'a>>, super::batch::BatchError> {
+    let mut order: Vec<&'a str> = super::batch::output(records.len(), 1)?;
+    let mut groups: HashMap<&'a str, Group<'a>> = HashMap::new();
+    groups
+        .try_reserve(records.len())
+        .map_err(|_| super::batch::BatchError::Allocation)?;
     for record in records {
         match groups.entry(record.stack_id) {
             Entry::Occupied(mut entry) => entry.get_mut().absorb(*record),
@@ -448,15 +459,18 @@ pub fn assess<'a>(records: &[Record<'a>]) -> Vec<Assessment<'a>> {
         }
     }
 
-    order
-        .into_iter()
-        .filter_map(|stack_id| {
-            groups.get(stack_id).map(|group| Assessment {
-                stack_id,
-                check: CheckId::ExpiredSandboxStack,
-                classification: group.classification(),
+    let mut assessments = super::batch::output(order.len(), 1)?;
+    assessments.extend(
+        order
+            .into_iter()
+            .filter_map(|stack_id| {
+                groups.get(stack_id).map(|group| Assessment {
+                    stack_id,
+                    check: CheckId::ExpiredSandboxStack,
+                    classification: group.classification(),
+                })
             })
-        })
-        .filter(|assessment| assessment.classification != Classification::NotEligible)
-        .collect()
+            .filter(|assessment| assessment.classification != Classification::NotEligible),
+    );
+    Ok(assessments)
 }

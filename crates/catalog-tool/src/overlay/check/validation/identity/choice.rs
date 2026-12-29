@@ -47,7 +47,12 @@ pub(super) fn valid<'m>(
                     IdentityChoice::Discriminated(branches) => branches.iter().all(|branch| {
                         let predicate = match &branch.predicate {
                             IdentityPredicate::Present(path) => {
-                                scalar(selected(model, item, path.as_str()))
+                                let shape = selected(model, item, path.as_str());
+                                scalar(shape)
+                                    || (branch.digests_only(path)
+                                        && shape.is_some_and(|shape| {
+                                            shape_type(shape.value) == Some("structure")
+                                        }))
                             }
                             IdentityPredicate::TextEquals { path, .. } => {
                                 text(selected(model, item, path.as_str()))

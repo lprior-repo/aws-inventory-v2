@@ -40,13 +40,17 @@ fn filter(key: &str, value: &str) -> Result<FixedValue, NameError> {
     ])
 }
 
-fn party_branch(party: &str) -> Result<ExecutionBranch, NameError> {
+fn party_branch(agreement_type: &str, party: &str) -> Result<ExecutionBranch, NameError> {
     let filters = FixedValue::list([
-        filter("AgreementType", "PurchaseAgreement")?,
+        filter("AgreementType", agreement_type)?,
         filter("PartyType", party)?,
     ]);
     Ok(ExecutionBranch {
-        discriminator: party.to_ascii_lowercase(),
+        discriminator: format!(
+            "{}-{}",
+            agreement_type.to_ascii_lowercase(),
+            party.to_ascii_lowercase()
+        ),
         fixed: [(path("filters")?, filters)].into_iter().collect(),
         bind: Default::default(),
         emission: None,
@@ -64,6 +68,14 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         .ok_or_else(|| NameError {
             value: "SearchAgreements".to_owned(),
         })?;
-    operation.branches = vec![party_branch("Proposer")?, party_branch("Acceptor")?];
+    operation.branches = ["PurchaseAgreement", "PrincipalPurchaseAgreement"]
+        .into_iter()
+        .flat_map(|agreement_type| {
+            ["Proposer", "Acceptor"]
+                .into_iter()
+                .map(move |party| (agreement_type, party))
+        })
+        .map(|(agreement_type, party)| party_branch(agreement_type, party))
+        .collect::<Result<_, _>>()?;
     Ok(overlay)
 }

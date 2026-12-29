@@ -8,6 +8,8 @@ mod exploration;
 #[path = "app/frame_harness.rs"]
 mod frame_harness;
 mod ontology;
+#[cfg(test)]
+mod paging_tests;
 #[path = "app/requests.rs"]
 mod requests;
 #[path = "app/sql_action.rs"]
@@ -52,7 +54,13 @@ pub struct App {
     #[rust]
     tag_query: String,
     #[rust]
-    last_resource: Option<(String, f64)>,
+    tag_projection: tag_map::Cache,
+    #[rust]
+    drill_gesture: drill::Gesture,
+    #[rust]
+    resource_menu: Option<drill::ResourceMenu>,
+    #[rust]
+    inventory_return_key: Option<String>,
     #[rust]
     window_width: f64,
     #[rust]
@@ -128,6 +136,8 @@ pub struct App {
     #[rust]
     frame_harness: Option<crate::frame_harness::FrameHarness>,
     #[rust]
+    palette_facet: Option<crate::data::Facet>,
+    #[rust]
     palette_query: String,
     #[rust]
     palette_items: Vec<crate::palette::PaletteItem>,
@@ -154,7 +164,7 @@ pub struct App {
     #[rust]
     explore_reframe: bool,
     #[rust]
-    explore_refresh_due: bool,
+    estate_reload_pending: bool,
     #[rust]
     explore_failed: Option<crate::data::Row>,
     #[rust]
@@ -190,13 +200,26 @@ impl App {
     }
 
     fn set_view_mode(&mut self, cx: &mut Cx, mode: ViewMode) {
+        if self.sql_action.is_open() {
+            self.sql_action.toggle(cx, &self.ui);
+        }
         if self.view_mode != mode {
             if self.view_mode == ViewMode::Graph {
                 self.map_focus = false;
             }
             cx.set_key_focus(Area::Empty);
             self.focus_search_after_draw = false;
+            if self.view_mode == ViewMode::Table {
+                self.inventory_return_key = self
+                    .table(cx)
+                    .borrow::<ResourceTable>()
+                    .and_then(|table| table.selected_key());
+            }
+            self.drill_gesture = drill::Gesture::default();
             self.view_mode = mode;
+            if mode == ViewMode::Table {
+                self.restore_inventory_selection(cx);
+            }
             self.sync_view(cx);
             self.activate_workspace(cx);
             if !self.reduced_motion {
@@ -204,6 +227,19 @@ impl App {
                 self.paint_scene_accent(cx, 1.0);
                 self.scene_frame = cx.new_next_frame();
             }
+        }
+    }
+
+    fn restore_inventory_selection(&mut self, cx: &mut Cx) {
+        let previous = self.inventory_return_key.take();
+        let changed = self
+            .table(cx)
+            .borrow_mut::<ResourceTable>()
+            .is_some_and(|mut table| table.reconcile_selection(previous.as_deref()));
+        if changed {
+            self.investigation_override = None;
+            self.selection_changed_automatically(cx);
+            crate::chrome::sync_chrome(&self.ui, cx, self.expanded_tags.as_deref());
         }
     }
 
@@ -260,10 +296,11 @@ impl App {
                 None
             } else {
                 self.topology_graph().map(|graph| {
-                    let label = if self.topology_impact.graph().is_some() {
-                        "PostgreSQL · incoming reachability evidence"
-                    } else {
-                        "PostgreSQL · directed path evidence"
+                    let label = match (crate::data::deployed_only(), self.topology_impact.graph().is_some()) {
+                        (true, true) => "Estate · incoming reachability evidence",
+                        (true, false) => "Estate · directed path evidence",
+                        (false, true) => "PostgreSQL · incoming reachability evidence",
+                        (false, false) => "PostgreSQL · directed path evidence",
                     };
                     (graph, label)
                 })
@@ -283,9 +320,16 @@ impl App {
                 self.focus_explore_root(cx);
             }
             self.sync_explore_controls(cx, marks.as_ref());
-            self.ui
-                .button(cx, ids!(map_back))
-                .set_enabled(cx, !self.map_history.is_empty());
+            let back = self.ui.button(cx, ids!(map_back));
+            back.set_enabled(cx, self.topology_graph().is_none());
+            back.set_text(
+                cx,
+                if self.map_history.is_empty() {
+                    "Inventory"
+                } else {
+                    "Back"
+                },
+            );
             self.sync_topology_path(cx);
             self.sync_topology_impact(cx);
         }
@@ -301,11 +345,40 @@ impl App {
     }
 
     fn set_changed_within(&mut self, cx: &mut Cx, window: ChangedWithin) {
-        if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
-            table.set_changed_within(cx, window);
+        let changed = self
+            .table(cx)
+            .borrow_mut::<ResourceTable>()
+            .is_some_and(|mut table| {
+                let before = table.selected_key();
+                table.set_changed_within(cx, window);
+                table.can_drill() && before != table.selected_key()
+            });
+        if changed {
+            self.selection_changed_automatically(cx);
         }
         self.refresh(cx);
     }
+
+    fn selection_changed_automatically(&mut self, cx: &mut Cx) {
+        self.reset_copy_feedback(cx);
+        if matches!(self.view_mode, ViewMode::Investigation | ViewMode::Saved) {
+            self.activate_workspace(cx);
+        }
+        if let Some(worker) = &self.worker {
+            if let Err(error) = worker.invalidate_graph() {
+                if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
+                    table.graph_request_failed(cx, error);
+                }
+                return;
+            }
+            if !(self.explore_active()
+                || (self.view_mode == ViewMode::Graph && self.topology_graph().is_some()))
+            {
+                self.request_expansion(cx);
+            }
+        }
+    }
+
     fn start_worker(&mut self, cx: &mut Cx) {
         let config = self
             .worker_config
@@ -351,6 +424,7 @@ impl App {
                 }
                 self.sync_overview_rows(cx);
                 if !preserve_view {
+                    self.fail_deployed_snapshot(cx, &error);
                     self.sync_estate_map(cx);
                     self.investigation_override = None;
                     if let Some(mut panel) = self
@@ -373,20 +447,31 @@ impl App {
             } => {
                 let succeeded = error.is_none();
                 let complete = succeeded && !has_more;
-                let accepted = self
+                let Some(selection_changed) = self
                     .table(cx)
                     .borrow_mut::<ResourceTable>()
-                    .is_some_and(|mut table| table.apply_more(cx, &filter, rows, has_more, error));
-                if accepted {
-                    self.sync_overview_rows(cx);
-                }
-                if accepted && succeeded {
+                    .and_then(|mut table| {
+                        let before = table.selected_key();
+                        table
+                            .apply_more(cx, &filter, rows, has_more, error)
+                            .then(|| before != table.selected_key())
+                    })
+                else {
+                    return;
+                };
+                self.sync_overview_rows(cx);
+                if succeeded {
                     self.request_more(cx);
                 }
-                if accepted && complete {
+                if complete {
                     self.start_pending_ontology(cx);
                 }
-                crate::chrome::sync_chrome(&self.ui, cx, self.expanded_tags.as_deref());
+                if selection_changed {
+                    self.selection_changed_automatically(cx);
+                    self.refresh(cx);
+                } else {
+                    crate::chrome::sync_chrome(&self.ui, cx, self.expanded_tags.as_deref());
+                }
                 return;
             }
             WorkerEvent::GraphStatus { error } => self.apply_worker_graph_status(cx, error),
@@ -405,33 +490,8 @@ impl App {
                 resources,
                 edges,
             } => return self.apply_harness_graph(cx, graph, resources, edges),
-            WorkerEvent::Estate { mut estate, error } => {
-                if crate::data::deployed_only() {
-                    estate.records = Default::default();
-                    estate.excluded = 0;
-                    estate.unclassified = 0;
-                }
-                if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
-                    if crate::data::deployed_only()
-                        && let Some(mut ops) = self
-                            .ui
-                            .widget(cx, ids!(ops_panel))
-                            .borrow_mut::<crate::operations::OperationsPanel>()
-                    {
-                        ops.set_deployed(cx, &estate);
-                    }
-                    table.apply_estate(cx, estate, error);
-                }
-                if crate::data::deployed_only() {
-                    self.sync_overview_rows(cx);
-                    if self.ontology.requested {
-                        self.start_ontology_pass(cx);
-                    }
-                }
-                if self.view_mode == ViewMode::Estate {
-                    self.sync_estate_map(cx);
-                }
-                crate::chrome::sync_chrome(&self.ui, cx, self.expanded_tags.as_deref());
+            WorkerEvent::Estate { estate, error } => {
+                self.apply_estate_event(cx, estate, error);
                 return;
             }
             WorkerEvent::Ontology {
@@ -446,6 +506,63 @@ impl App {
         self.refresh(cx);
     }
 
+    fn apply_estate_event(
+        &mut self,
+        cx: &mut Cx,
+        mut estate: crate::data::Estate,
+        error: Option<String>,
+    ) {
+        if crate::data::deployed_only() {
+            self.invalidate_topology_scope();
+            self.replace_explorer_scope(cx, &estate.nodes, error.is_none());
+            self.topology_worker
+                .set_deployments(error.is_none().then_some(&estate));
+            estate.records = Default::default();
+            estate.excluded = 0;
+            estate.unclassified = 0;
+        }
+        if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
+            if crate::data::deployed_only()
+                && let Some(mut ops) = self
+                    .ui
+                    .widget(cx, ids!(ops_panel))
+                    .borrow_mut::<crate::operations::OperationsPanel>()
+            {
+                ops.set_deployed(cx, &estate, error.is_some());
+            }
+            table.apply_estate(cx, estate, error);
+        }
+        self.tag_projection = Default::default();
+        if crate::data::deployed_only() {
+            if self.view_mode == ViewMode::Overview {
+                self.sync_overview_isolated(cx);
+            }
+            if self.ontology.requested {
+                self.start_ontology_pass(cx);
+            }
+        }
+        if self.view_mode == ViewMode::Estate {
+            self.sync_estate_map(cx);
+        } else if self.view_mode == ViewMode::Graph && crate::data::deployed_only() {
+            self.sync_view(cx);
+        }
+        crate::chrome::sync_chrome(&self.ui, cx, self.expanded_tags.as_deref());
+    }
+
+    fn fail_deployed_snapshot(&mut self, cx: &mut Cx, error: &str) {
+        if crate::data::deployed_only() {
+            self.estate_reload_pending = false;
+            self.topology_worker.set_deployment_count(None);
+            self.apply_estate_event(cx, Default::default(), Some(error.to_owned()));
+        }
+    }
+
+    fn invalidate_topology_scope(&mut self) {
+        self.topology_path.clear();
+        self.topology_impact.clear();
+        self.comparison_path_queued = false;
+    }
+
     fn apply_snapshot(
         &mut self,
         cx: &mut Cx,
@@ -456,6 +573,10 @@ impl App {
         error: Option<String>,
     ) {
         self.retry_worker = error.is_some();
+        if crate::data::deployed_only() {
+            self.topology_worker
+                .set_deployment_count(error.is_none().then_some(counts.resources));
+        }
         if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
             table.apply_snapshot(cx, counts, rows, total, has_more, error.clone());
         }
@@ -473,6 +594,7 @@ impl App {
         self.sync_overview_rows(cx);
         match error {
             Some(error) => {
+                self.fail_deployed_snapshot(cx, &error);
                 self.apply_graph_event(
                     cx,
                     crate::data::Graph::default(),
@@ -493,6 +615,11 @@ impl App {
 
     fn scope_graph(&self, cx: &mut Cx, graph: &mut crate::data::Graph) {
         if !crate::data::deployed_only() {
+            return;
+        }
+        if graph.nodes.is_empty() && graph.tag_root.is_none() {
+            graph.edges.clear();
+            graph.group_totals.clear();
             return;
         }
         let widget = self.table(cx);
@@ -554,9 +681,10 @@ impl App {
                 continue;
             }
             if let Some(other) = keys.get(if outgoing { &e.to } else { &e.from }) {
-                let key = (e.label.clone(), outgoing, other.kind.clone());
-                let count = totals.entry(key).or_insert(0_usize);
-                *count = count.saturating_add(1);
+                let total = totals
+                    .entry((e.label.clone(), outgoing, other.kind.clone()))
+                    .or_insert(0_usize);
+                *total = total.saturating_add(1);
             }
         }
         graph.group_totals = totals

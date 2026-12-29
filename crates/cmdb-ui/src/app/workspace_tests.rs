@@ -209,6 +209,40 @@ fn given_an_estate_when_it_loads_then_the_status_counts_it() -> TestResult {
 }
 
 #[test]
+fn deployed_status_counts_each_directed_relationship_sharing_one_line() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    let a = row("a");
+    let b = row("b");
+    let edge = |from: &Row, to: &Row, label: &str| crate::data::Edge {
+        from: from.key.clone(),
+        to: to.key.clone(),
+        label: label.to_owned(),
+        provenance: "observed".to_owned(),
+    };
+    let estate = Estate {
+        edges: vec![
+            edge(&a, &b, "uses"),
+            edge(&a, &b, "reads"),
+            edge(&b, &a, "owns"),
+        ],
+        nodes: vec![a, b].into(),
+        ..Estate::default()
+    };
+    load_estate(&mut app, &mut cx, estate, None);
+    click(&mut app, &mut cx, ids!(estate_tab));
+    assert_eq!(
+        label(&app, &mut cx, ids!(estate_status)),
+        "2 resources · 3 connections · 1 group"
+    );
+    let canvas = app.ui.widget(&mut cx, ids!(estate_canvas));
+    let map = canvas
+        .borrow::<crate::dag::estate::EstateMap>()
+        .ok_or("missing estate map")?;
+    assert_eq!(map.model().layout().edges().len(), 1);
+    Ok(())
+}
+
+#[test]
 fn given_a_failed_connections_read_with_no_resources_then_it_shows_the_failure() -> TestResult {
     let (mut cx, mut app) = app()?;
     load_estate(
@@ -265,11 +299,11 @@ fn given_a_rejected_path_result_then_the_status_shows_the_error() -> TestResult 
     app.sync_view(&mut cx);
     assert_eq!(
         label(&app, &mut cx, ids!(path_from_label)),
-        "Start · name-a   a"
+        "Start · name-a · us-east-1"
     );
     assert_eq!(
         label(&app, &mut cx, ids!(path_to_label)),
-        "Target · name-b   b"
+        "Target · name-b · us-east-1"
     );
     assert!(app.ui.widget(&mut cx, ids!(path_controls)).visible());
     assert_eq!(
@@ -862,9 +896,76 @@ fn given_a_finished_isolated_count_when_the_overview_refreshes_then_it_is_read_a
     })
 }
 
-fn draw_table(app: &App, cx: &mut Cx) -> (DrawPass, DrawList2d) {
-    let size = dvec2(1_000.0, 600.0);
-    let table = app.table(cx);
+#[test]
+fn returning_from_an_out_of_scope_neighbour_restores_the_inspected_inventory_row() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    load(&mut app, &mut cx, vec![row("first"), row("policy")]);
+    select(&mut app, &mut cx, "policy");
+    queued(&mut app, |app| {
+        app.set_view_mode(&mut cx, ViewMode::Graph);
+        assert!(app.request_selection(&mut cx, row("role")));
+        assert_eq!(label(app, &mut cx, ids!(detail_id)), "role");
+        app.set_view_mode(&mut cx, ViewMode::Overview);
+        app.set_view_mode(&mut cx, ViewMode::Table);
+        assert_eq!(label(app, &mut cx, ids!(detail_id)), "policy");
+        assert_eq!(app.selected_row(&mut cx), Some(row("policy")));
+        Ok(())
+    })?;
+    queued(&mut app, |app| {
+        app.set_view_mode(&mut cx, ViewMode::Graph);
+        assert!(app.request_selection(&mut cx, row("first")));
+        app.set_view_mode(&mut cx, ViewMode::Table);
+        assert_eq!(label(app, &mut cx, ids!(detail_id)), "first");
+        assert_eq!(app.selected_row(&mut cx), Some(row("first")));
+        Ok(())
+    })
+}
+
+#[test]
+fn returning_to_empty_inventory_clears_neighbour_details() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    load(&mut app, &mut cx, Vec::new());
+    queued(&mut app, |app| {
+        app.set_view_mode(&mut cx, ViewMode::Graph);
+        assert!(app.request_selection(&mut cx, row("role")));
+        app.set_view_mode(&mut cx, ViewMode::Table);
+        assert!(app.selected_row(&mut cx).is_none());
+        assert!(!app.ui.view(&mut cx, ids!(detail_body)).visible());
+        Ok(())
+    })
+}
+
+#[test]
+fn opening_a_collection_region_preserves_deployment_scope_and_clears_stale_filters() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    let class = crate::data::RecordClass::WithoutBenchmarks;
+    queued(&mut app, |app| {
+        assert!(app.request_filter(&mut cx, Filter {
+            class,
+            query: "policy".to_owned(),
+            ..Filter::default()
+        }));
+        app.set_changed_within(&mut cx, ChangedWithin::Day);
+        Ok(())
+    })?;
+    queued(&mut app, |app| {
+        app.open_collection_region(&mut cx, "a".to_owned(), "r".to_owned());
+        assert_eq!(app.filter(&mut cx), Filter {
+            account: Some("a".to_owned()),
+            region: Some("r".to_owned()),
+            class,
+            ..Filter::default()
+        });
+        assert_eq!(app.table(&mut cx).borrow::<ResourceTable>().map(|t|t.changed_within()), Some(ChangedWithin::Any));
+        Ok(())
+    })
+}
+
+pub(in crate::app) fn draw_table(app: &App, cx: &mut Cx) -> (DrawPass, DrawList2d) {
+    draw_controls(app.table(cx), cx, dvec2(1_000.0, 600.0))
+}
+
+fn draw_controls(table: WidgetRef, cx: &mut Cx, size: Vec2d) -> (DrawPass, DrawList2d) {
     let pass = DrawPass::new(cx);
     let mut list = DrawList2d::new(cx);
     pass.set_size(cx, size);
@@ -881,18 +982,104 @@ fn draw_table(app: &App, cx: &mut Cx) -> (DrawPass, DrawList2d) {
     (pass, list)
 }
 
+pub(in crate::app) fn pointer_press(abs: Vec2d, button: MouseButton, time: f64) -> MouseDownEvent {
+    MouseDownEvent {
+        abs, button, window_id: WindowId(1, 1), modifiers: KeyModifiers::default(),
+        handled: std::cell::Cell::new(Area::Empty), time,
+    }
+}
+
+fn pointer_release(down: &MouseDownEvent, abs: Vec2d) -> Event {
+    Event::MouseUp(MouseUpEvent {
+        abs, button: down.button, window_id: down.window_id, modifiers: down.modifiers,
+        time: down.time + 0.04,
+    })
+}
+
+pub(in crate::app) fn pointer_click(app: &mut App, cx: &mut Cx, press: MouseDownEvent) {
+    let up = pointer_release(&press, press.abs);
+    app.drill_event(cx, &Event::MouseDown(press));
+    app.drill_event(cx, &up);
+}
+
 fn double_click(app: &mut App, cx: &mut Cx, abs: Vec2d) {
     for time in [1.0, 1.2] {
-        let press = MouseDownEvent {
-            abs,
-            button: MouseButton::PRIMARY,
-            window_id: WindowId(1, 1),
-            modifiers: KeyModifiers::default(),
-            handled: std::cell::Cell::new(Area::Empty),
-            time,
-        };
-        app.drill_mouse(cx, &press);
+        pointer_click(app, cx, pointer_press(abs, MouseButton::PRIMARY, time));
     }
+}
+
+pub(in crate::app) fn pick_resource_action(app: &mut App, cx: &mut Cx, id: LiveId) {
+    let owner = live_id!(resource_actions);
+    let actions = cx.capture_actions(|cx| {
+        cx.action(MenuAction::Picked {owner, id});
+        cx.action(MenuAction::Closed {owner});
+    });
+    app.ui.menu_layer(cx, ids!(menus)).close(cx);
+    assert!(app.handle_resource_menu(cx, &actions));
+}
+
+#[test]
+fn secondary_click_waits_for_a_matching_release_and_filters_to_the_clicked_row() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    load(&mut app, &mut cx, vec![row("policy"), row("other")]);
+    select(&mut app, &mut cx, "other");
+    let _drawn = draw_table(&app, &mut cx);
+    let point = dvec2(300.0, 18.0);
+    let press = pointer_press(point, MouseButton::SECONDARY, 1.0);
+    let up = pointer_release(&press, point);
+    assert!(app.drill_event(&mut cx, &Event::MouseDown(press)));
+    assert!(app.resource_menu.is_none());
+    assert!(app.drill_event(&mut cx, &up));
+    assert!(app.ui.menu_layer(&mut cx, ids!(menus)).is_open());
+    assert_eq!(app.selected_row(&mut cx), Some(row("other")));
+    queued(&mut app, |app| {
+        pick_resource_action(app, &mut cx, live_id!(inspect_resource));
+        let filter = app.filter(&mut cx);
+        assert_eq!(filter.query, "id=policy");
+        assert_eq!(filter.account, Some(row("policy").account));
+        assert_eq!(filter.region, Some(row("policy").region));
+        assert_eq!(filter.kind, Some(row("policy").kind));
+        assert!(app.resource_menu.is_none());
+        Ok(())
+    })
+}
+
+#[test]
+fn a_drag_or_distant_second_click_does_not_open_resource_actions_or_a_graph() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    load(&mut app, &mut cx, vec![row("policy")]);
+    let _drawn = draw_table(&app, &mut cx);
+    let point = dvec2(300.0, 18.0);
+    let far = dvec2(400.0, 18.0);
+    let press = pointer_press(point, MouseButton::SECONDARY, 1.0);
+    let up = pointer_release(&press, point);
+    app.drill_event(&mut cx, &Event::MouseDown(press));
+    app.drill_event(&mut cx, &Event::MouseMove(MouseMoveEvent {
+        abs: far, lock_delta: Vec2d::default(), window_id: WindowId(1, 1),
+        modifiers: KeyModifiers::default(), time: 1.02, handled: std::cell::Cell::new(Area::Empty),
+    }));
+    assert!(!app.drill_event(&mut cx, &up));
+    assert!(app.resource_menu.is_none());
+    pointer_click(&mut app, &mut cx, pointer_press(point, MouseButton::PRIMARY, 2.0));
+    pointer_click(&mut app, &mut cx, pointer_press(far, MouseButton::PRIMARY, 2.2));
+    assert_eq!(app.view_mode, ViewMode::Table);
+    Ok(())
+}
+
+#[test]
+fn control_click_rejects_a_resource_removed_before_picking_an_action() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    load(&mut app, &mut cx, vec![row("old")]);
+    let _drawn = draw_table(&app, &mut cx);
+    let mut press = pointer_press(dvec2(300.0, 18.0), MouseButton::PRIMARY, 1.0);
+    press.modifiers.control = true;
+    pointer_click(&mut app, &mut cx, press);
+    assert!(app.resource_menu.is_some());
+    load(&mut app, &mut cx, vec![row("new")]);
+    pick_resource_action(&mut app, &mut cx, live_id!(explore_resource));
+    assert_eq!(app.view_mode, ViewMode::Table);
+    assert_eq!(app.selected_row(&mut cx), Some(row("new")));
+    Ok(())
 }
 
 #[test]
@@ -923,3 +1110,243 @@ fn given_an_open_command_palette_when_it_is_clicked_then_the_table_row_behind_it
         Ok(())
     })
 }
+
+#[test]
+fn overview_distinguishes_loading_from_a_completed_empty_filter() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    {
+        let table = app.table(&mut cx);
+        table
+            .borrow_mut::<ResourceTable>()
+            .ok_or("missing table")?
+            .set_loading(true);
+    }
+    click(&mut app, &mut cx, ids!(overview_tab));
+    assert_eq!(
+        label(&app, &mut cx, ids!(overview_scope)),
+        "Loading inventory…"
+    );
+    assert!(!app.ui.widget(&mut cx, ids!(overview_empty)).visible());
+    assert!(!app.ui.widget(&mut cx, ids!(overview_breakdown)).visible());
+
+    let table = app.table(&mut cx);
+    let filter = crate::data::Filter {
+        query: "no-such-resource".to_owned(),
+        ..crate::data::Filter::default()
+    };
+    {
+        let mut table = table.borrow_mut::<ResourceTable>().ok_or("missing table")?;
+        assert!(table.apply_filter_result(&mut cx, filter, Ok(())));
+    }
+    gated(&mut app, |app| {
+        app.apply_worker_event(
+            &mut cx,
+            WorkerEvent::Snapshot {
+                counts: Counts::default(),
+                rows: Vec::new(),
+                total: 0,
+                has_more: false,
+                error: None,
+            },
+        )
+    });
+    assert!(label(&app, &mut cx, ids!(overview_scope)).contains("no-such-resource"));
+    assert_eq!(
+        label(&app, &mut cx, ids!(overview_empty)),
+        "No matching resources"
+    );
+    assert!(app.ui.widget(&mut cx, ids!(overview_empty)).visible());
+    assert!(!app.ui.widget(&mut cx, ids!(overview_breakdown)).visible());
+    Ok(())
+}
+
+#[test]
+fn overview_keeps_inventory_errors_distinct_from_empty_results() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    {
+        let table = app.table(&mut cx);
+        table
+            .borrow_mut::<ResourceTable>()
+            .ok_or("missing table")?
+            .apply_snapshot(
+                &mut cx,
+                Counts::default(),
+                Vec::new(),
+                0,
+                false,
+                Some("inventory query failed".to_owned()),
+            );
+    }
+    click(&mut app, &mut cx, ids!(overview_tab));
+    assert_eq!(
+        label(&app, &mut cx, ids!(overview_scope)),
+        "Inventory unavailable · inventory query failed"
+    );
+    assert!(!app.ui.widget(&mut cx, ids!(overview_empty)).visible());
+    assert!(!app.ui.widget(&mut cx, ids!(overview_breakdown)).visible());
+    assert_eq!(label(&app, &mut cx, ids!(overview_total)), "—");
+    Ok(())
+}
+
+#[test]
+fn filter_picker_pages_through_facets_and_applies_a_row_from_the_new_page() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    let rows: Vec<Row> = (0..10)
+        .map(|index| {
+            let mut resource = row(&format!("{index:02}"));
+            resource.account = format!("account-{index:02}");
+            resource
+        })
+        .collect();
+    load(&mut app, &mut cx, rows);
+    app.open_command_palette(&mut cx, Some(crate::data::Facet::Account));
+    assert_eq!(app.palette_items.len(), 10);
+    assert_eq!(
+        label(&app, &mut cx, ids!(palette_hint)),
+        "1–8 of 10  ·  ↑ ↓ Select  ·  Enter Apply  ·  Esc Close"
+    );
+    assert!(
+        app.ui
+            .button(&mut cx, ids!(palette_prev))
+            .borrow()
+            .is_some_and(|button| !button.enabled())
+    );
+    assert!(app.ui.button(&mut cx, ids!(palette_next)).visible());
+
+    click(&mut app, &mut cx, ids!(palette_next));
+    assert_eq!(
+        label(&app, &mut cx, ids!(palette_hint)),
+        "9–10 of 10  ·  ↑ ↓ Select  ·  Enter Apply  ·  Esc Close"
+    );
+    assert!(app.ui.button(&mut cx, ids!(palette_prev)).visible());
+    assert!(!app.ui.widget(&mut cx, ids!(palette_slot_2)).visible());
+    click(&mut app, &mut cx, ids!(palette_prev));
+    assert_eq!(
+        label(&app, &mut cx, ids!(palette_hint)),
+        "1–8 of 10  ·  ↑ ↓ Select  ·  Enter Apply  ·  Esc Close"
+    );
+    click(&mut app, &mut cx, ids!(palette_next));
+    let picked = match app.palette_items.get(8) {
+        Some(crate::palette::PaletteItem::Filter { value, .. }) => value.clone(),
+        other => {
+            return Err(format!("second page did not contain an account filter: {other:?}").into());
+        }
+    };
+
+    click(&mut app, &mut cx, ids!(palette_row_0));
+    assert!(!app.palette_open(&mut cx));
+    assert_eq!(app.view_mode, ViewMode::Table);
+    assert_eq!(
+        app.filter(&mut cx).account.as_deref(),
+        Some(picked.as_str())
+    );
+    Ok(())
+}
+
+#[test]
+fn folded_overview_row_only_offers_the_remaining_kinds_in_the_current_scope() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    let rows = (0..12)
+        .map(|i| {
+            let mut resource = row(&i.to_string());
+            resource.kind = format!("AWS::Demo::Entry{i:02}");
+            resource
+        })
+        .collect();
+    load(&mut app, &mut cx, rows);
+    click(&mut app, &mut cx, ids!(overview_tab));
+    assert_eq!(label(&app, &mut cx, ids!(overview_kind_7_count)), "5");
+    click(&mut app, &mut cx, ids!(overview_kind_7));
+    assert!(app.palette_open(&mut cx));
+    assert_eq!(app.palette_items.len(), 5);
+    assert_eq!(
+        label(&app, &mut cx, ids!(palette_heading)),
+        "Other resource kinds"
+    );
+    click(&mut app, &mut cx, ids!(palette_row_0));
+    assert_eq!(app.view_mode, ViewMode::Table);
+    assert_eq!(
+        app.filter(&mut cx).kind.as_deref(),
+        Some("AWS::Demo::Entry07")
+    );
+    Ok(())
+}
+
+#[test]
+fn drilling_two_overview_tags_preserves_the_first_and_can_clear_only_tags() -> TestResult {
+    use inventory_read::model::ResourceTag;
+    let (mut cx, mut app) = app()?;
+    let mut resource = row("a");
+    resource.tags = [("owner", "team"), ("stage", "demo")]
+        .map(|(key, value)| ResourceTag {
+            key: key.into(),
+            value: value.into(),
+        })
+        .into();
+    load(&mut app, &mut cx, vec![resource.clone()]);
+    click(&mut app, &mut cx, ids!(overview_tab));
+    click(&mut app, &mut cx, ids!(overview_kind_0));
+    for button in [ids!(overview_tag_0), ids!(overview_tag_1)] {
+        load(&mut app, &mut cx, vec![resource.clone()]);
+        click(&mut app, &mut cx, ids!(overview_tab));
+        click(&mut app, &mut cx, button);
+    }
+    assert_eq!(app.filter(&mut cx).tags().count(), 2);
+    assert_eq!(
+        label(&app, &mut cx, ids!(active_tags_label)),
+        "owner=team  ·  stage=demo"
+    );
+    click(&mut app, &mut cx, ids!(remove_last_tag));
+    assert_eq!(label(&app, &mut cx, ids!(active_tags_label)), "owner=team");
+    click(&mut app, &mut cx, ids!(clear_tags));
+    let filter = app.filter(&mut cx);
+    assert_eq!(filter.tags().count(), 0);
+    assert_eq!(filter.kind, Some(resource.kind));
+    assert!(!app.ui.widget(&mut cx, ids!(active_tags_bar)).visible());
+    Ok(())
+}
+
+#[test]
+fn commands_wrap_across_pages_and_fit_reveals_the_estate() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    load(&mut app, &mut cx, vec![row("one")]);
+    click(&mut app, &mut cx, ids!(command_search));
+    assert!(app.palette_open(&mut cx));
+    assert!(app.ui.button(&mut cx, ids!(palette_next)).visible());
+    app.handle_palette_key(&mut cx, KeyCode::ArrowUp);
+    assert_eq!(
+        app.palette_cursor,
+        crate::palette::PaletteAction::ALL.len() - 1
+    );
+    assert_eq!(
+        app.ui.button(&mut cx, ids!(palette_row_2)).text(),
+        "Fit map"
+    );
+    app.handle_palette_key(&mut cx, KeyCode::ReturnKey);
+    assert!(!app.palette_open(&mut cx));
+    assert_eq!(app.view_mode, ViewMode::Estate);
+    assert!(app.ui.widget(&mut cx, ids!(estate_pane)).visible());
+    Ok(())
+}
+
+#[test]
+fn search_shortcut_closes_sql_and_graph_back_without_history_restores_the_table() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    load(&mut app, &mut cx, vec![row("one")]);
+    app.sync_view(&mut cx);
+    click(&mut app, &mut cx, ids!(sql_toggle));
+    assert!(app.sql_action.is_open());
+    app.focus_resource_search(&mut cx);
+    assert!(!app.sql_action.is_open());
+    assert!(app.ui.widget(&mut cx, ids!(table_pane)).visible());
+    app.set_view_mode(&mut cx, ViewMode::Graph);
+    assert_eq!(app.ui.button(&mut cx, ids!(map_back)).text(), "Inventory");
+    click(&mut app, &mut cx, ids!(map_back));
+    assert_eq!(app.view_mode, ViewMode::Table);
+    assert!(app.ui.widget(&mut cx, ids!(table_pane)).visible());
+    assert!(!app.ui.widget(&mut cx, ids!(graph_pane)).visible());
+    Ok(())
+}
+
+#[path = "ontology_panel_tests.rs"]
+mod ontology_panel;
