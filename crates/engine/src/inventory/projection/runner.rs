@@ -1,3 +1,5 @@
+mod plan;
+use plan::Step;
 #[path = "runner/rebuild.rs"]
 mod rebuild;
 #[path = "runner/tag_pages.rs"]
@@ -81,88 +83,38 @@ async fn run_owned_projection<S: ProjectionStore, G: GraphBackend>(
     batch_limit: u16,
     generation: i64,
 ) -> Result<ProjectionReport, ProjectionError> {
-    let state = store.projection_state().await?;
-    if destination_needs_rebuild(store, graph, state.pending).await? {
-        store.mark_projection_rebuild_required().await?;
-        return Ok(report(state.pending, 0, false, true));
-    }
-    if state.pending == 0 {
-        return Ok(report(0, 0, false, false));
-    }
-    if let Err(error) = graph.claim_projection(generation).await {
-        return failed_delivery(store, error, 0).await;
-    }
-    deliver_batch(store, graph, batch_limit).await
-}
-
-/// A changed destination may only be fed by a full rebuild: deltas computed for
-/// the previous destination would leave the new graph incomplete. The check runs
-/// before any delivery regardless of the pending count, and the new identity is
-/// only recorded alongside acknowledgement after a queued rebuild was delivered.
-async fn destination_needs_rebuild<S: ProjectionStore, G: GraphBackend>(
-    store: &S,
-    backend: &G,
-    pending: u64,
-) -> Result<bool, StoreError> {
+    let pending = store.projection_state().await?.pending;
     let stored = store.read_projection_identity().await?;
-    let changed = stored
-        .zip(backend.target_identity())
-        .is_some_and(|(identity, (endpoint, graph))| identity.differs(endpoint, graph));
-    if !changed || pending == 0 {
-        return Ok(changed);
+    let mut step = Step::start(pending, stored.as_ref(), graph.target_identity());
+    loop {
+        step = match step {
+            Step::InspectHead => Step::head(&store.drain_projection(1).await?),
+            Step::MarkRebuild => {
+                store.mark_projection_rebuild_required().await?;
+                return Ok(plan::Outcome::Incomplete.report(pending));
+            }
+            Step::Idle => return Ok(plan::Outcome::Complete.report(pending)),
+            Step::Claim => Step::claimed(graph.claim_projection(generation).await)?,
+            Step::Drain => Step::batch(store.drain_projection(batch_limit).await?),
+            Step::Rebuild(marker, entries) => Step::rebuilt(
+                entries,
+                rebuild_graph(store, graph, &marker, batch_limit).await,
+            )?,
+            Step::Deliver(entries, rebuilt) => {
+                let mut sent = Vec::with_capacity(entries.len());
+                let result = deliver_groups(store, graph, &entries, batch_limit, &mut sent).await;
+                let applied = store.ack_projection_batch(&sent).await?;
+                Step::delivered(rebuilt, applied, result)?
+            }
+            Step::Refresh(outcome, persist) => {
+                let report = outcome.report(store.projection_state().await?.pending);
+                if persist {
+                    persist_identity(store, graph).await?;
+                }
+                return Ok(report);
+            }
+        };
     }
-    let head = store.drain_projection(1).await?;
-    Ok(!head.first().is_some_and(|entry| entry.full_rebuild))
-}
-
-async fn deliver_batch<S: ProjectionStore, G: GraphBackend>(
-    store: &S,
-    client: &G,
-    batch_limit: u16,
-) -> Result<ProjectionReport, ProjectionError> {
-    let pending = store.drain_projection(batch_limit).await?;
-    if pending.is_empty() {
-        return pending_report(store, 0, false, false).await;
-    }
-    let rebuild = pending.iter().find(|entry| entry.full_rebuild);
-    let has_rebuild = rebuild.is_some();
-    let acknowledged = if let Some(entry) = rebuild {
-        match rebuild_graph(store, client, entry, batch_limit).await {
-            Ok(Some(acknowledged)) => acknowledged,
-            Ok(None) => return pending_report(store, 0, false, true).await,
-            Err(EntryError::Offline) => return pending_report(store, 0, true, false).await,
-            Err(EntryError::Projection(error)) => return Err(error),
-            Err(EntryError::Store(error)) => return Err(ProjectionError::Store(error)),
-        }
-    } else {
-        0
-    };
-    let report = deliver_entries(store, client, pending, batch_limit, acknowledged).await?;
-    if !has_rebuild && report.acknowledged > 0 {
-        persist_identity(store, client).await?;
-    }
-    Ok(report)
-}
-
-async fn deliver_entries<S: ProjectionStore, G: GraphBackend>(
-    store: &S,
-    client: &G,
-    pending: Vec<PendingProjection>,
-    batch_limit: u16,
-    acknowledged: u64,
-) -> Result<ProjectionReport, ProjectionError> {
-    // Preserve graph order. A failed entry and its suffix must remain replayable.
-    // A crash before the single commit replays at most one bounded drain.
-    let mut sent = Vec::with_capacity(pending.len());
-    let result = deliver_groups(store, client, &pending, batch_limit, &mut sent).await;
-    let applied = store.ack_projection_batch(&sent).await?;
-    let offline = match result {
-        Ok(()) => false,
-        Err(EntryError::Offline) => true,
-        Err(EntryError::Projection(error)) => return Err(error),
-        Err(EntryError::Store(error)) => return Err(ProjectionError::Store(error)),
-    };
-    pending_report(store, acknowledged.saturating_add(applied), offline, false).await
 }
 
 async fn deliver_groups<S: ProjectionStore, G: GraphBackend>(
@@ -217,22 +169,9 @@ async fn try_create_group<S: ProjectionStore, G: GraphBackend>(
     client: &G,
     entries: &[PendingProjection],
 ) -> Result<bool, EntryError> {
-    if entries.len() < 2
-        || entries
-            .iter()
-            .any(|e| e.deleted || e.full_rebuild || e.revision < 1)
-    {
+    let Some(keys) = plan::isolated_keys(entries)? else {
         return Ok(false);
-    }
-    let keys = entries
-        .iter()
-        .map(|entry| {
-            entry
-                .key
-                .as_ref()
-                .ok_or(ProjectionError::InvalidConfiguration)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    };
     let resources = store.isolated_resources(&keys).await?;
     if resources.is_empty() {
         return Ok(false);
