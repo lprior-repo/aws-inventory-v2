@@ -846,9 +846,6 @@ fn offline_query_preserves_typed_adapter_errors_and_recovers_after_rejection()
     Ok(())
 }
 
-// The CE grammar accepts scientific notation and exact redundant trailing zeros.
-// Use an independent arbitrary-precision coefficient/scale oracle, not the plain
-// decimal parser (which intentionally rejects both encodings).
 fn oracle_ce_units(value: &str) -> Result<i128, PriceError> {
     if value.len() > MAX_CE_AMOUNT_BYTES {
         return Err(PriceError::DecimalTooLong);
@@ -884,10 +881,6 @@ fn oracle_ce_units(value: &str) -> Result<i128, PriceError> {
         return Ok(0);
     }
 
-    // With at most MAX_CE_AMOUNT_BYTES coefficient digits, any scale below
-    // -(MAX_CE_AMOUNT_BYTES + 40) leaves a nonzero fractional unit; any scale
-    // above that bound necessarily exceeds the signed 128-bit range. Avoid
-    // generating enormous BigInts for arbitrarily long exponent spellings.
     let shift = exponent + BigInt::from(10) - BigInt::from(fraction.len());
     let bound = BigInt::from(MAX_CE_AMOUNT_BYTES + 40);
     if shift > bound {
