@@ -6,7 +6,6 @@ pub(crate) fn glide(current: f64, target: f64, dt: f64) -> f64 {
         return target;
     }
     let weight = 1.0 - (-GLIDE_RATE * dt).exp();
-    // Opposite-sign finite endpoints can have an unrepresentable difference.
     let next = if current.is_sign_negative() != target.is_sign_negative() {
         current * (1.0 - weight) + target * weight
     } else {
