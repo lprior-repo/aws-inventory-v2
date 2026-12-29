@@ -34,6 +34,7 @@ pub struct VisibleNode {
     pub label: String,
     pub kind: &'static str,
     pub preview: String,
+    pub direct_search_hit: bool,
     pub depth: usize,
     pub expandable: bool,
     pub expanded: bool,
@@ -238,6 +239,7 @@ impl InvestigationRecord {
                 label: "Tree display limited".to_owned(),
                 kind: "limit",
                 preview: format!("Showing the first {MAX_VISIBLE_NODES} visible fields"),
+                direct_search_hit: false,
                 depth: 0,
                 expandable: false,
                 expanded: false,
@@ -250,6 +252,7 @@ impl InvestigationRecord {
                 label: "Some paths omitted".to_owned(),
                 kind: "limit",
                 preview: "A path exceeded the safe display bound".to_owned(),
+                direct_search_hit: false,
                 depth: 0,
                 expandable: false,
                 expanded: false,
@@ -389,17 +392,20 @@ fn flatten(
     output.path_bytes = output.path_bytes.saturating_add(path.len());
     let (kind, preview, child_count) = describe_value(value);
     let expandable = child_count > 0;
-    let search_here = search.is_empty()
-        || search_contains(label, search, search_scratch)
-        || search_contains(&path, search, search_scratch)
-        || search_contains(&preview, search, search_scratch)
-        || search_contains(kind, search, search_scratch);
+    let direct_search_hit = !search.is_empty()
+        && (search_contains(label, search, search_scratch)
+            || search_contains(&path, search, search_scratch)
+            || search_contains(&preview, search, search_scratch)
+            || search_contains(kind, search, search_scratch)
+            || matches!(value, Value::Text(text) if search_contains(text, search, search_scratch)));
+    let search_here = search.is_empty() || direct_search_hit;
     let row_index = output.rows.len();
     output.rows.push(VisibleNode {
         path: path.clone(),
         label: label.to_owned(),
         kind,
         preview,
+        direct_search_hit,
         depth,
         expandable,
         expanded: expanded.contains(&path) || !search.is_empty(),
@@ -733,6 +739,22 @@ mod tree_tests {
                 Value::List(vec![Value::Null]),
             ),
         ]))
+    }
+
+    #[test]
+    fn full_text_matches_beyond_the_display_preview() {
+        let record = record(
+            Value::Map(BTreeMap::from([(
+                Key::Name("description".into()),
+                Value::Text(format!("{}ÜniqueNeedle", "a".repeat(96))),
+            )])),
+            FieldLabels::Unavailable(Arc::from("no reviewed catalog")),
+        );
+        let rows = record.visible_nodes("ÜNIQUENEEDLE", &BTreeSet::new());
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows.first().map(|row| row.direct_search_hit), Some(false));
+        assert_eq!(rows.last().map(|row| row.direct_search_hit), Some(true));
+        assert!(rows.last().is_some_and(|row| !row.preview.contains("Needle")));
     }
 
     #[test]
