@@ -953,8 +953,14 @@ fn ce_oracle_agrees_with_explicit_scientific_and_redundant_scale_controls()
         ("1.2e3e4", Err(PriceError::InvalidDecimal)),
         ("17014118346046923173168730371.5884105727", Ok(i128::MAX)),
         ("-17014118346046923173168730371.5884105728", Ok(i128::MIN)),
-        ("17014118346046923173168730371.5884105728", Err(PriceError::Overflow)),
-        ("-17014118346046923173168730371.5884105729", Err(PriceError::Overflow)),
+        (
+            "17014118346046923173168730371.5884105728",
+            Err(PriceError::Overflow),
+        ),
+        (
+            "-17014118346046923173168730371.5884105729",
+            Err(PriceError::Overflow),
+        ),
     ] {
         assert_eq!(oracle_ce_units(text), expected, "oracle: {text}");
         assert_eq!(observed_ce_units(text)?, expected, "adapter: {text}");
