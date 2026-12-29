@@ -322,14 +322,23 @@ pub fn project_row(
     };
     let mut cost = None;
     let mut usage = None;
-    let mut values = row.get_column_iter().map(|(_, field)| field);
+    let mut values = row.get_column_iter();
     for column in &projection.columns {
-        let field = values.next().ok_or_else(|| {
+        let (name, field) = values.next().ok_or_else(|| {
             refuse(
                 Reason::UnreadablePart,
                 format!("{part} row {row_number} has fewer values than projected columns"),
             )
         })?;
+        if name.as_str() != column.name {
+            return Err(refuse(
+                Reason::UnreadablePart,
+                format!(
+                    "{part} row {row_number} does not match projected column {}",
+                    column.name
+                ),
+            ));
+        }
         let unexpected = || {
             refuse(
                 Reason::UnreadablePart,
