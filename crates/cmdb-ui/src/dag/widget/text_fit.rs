@@ -41,7 +41,7 @@ pub(super) fn fit_label(
         };
         cluster = Some(start);
         if glyph.right > budget {
-            return if first_cluster {
+            return if first_cluster || !start.1.is_finite() || start.1 < 0.0 || start.1 > budget {
                 LabelFit::Hidden
             } else {
                 LabelFit::Truncated {
@@ -51,7 +51,7 @@ pub(super) fn fit_label(
             };
         }
     }
-    LabelFit::Whole
+    LabelFit::Hidden
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -186,6 +186,42 @@ mod tests {
             .collect();
         let width = glyphs.last().map_or(0.0, |glyph| glyph.right);
         (glyphs, width)
+    }
+
+    #[test]
+    fn oversized_label_with_incomplete_glyph_spans_is_hidden() {
+        assert_eq!(fit_label([], 100.0, 20.0, 4.0), LabelFit::Hidden);
+        assert_eq!(
+            fit_label(
+                [GlyphSpan {
+                    cluster: 0,
+                    left: 0.0,
+                    right: 5.0,
+                }],
+                100.0,
+                20.0,
+                4.0,
+            ),
+            LabelFit::Hidden
+        );
+        assert_eq!(fit_label([], 5.0, 20.0, 4.0), LabelFit::Whole);
+    }
+
+    #[test]
+    fn a_gap_before_the_cut_cannot_exceed_the_ellipsis_budget() {
+        let glyphs = [
+            GlyphSpan {
+                cluster: 0,
+                left: 0.0,
+                right: 5.0,
+            },
+            GlyphSpan {
+                cluster: 1,
+                left: 10.0,
+                right: 15.0,
+            },
+        ];
+        assert_eq!(fit_label(glyphs, 15.0, 12.0, 4.0), LabelFit::Hidden);
     }
 
     #[test]
