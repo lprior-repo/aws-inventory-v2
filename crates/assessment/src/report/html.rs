@@ -958,8 +958,8 @@ mod tests {
     use super::{MAX_HTML_FIELD_BYTES, StandaloneHtmlError, safe_bytes_text};
 
     #[test]
-    fn binary_identifiers_do_not_alias_literal_escape_sequences()
-    -> Result<(), StandaloneHtmlError> {
+    fn binary_identifiers_do_not_alias_literal_escape_sequences() -> Result<(), StandaloneHtmlError>
+    {
         let binary = serde_json::json!([0]);
         let literal = serde_json::json!([92, 120, 48, 48]);
         let plain = serde_json::json!([97, 32, 98]);
