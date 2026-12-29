@@ -333,11 +333,23 @@ async fn observation_scopes(
                 .ok()
             }),
     };
-    let mut producers = Vec::with_capacity(page.tags.len());
+    let mut producers: Vec<Option<Vec<u8>>> = Vec::with_capacity(page.tags.len());
     let mut scopes = Vec::with_capacity(page.tags.len());
+    let mut cache: std::collections::HashMap<(&ResourceKey, &str), usize> =
+        std::collections::HashMap::new();
     for tag in &page.tags {
         let producer = if tag.source() == TagSource::Dedicated {
-            dedicated_producer_scope_for_tag(tx, page, tag).await?
+            let sweep_str = tag
+                .observed_sweep()
+                .map_or_else(|| page.lease.sweep().as_str(), |sweep| sweep.as_str());
+            let key = (tag.resource(), sweep_str);
+            if let Some(&index) = cache.get(&key) {
+                producers.get(index).cloned().flatten()
+            } else {
+                let value = dedicated_producer_scope_for_tag(tx, page, tag).await?;
+                cache.insert(key, producers.len());
+                value
+            }
         } else {
             None
         };

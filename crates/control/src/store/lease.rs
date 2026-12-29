@@ -69,18 +69,15 @@ impl ControlStore {
         if lease.name != self.name {
             return Err(Error::LeaseLost);
         }
-        let exists: Option<i64> = sqlx::query_scalar(
-            "SELECT epoch FROM inventory.fleet_control_services WHERE name=$1 FOR UPDATE",
+        let live: Option<bool> = sqlx::query_scalar(
+            "SELECT COALESCE(owner=$2 AND epoch=$3 AND lease_until > clock_timestamp(),false) FROM inventory.fleet_control_services WHERE name=$1 FOR UPDATE",
         )
         .bind(self.name.as_str())
+        .bind(lease.owner.as_str())
+        .bind(lease.epoch)
         .fetch_optional(&mut **tx)
         .await?;
-        if exists != Some(lease.epoch) {
-            return Err(Error::LeaseLost);
-        }
-        let live: bool = sqlx::query_scalar("SELECT COALESCE(owner=$2 AND epoch=$3 AND lease_until > clock_timestamp(),false) FROM inventory.fleet_control_services WHERE name=$1")
-            .bind(self.name.as_str()).bind(lease.owner.as_str()).bind(lease.epoch).fetch_one(&mut **tx).await?;
-        if !live {
+        if live != Some(true) {
             return Err(Error::LeaseLost);
         }
         Ok(())

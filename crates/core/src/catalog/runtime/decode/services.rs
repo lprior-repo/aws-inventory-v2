@@ -61,9 +61,22 @@ fn parallel_entries(catalog: Catalog<'_>, workers: usize) -> Result<Vec<Entry<'_
     let jobs = catalog
         .map_services(|bytes, _, _| Ok((bytes, OnceLock::new())))?
         .collect::<Result<Vec<_>, _>>()?;
+    let mut order = Vec::new();
+    order
+        .try_reserve_exact(jobs.len())
+        .map_err(|_| CatalogError::Reference)?;
+    order.extend(0..jobs.len());
+    order.sort_unstable_by(|left, right| {
+        let left_len = jobs.get(*left).map_or(0, |(bytes, _)| bytes.len());
+        let right_len = jobs.get(*right).map_or(0, |(bytes, _)| bytes.len());
+        right_len.cmp(&left_len)
+    });
     let next = AtomicUsize::new(0);
     let run = || {
-        while let Some((bytes, slot)) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
+        while let Some(&index) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
+            let Some((bytes, slot)) = jobs.get(index) else {
+                break;
+            };
             let result =
                 slot.get_or_init(|| fused_entry(bytes, catalog.field_names, catalog.field_offsets));
             if result.is_err() {

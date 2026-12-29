@@ -132,25 +132,32 @@ impl ControlStore {
         if lease.name != self.name {
             return Err(Error::LeaseLost);
         }
-        let epoch: Option<i64> = sqlx::query_scalar(
-            "SELECT epoch FROM inventory.fleet_control_services WHERE name=$1 FOR UPDATE",
+        // Lock and validate the service row first so the EXISTS subquery below runs on a fresh
+        // READ COMMITTED snapshot after the row lock is held (PostgreSQL EvalPlanQual would
+        // otherwise evaluate scalar subqueries against the pre-wait snapshot).
+        let service = sqlx::query(
+            "SELECT COALESCE(owner=$2 AND epoch=$3 AND lease_until > clock_timestamp(),false) AS live, accepting FROM inventory.fleet_control_services WHERE name=$1 FOR UPDATE",
         )
         .bind(self.name.as_str())
+        .bind(lease.owner.as_str())
+        .bind(lease.epoch)
         .fetch_optional(&mut **tx)
+        .await?
+        .ok_or(Error::LeaseLost)?;
+        if !service.try_get::<bool, _>("live")? {
+            return Err(Error::LeaseLost);
+        }
+        let accepting: bool = service.try_get("accepting")?;
+        if !accepting {
+            return Ok((false, false));
+        }
+        let running: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM inventory.fleet_control_jobs WHERE service=$1 AND state=1)",
+        )
+        .bind(self.name.as_str())
+        .fetch_one(&mut **tx)
         .await?;
-        if epoch != Some(lease.epoch) {
-            return Err(Error::LeaseLost);
-        }
-        let row = sqlx::query("SELECT COALESCE(owner=$2 AND epoch=$3 AND lease_until > clock_timestamp(),false) AS live, accepting, EXISTS(SELECT 1 FROM inventory.fleet_control_jobs WHERE service=$1 AND state=1) AS running FROM inventory.fleet_control_services WHERE name=$1")
-            .bind(self.name.as_str())
-            .bind(lease.owner.as_str())
-            .bind(lease.epoch)
-            .fetch_one(&mut **tx)
-            .await?;
-        if !row.try_get::<bool, _>("live")? {
-            return Err(Error::LeaseLost);
-        }
-        Ok((row.try_get("accepting")?, row.try_get("running")?))
+        Ok((accepting, running))
     }
 
     async fn retire_exhausted(&self, tx: &mut Transaction<'_, Postgres>) -> Result<bool> {

@@ -337,3 +337,72 @@ fn sorted<'t, T, K: Ord>(
     });
     Ok(positions.into_boxed_slice())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_index_returns_none_and_empty_relationships() -> Result<(), RuntimeCatalogError> {
+        let index = Index::new(&[], &[], &[])?;
+        let kind = Kind::parse("AWS::S3::Bucket")?;
+        assert!(index.lookup_index(&[], "s3", "ListBuckets").is_none());
+        assert!(index.name_path(&[], &kind).is_none());
+        assert_eq!(index.relationships_from(&[], &kind).count(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn bucket_capacity_is_power_of_two_with_headroom() -> Result<(), RuntimeCatalogError> {
+        assert_eq!(table_capacity(0)?, 0);
+        assert_eq!(table_capacity(1)?, 8);
+        assert_eq!(table_capacity(4)?, 8);
+        assert_eq!(table_capacity(8)?, 16);
+        assert_eq!(table_capacity(16)?, 32);
+        assert_eq!(table_capacity(17)?, 64);
+        assert!(matches!(
+            table_capacity(usize::MAX),
+            Err(RuntimeCatalogError::Bounds)
+        ));
+        assert!(matches!(
+            table_capacity((usize::MAX / 2) + 1),
+            Err(RuntimeCatalogError::Bounds)
+        ));
+        for n in [1_usize, 3, 4, 5, 16, 17, 1000] {
+            let cap = table_capacity(n)?;
+            assert!(cap.is_power_of_two());
+            assert!(cap >= n.saturating_mul(2));
+            assert!(cap >= 8);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn name_paths_preserve_first_duplicate_and_find_all_entries_and_misses()
+    -> Result<(), RuntimeCatalogError> {
+        let mut entries = Vec::new();
+        for i in 0..64_u32 {
+            let kind = Kind::parse(&format!("AWS::Test::Kind{i}"))?;
+            let path = vec![crate::record::FieldId::new(i + 1)?].into_boxed_slice();
+            entries.push(KindNamePath { kind, path });
+        }
+        // Duplicate of Kind0 with a different path — first entry must win.
+        entries.push(KindNamePath {
+            kind: Kind::parse("AWS::Test::Kind0")?,
+            path: vec![crate::record::FieldId::new(999)?].into_boxed_slice(),
+        });
+        let index = Index::new(&[], &entries, &[])?;
+        for i in 0..64_u32 {
+            let kind = Kind::parse(&format!("AWS::Test::Kind{i}"))?;
+            let found = index.name_path(&entries, &kind);
+            assert!(found.is_some());
+            assert_eq!(
+                found.map(|entry| entry.path.iter().map(|f| f.value()).collect::<Vec<_>>()),
+                Some(vec![i + 1])
+            );
+        }
+        let missing = Kind::parse("AWS::Test::DoesNotExist")?;
+        assert!(index.name_path(&entries, &missing).is_none());
+        Ok(())
+    }
+}

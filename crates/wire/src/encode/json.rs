@@ -88,7 +88,9 @@ fn write_value(
         ShapeKind::Blob => {
             let bytes = encode::blob(target, value)?;
             let encoded = base64::encode(bytes);
-            write_quoted(&encoded, out);
+            out.push(b'"');
+            out.extend_from_slice(encoded.as_bytes());
+            out.push(b'"');
         }
         ShapeKind::Timestamp => write_timestamp_value(target, near, value, out)?,
         ShapeKind::Unit => {

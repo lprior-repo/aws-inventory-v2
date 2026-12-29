@@ -277,9 +277,8 @@ fn coverage_entry(value: ValueRef<'_>) -> Result<super::super::KindCoverage, Run
         api_only,
     })
 }
-pub(super) fn decisions(
+pub(super) fn decisions_parsed(
     list: ListRef<'_>,
-    plans: &[super::super::CallablePlan<'_>],
     services: &super::services::Services<'_>,
 ) -> Result<Vec<ReviewDecision>, RuntimeCatalogError> {
     let decisions = bounded(list, decision, MAX_ITEMS)?;
@@ -287,11 +286,10 @@ pub(super) fn decisions(
         .iter()
         .map(decision_key)
         .try_for_each(|(service, operation)| services.operation(service, operation).map(|_| ()))?;
-    validate_decision_plans(&decisions, plans)?;
     Ok(decisions)
 }
 
-fn validate_decision_plans(
+pub(super) fn validate_decision_plans(
     decisions: &[ReviewDecision],
     plans: &[super::super::CallablePlan<'_>],
 ) -> Result<(), RuntimeCatalogError> {
@@ -329,35 +327,32 @@ fn decision_key(value: &ReviewDecision) -> (&str, &str) {
 }
 
 fn decision(value: ValueRef<'_>) -> Result<ReviewDecision, RuntimeCatalogError> {
-    let fields = map(value)?;
-    let disposition = match integer(fields, 3)? {
-        0 => ReviewDisposition::Callable,
-        1 => ReviewDisposition::Denied {
-            reason: required_reason(fields)?,
-        },
-        2 => ReviewDisposition::Deferred {
-            reason: required_reason(fields)?,
-        },
-        3 => ReviewDisposition::Unclassified,
+    let fields = IndexedFields::<4>::new(map(value)?)?;
+    fields.only_fields(&[1, 2, 3, 4])?;
+    let kind = fields.integer(3)?;
+    let reason = match fields.get(4)? {
+        Some(ValueRef::Text(value)) if !value.is_empty() && value.len() <= 16_384 => {
+            Some(value.to_owned())
+        }
+        Some(ValueRef::Null) | None => None,
         _ => return Err(RuntimeCatalogError::Capability),
     };
-    if matches!(
-        disposition,
-        ReviewDisposition::Callable | ReviewDisposition::Unclassified
-    ) && optional_text(&fields, 4)?.is_some()
-    {
-        return Err(RuntimeCatalogError::Capability);
-    }
-    only_fields(fields, &[1, 2, 3, 4])?;
+    let disposition = match kind {
+        0 if reason.is_none() => ReviewDisposition::Callable,
+        1 => ReviewDisposition::Denied {
+            reason: reason.ok_or(RuntimeCatalogError::Capability)?,
+        },
+        2 => ReviewDisposition::Deferred {
+            reason: reason.ok_or(RuntimeCatalogError::Capability)?,
+        },
+        3 if reason.is_none() => ReviewDisposition::Unclassified,
+        _ => return Err(RuntimeCatalogError::Capability),
+    };
     Ok(ReviewDecision {
-        service: text(fields, 1)?,
-        operation: text(fields, 2)?,
+        service: fields.text(1)?,
+        operation: fields.text(2)?,
         disposition,
     })
-}
-
-fn required_reason(fields: MapRef<'_>) -> Result<String, RuntimeCatalogError> {
-    optional_text(&fields, 4)?.ok_or(RuntimeCatalogError::Capability)
 }
 
 fn optional_text(map_value: &MapRef<'_>, key: u32) -> Result<Option<String>, RuntimeCatalogError> {
@@ -425,5 +420,57 @@ mod tests {
             &decisions,
             &[("svc", "A"), ("svc", "A")]
         ));
+    }
+
+    #[test]
+    fn decision_reason_must_match_disposition() -> Result<(), RuntimeCatalogError> {
+        use crate::record::{Key, Record, Value};
+        let encode = |entries: Vec<(u32, Value)>| -> Result<ReviewDecision, RuntimeCatalogError> {
+            let map = entries
+                .into_iter()
+                .map(|(k, v)| Ok((Key::Field(FieldId::new(k)?), v)))
+                .collect::<Result<_, RuntimeCatalogError>>()?;
+            let record = Record::encode(&Value::Map(map))?;
+            decision(ValueRef::Map(record.root()))
+        };
+        let base = |d: i64, r: Option<&str>| {
+            let mut v = vec![
+                (1, Value::Text("s3".into())),
+                (2, Value::Text("ListBuckets".into())),
+                (3, Value::Int(d)),
+            ];
+            if let Some(reason) = r {
+                v.push((4, Value::Text(reason.into())));
+            }
+            v
+        };
+        assert!(matches!(
+            encode(base(0, None))?.disposition,
+            ReviewDisposition::Callable
+        ));
+        assert!(matches!(
+            encode(base(3, None))?.disposition,
+            ReviewDisposition::Unclassified
+        ));
+        assert!(matches!(
+            encode(base(1, Some("unsafe")))?.disposition,
+            ReviewDisposition::Denied { .. }
+        ));
+        assert!(matches!(
+            encode(base(2, Some("later")))?.disposition,
+            ReviewDisposition::Deferred { .. }
+        ));
+        for bad in [
+            base(0, Some("unexpected")),
+            base(3, Some("unexpected")),
+            base(1, None),
+            base(2, None),
+        ] {
+            assert!(matches!(
+                encode(bad),
+                Err(RuntimeCatalogError::Capability)
+            ));
+        }
+        Ok(())
     }
 }

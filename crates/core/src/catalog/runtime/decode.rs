@@ -83,18 +83,93 @@ pub(crate) fn read<'a>(
     let version = integer_value(fields.value(extension, 1)?)?;
     validate_version(version)?;
 
-    let services = services::Services::open(catalog)?;
-
-    let plans = plans::read(version, &services, list_value(fields.value(extension, 2)?)?)?;
-    let schema_data = schemas::read(list_value(fields.value(extension, 3)?)?)?;
-    let relations = metadata::relations(list_value(fields.value(extension, 4)?)?)?;
-    let coverage = metadata::coverage(list_value(fields.value(extension, 5)?)?)?;
-    let decisions =
-        metadata::decisions(list_value(fields.value(extension, 6)?)?, &plans, &services)?;
     let provenance = provenance::read(map(fields.value(extension, 7)?)?)?;
-    provenance::validate_inputs(extension, &fields, &provenance)?;
-    provenance::validate_models(bytes, catalog, &provenance)?;
-    metadata::only_fields(extension, &[1, 2, 3, 4, 5, 6, 7])?;
+    let plans_list = list_value(fields.value(extension, 2)?)?;
+    let schemas_list = list_value(fields.value(extension, 3)?)?;
+    let relations_list = list_value(fields.value(extension, 4)?)?;
+    let coverage_list = list_value(fields.value(extension, 5)?)?;
+    let decisions_list = list_value(fields.value(extension, 6)?)?;
+    let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(16));
+    let (
+        services,
+        schema_data,
+        relations,
+        coverage,
+        provenance_inputs_res,
+        provenance_models_res,
+        only_fields_res,
+    ) = if workers >= 2 {
+        std::thread::scope(|scope| {
+            let val_in = scope.spawn(|| provenance::validate_inputs(extension, &fields, &provenance));
+            let val_mod = scope.spawn(|| provenance::validate_models(bytes, catalog, &provenance));
+            let schemas_h = scope.spawn(|| schemas::read(schemas_list));
+            let meta_h = scope.spawn(|| {
+                let relations = metadata::relations(relations_list);
+                let coverage = metadata::coverage(coverage_list);
+                let only = metadata::only_fields(extension, &[1, 2, 3, 4, 5, 6, 7]);
+                (relations, coverage, only)
+            });
+            let services = services::Services::open(catalog);
+            let prov_in = val_in
+                .join()
+                .unwrap_or(Err(RuntimeCatalogError::Capability));
+            let prov_mod = val_mod
+                .join()
+                .unwrap_or(Err(RuntimeCatalogError::Capability));
+            let schema_data = schemas_h
+                .join()
+                .unwrap_or(Err(RuntimeCatalogError::Capability));
+            let (relations, coverage, only_fields_res) = meta_h.join().unwrap_or((
+                Err(RuntimeCatalogError::Capability),
+                Err(RuntimeCatalogError::Capability),
+                Err(RuntimeCatalogError::Capability),
+            ));
+            (
+                services,
+                schema_data,
+                relations,
+                coverage,
+                prov_in,
+                prov_mod,
+                only_fields_res,
+            )
+        })
+    } else {
+        (
+            services::Services::open(catalog),
+            schemas::read(schemas_list),
+            metadata::relations(relations_list),
+            metadata::coverage(coverage_list),
+            provenance::validate_inputs(extension, &fields, &provenance),
+            provenance::validate_models(bytes, catalog, &provenance),
+            metadata::only_fields(extension, &[1, 2, 3, 4, 5, 6, 7]),
+        )
+    };
+    let services = services?;
+    let (plans, decisions) = if workers >= 2 {
+        std::thread::scope(|scope| {
+            let dec_h = scope.spawn(|| metadata::decisions_parsed(decisions_list, &services));
+            let plans = plans::read(version, &services, plans_list);
+            let dec = dec_h
+                .join()
+                .unwrap_or(Err(RuntimeCatalogError::Capability));
+            (plans, dec)
+        })
+    } else {
+        (
+            plans::read(version, &services, plans_list),
+            metadata::decisions_parsed(decisions_list, &services),
+        )
+    };
+    let plans = plans?;
+    let schema_data = schema_data?;
+    let relations = relations?;
+    let coverage = coverage?;
+    let decisions = decisions?;
+    metadata::validate_decision_plans(&decisions, &plans)?;
+    provenance_inputs_res?;
+    provenance_models_res?;
+    only_fields_res?;
     let schemas = schema_data.schemas;
     validate_links(
         &plans,

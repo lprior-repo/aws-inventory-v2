@@ -235,7 +235,11 @@ impl Accumulators {
             return;
         };
         let mut calls = lock(shard);
-        if calls.len() < SCOPES_PER_SHARD || calls.contains_key(&key) {
+        if let Some(totals) = calls.get_mut(&key) {
+            update(totals);
+            return;
+        }
+        if calls.len() < SCOPES_PER_SHARD {
             update(scope_totals(&mut calls, key));
             return;
         }

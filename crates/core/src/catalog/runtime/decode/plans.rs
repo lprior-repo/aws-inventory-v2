@@ -55,14 +55,98 @@ pub(super) fn read<'a>(
     services: &Services<'a>,
     list: crate::record::ListRef<'_>,
 ) -> Result<Vec<CallablePlan<'a>>, RuntimeCatalogError> {
-    let mut cache = IdentityPatternCache::default();
-    let mut plans = metadata::bounded(
-        list,
-        |value| plan(version, services, value, &mut cache),
-        metadata::MAX_ITEMS,
-    )?;
+    let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(16));
+    let mut plans = if workers > 1 {
+        let mut items = Vec::new();
+        for entry in list.iter()? {
+            if items.len() >= metadata::MAX_ITEMS {
+                return Err(RuntimeCatalogError::Bounds);
+            }
+            items.push(entry?);
+        }
+        if items.len() >= 64 {
+            parallel_plans(version, services, &items, workers)?
+        } else {
+            let mut cache = IdentityPatternCache::default();
+            items
+                .into_iter()
+                .map(|value| plan(version, services, value, &mut cache))
+                .collect::<Result<Vec<_>, _>>()?
+        }
+    } else {
+        let mut cache = IdentityPatternCache::default();
+        metadata::bounded(
+            list,
+            |value| plan(version, services, value, &mut cache),
+            metadata::MAX_ITEMS,
+        )?
+    };
     dependencies::validate(&mut plans)?;
     skips::validate(&plans)?;
+    Ok(plans)
+}
+
+fn parallel_plans<'a>(
+    version: i64,
+    services: &Services<'a>,
+    items: &[ValueRef<'_>],
+    workers: usize,
+) -> Result<Vec<CallablePlan<'a>>, RuntimeCatalogError> {
+    use std::sync::{
+        OnceLock,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    };
+    let mut slots = Vec::new();
+    slots
+        .try_reserve_exact(items.len())
+        .map_err(|_| RuntimeCatalogError::Bounds)?;
+    slots.extend(items.iter().copied().map(|value| (value, OnceLock::new())));
+    let next = AtomicUsize::new(0);
+    let failed = AtomicBool::new(false);
+    let run = || {
+        let mut cache = IdentityPatternCache::default();
+        while !failed.load(Ordering::Relaxed) {
+            let Some((value, slot)) = slots.get(next.fetch_add(1, Ordering::Relaxed)) else {
+                break;
+            };
+            let result = slot.get_or_init(|| plan(version, services, *value, &mut cache));
+            if result.is_err() {
+                failed.store(true, Ordering::Relaxed);
+                break;
+            }
+        }
+    };
+    std::thread::scope(|scope| {
+        for _ in 1..workers.min(items.len()) {
+            if std::thread::Builder::new()
+                .spawn_scoped(scope, run)
+                .is_err()
+            {
+                break;
+            }
+        }
+        run();
+    });
+    let mut plans = Vec::new();
+    plans
+        .try_reserve_exact(items.len())
+        .map_err(|_| RuntimeCatalogError::Bounds)?;
+    let mut first_err = None;
+    for (_, slot) in slots {
+        match slot.into_inner() {
+            Some(Ok(plan)) if first_err.is_none() => plans.push(plan),
+            Some(Ok(_)) => {}
+            Some(Err(err)) if first_err.is_none() => first_err = Some(err),
+            Some(Err(_)) => {}
+            None => {}
+        }
+    }
+    if let Some(err) = first_err {
+        return Err(err);
+    }
+    if plans.len() != items.len() {
+        return Err(RuntimeCatalogError::Capability);
+    }
     Ok(plans)
 }
 
