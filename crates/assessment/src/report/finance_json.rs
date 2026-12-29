@@ -511,7 +511,10 @@ fn validate_totals(
             signed_amount(key, "matched_scaled_units")?,
             signed_amount(key, "unresolved_scaled_units")?,
         ];
-        total.amounts.try_reserve(1).map_err(|_| JsonError::Allocation)?;
+        total
+            .amounts
+            .try_reserve(1)
+            .map_err(|_| JsonError::Allocation)?;
         total.amounts.push(amounts);
     }
     if totals.len() != expected.len() {
@@ -532,8 +535,13 @@ fn validate_totals(
                 .ok_or(JsonError::InvalidField("finance_attribution.totals"))?,
             exact_signed_sum(expected.amounts.iter().map(|[_, matched, _]| *matched))
                 .ok_or(JsonError::InvalidField("finance_attribution.totals"))?,
-            exact_signed_sum(expected.amounts.iter().map(|[_, _, unresolved]| *unresolved))
-                .ok_or(overflow)?,
+            exact_signed_sum(
+                expected
+                    .amounts
+                    .iter()
+                    .map(|[_, _, unresolved]| *unresolved),
+            )
+            .ok_or(overflow)?,
         );
         let observed = bounded_count(total, "observed_lines")?;
         let matched = bounded_count(total, "matched_lines")?;
@@ -548,8 +556,7 @@ fn validate_totals(
                 expected.matched_lines,
                 expected.unresolved_lines,
             )
-            || (observed_amount, matched_amount, unresolved_amount)
-                != expected_amounts
+            || (observed_amount, matched_amount, unresolved_amount) != expected_amounts
             || matched_amount.checked_add(unresolved_amount) != Some(observed_amount)
             || matched.checked_add(unresolved) != Some(observed)
             || !state_matches_counts(state, observed, unresolved, graph_coverage)
