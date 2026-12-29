@@ -75,18 +75,20 @@ impl<'source, 'rows, 'line> AttributionCoverage<'source, 'rows, 'line> {
         forall|i: int| 0 <= i < self.key_totals@.len()
             ==> decision::key_totals_conserve(self.key_totals@[i]),
         ensures result.is_ok() ==> forall|i: int| 0 <= i < result->Ok_0@.len()
-            ==> decision::currency_totals_conserve(result->Ok_0@[i]),
+            ==> decision::currency_totals_conserve(
+                result->Ok_0@[i],
+                match self.graph_coverage {
+                    None | Some(SnapshotCoverage::Complete) => true,
+                    Some(_) => false,
+                },
+            ),
     ))]
     pub fn totals(&self) -> Result<Vec<AttributionCoverageTotals>, AttributionCoverageError> {
-        let mut totals = decision::aggregate_totals(&self.key_totals)?;
-        if matches!(self.graph_coverage, Some(graph) if graph != SnapshotCoverage::Complete) {
-            for total in &mut totals {
-                if total.evidence().observed_lines() > 0 {
-                    total.state = AttributionCoverageState::Partial;
-                }
-            }
-        }
-        Ok(totals)
+        let graph_complete = match self.graph_coverage {
+            None | Some(SnapshotCoverage::Complete) => true,
+            Some(_) => false,
+        };
+        decision::aggregate_totals(&self.key_totals, graph_complete)
     }
 
     pub const fn source(&self) -> AttributionCoverageSource<'source, 'rows, 'line> {
