@@ -110,26 +110,6 @@ pub(super) fn classify_model<'a>(
     }
 }
 
-#[cfg_attr(inventory_verus, verifier::when_used_as_spec(checked_add_spec))]
-#[cfg_attr(flux, flux::sig(fn(total_usage: i128, total_spend: i128, usage: i128, spend: i128) -> Option<(i128[total_usage + usage], i128[total_spend + spend])>[i128::MIN <= total_usage + usage && total_usage + usage <= i128::MAX && i128::MIN <= total_spend + spend && total_spend + spend <= i128::MAX]))]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == checked_add_spec(total_usage, total_spend, usage, spend),
-))]
-pub(super) fn checked_add(
-    total_usage: i128,
-    total_spend: i128,
-    usage: i128,
-    spend: i128,
-) -> Option<(i128, i128)> {
-    match (
-        total_usage.checked_add(usage),
-        total_spend.checked_add(spend),
-    ) {
-        (Some(usage), Some(spend)) => Some((usage, spend)),
-        _ => None,
-    }
-}
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct SpendFoldLine {
@@ -155,7 +135,6 @@ pub(super) struct SpendFoldTotal {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum SpendFoldError {
     EmptyGroup,
-    InvalidGroup,
     CurrencyMismatch { row_number: usize },
     Overflow { row_number: usize },
 }
@@ -330,7 +309,6 @@ verus! {
     ensures match result {
             Ok(total) => fold_total_reconciles(lines@, total),
             Err(SpendFoldError::EmptyGroup) => lines@.len() == 0,
-            Err(SpendFoldError::InvalidGroup) => false,
             Err(SpendFoldError::CurrencyMismatch { row_number }) =>
                 fold_currency_error_first(lines@, row_number),
             Err(SpendFoldError::Overflow { row_number }) =>
