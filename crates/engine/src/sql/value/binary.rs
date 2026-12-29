@@ -116,8 +116,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn given_float4_when_decoding_then_shortest_decimal_is_preserved()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn given_float4_when_decoding_then_shortest_decimal_is_preserved() {
         for (single, expected) in [
             (1.1_f32, 1.1_f64),
             (-1.1, -1.1),
@@ -130,30 +129,29 @@ mod tests {
             (f32::INFINITY, f64::INFINITY),
             (f32::NEG_INFINITY, f64::NEG_INFINITY),
         ] {
-            assert_eq!(float4(single)?.to_bits(), expected.to_bits());
+            assert_eq!(
+                float4(single).ok().map(f64::to_bits),
+                Some(expected.to_bits())
+            );
         }
-        assert!(float4(f32::NAN)?.is_nan());
-        Ok(())
+        assert!(float4(f32::NAN).is_ok_and(f64::is_nan));
     }
 
     #[test]
-    fn given_infinite_timestamps_when_decoding_then_cast_guidance_is_explicit()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn given_infinite_timestamps_when_decoding_then_cast_guidance_is_explicit() {
         for micros in [i64::MIN, i64::MAX] {
             assert_eq!(
                 timestamp(micros)
                     .err()
-                    .ok_or("expected an error")?
-                    .to_string(),
-                "invalid PostgreSQL value: infinite timestamp; cast to text"
+                    .map(|error| error.to_string())
+                    .as_deref(),
+                Some("invalid PostgreSQL value: infinite timestamp; cast to text")
             );
         }
-        Ok(())
     }
 
     #[test]
-    fn given_malformed_binary_values_when_decoding_then_exact_errors_are_returned()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn given_malformed_binary_values_when_decoding_then_exact_errors_are_returned() {
         let cases: &[(&str, &[u8], &str)] = &[
             ("BOOL", &[2], "bool"),
             ("BOOL", &[255], "bool"),
@@ -169,18 +167,16 @@ mod tests {
             ("INT8", &[0; 9], "binary length"),
         ];
         for (name, bytes, reason) in cases {
-            let error = Kind::parse("test", name)?
-                .decode(bytes)
-                .err()
-                .ok_or("expected an error")?;
+            let error = Kind::parse("test", name)
+                .and_then(|kind| kind.decode(bytes))
+                .err();
             assert_eq!(
-                error.to_string(),
-                format!("invalid PostgreSQL value: {reason}"),
+                error.as_ref().map(ToString::to_string),
+                Some(format!("invalid PostgreSQL value: {reason}")),
                 "{name}"
             );
-            assert!(matches!(error, SqlError::InvalidValue(actual) if actual == *reason));
+            assert!(matches!(error, Some(SqlError::InvalidValue(actual)) if actual == *reason));
         }
-        Ok(())
     }
 }
 
@@ -196,7 +192,20 @@ mod conversion_tests {
         );
     }
 
+    #[test]
+    fn jsonb_version_one_requires_utf8() {
+        assert!(matches!(
+            Kind::Jsonb.decode(&[1, 255]),
+            Err(SqlError::InvalidValue("UTF-8"))
+        ));
+    }
+
     proptest! {
+        #[test]
+        fn int8_round_trips(value in any::<i64>()) {
+            prop_assert_eq!(Kind::Int8.decode(&value.to_be_bytes()).ok(), Some(SqlValue::Int(value)));
+        }
+
         #[test]
         fn text_aliases_round_trip(value in any::<String>()) {
             for name in ["NAME", "VARCHAR", "TEXT"] {
@@ -212,8 +221,10 @@ mod conversion_tests {
                 return Err(TestCaseError::fail("expected finite timestamp"));
             };
             prop_assert!(fraction < 1_000_000);
-            let restored = (i128::from(seconds) - 946_684_800) * 1_000_000 + i128::from(fraction);
-            prop_assert_eq!(restored, i128::from(micros));
+            let restored = i128::from(seconds).checked_sub(946_684_800)
+                .and_then(|elapsed| elapsed.checked_mul(1_000_000))
+                .and_then(|whole| whole.checked_add(i128::from(fraction)));
+            prop_assert_eq!(restored, Some(i128::from(micros)));
         }
     }
 }

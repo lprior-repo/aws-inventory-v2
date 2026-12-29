@@ -47,7 +47,7 @@ mod tests {
     use proptest::prelude::*;
 
     #[test]
-    fn reader_denial_precedes_missing_activity() -> Result<(), SqlError> {
+    fn reader_denial_precedes_missing_activity() {
         assert!(matches!(
             checked_backend(false, 42, None),
             Err(SqlError::ReaderRequired)
@@ -59,8 +59,13 @@ mod tests {
                 required: "on"
             })
         ));
-        let backend = checked_backend(true, 42, Some(-3))?;
-        assert_eq!((backend.pid, backend.started_us), (42, -3));
+        assert!(matches!(
+            checked_backend(true, 42, Some(-3)),
+            Ok(Backend {
+                pid: 42,
+                started_us: -3
+            })
+        ));
         assert!(matches!(
             require_standard_strings(false),
             Err(SqlError::SettingRequired {
@@ -68,7 +73,7 @@ mod tests {
                 required: "on"
             })
         ));
-        require_standard_strings(true)
+        assert!(require_standard_strings(true).is_ok());
     }
 
     #[test]
@@ -86,10 +91,10 @@ mod tests {
 
     proptest! {
         #[test]
-        fn url_limit_counts_bytes(long in any::<bool>(), length in 8180_usize..8205) {
+        fn url_limit_counts_bytes(long in any::<bool>(), padding in 8165_usize..8192) {
             let scheme = if long { "postgresql://" } else { "postgres://" };
-            let url = format!("{scheme}é{}", "a".repeat(length - scheme.len() - 2));
-            prop_assert_eq!(validate_url(&url).is_ok(), length <= 8192);
+            let url = format!("{scheme}é{}", "a".repeat(padding));
+            prop_assert_eq!(validate_url(&url).is_ok(), url.len() <= 8192);
         }
     }
 }
