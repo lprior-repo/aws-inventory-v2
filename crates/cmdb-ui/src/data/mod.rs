@@ -228,6 +228,67 @@ pub struct Data {
     estate_loaded: bool,
 }
 
+pub(crate) fn graph_display_status(
+    graph: &Graph,
+    error: Option<&str>,
+    has_selection: bool,
+) -> String {
+    let status = match error {
+        Some(error) => format!("Graph offline · {error}"),
+        None => graph_summary(graph, has_selection),
+    };
+    let status = if graph.postgres_fallback {
+        format!("{status} · direct relationships only")
+    } else {
+        status
+    };
+    let status = if graph.truncated {
+        format!("{status} · neighborhood truncated by query limits")
+    } else {
+        status
+    };
+    if graph.tags_truncated {
+        format!("{status} · tag affiliations truncated by query limits")
+    } else {
+        status
+    }
+}
+
+fn graph_summary(graph: &Graph, has_selection: bool) -> String {
+    if graph.nodes.is_empty() {
+        return if has_selection {
+            "No graph data loaded for the selected resource".to_owned()
+        } else {
+            "Select a resource to expand its graph neighbors".to_owned()
+        };
+    }
+    let edges = &graph.edges;
+    let nodes = graph.nodes.len();
+    let count = edges.len();
+    let node_label = if nodes == 1 { "node" } else { "nodes" };
+    if edges.is_empty() {
+        return format!("{nodes} {node_label} · 0 relationships");
+    }
+    let mut counts = std::collections::HashMap::new();
+    edges.iter().for_each(|edge| {
+        let entry = counts.entry(edge.provenance.clone()).or_insert(0usize);
+        *entry = entry.saturating_add(1);
+    });
+    let mut entries: Vec<_> = counts.into_iter().collect();
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    let labels = entries
+        .iter()
+        .map(|(name, count)| format!("{name}({count})"))
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let edge_label = if count == 1 {
+        "relationship"
+    } else {
+        "relationships"
+    };
+    format!("{nodes} {node_label} · {count} {edge_label} · {labels}")
+}
+
 impl Data {
     pub fn loaded_rows(&self) -> &[Row] {
         &self.rows
@@ -590,59 +651,11 @@ impl Data {
     }
 
     pub fn graph_status(&self) -> String {
-        let status = match &self.graph_error {
-            Some(error) => format!("Graph offline · {error}"),
-            None => self.graph_summary(),
-        };
-        let status = if self.graph.postgres_fallback {
-            format!("{status} · direct relationships only")
-        } else {
-            status
-        };
-        let status = if self.graph.truncated {
-            format!("{status} · neighborhood truncated by query limits")
-        } else {
-            status
-        };
-        if self.graph.tags_truncated {
-            format!("{status} · tag affiliations truncated by query limits")
-        } else {
-            status
-        }
-    }
-
-    fn graph_summary(&self) -> String {
-        if self.graph.nodes.is_empty() {
-            return match self.selected {
-                Some(_) => "No graph data loaded for the selected resource".to_owned(),
-                None => "Select a resource to expand its graph neighbors".to_owned(),
-            };
-        }
-        let edges = &self.graph.edges;
-        let nodes = self.graph.nodes.len();
-        let count = edges.len();
-        let node_label = if nodes == 1 { "node" } else { "nodes" };
-        if edges.is_empty() {
-            return format!("{nodes} {node_label} · 0 relationships");
-        }
-        let mut counts = std::collections::HashMap::new();
-        edges.iter().for_each(|edge| {
-            let entry = counts.entry(edge.provenance.clone()).or_insert(0usize);
-            *entry = entry.saturating_add(1);
-        });
-        let mut entries: Vec<_> = counts.into_iter().collect();
-        entries.sort_by(|a, b| a.0.cmp(&b.0));
-        let labels = entries
-            .iter()
-            .map(|(name, count)| format!("{name}({count})"))
-            .collect::<Vec<_>>()
-            .join(" · ");
-        let edge_label = if count == 1 {
-            "relationship"
-        } else {
-            "relationships"
-        };
-        format!("{nodes} {node_label} · {count} {edge_label} · {labels}")
+        graph_display_status(
+            &self.graph,
+            self.graph_error.as_deref(),
+            self.selected.is_some(),
+        )
     }
 
     pub fn visual_graph(&self) -> Graph {
