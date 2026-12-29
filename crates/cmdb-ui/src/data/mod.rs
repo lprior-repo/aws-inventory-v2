@@ -228,7 +228,7 @@ pub struct Data {
     estate_loaded: bool,
 }
 
-pub(crate) fn graph_display_status(
+pub fn graph_display_status(
     graph: &Graph,
     error: Option<&str>,
     has_selection: bool,
