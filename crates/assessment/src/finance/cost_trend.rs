@@ -465,7 +465,7 @@ fn aggregate_period_amount(
     period: BillingPeriod<'_>,
     currency: Currency,
 ) -> Result<Option<i128>, TrendError> {
-    let mut units = Vec::new();
+    let mut first_equal = None;
     while *cursor < end {
         let amount = amounts
             .get(*cursor)
@@ -480,7 +480,9 @@ fn aggregate_period_amount(
                 if amount.amount.currency() != currency {
                     return Err(TrendError::CoverageConflict);
                 }
-                units.push(amount.amount.scaled_units());
+                if first_equal.is_none() {
+                    first_equal = Some(*cursor);
+                }
                 *cursor = cursor
                     .checked_add(1)
                     .ok_or(TrendError::TooManyLedgerTotals)?;
@@ -488,13 +490,17 @@ fn aggregate_period_amount(
             Ordering::Greater => break,
         }
     }
-    if units.is_empty() {
-        Ok(None)
-    } else {
-        crate::finance::account_allocation::exact_signed_sum(units.into_iter())
-            .map(Some)
-            .ok_or(PriceError::Overflow.into())
-    }
+    let Some(first) = first_equal else {
+        return Ok(None);
+    };
+    let selected = amounts
+        .get(first..*cursor)
+        .ok_or(TrendError::TooManyLedgerTotals)?;
+    crate::finance::account_allocation::exact_signed_sum(
+        selected.iter().map(|amount| amount.amount.scaled_units()),
+    )
+    .map(Some)
+    .ok_or(PriceError::Overflow.into())
 }
 
 fn make_point<'a>(
