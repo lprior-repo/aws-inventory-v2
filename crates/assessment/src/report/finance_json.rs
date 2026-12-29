@@ -1028,7 +1028,9 @@ mod observed_window_tests {
             "start_year": 2026, "start_month": 1,
             "end_year": 2026, "end_month": 3,
         });
-        let window = window.as_object().ok_or(JsonError::InvalidField("window"))?;
+        let window = window
+            .as_object()
+            .ok_or(JsonError::InvalidField("window"))?;
         let key = |month: u8, amount: i128| {
             let mut value = scope.clone();
             value.insert("period_year".into(), json!(2026));
