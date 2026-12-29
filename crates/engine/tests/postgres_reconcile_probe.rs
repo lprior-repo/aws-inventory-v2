@@ -1,11 +1,10 @@
-#[path = "postgres_support/pages.rs"]
-mod pages;
 mod postgres_support;
 
+use crate::postgres_page::pages;
 use inventory_core::inventory::{Observation, ScopeOutcome};
 use inventory_core::record::{Exclusions, Value};
 use inventory_engine::inventory::PgStore;
-use postgres_support::{TestResult, registry};
+use postgres_support::TestResult;
 use sqlx::PgPool;
 use std::time::Instant;
 

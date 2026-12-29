@@ -1,14 +1,9 @@
 mod postgres_support;
+use crate::postgres_page::pages;
 use inventory_core::{inventory::Observation, record::Value};
 use inventory_engine::inventory::{PgStore, ProjectionAck, ProjectionStore};
+use pages::{key, observation, terminal_page};
 use postgres_support::{TestResult, registry};
-#[path = "postgres_support/pages.rs"]
-#[allow(
-    dead_code,
-    reason = "shared via #[path]; this target only needs terminal pages"
-)]
-mod pages;
-use pages::{key, observation, seed, terminal_page};
 
 async fn commit_sweep(
     store: &PgStore,
@@ -16,7 +11,10 @@ async fn commit_sweep(
     observations: Vec<Observation>,
     at: i64,
 ) -> TestResult {
-    let lease = seed(store, sweep).await?;
+    let roots = [pages::work(sweep, None)?];
+    pages::create_planned_manifest(store, &roots).await?;
+    store.seed_works(&roots).await?;
+    let lease = pages::claim(store, sweep, 1).await?;
     store
         .commit_page(terminal_page(lease, observations, at))
         .await?;
