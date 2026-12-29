@@ -534,7 +534,6 @@ mod tests {
         }
 
         for (extreme, step, opposite) in [(i128::MAX, 1, -1), (i128::MIN, -1, 1)] {
-            // A representable grand total cannot rescue an unrepresentable class.
             let mut class_overflow = super::empty_pending(Currency::USD);
             for (class, value) in [
                 (SharedCostClass::Shared, extreme),
@@ -549,7 +548,6 @@ mod tests {
                 Err(SharedCostError::Amount(PriceError::Overflow))
             ));
 
-            // Each class fits, but the currency's grand total does not.
             let mut total_overflow = super::empty_pending(Currency::USD);
             for (class, value) in [
                 (SharedCostClass::Shared, extreme),
@@ -575,7 +573,6 @@ mod tests {
         let result = super::materialize_pending(pending).map_err(|error| debug(&error))?;
         assert_eq!(result, empty_totals(Currency::USD));
 
-        // Denomination mismatch cannot be cancelled numerically.
         let wrong = SharedCostTotals {
             currency: Currency::USD,
             shared: Money::new(1, Currency::EUR),
