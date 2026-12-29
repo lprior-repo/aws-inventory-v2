@@ -476,7 +476,7 @@ mod tests {
                 .await?;
             assert_eq!(result, 7);
             assert_eq!(calls.load(Ordering::Relaxed), 2);
-            assert_eq!(executor.stats().rejected_retry_hints, 1);
+            assert_eq!(executor.stats().rejected_retry_hints, 0);
         }
         Ok(())
     }

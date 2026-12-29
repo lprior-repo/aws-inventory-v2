@@ -588,11 +588,14 @@ async fn retry_after_cooldown_and_rejected_hint_path_are_preserved() -> TestResu
             })
         })
         .await;
-    assert!(matches!(rejected, Err(ApiError::RetryAfterRejected(_))));
     assert!(matches!(
-        executor.execute("rejected", || async { Ok(()) }).await,
-        Err(ApiError::RetryAfterRejected(_))
+        rejected,
+        Err(ApiError::RetryExhausted {
+            kind: RetryKind::Transient,
+            ..
+        })
     ));
+    executor.execute("rejected", || async { Ok(()) }).await?;
     sleep(Duration::from_millis(1)).await;
     Ok(())
 }

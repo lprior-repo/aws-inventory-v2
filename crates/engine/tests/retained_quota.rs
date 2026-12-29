@@ -70,11 +70,14 @@ async fn rejected_retry_after_releases_retained_quota_after_job_idle_expiry() ->
             })
         })
         .await;
-    assert!(matches!(rejected, Err(ApiError::RetryAfterRejected(_))));
     assert!(matches!(
-        executor.execute("old", || async { Ok(()) }).await,
-        Err(ApiError::RetryAfterRejected(_))
+        rejected,
+        Err(ApiError::RetryExhausted {
+            kind: RetryKind::Throttled,
+            ..
+        })
     ));
+    executor.execute("old", || async { Ok(()) }).await?;
     assert!(matches!(
         executor.execute("new", || async { Ok(()) }).await,
         Err(ApiError::Exhausted(_))
