@@ -1,11 +1,16 @@
 use super::{CallablePlan, KindNamePath, RelationshipPlan, RuntimeCatalogError};
 use crate::inventory::Kind;
 
+const EMPTY: u32 = u32::MAX;
+const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+
 #[derive(Clone, Debug)]
 pub(super) struct Index {
-    plans: Box<[usize]>,
-    name_paths: Box<[usize]>,
+    plan_buckets: Box<[u32]>,
+    name_buckets: Box<[u32]>,
     relations: Box<[usize]>,
+    relation_buckets: Box<[(u32, u32)]>,
 }
 
 impl Index {
@@ -14,10 +19,13 @@ impl Index {
         name_paths: &[KindNamePath],
         relations: &[RelationshipPlan],
     ) -> Result<Self, RuntimeCatalogError> {
+        let sorted_relations = sorted(relations, source_kind)?;
+        let relation_buckets = build_relation_buckets(&sorted_relations, relations)?;
         Ok(Self {
-            plans: sorted(plans, plan_key)?,
-            name_paths: sorted(name_paths, name_path_kind)?,
-            relations: sorted(relations, source_kind)?,
+            plan_buckets: build_plan_buckets(plans)?,
+            name_buckets: build_name_buckets(name_paths)?,
+            relations: sorted_relations,
+            relation_buckets,
         })
     }
 
@@ -25,7 +33,7 @@ impl Index {
         mut self,
         plans: &[CallablePlan<'_>],
     ) -> Result<Self, RuntimeCatalogError> {
-        self.plans = sorted(plans, plan_key)?;
+        self.plan_buckets = build_plan_buckets(plans)?;
         Ok(self)
     }
 
@@ -44,11 +52,25 @@ impl Index {
         service: &str,
         operation: &str,
     ) -> Option<usize> {
-        let target = (service, operation);
-        let start = first_at_least(&self.plans, plans, plan_key, &target);
-        let position = *self.plans.get(start)?;
-        let plan = plans.get(position)?;
-        (plan_key(plan) == target).then_some(position)
+        let len = self.plan_buckets.len();
+        if len == 0 {
+            return None;
+        }
+        let mask = len.saturating_sub(1);
+        let mut slot = hash_pair(service, operation) & mask;
+        for _ in 0..len {
+            let raw = *self.plan_buckets.get(slot)?;
+            if raw == EMPTY {
+                return None;
+            }
+            let position = usize::try_from(raw).ok()?;
+            let plan = plans.get(position)?;
+            if plan.service_name() == service && plan.operation_name() == operation {
+                return Some(position);
+            }
+            slot = slot.wrapping_add(1) & mask;
+        }
+        None
     }
 
     pub(super) fn name_path<'p>(
@@ -56,9 +78,25 @@ impl Index {
         name_paths: &'p [KindNamePath],
         kind: &Kind,
     ) -> Option<&'p KindNamePath> {
-        let start = first_at_least(&self.name_paths, name_paths, name_path_kind, &kind);
-        let entry = name_paths.get(*self.name_paths.get(start)?)?;
-        (&entry.kind == kind).then_some(entry)
+        let len = self.name_buckets.len();
+        if len == 0 {
+            return None;
+        }
+        let mask = len.saturating_sub(1);
+        let mut slot = hash_str(kind.as_str()) & mask;
+        for _ in 0..len {
+            let raw = *self.name_buckets.get(slot)?;
+            if raw == EMPTY {
+                return None;
+            }
+            let position = usize::try_from(raw).ok()?;
+            let entry = name_paths.get(position)?;
+            if &entry.kind == kind {
+                return Some(entry);
+            }
+            slot = slot.wrapping_add(1) & mask;
+        }
+        None
     }
 
     pub(super) fn relationships_from<'p>(
@@ -66,22 +104,217 @@ impl Index {
         relations: &'p [RelationshipPlan],
         kind: &Kind,
     ) -> impl Iterator<Item = &'p RelationshipPlan> + 'p {
-        let start = first_at_least(&self.relations, relations, source_kind, &kind);
-        let end = first_above(&self.relations, relations, source_kind, &kind);
+        let range = self.relation_range(relations, kind);
         self.relations
-            .get(start..end)
+            .get(range)
             .into_iter()
             .flatten()
             .filter_map(move |position| relations.get(*position))
     }
+
+    fn relation_range(&self, relations: &[RelationshipPlan], kind: &Kind) -> std::ops::Range<usize> {
+        let len = self.relation_buckets.len();
+        if len == 0 {
+            return 0..0;
+        }
+        let mask = len.saturating_sub(1);
+        let mut slot = hash_str(kind.as_str()) & mask;
+        for _ in 0..len {
+            let Some(&(start_raw, end_raw)) = self.relation_buckets.get(slot) else {
+                return 0..0;
+            };
+            if start_raw == EMPTY {
+                return 0..0;
+            }
+            let (Ok(start), Ok(end)) = (usize::try_from(start_raw), usize::try_from(end_raw))
+            else {
+                return 0..0;
+            };
+            if self
+                .relations
+                .get(start)
+                .and_then(|position| relations.get(*position))
+                .is_some_and(|relation| &relation.source_kind == kind)
+            {
+                return start..end;
+            }
+            slot = slot.wrapping_add(1) & mask;
+        }
+        0..0
+    }
 }
 
-fn plan_key<'p>(plan: &'p CallablePlan<'_>) -> (&'p str, &'p str) {
-    (plan.service_name(), plan.operation_name())
+fn table_capacity(items: usize) -> Result<usize, RuntimeCatalogError> {
+    if items == 0 {
+        return Ok(0);
+    }
+    let doubled = items.checked_mul(2).ok_or(RuntimeCatalogError::Bounds)?;
+    doubled
+        .checked_next_power_of_two()
+        .map(|cap| cap.max(8))
+        .ok_or(RuntimeCatalogError::Bounds)
 }
 
-fn name_path_kind(entry: &KindNamePath) -> &Kind {
-    &entry.kind
+fn build_plan_buckets(plans: &[CallablePlan<'_>]) -> Result<Box<[u32]>, RuntimeCatalogError> {
+    let cap = table_capacity(plans.len())?;
+    if cap == 0 {
+        return Ok(Box::default());
+    }
+    let mut buckets = Vec::new();
+    buckets
+        .try_reserve_exact(cap)
+        .map_err(|_| RuntimeCatalogError::Bounds)?;
+    buckets.resize(cap, EMPTY);
+    let mask = cap.saturating_sub(1);
+    for (position, plan) in plans.iter().enumerate() {
+        let encoded = u32::try_from(position)
+            .ok()
+            .filter(|&val| val != EMPTY)
+            .ok_or(RuntimeCatalogError::Bounds)?;
+        let mut slot = hash_pair(plan.service_name(), plan.operation_name()) & mask;
+        for _ in 0..cap {
+            let cell = buckets.get_mut(slot).ok_or(RuntimeCatalogError::Bounds)?;
+            if *cell == EMPTY {
+                *cell = encoded;
+                break;
+            }
+            let existing = usize::try_from(*cell).map_err(|_| RuntimeCatalogError::Bounds)?;
+            if plans.get(existing).is_some_and(|other| {
+                other.service_name() == plan.service_name()
+                    && other.operation_name() == plan.operation_name()
+            }) {
+                break;
+            }
+            slot = slot.wrapping_add(1) & mask;
+        }
+    }
+    Ok(buckets.into_boxed_slice())
+}
+
+fn build_name_buckets(name_paths: &[KindNamePath]) -> Result<Box<[u32]>, RuntimeCatalogError> {
+    let cap = table_capacity(name_paths.len())?;
+    if cap == 0 {
+        return Ok(Box::default());
+    }
+    let mut buckets = Vec::new();
+    buckets
+        .try_reserve_exact(cap)
+        .map_err(|_| RuntimeCatalogError::Bounds)?;
+    buckets.resize(cap, EMPTY);
+    let mask = cap.saturating_sub(1);
+    for (position, entry) in name_paths.iter().enumerate() {
+        let encoded = u32::try_from(position)
+            .ok()
+            .filter(|&val| val != EMPTY)
+            .ok_or(RuntimeCatalogError::Bounds)?;
+        let mut slot = hash_str(entry.kind.as_str()) & mask;
+        for _ in 0..cap {
+            let cell = buckets.get_mut(slot).ok_or(RuntimeCatalogError::Bounds)?;
+            if *cell == EMPTY {
+                *cell = encoded;
+                break;
+            }
+            let existing = usize::try_from(*cell).map_err(|_| RuntimeCatalogError::Bounds)?;
+            if name_paths
+                .get(existing)
+                .is_some_and(|other| other.kind == entry.kind)
+            {
+                break;
+            }
+            slot = slot.wrapping_add(1) & mask;
+        }
+    }
+    Ok(buckets.into_boxed_slice())
+}
+
+fn build_relation_buckets(
+    sorted_relations: &[usize],
+    relations: &[RelationshipPlan],
+) -> Result<Box<[(u32, u32)]>, RuntimeCatalogError> {
+    if sorted_relations.is_empty() {
+        return Ok(Box::default());
+    }
+    let mut ranges: Vec<(&Kind, u32, u32)> = Vec::new();
+    let mut start = 0_usize;
+    while start < sorted_relations.len() {
+        let first_pos = *sorted_relations
+            .get(start)
+            .ok_or(RuntimeCatalogError::Bounds)?;
+        let kind = &relations
+            .get(first_pos)
+            .ok_or(RuntimeCatalogError::Bounds)?
+            .source_kind;
+        let mut end = start.checked_add(1).ok_or(RuntimeCatalogError::Bounds)?;
+        while end < sorted_relations.len() {
+            let pos = *sorted_relations
+                .get(end)
+                .ok_or(RuntimeCatalogError::Bounds)?;
+            if relations
+                .get(pos)
+                .is_some_and(|relation| &relation.source_kind == kind)
+            {
+                end = end.checked_add(1).ok_or(RuntimeCatalogError::Bounds)?;
+            } else {
+                break;
+            }
+        }
+        let s = u32::try_from(start)
+            .ok()
+            .filter(|&val| val != EMPTY)
+            .ok_or(RuntimeCatalogError::Bounds)?;
+        let e = u32::try_from(end).map_err(|_| RuntimeCatalogError::Bounds)?;
+        ranges.push((kind, s, e));
+        start = end;
+    }
+    let cap = table_capacity(ranges.len())?;
+    let mut buckets = Vec::new();
+    buckets
+        .try_reserve_exact(cap)
+        .map_err(|_| RuntimeCatalogError::Bounds)?;
+    buckets.resize(cap, (EMPTY, 0));
+    let mask = cap.saturating_sub(1);
+    for (kind, s, e) in ranges {
+        let mut slot = hash_str(kind.as_str()) & mask;
+        for _ in 0..cap {
+            let cell = buckets.get_mut(slot).ok_or(RuntimeCatalogError::Bounds)?;
+            if cell.0 == EMPTY {
+                *cell = (s, e);
+                break;
+            }
+            slot = slot.wrapping_add(1) & mask;
+        }
+    }
+    Ok(buckets.into_boxed_slice())
+}
+
+#[inline]
+fn hash_bytes(mut hash: u64, bytes: &[u8]) -> u64 {
+    for &byte in bytes {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(FNV_PRIME);
+    }
+    hash
+}
+
+#[inline]
+fn finalize(mut hash: u64) -> usize {
+    hash ^= hash >> 33;
+    hash = hash.wrapping_mul(0xff51_afd7_ed55_8ccd);
+    hash ^= hash >> 33;
+    usize::try_from(hash)
+        .unwrap_or_else(|_| usize::try_from(hash & u64::from(u32::MAX)).unwrap_or(0))
+}
+
+#[inline]
+fn hash_str(text: &str) -> usize {
+    finalize(hash_bytes(FNV_OFFSET, text.as_bytes()))
+}
+
+#[inline]
+fn hash_pair(left: &str, right: &str) -> usize {
+    let h = hash_bytes(FNV_OFFSET, left.as_bytes());
+    let h = hash_bytes(h, &[0xff]);
+    finalize(hash_bytes(h, right.as_bytes()))
 }
 
 fn source_kind(relation: &RelationshipPlan) -> &Kind {
@@ -103,22 +336,4 @@ fn sorted<'t, T, K: Ord>(
         left_key.cmp(&right_key).then_with(|| left.cmp(right))
     });
     Ok(positions.into_boxed_slice())
-}
-
-fn first_at_least<'t, T, K: Ord>(
-    positions: &[usize],
-    items: &'t [T],
-    key: impl Fn(&'t T) -> K,
-    target: &K,
-) -> usize {
-    positions.partition_point(|position| items.get(*position).map(&key).as_ref() < Some(target))
-}
-
-fn first_above<'t, T, K: Ord>(
-    positions: &[usize],
-    items: &'t [T],
-    key: impl Fn(&'t T) -> K,
-    target: &K,
-) -> usize {
-    positions.partition_point(|position| items.get(*position).map(&key).as_ref() <= Some(target))
 }

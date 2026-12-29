@@ -1,7 +1,7 @@
 use super::{RuntimeCatalogError, map, metadata};
 use crate::inventory::{Column, Kind, KindSchema, ScalarType, SqlName};
 use crate::record::{ListRef, ValueRef};
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::HashSet, sync::Arc};
 
 pub(super) struct SchemaData {
     pub(super) schemas: Vec<Arc<KindSchema>>,
@@ -10,26 +10,30 @@ pub(super) struct SchemaData {
 
 pub(super) fn read(list: ListRef<'_>) -> Result<SchemaData, RuntimeCatalogError> {
     let entries = metadata::bounded(list, schema, metadata::MAX_ITEMS)?;
-    let kinds = entries
-        .iter()
-        .map(|(schema, _)| schema.kind().as_str())
-        .collect::<BTreeSet<_>>();
-    if kinds.len() != entries.len() {
-        return Err(RuntimeCatalogError::Capability);
+    let mut kinds = HashSet::new();
+    kinds
+        .try_reserve(entries.len())
+        .map_err(|_| RuntimeCatalogError::Bounds)?;
+    for (schema, _) in &entries {
+        if !kinds.insert(schema.kind().as_str()) {
+            return Err(RuntimeCatalogError::Capability);
+        }
     }
-    let (schemas, name_paths) = entries.into_iter().fold(
-        (Vec::new(), Vec::new()),
-        |(mut schemas, mut names), (schema, name_path)| {
-            if let Some(path) = name_path {
-                names.push(super::super::KindNamePath {
-                    kind: schema.kind().clone(),
-                    path,
-                });
-            }
-            schemas.push(Arc::new(schema));
-            (schemas, names)
-        },
-    );
+    drop(kinds);
+    let mut schemas = Vec::new();
+    schemas
+        .try_reserve_exact(entries.len())
+        .map_err(|_| RuntimeCatalogError::Bounds)?;
+    let mut name_paths = Vec::new();
+    for (schema, name_path) in entries {
+        if let Some(path) = name_path {
+            name_paths.push(super::super::KindNamePath {
+                kind: schema.kind().clone(),
+                path,
+            });
+        }
+        schemas.push(Arc::new(schema));
+    }
     Ok(SchemaData {
         schemas,
         name_paths,

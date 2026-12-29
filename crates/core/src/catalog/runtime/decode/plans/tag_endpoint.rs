@@ -171,9 +171,14 @@ fn overlaps(left: &[FieldId], right: &[FieldId]) -> bool {
     left.starts_with(right) || right.starts_with(left)
 }
 
-pub(super) fn validate_parents(plans: &mut [CallablePlan<'_>]) -> Result<(), RuntimeCatalogError> {
-    for child_index in 0..plans.len() {
-        let child = plans.get(child_index).ok_or(RuntimeCatalogError::Bounds)?;
+pub(super) type ParentKindUpdate = (usize, Vec<(Box<str>, Box<[crate::inventory::Kind]>)>);
+
+pub(super) fn validate_parents(
+    plans: &[CallablePlan<'_>],
+    indices: &std::collections::HashMap<(&str, &str), usize>,
+) -> Result<Vec<ParentKindUpdate>, RuntimeCatalogError> {
+    let mut updates = Vec::new();
+    for (child_index, child) in plans.iter().enumerate() {
         let PlanPurpose::TagEndpoint(endpoint) = child.purpose() else {
             continue;
         };
@@ -182,12 +187,11 @@ pub(super) fn validate_parents(plans: &mut [CallablePlan<'_>]) -> Result<(), Run
             .try_reserve_exact(endpoint.parents.len())
             .map_err(|_| RuntimeCatalogError::Bounds)?;
         for source in endpoint.parents.iter() {
-            let parent = plans
-                .iter()
-                .find(|parent| {
-                    parent.service_name() == child.service_name()
-                        && parent.operation_name() == source.operation.as_ref()
-                        && matches!(parent.purpose(), PlanPurpose::Enumeration)
+            let parent = indices
+                .get(&(child.service_name(), source.operation.as_ref()))
+                .and_then(|&index| plans.get(index))
+                .filter(|parent| {
+                    matches!(parent.purpose(), PlanPurpose::Enumeration)
                         && parent.emission() != crate::catalog::runtime::Emission::DiscoveryOnly
                 })
                 .ok_or(RuntimeCatalogError::Capability)?;
@@ -214,14 +218,9 @@ pub(super) fn validate_parents(plans: &mut [CallablePlan<'_>]) -> Result<(), Run
                 })?;
             accepted.push((source.operation.clone(), accepted_kinds(parent)?));
         }
-        let child = plans
-            .get_mut(child_index)
-            .ok_or(RuntimeCatalogError::Bounds)?;
-        for (operation, kinds) in accepted {
-            child.set_tag_endpoint_parent_kinds(&operation, kinds)?;
-        }
+        updates.push((child_index, accepted));
     }
-    Ok(())
+    Ok(updates)
 }
 
 fn accepted_kinds(

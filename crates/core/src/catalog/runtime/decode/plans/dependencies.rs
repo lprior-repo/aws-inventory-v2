@@ -109,10 +109,19 @@ impl CallablePlan<'_> {
 }
 
 pub(super) fn validate(plans: &mut [CallablePlan<'_>]) -> Result<(), RuntimeCatalogError> {
-    super::tag_endpoint::validate_parents(plans)?;
-    super::routing::validate_plans(plans)?;
-    super::context::validate(plans)?;
-    super::row_policy::validate_parents(plans)?;
+    let mut indices = std::collections::HashMap::new();
+    indices
+        .try_reserve(plans.len())
+        .map_err(|_| RuntimeCatalogError::Bounds)?;
+    for (index, plan) in plans.iter().enumerate() {
+        indices
+            .entry((plan.service_name(), plan.operation_name()))
+            .or_insert(index);
+    }
+    let tag_updates = super::tag_endpoint::validate_parents(plans, &indices)?;
+    super::routing::validate_plans(plans, &indices)?;
+    super::context::validate(plans, &indices)?;
+    super::row_policy::validate_parents(plans, &indices)?;
     let candidates = prior_resource_indices(plans)?;
     plans.iter().enumerate().try_for_each(|(index, plan)| {
         if !resource(plan) {
@@ -129,6 +138,16 @@ pub(super) fn validate(plans: &mut [CallablePlan<'_>]) -> Result<(), RuntimeCata
         })
     })?;
     let depths = super::stages::depths(plans)?;
+    drop(indices);
+    drop(candidates);
+    for (child_index, accepted) in tag_updates {
+        let child = plans
+            .get_mut(child_index)
+            .ok_or(RuntimeCatalogError::Bounds)?;
+        for (operation, kinds) in accepted {
+            child.set_tag_endpoint_parent_kinds(&operation, kinds)?;
+        }
+    }
     plans.iter_mut().zip(depths).try_for_each(|(plan, depth)| {
         plan.set_facet_precedence(depth);
         Ok(())

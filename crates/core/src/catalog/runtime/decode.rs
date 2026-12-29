@@ -138,15 +138,24 @@ fn validate_links(
     relations: &[super::RelationshipPlan],
     coverage: &[super::KindCoverage],
 ) -> Result<(), RuntimeCatalogError> {
-    let schema_kinds = schemas
-        .iter()
-        .map(|schema| schema.kind().as_str())
-        .collect::<std::collections::BTreeSet<_>>();
-    let mapped_kinds = coverage
-        .iter()
-        .filter(|entry| entry.mapped)
-        .filter_map(|entry| entry.kind.as_ref().map(crate::inventory::Kind::as_str))
-        .collect::<std::collections::BTreeSet<_>>();
+    let mut schema_kinds = std::collections::HashSet::new();
+    schema_kinds
+        .try_reserve(schemas.len())
+        .map_err(|_| RuntimeCatalogError::Bounds)?;
+    for schema in schemas {
+        schema_kinds.insert(schema.kind().as_str());
+    }
+    let mut mapped_kinds = std::collections::HashSet::new();
+    mapped_kinds
+        .try_reserve(coverage.len())
+        .map_err(|_| RuntimeCatalogError::Bounds)?;
+    for entry in coverage {
+        if entry.mapped
+            && let Some(kind) = entry.kind.as_ref()
+        {
+            mapped_kinds.insert(kind.as_str());
+        }
+    }
     if schema_kinds != mapped_kinds {
         return Err(RuntimeCatalogError::Capability);
     }
