@@ -135,6 +135,7 @@ impl SharedCostTotals {
         self.currency
     }
 
+    #[cfg(test)]
     pub(crate) fn bucket_mut(&mut self, class: SharedCostClass) -> &mut Money {
         match class {
             SharedCostClass::Shared => &mut self.shared,
@@ -145,10 +146,18 @@ impl SharedCostTotals {
     }
 
     pub fn total(self) -> Result<Money, PriceError> {
-        self.shared
-            .checked_add(self.exclusive)?
-            .checked_add(self.unallocated)?
-            .checked_add(self.unknown)
+        for amount in [self.shared, self.exclusive, self.unallocated, self.unknown] {
+            if amount.currency() != self.currency {
+                return Err(PriceError::CurrencyMismatch);
+            }
+        }
+        crate::finance::account_allocation::exact_signed_sum(
+            [self.shared, self.exclusive, self.unallocated, self.unknown]
+                .into_iter()
+                .map(Money::scaled_units),
+        )
+        .map(|units| Money::new(units, self.currency))
+        .ok_or(PriceError::Overflow)
     }
 }
 
@@ -300,8 +309,8 @@ pub fn classify_bill<'bill, 'line>(
         return Err(SharedCostError::TooManyLines);
     }
     let assignment_index = ownership_index(assignments)?;
-    let mut currencies = Vec::new();
-    currencies
+    let mut pending = Vec::new();
+    pending
         .try_reserve(ledger.contributions().len().min(8))
         .map_err(|_| SharedCostError::AllocationFailure)?;
     for contribution in ledger.contributions() {
@@ -309,23 +318,26 @@ pub fn classify_bill<'bill, 'line>(
         let state = matching_state(key, &assignment_index);
         let class = decision::classify(state);
         let amount = contribution.amount();
-        let index = match currency_slot(&currencies, amount.currency()) {
+        let index = match pending_slot(&pending, amount.currency()) {
             Ok(index) => index,
             Err(index) => {
-                currencies
+                pending
                     .try_reserve(1)
                     .map_err(|_| SharedCostError::AllocationFailure)?;
-                currencies.insert(index, empty_totals(amount.currency()));
+                pending.insert(index, empty_pending(amount.currency()));
                 index
             }
         };
-        let totals = currencies
+        let totals = pending
             .get_mut(index)
             .ok_or(SharedCostError::AllocationFailure)?;
-        add_to_total(totals, class, amount)?;
+        push_pending(totals, class, amount)?;
     }
-    for totals in &currencies {
-        totals.total()?;
+    let mut currencies = crate::try_vec_exact(pending.len(), SharedCostError::AllocationFailure)?;
+    for totals in pending {
+        let published = materialize_pending(totals)?;
+        published.total()?;
+        currencies.push(published);
     }
     Ok(SharedCostReport {
         ledger_status: ledger.status(),
@@ -364,10 +376,75 @@ fn matching_state(key: BillKey<'_>, index: &[AssignmentIndexEntry<'_>]) -> Owner
         .map_or(OwnershipState::NoEvidence, |entry| entry.state)
 }
 
+#[cfg(test)]
 fn currency_slot(currencies: &[SharedCostTotals], currency: Currency) -> Result<usize, usize> {
     currencies.binary_search_by(|totals| totals.currency.code().cmp(&currency.code()))
 }
 
+struct PendingTotals {
+    currency: Currency,
+    shared: Vec<i128>,
+    exclusive: Vec<i128>,
+    unallocated: Vec<i128>,
+    unknown: Vec<i128>,
+}
+
+fn pending_slot(currencies: &[PendingTotals], currency: Currency) -> Result<usize, usize> {
+    currencies.binary_search_by(|totals| totals.currency.code().cmp(&currency.code()))
+}
+
+fn empty_pending(currency: Currency) -> PendingTotals {
+    PendingTotals {
+        currency,
+        shared: Vec::new(),
+        exclusive: Vec::new(),
+        unallocated: Vec::new(),
+        unknown: Vec::new(),
+    }
+}
+
+fn pending_bucket(totals: &mut PendingTotals, class: SharedCostClass) -> &mut Vec<i128> {
+    match class {
+        SharedCostClass::Shared => &mut totals.shared,
+        SharedCostClass::Exclusive => &mut totals.exclusive,
+        SharedCostClass::Unallocated => &mut totals.unallocated,
+        SharedCostClass::Unknown => &mut totals.unknown,
+    }
+}
+
+fn push_pending(
+    totals: &mut PendingTotals,
+    class: SharedCostClass,
+    amount: Money,
+) -> Result<(), SharedCostError> {
+    if amount.currency() != totals.currency {
+        return Err(SharedCostError::Amount(PriceError::CurrencyMismatch));
+    }
+    let bucket = pending_bucket(totals, class);
+    bucket
+        .try_reserve(1)
+        .map_err(|_| SharedCostError::AllocationFailure)?;
+    bucket.push(amount.scaled_units());
+    Ok(())
+}
+
+fn exact_bucket(units: &[i128], currency: Currency) -> Result<Money, SharedCostError> {
+    crate::finance::account_allocation::exact_signed_sum(units.iter().copied())
+        .map(|units| Money::new(units, currency))
+        .ok_or(SharedCostError::Amount(PriceError::Overflow))
+}
+
+fn materialize_pending(totals: PendingTotals) -> Result<SharedCostTotals, SharedCostError> {
+    Ok(SharedCostTotals {
+        currency: totals.currency,
+        shared: exact_bucket(&totals.shared, totals.currency)?,
+        exclusive: exact_bucket(&totals.exclusive, totals.currency)?,
+        unallocated: exact_bucket(&totals.unallocated, totals.currency)?,
+        unknown: exact_bucket(&totals.unknown, totals.currency)?,
+    })
+}
+
+#[cfg(test)]
 fn empty_totals(currency: Currency) -> SharedCostTotals {
     let zero = Money::new(0, currency);
     SharedCostTotals {
@@ -379,6 +456,7 @@ fn empty_totals(currency: Currency) -> SharedCostTotals {
     }
 }
 
+#[cfg(test)]
 fn add_to_total(
     totals: &mut SharedCostTotals,
     class: SharedCostClass,
@@ -399,6 +477,23 @@ mod tests {
         UNKNOWN_OWNERSHIP_MARKER, add_to_total, classify_cost, currency_slot, empty_totals,
     };
     use crate::prices::p01::{Currency, Money};
+
+    #[test]
+    fn representable_whole_total_does_not_depend_on_bucket_order() {
+        for (shared, exclusive, unallocated, expected) in [
+            (i128::MAX, 1, -i128::MAX, 1),
+            (i128::MIN, -1, i128::MAX, -2),
+        ] {
+            let totals = SharedCostTotals {
+                currency: Currency::USD,
+                shared: Money::new(shared, Currency::USD),
+                exclusive: Money::new(exclusive, Currency::USD),
+                unallocated: Money::new(unallocated, Currency::USD),
+                unknown: Money::new(0, Currency::USD),
+            };
+            assert_eq!(totals.total(), Ok(Money::new(expected, Currency::USD)));
+        }
+    }
 
     #[test]
     fn signed_amounts_stay_in_their_explicit_class() {
