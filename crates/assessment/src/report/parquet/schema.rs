@@ -14,12 +14,21 @@ pub const MAX_PARQUET_BATCH_ROWS: usize = decision::MAX_PARQUET_BATCH_ROWS;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ParquetSchemaVersion {
     V1,
+    V2,
 }
 
 impl ParquetSchemaVersion {
     pub const fn number(self) -> u16 {
         match self {
             Self::V1 => 1,
+            Self::V2 => 2,
+        }
+    }
+
+    pub const fn spec(self) -> ParquetSchemaSpec {
+        match self {
+            Self::V1 => PARQUET_SCHEMA_V1,
+            Self::V2 => PARQUET_SCHEMA_V2,
         }
     }
 }
@@ -77,11 +86,19 @@ impl Column {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Schema<'a> {
+    version: ParquetSchemaVersion,
     columns: &'a [Column],
 }
 
 impl<'a> Schema<'a> {
     pub fn try_new(columns: &'a [Column]) -> Result<Self, SchemaError> {
+        Self::try_new_for_version(columns, CURRENT_PARQUET_SCHEMA_VERSION)
+    }
+
+    fn try_new_for_version(
+        columns: &'a [Column],
+        version: ParquetSchemaVersion,
+    ) -> Result<Self, SchemaError> {
         let count_admitted = decision::column_count_admitted(columns.len(), MAX_SCHEMA_COLUMNS);
         if !count_admitted {
             return Err(SchemaError::TooManyColumns {
@@ -96,11 +113,11 @@ impl<'a> Schema<'a> {
         }) {
             return Err(SchemaError::UnknownFieldMustBeNullable { field: column.name });
         }
-        Ok(Self { columns })
+        Ok(Self { version, columns })
     }
 
     pub const fn version(&self) -> ParquetSchemaVersion {
-        CURRENT_PARQUET_SCHEMA_VERSION
+        self.version
     }
 
     pub const fn columns(&self) -> &'a [Column] {
@@ -148,27 +165,37 @@ const RESOURCE_COLUMNS: [Column; 11] = [
     Column::required_known("resource.section_id", ColumnType::Utf8),
 ];
 
-const FINDING_COLUMNS: [Column; 19] = [
-    Column::optional_unknown("finding.resource_account_id", ColumnType::Utf8),
-    Column::optional_unknown("finding.resource_region", ColumnType::Utf8),
-    Column::optional_unknown("finding.resource_kind", ColumnType::Utf8),
-    Column::optional_unknown("finding.resource_id", ColumnType::Utf8),
-    Column::required_known("finding.rule_id", ColumnType::Binary),
-    Column::required_known("finding.rule_version", ColumnType::Binary),
-    Column::required_known("finding.subject_key", ColumnType::Binary),
-    Column::required_known("finding.stable_id", ColumnType::FixedSizeBinary32),
-    Column::required_known("finding.period", ColumnType::UInt64),
-    Column::required_known("finding.coverage_class", ColumnType::Utf8),
-    Column::required_known("finding.reason_code", ColumnType::Utf8),
-    Column::required_known("finding.confidence_permille", ColumnType::UInt16),
-    Column::required_known("finding.amount_basis", ColumnType::Utf8),
-    Column::optional_unknown("finding.amount_micros", ColumnType::UInt64),
-    Column::optional_unknown("finding.eligibility", ColumnType::Utf8),
-    Column::optional_unknown("finding.scope_id", ColumnType::Binary),
-    Column::required_known("finding.evidence_source", ColumnType::Binary),
-    Column::required_known("finding.observed_at_ms", ColumnType::UInt64),
-    Column::required_known("finding.next_action", ColumnType::Utf8),
-];
+macro_rules! finding_columns {
+    ($($extra:expr),* $(,)?) => {
+        [
+            Column::optional_unknown("finding.resource_account_id", ColumnType::Utf8),
+            Column::optional_unknown("finding.resource_region", ColumnType::Utf8),
+            Column::optional_unknown("finding.resource_kind", ColumnType::Utf8),
+            Column::optional_unknown("finding.resource_id", ColumnType::Utf8),
+            Column::required_known("finding.rule_id", ColumnType::Binary),
+            Column::required_known("finding.rule_version", ColumnType::Binary),
+            Column::required_known("finding.subject_key", ColumnType::Binary),
+            Column::required_known("finding.stable_id", ColumnType::FixedSizeBinary32),
+            Column::required_known("finding.period", ColumnType::UInt64),
+            Column::required_known("finding.coverage_class", ColumnType::Utf8),
+            Column::required_known("finding.reason_code", ColumnType::Utf8),
+            Column::required_known("finding.confidence_permille", ColumnType::UInt16),
+            Column::required_known("finding.amount_basis", ColumnType::Utf8),
+            Column::optional_unknown("finding.amount_micros", ColumnType::UInt64),
+            Column::optional_unknown("finding.eligibility", ColumnType::Utf8),
+            Column::optional_unknown("finding.scope_id", ColumnType::Binary),
+            Column::required_known("finding.evidence_source", ColumnType::Binary),
+            Column::required_known("finding.observed_at_ms", ColumnType::UInt64),
+            Column::required_known("finding.next_action", ColumnType::Utf8),
+            $($extra),*
+        ]
+    };
+}
+
+const FINDING_COLUMNS: [Column; 19] = finding_columns!();
+const FINDING_COLUMNS_V2: [Column; 20] = finding_columns!(
+    Column::required_known("finding.section_id", ColumnType::Utf8),
+);
 
 const FINDING_SUMMARY_COLUMNS: [Column; 7] = [
     Column::required_known("findings.section_id", ColumnType::Utf8),
@@ -229,10 +256,10 @@ impl ParquetSchemaSpec {
     }
 
     pub fn validate(&self) -> Result<(), SchemaError> {
-        Schema::try_new(self.resource.columns())?;
-        Schema::try_new(self.finding.columns())?;
-        Schema::try_new(self.finding_summary.columns())?;
-        Schema::try_new(self.coverage.columns())?;
+        Schema::try_new_for_version(self.resource.columns(), self.version)?;
+        Schema::try_new_for_version(self.finding.columns(), self.version)?;
+        Schema::try_new_for_version(self.finding_summary.columns(), self.version)?;
+        Schema::try_new_for_version(self.coverage.columns(), self.version)?;
         Ok(())
     }
 }
@@ -240,23 +267,48 @@ impl ParquetSchemaSpec {
 pub const PARQUET_SCHEMA_V1: ParquetSchemaSpec = ParquetSchemaSpec {
     version: ParquetSchemaVersion::V1,
     resource: Schema {
+        version: ParquetSchemaVersion::V1,
         columns: &RESOURCE_COLUMNS,
     },
     finding: Schema {
+        version: ParquetSchemaVersion::V1,
         columns: &FINDING_COLUMNS,
     },
     finding_summary: Schema {
+        version: ParquetSchemaVersion::V1,
         columns: &FINDING_SUMMARY_COLUMNS,
     },
     coverage: Schema {
+        version: ParquetSchemaVersion::V1,
         columns: &COVERAGE_COLUMNS,
     },
 };
 
-pub const CURRENT_PARQUET_SCHEMA: ParquetSchemaSpec = PARQUET_SCHEMA_V1;
+pub const PARQUET_SCHEMA_V2: ParquetSchemaSpec = ParquetSchemaSpec {
+    version: ParquetSchemaVersion::V2,
+    resource: Schema {
+        version: ParquetSchemaVersion::V2,
+        columns: &RESOURCE_COLUMNS,
+    },
+    finding: Schema {
+        version: ParquetSchemaVersion::V2,
+        columns: &FINDING_COLUMNS_V2,
+    },
+    finding_summary: Schema {
+        version: ParquetSchemaVersion::V2,
+        columns: &FINDING_SUMMARY_COLUMNS,
+    },
+    coverage: Schema {
+        version: ParquetSchemaVersion::V2,
+        columns: &COVERAGE_COLUMNS,
+    },
+};
+
+pub const CURRENT_PARQUET_SCHEMA: ParquetSchemaSpec = CURRENT_PARQUET_SCHEMA_VERSION.spec();
 
 #[derive(Clone, Copy, Debug)]
 pub struct ParquetBatch<'view, 'data> {
+    version: ParquetSchemaVersion,
     view: &'view AssessmentView<'data>,
     resource_metadata: Option<&'view [ParquetResourceMetadata<'data>]>,
 }
@@ -309,9 +361,17 @@ fn validate_section_rows(sections: &[SectionView<'_>]) -> Result<(), SchemaError
 pub fn project_view<'view, 'data>(
     view: &'view AssessmentView<'data>,
 ) -> Result<ParquetBatch<'view, 'data>, SchemaError> {
-    CURRENT_PARQUET_SCHEMA.validate()?;
+    project_view_for_version(view, CURRENT_PARQUET_SCHEMA_VERSION)
+}
+
+pub fn project_view_for_version<'view, 'data>(
+    view: &'view AssessmentView<'data>,
+    version: ParquetSchemaVersion,
+) -> Result<ParquetBatch<'view, 'data>, SchemaError> {
+    version.spec().validate()?;
     validate_batch_rows(view)?;
     Ok(ParquetBatch {
+        version,
         view,
         resource_metadata: None,
     })
@@ -321,7 +381,19 @@ pub fn project_view_with_resource_metadata<'view, 'data>(
     view: &'view AssessmentView<'data>,
     resource_metadata: &'view [ParquetResourceMetadata<'data>],
 ) -> Result<ParquetBatch<'view, 'data>, SchemaError> {
-    CURRENT_PARQUET_SCHEMA.validate()?;
+    project_view_with_resource_metadata_for_version(
+        view,
+        resource_metadata,
+        CURRENT_PARQUET_SCHEMA_VERSION,
+    )
+}
+
+pub fn project_view_with_resource_metadata_for_version<'view, 'data>(
+    view: &'view AssessmentView<'data>,
+    resource_metadata: &'view [ParquetResourceMetadata<'data>],
+    version: ParquetSchemaVersion,
+) -> Result<ParquetBatch<'view, 'data>, SchemaError> {
+    version.spec().validate()?;
     validate_batch_rows(view)?;
     let mut metadata = resource_metadata.iter();
     for coverage in view
@@ -352,14 +424,19 @@ pub fn project_view_with_resource_metadata<'view, 'data>(
         return Err(SchemaError::ResourceMetadataMismatch);
     }
     Ok(ParquetBatch {
+        version,
         view,
         resource_metadata: Some(resource_metadata),
     })
 }
 
 impl<'view, 'data> ParquetBatch<'view, 'data> {
+    pub const fn schema_version(&self) -> ParquetSchemaVersion {
+        self.version
+    }
+
     pub const fn schema(&self, family: SchemaFamily) -> Schema<'static> {
-        CURRENT_PARQUET_SCHEMA.schema(family)
+        self.version.spec().schema(family)
     }
 
     pub fn resource_rows(&self) -> impl Iterator<Item = ParquetResourceRow<'data>> + '_ {
@@ -572,7 +649,8 @@ mod statistics;
 
 pub use statistics::{
     ColumnStatistics, ParquetFamilyStatistics, ParquetReportPlan, prepare_report,
-    prepare_report_with_resource_metadata,
+    prepare_report_for_version, prepare_report_with_resource_metadata,
+    prepare_report_with_resource_metadata_for_version,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
