@@ -882,3 +882,64 @@ fn signed_money_overflow_is_a_typed_error_and_never_a_saturated_total() -> Resul
     )?;
     Ok(())
 }
+
+#[test]
+fn same_compute_bucket_preserves_representable_signed_final_spend() -> Result<(), Box<dyn Error>> {
+    for (amounts, expected) in [
+        (
+            [
+                "17014118346046923173168730371.5884105727",
+                "0.0000000001",
+                "-17014118346046923173168730371.5884105727",
+            ],
+            1,
+        ),
+        (
+            [
+                "-17014118346046923173168730371.5884105728",
+                "-0.0000000001",
+                "0.0000000001",
+            ],
+            i128::MIN,
+        ),
+    ] {
+        for [a, b, c] in [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ] {
+            let rows = [
+                line(
+                    "AmazonEC2",
+                    "BoxUsage:p3.2xlarge",
+                    Some("i-overflow"),
+                    amounts[a],
+                )?,
+                line(
+                    "AmazonEC2",
+                    "BoxUsage:p3.2xlarge",
+                    Some("i-overflow"),
+                    amounts[b],
+                )?,
+                line(
+                    "AmazonEC2",
+                    "BoxUsage:p3.2xlarge",
+                    Some("i-overflow"),
+                    amounts[c],
+                )?,
+            ];
+            let report = aggregate_gpu_sagemaker(&rows)
+                .map_err(|error| contextual_error("signed final total", error))?;
+            require_eq(report.line_count(), 3, "source line count")?;
+            require_eq(report.totals().len(), 1, "single compute bucket")?;
+            let total = report.totals().first().ok_or("missing compute total")?;
+            require_eq(total.spend().scaled_units(), expected, "exact final spend")?;
+            require_eq(total.spend().currency(), Currency::USD, "currency retained")?;
+            require_eq(total.sources().len(), 3, "source evidence preserved")?;
+        }
+    }
+    Ok(())
+}

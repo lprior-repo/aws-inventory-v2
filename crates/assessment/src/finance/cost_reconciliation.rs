@@ -1,3 +1,4 @@
+use crate::finance::account_allocation::exact_signed_sum;
 use crate::finance::cost_explorer_adapter::{
     CeMetric, CeObservation, CePeriod, CostPoint, CoverageStatus, DimensionKind,
 };
@@ -156,7 +157,6 @@ impl<'a> CurTotal<'a> {
             return Err(ReconciliationError::UnobservedCurHasRows);
         }
         let mut precision_observation = PrecisionObservation::new(precision)?;
-        let mut amount = Money::new(0, scope.currency);
         for line in lines {
             if !line_matches_scope(line, scope) {
                 return Err(ReconciliationError::CurScopeMismatch);
@@ -165,8 +165,10 @@ impl<'a> CurTotal<'a> {
                 return Err(ReconciliationError::CurCurrencyMismatch);
             }
             precision_observation.observe(line.amount());
-            amount = amount.checked_add(line.amount())?;
         }
+        let amount = exact_signed_sum(lines.iter().map(|line| line.amount().scaled_units()))
+            .map(|units| Money::new(units, scope.currency))
+            .ok_or(PriceError::Overflow)?;
         let PrecisionObservation {
             mismatch: precision_mismatch,
             max_value_precision,
@@ -211,38 +213,39 @@ impl<'a> CeTotal<'a> {
         scope: ComparisonScope<'a>,
         precision: SourcePrecision,
     ) -> Result<Self, ReconciliationError> {
-        let mut amount = None;
         let mut found_account = false;
         let mut matched_account = false;
         let mut estimated = false;
         let mut currency_mismatch = false;
         let mut scope_mismatch = false;
         let mut precision_observation = PrecisionObservation::new(precision)?;
-        for point in observation.points() {
+        let total = exact_signed_sum(observation.points().iter().filter_map(|point| {
             if !scope.period.contains(point.period()) {
-                continue;
+                return None;
             }
             if point.metric() != scope.metric {
                 scope_mismatch = true;
-                continue;
+                return None;
             }
             let Some(account) = linked_account(point) else {
                 scope_mismatch = true;
-                continue;
+                return None;
             };
             found_account = true;
             if account != scope.usage_account {
-                continue;
+                return None;
             }
             if point.amount().currency() != scope.currency {
                 currency_mismatch = true;
-                continue;
+                return None;
             }
             matched_account = true;
             estimated |= point.estimated();
             precision_observation.observe(point.amount());
-            amount = Some(add_optional_money(amount, point.amount())?);
-        }
+            Some(point.amount().scaled_units())
+        }))
+        .ok_or(PriceError::Overflow)?;
+        let amount = matched_account.then_some(Money::new(total, scope.currency));
         let PrecisionObservation {
             mismatch: precision_mismatch,
             max_value_precision,
@@ -557,13 +560,6 @@ fn observation_coverage(observation: &CeObservation<'_>, matched_account: bool) 
         CoverageStatus::ResponseComplete | CoverageStatus::ObservedEmpty => {
             SourceCoverage::Unobserved
         }
-    }
-}
-
-fn add_optional_money(current: Option<Money>, amount: Money) -> Result<Money, PriceError> {
-    match current {
-        Some(total) => total.checked_add(amount),
-        None => Ok(amount),
     }
 }
 

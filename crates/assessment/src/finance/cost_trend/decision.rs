@@ -184,16 +184,6 @@ pub(super) fn drift_allowed(current_complete: bool, previous_complete: bool) -> 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(left: i128, right: i128) -> Option<i128>))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.is_some() == (i128::MIN as int <= left as int + right as int <= i128::MAX as int),
-    result.is_some() ==> result->Some_0 as int == left as int + right as int,
-))]
-pub(super) fn checked_add_units(left: i128, right: i128) -> Option<i128> {
-    left.checked_add(right)
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::sig(fn(left: i128, right: i128) -> Option<i128>))]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.is_some() == (i128::MIN as int <= left as int - right as int <= i128::MAX as int),
     result.is_some() ==> result->Some_0 as int == left as int - right as int,
 ))]

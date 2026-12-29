@@ -60,6 +60,7 @@ pub enum DriftUnavailable {
     NonAdjacentPeriods,
     CurrentPeriodGap,
     CurrentPeriodIncomplete,
+    Overflow,
 }
 
 record! {
@@ -464,7 +465,7 @@ fn aggregate_period_amount(
     period: BillingPeriod<'_>,
     currency: Currency,
 ) -> Result<Option<i128>, TrendError> {
-    let mut total = None;
+    let mut units = Vec::new();
     while *cursor < end {
         let amount = amounts
             .get(*cursor)
@@ -479,13 +480,7 @@ fn aggregate_period_amount(
                 if amount.amount.currency() != currency {
                     return Err(TrendError::CoverageConflict);
                 }
-                total = Some(match total {
-                    Some(previous) => {
-                        decision::checked_add_units(previous, amount.amount.scaled_units())
-                            .ok_or(PriceError::Overflow)?
-                    }
-                    None => amount.amount.scaled_units(),
-                });
+                units.push(amount.amount.scaled_units());
                 *cursor = cursor
                     .checked_add(1)
                     .ok_or(TrendError::TooManyLedgerTotals)?;
@@ -493,7 +488,13 @@ fn aggregate_period_amount(
             Ordering::Greater => break,
         }
     }
-    Ok(total)
+    if units.is_empty() {
+        Ok(None)
+    } else {
+        crate::finance::account_allocation::exact_signed_sum(units.into_iter())
+            .map(Some)
+            .ok_or(PriceError::Overflow.into())
+    }
 }
 
 fn make_point<'a>(
@@ -579,8 +580,9 @@ fn calculate_drift<'a>(
     if !periods_are_adjacent(previous_period, period) {
         return Ok(Drift::Unavailable(DriftUnavailable::NonAdjacentPeriods));
     }
-    let delta = decision::checked_sub_units(current.scaled_units(), previous)
-        .ok_or(PriceError::Overflow)?;
+    let Some(delta) = decision::checked_sub_units(current.scaled_units(), previous) else {
+        return Ok(Drift::Unavailable(DriftUnavailable::Overflow));
+    };
     let relative = if previous == 0 {
         RelativeDrift::ZeroBaseline
     } else {

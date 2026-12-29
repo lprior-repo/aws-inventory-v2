@@ -395,7 +395,6 @@ fn collect_window<'a>(
     fx: FxRate<'_>,
     months: u8,
 ) -> Result<WindowData<'a>, SeriesUnavailable> {
-    let mut source_total = Money::new(0, scope.currency());
     let mut complete_months = 0usize;
     let mut periods =
         crate::try_vec_exact(usize::from(months), SeriesUnavailable::AllocationFailure)?;
@@ -430,9 +429,6 @@ fn collect_window<'a>(
             return Err(SeriesUnavailable::FxScopeMismatch);
         }
         destination = Some(rate.destination);
-        source_total = source_total
-            .checked_add(amount)
-            .map_err(|_| SeriesUnavailable::Overflow)?;
         periods.push(AnnualizedPeriod {
             period: point.period(),
             observed: amount,
@@ -446,6 +442,11 @@ fn collect_window<'a>(
             .checked_add(1)
             .ok_or(SeriesUnavailable::IncompleteWindow)?;
     }
+    let source_units = crate::finance::account_allocation::exact_signed_sum(
+        periods.iter().map(|period| period.observed.scaled_units()),
+    )
+    .ok_or(SeriesUnavailable::Overflow)?;
+    let source_total = Money::new(source_units, scope.currency());
     Ok(WindowData {
         source_total,
         destination: destination.unwrap_or(scope.currency()),
