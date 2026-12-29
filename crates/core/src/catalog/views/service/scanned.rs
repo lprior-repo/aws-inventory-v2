@@ -22,7 +22,9 @@ impl<'a> Service<'a> {
             offsets,
             field_names,
             field_offsets,
-            Shape::validate_scanned,
+            |map, count, names, offsets| {
+                Shape::validate_scanned(Shape::new(map, count, names, offsets)?)
+            },
         )?;
         let service = Self {
             map,

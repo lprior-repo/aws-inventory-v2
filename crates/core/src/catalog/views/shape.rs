@@ -58,6 +58,20 @@ pub struct ShapeWire<'a> {
 }
 
 impl<'a> Shape<'a> {
+    pub(super) fn validate_raw(
+        map: MapRef<'a>,
+        count: usize,
+        field_names: &'a [u8],
+        field_offsets: &'a [u8],
+    ) -> Result<(), CatalogError> {
+        validation::validate(Self {
+            map,
+            count,
+            field_names,
+            field_offsets,
+        })
+    }
+
     pub(super) fn new(
         map: MapRef<'a>,
         count: usize,
@@ -216,9 +230,6 @@ impl<'a> Shape<'a> {
             None => Ok(None),
             _ => Err(CatalogError::Field(key)),
         }
-    }
-    pub(super) fn validate(self) -> Result<(), CatalogError> {
-        validation::validate(self)
     }
     #[cfg(test)]
     pub(super) fn validate_scanned(self) -> Result<(), CatalogError> {
