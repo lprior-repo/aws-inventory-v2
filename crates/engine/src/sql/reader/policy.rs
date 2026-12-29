@@ -1,0 +1,95 @@
+use super::{Backend, SqlError};
+use std::time::Duration;
+
+pub(super) const CONNECTION_TIMEOUT: Duration = Duration::from_secs(5);
+pub(super) const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
+pub(super) const SEARCH_PATH: &str = "SET search_path = pg_catalog";
+pub(super) const PRODUCT_SCHEMAS: [&str; 2] = ["inventory", "native_scan"];
+
+pub(super) fn validate_url(url: &str) -> Result<(), SqlError> {
+    if url.len() > 8_192 || !(url.starts_with("postgres://") || url.starts_with("postgresql://")) {
+        return Err(SqlError::InvalidUrl);
+    }
+    Ok(())
+}
+
+pub(super) fn checked_backend(
+    reader: bool,
+    pid: i32,
+    started: Option<i64>,
+) -> Result<Backend, SqlError> {
+    if !reader {
+        return Err(SqlError::ReaderRequired);
+    }
+    let started = started.ok_or(SqlError::SettingRequired {
+        name: "track_activities",
+        required: "on",
+    })?;
+    Ok(Backend {
+        pid,
+        started_us: started,
+    })
+}
+
+pub(super) fn require_standard_strings(standard: bool) -> Result<(), SqlError> {
+    if !standard {
+        return Err(SqlError::SettingRequired {
+            name: "standard_conforming_strings",
+            required: "on",
+        });
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    #[test]
+    fn reader_denial_precedes_missing_activity() -> Result<(), SqlError> {
+        assert!(matches!(
+            checked_backend(false, 42, None),
+            Err(SqlError::ReaderRequired)
+        ));
+        assert!(matches!(
+            checked_backend(true, 42, None),
+            Err(SqlError::SettingRequired {
+                name: "track_activities",
+                required: "on"
+            })
+        ));
+        let backend = checked_backend(true, 42, Some(-3))?;
+        assert_eq!((backend.pid, backend.started_us), (42, -3));
+        assert!(matches!(
+            require_standard_strings(false),
+            Err(SqlError::SettingRequired {
+                name: "standard_conforming_strings",
+                required: "on"
+            })
+        ));
+        require_standard_strings(true)
+    }
+
+    #[test]
+    fn url_scheme_is_exact() {
+        for url in [
+            "",
+            "POSTGRES://db",
+            "postgres:/db",
+            " postgresql://db",
+            "mysql://db",
+        ] {
+            assert!(matches!(validate_url(url), Err(SqlError::InvalidUrl)));
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn url_limit_counts_bytes(long in any::<bool>(), length in 8180_usize..8205) {
+            let scheme = if long { "postgresql://" } else { "postgres://" };
+            let url = format!("{scheme}é{}", "a".repeat(length - scheme.len() - 2));
+            prop_assert_eq!(validate_url(&url).is_ok(), length <= 8192);
+        }
+    }
+}

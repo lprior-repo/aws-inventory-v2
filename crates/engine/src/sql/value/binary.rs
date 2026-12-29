@@ -1,0 +1,219 @@
+use super::{SqlError, SqlValue};
+use std::io::{Cursor, Write};
+
+pub(super) enum Kind {
+    Bool,
+    Int2,
+    Int4,
+    Int8,
+    Float4,
+    Float8,
+    Text,
+    Bytea,
+    Timestamptz,
+    Json,
+    Jsonb,
+}
+
+impl Kind {
+    pub(super) fn parse(column: &str, name: &str) -> Result<Self, SqlError> {
+        match name {
+            "BOOL" => Ok(Self::Bool),
+            "INT2" => Ok(Self::Int2),
+            "INT4" => Ok(Self::Int4),
+            "INT8" => Ok(Self::Int8),
+            "FLOAT4" => Ok(Self::Float4),
+            "FLOAT8" => Ok(Self::Float8),
+            "TEXT" | "VARCHAR" | "NAME" => Ok(Self::Text),
+            "BYTEA" => Ok(Self::Bytea),
+            "TIMESTAMPTZ" => Ok(Self::Timestamptz),
+            "JSON" => Ok(Self::Json),
+            "JSONB" => Ok(Self::Jsonb),
+            _ => Err(SqlError::UnsupportedType {
+                column: column.to_owned(),
+                type_name: name.to_owned(),
+            }),
+        }
+    }
+
+    pub(super) fn decode(self, bytes: &[u8]) -> Result<SqlValue, SqlError> {
+        match self {
+            Self::Bool => match bytes {
+                [0] => Ok(SqlValue::Bool(false)),
+                [1] => Ok(SqlValue::Bool(true)),
+                _ => Err(SqlError::InvalidValue("bool")),
+            },
+            Self::Int2 => Ok(SqlValue::Int(i64::from(i16::from_be_bytes(array(bytes)?)))),
+            Self::Int4 => Ok(SqlValue::Int(i64::from(i32::from_be_bytes(array(bytes)?)))),
+            Self::Int8 => Ok(SqlValue::Int(i64::from_be_bytes(array(bytes)?))),
+            Self::Float4 => Ok(SqlValue::Real(float4(f32::from_be_bytes(array(bytes)?))?)),
+            Self::Float8 => Ok(SqlValue::Real(f64::from_be_bytes(array(bytes)?))),
+            Self::Text => Ok(SqlValue::Text(text(bytes)?)),
+            Self::Bytea => {
+                let mut owned = Vec::new();
+                owned
+                    .try_reserve_exact(bytes.len())
+                    .map_err(|_| SqlError::Allocation)?;
+                owned.extend_from_slice(bytes);
+                Ok(SqlValue::Bytes(owned))
+            }
+            Self::Timestamptz => timestamp(i64::from_be_bytes(array(bytes)?)),
+            Self::Json => Ok(SqlValue::Json(text(bytes)?)),
+            Self::Jsonb => match bytes.split_first() {
+                Some((1, json)) => Ok(SqlValue::Json(text(json)?)),
+                _ => Err(SqlError::InvalidValue("jsonb version")),
+            },
+        }
+    }
+}
+
+fn float4(value: f32) -> Result<f64, SqlError> {
+    let mut decimal = Cursor::new([0_u8; 64]);
+    write!(&mut decimal, "{value}").map_err(|_| SqlError::InvalidValue("float4 decimal"))?;
+    let length = usize::try_from(decimal.position())
+        .map_err(|_| SqlError::InvalidValue("float4 decimal length"))?;
+    let bytes = decimal
+        .get_ref()
+        .get(..length)
+        .ok_or(SqlError::InvalidValue("float4 decimal length"))?;
+    std::str::from_utf8(bytes)
+        .map_err(|_| SqlError::InvalidValue("float4 decimal UTF-8"))?
+        .parse()
+        .map_err(|_| SqlError::InvalidValue("float4 decimal"))
+}
+
+fn array<const N: usize>(bytes: &[u8]) -> Result<[u8; N], SqlError> {
+    bytes
+        .try_into()
+        .map_err(|_| SqlError::InvalidValue("binary length"))
+}
+
+fn text(bytes: &[u8]) -> Result<String, SqlError> {
+    let text = std::str::from_utf8(bytes).map_err(|_| SqlError::InvalidValue("UTF-8"))?;
+    let mut owned = String::new();
+    owned
+        .try_reserve_exact(text.len())
+        .map_err(|_| SqlError::Allocation)?;
+    owned.push_str(text);
+    Ok(owned)
+}
+
+fn timestamp(micros: i64) -> Result<SqlValue, SqlError> {
+    if matches!(micros, i64::MIN | i64::MAX) {
+        return Err(SqlError::InvalidValue("infinite timestamp; cast to text"));
+    }
+    let seconds = micros
+        .div_euclid(1_000_000)
+        .checked_add(946_684_800)
+        .ok_or(SqlError::InvalidValue("timestamp overflow"))?;
+    let micros = u32::try_from(micros.rem_euclid(1_000_000))
+        .map_err(|_| SqlError::InvalidValue("timestamp fraction"))?;
+    Ok(SqlValue::Timestamp { seconds, micros })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn given_float4_when_decoding_then_shortest_decimal_is_preserved()
+    -> Result<(), Box<dyn std::error::Error>> {
+        for (single, expected) in [
+            (1.1_f32, 1.1_f64),
+            (-1.1, -1.1),
+            (0.0, 0.0),
+            (-0.0, -0.0),
+            (f32::MAX, 3.402_823_5e38),
+            (f32::MIN, -3.402_823_5e38),
+            (f32::MIN_POSITIVE, 1.175_494_4e-38),
+            (f32::from_bits(1), 1e-45),
+            (f32::INFINITY, f64::INFINITY),
+            (f32::NEG_INFINITY, f64::NEG_INFINITY),
+        ] {
+            assert_eq!(float4(single)?.to_bits(), expected.to_bits());
+        }
+        assert!(float4(f32::NAN)?.is_nan());
+        Ok(())
+    }
+
+    #[test]
+    fn given_infinite_timestamps_when_decoding_then_cast_guidance_is_explicit()
+    -> Result<(), Box<dyn std::error::Error>> {
+        for micros in [i64::MIN, i64::MAX] {
+            assert_eq!(
+                timestamp(micros)
+                    .err()
+                    .ok_or("expected an error")?
+                    .to_string(),
+                "invalid PostgreSQL value: infinite timestamp; cast to text"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn given_malformed_binary_values_when_decoding_then_exact_errors_are_returned()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let cases: &[(&str, &[u8], &str)] = &[
+            ("BOOL", &[2], "bool"),
+            ("BOOL", &[255], "bool"),
+            ("BOOL", &[], "bool"),
+            ("JSONB", &[0, b'{', b'}'], "jsonb version"),
+            ("JSONB", &[2, b'{', b'}'], "jsonb version"),
+            ("JSONB", &[], "jsonb version"),
+            ("INT2", &[0], "binary length"),
+            ("INT2", &[0; 3], "binary length"),
+            ("INT4", &[0; 3], "binary length"),
+            ("INT4", &[0; 5], "binary length"),
+            ("INT8", &[0; 7], "binary length"),
+            ("INT8", &[0; 9], "binary length"),
+        ];
+        for (name, bytes, reason) in cases {
+            let error = Kind::parse("test", name)?
+                .decode(bytes)
+                .err()
+                .ok_or("expected an error")?;
+            assert_eq!(
+                error.to_string(),
+                format!("invalid PostgreSQL value: {reason}"),
+                "{name}"
+            );
+            assert!(matches!(error, SqlError::InvalidValue(actual) if actual == *reason));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod conversion_tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    #[test]
+    fn unknown_type_preserves_column_and_type() {
+        assert!(
+            matches!(Kind::parse("cost", "NUMERIC"), Err(SqlError::UnsupportedType { column, type_name }) if column == "cost" && type_name == "NUMERIC")
+        );
+    }
+
+    proptest! {
+        #[test]
+        fn text_aliases_round_trip(value in any::<String>()) {
+            for name in ["NAME", "VARCHAR", "TEXT"] {
+                let decoded = Kind::parse("label", name).and_then(|kind| kind.decode(value.as_bytes()));
+                prop_assert_eq!(decoded.ok(), Some(SqlValue::Text(value.clone())));
+            }
+        }
+
+        #[test]
+        fn finite_timestamp_round_trips(micros in (i64::MIN + 1)..i64::MAX) {
+            let decoded = Kind::Timestamptz.decode(&micros.to_be_bytes());
+            let Ok(SqlValue::Timestamp { seconds, micros: fraction }) = decoded else {
+                return Err(TestCaseError::fail("expected finite timestamp"));
+            };
+            prop_assert!(fraction < 1_000_000);
+            let restored = (i128::from(seconds) - 946_684_800) * 1_000_000 + i128::from(fraction);
+            prop_assert_eq!(restored, i128::from(micros));
+        }
+    }
+}

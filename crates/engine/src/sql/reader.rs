@@ -1,9 +1,9 @@
 use super::SqlError;
 use sqlx::{Connection, PgConnection, postgres::PgConnectOptions};
-use std::{str::FromStr, time::Duration};
+use std::str::FromStr;
 use tokio_util::task::TaskTracker;
 
-const PRODUCT_SCHEMAS: [&str; 2] = ["inventory", "native_scan"];
+mod policy;
 
 const READER_CHECK: &str = r"
 SELECT (EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1::pg_catalog.text)
@@ -77,11 +77,7 @@ impl ReaderUrl {
 
     #[tracing::instrument(skip_all)]
     async fn establish_in(url: &str, namespace: Namespace) -> Result<Self, SqlError> {
-        if url.len() > 8_192
-            || !(url.starts_with("postgres://") || url.starts_with("postgresql://"))
-        {
-            return Err(SqlError::InvalidUrl);
-        }
+        policy::validate_url(url)?;
         let options = PgConnectOptions::from_str(url).map_err(|_| SqlError::InvalidUrl)?;
         let reader = Self {
             options,
@@ -97,7 +93,7 @@ impl ReaderUrl {
 
     #[tracing::instrument(skip_all)]
     pub(super) async fn connect(&self) -> Result<(PgConnection, Backend), SqlError> {
-        tokio::time::timeout(Duration::from_secs(5), self.connect_checked())
+        tokio::time::timeout(policy::CONNECTION_TIMEOUT, self.connect_checked())
             .await
             .map_err(|_| SqlError::Timeout)?
     }
@@ -107,39 +103,22 @@ impl ReaderUrl {
         if !crate::postgres_version::supported(connection.server_version_num()) {
             return Err(SqlError::UnsupportedServerVersion);
         }
-        sqlx::query("SET search_path = pg_catalog")
+        sqlx::query(policy::SEARCH_PATH)
             .execute(&mut connection)
             .await?;
         let (reader, pid, started) = sqlx::query_as::<_, (bool, i32, Option<i64>)>(READER_CHECK)
             .bind(self.namespace.schema())
-            .bind(PRODUCT_SCHEMAS.to_vec())
+            .bind(policy::PRODUCT_SCHEMAS.to_vec())
             .fetch_one(&mut connection)
             .await?;
-        if !reader {
-            return Err(SqlError::ReaderRequired);
-        }
-        let started = started.ok_or(SqlError::SettingRequired {
-            name: "track_activities",
-            required: "on",
-        })?;
+        let backend = policy::checked_backend(reader, pid, started)?;
         let standard = sqlx::query_scalar::<_, bool>(
             "SELECT pg_catalog.current_setting('standard_conforming_strings') = 'on'",
         )
         .fetch_one(&mut connection)
         .await?;
-        if !standard {
-            return Err(SqlError::SettingRequired {
-                name: "standard_conforming_strings",
-                required: "on",
-            });
-        }
-        Ok((
-            connection,
-            Backend {
-                pid,
-                started_us: started,
-            },
-        ))
+        policy::require_standard_strings(standard)?;
+        Ok((connection, backend))
     }
 
     pub async fn drain_cleanup(&self) {
@@ -160,7 +139,7 @@ impl ReaderUrl {
     }
 
     pub(super) async fn terminate(&self, backend: &Backend) -> Result<(), SqlError> {
-        tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::time::timeout(policy::CONNECTION_TIMEOUT, async {
             let mut connection = PgConnection::connect_with(&self.options).await?;
             let result = signal_and_wait(&mut connection, backend).await;
             let closed = close(connection).await;
@@ -173,7 +152,7 @@ impl ReaderUrl {
 }
 
 async fn signal_and_wait(connection: &mut PgConnection, backend: &Backend) -> Result<(), SqlError> {
-    sqlx::query("SET search_path = pg_catalog")
+    sqlx::query(policy::SEARCH_PATH)
         .execute(&mut *connection)
         .await?;
     let stopped = sqlx::query_scalar::<_, bool>(TERMINATE_SQL)
@@ -188,7 +167,7 @@ async fn signal_and_wait(connection: &mut PgConnection, backend: &Backend) -> Re
 }
 
 pub(super) async fn close(connection: PgConnection) -> Result<(), SqlError> {
-    tokio::time::timeout(Duration::from_secs(1), connection.close())
+    tokio::time::timeout(policy::CLOSE_TIMEOUT, connection.close())
         .await
         .map_err(|_| SqlError::Timeout)?
         .map_err(SqlError::Database)
