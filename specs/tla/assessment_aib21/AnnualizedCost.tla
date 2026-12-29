@@ -5,7 +5,7 @@ CONSTANTS Scenario, Periods
 ASSUME /\ Scenario \in {"happy", "adverse", "boundary", "recovery"}
        /\ Periods = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}
 
-Amounts == {-10, 0, 10, 20}
+Amounts == {-10, -3, -1, 0, 1, 3, 10, 20}
 NoRate == "missing-rate"
 FxRateValues == {"one", "two"}
 FxRates == {NoRate} \cup FxRateValues
@@ -15,7 +15,10 @@ vars == <<phase, start, finish, coverage, values, rates, result, recovered, prio
 
 Phases == {"input", "accepted", "rejected"}
 Statuses == {"complete", "partial", "missing", "unobserved"}
-Results == -3..2000
+\* Each accepted period has amount * rate between -20 and 40. Annualizing
+\* their mean by 12, then rounding, gives a bounded signed result.
+AcceptedResults == -240..480
+StatusResults == {-1, -2, -3}
 
 InitialStart == 1
 InitialFinish == IF Scenario = "boundary" THEN 1 ELSE 12
@@ -45,7 +48,33 @@ RECURSIVE RateSum(_, _)
 RateSum(first, last) ==
     IF first > last THEN 0
   ELSE values[first] * RateValue(rates[first]) + RateSum(first + 1, last)
-Annualized == (12 * RateSum(start, finish)) \div WindowMonths
+RoundNearestEven(numerator, denominator) ==
+  LET magnitude == IF numerator < 0 THEN -numerator ELSE numerator
+      quotient == magnitude \div denominator
+      remainder == magnitude % denominator
+      roundsUp == 2 * remainder > denominator
+                  \/ (2 * remainder = denominator /\ quotient % 2 = 1)
+      rounded == quotient + (IF roundsUp THEN 1 ELSE 0)
+  IN IF numerator < 0 THEN -rounded ELSE rounded
+
+Annualized == RoundNearestEven(12 * RateSum(start, finish), WindowMonths)
+
+RoundingCase(months, first, second, third, fourth, expected) ==
+  [finish |-> months,
+   values |-> [p \in Periods |->
+      CASE p = 1 -> first [] p = 2 -> second [] p = 3 -> third
+        [] p = 4 -> fourth [] OTHER -> 0],
+   expected |-> expected]
+
+RoundingCases ==
+  {RoundingCase(8, 1, 0, 0, 0, 2),
+   RoundingCase(8, 3, 0, 0, 0, 4),
+   RoundingCase(8, -1, 0, 0, 0, -2),
+   RoundingCase(8, -3, 0, 0, 0, -4),
+   RoundingCase(7, 20, 20, 0, 0, 69),
+   RoundingCase(7, -10, -10, -10, -10, -69),
+   RoundingCase(7, 10, 0, 0, 0, 17),
+   RoundingCase(7, -10, 0, 0, 0, -17)}
 TransitionValid == phase # "accepted" \/ (ValidWindow /\ ~ZeroDuration /\ CompleteWindow /\ KnownRateWindow)
 
 Accept ==
@@ -65,6 +94,19 @@ Reject ==
   /\ result' = IF ~ValidWindow \/ ZeroDuration \/ ~CompleteWindow THEN -2 ELSE -3
   /\ phase' = "rejected"
   /\ UNCHANGED <<start, finish, coverage, values, rates, recovered, priorAccepted, zeroDuration>>
+
+\* After the original happy witness, exercise each bounded signed control
+\* through the same input/Accept transition. Preserve the original witness.
+TryRoundingCase ==
+  /\ Scenario = "happy"
+  /\ phase = "accepted"
+  /\ start = InitialStart /\ finish = InitialFinish /\ values = InitialValues
+  /\ \E sample \in RoundingCases :
+       /\ finish' = sample.finish
+       /\ values' = sample.values
+  /\ phase' = "input"
+  /\ result' = -1
+  /\ UNCHANGED <<start, coverage, rates, recovered, priorAccepted, zeroDuration>>
 
 MakeAdverse ==
   /\ (Scenario = "adverse" \/ Scenario = "recovery")
@@ -100,7 +142,8 @@ Recover ==
   /\ recovered' = TRUE
   /\ UNCHANGED priorAccepted
 
-Next == Accept \/ Reject \/ MakeAdverse \/ SetAdjacentBoundary \/ Recover \/ (phase = "accepted" /\ UNCHANGED vars)
+Next == Accept \/ Reject \/ TryRoundingCase \/ MakeAdverse \/ SetAdjacentBoundary \/ Recover
+        \/ (phase = "accepted" /\ UNCHANGED vars)
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
@@ -110,10 +153,17 @@ TypeOK ==
   /\ coverage \in [Periods -> Statuses]
   /\ values \in [Periods -> Amounts]
   /\ rates \in [Periods -> FxRates]
-  /\ result \in Results
+  /\ result \in (IF phase = "accepted" THEN AcceptedResults ELSE StatusResults)
   /\ recovered \in BOOLEAN
   /\ priorAccepted \in BOOLEAN
   /\ zeroDuration \in BOOLEAN
+RoundingCasesCorrect ==
+  (Scenario = "happy" /\ phase = "accepted" /\ finish \in {7, 8}) =>
+    /\ \E sample \in RoundingCases :
+         /\ finish = sample.finish /\ values = sample.values
+    /\ \A sample \in RoundingCases :
+         (finish = sample.finish /\ values = sample.values) => result = sample.expected
+
 AcceptedHasCompleteEvidence == phase = "accepted" => CompleteWindow
 AcceptedHasRateEvidence == phase = "accepted" => KnownRateWindow
 AdjacentBoundaryCorrect == Scenario = "boundary" /\ phase = "accepted" => start = 1 /\ finish = 1 /\ result = 120
