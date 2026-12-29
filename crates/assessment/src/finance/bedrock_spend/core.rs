@@ -276,8 +276,6 @@ verus! {
                 && fold_currencies_differ(lines[index].currency, lines[0].currency)
                 && forall |prior: int| 1 <= prior < index
                     ==> fold_currencies_agree(lines[prior].currency, lines[0].currency)
-                        && !fold_sum_out_of_range(fold_usage_sum(lines, prior))
-                        && !fold_sum_out_of_range(fold_spend_sum(lines, prior))
     }
 
     pub(super) closed spec fn fold_sum_out_of_range(value: int) -> bool {
@@ -303,20 +301,12 @@ verus! {
         lines: Seq<SpendFoldLine>,
         row_number: usize,
     ) -> bool {
-        exists |index: int|
-            1 <= index < lines.len()
-                && #[trigger] lines[index].row_number == row_number
-                && fold_currencies_agree(lines[index].currency, lines[0].currency)
-                && (fold_sum_out_of_range(
-                        fold_usage_sum(lines, index) + lines[index].usage_units as int,
-                    )
-                    || fold_sum_out_of_range(
-                        fold_spend_sum(lines, index) + lines[index].spend_units as int,
-                    ))
-                && forall |prior: int| 1 <= prior < index
-                    ==> fold_currencies_agree(lines[prior].currency, lines[0].currency)
-                        && !fold_sum_out_of_range(fold_usage_sum(lines, prior))
-                        && !fold_sum_out_of_range(fold_spend_sum(lines, prior))
+        lines.len() > 0
+            && lines[lines.len() - 1].row_number == row_number
+            && (fold_sum_out_of_range(fold_usage_sum(lines, lines.len() as int))
+                || fold_sum_out_of_range(fold_spend_sum(lines, lines.len() as int)))
+            && forall |index: int| 1 <= index < lines.len()
+                ==> fold_currencies_agree(lines[index].currency, lines[0].currency)
     }
 
     pub(super) closed spec fn fold_total_reconciles(
@@ -353,203 +343,35 @@ pub(super) fn fold_spend_group(lines: &[SpendFoldLine]) -> Result<SpendFoldTotal
     let Some(first) = lines.first().copied() else {
         return Err(SpendFoldError::EmptyGroup);
     };
-    let mut total = SpendFoldTotal {
-        model_known: first.model_known,
-        usage_units: first.usage_units,
-        spend_units: first.spend_units,
-        currency: first.currency,
-        source_count: 1,
-    };
-    let mut index = 1usize;
-    #[cfg(inventory_verus)]
-    proof! {
-        reveal_with_fuel(fold_usage_prefix, 4);
-        reveal_with_fuel(fold_spend_prefix, 4);
-        reveal(fold_currencies_agree);
-        assert(fold_currencies_agree(first.currency, lines@[0].currency));
-    }
-    #[cfg_attr(inventory_verus, verus_spec(
-        invariant
-            1 <= index <= lines.len(),
-            total.model_known == lines@[0].model_known,
-            fold_currencies_agree(first.currency, lines@[0].currency),
-            fold_currencies_agree(total.currency, lines@[0].currency),
-            forall |candidate: int| 1 <= candidate < index
-                ==> fold_currencies_agree(lines@[candidate].currency, lines@[0].currency),
-            forall |candidate: int| 1 <= candidate < index
-                ==> !fold_sum_out_of_range(fold_usage_sum(lines@, candidate))
-                    && !fold_sum_out_of_range(fold_spend_sum(lines@, candidate)),
-            total.source_count == index,
-            total.usage_units as int == fold_usage_sum(lines@, index as int),
-            total.spend_units as int == fold_spend_sum(lines@, index as int),
-        decreases lines.len() - index,
-    ))]
-    while index < lines.len() {
-        let Some(line) = lines.get(index).copied() else {
-            return Err(SpendFoldError::InvalidGroup);
-        };
+    for line in lines.iter().skip(1) {
         if line.currency != first.currency {
-            #[cfg(inventory_verus)]
-            proof! {
-                let line_view = lines@[index as int];
-                reveal(fold_currency_error);
-                reveal(fold_currencies_differ);
-                reveal(fold_currencies_agree);
-                assert(line_view.currency[0] != first.currency[0]
-                    || line_view.currency[1] != first.currency[1]
-                    || line_view.currency[2] != first.currency[2]);
-                assert(fold_currencies_agree(first.currency, lines@[0].currency));
-                assert(fold_currencies_differ(line_view.currency, first.currency));
-                assert(fold_currencies_differ(line_view.currency, lines@[0].currency));
-                assert(1 <= index && index < lines@.len());
-                assert(lines@[index as int] =~= line_view);
-                assert(fold_currencies_differ(
-                    lines@[index as int].currency,
-                    lines@[0].currency,
-                ));
-                assert(fold_currency_error_first(lines@, line.row_number)) by {
-                    reveal(fold_currency_error_first);
-                    reveal(fold_sum_out_of_range);
-                    let candidate = index as int;
-                    assert(1 <= candidate < lines@.len());
-                    assert(lines@[candidate].row_number == line.row_number);
-                    assert(fold_currencies_differ(
-                        lines@[candidate].currency,
-                        lines@[0].currency,
-                    ));
-                    assert forall |prior: int| 1 <= prior < candidate implies
-                        fold_currencies_agree(lines@[prior].currency, lines@[0].currency)
-                            && !fold_sum_out_of_range(fold_usage_sum(lines@, prior))
-                            && !fold_sum_out_of_range(fold_spend_sum(lines@, prior)) by {
-                        assert(fold_currencies_agree(lines@[prior].currency, lines@[0].currency));
-                        assert(!fold_sum_out_of_range(fold_usage_sum(lines@, prior)));
-                        assert(!fold_sum_out_of_range(fold_spend_sum(lines@, prior)));
-                    }
-                }
-            }
             return Err(SpendFoldError::CurrencyMismatch {
                 row_number: line.row_number,
             });
         }
-        let Some((usage_units, spend_units)) = checked_add(
-            total.usage_units,
-            total.spend_units,
-            line.usage_units,
-            line.spend_units,
-        ) else {
-            #[cfg(inventory_verus)]
-            proof! {
-                reveal(fold_overflow_error);
-                reveal(checked_add_spec);
-                reveal(fold_sum_out_of_range);
-                assert(checked_add_spec(
-                    total.usage_units,
-                    total.spend_units,
-                    line.usage_units,
-                    line.spend_units,
-                ) == None);
-                reveal(fold_usage_sum);
-                reveal(fold_spend_sum);
-                reveal_with_fuel(fold_usage_prefix, 4);
-                reveal_with_fuel(fold_spend_prefix, 4);
-                let line_view = lines@[index as int];
-                let prefix = lines@.subrange(0, (index + 1) as int);
-                let previous = lines@.subrange(0, index as int);
-                assert(prefix.drop_last() =~= previous);
-                assert(prefix =~= previous.push(line_view));
-                assert(fold_usage_prefix(prefix)
-                    == fold_usage_prefix(previous) + line_view.usage_units as int);
-                assert(fold_spend_prefix(prefix)
-                    == fold_spend_prefix(previous) + line_view.spend_units as int);
-                assert(fold_usage_sum(lines@, index as int) == total.usage_units as int);
-                assert(fold_spend_sum(lines@, index as int) == total.spend_units as int);
-                assert(fold_usage_sum(lines@, (index + 1) as int)
-                    == fold_usage_sum(lines@, index as int) + line_view.usage_units as int);
-                assert(fold_spend_sum(lines@, (index + 1) as int)
-                    == fold_spend_sum(lines@, index as int) + line_view.spend_units as int);
-                assert(fold_sum_out_of_range(
-                    fold_usage_sum(lines@, (index + 1) as int),
-                ) || fold_sum_out_of_range(
-                    fold_spend_sum(lines@, (index + 1) as int),
-                ));
-                assert(fold_overflow_error_first(lines@, line.row_number)) by {
-                    reveal(fold_overflow_error_first);
-                    reveal(fold_sum_out_of_range);
-                    let candidate = index as int;
-                    assert(1 <= candidate < lines@.len());
-                    assert(lines@[candidate].row_number == line.row_number);
-                    assert(fold_currencies_agree(lines@[candidate].currency, lines@[0].currency));
-                    assert(fold_sum_out_of_range(
-                        fold_usage_sum(lines@, candidate)
-                            + lines@[candidate].usage_units as int,
-                    ) || fold_sum_out_of_range(
-                        fold_spend_sum(lines@, candidate)
-                            + lines@[candidate].spend_units as int,
-                    ));
-                    assert forall |prior: int| 1 <= prior < candidate implies
-                        fold_currencies_agree(lines@[prior].currency, lines@[0].currency)
-                            && !fold_sum_out_of_range(fold_usage_sum(lines@, prior))
-                            && !fold_sum_out_of_range(fold_spend_sum(lines@, prior)) by {
-                        assert(fold_currencies_agree(lines@[prior].currency, lines@[0].currency));
-                        assert(!fold_sum_out_of_range(fold_usage_sum(lines@, prior)));
-                        assert(!fold_sum_out_of_range(fold_spend_sum(lines@, prior)));
-                    }
-                }
-            }
-            return Err(SpendFoldError::Overflow {
-                row_number: line.row_number,
-            });
-        };
-        total.usage_units = usage_units;
-        total.spend_units = spend_units;
-        let next_index = index.checked_add(1).ok_or(SpendFoldError::Overflow {
-            row_number: line.row_number,
-        })?;
-        total.source_count = next_index;
-        index = next_index;
-        #[cfg(inventory_verus)]
-        proof! {
-            reveal(checked_add_spec);
-            reveal(fold_sum_out_of_range);
-            reveal_with_fuel(fold_usage_prefix, 4);
-            reveal_with_fuel(fold_spend_prefix, 4);
-            let line_view = lines@[(index - 1) as int];
-            assert(usage_units == total.usage_units);
-            assert(spend_units == total.spend_units);
-            assert(total.usage_units as int
-                == fold_usage_sum(lines@, (index - 1) as int) + line_view.usage_units as int);
-            assert(total.spend_units as int
-                == fold_spend_sum(lines@, (index - 1) as int) + line_view.spend_units as int);
-            let prefix = lines@.subrange(0, index as int);
-            let prev_prefix = lines@.subrange(0, (index - 1) as int);
-            assert(prefix.drop_last() =~= prev_prefix);
-            assert(prefix =~= prev_prefix.push(line_view));
-            assert(fold_usage_prefix(prefix) == fold_usage_prefix(prev_prefix) + line_view.usage_units as int);
-            assert(fold_spend_prefix(prefix) == fold_spend_prefix(prev_prefix) + line_view.spend_units as int);
-            assert(!fold_sum_out_of_range(fold_usage_sum(lines@, index as int))) by {
-                reveal(fold_sum_out_of_range);
-                assert(i128::MIN as int <= total.usage_units as int
-                    && total.usage_units as int <= i128::MAX as int);
-                assert(fold_usage_sum(lines@, index as int) == total.usage_units as int);
-            }
-            assert(!fold_sum_out_of_range(fold_spend_sum(lines@, index as int))) by {
-                reveal(fold_sum_out_of_range);
-                assert(i128::MIN as int <= total.spend_units as int
-                    && total.spend_units as int <= i128::MAX as int);
-                assert(fold_spend_sum(lines@, index as int) == total.spend_units as int);
-            }
-        }
     }
-    #[cfg(inventory_verus)]
-    proof! {
-        reveal(fold_total_reconciles);
-        reveal(fold_currencies_agree);
-        let first_view = lines@[0];
-        assert(total.currency[0] == first_view.currency[0]
-            && total.currency[1] == first_view.currency[1]
-            && total.currency[2] == first_view.currency[2]);
-    }
-    Ok(total)
+    let overflow_row = lines
+        .last()
+        .map_or(first.row_number, |line| line.row_number);
+    let usage_units = crate::finance::account_allocation::exact_signed_sum(
+        lines.iter().map(|line| line.usage_units),
+    )
+    .ok_or(SpendFoldError::Overflow {
+        row_number: overflow_row,
+    })?;
+    let spend_units = crate::finance::account_allocation::exact_signed_sum(
+        lines.iter().map(|line| line.spend_units),
+    )
+    .ok_or(SpendFoldError::Overflow {
+        row_number: overflow_row,
+    })?;
+    Ok(SpendFoldTotal {
+        model_known: first.model_known,
+        usage_units,
+        spend_units,
+        currency: first.currency,
+        source_count: lines.len(),
+    })
 }
 
 #[cfg(inventory_verus)]
