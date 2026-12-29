@@ -22,12 +22,8 @@ fn bounded_max_scale(max_scale: f32) -> f32 {
         } else {
             MAX_SCALE
         }
-    } else if max_scale < MIN_SCALE {
-        MIN_SCALE
-    } else if max_scale > MAX_SCALE {
-        MAX_SCALE
     } else {
-        max_scale
+        max_scale.clamp(MIN_SCALE, MAX_SCALE)
     }
 }
 
