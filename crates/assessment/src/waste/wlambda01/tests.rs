@@ -126,7 +126,7 @@ fn published_rate_rejects_quote_for_different_memory_size() {
         PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid price instant"),
         Some(MEMORY_MIB),
     );
-    assert_eq!(quote.usd_micros_per_gb_second, None);
+    assert_eq!(quote.usd_scaled_per_gb_second, None);
     assert_eq!(quote.source_digest, None);
 }
 #[test]
@@ -145,7 +145,7 @@ fn published_rate_rejects_generic_lambda_gb_second_offer() {
         PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid price instant"),
         Some(MEMORY_MIB),
     );
-    assert_eq!(quote.usd_micros_per_gb_second, None);
+    assert_eq!(quote.usd_scaled_per_gb_second, None);
     assert_eq!(quote.source_digest, None);
 }
 
@@ -160,7 +160,7 @@ fn published_rate_rejects_quote_without_provisioned_group() {
         PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid price instant"),
         Some(MEMORY_MIB),
     );
-    assert_eq!(quote.usd_micros_per_gb_second, None);
+    assert_eq!(quote.usd_scaled_per_gb_second, None);
     assert_eq!(quote.source_digest, None);
 }
 
@@ -178,7 +178,7 @@ fn published_rate_rejects_non_usd_currency() {
         PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid instant"),
         Some(MEMORY_MIB),
     );
-    assert_eq!(quote.usd_micros_per_gb_second, None);
+    assert_eq!(quote.usd_scaled_per_gb_second, None);
     assert_eq!(quote.source_digest, None);
 }
 #[test]
@@ -200,7 +200,7 @@ fn published_rate_rejects_ambiguous_matching_quotes() {
         PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid instant"),
         Some(MEMORY_MIB),
     );
-    assert_eq!(quote.usd_micros_per_gb_second, None);
+    assert_eq!(quote.usd_scaled_per_gb_second, None);
     assert_eq!(quote.source_digest, None);
 }
 
@@ -1195,7 +1195,7 @@ fn published_lambda_quote_requires_exact_scope_unit_currency_date_and_conversion
             PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid price instant"),
             Some(MEMORY_MIB),
         )
-        .usd_micros_per_gb_second,
+        .usd_scaled_per_gb_second,
         None,
     );
 
@@ -1212,7 +1212,7 @@ fn published_lambda_quote_requires_exact_scope_unit_currency_date_and_conversion
             PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid instant"),
             Some(MEMORY_MIB)
         )
-        .usd_micros_per_gb_second,
+        .usd_scaled_per_gb_second,
         None,
     );
     let valid = lambda_offer_index(&region, "0.0025", "GB-Second");
@@ -1223,7 +1223,7 @@ fn published_lambda_quote_requires_exact_scope_unit_currency_date_and_conversion
         PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid instant"),
         Some(MEMORY_MIB),
     );
-    assert_eq!(quote.usd_micros_per_gb_second, Some(2_500));
+    assert_eq!(quote.usd_scaled_per_gb_second, Some(2_500));
     assert_eq!(quote.memory_mib, Some(MEMORY_MIB));
     assert_eq!(quote.region_digest, Some(region_binding(&region)));
     assert_eq!(quote.source_digest, Some(*valid.source_sha256()));
@@ -1237,7 +1237,7 @@ fn published_lambda_quote_requires_exact_scope_unit_currency_date_and_conversion
             PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid instant"),
             Some(MEMORY_MIB)
         )
-        .usd_micros_per_gb_second,
+        .usd_scaled_per_gb_second,
         None,
     );
     assert_eq!(
@@ -1248,7 +1248,7 @@ fn published_lambda_quote_requires_exact_scope_unit_currency_date_and_conversion
             PriceInstant::parse("2026-04-01T00:00:00Z").expect("valid instant"),
             Some(MEMORY_MIB)
         )
-        .usd_micros_per_gb_second,
+        .usd_scaled_per_gb_second,
         None,
     );
     assert_eq!(
@@ -1259,7 +1259,7 @@ fn published_lambda_quote_requires_exact_scope_unit_currency_date_and_conversion
             PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid instant"),
             Some(0)
         )
-        .usd_micros_per_gb_second,
+        .usd_scaled_per_gb_second,
         None,
     );
     let other_region = Region::parse("us-west-2").expect("valid region");
@@ -1271,7 +1271,7 @@ fn published_lambda_quote_requires_exact_scope_unit_currency_date_and_conversion
             PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid instant"),
             Some(MEMORY_MIB)
         )
-        .usd_micros_per_gb_second,
+        .usd_scaled_per_gb_second,
         None,
     );
 }

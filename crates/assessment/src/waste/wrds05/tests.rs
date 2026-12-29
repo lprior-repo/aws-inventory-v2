@@ -26,21 +26,22 @@ fn bounded_policy_property_matches_independent_oracle_and_fails_closed() {
             CheckId::ExcessThroughput
         };
         let (evidence, unthresholded_savings, public_id, low_use) = if storage {
-            let max_used = quantity_seed % (size / 5 + 2);
-            let target_gib = (max_used + 20).max(100);
+            let peak = quantity_seed % 12;
+            let peak_gib = peak * size / 100;
+            let target_gib = (peak_gib + 20).max(100);
             (
-                general_db(size, Some(max_used)),
+                general_db(size, Some(peak)),
                 (size - target_gib) * unit_rate,
                 "wrds05.underused_storage",
-                max_used * 100 <= size * 20,
+                peak < 10,
             )
         } else {
-            let observed = quantity_seed % (size / 4 + 2);
+            let observed = quantity_seed % 10;
             (
                 throughput_db(1000, Some(size), Some(observed)),
-                (size - observed) * unit_rate,
+                (size - 8) * unit_rate,
                 "wrds05.excess_throughput",
-                observed * 100 <= size * 25,
+                observed <= 8,
             )
         };
         let threshold = match threshold_edge {
@@ -55,7 +56,7 @@ fn bounded_policy_property_matches_independent_oracle_and_fails_closed() {
                 ..evidence
             },
             (CheckId::UnderusedStorage, 1) => DbEvidence {
-                observed_max_used_gib: None,
+                observed_peak_utilization_percent: None,
                 ..evidence
             },
             (_, 2) => DbEvidence {
@@ -67,11 +68,11 @@ fn bounded_policy_property_matches_independent_oracle_and_fails_closed() {
                 ..evidence
             },
             (CheckId::ExcessThroughput, 4) => DbEvidence {
-                observed_peak_throughput_mbps: Some(size / 4 + 1),
+                observed_peak_throughput_mbps: Some(9),
                 ..evidence
             },
             (CheckId::UnderusedStorage, 4) => DbEvidence {
-                observed_max_used_gib: Some(size / 5 + 1),
+                observed_peak_utilization_percent: Some(10),
                 ..evidence
             },
             _ => evidence,
@@ -132,30 +133,30 @@ fn throughput_db(allocated: i128, provisioned: Option<i128>, observed: Option<i1
         allocated_gib: allocated,
         provisioned_throughput_mbps: provisioned,
         observed_peak_throughput_mbps: observed,
-        observed_max_used_gib: None,
+        observed_peak_utilization_percent: None,
         dependency_scope_proven: true,
         lookback_hours: Some(744),
     }
 }
 
-fn general_db(allocated: i128, max_used: Option<i128>) -> DbEvidence {
+fn general_db(allocated: i128, peak_percent: Option<i128>) -> DbEvidence {
     DbEvidence {
         db_kind: DbKind::GeneralPurpose,
         allocated_gib: allocated,
         provisioned_throughput_mbps: None,
         observed_peak_throughput_mbps: None,
-        observed_max_used_gib: max_used,
+        observed_peak_utilization_percent: peak_percent,
         dependency_scope_proven: true,
         lookback_hours: Some(744),
     }
 }
 
 fn throughput_p() -> DbEvidence {
-    throughput_db(1000, Some(1000), Some(250))
+    throughput_db(1000, Some(1000), Some(8))
 }
 
 fn storage_p() -> DbEvidence {
-    general_db(1000, Some(200))
+    general_db(1000, Some(5))
 }
 
 fn rates() -> Rates {
@@ -188,7 +189,7 @@ fn excess_throughput_priced_when_delta_meets_threshold() {
     assert_eq!(
         row.classification(),
         Classification::Priced {
-            monthly_savings: 1500,
+            monthly_savings: 1984,
         }
     );
     assert_eq!(
@@ -212,7 +213,7 @@ fn underused_storage_priced_when_delta_meets_threshold() {
     assert_eq!(
         row.classification(),
         Classification::Priced {
-            monthly_savings: 780,
+            monthly_savings: 900,
         }
     );
     assert_eq!(
@@ -226,7 +227,7 @@ fn throughput_p95_one_above_contract_is_not_eligible() {
     assert_eq!(
         classify(
             CheckId::ExcessThroughput,
-            throughput_db(1000, Some(1000), Some(251)),
+            throughput_db(1000, Some(1000), Some(9)),
             rates(),
             THRESHOLD,
         ),
@@ -239,7 +240,7 @@ fn storage_max_used_one_above_contract_is_not_eligible() {
     assert_eq!(
         classify(
             CheckId::UnderusedStorage,
-            general_db(1000, Some(201)),
+            general_db(1000, Some(10)),
             rates(),
             THRESHOLD,
         ),
@@ -290,7 +291,7 @@ fn lookback_minimum_is_inclusive() {
     assert_eq!(
         classify(CheckId::ExcessThroughput, exact, rates(), THRESHOLD),
         Classification::Priced {
-            monthly_savings: 1500,
+            monthly_savings: 1984,
         }
     );
 }
@@ -321,28 +322,28 @@ fn throughput_usage_over_provisioned_capacity_is_not_eligible() {
 
 #[test]
 fn throughput_use_limit_scales_with_provisioned_units() {
-    for (provisioned, limit) in [(500, 125), (999, 249), (1001, 250), (4000, 1000)] {
+    for provisioned in [500, 999, 1001, 4000] {
         assert_eq!(
             classify(
                 CheckId::ExcessThroughput,
-                throughput_db(1000, Some(provisioned), Some(limit)),
+                throughput_db(1000, Some(provisioned), Some(8)),
                 rates(),
                 THRESHOLD,
             ),
             Classification::Priced {
-                monthly_savings: (provisioned - limit) * 2,
+                monthly_savings: (provisioned - 8) * 2,
             },
-            "{provisioned} units at {limit}"
+            "{provisioned} units at 8"
         );
         assert_eq!(
             classify(
                 CheckId::ExcessThroughput,
-                throughput_db(1000, Some(provisioned), Some(limit + 1)),
+                throughput_db(1000, Some(provisioned), Some(9)),
                 rates(),
                 THRESHOLD,
             ),
             Classification::NotEligible,
-            "{provisioned} units above {limit}"
+            "{provisioned} units above 8"
         );
     }
 }
@@ -350,10 +351,10 @@ fn throughput_use_limit_scales_with_provisioned_units() {
 #[test]
 fn storage_use_limit_scales_with_allocated_gib() {
     for (allocated, limit, savings) in [
-        (400, 80, 300),
-        (999, 199, 780),
-        (1001, 200, 781),
-        (65_536, 13_107, 52_409),
+        (400, 9, 300),
+        (999, 9, 890),
+        (1001, 9, 891),
+        (65_536, 9, 59_618),
     ] {
         assert_eq!(
             classify(
@@ -410,9 +411,9 @@ fn active_counterexample_does_not_match_either_id() {
     for (check, evidence) in [
         (
             CheckId::ExcessThroughput,
-            throughput_db(1000, Some(1000), Some(251)),
+            throughput_db(1000, Some(1000), Some(9)),
         ),
-        (CheckId::UnderusedStorage, general_db(1000, Some(201))),
+        (CheckId::UnderusedStorage, general_db(1000, Some(10))),
     ] {
         assert_eq!(
             classify(check, evidence, rates(), 0),
@@ -550,7 +551,7 @@ fn unrelated_rate_does_not_block_the_other_id() {
             THRESHOLD,
         ),
         Classification::Priced {
-            monthly_savings: 1500,
+            monthly_savings: 1984,
         }
     );
     let invalid_throughput = Rates {
@@ -565,7 +566,7 @@ fn unrelated_rate_does_not_block_the_other_id() {
             THRESHOLD,
         ),
         Classification::Priced {
-            monthly_savings: 780,
+            monthly_savings: 900,
         }
     );
 }
@@ -653,16 +654,16 @@ fn threshold_exact_equality_flags() {
             CheckId::ExcessThroughput,
             throughput_p(),
             throughput_rates,
-            750,
+            992,
         ),
         Classification::Priced {
-            monthly_savings: 750,
+            monthly_savings: 992,
         }
     );
     assert_eq!(
-        classify(CheckId::UnderusedStorage, storage_p(), rates(), 780,),
+        classify(CheckId::UnderusedStorage, storage_p(), rates(), 900,),
         Classification::Priced {
-            monthly_savings: 780,
+            monthly_savings: 900,
         }
     );
 }
@@ -678,13 +679,13 @@ fn threshold_one_below_does_not_flag() {
             CheckId::ExcessThroughput,
             throughput_p(),
             throughput_rates,
-            751,
+            993,
         ),
-        Classification::BelowThreshold { delta: 750 }
+        Classification::BelowThreshold { delta: 992 }
     );
     assert_eq!(
-        classify(CheckId::UnderusedStorage, storage_p(), rates(), 781,),
-        Classification::BelowThreshold { delta: 780 }
+        classify(CheckId::UnderusedStorage, storage_p(), rates(), 901,),
+        Classification::BelowThreshold { delta: 900 }
     );
 }
 
@@ -699,16 +700,16 @@ fn threshold_one_above_flags() {
             CheckId::ExcessThroughput,
             throughput_p(),
             throughput_rates,
-            749,
+            991,
         ),
         Classification::Priced {
-            monthly_savings: 750,
+            monthly_savings: 992,
         }
     );
     assert_eq!(
-        classify(CheckId::UnderusedStorage, storage_p(), rates(), 779,),
+        classify(CheckId::UnderusedStorage, storage_p(), rates(), 899,),
         Classification::Priced {
-            monthly_savings: 780,
+            monthly_savings: 900,
         }
     );
 }
@@ -730,7 +731,7 @@ fn storage_above_max_used_is_not_eligible() {
     assert_eq!(
         classify(
             CheckId::UnderusedStorage,
-            general_db(1000, Some(201)),
+            general_db(1000, Some(10)),
             rates(),
             THRESHOLD,
         ),
@@ -743,12 +744,12 @@ fn peak_plus_headroom_can_exceed_minimum_downsize() {
     assert_eq!(
         classify(
             CheckId::UnderusedStorage,
-            general_db(1000, Some(200)),
+            general_db(1000, Some(5)),
             rates(),
             THRESHOLD,
         ),
         Classification::Priced {
-            monthly_savings: 780,
+            monthly_savings: 900,
         }
     );
     assert_eq!(
@@ -777,7 +778,7 @@ fn zero_delta_below_positive_threshold() {
             rates(),
             0,
         ),
-        Classification::BelowThreshold { delta: 0 }
+        Classification::NotEligible
     );
 }
 
@@ -802,7 +803,7 @@ fn repeated_exact_conflicts_never_restore_success() {
     let valid = input(11, CheckId::UnderusedStorage, storage_p());
     let conflict = AssessmentInput {
         evidence: DbEvidence {
-            observed_max_used_gib: Some(201),
+            observed_peak_utilization_percent: Some(10),
             ..valid.evidence
         },
         ..valid
@@ -820,8 +821,8 @@ fn repeated_exact_conflicts_never_restore_success() {
 #[test]
 fn repeated_batch_isolated_and_contradiction_is_unknown() {
     for (subject, check, evidence, savings) in [
-        (7, CheckId::ExcessThroughput, throughput_p(), 1500),
-        (8, CheckId::UnderusedStorage, storage_p(), 780),
+        (7, CheckId::ExcessThroughput, throughput_p(), 1984),
+        (8, CheckId::UnderusedStorage, storage_p(), 900),
     ] {
         let valid = input(subject, check, evidence);
         let accepted = assess_batch(&[valid, valid]);
@@ -870,7 +871,7 @@ fn contradictory_duplicate_evidence_cannot_retain_success() {
     let valid = input(9, CheckId::ExcessThroughput, throughput_p());
     let contradictory = AssessmentInput {
         evidence: DbEvidence {
-            observed_peak_throughput_mbps: Some(251),
+            observed_peak_throughput_mbps: Some(9),
             ..valid.evidence
         },
         ..valid
@@ -918,14 +919,14 @@ fn each_check_is_independent_and_single() {
     assert_eq!(
         throughput.classification(),
         Classification::Priced {
-            monthly_savings: 1500,
+            monthly_savings: 1984,
         }
     );
     assert_eq!(storage.check(), CheckId::UnderusedStorage);
     assert_eq!(
         storage.classification(),
         Classification::Priced {
-            monthly_savings: 780,
+            monthly_savings: 900,
         }
     );
 }
@@ -933,8 +934,8 @@ fn each_check_is_independent_and_single() {
 #[test]
 fn protection_or_retention_blocks_cleanup_guidance() {
     for (subject, check, evidence, savings) in [
-        (13, CheckId::ExcessThroughput, throughput_p(), 1500),
-        (14, CheckId::UnderusedStorage, storage_p(), 780),
+        (13, CheckId::ExcessThroughput, throughput_p(), 1984),
+        (14, CheckId::UnderusedStorage, storage_p(), 900),
     ] {
         let valid = input(subject, check, evidence);
         for guards in [

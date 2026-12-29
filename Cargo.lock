@@ -2310,6 +2310,7 @@ dependencies = [
 name = "inventory-assessment"
 version = "0.6.0"
 dependencies = [
+ "aho-corasick",
  "base16ct",
  "blake3",
  "ciborium",
@@ -2320,6 +2321,8 @@ dependencies = [
  "inventory-fleet-core",
  "inventory-harness",
  "inventory-read",
+ "inventory-sdk-runtime",
+ "inventory-wire",
  "libc",
  "loom",
  "minicbor",

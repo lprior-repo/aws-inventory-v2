@@ -22,11 +22,11 @@ pub(super) use records::validate_records;
 pub use records::{ReferenceGrantKey, ReferenceGrants};
 use records::{ScanBudget, write_records};
 pub use resolution_status::ResolutionStatus;
-mod section;
-mod terms;
 #[cfg(test)]
 #[path = "../../test_support/census.rs"]
 mod census;
+mod section;
+mod terms;
 #[cfg(test)]
 mod tests;
 mod wire;
@@ -83,6 +83,8 @@ pub enum CodecError {
     #[error("encoding failed")]
     Encode,
 }
+
+cbor_errors!(CodecError, Malformed);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Endpoint<'a> {
@@ -806,6 +808,24 @@ impl<'a> ReferenceOutcome<'a> {
     }
     pub fn evidence_keys(&self) -> &[&'a str] {
         &self.evidence_keys.values
+    }
+
+    pub(crate) fn proof_metadata_eq(&self, other: &Self) -> bool {
+        match (&self.verified, &other.verified) {
+            (None, None) => true,
+            (Some(left), Some(right)) => {
+                let endpoints_match = match (&left.endpoint, &right.endpoint) {
+                    (None, None) => true,
+                    (Some(left), Some(right)) => left.same_verified_endpoint(right),
+                    _ => false,
+                };
+                endpoints_match
+                    && left.authority == right.authority
+                    && left.scan_bytes == right.scan_bytes
+                    && left.standalone == right.standalone
+            }
+            _ => false,
+        }
     }
 
     pub fn evidence_traceable(&self) -> bool {

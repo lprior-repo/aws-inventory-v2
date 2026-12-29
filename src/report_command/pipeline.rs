@@ -215,7 +215,7 @@ pub(crate) fn assemble_report(inputs: &AssemblyInputs<'_>) -> Run<RenderedOutput
     };
     let observed_at = render::observed_at_ms(&inputs.source.identity);
     let observed_at_u64 = u64::try_from(observed_at)?;
-    let waste = waste::Waste::assess(
+    let waste = match waste::Waste::assess(
         &waste::context(
             inputs.runtime,
             &inputs.source.records,
@@ -224,7 +224,10 @@ pub(crate) fn assemble_report(inputs: &AssemblyInputs<'_>) -> Run<RenderedOutput
         ),
         inputs.account,
         observed_at_u64,
-    )?;
+    )? {
+        Ok(waste) => waste,
+        Err(refusal) => return Ok(Err(refusal)),
+    };
     let report = render::Report {
         identity: &inputs.source.identity,
         catalog_digest: &inputs.source.catalog_digest,

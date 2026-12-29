@@ -91,8 +91,9 @@ async fn report(options: &ReportArgs) -> Run<std::path::PathBuf> {
         }
         SourceArg::History(dir, as_of) => {
             let identity = SnapshotIdentity::for_catalog(Partition::Aws, &runtime);
+            let cancel = CancellationToken::new();
             refuse_on!(source::read_history(
-                dir, as_of, &identity, &runtime, &plans, account
+                dir, as_of, &identity, &runtime, &plans, account, &cancel
             ))
         }
     };

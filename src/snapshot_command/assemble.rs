@@ -139,6 +139,7 @@ pub(super) fn stored_row(row: ResourceRow) -> StoredRow {
             coverage: tag.coverage,
             observed_at_ms: tag.observed_at_ms,
             last_complete_at_ms: tag.last_complete_at_ms,
+            producer: inventory_core::inventory::TagSource::Inline,
         }),
     }
 }
@@ -547,6 +548,7 @@ mod tests {
                         coverage: TagCoverage::Complete,
                         observed_at_ms: 300,
                         last_complete_at_ms: Some(250),
+                        producer: inventory_core::inventory::TagSource::Inline,
                     }),
                 }
         );

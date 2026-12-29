@@ -36,6 +36,8 @@ pub struct DbEvidence {
 }
 
 pub const UNDERUSED_STORAGE_PERCENT: i128 = 10;
+pub const THROUGHPUT_USE_DIVISOR: i128 = 4;
+pub const STORAGE_USE_DIVISOR: i128 = 5;
 pub const REQUIRED_LOOKBACK_HOURS: i128 = 720;
 pub const EXCESS_THROUGHPUT_CEILING_MBPS: i128 = 8;
 pub const MINIMUM_DOWNSIZE_GIB: i128 = 100;

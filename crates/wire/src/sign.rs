@@ -65,15 +65,15 @@ pub fn sign(
     )
 }
 
-struct SigningConfig<'a> {
-    signing_mode: SigningMode,
-    payload_header_policy: PayloadHeaderPolicy,
-    path_mode: EndpointPathMode,
-    signing_name: &'a str,
-    region: &'a str,
+pub(crate) struct SigningConfig<'a> {
+    pub(crate) signing_mode: SigningMode,
+    pub(crate) payload_header_policy: PayloadHeaderPolicy,
+    pub(crate) path_mode: EndpointPathMode,
+    pub(crate) signing_name: &'a str,
+    pub(crate) region: &'a str,
 }
 
-fn sign_at(
+pub(crate) fn sign_at(
     config: SigningConfig<'_>,
     credentials: Credentials,
     time: SystemTime,

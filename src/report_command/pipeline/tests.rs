@@ -75,6 +75,7 @@ fn sample_args(format: ReportFormat, output: &str) -> ReportArgs {
         cur_dir: None,
         period: None,
         queries: Vec::new(),
+        partition: "aws".to_owned(),
     }
 }
 

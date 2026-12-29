@@ -68,7 +68,7 @@ pub(super) fn prepare_local_query(options: &SqlArgs) -> anyhow::Result<LocalQuer
         partition,
         scope: build_scope(options, partition),
         budget,
-        sql: effective_sql(&options.sql),
+        sql: effective_sql(options.sql.as_deref().unwrap_or(DEFAULT_POSTGRES_SQL)),
     })
 }
 
@@ -175,7 +175,7 @@ mod tests {
         SqlArgs {
             database: None,
             database_env: None,
-            sql: DEFAULT_POSTGRES_SQL.to_owned(),
+            sql: Some(DEFAULT_POSTGRES_SQL.to_owned()),
             limit: inventory_engine::sql::Bounds::default().rows,
             history_dir: None,
             as_of_local_ms: None,
@@ -184,6 +184,7 @@ mod tests {
             account: None,
             region: None,
             local_history: false,
+            partition: "aws".to_owned(),
         }
     }
 
@@ -191,7 +192,7 @@ mod tests {
     fn requested_is_false_without_local_history_flags() {
         let mut args = default_args();
         assert!(!requested(&args));
-        args.database = Some("reader-connection".to_owned());
+        args.database = "reader-connection".parse().ok();
         args.database_env = Some("READER_URL".to_owned());
         assert!(!requested(&args));
     }
@@ -296,7 +297,7 @@ mod tests {
         args.account = Some("123456789012".to_owned());
         args.region = Some("us-west-2".to_owned());
         args.limit = 42;
-        args.sql = "SELECT id FROM resources ORDER BY id".to_owned();
+        args.sql = Some("SELECT id FROM resources ORDER BY id".to_owned());
         assert!(matches!(
             prepare_local_query(&args),
             Ok(plan)
