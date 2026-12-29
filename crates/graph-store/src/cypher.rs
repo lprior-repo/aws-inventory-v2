@@ -78,8 +78,10 @@ fn edge_query(key: &NodeKey, edges: &[EdgeRow], clear: bool) -> Result<String, G
     }
     if let Some(edge) = edges.first() {
         edge_merge(&mut query, edge)?;
+        query.push(" RETURN owner.key, expected, merged")?;
+    } else {
+        query.push(" RETURN owner.key")?;
     }
-    query.push(" RETURN owner.key")?;
     Ok(query.finish())
 }
 
@@ -144,7 +146,7 @@ fn edge_parameter_row(query: &mut Query, edge: &EdgeRow) -> Result<(), GraphErro
 
 fn edge_merge(query: &mut Query, edge: &EdgeRow) -> Result<(), GraphError> {
     let label = identifier(edge.relation.as_str())?;
-    query.push(&format!(" UNWIND $rows AS row OPTIONAL MATCH (s:Resource {{key:row.source}}),(t:Resource {{key:row.target}}) FOREACH (_ IN CASE WHEN s IS NOT NULL AND t IS NOT NULL THEN [1] ELSE [] END | MERGE (s)-[:{label} {{relation:row.relation,provenance:row.provenance}}]->(t)) WITH DISTINCT owner"))
+    query.push(&format!(" UNWIND $rows AS row OPTIONAL MATCH (s:Resource {{key:row.source}}) OPTIONAL MATCH (t:Resource {{key:row.target}}) FOREACH (_ IN CASE WHEN s IS NOT NULL AND t IS NOT NULL THEN [1] ELSE [] END | MERGE (s)-[:{label} {{relation:row.relation,provenance:row.provenance}}]->(t)) WITH owner, count(row) AS expected, sum(CASE WHEN s IS NOT NULL AND t IS NOT NULL THEN 1 ELSE 0 END) AS merged"))
 }
 
 fn keyed(key: &NodeKey) -> Result<Query, GraphError> {

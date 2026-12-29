@@ -103,6 +103,33 @@ fn replacement_response_rejects_a_missing_or_mismatched_owner() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn replacement_response_rejects_a_missing_edge_endpoint() -> TestResult {
+    let owner = owner()?;
+    let digest = crate::encoding::digest(&owner)?;
+    let missing = reply(vec![Value::Array(vec![
+        Value::SimpleString(digest.clone()),
+        Value::Int(1),
+        Value::Int(0),
+    ])]);
+    let error = response::replacement_owner(&missing, &owner)
+        .err()
+        .ok_or("expected an error")?;
+    assert_eq!(
+        error.to_string(),
+        "replacement edge endpoint does not exist"
+    );
+    response::replacement_owner(
+        &reply(vec![Value::Array(vec![
+            Value::SimpleString(digest),
+            Value::Int(1),
+            Value::Int(1),
+        ])]),
+        &owner,
+    )?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn existing_resource_and_tag_indexes_do_not_reject_a_projection_claim() -> TestResult {
     let peer = peer::Peer::start(|query| match query {

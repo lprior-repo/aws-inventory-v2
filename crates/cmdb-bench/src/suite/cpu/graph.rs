@@ -229,7 +229,11 @@ fn edges(count: u16, id_bytes: u16, seed: u64) -> SuiteResult<Observation> {
                 "graph edge replacement did not clear old edges",
             )?;
             ensure(
-                actual.ends_with(" RETURN owner.key"),
+                actual.ends_with(if count == 0 {
+                    " RETURN owner.key"
+                } else {
+                    " RETURN owner.key, expected, merged"
+                }),
                 "graph edge replacement omitted completion result",
             )?;
             ensure(

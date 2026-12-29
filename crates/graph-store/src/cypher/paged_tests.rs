@@ -142,7 +142,7 @@ fn append_binds_one_directed_provenance_edge_without_clearing() -> TestResult {
     assert_eq!(
         query,
         format!(
-            "CYPHER key='{owner}' rows=[{{source:'{target}',target:'{owner}',relation:'attached',provenance:'fixture'}}] MATCH (owner:Resource {{key:$key}}) UNWIND $rows AS row OPTIONAL MATCH (s:Resource {{key:row.source}}),(t:Resource {{key:row.target}}) FOREACH (_ IN CASE WHEN s IS NOT NULL AND t IS NOT NULL THEN [1] ELSE [] END | MERGE (s)-[:`attached` {{relation:row.relation,provenance:row.provenance}}]->(t)) WITH DISTINCT owner RETURN owner.key"
+            "CYPHER key='{owner}' rows=[{{source:'{target}',target:'{owner}',relation:'attached',provenance:'fixture'}}] MATCH (owner:Resource {{key:$key}}) UNWIND $rows AS row OPTIONAL MATCH (s:Resource {{key:row.source}}) OPTIONAL MATCH (t:Resource {{key:row.target}}) FOREACH (_ IN CASE WHEN s IS NOT NULL AND t IS NOT NULL THEN [1] ELSE [] END | MERGE (s)-[:`attached` {{relation:row.relation,provenance:row.provenance}}]->(t)) WITH owner, count(row) AS expected, sum(CASE WHEN s IS NOT NULL AND t IS NOT NULL THEN 1 ELSE 0 END) AS merged RETURN owner.key, expected, merged"
         )
     );
     Ok(())
@@ -167,8 +167,8 @@ fn given_one_or_a_thousand_edges_when_compiled_then_statement_depth_is_constant(
             query.matches(" WITH ").count(),
         ]
     };
-    assert_eq!(clauses(&one), [1, 2, 1, 1]);
-    assert_eq!(clauses(&thousand), [1, 2, 1, 1]);
+    assert_eq!(clauses(&one), [1, 3, 1, 1]);
+    assert_eq!(clauses(&thousand), [1, 3, 1, 1]);
     Ok(())
 }
 

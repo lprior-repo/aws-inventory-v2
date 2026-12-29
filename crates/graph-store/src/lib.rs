@@ -49,6 +49,8 @@ pub enum GraphError {
     UnrelatedEdge,
     #[error("replacement owner does not exist")]
     MissingOwner,
+    #[error("replacement edge endpoint does not exist")]
+    MissingEndpoint,
     #[error("graph response is malformed or exceeds its row bound")]
     Response,
     #[error("path search exceeded its traversal budget")]

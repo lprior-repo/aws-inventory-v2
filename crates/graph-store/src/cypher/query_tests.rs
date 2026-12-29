@@ -14,6 +14,27 @@ fn key(id: &str) -> Result<NodeKey, Box<dyn std::error::Error>> {
 }
 
 #[test]
+fn replacement_fails_closed_when_an_edge_endpoint_is_absent() -> TestResult {
+    let source = key("vpc-a")?;
+    let target = key("vpc-b")?;
+    let edge = EdgeRow {
+        from: target.clone(),
+        to: source.clone(),
+        relation: Relation::parse("CONTAINS")?,
+        provenance: Provenance::parse("reviewed-rule")?,
+    };
+    let query = replace_edges(&source, &[edge])?;
+    assert!(query.contains("count(row) AS expected"));
+    assert!(
+        query
+            .contains("sum(CASE WHEN s IS NOT NULL AND t IS NOT NULL THEN 1 ELSE 0 END) AS merged")
+    );
+    assert!(query.ends_with(" RETURN owner.key, expected, merged"));
+    assert!(!query.contains("WITH DISTINCT owner RETURN owner.key"));
+    Ok(())
+}
+
+#[test]
 fn replacement_preserves_label_provenance_and_both_edge_directions() -> TestResult {
     let source = key("vpc-a")?;
     let target = key("vpc-b")?;
@@ -29,7 +50,7 @@ fn replacement_preserves_label_provenance_and_both_edge_directions() -> TestResu
     assert_eq!(
         query,
         format!(
-            "CYPHER key='{source}' rows=[{{source:'{target}',target:'{source}',relation:'CONTAINS',provenance:'reviewed-rule'}}] MATCH (owner:Resource {{key:$key}}) OPTIONAL MATCH (owner)-[old]-(other:Resource) DELETE old WITH DISTINCT owner UNWIND $rows AS row OPTIONAL MATCH (s:Resource {{key:row.source}}),(t:Resource {{key:row.target}}) FOREACH (_ IN CASE WHEN s IS NOT NULL AND t IS NOT NULL THEN [1] ELSE [] END | MERGE (s)-[:`CONTAINS` {{relation:row.relation,provenance:row.provenance}}]->(t)) WITH DISTINCT owner RETURN owner.key"
+            "CYPHER key='{source}' rows=[{{source:'{target}',target:'{source}',relation:'CONTAINS',provenance:'reviewed-rule'}}] MATCH (owner:Resource {{key:$key}}) OPTIONAL MATCH (owner)-[old]-(other:Resource) DELETE old WITH DISTINCT owner UNWIND $rows AS row OPTIONAL MATCH (s:Resource {{key:row.source}}) OPTIONAL MATCH (t:Resource {{key:row.target}}) FOREACH (_ IN CASE WHEN s IS NOT NULL AND t IS NOT NULL THEN [1] ELSE [] END | MERGE (s)-[:`CONTAINS` {{relation:row.relation,provenance:row.provenance}}]->(t)) WITH owner, count(row) AS expected, sum(CASE WHEN s IS NOT NULL AND t IS NOT NULL THEN 1 ELSE 0 END) AS merged RETURN owner.key, expected, merged"
         )
     );
     Ok(())
