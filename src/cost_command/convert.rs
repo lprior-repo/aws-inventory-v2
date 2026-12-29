@@ -523,7 +523,10 @@ mod tests {
         #[test]
         fn accepted_costs_respect_the_line_bound(value in -2e15f64..2e15) {
             match cost_to_decimal(value) {
-                Ok(decimal) => prop_assert!(scaled_magnitude(&decimal.text).is_some_and(|units| units <= MAX_LINE_UNITS)),
+                Ok(decimal) => {
+                    prop_assert!(value.abs() <= 1e15);
+                    prop_assert!(scaled_magnitude(&decimal.text).is_some_and(|units| units <= MAX_LINE_UNITS));
+                }
                 Err(error) => {
                     prop_assert_eq!(error, ConvError::OutOfRange);
                     prop_assert!(value.abs() > 1e15);
