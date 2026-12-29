@@ -42,10 +42,40 @@ fn list_and_show_named_sample_are_offline_and_explain_the_plan() -> TestResult {
     let second = queries.get(1).ok_or("second local query missing")?;
     if first.get("id").and_then(Value::as_str) != Some("Q1")
         || first.get("name").and_then(Value::as_str) != Some("sample_resources")
+        || first.get("requires_database") != Some(&serde_json::json!(false))
         || second.get("id").and_then(Value::as_str) != Some("Q2")
         || second.get("name").and_then(Value::as_str) != Some("sample_resource_locations")
     {
         return Err(format!("unexpected local catalog: {listing}").into());
+    }
+    let library = queries
+        .iter()
+        .find(|query| query.get("name").and_then(Value::as_str) == Some("ailib01.identifiers"))
+        .ok_or("ailib01.identifiers missing from query list")?;
+    if library.get("id").and_then(Value::as_str) != Some("Q11")
+        || library.get("requires_database") != Some(&serde_json::json!(true))
+        || library
+            .get("library")
+            .and_then(|value| value.get("subject"))
+            .and_then(Value::as_str)
+            != Some("Instances")
+        || library
+            .get("library")
+            .and_then(|value| value.get("pack"))
+            .and_then(Value::as_u64)
+            != Some(1)
+        || library
+            .get("library")
+            .and_then(|value| value.get("catalog_kind"))
+            .and_then(Value::as_str)
+            != Some("AWS::EC2::Instance")
+        || library
+            .get("library")
+            .and_then(|value| value.get("question"))
+            .and_then(Value::as_str)
+            != Some("identifiers")
+    {
+        return Err(format!("unexpected library discovery metadata: {library}").into());
     }
 
     let shown = cli(&["query", "show", "Q1"])?;
@@ -67,6 +97,40 @@ fn list_and_show_named_sample_are_offline_and_explain_the_plan() -> TestResult {
         || query.get("sql").and_then(Value::as_str) != Some("SELECT id FROM resources ORDER BY id")
     {
         return Err(format!("unexpected query definition: {query}").into());
+    }
+
+    let library_shown = cli(&["query", "show", "Q11"])?;
+    if !library_shown.status.success() {
+        return Err(format!(
+            "query show Q11 failed: {}",
+            String::from_utf8_lossy(&library_shown.stderr)
+        )
+        .into());
+    }
+    let library_query = json(&library_shown)?;
+    if library_query.get("id").and_then(Value::as_str) != Some("Q11")
+        || library_query.get("name").and_then(Value::as_str) != Some("ailib01.identifiers")
+        || library_query
+            .get("library")
+            .and_then(|value| value.get("subject"))
+            .and_then(Value::as_str)
+            != Some("Instances")
+        || library_query
+            .get("library")
+            .and_then(|value| value.get("catalog_kind"))
+            .and_then(Value::as_str)
+            != Some("AWS::EC2::Instance")
+        || library_query
+            .get("library")
+            .and_then(|value| value.get("question"))
+            .and_then(Value::as_str)
+            != Some("identifiers")
+        || library_query
+            .get("plan_hash")
+            .and_then(Value::as_str)
+            .is_none_or(|hash| hash.len() != 64)
+    {
+        return Err(format!("unexpected library query show: {library_query}").into());
     }
 
     let second = cli(&["query", "show", "Q2"])?;
