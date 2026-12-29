@@ -174,7 +174,6 @@ fn duplicate_resource_findings_keep_section_attribution_in_parquet() -> Result<(
         19
     );
 
-    // Both explicit versions must retain the existing ShareSafe refusal.
     for version in [ParquetSchemaVersion::V1, ParquetSchemaVersion::V2] {
         assert!(matches!(
             project_rows_for_audience_for_version(&view, ParquetRowsAudience::ShareSafe, version),
