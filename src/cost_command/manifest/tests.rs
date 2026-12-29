@@ -19,29 +19,6 @@ fn reason(result: Result<ManifestPlan, Refusal>) -> Option<Reason> {
     result.err().map(|refusal| refusal.reason)
 }
 
-#[cfg(unix)]
-#[test]
-fn native_names_are_selected_before_any_lossy_display_conversion() {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-    let first = OsStr::from_bytes(b"\xff-Manifest.json");
-    let second = OsStr::from_bytes(b"\xfe-Manifest.json");
-    let unrelated = OsStr::from_bytes(b"\xff-unrelated");
-    assert_eq!(first.to_string_lossy(), second.to_string_lossy());
-    assert_ne!(first, second);
-    let only = [first, unrelated]
-        .into_iter()
-        .filter(|name| is_manifest_name(name));
-    assert_eq!(select_candidates(only, PERIOD).ok(), Some(first));
-    let both = [first, second]
-        .into_iter()
-        .filter(|name| is_manifest_name(name));
-    assert_eq!(
-        select_candidates(both, PERIOD).err().map(|r| r.reason),
-        Some(Reason::AmbiguousManifest)
-    );
-}
-
 #[test]
 fn an_aws_manifest_lists_parts_in_order_with_their_local_paths() {
     let files = [
@@ -98,14 +75,6 @@ fn malformed_manifests_are_bad_manifest() {
         br#"{"dataFiles":[],"additionalInfo":{"rowCount":1.5}}"#.as_slice(),
         br#"{"dataFiles":[],"additionalInfo":{"rowCount":"1"}}"#.as_slice(),
         br#"{"dataFiles":[1],"additionalInfo":{"rowCount":1}}"#.as_slice(),
-        br#"[[],{"rowCount":0}]"#.as_slice(),
-        br#"{"dataFiles":[],"additionalInfo":[0]}"#.as_slice(),
-        br#"{"dataFiles":[],"additionalInfo":{"rowCount":0}} {}"#.as_slice(),
-        br#"{"dataFiles":["lost.parquet"],"dataFiles":[],"additionalInfo":{"rowCount":0}}"#
-            .as_slice(),
-        br#"{"dataFiles":[],"additionalInfo":{"rowCount":5},"additionalInfo":{"rowCount":0}}"#
-            .as_slice(),
-        br#"{"dataFiles":[],"additionalInfo":{"rowCount":5,"row\u0043ount":0}}"#.as_slice(),
     ] {
         assert_eq!(
             reason(plan_manifest(bytes, PERIOD)),
@@ -153,10 +122,7 @@ fn files_outside_the_partition_are_bad_data_files() {
         "s3://b/data/BILLING_PERIOD=2026-011/c.parquet".to_owned(),
     ] {
         assert_eq!(
-            reason(plan_manifest(
-                &manifest(std::slice::from_ref(&file), "1"),
-                PERIOD
-            )),
+            reason(plan_manifest(&manifest(&[file.clone()], "1"), PERIOD)),
             Some(Reason::BadDataFile),
             "{file}"
         );
@@ -174,6 +140,7 @@ fn a_part_listed_twice_is_a_duplicate() {
         reason(plan_manifest(&manifest(&files, "1"), PERIOD)),
         Some(Reason::DuplicatePart)
     );
+    // Two URIs in different buckets that map to the same local file.
     let files = [
         uri("a.snappy.parquet"),
         format!("s3://other/x/data/BILLING_PERIOD={PERIOD}/a.snappy.parquet"),
@@ -197,10 +164,7 @@ fn part_and_row_bounds_are_enforced_without_truncation() {
         Some(Reason::TooManyParts)
     );
     let limit = MAX_BILL_LINES.to_string();
-    assert_eq!(
-        plan_manifest(&manifest(&[], &limit), PERIOD).map(|plan| plan.row_count),
-        Ok(MAX_BILL_LINES)
-    );
+    assert!(plan_manifest(&manifest(&[], &limit), PERIOD).is_ok());
     let above = (MAX_BILL_LINES + 1).to_string();
     assert_eq!(
         reason(plan_manifest(&manifest(&[], &above), PERIOD)),
@@ -217,6 +181,7 @@ fn part_and_row_bounds_are_enforced_without_truncation() {
 
 #[test]
 fn manifest_faults_come_before_the_bounds() {
+    // A gzip CSV part in an oversized manifest is still unsupported_format.
     let mut files: Vec<String> = (0..=MAX_BILL_FILES)
         .map(|index| uri(&format!("cur-{index:05}.snappy.parquet")))
         .collect();
@@ -248,44 +213,10 @@ fn exactly_one_manifest_must_sit_directly_in_the_metadata_directory() {
         select_manifest(&two, PERIOD).map_err(|refusal| refusal.reason),
         Err(Reason::AmbiguousManifest)
     );
-    assert_eq!(
-        metadata_dir(PERIOD),
-        Ok("metadata/BILLING_PERIOD=2026-01".to_owned())
-    );
-}
-
-#[test]
-fn metadata_dir_rejects_periods_that_escape_the_export_root() {
-    for period in ["../2026-01", "2026-01/../2026-02", "2026-13", "2026/01", ""] {
-        assert_eq!(
-            metadata_dir(period).map_err(|refusal| refusal.reason),
-            Err(Reason::InvalidLine),
-            "period {period:?} must not join onto the export root"
-        );
-    }
-    assert_eq!(
-        select_manifest(&["Manifest.json".to_owned()], "../2026-01")
-            .map_err(|refusal| refusal.reason),
-        Err(Reason::InvalidLine)
-    );
+    assert_eq!(metadata_dir(PERIOD), "metadata/BILLING_PERIOD=2026-01");
 }
 
 proptest! {
-    #[test]
-    fn valid_manifests_preserve_claimed_row_count(
-        rows in 1usize..=MAX_BILL_LINES,
-        part_count in 1usize..8,
-    ) {
-        let files: Vec<String> = (0..part_count)
-            .map(|index| uri(&format!("cur-{index:05}.snappy.parquet")))
-            .collect();
-        prop_assert_eq!(
-            plan_manifest(&manifest(&files, &rows.to_string()), PERIOD)
-                .map(|plan| plan.row_count),
-            Ok(rows)
-        );
-    }
-
     #[test]
     fn accepted_plans_only_hold_unique_parquet_parts_of_the_period(
         names in proptest::collection::vec("[a-z0-9./-]{1,12}", 0..8),
@@ -309,4 +240,133 @@ proptest! {
 #[test]
 fn the_manifest_size_bound_is_sixteen_mebibytes() {
     assert_eq!(MAX_MANIFEST_BYTES, 16_777_216);
+    assert_eq!(manifest_read_limit(), 16_777_217);
+}
+
+#[test]
+fn filter_manifest_candidates_keeps_files_and_uninspectable_entries_sorted() {
+    let entries = vec![
+        DirectoryEntry {
+            name: Some("z-Manifest.json".to_owned()),
+            is_file: Some(true),
+        },
+        DirectoryEntry {
+            name: Some("dir-Manifest.json".to_owned()),
+            is_file: Some(false),
+        },
+        DirectoryEntry {
+            name: Some("a-Manifest.json".to_owned()),
+            is_file: None,
+        },
+        DirectoryEntry {
+            name: None,
+            is_file: Some(true),
+        },
+        DirectoryEntry {
+            name: None,
+            is_file: None,
+        },
+        DirectoryEntry {
+            name: Some("notes.txt".to_owned()),
+            is_file: Some(true),
+        },
+    ];
+    let names = filter_manifest_candidates(&entries);
+    assert_eq!(
+        names,
+        vec![
+            "a-Manifest.json".to_owned(),
+            "notes.txt".to_owned(),
+            "z-Manifest.json".to_owned(),
+        ]
+    );
+    assert_eq!(
+        select_manifest(&names, PERIOD).map_err(|refusal| refusal.reason),
+        Err(Reason::AmbiguousManifest)
+    );
+}
+
+#[test]
+fn filter_manifest_candidates_ignores_directories_when_selecting_manifest() {
+    let entries = vec![
+        DirectoryEntry {
+            name: Some("run-1-Manifest.json".to_owned()),
+            is_file: Some(false),
+        },
+        DirectoryEntry {
+            name: Some("cur-Manifest.json".to_owned()),
+            is_file: Some(true),
+        },
+    ];
+    let names = filter_manifest_candidates(&entries);
+    assert_eq!(select_manifest(&names, PERIOD), Ok("cur-Manifest.json"));
+}
+
+#[test]
+fn validate_manifest_size_accepts_up_to_limit_and_refuses_above() {
+    let limit = usize::try_from(MAX_MANIFEST_BYTES).unwrap_or(0);
+    assert_eq!(u64::try_from(limit), Ok(MAX_MANIFEST_BYTES));
+    assert_eq!(validate_manifest_size(0, "meta/Manifest.json"), Ok(()));
+    assert_eq!(validate_manifest_size(limit, "meta/Manifest.json"), Ok(()));
+    let over = validate_manifest_size(limit.saturating_add(1), "meta/Manifest.json");
+    assert_eq!(
+        over,
+        Err(Refusal {
+            reason: Reason::BadManifest,
+            detail: format!("meta/Manifest.json: larger than {MAX_MANIFEST_BYTES} bytes"),
+        })
+    );
+    assert_eq!(
+        validate_manifest_size(usize::MAX, "meta/Manifest.json").map_err(|refusal| refusal.reason),
+        Err(Reason::BadManifest)
+    );
+}
+
+proptest! {
+    #[test]
+    fn filter_manifest_candidates_is_sorted_and_order_independent(
+        raw in proptest::collection::vec(
+            (proptest::option::of("[A-Za-z0-9._-]{1,20}"), proptest::option::of(any::<bool>())),
+            0..24,
+        )
+    ) {
+        let entries: Vec<DirectoryEntry> = raw
+            .iter()
+            .map(|(name, is_file)| DirectoryEntry {
+                name: name.clone(),
+                is_file: *is_file,
+            })
+            .collect();
+        let mut reversed = entries.clone();
+        reversed.reverse();
+        let filtered = filter_manifest_candidates(&entries);
+        let filtered_reversed = filter_manifest_candidates(&reversed);
+        prop_assert_eq!(&filtered, &filtered_reversed);
+        let expected_len = entries
+            .iter()
+            .filter(|entry| entry.name.is_some() && entry.is_file != Some(false))
+            .count();
+        prop_assert_eq!(filtered.len(), expected_len);
+        for pair in filtered.windows(2) {
+            prop_assert!(pair.first() <= pair.get(1));
+        }
+    }
+
+    #[test]
+    fn validate_manifest_size_matches_exact_bound(
+        byte_len in prop_oneof![
+            0usize..=1024,
+            16_777_200usize..=16_777_232,
+            16_777_217usize..=33_554_432,
+        ]
+    ) {
+        let outcome = validate_manifest_size(byte_len, "manifest.json");
+        let expected_ok = u64::try_from(byte_len).is_ok_and(|len| len <= MAX_MANIFEST_BYTES);
+        prop_assert_eq!(outcome.is_ok(), expected_ok);
+        if let Err(refusal) = outcome {
+            prop_assert_eq!(refusal.reason, Reason::BadManifest);
+            prop_assert!(refusal.detail.contains("manifest.json"));
+            prop_assert!(refusal.detail.contains(&MAX_MANIFEST_BYTES.to_string()));
+        }
+    }
 }

@@ -1,0 +1,217 @@
+use super::manifest::ManifestPlan;
+use super::projection::OwnedRow;
+use super::refusal::{Reason, Refusal, refuse};
+use super::report::{self, CandidateKey};
+use inventory_assessment::finance::bill::{BillExport, MAX_BILL_LINES};
+use inventory_assessment::finance::cur2_adapter::Cur2ExportRow;
+use std::collections::BTreeSet;
+use std::io::ErrorKind;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Part {
+    pub file_id: String,
+    pub rows: Vec<OwnedRow>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Export {
+    pub parts: Vec<Part>,
+    pub claimed_rows: usize,
+}
+
+impl Export {
+    pub fn row_count(&self) -> usize {
+        self.parts
+            .iter()
+            .fold(0usize, |total, part| total.saturating_add(part.rows.len()))
+    }
+
+    pub fn rounded_rows(&self) -> BTreeSet<usize> {
+        self.parts
+            .iter()
+            .flat_map(|part| &part.rows)
+            .filter(|row| row.cost_rounded)
+            .map(|row| row.row_number)
+            .collect()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExportBudget {
+    rows_read: usize,
+    max_rows: usize,
+}
+
+impl Default for ExportBudget {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ExportBudget {
+    pub const fn new() -> Self {
+        Self {
+            rows_read: 0,
+            max_rows: MAX_BILL_LINES,
+        }
+    }
+
+    pub const fn with_limit(max_rows: usize) -> Self {
+        Self {
+            rows_read: 0,
+            max_rows,
+        }
+    }
+
+    pub const fn from_count(rows_read: usize) -> Self {
+        Self {
+            rows_read,
+            max_rows: MAX_BILL_LINES,
+        }
+    }
+
+    pub const fn from_count_with_limit(rows_read: usize, max_rows: usize) -> Self {
+        Self {
+            rows_read,
+            max_rows,
+        }
+    }
+
+    pub const fn rows_read(self) -> usize {
+        self.rows_read
+    }
+
+    pub const fn max_rows(self) -> usize {
+        self.max_rows
+    }
+
+    pub const fn remaining(self) -> usize {
+        self.max_rows.saturating_sub(self.rows_read)
+    }
+
+    pub fn admit_row(&mut self, file_id: &str) -> Result<usize, Refusal> {
+        let number = self
+            .rows_read
+            .checked_add(1)
+            .filter(|number| *number <= self.max_rows)
+            .ok_or_else(|| {
+                refuse(
+                    Reason::TooManyRows,
+                    format!(
+                        "{file_id} holds row {} of the export; at most {} are read, and the command refuses rather than truncate",
+                        self.rows_read.saturating_add(1),
+                        self.max_rows
+                    ),
+                )
+            })?;
+        self.rows_read = number;
+        Ok(number)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExportAssembly {
+    parts: Vec<Part>,
+    claimed_rows: usize,
+    budget: ExportBudget,
+}
+
+impl ExportAssembly {
+    pub fn from_plan(plan: &ManifestPlan) -> Self {
+        Self::with_budget(plan.parts.len(), plan.row_count, ExportBudget::new())
+    }
+
+    pub fn with_budget(part_capacity: usize, claimed_rows: usize, budget: ExportBudget) -> Self {
+        Self {
+            parts: Vec::with_capacity(part_capacity),
+            claimed_rows,
+            budget,
+        }
+    }
+
+    pub const fn budget(&self) -> ExportBudget {
+        self.budget
+    }
+
+    pub fn budget_mut(&mut self) -> &mut ExportBudget {
+        &mut self.budget
+    }
+
+    pub fn push_part(&mut self, file_id: String, rows: Vec<OwnedRow>) {
+        self.parts.push(Part { file_id, rows });
+    }
+
+    pub fn finish(self) -> Export {
+        Export {
+            parts: self.parts,
+            claimed_rows: self.claimed_rows,
+        }
+    }
+}
+
+pub fn part_open_refusal(file_id: &str, kind: ErrorKind, detail: &str) -> Refusal {
+    match kind {
+        ErrorKind::NotFound => refuse(
+            Reason::PartMissing,
+            format!("{file_id} is listed in the manifest but missing"),
+        ),
+        _ => refuse(Reason::UnreadablePart, format!("{file_id}: {detail}")),
+    }
+}
+
+pub fn unreadable_part_panic(file_id: &str) -> Refusal {
+    refuse(
+        Reason::UnreadablePart,
+        format!("{file_id}: the Parquet reader rejected the file"),
+    )
+}
+
+pub fn scope_part_refusal(file_id: &str, refusal: Refusal) -> Refusal {
+    refuse(refusal.reason, format!("{file_id}: {}", refusal.detail))
+}
+
+pub fn part_views(export: &Export) -> Vec<Vec<Cur2ExportRow<'_>>> {
+    export
+        .parts
+        .iter()
+        .map(|part| part.rows.iter().map(OwnedRow::view).collect())
+        .collect()
+}
+
+pub fn bill_exports<'id, 'rows, 'data>(
+    parts: &'id [Part],
+    views: &'rows [Vec<Cur2ExportRow<'data>>],
+) -> Vec<BillExport<'id, 'rows, 'data>> {
+    parts
+        .iter()
+        .zip(views)
+        .filter(|(_, rows)| !rows.is_empty())
+        .map(|(part, rows)| BillExport::new(&part.file_id, rows))
+        .collect()
+}
+
+pub fn with_ledger<T>(
+    export: &Export,
+    use_ledger: impl FnOnce(&report::Ledger<'_, '_>) -> Result<T, Refusal>,
+) -> Result<T, Refusal> {
+    report::validate_counts(export.row_count(), export.claimed_rows)?;
+    let views = part_views(export);
+    let exports = bill_exports(&export.parts, &views);
+    use_ledger(&report::reconcile(&exports)?)
+}
+
+pub fn key_lookup_batches(
+    keys: &[CandidateKey],
+    max_batch_size: usize,
+) -> impl Iterator<Item = Vec<(&str, &str, &str)>> {
+    let chunk_size = max_batch_size.max(1);
+    keys.chunks(chunk_size).map(|batch| {
+        batch
+            .iter()
+            .map(|(account, region, id)| (account.as_str(), region.as_str(), id.as_str()))
+            .collect()
+    })
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,6 +1,8 @@
 use super::*;
 use crate::cli::{Cli, Command};
+use anyhow::Context;
 use clap::Parser;
+use inventory_fleet_core::FleetPlan;
 
 #[test]
 fn accounts_input_requires_terminal_pagination_and_active_state() -> Result<()> {

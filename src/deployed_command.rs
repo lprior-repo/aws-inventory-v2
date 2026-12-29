@@ -1,11 +1,9 @@
-#[cfg(test)]
-use anyhow::anyhow;
+pub mod pure;
+
 use anyhow::{Context, Result};
-use inventory_assessment::experience::x05::{self, Counts, Observed};
+use inventory_assessment::experience::x05::{Counts, Observed};
 use inventory_core::catalog::Catalog;
-#[cfg(test)]
-use serde::Serialize;
-use sha2::{Digest, Sha256};
+use pure::{BoundedSpool, SpoolBudget};
 use std::{
     fs::File,
     io::{self, BufRead, BufReader, BufWriter, Seek, Write},
@@ -14,96 +12,37 @@ use std::{
 
 pub fn run(input: &Path, catalog_path: &Path, output: impl Write) -> Result<Counts> {
     let bytes = crate::catalog::read_catalog(catalog_path)?;
-    let digest = base16ct::lower::encode_string(&Sha256::digest(&bytes));
+    let digest = pure::catalog_digest(&bytes);
     let catalog = Catalog::borrow(&bytes)?;
     let mut input = open_export(input)?;
-    let observed = snapshot_evidence(&mut input, catalog, &digest)?;
+    let observed = pure::snapshot_evidence(&mut input, catalog, &digest)?;
     input.rewind()?;
     write_verified_export(input, output, catalog, &observed, &digest)
 }
 
 fn open_export(input: &Path) -> Result<BufReader<File>> {
-    Ok(BufReader::new(crate::catalog::open_regular(input)?))
-}
-
-fn snapshot_evidence(input: impl BufRead, catalog: Catalog<'_>, digest: &str) -> Result<Observed> {
-    Ok(x05::snapshot_evidence(input, catalog, digest)?)
-}
-
-const MAX_SPOOL_BYTES: u64 = 16 * 1024 * 1024 * 1024;
-
-struct BoundedSpool<'a> {
-    file: &'a mut File,
-    remaining: u64,
-}
-
-impl Write for BoundedSpool<'_> {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if u64::try_from(bytes.len()).map_err(io::Error::other)? > self.remaining {
-            return Err(io::Error::new(
-                io::ErrorKind::FileTooLarge,
-                "deployed export exceeds its staging size limit",
-            ));
-        }
-        let written = self.file.write(bytes)?;
-        self.remaining = self
-            .remaining
-            .saturating_sub(u64::try_from(written).map_err(io::Error::other)?);
-        Ok(written)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.file.flush()
-    }
+    let file = File::open(input).with_context(|| format!("opening {}", input.display()))?;
+    Ok(BufReader::new(file))
 }
 
 fn write_verified_export(
-    input: impl BufRead,
-    output: impl Write,
-    catalog: Catalog<'_>,
-    observed: &Observed,
-    digest: &str,
-) -> Result<Counts> {
-    write_verified_export_bounded(input, output, catalog, observed, digest, MAX_SPOOL_BYTES)
-}
-
-fn write_verified_export_bounded(
     input: impl BufRead,
     mut output: impl Write,
     catalog: Catalog<'_>,
     observed: &Observed,
     digest: &str,
-    maximum: u64,
 ) -> Result<Counts> {
     let mut spool = tempfile::tempfile().context("opening deployed export staging file")?;
-    let mut staged = BufWriter::new(BoundedSpool {
-        file: &mut spool,
-        remaining: maximum,
-    });
-    let counts = select(input, &mut staged, catalog, observed, digest)?;
+    let mut staged = BoundedSpool::new(BufWriter::new(&mut spool), SpoolBudget::unlimited());
+    let counts = pure::select(input, &mut staged, catalog, observed, digest)?;
     staged.flush()?;
-    drop(staged);
+    let (writer, budget) = staged.into_inner();
+    drop(writer);
     spool.rewind()?;
-    io::copy(&mut spool, &mut output)?;
+    let copied = io::copy(&mut spool, &mut output)?;
+    budget.verify_copied(copied)?;
     output.flush()?;
     Ok(counts)
-}
-
-fn select(
-    input: impl BufRead,
-    output: impl Write,
-    catalog: Catalog<'_>,
-    observed: &Observed,
-    digest: &str,
-) -> Result<Counts> {
-    Ok(x05::write_deployed_rows(
-        input, output, catalog, observed, digest,
-    )?)
-}
-
-#[cfg(test)]
-fn record_bytes<'a>(hex: &str, scratch: &'a mut Vec<u8>) -> Result<&'a [u8]> {
-    Ok(x05::record_bytes(hex, scratch)?)
 }
 
 #[cfg(test)]

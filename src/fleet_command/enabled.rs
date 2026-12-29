@@ -1,14 +1,19 @@
 use super::*;
 use crate::cli::{FleetResume, FleetRunArgs};
+use anyhow::{Context, ensure};
+use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_engine::inventory::{CompleteCatalog, DatabaseUrl, PgStore, PgWriteConfig};
 use inventory_fleet::{PgRunner, RunnerOptions};
+use inventory_fleet_core::{FleetPlan, Shard};
 use inventory_sweep::ResumeMode;
 use inventory_writer::{Writer, WriterHandle, WriterOptions};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 mod e2e;
 pub(super) use e2e::run as e2e;
+#[cfg(unix)]
 mod daemon;
+#[cfg(unix)]
 pub(super) use daemon::daemon;
 
 pub(super) async fn run(options: FleetRunArgs) -> Result<ExitCode> {
@@ -83,7 +88,7 @@ async fn execute(
     let opened = tokio::select! {
         biased;
         () = cancel.cancelled() => anyhow::bail!("fleet cancelled during database initialization"),
-        result = open_store(&url, &full_catalog, &options, &plan) => result,
+        result = open_store(&url, &full_catalog, &options) => result,
     };
     timings.store_open_ms = elapsed_ms(started);
     let store = Arc::new(opened?);
@@ -92,7 +97,8 @@ async fn execute(
     let writer = match start_writer(&store, &options) {
         Ok(writer) => writer,
         Err(error) => {
-            return crate::command_output::settle(Err(error), close_store(store, grace).await);
+            close_store(store, grace).await?;
+            return Err(error);
         }
     };
     let handle = writer.as_ref().map(Writer::handle);
@@ -117,6 +123,8 @@ async fn settle(
     grace: std::time::Duration,
     timings: &mut CollectionTimings,
 ) -> Result<inventory_fleet::FleetReport> {
+    // Accepted writes are owned obligations. Cancellation stops AWS admission,
+    // then this bounded drain settles them before closing the database pool.
     let started_drain = std::time::Instant::now();
     let drained = drain_writer(writer, grace).await;
     timings.writer_drain_ms = elapsed_ms(started_drain);
@@ -189,11 +197,10 @@ async fn open_store(
     url: &DatabaseUrl,
     catalog: &CompleteCatalog<'_>,
     options: &FleetRunArgs,
-    plan: &FleetPlan,
 ) -> Result<PgStore> {
     tokio::time::timeout(
         std::time::Duration::from_millis(options.database_startup_timeout_ms),
-        open_store_inner(url, catalog, options, plan),
+        open_store_inner(url, catalog, options),
     )
     .await
     .context("database initialization exceeded startup deadline")?
@@ -203,10 +210,8 @@ async fn open_store_inner(
     url: &DatabaseUrl,
     catalog: &CompleteCatalog<'_>,
     options: &FleetRunArgs,
-    plan: &FleetPlan,
 ) -> Result<PgStore> {
-    let mut config = PgWriteConfig::new(options.database_connections)?
-        .with_fleet_lease(plan.budget().spec().lease_seconds);
+    let mut config = PgWriteConfig::new(options.database_connections)?;
     if let Some(rows) = options.copy_min_rows {
         config = config.with_copy_min_rows(rows);
     }
@@ -274,6 +279,7 @@ async fn collect(
             report.global_projection = projection_snapshot(
                 runner.projection(),
                 cancel,
+                // Optional reporting must not consume the writer drain grace.
                 std::time::Duration::from_millis(250),
             )
             .await;
@@ -288,7 +294,18 @@ async fn with_signal<T: Send>(
     cancel: &CancellationToken,
     work: impl std::future::Future<Output = Result<T>> + Send,
 ) -> Result<T> {
-    crate::signal_watcher::supervise(cancel, work).await
+    // run_parallel joins scoped worker threads inside block_in_place. Its
+    // cancellation observer must be independently polled by the runtime.
+    // Register Unix signals before preparation, own exactly one observer,
+    // settle accepted work, and join the observer on every result.
+    let watcher = crate::signal_watcher::SignalWatcher::spawn(
+        cancel,
+        crate::signal_watcher::shutdown_watch()?,
+        |error| tracing::warn!(%error, "signal watcher failed"),
+    );
+    let result = work.await;
+    watcher.finish("joining fleet signal watcher").await?;
+    result
 }
 
 async fn projection_snapshot(

@@ -1,0 +1,10 @@
+# d19-pack160-12 job — COMPLETE (frozen)
+Tree: /home/lewis/src/isoloated/d19-pack160-12 (branchless 84c848509, HEAD unchanged).
+
+Changed:
+- specs/verus/proofailib12.rs — rewritten 197→801 lines, modeled on proofailib05 template. Proves the exact five Functions (Lambda) answers through real production cores (q03/decision.rs SQL helpers + library/decision_core.rs via #[path] modules): four-fixture projection (project_detail/project_text_state/project_inventory_row ensures), Identifiers all-admitted exact rows, CountByAccount/CountByRegion grouped counts (account/region = 2 each, strangers = 0 via sql_typed_equality/filter_row_admission/row_for_group/group_membership_step/admitted_group_count_step), ByState exact four 1-count groups + nonmember 0 + observed-state admission, MissingDetails exactly beta(truncated)+gamma(decode_failed); adverse coverage: two real CoverageScope folds via coverage_scope_matches_bytes/coverage_scope_step/coverage_scope_result — incomplete coverage rejected (no cross-account recovery), account-B filtered admission Ok and publishes only gamma/delta via published_row; require_scope_index missing-scope rejection; overflow (i64::MAX member) and invalid-admission Err; identity repeat New/Duplicate/Conflict classification; safe/unsafe projection publishing. Tuple API kept; no Question/Column API changes.
+- specs/tla/assessment_ailib12/FunctionsQueryPack.safety.cfg — NEW dedicated Q12 standalone safety config: all 11 substantive invariants (TypeOK, NoFalseAdmission, NoStaleSuccessOnRejection, ExactPublishedResults, FullFixtureRowsExact, NoCrossAccountRows, NoDuplicateIdentityAggregates, MissingScopeCannotReportZero, RemovedFunctionScopeIsUnknown, ReorderAndRepeatAreStable, RecoveryPublishesFreshResult), no deliberately-violated NotReached* witness invariant, CHECK_DEADLOCK TRUE. Existing .tla, happy/stable/adverse cfgs and witnesses.tsv untouched.
+
+Not done / for Sol:
+- No compiles, TLC runs, Kani, verus runs (per assignment: Sol validates).
+- Narrow checks: TLC on FunctionsQueryPack.safety.cfg (expect all invariants hold, no deadlock); verus/cargo flux check on proofailib12.rs; existing library/tests.rs suite.

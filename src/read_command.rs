@@ -1,33 +1,23 @@
-use anyhow::{Context, Result, ensure};
-use inventory_read::{
-    Cursor, ExportMode, ExportOptions, ExportProjection, PageBudget, QuerySpec, Reader,
-    ReaderOptions, TagSpec,
-};
-use std::{io::Read, process::ExitCode, time::Duration};
+mod query;
+mod request;
+
+use anyhow::{Context, Result};
+use inventory_read::{QuerySpec, Reader};
+use std::{io::Read, process::ExitCode};
 use tokio_util::sync::CancellationToken;
 
-use crate::cli::{ReadCommand, ReadMode, ReadProjection, ReadSourceArgs};
+use crate::cli::{ReadCommand, ReadSourceArgs};
 use crate::command_output::write_report;
 
 pub(super) async fn run(command: ReadCommand) -> Result<ExitCode> {
-    let (source, spec) = match &command {
-        ReadCommand::Freshness { connection, .. } => (connection, QuerySpec::default()),
-        ReadCommand::Get(value) => (&value.connection, QuerySpec::default()),
-        ReadCommand::Page(value) => (&value.source.connection, query(&value.source)?),
-        ReadCommand::Export(value) => (&value.source.connection, query(&value.source)?),
+    let connection = request::connection_args(&command);
+    let spec = match request::query_source_args(&command) {
+        Some(source) => load_query(source)?,
+        None => QuerySpec::default(),
     };
-    let url = std::env::var(&source.database_env)
-        .with_context(|| format!("set {} to a PostgreSQL reader URL", source.database_env))?;
-    let reader = Reader::open(
-        &url,
-        ReaderOptions {
-            max_connections: source.connections,
-            acquire_timeout: Duration::from_millis(source.acquire_timeout_ms),
-            statement_timeout: Duration::from_millis(source.statement_timeout_ms),
-            max_snapshot_age: Duration::from_millis(source.snapshot_max_age_ms),
-        },
-    )
-    .await?;
+    let url = std::env::var(&connection.database_env)
+        .with_context(|| format!("set {} to a PostgreSQL reader URL", connection.database_env))?;
+    let reader = Reader::open(&url, request::reader_options(connection)).await?;
     let cancel = CancellationToken::new();
     let watcher = crate::signal_watcher::SignalWatcher::spawn(
         &cancel,
@@ -37,7 +27,8 @@ pub(super) async fn run(command: ReadCommand) -> Result<ExitCode> {
     let result = execute(&reader, spec, command, &cancel).await;
     let joined = watcher.finish("joining read signal watcher").await;
     reader.close().await;
-    crate::command_output::settle(result, joined)
+    joined?;
+    result
 }
 
 async fn execute(
@@ -53,70 +44,62 @@ async fn execute(
             ..
         } => {
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
-            let now_ms = i64::try_from(now.as_millis())?;
-            let limit = usize::from(limit);
-            if include_pending {
-                write_report(&reader.scope_coverage(now_ms, limit, cancel).await?)?;
+            let freshness = request::freshness_request(now, limit, include_pending)?;
+            if freshness.include_pending {
+                write_report(
+                    &reader
+                        .scope_coverage(freshness.now_ms, freshness.limit, cancel)
+                        .await?,
+                )?;
             } else {
-                write_report(&reader.scope_freshness(now_ms, limit, cancel).await?)?;
+                write_report(
+                    &reader
+                        .scope_freshness(freshness.now_ms, freshness.limit, cancel)
+                        .await?,
+                )?;
             }
         }
         ReadCommand::Get(options) => {
             let query = reader.prepare(spec)?;
-            let key = inventory_core::inventory::ResourceKey {
-                account: options.account,
-                region: options.region,
-                kind: options.kind,
-                id: options.id,
-            };
+            let get = request::get_request(
+                options.account,
+                options.region,
+                options.kind,
+                options.id,
+                options.max_record_bytes,
+            );
             let detail = reader
-                .detail(&query, &key, options.max_record_bytes, cancel)
+                .detail(&query, &get.key, get.max_record_bytes, cancel)
                 .await?
                 .context("resource not found in stored inventory")?;
             write_report(&detail)?;
         }
         ReadCommand::Page(options) => {
             let query = reader.prepare(spec)?;
-            let cursor = options.after.as_deref().map(Cursor::parse).transpose()?;
+            let page_req = request::page_request(
+                options.after.as_deref(),
+                options.page_rows,
+                options.page_bytes,
+            )?;
             let page = reader
-                .live_page(
-                    &query,
-                    cursor.as_ref(),
-                    PageBudget {
-                        max_rows: options.page_rows,
-                        max_bytes: options.page_bytes,
-                    },
-                    cancel,
-                )
+                .live_page(&query, page_req.after.as_ref(), page_req.budget, cancel)
                 .await?;
             write_report(&page)?;
         }
         ReadCommand::Export(options) => {
             let query = reader.prepare(spec)?;
+            let export_options = request::export_options(request::ExportInput {
+                mode: options.mode,
+                projection: options.projection,
+                page_rows: options.page_rows,
+                page_bytes: options.page_bytes,
+                max_rows: options.max_rows,
+                max_bytes: options.max_bytes,
+                max_record_bytes: options.max_record_bytes,
+                resume: options.resume,
+            });
             let summary = reader
-                .export(
-                    &query,
-                    &options.output,
-                    ExportOptions {
-                        mode: match options.mode {
-                            ReadMode::Snapshot => ExportMode::Snapshot,
-                            ReadMode::Live => ExportMode::Live,
-                        },
-                        projection: match options.projection {
-                            ReadProjection::Headers => ExportProjection::Headers,
-                            ReadProjection::Records => ExportProjection::Records,
-                        },
-                        page: PageBudget {
-                            max_rows: options.page_rows,
-                            max_bytes: options.page_bytes,
-                        },
-                        max_rows: options.max_rows,
-                        max_bytes: options.max_bytes,
-                        max_record_bytes: options.max_record_bytes,
-                        resume: options.resume,
-                    },
-                    cancel,
-                )
+                .export(&query, &options.output, export_options, cancel)
                 .await?;
             write_report(&summary)?;
         }
@@ -124,36 +107,15 @@ async fn execute(
     Ok(ExitCode::SUCCESS)
 }
 
-fn query(options: &ReadSourceArgs) -> Result<QuerySpec> {
-    if let Some(path) = &options.query_file {
-        ensure!(
-            options.account.is_none()
-                && options.region.is_none()
-                && options.kind.is_none()
-                && options.text.is_none()
-                && options.tag_key.is_none()
-                && options.tag_value.is_none()
-                && options.changed_since_ms.is_none()
-                && options.changed_before_ms.is_none(),
-            "query-file is mutually exclusive with inline filter flags"
-        );
-        let mut bytes = Vec::new();
-        crate::catalog::open_regular(path)?
-            .take(65_537)
-            .read_to_end(&mut bytes)?;
-        ensure!(bytes.len() <= 65_536, "query file exceeds 64 KiB");
-        return Ok(toml::from_str(std::str::from_utf8(&bytes)?)?);
+fn load_query(options: &ReadSourceArgs) -> Result<QuerySpec> {
+    match query::resolve_query_source(options)? {
+        query::QuerySource::File(path) => {
+            let mut bytes = Vec::new();
+            std::fs::File::open(path)?
+                .take(query::QUERY_FILE_READ_LIMIT)
+                .read_to_end(&mut bytes)?;
+            query::parse_query_file_bytes(&bytes)
+        }
+        query::QuerySource::Inline(spec) => Ok(spec),
     }
-    Ok(QuerySpec {
-        account: options.account.clone(),
-        region: options.region.clone(),
-        kind: options.kind.clone(),
-        text: options.text.clone(),
-        tag: options.tag_key.as_ref().map(|key| TagSpec {
-            key: key.clone(),
-            value: options.tag_value.clone(),
-        }),
-        changed_since_ms: options.changed_since_ms,
-        changed_before_ms: options.changed_before_ms,
-    })
 }

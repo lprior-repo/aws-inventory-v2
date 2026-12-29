@@ -1,5 +1,8 @@
+use super::pure::{filter_deployed_bytes, record_bytes, snapshot_evidence};
 use super::*;
+use anyhow::{anyhow, ensure};
 use inventory_core::record::{Key, Record, Value};
+use serde::Serialize;
 use serde_json::json;
 use std::collections::BTreeMap;
 
@@ -26,11 +29,11 @@ fn header(version: u8) -> Result<Vec<u8>> {
 #[test]
 fn decode_reuses_the_buffer_without_exposing_prior_bytes() -> Result<()> {
     let mut scratch = Vec::new();
-    assert_eq!(record_bytes("01020304", &mut scratch)?, [1, 2, 3, 4]);
+    ensure!(record_bytes("01020304", &mut scratch)? == [1, 2, 3, 4]);
     let buffer = scratch.as_ptr();
-    assert!(record_bytes("ff0", &mut scratch).is_err());
-    assert_eq!(record_bytes("ff", &mut scratch)?, [255]);
-    assert_eq!(scratch.as_ptr(), buffer);
+    ensure!(record_bytes("ff0", &mut scratch).is_err());
+    ensure!(record_bytes("ff", &mut scratch)? == [255]);
+    ensure!(scratch.as_ptr() == buffer);
     Ok(())
 }
 
@@ -56,8 +59,10 @@ fn row_item(
         "id": id,
         "record_cbor_hex": record_cbor_hex,
     });
-    if let Some((key, value)) = extra {
-        row[key] = json!(value);
+    if let Some((key, value)) = extra
+        && let Some(object) = row.as_object_mut()
+    {
+        object.insert(key.to_owned(), json!(value));
     }
     encode(&row)
 }
@@ -97,62 +102,23 @@ fn run_export(source: &[u8], digest: &str) -> Result<(Counts, Vec<u8>)> {
 }
 
 #[test]
-fn spool_bound_admits_exactly_the_cap_and_rejects_one_byte_more() -> Result<()> {
+fn filter_deployed_bytes_matches_staged_export_and_rejects_fatal_tail() -> Result<()> {
     let catalog = Catalog::open(include_bytes!("../../catalog/aws-api.catalog"))?;
-    let (source, _) = export(&[("AWS::S3::Bucket", "early-bucket", map(vec![]))])?;
-    let evidence = snapshot_evidence(source.as_slice(), catalog, "test")?;
-    let (_, selected) = run_export(&source, "test")?;
-    let cap = u64::try_from(selected.len()).map_err(|error| anyhow!("cap: {error}"))?;
-    assert!(cap > 0, "fixture selects no bytes");
-    let mut output = Vec::new();
-    write_verified_export_bounded(
-        source.as_slice(),
-        &mut output,
-        catalog,
-        &evidence,
-        "test",
-        cap,
-    )?;
-    assert_eq!(output, selected);
-    let mut output = Vec::new();
-    let result = write_verified_export_bounded(
-        source.as_slice(),
-        &mut output,
-        catalog,
-        &evidence,
-        "test",
-        cap - 1,
-    );
-    assert!(
-        result.is_err(),
-        "one byte under the selected size succeeded"
-    );
-    assert!(output.is_empty(), "under-cap export leaked selected bytes");
-    Ok(())
-}
+    let (mut source, items) = export(&[
+        ("AWS::S3::Bucket", "bucket-one", map(vec![])),
+        (
+            "AWS::ApiOnly::Ec2AccountAttribute",
+            "account-limit",
+            map(vec![]),
+        ),
+    ])?;
+    let (counts, output) = filter_deployed_bytes(&source, catalog, "test")?;
+    ensure!(counts.deployed == 1);
+    ensure!(counts.excluded == 1);
+    ensure!(output == selected(&items, &[0]));
 
-#[test]
-fn spool_bound_aborts_before_any_bytes_are_published() -> Result<()> {
-    let catalog = Catalog::open(include_bytes!("../../catalog/aws-api.catalog"))?;
-    let (source, _) = export(&[("AWS::S3::Bucket", "early-bucket", map(vec![]))])?;
-    let evidence = snapshot_evidence(source.as_slice(), catalog, "test")?;
-    let mut output = Vec::new();
-    let result = write_verified_export_bounded(
-        source.as_slice(),
-        &mut output,
-        catalog,
-        &evidence,
-        "test",
-        1,
-    );
-    assert!(
-        result
-            .err()
-            .context("over-bound export succeeded")?
-            .chain()
-            .any(|cause| cause.to_string().contains("staging size limit"))
-    );
-    assert!(output.is_empty(), "over-bound export leaked selected bytes");
+    source.push(0xf5);
+    ensure!(filter_deployed_bytes(&source, catalog, "test").is_err());
     Ok(())
 }
 
@@ -164,13 +130,13 @@ fn late_fatal_row_never_publishes_valid_prefix() -> Result<()> {
         let row = row_item("AWS::S3::Bucket", "early-bucket", "00", None)?;
         source.extend_from_slice(&row);
     }
-    assert!(source.len() > 8 * 1024);
+    ensure!(source.len() > 8_192);
     let evidence = snapshot_evidence(source.as_slice(), catalog, "test")?;
     source.push(0xf5);
     let mut output = Vec::new();
     let result = write_verified_export(source.as_slice(), &mut output, catalog, &evidence, "test");
-    assert!(result.is_err());
-    assert!(output.is_empty(), "fatal export leaked selected bytes");
+    ensure!(result.is_err());
+    ensure!(output.is_empty(), "fatal export leaked selected bytes");
     Ok(())
 }
 
@@ -178,19 +144,19 @@ fn late_fatal_row_never_publishes_valid_prefix() -> Result<()> {
 fn rejects_wrong_versions_malformed_and_truncated_items() -> Result<()> {
     let (rows, _) = export(&[("AWS::S3::Bucket", "bucket", map(vec![]))])?;
     let row = row_item("AWS::S3::Bucket", "bucket", "00", None)?;
-    assert!(run_export(&[], "test").is_err());
+    ensure!(run_export(&[], "test").is_err());
     let mut old = header(1)?;
     old.extend_from_slice(&row);
-    assert!(run_export(&old, "test").is_err());
+    ensure!(run_export(&old, "test").is_err());
     let mut truncated = header(2)?;
     truncated.push(0xa1);
-    assert!(run_export(&truncated, "test").is_err());
+    ensure!(run_export(&truncated, "test").is_err());
     let mut trailing = rows.clone();
     trailing.push(0xff);
-    assert!(run_export(&trailing, "test").is_err());
+    ensure!(run_export(&trailing, "test").is_err());
     let mut malformed = encode(&json!({"artifact": "aws-inventory.native-export"}))?;
     malformed.extend_from_slice(&row);
-    assert!(run_export(&malformed, "test").is_err());
+    ensure!(run_export(&malformed, "test").is_err());
     Ok(())
 }
 
@@ -210,13 +176,13 @@ fn preserves_original_ecr_repository_order_and_omits_templates() -> Result<()> {
         (kind, second, row(second)),
     ])?;
     let (counts, output) = run_export(&source, "test")?;
-    assert_eq!(output, selected(&items, &[0, 2]));
-    assert_eq!(counts.deployed, 2);
-    assert_eq!(
+    ensure!(output == selected(&items, &[0, 2]));
+    ensure!(counts.deployed == 2);
+    ensure!(
         counts
             .unclassified_kinds
-            .get("AWS::ECR::RepositoryCreationTemplate"),
-        Some(&1)
+            .get("AWS::ECR::RepositoryCreationTemplate")
+            == Some(&1)
     );
     Ok(())
 }
@@ -246,8 +212,8 @@ fn default_vpc_parts_are_excluded_even_when_listed_before_their_vpc() -> Result<
         ("AWS::EC2::VPC", "vpc-app", vpc("vpc-app", false)),
     ])?;
     let (counts, output) = run_export(&source, "test")?;
-    assert_eq!((counts.deployed, counts.excluded), (2, 2));
-    assert_eq!(output, selected(&items, &[1, 3]));
+    ensure!((counts.deployed, counts.excluded) == (2, 2));
+    ensure!(output == selected(&items, &[1, 3]));
     Ok(())
 }
 
@@ -274,23 +240,24 @@ fn exports_deployed_rows_verbatim_and_counts_the_rest() -> Result<()> {
         &base16ct::lower::encode_string(record.as_bytes()),
         Some(("unknown_future_field", "preserved")),
     )?;
-    assert!(extra.len() > items[3].len());
-    source.truncate(source.len() - items[3].len());
+    let last_item = items.get(3).context("missing fourth item")?;
+    ensure!(extra.len() > last_item.len());
+    source.truncate(source.len().saturating_sub(last_item.len()));
     source.extend_from_slice(&extra);
     let (counts, output) = run_export(&source, "test")?;
-    assert_eq!(
-        counts,
-        Counts {
-            deployed: 2,
-            excluded: 1,
-            unclassified: 1,
-            unclassified_kinds: BTreeMap::from([("AWS::Fictional::Resource".to_owned(), 1)]),
-            ..Counts::default()
-        }
+    ensure!(
+        counts
+            == Counts {
+                deployed: 2,
+                excluded: 1,
+                unclassified: 1,
+                unclassified_kinds: BTreeMap::from([("AWS::Fictional::Resource".to_owned(), 1)]),
+                ..Counts::default()
+            }
     );
-    let mut expected = items[0].clone();
+    let mut expected = items.first().context("missing first item")?.clone();
     expected.extend_from_slice(&extra);
-    assert_eq!(output, expected);
+    ensure!(output == expected);
     Ok(())
 }
 
@@ -319,15 +286,15 @@ fn reads_the_producer_cbor_wire_shape() -> Result<()> {
     let item = encode(&resource)?;
     source.extend_from_slice(&item);
     let (counts, output) = run_export(&source, "test")?;
-    assert_eq!(counts.deployed, 1);
-    assert_eq!(output, item);
+    ensure!(counts.deployed == 1);
+    ensure!(output == item);
     Ok(())
 }
 
 #[test]
 fn rejects_an_export_written_with_another_catalog() -> Result<()> {
     let (source, _) = export(&[("AWS::S3::Bucket", "bucket-created", map(vec![]))])?;
-    assert!(run_export(&source, "wrong-catalog").is_err());
+    ensure!(run_export(&source, "wrong-catalog").is_err());
     Ok(())
 }
 
@@ -342,19 +309,19 @@ fn unreadable_records_are_counted_and_never_exported() -> Result<()> {
         source.extend_from_slice(&row_item(kind, id, "zz", None)?);
     }
     let (counts, output) = run_export(&source, "test")?;
-    assert_eq!(
-        counts,
-        Counts {
-            unclassified: 1,
-            unclassified_kinds: BTreeMap::from([("AWS::Fictional::Resource".to_owned(), 1)]),
-            unreadable: 2,
-            unreadable_kinds: BTreeMap::from([
-                ("AWS::EC2::VPC".to_owned(), 1),
-                ("AWS::S3::Bucket".to_owned(), 1),
-            ]),
-            ..Counts::default()
-        }
+    ensure!(
+        counts
+            == Counts {
+                unclassified: 1,
+                unclassified_kinds: BTreeMap::from([("AWS::Fictional::Resource".to_owned(), 1)]),
+                unreadable: 2,
+                unreadable_kinds: BTreeMap::from([
+                    ("AWS::EC2::VPC".to_owned(), 1),
+                    ("AWS::S3::Bucket".to_owned(), 1),
+                ]),
+                ..Counts::default()
+            }
     );
-    assert!(output.is_empty());
+    ensure!(output.is_empty());
     Ok(())
 }

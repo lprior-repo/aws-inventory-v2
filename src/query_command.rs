@@ -1,183 +1,98 @@
 use crate::cli::QueryCommand;
 use inventory_assessment::query::{
-    library::{
-        InventoryLibrary, Question, inventory_snapshot_schema, projection::Subject, query_id_value,
-        subject_fields::subject_registration,
-    },
-    q03, q07, q08,
+    library::{InventoryLibrary, inventory_snapshot_schema},
+    q03, q08,
 };
-use inventory_core::{catalog::runtime::RuntimeCatalog, inventory::Kind};
+use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_read::native::{NativeReadOptions, NativeReader};
-use serde_json::{Value, json};
 use std::{process::ExitCode, time::Duration};
 use tokio_util::sync::CancellationToken;
 
 pub(crate) mod capture;
 pub(crate) mod decision;
+mod dispatch;
 pub(crate) mod library_run;
+mod render;
 pub(crate) mod select;
 
 use decision::Reason;
+pub(crate) use dispatch::library_query;
 use library_run::LibraryAnswer;
-use select::{LibraryRequest, Surface, Target};
+use select::{LibraryRequest, Target};
 
-const OFFLINE_ROW_LIMIT: usize = 1_000;
-const REFUSED: u8 = 3;
-
-#[derive(Debug, thiserror::Error)]
-enum LocalQueryCliError {
-    #[error(transparent)]
-    Lookup(q08::CatalogLookupError),
-    #[error(transparent)]
-    Execution(q07::NamedQueryRunError),
-    #[error("could not serialize local query output: {0}")]
-    Output(#[from] serde_json::Error),
-    #[error("could not construct local query output object")]
-    OutputShape,
-    #[error("local named query was cancelled")]
-    Cancelled,
-    #[error("local named query rejected: {0}")]
-    Rejected(q03::QueryReject),
-    #[error("local named query unavailable: {0}")]
-    Unavailable(q03::AsOfError),
-}
-
-impl From<q08::CatalogLookupError> for LocalQueryCliError {
-    fn from(error: q08::CatalogLookupError) -> Self {
-        Self::Lookup(error)
-    }
-}
-
-impl From<q07::NamedQueryRunError> for LocalQueryCliError {
-    fn from(error: q07::NamedQueryRunError) -> Self {
-        Self::Execution(error)
-    }
-}
-
-type CliResult = Result<(String, std::process::ExitCode), LocalQueryCliError>;
-
-pub(crate) fn library_query<'a>(
-    library: &'a InventoryLibrary<'_>,
-    schema: &q03::SnapshotSchema,
-    subject: Subject,
-    question: Question,
-) -> anyhow::Result<q07::ValidatedNamedQuery<'a>> {
-    let pack = library
-        .pack(subject)
-        .ok_or_else(|| anyhow::anyhow!("library pack {subject:?} is missing"))?;
-    let id = query_id_value(subject, question);
-    let definition = pack
-        .definitions()
-        .iter()
-        .find(|definition| definition.id().get() == id)
-        .ok_or_else(|| anyhow::anyhow!("library question Q{id} is missing"))?;
-    Ok(q07::validate_named_query(
-        definition,
-        &q07::QueryCatalog::new(pack.definitions(), schema),
-    )?)
-}
-
-pub(super) async fn execute(
-    command: QueryCommand,
-) -> anyhow::Result<(String, std::process::ExitCode)> {
+pub(super) async fn execute(command: QueryCommand) -> anyhow::Result<(String, ExitCode)> {
     let local = q08::LocalQueryCatalog::bundled()?;
     let schema = inventory_snapshot_schema()?;
     let library = InventoryLibrary::new(&schema)?;
     let bundled = local.query_catalog();
-    let directory = select::Directory::new(
-        bundled
-            .definitions()
-            .iter()
-            .chain(library.packs().iter().flat_map(|pack| pack.definitions())),
-    );
-    let selected = |selector: &str| {
-        select::resolve(Surface::Cli, selector, &directory)
-            .map_err(|reason| anyhow::anyhow!(select::selection_message(reason, selector)))
-    };
-    let rendered = match command {
-        QueryCommand::List => render_list(&local, &library, &schema),
-        QueryCommand::Show { query: selector } => match selected(&selector)? {
-            Target::Bundled(_) => {
-                let query = local
-                    .resolve_selector(&selector)
-                    .map_err(LocalQueryCliError::from)?;
-                render_query(&query)
-            }
-            Target::Library(subject, question) => {
-                let query = library_query(&library, &schema, subject, question)?;
-                render_library_query(&query, subject, question)
-            }
-        },
+    let directory = dispatch::build_directory(&bundled, &library);
+    match command {
+        QueryCommand::List => {
+            render::render_list(&local, &library, &schema).map_err(anyhow::Error::from)
+        }
+        QueryCommand::Show { query: selector } => {
+            dispatch::render_show(&selector, &local, &library, &schema, &directory)
+        }
         QueryCommand::Execute {
             query: selector,
             database_env,
             account,
             region,
-        } => match selected(&selector)? {
+        } => match dispatch::resolve_cli_selector(&selector, &directory)? {
             Target::Bundled(_) => {
                 let query = local
                     .resolve_selector(&selector)
-                    .map_err(LocalQueryCliError::from)?;
+                    .map_err(render::LocalQueryCliError::from)?;
                 let outcome = local
                     .execute(
                         query.id(),
-                        q03::QueryBudget {
-                            max_rows: OFFLINE_ROW_LIMIT,
-                            ..q03::QueryBudget::default()
-                        },
+                        dispatch::offline_budget(),
                         &CancellationToken::new(),
                     )
                     .await
-                    .map_err(LocalQueryCliError::from)?;
-                render_outcome(&query, outcome)
+                    .map_err(render::LocalQueryCliError::from)?;
+                render::render_outcome(&query, outcome).map_err(anyhow::Error::from)
             }
             Target::Library(subject, question) => {
-                let url = database_env
+                let raw_url = database_env
                     .as_deref()
-                    .and_then(|name| std::env::var(name).ok())
-                    .filter(|url| !url.is_empty());
-                let request = match select::check_request(
+                    .and_then(|name| std::env::var(name).ok());
+                let (request, url) = match dispatch::prepare_library_cli_request(
                     subject,
                     question,
-                    url.is_some(),
+                    raw_url,
                     account.as_deref(),
                     region.as_deref(),
                 ) {
-                    Ok(request) => request,
+                    Ok(prepared) => prepared,
                     Err(reason) => return Ok(refused(reason)),
                 };
                 let catalog = RuntimeCatalog::from_bytes(aws_inventory::catalog::embedded())?;
                 let answer = execute_library(
                     &catalog,
                     &request,
-                    url.as_deref().unwrap_or_default(),
+                    &url,
                     CLI_READ_OPTIONS,
                     q03::QueryBudget::default(),
                     &CancellationToken::new(),
                 )
                 .await?;
-                return match answer {
+                match answer {
                     Ok(answer) => {
                         let query = library_query(&library, &schema, subject, question)?;
-                        let value = library_run::answer_json(
-                            &query,
-                            &answer,
-                            request.account.as_ref(),
-                            request.region.as_ref(),
-                        );
-                        Ok((serde_json::to_string_pretty(&value)?, ExitCode::SUCCESS))
+                        render::render_library_answer(&query, &answer, &request)
+                            .map_err(anyhow::Error::from)
                     }
                     Err(reason) => Ok(refused(reason)),
-                };
+                }
             }
         },
-    };
-    rendered.map_err(anyhow::Error::from)
+    }
 }
 
 fn refused(reason: Reason) -> (String, ExitCode) {
-    eprintln!("aws-inventory: query refused: {}", reason.as_str());
-    (String::new(), ExitCode::from(REFUSED))
+    eprintln!("{}", render::refusal_message(reason));
+    (String::new(), ExitCode::from(render::REFUSED))
 }
 
 const CLI_READ_OPTIONS: NativeReadOptions = NativeReadOptions {
@@ -195,37 +110,26 @@ pub(crate) async fn execute_library(
     budget: q03::QueryBudget,
     cancel: &CancellationToken,
 ) -> anyhow::Result<Result<LibraryAnswer, Reason>> {
-    let Ok(registration) = subject_registration(catalog, request.subject) else {
-        return Ok(Err(Reason::UnsupportedSchema));
-    };
-    let planned = match capture::planned_roots(catalog, request.subject) {
-        Ok(planned) => planned,
+    let plan = match dispatch::prepare_library_execution(catalog, request.subject)? {
+        Ok(plan) => plan,
         Err(reason) => return Ok(Err(reason)),
     };
-    let operations = match capture::root_operations(&planned) {
-        Ok(operations) => operations,
-        Err(reason) => return Ok(Err(reason)),
-    };
-    let kind = Kind::parse(request.subject.catalog_kind())?;
     let Ok(reader) = NativeReader::open(url, options).await else {
         return Ok(Err(Reason::DbUnavailable));
     };
-    let read = read_capture(
-        &reader,
-        catalog,
-        request,
-        &planned,
-        operations.as_deref(),
-        &kind,
-    )
-    .await;
+    let read = read_capture(&reader, catalog, request, &plan).await;
     reader.close().await;
     let (contract, observed, resources) = match read? {
         Ok(read) => read,
         Err(reason) => return Ok(Err(reason)),
     };
-    let capture = match capture::build_capture(contract, &registration, &kind, observed, resources)
-    {
+    let capture = match capture::build_capture(
+        contract,
+        &plan.registration,
+        &plan.kind,
+        observed,
+        resources,
+    ) {
         Ok(capture) => capture,
         Err(reason) => return Ok(Err(reason)),
     };
@@ -254,14 +158,7 @@ async fn read_capture(
     reader: &NativeReader,
     catalog: &RuntimeCatalog<'_>,
     request: &LibraryRequest,
-    planned: &[capture::PlannedRoot],
-    operations: Option<
-        &[(
-            inventory_core::inventory::ServiceId,
-            inventory_core::inventory::OperationId,
-        )],
-    >,
-    kind: &Kind,
+    plan: &dispatch::LibraryExecutionPlan,
 ) -> anyhow::Result<Result<Read, Reason>> {
     let Ok(mut snapshot) = reader.snapshot().await else {
         return Ok(Err(Reason::DbUnavailable));
@@ -269,12 +166,7 @@ async fn read_capture(
     if !capture::catalog_matches(snapshot.contract(), catalog) {
         return Ok(Err(Reason::CatalogMismatch));
     }
-    let refusal =
-        |error: inventory_read::native::NativeReadError| match capture::read_refusal(&error) {
-            Some(reason) => Ok(Err(reason)),
-            None => Err(anyhow::Error::from(error)),
-        };
-    let rows = match operations {
+    let rows = match plan.operations.as_deref() {
         None => Vec::new(),
         Some(operations) => match capture::read_scopes(
             &mut snapshot,
@@ -286,16 +178,16 @@ async fn read_capture(
         {
             Ok(Ok(rows)) => rows,
             Ok(Err(reason)) => return Ok(Err(reason)),
-            Err(error) => return refusal(error),
+            Err(error) => return dispatch::classify_read_error(error),
         },
     };
-    let observed = capture::captured_coverage(&rows, planned, kind);
+    let observed = capture::captured_coverage(&rows, &plan.planned, &plan.kind);
     if let Some(reason) = capture::early_gate(&observed) {
         return Ok(Err(reason));
     }
     let resources = match capture::read_resources(
         &mut snapshot,
-        kind,
+        &plan.kind,
         request.account.as_ref(),
         request.region.as_ref(),
     )
@@ -303,183 +195,11 @@ async fn read_capture(
     {
         Ok(Ok(resources)) => resources,
         Ok(Err(reason)) => return Ok(Err(reason)),
-        Err(error) => return refusal(error),
+        Err(error) => return dispatch::classify_read_error(error),
     };
     let contract = snapshot.contract().clone();
     if let Err(error) = snapshot.finish().await {
-        return refusal(error);
+        return dispatch::classify_read_error(error);
     }
     Ok(Ok((contract, observed, resources)))
-}
-
-fn render_list(
-    local: &q08::LocalQueryCatalog,
-    library: &InventoryLibrary<'_>,
-    schema: &q03::SnapshotSchema,
-) -> CliResult {
-    let mut entries: Vec<Value> = local
-        .list()?
-        .into_iter()
-        .map(|query| query_summary(&query, None))
-        .collect();
-    for pack in library.packs() {
-        let subject = pack.subject();
-        let catalog = q07::QueryCatalog::new(pack.definitions(), schema);
-        for definition in pack.definitions() {
-            let query = q07::validate_named_query(definition, &catalog)
-                .map_err(q08::CatalogLookupError::from)?;
-            let question = Question::ALL
-                .into_iter()
-                .find(|question| question.id_value(subject) == query.id().get());
-            entries.push(query_summary(
-                &query,
-                question.map(|question| (subject, question)),
-            ));
-        }
-    }
-    let output = serde_json::to_string_pretty(&json!({"queries": entries}))?;
-    Ok((output, std::process::ExitCode::SUCCESS))
-}
-
-fn render_library_query(
-    query: &q07::ValidatedNamedQuery<'_>,
-    subject: Subject,
-    question: Question,
-) -> CliResult {
-    let (mut output, code) = render_query(query)?;
-    let mut value: Value = serde_json::from_str(&output)?;
-    let object = value
-        .as_object_mut()
-        .ok_or(LocalQueryCliError::OutputShape)?;
-    object.insert(
-        "library".to_owned(),
-        library_discovery(subject, question, library_run::library_notes(question)),
-    );
-    output = serde_json::to_string_pretty(&value)?;
-    Ok((output, code))
-}
-
-fn render_query(query: &q07::ValidatedNamedQuery<'_>) -> CliResult {
-    let plan_hash = library_run::hex(&query.plan_hash());
-    let relations: Vec<&str> = query
-        .required_relations()
-        .iter()
-        .map(|relation| relation.as_str())
-        .collect();
-    let value = json!({
-        "id": query.id().to_string(),
-        "name": query.name(),
-        "version": query.version(),
-        "plan_hash": plan_hash,
-        "required_relations": relations,
-        "sql": query.sql(),
-    });
-    let output = serde_json::to_string_pretty(&value)?;
-    Ok((output, std::process::ExitCode::SUCCESS))
-}
-
-fn query_summary(
-    query: &q07::ValidatedNamedQuery<'_>,
-    library: Option<(Subject, Question)>,
-) -> Value {
-    let mut value = json!({
-        "id": query.id().to_string(),
-        "name": query.name(),
-        "version": query.version(),
-        "plan_hash": library_run::hex(&query.plan_hash()),
-        "requires_database": library.is_some(),
-    });
-    if let Some((subject, question)) = library
-        && let Some(object) = value.as_object_mut()
-    {
-        object.insert(
-            "library".to_owned(),
-            library_discovery(subject, question, Value::Null),
-        );
-    }
-    value
-}
-
-fn library_discovery(subject: Subject, question: Question, notes: Value) -> Value {
-    let mut discovery = json!({
-        "subject": format!("{subject:?}"),
-        "pack": subject.pack_number(),
-        "catalog_kind": subject.catalog_kind(),
-        "question": question.documentation_for(subject).stable_name,
-    });
-    if let (Some(object), Value::Object(notes)) = (discovery.as_object_mut(), notes) {
-        object.extend(notes);
-    }
-    discovery
-}
-
-fn render_outcome(query: &q07::ValidatedNamedQuery<'_>, outcome: q03::QueryOutcome) -> CliResult {
-    match outcome {
-        q03::QueryOutcome::Complete {
-            columns,
-            rows,
-            provenance,
-        } => render_rows(
-            query,
-            "complete",
-            columns,
-            rows,
-            provenance,
-            None,
-            std::process::ExitCode::SUCCESS,
-        ),
-        q03::QueryOutcome::Truncated {
-            columns,
-            rows,
-            reason,
-            provenance,
-        } => render_rows(
-            query,
-            "truncated",
-            columns,
-            rows,
-            provenance,
-            Some(format!("{reason:?}")),
-            std::process::ExitCode::from(2),
-        ),
-        q03::QueryOutcome::Cancelled => Err(LocalQueryCliError::Cancelled),
-        q03::QueryOutcome::Rejected(error) => Err(LocalQueryCliError::Rejected(error)),
-        q03::QueryOutcome::Unavailable(error) => Err(LocalQueryCliError::Unavailable(error)),
-    }
-}
-
-fn render_rows(
-    query: &q07::ValidatedNamedQuery<'_>,
-    status: &str,
-    columns: Vec<q03::ColumnSchema>,
-    rows: Vec<q03::EvalRow>,
-    provenance: q03::QueryProvenance,
-    truncation: Option<String>,
-    exit_code: std::process::ExitCode,
-) -> CliResult {
-    let column_names: Vec<&str> = columns.iter().map(|column| column.name.as_str()).collect();
-    let values: Vec<Vec<Value>> = rows
-        .iter()
-        .map(|row| row.0.iter().map(library_run::scalar_json).collect())
-        .collect();
-    let digest = library_run::hex(&provenance.catalog_digest);
-    let mut result = json!({
-        "status": status,
-        "query": query_summary(query, None),
-        "columns": column_names,
-        "rows": values,
-        "provenance": {
-            "revision_id": provenance.revision_id,
-            "revision_time_ms": provenance.revision_time_ms,
-            "catalog_digest": digest,
-        },
-    });
-    if let Some(reason) = truncation {
-        let Some(object) = result.as_object_mut() else {
-            return Err(LocalQueryCliError::OutputShape);
-        };
-        object.insert("truncation_reason".to_owned(), Value::String(reason));
-    }
-    let output = serde_json::to_string_pretty(&result)?;
-    Ok((output, exit_code))
 }
