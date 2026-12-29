@@ -762,7 +762,13 @@ fn caller_trend_periods_require_canonical_month_identity() -> TestResult {
     invalid_month.month = 13;
     let mut invalid_year = canonical;
     invalid_year.year = 0;
-    for invalid in [raw_mismatch, year_mismatch, month_mismatch, invalid_month, invalid_year] {
+    for invalid in [
+        raw_mismatch,
+        year_mismatch,
+        month_mismatch,
+        invalid_month,
+        invalid_year,
+    ] {
         let evidence = complete_coverage(None, &[invalid]);
         require_error(
             aggregate_trend(&bill, &[invalid], &SourceCoverage::new(&evidence)),
@@ -780,8 +786,16 @@ fn caller_trend_periods_require_canonical_month_identity() -> TestResult {
             "malformed coverage month must reject",
         )?;
     }
-    let trend = aggregate_trend(&bill, &[canonical], &SourceCoverage::new(&canonical_coverage))?;
+    let trend = aggregate_trend(
+        &bill,
+        &[canonical],
+        &SourceCoverage::new(&canonical_coverage),
+    )?;
     let point = point_at(only_series(&trend)?.points(), 0, "expected one point")?;
     require_eq(&point.period(), &canonical, "canonical month retained")?;
-    require_eq(&observed_units(point)?, &scaled(10)?, "canonical cost retained")
+    require_eq(
+        &observed_units(point)?,
+        &scaled(10)?,
+        "canonical cost retained",
+    )
 }
