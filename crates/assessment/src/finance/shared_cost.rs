@@ -496,6 +496,98 @@ mod tests {
     }
 
     #[test]
+    fn live_pending_buckets_cancel_exactly_and_reject_final_overflow() -> Result<(), String> {
+        use super::SharedCostError;
+        use crate::prices::p01::PriceError;
+
+        let debug = |error: &dyn std::fmt::Debug| format!("{error:?}");
+        let classes = [
+            SharedCostClass::Shared,
+            SharedCostClass::Exclusive,
+            SharedCostClass::Unallocated,
+            SharedCostClass::Unknown,
+        ];
+        for class in classes {
+            for (values, expected) in [
+                ([i128::MAX, 1, -i128::MAX], 1),
+                ([i128::MIN, -1, i128::MAX], -2),
+            ] {
+                let mut pending = super::empty_pending(Currency::USD);
+                for value in values {
+                    super::push_pending(&mut pending, class, Money::new(value, Currency::USD))
+                        .map_err(|error| debug(&error))?;
+                }
+                let result = super::materialize_pending(pending).map_err(|error| debug(&error))?;
+                for (candidate, amount) in [
+                    (SharedCostClass::Shared, result.shared()),
+                    (SharedCostClass::Exclusive, result.exclusive()),
+                    (SharedCostClass::Unallocated, result.unallocated()),
+                    (SharedCostClass::Unknown, result.unknown()),
+                ] {
+                    assert_eq!(
+                        amount,
+                        Money::new(if candidate == class { expected } else { 0 }, Currency::USD)
+                    );
+                }
+                assert_eq!(result.total(), Ok(Money::new(expected, Currency::USD)));
+            }
+        }
+
+        for (extreme, step, opposite) in [(i128::MAX, 1, -1), (i128::MIN, -1, 1)] {
+            // A representable grand total cannot rescue an unrepresentable class.
+            let mut class_overflow = super::empty_pending(Currency::USD);
+            for (class, value) in [
+                (SharedCostClass::Shared, extreme),
+                (SharedCostClass::Shared, step),
+                (SharedCostClass::Exclusive, opposite),
+            ] {
+                super::push_pending(&mut class_overflow, class, Money::new(value, Currency::USD))
+                    .map_err(|error| debug(&error))?;
+            }
+            assert!(matches!(
+                super::materialize_pending(class_overflow),
+                Err(SharedCostError::Amount(PriceError::Overflow))
+            ));
+
+            // Each class fits, but the currency's grand total does not.
+            let mut total_overflow = super::empty_pending(Currency::USD);
+            for (class, value) in [
+                (SharedCostClass::Shared, extreme),
+                (SharedCostClass::Exclusive, step),
+            ] {
+                super::push_pending(&mut total_overflow, class, Money::new(value, Currency::USD))
+                    .map_err(|error| debug(&error))?;
+            }
+            let result = super::materialize_pending(total_overflow)
+                .map_err(|error| debug(&error))?;
+            assert_eq!(result.total(), Err(PriceError::Overflow));
+        }
+
+        let mut pending = super::empty_pending(Currency::USD);
+        assert!(matches!(
+            super::push_pending(
+                &mut pending,
+                SharedCostClass::Shared,
+                Money::new(1, Currency::EUR)
+            ),
+            Err(SharedCostError::Amount(PriceError::CurrencyMismatch))
+        ));
+        let result = super::materialize_pending(pending).map_err(|error| debug(&error))?;
+        assert_eq!(result, empty_totals(Currency::USD));
+
+        // Denomination mismatch cannot be cancelled numerically.
+        let wrong = SharedCostTotals {
+            currency: Currency::USD,
+            shared: Money::new(1, Currency::EUR),
+            exclusive: Money::new(-1, Currency::USD),
+            unallocated: Money::new(0, Currency::USD),
+            unknown: Money::new(0, Currency::USD),
+        };
+        assert_eq!(wrong.total(), Err(PriceError::CurrencyMismatch));
+        Ok(())
+    }
+
+    #[test]
     fn signed_amounts_stay_in_their_explicit_class() {
         let shared = classify_cost(
             OwnershipState::ExplicitShared,
