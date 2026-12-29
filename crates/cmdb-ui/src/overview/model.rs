@@ -193,7 +193,13 @@ pub(crate) fn coverage_label(tagged: usize, total: usize) -> String {
     if tagged == 0 {
         return "0%".to_owned();
     }
-    let tenths = tagged.saturating_mul(1000).checked_div(total).unwrap_or(0);
+    // Supported targets have at most 64-bit counts; widening preserves the ratio.
+    let tagged = u128::from(u64::try_from(tagged).unwrap_or(u64::MAX));
+    let total = u128::from(u64::try_from(total).unwrap_or(u64::MAX));
+    let tenths = tagged
+        .checked_mul(1000)
+        .and_then(|scaled| scaled.checked_div(total))
+        .unwrap_or(0);
     if tenths == 0 {
         return "<0.1%".to_owned();
     }
@@ -221,9 +227,14 @@ pub(crate) fn share(part: usize, whole: usize) -> f32 {
     if whole == 0 {
         return 0.0;
     }
-    let part = u32::try_from(part).unwrap_or(u32::MAX);
-    let whole = u32::try_from(whole).unwrap_or(u32::MAX);
-    crate::dag::view::f32_of(f64::from(part) / f64::from(whole))
+    crate::dag::view::f32_of(count_as_f64(part) / count_as_f64(whole))
+}
+
+fn count_as_f64(value: usize) -> f64 {
+    let value = u64::try_from(value).unwrap_or(u64::MAX);
+    let high = u32::try_from(value >> 32).unwrap_or(0);
+    let low = u32::try_from(value & u64::from(u32::MAX)).unwrap_or(0);
+    f64::from(high) * 4_294_967_296.0 + f64::from(low)
 }
 
 #[cfg(test)]
@@ -460,6 +471,18 @@ mod tests {
     #[test]
     fn given_99999_of_100000_tagged_then_the_coverage_label_is_99_9_percent_not_100() {
         assert_eq!(coverage_label(99_999, 100_000), "99.9%");
+    }
+
+    #[test]
+    fn coverage_label_preserves_ratio_at_maximum_count() {
+        assert_eq!(coverage_label(usize::MAX - 1, usize::MAX), "99.9%");
+    }
+
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn share_preserves_ratio_above_u32_maximum() {
+        let half = 1_usize << 32;
+        assert_eq!(share(half, half * 2), 0.5);
     }
 
     #[test]
