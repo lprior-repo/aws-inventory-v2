@@ -1938,6 +1938,66 @@ fn empty_deployment_does_not_close_unobserved_scope_gap() -> Result<(), Box<dyn 
 }
 
 #[test]
+fn uncollected_resource_population_round_trips_without_known_zero() -> Result<(), Box<dyn Error>> {
+    let source = b"inventory://aws/123456789012/us-east-1/ec2";
+    let scope = scope_key("us-east-1", "DescribeInstances", None)?;
+    let unobserved = [ScopeOutcomeEvidence::new(
+        &scope,
+        ScopeOutcome::Unobserved,
+        source,
+    )];
+    let explanations = [ScopeExplanation::new(
+        ScopeOutcome::Unobserved,
+        &scope,
+        source,
+        b"scope has not been queried",
+    )];
+    let mut builder = ViewBuilder::new();
+    builder.add_section(SectionInput {
+        id: "inventory",
+        status: SectionStatus::Partial,
+        findings: &[],
+        eligible_resources: ResourceDenominator::Unknown,
+        default_resources: ResourceDenominator::Unknown,
+        resource_coverage: &[],
+        expected_scopes: ScopeDenominator::Known { expected: 1 },
+        scope_outcomes: &unobserved,
+        source_links: &[],
+        scope_explanations: &explanations,
+        observed_at_ms: 1,
+    })?;
+    let wire = encode(&builder.finish())?;
+    let decoded = decode(&wire)?;
+    let coverage = &decoded.sections()[0]["coverage"];
+    assert!(coverage["eligible_resources"].is_null());
+    assert!(coverage["default_resources"].is_null());
+    assert_eq!(coverage["unknown_resources"], 0);
+    assert_eq!(coverage["unknown_scopes"], 1);
+    assert!(!decoded.is_green());
+    assert_eq!(decoded.sections()[0]["coverage_complete"], false);
+
+    let original: serde_json::Value = serde_json::from_str(&wire)?;
+    let mut mixed = original.clone();
+    mixed["sections"][0]["coverage"]["default_resources"] =
+        serde_json::json!({"state": "known", "eligible": 0, "observed": 0});
+    assert_eq!(
+        decode(&mixed.to_string()),
+        Err(JsonError::InvalidField("eligible_resources"))
+    );
+    let mut no_unobserved = original;
+    let coverage = &mut no_unobserved["sections"][0]["coverage"];
+    coverage["scopes"] = serde_json::json!([]);
+    coverage["explanations"] = serde_json::json!([]);
+    coverage["expected_scopes"] = serde_json::json!({"state": "known", "expected": 0});
+    coverage["unknown_scopes"] = serde_json::json!(0);
+    assert_eq!(
+        decode(&no_unobserved.to_string()),
+        Err(JsonError::InvalidField("eligible_resources"))
+    );
+    Ok(())
+}
+
+#[test]
 fn merged_conflicting_finding_context_cannot_complete_a_section() -> Result<(), Box<dyn Error>> {
     let source = b"cur://aws/123456789012/2026-12";
     let first_context = EvidenceContext::known(Eligibility::Eligible, b"aws/account-a")?;
