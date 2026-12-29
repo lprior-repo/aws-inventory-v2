@@ -105,7 +105,7 @@ pub(super) async fn execute(
             }
             Target::Library(subject, question) => {
                 let query = library_query(&library, &schema, subject, question)?;
-                render_library_query(&query, question)
+                render_library_query(&query, subject, question)
             }
         },
         QueryCommand::Execute {
@@ -317,28 +317,41 @@ fn render_list(
     library: &InventoryLibrary<'_>,
     schema: &q03::SnapshotSchema,
 ) -> CliResult {
-    let mut queries = local.list()?;
+    let mut entries: Vec<Value> = local
+        .list()?
+        .into_iter()
+        .map(|query| query_summary(&query, None))
+        .collect();
     for pack in library.packs() {
+        let subject = pack.subject();
         let catalog = q07::QueryCatalog::new(pack.definitions(), schema);
         for definition in pack.definitions() {
-            queries.push(
-                q07::validate_named_query(definition, &catalog)
-                    .map_err(q08::CatalogLookupError::from)?,
-            );
+            let query = q07::validate_named_query(definition, &catalog)
+                .map_err(q08::CatalogLookupError::from)?;
+            let question = Question::ALL
+                .into_iter()
+                .find(|question| question.id_value(subject) == query.id().get());
+            entries.push(query_summary(&query, question.map(|question| (subject, question))));
         }
     }
-    let entries: Vec<Value> = queries.iter().map(query_summary).collect();
     let output = serde_json::to_string_pretty(&json!({"queries": entries}))?;
     Ok((output, std::process::ExitCode::SUCCESS))
 }
 
-fn render_library_query(query: &q07::ValidatedNamedQuery<'_>, question: Question) -> CliResult {
+fn render_library_query(
+    query: &q07::ValidatedNamedQuery<'_>,
+    subject: Subject,
+    question: Question,
+) -> CliResult {
     let (mut output, code) = render_query(query)?;
     let mut value: Value = serde_json::from_str(&output)?;
     let object = value
         .as_object_mut()
         .ok_or(LocalQueryCliError::OutputShape)?;
-    object.insert("library".to_owned(), library_run::library_notes(question));
+    object.insert(
+        "library".to_owned(),
+        library_discovery(subject, question, library_run::library_notes(question)),
+    );
     output = serde_json::to_string_pretty(&value)?;
     Ok((output, code))
 }
@@ -362,13 +375,39 @@ fn render_query(query: &q07::ValidatedNamedQuery<'_>) -> CliResult {
     Ok((output, std::process::ExitCode::SUCCESS))
 }
 
-fn query_summary(query: &q07::ValidatedNamedQuery<'_>) -> Value {
-    json!({
+fn query_summary(
+    query: &q07::ValidatedNamedQuery<'_>,
+    library: Option<(Subject, Question)>,
+) -> Value {
+    let mut value = json!({
         "id": query.id().to_string(),
         "name": query.name(),
         "version": query.version(),
         "plan_hash": library_run::hex(&query.plan_hash()),
-    })
+        "requires_database": library.is_some(),
+    });
+    if let Some((subject, question)) = library {
+        if let Some(object) = value.as_object_mut() {
+            object.insert(
+                "library".to_owned(),
+                library_discovery(subject, question, Value::Null),
+            );
+        }
+    }
+    value
+}
+
+fn library_discovery(subject: Subject, question: Question, notes: Value) -> Value {
+    let mut discovery = json!({
+        "subject": format!("{subject:?}"),
+        "pack": subject.pack_number(),
+        "catalog_kind": subject.catalog_kind(),
+        "question": question.documentation_for(subject).stable_name,
+    });
+    if let (Some(object), Value::Object(notes)) = (discovery.as_object_mut(), notes) {
+        object.extend(notes);
+    }
+    discovery
 }
 
 fn render_outcome(query: &q07::ValidatedNamedQuery<'_>, outcome: q03::QueryOutcome) -> CliResult {
@@ -423,7 +462,7 @@ fn render_rows(
     let digest = library_run::hex(&provenance.catalog_digest);
     let mut result = json!({
         "status": status,
-        "query": query_summary(query),
+        "query": query_summary(query, None),
         "columns": column_names,
         "rows": values,
         "provenance": {
