@@ -966,7 +966,7 @@ fn opening_a_collection_region_preserves_deployment_scope_and_clears_stale_filte
             app.table(&mut cx)
                 .borrow::<ResourceTable>()
                 .map(|t| t.changed_within()),
-            Some(ChangedWithin::Any)
+            Some(ChangedWithin::Day)
         );
         Ok(())
     })

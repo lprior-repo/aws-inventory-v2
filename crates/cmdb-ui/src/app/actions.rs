@@ -425,15 +425,14 @@ impl App {
             self.set_query(cx, &text);
         }
         for &(button, _, window) in &CHANGED_CHIPS {
-            if self.ui.button(cx, button).clicked(actions) {
-                if self
+            if self.ui.button(cx, button).clicked(actions)
+                && self
                     .table(cx)
                     .borrow::<ResourceTable>()
                     .is_some_and(|table| table.changed_within() != window)
-                {
-                    self.remember_location(cx);
-                    self.set_changed_within(cx, window);
-                }
+            {
+                self.remember_location(cx);
+                self.set_changed_within(cx, window);
             }
         }
         for controls in &FACET_CONTROLS {
