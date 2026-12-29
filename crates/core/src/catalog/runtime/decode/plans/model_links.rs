@@ -11,11 +11,11 @@ use crate::{
     record::FieldId,
 };
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{HashMap, HashSet},
     sync::Arc,
 };
 
-type Sources<'p, 'a> = BTreeMap<&'p Kind, Vec<(&'p CallablePlan<'a>, &'p ResourceEmissionPlan)>>;
+type Sources<'p, 'a> = HashMap<&'p Kind, Vec<(&'p CallablePlan<'a>, &'p ResourceEmissionPlan)>>;
 
 impl CallablePlan<'_> {
     pub fn supports_relationship(
@@ -111,32 +111,54 @@ pub(in crate::catalog::runtime::decode) fn validate(
     relations: &[RelationshipPlan],
     coverage: &[KindCoverage],
 ) -> Result<(), RuntimeCatalogError> {
-    let linked_schemas = schemas
-        .iter()
-        .map(|schema| schema.kind())
-        .collect::<BTreeSet<_>>();
-    let mapped_coverage = coverage
-        .iter()
-        .filter(|entry| entry.mapped)
-        .filter_map(|entry| entry.kind.as_ref())
-        .collect::<BTreeSet<_>>();
+    let mut schema_map: HashMap<&Kind, &KindSchema> = HashMap::new();
+    schema_map
+        .try_reserve(schemas.len())
+        .map_err(|_| RuntimeCatalogError::Bounds)?;
+    for schema in schemas {
+        schema_map.insert(schema.kind(), schema.as_ref());
+    }
+    let mut mapped_coverage: HashSet<&Kind> = HashSet::new();
+    mapped_coverage
+        .try_reserve(coverage.len())
+        .map_err(|_| RuntimeCatalogError::Bounds)?;
+    for entry in coverage {
+        if entry.mapped
+            && let Some(kind) = entry.kind.as_ref()
+        {
+            mapped_coverage.insert(kind);
+        }
+    }
     let mut sources = Sources::new();
-    for plan in plans.iter().filter(|plan| emits_resource(plan)) {
+    sources
+        .try_reserve(schemas.len())
+        .map_err(|_| RuntimeCatalogError::Bounds)?;
+    let mut model_emitters = Sources::new();
+    model_emitters
+        .try_reserve(schemas.len())
+        .map_err(|_| RuntimeCatalogError::Bounds)?;
+    for plan in plans {
+        let emits = emits_resource(plan);
+        let validates = validates_model_paths(plan);
+        if !emits && !validates {
+            continue;
+        }
         for emission in plan.resource_emissions().iter() {
-            linked(emission.kind(), &linked_schemas, &mapped_coverage)?;
-            sources
-                .entry(emission.kind())
-                .or_default()
-                .push((plan, emission));
+            if emits {
+                linked(emission.kind(), &schema_map, &mapped_coverage)?;
+                push_unique_emission(&mut sources, emission.kind(), plan, emission);
+            }
+            if validates {
+                push_unique_emission(&mut model_emitters, emission.kind(), plan, emission);
+            }
             if let Some(classification) = emission.classification() {
                 for (_, kind) in classification.variants.iter() {
-                    linked(kind, &linked_schemas, &mapped_coverage)?;
-                    let matches = sources.entry(kind).or_default();
-                    if !matches
-                        .last()
-                        .is_some_and(|(_, previous)| std::ptr::eq(*previous, emission))
-                    {
-                        matches.push((plan, emission));
+                    if emits {
+                        linked(kind, &schema_map, &mapped_coverage)?;
+                        push_unique_emission(&mut sources, kind, plan, emission);
+                    }
+                    if validates {
+                        push_unique_emission(&mut model_emitters, kind, plan, emission);
                     }
                 }
             }
@@ -144,12 +166,17 @@ pub(in crate::catalog::runtime::decode) fn validate(
     }
     for schema in schemas {
         for column in schema.columns() {
-            validate_path(plans, schema.kind(), column.path(), column.scalar())?;
+            validate_path_indexed(
+                &model_emitters,
+                schema.kind(),
+                column.path(),
+                column.scalar(),
+            )?;
         }
     }
     for name in names {
-        column_link(schemas, &name.kind, &name.path)?;
-        validate_path(plans, &name.kind, &name.path, ScalarType::Text)?;
+        column_link(&schema_map, &name.kind, &name.path)?;
+        validate_path_indexed(&model_emitters, &name.kind, &name.path, ScalarType::Text)?;
     }
     for relation in relations {
         let supported = sources
@@ -163,18 +190,18 @@ pub(in crate::catalog::runtime::decode) fn validate(
             return Err(RuntimeCatalogError::Capability);
         }
         for kind in relation.target_kinds.iter() {
-            linked(kind, &linked_schemas, &mapped_coverage)?;
+            linked(kind, &schema_map, &mapped_coverage)?;
             validate_target(
-                plans,
-                schemas,
+                &model_emitters,
+                &schema_map,
                 kind,
                 relation.target_mode,
                 &relation.target_path,
             )?;
             for component in relation.components.iter() {
                 validate_target(
-                    plans,
-                    schemas,
+                    &model_emitters,
+                    &schema_map,
                     kind,
                     component.target_mode,
                     &component.target_path,
@@ -184,9 +211,25 @@ pub(in crate::catalog::runtime::decode) fn validate(
     }
     Ok(())
 }
+
+fn push_unique_emission<'p, 'a>(
+    map: &mut Sources<'p, 'a>,
+    kind: &'p Kind,
+    plan: &'p CallablePlan<'a>,
+    emission: &'p ResourceEmissionPlan,
+) {
+    let matches = map.entry(kind).or_default();
+    if !matches
+        .last()
+        .is_some_and(|(_, previous)| std::ptr::eq(*previous, emission))
+    {
+        matches.push((plan, emission));
+    }
+}
+
 fn validate_target(
-    plans: &[CallablePlan<'_>],
-    schemas: &[Arc<KindSchema>],
+    model_emitters: &Sources<'_, '_>,
+    schemas: &HashMap<&Kind, &KindSchema>,
     kind: &Kind,
     mode: crate::catalog::runtime::RelationTargetMode,
     path: &[FieldId],
@@ -195,21 +238,21 @@ fn validate_target(
     match mode {
         RelationTargetMode::SelectedFields | RelationTargetMode::SelectedRootText => {
             column_link(schemas, kind, path)?;
-            validate_path(plans, kind, path, ScalarType::Text)
+            validate_path_indexed(model_emitters, kind, path, ScalarType::Text)
         }
         RelationTargetMode::CanonicalId => Ok(()),
         RelationTargetMode::BoundContextFields | RelationTargetMode::BoundContextRootText => {
-            validate_request_path(plans, kind, path)
+            validate_request_path(model_emitters, kind, path)
         }
     }
 }
 
 fn linked(
     kind: &Kind,
-    schemas: &BTreeSet<&Kind>,
-    coverage: &BTreeSet<&Kind>,
+    schemas: &HashMap<&Kind, &KindSchema>,
+    coverage: &HashSet<&Kind>,
 ) -> Result<(), RuntimeCatalogError> {
-    if schemas.contains(kind) && coverage.contains(kind) {
+    if schemas.contains_key(kind) && coverage.contains(kind) {
         Ok(())
     } else {
         Err(RuntimeCatalogError::Capability)
@@ -217,20 +260,16 @@ fn linked(
 }
 
 fn column_link(
-    schemas: &[Arc<KindSchema>],
+    schemas: &HashMap<&Kind, &KindSchema>,
     kind: &Kind,
     path: &[FieldId],
 ) -> Result<(), RuntimeCatalogError> {
-    if schemas
-        .iter()
-        .find(|schema| schema.kind() == kind)
-        .is_some_and(|schema| {
-            schema
-                .columns()
-                .iter()
-                .any(|column| column.path() == path && column.scalar() == ScalarType::Text)
-        })
-    {
+    if schemas.get(kind).is_some_and(|schema| {
+        schema
+            .columns()
+            .iter()
+            .any(|column| column.path() == path && column.scalar() == ScalarType::Text)
+    }) {
         Ok(())
     } else {
         Err(RuntimeCatalogError::Capability)
@@ -254,29 +293,35 @@ fn has_model_emission(plan: &CallablePlan<'_>, predicate: impl Fn(Emission) -> b
         .any(|branch| predicate(plan.effective_emission(branch)))
 }
 
-fn emitters<'p, 'a>(
-    plans: &'p [CallablePlan<'a>],
-    kind: &'p Kind,
-) -> impl Iterator<Item = (&'p CallablePlan<'a>, &'p ResourceEmissionPlan)> {
-    plans
-        .iter()
-        .filter(|plan| validates_model_paths(plan))
-        .flat_map(move |plan| {
-            plan.resource_emissions()
-                .iter()
-                .filter(move |emission| emission.emits_kind(kind))
-                .map(move |emission| (plan, emission))
-        })
-}
-
+#[cfg(test)]
 fn validate_path(
     plans: &[CallablePlan<'_>],
     kind: &Kind,
     path: &[FieldId],
     scalar: ScalarType,
 ) -> Result<(), RuntimeCatalogError> {
+    let mut model_emitters = Sources::new();
+    for plan in plans.iter().filter(|plan| validates_model_paths(plan)) {
+        for emission in plan.resource_emissions().iter() {
+            push_unique_emission(&mut model_emitters, emission.kind(), plan, emission);
+            if let Some(classification) = emission.classification() {
+                for (_, variant_kind) in classification.variants.iter() {
+                    push_unique_emission(&mut model_emitters, variant_kind, plan, emission);
+                }
+            }
+        }
+    }
+    validate_path_indexed(&model_emitters, kind, path, scalar)
+}
+
+fn validate_path_indexed(
+    model_emitters: &Sources<'_, '_>,
+    kind: &Kind,
+    path: &[FieldId],
+    scalar: ScalarType,
+) -> Result<(), RuntimeCatalogError> {
     let mut found = false;
-    for (plan, emission) in emitters(plans, kind) {
+    for &(plan, emission) in model_emitters.get(kind).into_iter().flatten() {
         if matches!(emission.projection(), Some(ResourceProjectionPlan::IamTrustSummary { path: protected }) if protected.as_ref() == path)
         {
             return Err(RuntimeCatalogError::Capability);
@@ -300,12 +345,15 @@ fn validate_path(
 }
 
 fn validate_request_path(
-    plans: &[CallablePlan<'_>],
+    model_emitters: &Sources<'_, '_>,
     kind: &Kind,
     path: &[FieldId],
 ) -> Result<(), RuntimeCatalogError> {
-    let found =
-        emitters(plans, kind).try_fold(false, |found, (plan, _)| {
+    let found = model_emitters
+        .get(kind)
+        .into_iter()
+        .flatten()
+        .try_fold(false, |found, &(plan, _)| {
             match optional_target(plan.service(), plan.operation().input()?, path)? {
                 None => Ok(found),
                 Some(target)
