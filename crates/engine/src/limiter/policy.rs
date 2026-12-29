@@ -78,3 +78,9 @@ pub(super) fn validate_key(key: &str) -> Result<(), ApiError> {
     }
     Ok(())
 }
+
+impl AdmissionPolicy {
+    pub(super) fn adjustable(self) -> bool {
+        !self.pace_from_start || self.throttle_spacing.is_none()
+    }
+}

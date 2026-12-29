@@ -140,14 +140,7 @@ impl Registry {
             let Some(idle) = bucket.idle(now) else {
                 continue;
             };
-            let candidate = (idle.last_used, key.as_str());
-            if oldest.len() < EVICT_BATCH {
-                oldest.push(candidate);
-            } else if let Some(mut newest) = oldest.peek_mut()
-                && candidate < *newest
-            {
-                *newest = candidate;
-            }
+            consider_idle(&mut oldest, (idle.last_used, key.as_str()), EVICT_BATCH);
         }
         let keys = oldest
             .into_iter()
@@ -222,5 +215,43 @@ fn merge_observation(retired: &mut BucketLimit, current: &BucketLimit) {
     }
     if current.concurrency_target.is_some() {
         retired.concurrency_target = current.concurrency_target;
+    }
+}
+
+fn consider_idle<'a>(
+    oldest: &mut BinaryHeap<(Option<Instant>, &'a str)>,
+    candidate: (Option<Instant>, &'a str),
+    limit: usize,
+) {
+    if oldest.len() < limit {
+        oldest.push(candidate);
+    } else if let Some(mut newest) = oldest.peek_mut()
+        && candidate < *newest
+    {
+        *newest = candidate;
+    }
+}
+
+#[cfg(test)]
+mod quota_core {
+    use super::*;
+    use proptest::prelude::*;
+
+    proptest! {
+        #[test]
+        fn eviction_matches_sorted_prefix(times in prop::collection::vec(prop::option::of(0..8u64), 0..64), limit in 0..32usize) {
+            let now = Instant::now();
+            let keys: Vec<_> = (0..times.len()).map(|i| i.to_string()).collect();
+            let mut expected = Vec::new();
+            let mut heap = BinaryHeap::new();
+            for (time, key) in times.into_iter().zip(&keys) {
+                let entry = (time.and_then(|ms| now.checked_add(Duration::from_millis(ms))), key.as_str());
+                consider_idle(&mut heap, entry, limit);
+                expected.push(entry);
+            }
+            expected.sort_unstable();
+            expected.truncate(limit);
+            prop_assert_eq!(heap.into_sorted_vec(), expected);
+        }
     }
 }

@@ -131,8 +131,7 @@ impl ApiExecutor {
             let service = self.acquire_service(bucket).await?;
             let local = self.acquire_local(bucket).await?;
             self.ensure_running()?;
-            let scheduled =
-                due.filter(|_| policy.pace_from_start && policy.throttle_spacing.is_some());
+            let scheduled = due.filter(|_| !policy.adjustable());
             match bucket.start(Instant::now(), scheduled) {
                 Ok(()) => return Ok(AttemptPermit::new(local, service, &self.counters)),
                 Err(ApiError::Exhausted(_)) => {
