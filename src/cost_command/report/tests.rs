@@ -258,28 +258,91 @@ fn the_conservation_pool_rolls_up_per_currency_with_every_bucket_kind() -> Resul
 
 #[test]
 fn tax_credit_and_refund_lines_without_a_service_still_count() -> Result<(), Refusal> {
-    let blank = |number: usize, kind: &'static str| {
+    let blank = |number: usize,
+                 kind: &'static str,
+                 amount: &str,
+                 service: Option<&str>,
+                 usage: Option<&str>| {
         let mut row = owned(
             number,
-            &line("USD", Some(ACCOUNT_A), "us-east-1", kind, "1"),
+            &line("USD", Some(ACCOUNT_A), "us-east-1", kind, amount),
         );
-        row.service = None;
-        row.usage = Some(String::new());
+        row.service = service.map(str::to_owned);
+        row.usage = usage.map(str::to_owned);
         row
     };
-    for kind in ["Tax", "Credit", "Refund"] {
-        let row = blank(1, kind);
-        let views = [row.view()];
-        reconcile(&[BillExport::new("p", &views)])?;
+    let rows = [
+        blank(1, "Tax", "1", None, Some("")),
+        blank(2, "Credit", "-2", Some(""), None),
+        blank(3, "Refund", "-3", None, None),
+    ];
+    let views = rows.each_ref().map(OwnedRow::view);
+    for view in &views {
+        assert_eq!(view.service, Some("unknown"));
+        assert_eq!(view.usage, Some("unknown"));
     }
-    let row = blank(1, "Usage");
-    let views = [row.view()];
+    let ledger = reconcile(&[BillExport::new("p", &views)])?;
+    let report = build_report("2026-01", 1, &ledger, &BTreeSet::new(), None)?;
+    assert_eq!(report.lines, 3);
+    assert_eq!(report.currencies.len(), 1);
+    let usd = report.currencies.get("USD").cloned().unwrap_or_default();
     assert_eq!(
-        reconcile(&[BillExport::new("p", &views)])
-            .map(|_| ())
-            .map_err(|r| r.reason),
-        Err(Reason::InvalidLine)
+        usd.total,
+        Sum {
+            units: -40_000_000_000,
+            lines: 3,
+        }
     );
+    assert_eq!(
+        usd.categories,
+        BTreeMap::from([
+            (
+                "tax",
+                Sum {
+                    units: 10_000_000_000,
+                    lines: 1,
+                },
+            ),
+            (
+                "credit",
+                Sum {
+                    units: -20_000_000_000,
+                    lines: 1,
+                },
+            ),
+            (
+                "refund",
+                Sum {
+                    units: -30_000_000_000,
+                    lines: 1,
+                },
+            ),
+        ])
+    );
+    for kind in ["Tax", "Credit", "Refund"] {
+        let row = blank(4, kind, "1", Some("AmazonEC2"), None);
+        let view = row.view();
+        assert_eq!(view.service, Some("AmazonEC2"));
+        assert_eq!(view.usage, Some("unknown"));
+        let row = blank(4, kind, "1", None, Some("BoxUsage:m7i.large"));
+        let view = row.view();
+        assert_eq!(view.service, Some("unknown"));
+        assert_eq!(view.usage, Some("BoxUsage:m7i.large"));
+    }
+    for (service, usage) in [
+        (None, Some("")),
+        (Some(""), Some("BoxUsage:m7i.large")),
+        (Some("AmazonEC2"), None),
+    ] {
+        let row = blank(1, "Usage", "1", service, usage);
+        let views = [row.view()];
+        assert_eq!(
+            reconcile(&[BillExport::new("p", &views)])
+                .map(|_| ())
+                .map_err(|r| r.reason),
+            Err(Reason::InvalidLine)
+        );
+    }
     Ok(())
 }
 
