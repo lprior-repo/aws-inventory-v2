@@ -209,15 +209,20 @@ fn memory_remains_unpriced_without_duration_architecture_quote() {
 
 #[test]
 fn non_divisible_storage_delta_rounds_once_after_applying_rate() {
-    let mut e = evidence(200, 2_592_000);
+    let mut e = evidence(1, 2_592_000);
     e.allocated_storage_mb = 1_024;
     e.measured_storage_mb = 256;
-    let rates = resolved_for_amount(CheckId::OverallocatedEphemeralStorage, "0.0000010055");
+    let rates = resolved_for_amount(CheckId::OverallocatedEphemeralStorage, "0.0000020000");
     assert_eq!(
         classify(CheckId::OverallocatedEphemeralStorage, e, rates),
         Classification::Priced {
-            monthly_savings: 150
+            monthly_savings: 1
         }
+    );
+    let rates = resolved_for_amount(CheckId::OverallocatedEphemeralStorage, "0.0000010000");
+    assert_eq!(
+        classify(CheckId::OverallocatedEphemeralStorage, e, rates),
+        Classification::NotEligible
     );
 }
 
