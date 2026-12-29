@@ -14,7 +14,12 @@ pub(crate) fn badge_colour(kind: &str) -> Vec4f {
     if kind.is_empty() {
         return hex(NEUTRAL);
     }
-    let Some(service) = kind.split("::").nth(1).filter(|part| !part.is_empty()) else {
+    let service = if let Some(api_kind) = kind.strip_prefix("AWS::ApiOnly::") {
+        api_kind.split_once("::").map(|(service, _)| service)
+    } else {
+        kind.split("::").nth(1)
+    };
+    let Some(service) = service.filter(|part| !part.is_empty()) else {
         return hex(NEUTRAL);
     };
     let hash = service.bytes().fold(FNV_OFFSET, |hash, byte| {
@@ -54,6 +59,23 @@ mod tests {
             badge_colour("AWS::EC2::Instance"),
             badge_colour("AWS::EC2::SecurityGroup")
         );
+    }
+
+    #[test]
+    fn given_api_only_kinds_then_badge_colours_follow_the_service() {
+        assert_eq!(
+            badge_colour("AWS::ApiOnly::Bedrock::Agent"),
+            badge_colour("AWS::Bedrock::Agent")
+        );
+        assert_eq!(
+            badge_colour("AWS::ApiOnly::S3::Bucket"),
+            badge_colour("AWS::S3::Bucket")
+        );
+        assert_ne!(
+            badge_colour("AWS::ApiOnly::Bedrock::Agent"),
+            badge_colour("AWS::ApiOnly::S3::Bucket")
+        );
+        assert_eq!(badge_colour("AWS::ApiOnly::Instance"), hex(NEUTRAL));
     }
 
     #[test]
