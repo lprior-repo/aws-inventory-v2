@@ -436,19 +436,22 @@ fn make_total<'line, 'data>(
         .checked_sub(start)
         .ok_or(ComputeSpendError::AllocationFailure)?;
     let mut sources = crate::try_vec_exact(count, ComputeSpendError::AllocationFailure)?;
-    let mut spend = Money::new(0, first.key.currency);
     for contribution in contributions
         .get(start..end)
         .ok_or(ComputeSpendError::AllocationFailure)?
     {
-        spend = spend
-            .checked_add(contribution.source.amount)
-            .map_err(|source| ComputeSpendError::Spend {
-                input_index: contribution.source.input_index,
-                source,
-            })?;
         sources.push(contribution.source);
     }
+    let units = crate::finance::account_allocation::exact_signed_sum(
+        sources.iter().map(|source| source.amount.scaled_units()),
+    )
+    .ok_or_else(|| ComputeSpendError::Spend {
+        input_index: sources
+            .last()
+            .map_or(first.source.input_index, |source| source.input_index),
+        source: PriceError::Overflow,
+    })?;
+    let spend = Money::new(units, first.key.currency);
     Ok(ComputeSpendTotal {
         key: first.key,
         product: first.product,

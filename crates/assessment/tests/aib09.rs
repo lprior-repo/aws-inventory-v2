@@ -709,3 +709,244 @@ fn delta_decision_handles_signed_extremes_and_overflow_without_absolute_value() 
         Err(inventory_assessment::finance::cost_reconciliation::DeltaError::NegativeTolerance)
     ));
 }
+
+#[test]
+fn cur_total_signed_extremes_are_order_independent() -> Result<(), Box<dyn Error>> {
+    use inventory_assessment::finance::cost_reconciliation::{CurTotal, ReconciliationError};
+    use inventory_assessment::prices::p01::PriceError;
+
+    let scope = scope(ACCOUNT, Currency::USD)?;
+    let permutations = [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ];
+    for (extreme_text, step_text, reversal_text, extreme, step) in [
+        (
+            "17014118346046923173168730371.5884105727",
+            "0.0000000001",
+            "-0.0000000001",
+            i128::MAX,
+            1,
+        ),
+        (
+            "-17014118346046923173168730371.5884105728",
+            "-0.0000000001",
+            "0.0000000001",
+            i128::MIN,
+            -1,
+        ),
+    ] {
+        let lines = [
+            cur_line(ACCOUNT, extreme_text)?,
+            cur_line(ACCOUNT, step_text)?,
+            cur_line(ACCOUNT, reversal_text)?,
+        ];
+        assert_eq!(
+            lines.map(|line| line.amount().scaled_units()),
+            [extreme, step, -step]
+        );
+        for [a, b, c] in permutations {
+            let total = CurTotal::from_lines(
+                &[lines[a], lines[b], lines[c]],
+                scope,
+                SourceCoverage::Complete,
+                exact(),
+            )?;
+            assert_eq!(total.amount(), Some(Money::new(extreme, Currency::USD)));
+            assert_eq!(total.coverage(), SourceCoverage::Complete);
+        }
+        assert!(matches!(
+            CurTotal::from_lines(&lines[..2], scope, SourceCoverage::Complete, exact()),
+            Err(ReconciliationError::Amount(PriceError::Overflow))
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn cur_total_validates_late_invalid_evidence_before_final_sum() -> Result<(), Box<dyn Error>> {
+    use inventory_assessment::finance::cost_reconciliation::{CurTotal, ReconciliationError};
+
+    let expected_scope = scope(ACCOUNT, Currency::USD)?;
+    let max = cur_line(ACCOUNT, "17014118346046923173168730371.5884105727")?;
+    let plus = cur_line(ACCOUNT, "0.0000000001")?;
+    let minus = cur_line(ACCOUNT, "-0.0000000001")?;
+    let other = cur_line("111111111111", "-0.0000000001")?;
+    assert!(matches!(
+        CurTotal::from_lines(
+            &[max, plus, other],
+            expected_scope,
+            SourceCoverage::Complete,
+            exact()
+        ),
+        Err(ReconciliationError::CurScopeMismatch)
+    ));
+    let partial = CurTotal::from_lines(
+        &[max, plus, minus],
+        expected_scope,
+        SourceCoverage::Partial,
+        exact(),
+    )?;
+    assert_eq!(partial.amount(), Some(Money::new(i128::MAX, Currency::USD)));
+    assert_eq!(partial.coverage(), SourceCoverage::Partial);
+    for (coverage, expected) in [
+        (SourceCoverage::Complete, Some(Money::new(0, Currency::USD))),
+        (SourceCoverage::Partial, None),
+        (SourceCoverage::Unobserved, None),
+    ] {
+        let total = CurTotal::from_lines(&[], expected_scope, coverage, exact())?;
+        assert_eq!(total.amount(), expected);
+        assert_eq!(total.coverage(), coverage);
+    }
+    Ok(())
+}
+
+#[test]
+fn cur_signed_cancellation_reaches_public_reconciliation() -> Result<(), Box<dyn Error>> {
+    let dimensions = dimensions()?;
+    let a = cur_line(ACCOUNT, "9903520314283042199192993792")?;
+    let b = cur_line(ACCOUNT, "7427640235712281649394745344")?;
+    let negative_a = cur_line(ACCOUNT, "-9903520314283042199192993792")?;
+    assert_eq!(
+        a.amount().scaled_units(),
+        99_035_203_142_830_421_991_929_937_920_000_000_000_i128
+    );
+    assert_eq!(
+        b.amount().scaled_units(),
+        74_276_402_357_122_816_493_947_453_440_000_000_000_i128
+    );
+    assert_eq!(
+        negative_a.amount().scaled_units(),
+        -a.amount().scaled_units()
+    );
+    let lines = [a, b, negative_a];
+    for [i, j, k] in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ] {
+        let result = reconcile_group(
+            &[lines[i], lines[j], lines[k]],
+            &dimensions,
+            ACCOUNT,
+            "7427640235712281649394745344",
+            "USD",
+            false,
+            None,
+            scope(ACCOUNT, Currency::USD)?,
+            scope(ACCOUNT, Currency::USD)?,
+            SourceCoverage::Complete,
+            exact(),
+            exact(),
+            policy(10, 0)?,
+        )?;
+        assert_eq!(
+            result,
+            Reconciliation::Comparable {
+                delta: Money::new(0, Currency::USD),
+                tolerance: Money::new(0, Currency::USD),
+                tolerance_result: ToleranceResult::Within,
+            }
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn cost_explorer_total_signed_extremes_are_order_independent() -> Result<(), Box<dyn Error>> {
+    use inventory_assessment::finance::cost_reconciliation::{CeTotal, ReconciliationError};
+    use inventory_assessment::prices::p01::PriceError;
+
+    let dimensions = [
+        CeDimension::parse("LINKED_ACCOUNT")?,
+        CeDimension::parse("SERVICE")?,
+    ];
+    let scope = scope(ACCOUNT, Currency::USD)?;
+    let make_total = |groups: &[CeGroup<'_>]| -> Result<Result<CeTotal<'static>, ReconciliationError>, Box<dyn Error>> {
+        let periods = [CeResultByTime {
+            period: CeRawPeriod { start: Some("2026-01-01"), end: Some("2026-02-01") },
+            groups,
+            estimated: false,
+        }];
+        let response = CeResponse { source_id: SOURCE, results_by_time: &periods, next_page_token: None };
+        let query = consume_cost_explorer_response(&response, &dimensions, CeMetric::UnblendedCost, january_range()?)
+            .map_err(|error| std::io::Error::other(error.to_string()))?;
+        Ok(CeTotal::from_query(&query, scope, exact()))
+    };
+    let keys = [
+        [ACCOUNT, "AmazonEC2"],
+        [ACCOUNT, "AmazonS3"],
+        [ACCOUNT, "AWSLambda"],
+    ];
+    let permutations = [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ];
+    for (amounts, extreme) in [
+        (
+            [
+                "17014118346046923173168730371.5884105727",
+                "0.0000000001",
+                "-0.0000000001",
+            ],
+            i128::MAX,
+        ),
+        (
+            [
+                "-17014118346046923173168730371.5884105728",
+                "-0.0000000001",
+                "0.0000000001",
+            ],
+            i128::MIN,
+        ),
+    ] {
+        let metrics = amounts.map(|amount| {
+            [CeMetricAmount {
+                name: "UnblendedCost",
+                amount: Some(amount),
+                unit: Some("USD"),
+            }]
+        });
+        let groups = [
+            CeGroup {
+                keys: &keys[0],
+                metrics: &metrics[0],
+            },
+            CeGroup {
+                keys: &keys[1],
+                metrics: &metrics[1],
+            },
+            CeGroup {
+                keys: &keys[2],
+                metrics: &metrics[2],
+            },
+        ];
+        for [a, b, c] in permutations {
+            let total = make_total(&[groups[a], groups[b], groups[c]])??;
+            assert_eq!(total.amount(), Some(Money::new(extreme, Currency::USD)));
+            assert_eq!(total.coverage(), SourceCoverage::Complete);
+            assert!(!total.estimated());
+        }
+        assert!(matches!(
+            make_total(&groups[..2])?,
+            Err(ReconciliationError::Amount(PriceError::Overflow))
+        ));
+        let zero = make_total(&groups[1..])??;
+        assert_eq!(zero.amount(), Some(Money::new(0, Currency::USD)));
+        assert_eq!(zero.coverage(), SourceCoverage::Complete);
+        let empty = make_total(&[])??;
+        assert_eq!(empty.amount(), None);
+    }
+    Ok(())
+}

@@ -515,8 +515,12 @@ fn push_scope<'data, 'source>(
     Ok(())
 }
 
+pub(super) fn exact_signed_sum(values: impl Iterator<Item = i128>) -> Option<i128> {
+    decision::checked_sum(values)
+}
+
 fn checked_sum(values: impl Iterator<Item = i128>) -> Result<i128, AccountAllocationError> {
-    decision::checked_sum(values).ok_or(AccountAllocationError::Overflow)
+    exact_signed_sum(values).ok_or(AccountAllocationError::Overflow)
 }
 
 fn checked_line_count(

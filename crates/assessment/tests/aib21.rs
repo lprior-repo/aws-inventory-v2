@@ -898,3 +898,54 @@ fn converted_estimates_require_authentic_rate_evidence_under_the_trusted_key() -
     )?;
     Ok(())
 }
+
+#[test]
+fn annualization_cancels_overflowing_monthly_prefixes() -> TestResult {
+    let periods = [
+        period("2026-01")?,
+        period("2026-02")?,
+        period("2026-03")?,
+        period("2026-04")?,
+    ];
+    let window = ObservationWindow::new(periods[0], periods[3]);
+    let positive = "10000000000000000000000000000.0000000000";
+    let negative = "-10000000000000000000000000000.0000000000";
+    for amounts in [
+        [positive, positive, negative, negative],
+        [negative, negative, positive, positive],
+    ] {
+        let rows = [
+            row(1, 1, amounts[0], "USD"),
+            row(2, 2, amounts[1], "USD"),
+            row(3, 3, amounts[2], "USD"),
+            row(4, 4, amounts[3], "USD"),
+        ];
+        let cost = trend(&rows, &periods, Currency::USD)?;
+        let result = annualize(&cost, &window, &FxRate::not_required());
+        let Annualization::Series(series) = result else {
+            return Err(unexpected("annualization keeps series"));
+        };
+        let Some(SeriesAnnualization::Estimate(value)) = series.first() else {
+            return Err(unexpected("cancelled prefix must estimate"));
+        };
+        require_eq(
+            &value.source_total(),
+            &Money::new(0, Currency::USD),
+            "exact source total",
+        )?;
+        require_eq(
+            &value.annualized(),
+            &Money::new(0, Currency::USD),
+            "exact annualized total",
+        )?;
+        require_eq(&value.months(), &4, "four observed months")?;
+    }
+    let rows = [row(1, 1, positive, "USD"), row(2, 2, positive, "USD")];
+    let short_window = ObservationWindow::new(periods[0], periods[1]);
+    let cost = trend(&rows, &periods[..2], Currency::USD)?;
+    require(
+        matches!(annualize(&cost, &short_window, &FxRate::not_required()), Annualization::Series(series) if matches!(series.first(), Some(SeriesAnnualization::Unavailable { reason: SeriesUnavailable::Overflow, .. }))),
+        "true final source overflow",
+    )?;
+    Ok(())
+}
