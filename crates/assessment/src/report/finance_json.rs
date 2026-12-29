@@ -206,7 +206,10 @@ fn validate_key(key: &Map<String, Value>, graph_coverage: Option<&str>) -> Resul
     for field in ["payer_account", "region", "service", "usage"] {
         required_string(key, field)?;
     }
-    if !matches!(key.get("usage_account"), Some(Value::Null | Value::String(_))) {
+    if !matches!(
+        key.get("usage_account"),
+        Some(Value::Null | Value::String(_))
+    ) {
         return Err(JsonError::InvalidField("finance_attribution.usage_account"));
     }
     let year = key
@@ -1042,11 +1045,12 @@ fn key_scope_matches(key: &Value, scope: &Map<String, Value>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{FinanceAttributionKey, JsonError, Value, attribution_state_for, key_json, validate_key};
+    use super::{
+        FinanceAttributionKey, JsonError, Value, attribution_state_for, key_json, validate_key,
+    };
 
     #[test]
-    fn optional_usage_account_round_trips_without_accepting_invalid_fields()
-        -> Result<(), JsonError>
+    fn optional_usage_account_round_trips_without_accepting_invalid_fields() -> Result<(), JsonError>
     {
         let mut key = FinanceAttributionKey {
             payer_account: "123456789012",
@@ -1081,9 +1085,11 @@ mod tests {
 
         key.usage_account = Some("123456789012");
         let encoded = key_json(&key);
-        assert!(encoded.as_object().is_some_and(|object| {
-            validate_key(object, Some("complete")).is_ok()
-        }));
+        assert!(
+            encoded
+                .as_object()
+                .is_some_and(|object| { validate_key(object, Some("complete")).is_ok() })
+        );
         Ok(())
     }
 }
