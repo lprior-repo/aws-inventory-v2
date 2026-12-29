@@ -558,7 +558,7 @@ impl Context {
             _ = self.shared.cancellation.cancelled() => {
                 Err(SdkServiceError::from_api_error(ApiError::Cancelled))
             }
-            result = tokio::time::timeout(self.shared.timeout, Box::pin(operation)) => {
+            result = tokio::time::timeout(self.shared.timeout, operation) => {
                 match result {
                     Ok(outcome) => outcome,
                     Err(_) => Err(SdkServiceError::from_api_error(ApiError::Timeout)),

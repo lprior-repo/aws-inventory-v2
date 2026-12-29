@@ -269,3 +269,34 @@ fn document_depth_and_invalid_document_values_are_typed_errors() -> TestResult<(
     }
     Ok(())
 }
+
+#[test]
+fn blob_encoding_writes_exact_base64_json_strings() -> TestResult<()> {
+    let services = services()?;
+    let service = services.get("lambda")?;
+    let target = crate::ir::ShapeIr {
+        name: "TestBlob".into(),
+        kind: ShapeKind::Blob,
+        xml_name: None,
+        xml_namespace: None,
+        timestamp_format: None,
+        media_type: None,
+        streaming: false,
+        members: Box::default(),
+        error: None,
+        always_emitted: Box::default(),
+        by_name: Box::default(),
+        by_json_name: Box::default(),
+        by_xml_name: Box::default(),
+    };
+    for (input, expected) in [
+        (vec![], "\"\""),
+        (vec![0, 255], "\"AP8=\""),
+        (vec![251, 255], "\"+/8=\""),
+    ] {
+        let mut out = Vec::new();
+        super::write_value(service, &target, None, &Value::Bytes(input), &mut out, 0)?;
+        assert_eq!(std::str::from_utf8(&out)?, expected);
+    }
+    Ok(())
+}
