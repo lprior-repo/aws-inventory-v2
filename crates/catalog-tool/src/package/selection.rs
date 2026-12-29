@@ -421,11 +421,13 @@ fn included(relative: &Path) -> bool {
 }
 
 fn excluded_directory(relative: &Path) -> bool {
-    relative.starts_with(".preserved-untracked") || relative.iter().any(|part| {
-        EXCLUDED_DIRECTORIES
-            .iter()
-            .any(|name| part == OsStr::new(name))
-    }) || excluded_artifact_tree(&relative.iter().collect::<Vec<_>>())
+    relative.starts_with(".preserved-untracked")
+        || relative.iter().any(|part| {
+            EXCLUDED_DIRECTORIES
+                .iter()
+                .any(|name| part == OsStr::new(name))
+        })
+        || excluded_artifact_tree(&relative.iter().collect::<Vec<_>>())
 }
 
 fn excluded_name(name: &OsStr) -> bool {
@@ -491,7 +493,9 @@ mod tests {
     #[test]
     fn preservation_snapshot_and_root_scratch_artifacts_are_not_packaged() {
         assert!(excluded_directory(Path::new(".preserved-untracked")));
-        assert!(!included(Path::new(".preserved-untracked/crates/example.rs")));
+        assert!(!included(Path::new(
+            ".preserved-untracked/crates/example.rs"
+        )));
         for name in ["edit", "libdecision.rlib", "mini"] {
             assert!(!included(Path::new(name)));
         }
