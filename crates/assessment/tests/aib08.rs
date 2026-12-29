@@ -24,6 +24,7 @@ use inventory_assessment::finance::cost_explorer_query::{
     RequestedRangeError, consume_cost_explorer_response,
 };
 use inventory_assessment::prices::p01::{PriceDate, PriceError};
+use num_bigint::BigInt;
 use proptest::prelude::*;
 use std::error::Error;
 
@@ -845,33 +846,139 @@ fn offline_query_preserves_typed_adapter_errors_and_recovers_after_rejection()
     Ok(())
 }
 
+// The CE grammar accepts scientific notation and exact redundant trailing zeros.
+// Use an independent arbitrary-precision coefficient/scale oracle, not the plain
+// decimal parser (which intentionally rejects both encodings).
+fn oracle_ce_units(value: &str) -> Result<i128, PriceError> {
+    if value.len() > MAX_CE_AMOUNT_BYTES {
+        return Err(PriceError::DecimalTooLong);
+    }
+    let (mantissa, exponent) = match value.split_once(|c| c == 'e' || c == 'E') {
+        Some((mantissa, exponent)) => {
+            let (negative, digits) = decimal_sign(exponent);
+            if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+                return Err(PriceError::InvalidDecimal);
+            }
+            let magnitude =
+                BigInt::parse_bytes(digits.as_bytes(), 10).ok_or(PriceError::InvalidDecimal)?;
+            (mantissa, if negative { -magnitude } else { magnitude })
+        }
+        None => (value, BigInt::from(0)),
+    };
+    let (negative, unsigned) = decimal_sign(mantissa);
+    let (whole, fraction) = match unsigned.split_once('.') {
+        Some((_, "")) => return Err(PriceError::InvalidDecimal),
+        Some((whole, fraction)) => (whole, fraction),
+        None => (unsigned, ""),
+    };
+    if whole.is_empty()
+        || !whole.bytes().all(|byte| byte.is_ascii_digit())
+        || !fraction.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return Err(PriceError::InvalidDecimal);
+    }
+    let coefficient = BigInt::parse_bytes(format!("{whole}{fraction}").as_bytes(), 10)
+        .ok_or(PriceError::InvalidDecimal)?;
+    let zero = BigInt::from(0);
+    if coefficient == zero {
+        return Ok(0);
+    }
+
+    // With at most MAX_CE_AMOUNT_BYTES coefficient digits, any scale below
+    // -(MAX_CE_AMOUNT_BYTES + 40) leaves a nonzero fractional unit; any scale
+    // above that bound necessarily exceeds the signed 128-bit range. Avoid
+    // generating enormous BigInts for arbitrarily long exponent spellings.
+    let shift = exponent + BigInt::from(10) - BigInt::from(fraction.len());
+    let bound = BigInt::from(MAX_CE_AMOUNT_BYTES + 40);
+    if shift > bound {
+        return Err(PriceError::Overflow);
+    }
+    if shift < -bound {
+        return Err(PriceError::TooPrecise);
+    }
+    let shift = shift
+        .to_string()
+        .parse::<i32>()
+        .map_err(|_| PriceError::Overflow)?;
+    let scaled = if shift < 0 {
+        let divisor = BigInt::from(10).pow(shift.unsigned_abs());
+        if &coefficient % &divisor != zero {
+            return Err(PriceError::TooPrecise);
+        }
+        coefficient / divisor
+    } else {
+        coefficient * BigInt::from(10).pow(shift.unsigned_abs())
+    };
+    let signed = if negative { -scaled } else { scaled };
+    signed
+        .to_string()
+        .parse::<i128>()
+        .map_err(|_| PriceError::Overflow)
+}
+
+fn decimal_sign(value: &str) -> (bool, &str) {
+    if let Some(unsigned) = value.strip_prefix('-') {
+        (true, unsigned)
+    } else if let Some(unsigned) = value.strip_prefix('+') {
+        (false, unsigned)
+    } else {
+        (false, value)
+    }
+}
+
+fn observed_ce_units(value: &str) -> Result<Result<i128, PriceError>, Box<dyn Error>> {
+    let dims = dimensions()?;
+    let keys = ["EC2", "us-east-1"];
+    let amount_metric = [metric(value, "USD")];
+    let groups = [group(&keys, &amount_metric)];
+    let periods = [period(&groups, false)];
+    match adapt_ce_response(&response(&periods, None), &dims, CeMetric::UnblendedCost) {
+        Ok(observed) => {
+            let [point] = observed.points() else {
+                return Err("expected exactly one observed point".into());
+            };
+            Ok(Ok(point.amount().scaled_units()))
+        }
+        Err(CeError::InvalidAmount { error, .. }) => Ok(Err(error)),
+        Err(error) => Err(error.to_string().into()),
+    }
+}
+
+#[test]
+fn ce_oracle_agrees_with_explicit_scientific_and_redundant_scale_controls()
+-> Result<(), Box<dyn Error>> {
+    for (text, expected) in [
+        ("1E2", Ok(1_000_000_000_000)),
+        ("1.00000000000", Ok(10_000_000_000)),
+        ("0.000000000010e1", Ok(1)),
+        ("-1.25e+2", Ok(-1_250_000_000_000)),
+        ("-0.00000000000E-9999999", Ok(0)),
+        ("1E-11", Err(PriceError::TooPrecise)),
+        ("1E-9999999", Err(PriceError::TooPrecise)),
+        ("1E+9999999", Err(PriceError::Overflow)),
+        ("0e-", Err(PriceError::InvalidDecimal)),
+        ("1.2e3e4", Err(PriceError::InvalidDecimal)),
+        ("17014118346046923173168730371.5884105727", Ok(i128::MAX)),
+        ("-17014118346046923173168730371.5884105728", Ok(i128::MIN)),
+        ("17014118346046923173168730371.5884105728", Err(PriceError::Overflow)),
+        ("-17014118346046923173168730371.5884105729", Err(PriceError::Overflow)),
+    ] {
+        assert_eq!(oracle_ce_units(text), expected, "oracle: {text}");
+        assert_eq!(observed_ce_units(text)?, expected, "adapter: {text}");
+    }
+    Ok(())
+}
+
 proptest! {
     #[test]
-    fn arbitrary_amount_text_never_panics_and_success_matches_exact_scale_ten(amount in ".{0,160}") {
-        let dims = dimensions()
+    fn arbitrary_amount_text_never_panics_and_success_matches_exact_scale_ten(
+        amount in prop_oneof![
+            3 => ".{0,160}",
+            2 => r"[+-]?[0-9]{1,40}(\.[0-9]{1,44})?([eE][+-]?[0-9]{1,5})?"
+        ]
+    ) {
+        let actual = observed_ce_units(&amount)
             .map_err(|error| TestCaseError::fail(error.to_string()))?;
-        let keys = ["EC2", "us-east-1"];
-        let amount_metric = [metric(&amount, "USD")];
-        let groups = [group(&keys, &amount_metric)];
-        let periods = [period(&groups, false)];
-        let result = adapt_ce_response(&response(&periods, None), &dims, CeMetric::UnblendedCost);
-        match result {
-            Ok(observed) => {
-                prop_assert_eq!(observed.points().len(), 1);
-                let point = observed.points().first()
-                    .ok_or_else(|| TestCaseError::fail("successful response omitted point"))?;
-                let expected = inventory_assessment::prices::p01::parse_decimal(&amount)
-                    .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                prop_assert_eq!(point.amount().scaled_units(), expected.scaled_units());
-            }
-            Err(CeError::InvalidAmount { error: PriceError::DecimalTooLong, .. }) if amount.len() > MAX_CE_AMOUNT_BYTES => {}
-            Err(CeError::InvalidAmount { .. }) if amount.len() <= MAX_CE_AMOUNT_BYTES => {
-                prop_assert!(inventory_assessment::prices::p01::parse_decimal(&amount).is_err());
-            }
-            Err(CeError::InvalidGroup { .. }) => prop_assert!(amount.chars().any(char::is_control)),
-            Err(error) => {
-                prop_assert!(false, "unexpected adapter error: {error}");
-            }
-        }
+        prop_assert_eq!(actual, oracle_ce_units(&amount));
     }
 }
