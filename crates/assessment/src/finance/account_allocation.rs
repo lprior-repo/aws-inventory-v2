@@ -515,7 +515,7 @@ fn push_scope<'data, 'source>(
     Ok(())
 }
 
-pub(super) fn exact_signed_sum(values: impl Iterator<Item = i128>) -> Option<i128> {
+pub(crate) fn exact_signed_sum(values: impl Iterator<Item = i128>) -> Option<i128> {
     decision::checked_sum(values)
 }
 
