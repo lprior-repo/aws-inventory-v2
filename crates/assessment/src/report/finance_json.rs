@@ -1042,10 +1042,12 @@ fn key_scope_matches(key: &Value, scope: &Map<String, Value>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{FinanceAttributionKey, Value, attribution_state_for, key_json, validate_key};
+    use super::{FinanceAttributionKey, JsonError, Value, attribution_state_for, key_json, validate_key};
 
     #[test]
-    fn optional_usage_account_round_trips_without_accepting_invalid_fields() {
+    fn optional_usage_account_round_trips_without_accepting_invalid_fields()
+        -> Result<(), JsonError>
+    {
         let mut key = FinanceAttributionKey {
             payer_account: "123456789012",
             usage_account: None,
@@ -1066,9 +1068,10 @@ mod tests {
             unresolved: 1,
         };
         let encoded = key_json(&key);
-        let Some(mut object) = encoded.as_object().cloned() else {
-            panic!("finance key must serialize as an object");
-        };
+        let mut object = encoded
+            .as_object()
+            .cloned()
+            .ok_or(JsonError::InvalidField("finance_attribution.key"))?;
         assert_eq!(object.get("usage_account"), Some(&Value::Null));
         assert!(validate_key(&object, Some("complete")).is_ok());
         object.remove("usage_account");
@@ -1081,5 +1084,6 @@ mod tests {
         assert!(encoded.as_object().is_some_and(|object| {
             validate_key(object, Some("complete")).is_ok()
         }));
+        Ok(())
     }
 }
