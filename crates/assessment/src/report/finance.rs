@@ -474,20 +474,17 @@ fn exact_compute_source_amounts(
     if sources.len() > crate::finance::cur_line::MAX_CUR_BATCH_ROWS {
         return Err(inconsistent_source());
     }
-    let observed = exact_signed_sum(
-        sources.clone().map(|(amount, _)| amount),
-    )
-    .ok_or_else(amount_overflow)?;
+    let observed =
+        exact_signed_sum(sources.clone().map(|(amount, _)| amount)).ok_or_else(amount_overflow)?;
     let matched = exact_signed_sum(
         sources
             .clone()
             .filter_map(|(amount, matched)| matched.then_some(amount)),
     )
     .ok_or_else(amount_overflow)?;
-    let unresolved = exact_signed_sum(
-        sources.filter_map(|(amount, matched)| (!matched).then_some(amount)),
-    )
-    .ok_or_else(amount_overflow)?;
+    let unresolved =
+        exact_signed_sum(sources.filter_map(|(amount, matched)| (!matched).then_some(amount)))
+            .ok_or_else(amount_overflow)?;
     Ok((observed, matched, unresolved))
 }
 
