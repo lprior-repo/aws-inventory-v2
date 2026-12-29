@@ -19,6 +19,7 @@ fn fee_row() -> Cur2ExportRow<'static> {
         amount: Some("1.25"),
         currency: Some("USD"),
         resource_id: None,
+        bedrock_model: None,
     }
 }
 
