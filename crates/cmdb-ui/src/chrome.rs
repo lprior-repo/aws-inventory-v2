@@ -258,6 +258,19 @@ fn displayed_options(mut options: Vec<String>, slots: usize, active: Option<&str
     options
 }
 
+fn record_class_selection(
+    class: crate::data::RecordClass,
+    selected: crate::data::RecordClass,
+) -> (bool, String) {
+    let active = class == selected;
+    let label = if active {
+        format!("✓ {}", class.label())
+    } else {
+        class.label().to_owned()
+    };
+    (active, label)
+}
+
 fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
     ui.label(cx, ids!(summary)).set_text(cx, &state.summary);
     ui.label(cx, ids!(table_status)).set_text(cx, &state.status);
@@ -297,15 +310,8 @@ fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
     for (button, mark, overview, class) in RECORD_CLASSES {
         ui.widget(cx, overview)
             .set_visible(cx, !restricted || class.is_deployment_scope());
-        let active = class == state.filter.class
-            || (class == crate::data::RecordClass::Deployed
-                && state.filter.class == crate::data::RecordClass::WithoutBenchmarks);
+        let (active, label) = record_class_selection(class, state.filter.class);
         set_chip_selection(ui.widget(cx, button), ui.widget(cx, mark), cx, active);
-        let label = if active {
-            format!("✓ {}", class.label())
-        } else {
-            class.label().to_owned()
-        };
         ui.widget(cx, overview).set_text(cx, &label);
     }
     ui.label(cx, ids!(overview_class)).set_text(
@@ -575,6 +581,22 @@ mod tests {
         tag_observation_summary, tag_summary,
     };
     use crate::data::{Facet, Row};
+
+    #[test]
+    fn only_the_selected_record_class_is_checked_and_labelled() {
+        for (_, _, _, selected) in super::RECORD_CLASSES {
+            let mut active_count = 0;
+            for (_, _, _, class) in super::RECORD_CLASSES {
+                let (active, label) = super::record_class_selection(class, selected);
+                assert_eq!(active, class == selected);
+                assert_eq!(label.starts_with("✓ "), active);
+                if active {
+                    active_count += 1;
+                }
+            }
+            assert_eq!(active_count, 1);
+        }
+    }
 
     #[test]
     fn given_one_tag_past_the_collapsed_list_when_summarised_then_the_noun_is_singular() {
