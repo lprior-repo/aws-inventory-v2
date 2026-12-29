@@ -474,7 +474,6 @@ fn exact_compute_source_amounts(
     if sources.len() > crate::finance::cur_line::MAX_CUR_BATCH_ROWS {
         return Err(inconsistent_source());
     }
-    // Use the shared exact fold independently for each published representable partition.
     let observed = exact_signed_sum(
         sources.clone().map(|(amount, _)| amount),
     )

@@ -1006,8 +1006,6 @@ fn finance_compute_report_preserves_signed_net_after_service_alias_coalescing()
     })?;
     let index = graph.neighborhood_index(&[])?;
 
-    // Raw service aliases have distinct bill keys, but one normalized compute key.
-    // Bill sorting orders the source amounts as MAX, +1, -MAX.
     let usage = "BoxUsage:p3.2xlarge";
     let mut rows = [
         cur2_row(1, usage, None, "17014118346046923173168730371.5884105727"),
@@ -1037,7 +1035,6 @@ fn finance_compute_report_preserves_signed_net_after_service_alias_coalescing()
     require_eq(report.matched_lines(), 0, "report does not invent matches")?;
     require_eq(report.unresolved_lines(), 3, "report retains unresolved count")?;
 
-    // A genuine final normalized total MAX+1 remains rejected upstream.
     require(
         matches!(
             aggregate_reconciled_gpu_sagemaker("compute-alias-overflow", &rows[..2], &catalog, &graph, &index),
