@@ -66,10 +66,7 @@ pub(crate) fn encoded_record_len(fields: &[&str]) -> Result<usize, FieldError> {
             .checked_add(encoded_field_len(field)?)
             .ok_or(FieldError::OutputTooLarge)
     })?;
-    let separators = fields
-        .len()
-        .checked_sub(1)
-        .ok_or(FieldError::OutputTooLarge)?;
+    let separators = fields.len().saturating_sub(1);
     fields_length
         .checked_add(separators)
         .and_then(|length| length.checked_add(2))
@@ -108,6 +105,14 @@ fn is_formula_like(value: &str) -> bool {
 mod tests {
     use super::{FieldError, MAX_CSV_FIELD_BYTES, append_field, encoded_field_len};
     use proptest::prelude::*;
+
+    #[test]
+    fn empty_record_measurement_matches_encoding() {
+        let mut output = String::from("prefix");
+        assert_eq!(super::encoded_record_len(&[]), Ok(2));
+        assert_eq!(super::append_record(&mut output, &[]), Ok(()));
+        assert_eq!(output, "prefix\r\n");
+    }
 
     fn decode_field(encoded: &str) -> Option<String> {
         let mut characters = encoded.chars().peekable();
