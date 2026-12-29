@@ -75,11 +75,34 @@ pub(crate) fn text(value: Option<&Value>) -> Result<&str, GraphError> {
 pub(crate) fn replacement_owner(value: &Value, owner: &NodeKey) -> Result<(), GraphError> {
     let rows = rows(value, 1)?;
     let row = rows.first().ok_or(GraphError::MissingOwner)?;
-    let fields = fields(row, 1)?;
-    if text(fields.first())? != crate::encoding::digest(owner)? {
-        return Err(GraphError::Response);
+    let digest = crate::encoding::digest(owner)?;
+    match row {
+        Value::Array(fields) if fields.len() == 1 => {
+            if text(fields.first())? != digest {
+                return Err(GraphError::Response);
+            }
+            Ok(())
+        }
+        Value::Array(fields) if fields.len() == 3 => {
+            if text(fields.first())? != digest {
+                return Err(GraphError::Response);
+            }
+            let expected = count(fields.get(1))?;
+            let merged = count(fields.get(2))?;
+            if expected == 0 || merged != expected {
+                return Err(GraphError::MissingEndpoint);
+            }
+            Ok(())
+        }
+        _ => Err(GraphError::Response),
     }
-    Ok(())
+}
+
+fn count(value: Option<&Value>) -> Result<i64, GraphError> {
+    match value {
+        Some(Value::Int(count)) => Ok(*count),
+        _ => Err(GraphError::Response),
+    }
 }
 
 #[cfg(test)]
