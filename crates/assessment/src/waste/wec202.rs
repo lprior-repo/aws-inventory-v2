@@ -887,3 +887,6 @@ pub use projection::{Finding, Wec202ProjectionError, encode_savings_csv_for_find
 
 #[cfg(all(not(inventory_verus), test))]
 mod tests;
+
+#[cfg(kani)]
+mod kani_proofs;
