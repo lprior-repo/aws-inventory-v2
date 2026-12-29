@@ -80,14 +80,14 @@ impl Owned {
     ) -> Result<std::ops::Range<u64>, SweepError> {
         let count = u64::try_from(batch.len())
             .map_err(|_| SweepError::Operation("claim size exceeds lease identifier range"))?;
+        // Clone outside the ledger mutex to minimize lock hold time.
+        let owned = batch.to_vec();
         let mut ledger = self.ledger();
         let start = ledger.next;
         let end = start
             .checked_add(count)
             .ok_or(SweepError::Operation("lease identifier overflow"))?;
-        ledger
-            .leases
-            .extend((start..end).zip(batch.iter().cloned()));
+        ledger.leases.extend((start..end).zip(owned));
         ledger.next = end;
         self.set_in_flight(ledger.leases.len());
         Ok(start..end)
