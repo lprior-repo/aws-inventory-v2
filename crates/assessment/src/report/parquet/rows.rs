@@ -51,9 +51,7 @@ pub fn project_rows_for_audience_for_version<'data>(
     audience: ParquetRowsAudience,
     version: ParquetSchemaVersion,
 ) -> Result<ParquetPrivateRowsBatch<'data>, ParquetRowsError> {
-    project_for_audience(audience, || {
-        project_private_rows_for_version(view, version)
-    })
+    project_for_audience(audience, || project_private_rows_for_version(view, version))
 }
 
 pub fn project_rows_for_audience_with_resource_metadata<'data>(

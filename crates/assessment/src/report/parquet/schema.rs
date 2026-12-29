@@ -193,9 +193,10 @@ macro_rules! finding_columns {
 }
 
 const FINDING_COLUMNS: [Column; 19] = finding_columns!();
-const FINDING_COLUMNS_V2: [Column; 20] = finding_columns!(
-    Column::required_known("finding.section_id", ColumnType::Utf8),
-);
+const FINDING_COLUMNS_V2: [Column; 20] = finding_columns!(Column::required_known(
+    "finding.section_id",
+    ColumnType::Utf8
+),);
 
 const FINDING_SUMMARY_COLUMNS: [Column; 7] = [
     Column::required_known("findings.section_id", ColumnType::Utf8),

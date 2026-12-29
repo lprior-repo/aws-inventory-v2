@@ -24,8 +24,8 @@ use inventory_assessment::report::parquet::{
     CURRENT_PARQUET_SCHEMA, ColumnType, MAX_PARQUET_BATCH_ROWS, ParquetPrivateRowsBatch,
     ParquetResourceMetadata, ParquetRowsAudience, ParquetRowsError, ParquetSchemaVersion,
     ResourceIdentityMetadata, ResourceLifecycleMetadata, Schema, SchemaError, SchemaFamily,
-    project_private_rows,
-    project_rows_for_audience, project_rows_for_audience_with_resource_metadata,
+    project_private_rows, project_rows_for_audience,
+    project_rows_for_audience_with_resource_metadata,
 };
 use inventory_core::inventory::{
     AccountId, OperationId, Region, ResourceKey, ScopeKey, ScopeOutcome, ServiceId,

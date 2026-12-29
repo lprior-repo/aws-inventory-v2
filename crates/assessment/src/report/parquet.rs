@@ -15,12 +15,12 @@ mod tests;
 
 pub use schema::{
     CURRENT_PARQUET_SCHEMA, CURRENT_PARQUET_SCHEMA_VERSION, Column, ColumnStatistics, ColumnType,
-    MAX_PARQUET_BATCH_ROWS, MAX_SCHEMA_COLUMNS, PARQUET_SCHEMA_V1, PARQUET_SCHEMA_V2,
-    ParquetBatch, ParquetCoverageRow, ParquetFamilyStatistics, ParquetFindingRow,
-    ParquetFindingSummaryRow, ParquetReportPlan,
-    ParquetResourceMetadata, ParquetResourceRow, ParquetSchemaSpec, ParquetSchemaVersion,
-    ResourceIdentityMetadata, ResourceLifecycleMetadata, Schema, SchemaError, SchemaFamily,
-    prepare_report, prepare_report_for_version, prepare_report_with_resource_metadata,
-    prepare_report_with_resource_metadata_for_version, project_view, project_view_for_version,
-    project_view_with_resource_metadata, project_view_with_resource_metadata_for_version,
+    MAX_PARQUET_BATCH_ROWS, MAX_SCHEMA_COLUMNS, PARQUET_SCHEMA_V1, PARQUET_SCHEMA_V2, ParquetBatch,
+    ParquetCoverageRow, ParquetFamilyStatistics, ParquetFindingRow, ParquetFindingSummaryRow,
+    ParquetReportPlan, ParquetResourceMetadata, ParquetResourceRow, ParquetSchemaSpec,
+    ParquetSchemaVersion, ResourceIdentityMetadata, ResourceLifecycleMetadata, Schema, SchemaError,
+    SchemaFamily, prepare_report, prepare_report_for_version,
+    prepare_report_with_resource_metadata, prepare_report_with_resource_metadata_for_version,
+    project_view, project_view_for_version, project_view_with_resource_metadata,
+    project_view_with_resource_metadata_for_version,
 };
