@@ -2310,11 +2310,9 @@ dependencies = [
 name = "inventory-assessment"
 version = "0.6.0"
 dependencies = [
- "aho-corasick",
- "aws-credential-types",
- "aws-types",
  "base16ct",
  "blake3",
+ "ciborium",
  "idna",
  "inventory-core",
  "inventory-deployment",
@@ -2322,9 +2320,6 @@ dependencies = [
  "inventory-fleet-core",
  "inventory-harness",
  "inventory-read",
- "inventory-sdk-runtime",
- "inventory-windows",
- "inventory-wire",
  "libc",
  "loom",
  "minicbor",
