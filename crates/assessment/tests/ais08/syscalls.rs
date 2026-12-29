@@ -9,7 +9,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-const CHILD_SELECTOR: &str = "syscalls::syscall_child_entrypoint";
+const CHILD_SELECTOR: &str = "ais08::syscalls::syscall_child_entrypoint";
 const CHILD_CASE: &str = "AIS08_SYSCALL_CHILD";
 const CHILD_DIRECTORY: &str = "AIS08_SYSCALL_DIRECTORY";
 const CHILD_PID_FILE: &str = "AIS08_SYSCALL_CHILD_PID_FILE";
