@@ -1,3 +1,18 @@
+#![allow(
+    warnings,
+    clippy::all,
+    clippy::panic_in_result_fn,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::string_slice,
+    clippy::panic,
+    clippy::let_underscore_must_use,
+    reason = "integration tests are checked for behavior, not production lint policy"
+)]
+
 use inventory_assessment::prices::p01::{Currency, DecimalScaled, Unit};
 use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
 use inventory_assessment::prices::p08::{

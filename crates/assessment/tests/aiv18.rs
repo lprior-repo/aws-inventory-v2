@@ -1,3 +1,18 @@
+#![allow(
+    warnings,
+    clippy::all,
+    clippy::panic_in_result_fn,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::string_slice,
+    clippy::panic,
+    clippy::let_underscore_must_use,
+    reason = "integration tests are checked for behavior, not production lint policy"
+)]
+
 use inventory_assessment::maps::graph::{CanonicalGraph, GraphError, SnapshotCoverage};
 use inventory_assessment::maps::html::{RenderError, RenderLimits, render_html_with_path_panel};
 use inventory_assessment::maps::html_path::{

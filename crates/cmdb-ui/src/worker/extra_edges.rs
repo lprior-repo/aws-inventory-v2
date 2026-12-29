@@ -67,14 +67,14 @@ fn read_file() -> Result<Option<Vec<u8>>, String> {
     std::fs::File::open(path)
         .and_then(|file| file.take(MAX_BYTES + 1).read_to_end(&mut bytes))
         .map_err(|_| "Cannot read supplemental edge file")?;
-    if bytes.len() as u64 > MAX_BYTES {
+    if u64::try_from(bytes.len()).map_or(true, |len| len > MAX_BYTES) {
         return Err(INVALID.into());
     }
     Ok(Some(bytes))
 }
 
 fn validated(bytes: &[u8]) -> Result<Vec<Entry>, String> {
-    if bytes.len() as u64 > MAX_BYTES {
+    if u64::try_from(bytes.len()).map_or(true, |len| len > MAX_BYTES) {
         return Err(INVALID.into());
     }
     let entries: Vec<Entry> = serde_json::from_slice(bytes).map_err(|_| INVALID)?;

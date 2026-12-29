@@ -130,7 +130,7 @@ fn files_outside_the_partition_are_bad_data_files() {
         "s3://b/data/BILLING_PERIOD=2026-011/c.parquet".to_owned(),
     ] {
         assert_eq!(
-            reason(plan_manifest(&manifest(&[file.clone()], "1"), PERIOD)),
+            reason(plan_manifest(&manifest(std::slice::from_ref(&file), "1"), PERIOD)),
             Some(Reason::BadDataFile),
             "{file}"
         );

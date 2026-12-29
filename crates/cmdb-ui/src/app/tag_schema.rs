@@ -40,7 +40,8 @@ pub(super) fn project(estate: &Estate, query: &str) -> (OntologyModel, Vec<Relat
                 continue;
             }
             let target = hub(&tag.key, &tag.value);
-            *counts.entry(target.clone()).or_default() += 1;
+            let count = counts.entry(target.clone()).or_default();
+            *count = count.saturating_add(1);
             fold.add(&row.kind, RELATION, &target, "resource tags");
             let sample = samples
                 .entry((&row.kind, target.clone()))
@@ -68,7 +69,8 @@ pub(super) fn project(estate: &Estate, query: &str) -> (OntologyModel, Vec<Relat
             }
         }
         if !seen.is_empty() {
-            *counts.entry(row.kind.clone()).or_default() += 1;
+            let count = counts.entry(row.kind.clone()).or_default();
+            *count = count.saturating_add(1);
         }
     }
     let mut model = fold.finish(truncated, None);

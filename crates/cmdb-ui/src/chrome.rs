@@ -106,7 +106,9 @@ impl FacetControls {
     }
 }
 
-pub(crate) const RECORD_CLASSES: [(&[LiveId], &[LiveId], &[LiveId], crate::data::RecordClass); 5] = [
+type RecordClassRow = (&'static [LiveId], &'static [LiveId], &'static [LiveId], crate::data::RecordClass);
+
+pub(crate) const RECORD_CLASSES: [RecordClassRow; 5] = [
     (
         ids!(class_normal),
         ids!(class_normal_mark),

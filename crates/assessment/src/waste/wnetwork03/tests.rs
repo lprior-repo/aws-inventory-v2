@@ -1,7 +1,7 @@
 use crate::evidence::fact::Eligibility;
 use crate::evidence::view::{
     FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
-    SectionInput, SectionStatus, ViewBuilder, ViewError,
+    SectionInput, SectionStatus, ViewBuilder,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 

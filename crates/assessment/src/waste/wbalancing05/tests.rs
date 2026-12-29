@@ -734,7 +734,7 @@ fn removed_evidence_and_active_case_leave_no_stale_success_then_recover() {
     let valid = observation(Duplicate, 7);
     let valid_price = price(Duplicate, 7);
     let accepted = assess_batch(&[valid], &[valid_price]).required();
-    let accepted_report = assess_report(&[valid], &[valid_price]).required();
+    let _accepted_report = assess_report(&[valid], &[valid_price]).required();
 
     let mut missing = valid;
     missing.interval = None;

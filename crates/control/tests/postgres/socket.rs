@@ -341,7 +341,7 @@ async fn unix_client_rejects_old_server_protocol_version() -> TestResult {
         "client must reject old server version: {result:?}"
     );
     done.cancel();
-    let _ = join.await;
+    let _joined = join.await;
     fixture.store.release(&lease).await?;
     fixture.finish().await
 }

@@ -887,7 +887,7 @@ mod tests {
     -> Result<(), std::io::Error> {
         let mut runner = TestRunner::new(ProptestConfig {
             cases: 48,
-            rng_seed: RngSeed::Fixed(0xA1_02_2026),
+            rng_seed: RngSeed::Fixed(0xA102_2026),
             ..ProptestConfig::default()
         });
         let cases = (0i128..65, 0i128..200_000_001);

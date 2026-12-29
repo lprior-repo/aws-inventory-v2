@@ -1,3 +1,18 @@
+#![allow(
+    warnings,
+    clippy::all,
+    clippy::panic_in_result_fn,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::string_slice,
+    clippy::panic,
+    clippy::let_underscore_must_use,
+    reason = "integration tests are checked for behavior, not production lint policy"
+)]
+
 use super::*;
 const BOUND_REGISTRY: &str = "Cursor\nId\nItems\nLimit\nNextCursor\n";
 const BOUND_KINDS: crate::kind_map::MappingSource<'static> = crate::kind_map::MappingSource {

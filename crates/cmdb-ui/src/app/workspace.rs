@@ -777,7 +777,7 @@ impl App {
                 .count();
             status = format!(
                 "{} resources · {} tags · {} memberships",
-                shown.nodes.len() - tags,
+                shown.nodes.len().saturating_sub(tags),
                 tags,
                 shown.edges.len()
             );
@@ -1086,7 +1086,9 @@ fn scoped_isolated(table: &ResourceTable) -> Option<u64> {
             .loaded_rows()
             .iter()
             .filter(|r| !linked.contains(&r.key))
-            .count() as u64,
+            .count()
+            .try_into()
+            .unwrap_or(u64::MAX),
     )
 }
 

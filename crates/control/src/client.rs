@@ -167,6 +167,10 @@ async fn receive_report(
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::panic_in_result_fn,
+    reason = "tests assert, then propagate client errors with `?`"
+)]
 mod tests {
     use super::{Duration, Error, Result, model, protocol, receive_report};
     use sha2::{Digest, Sha256};

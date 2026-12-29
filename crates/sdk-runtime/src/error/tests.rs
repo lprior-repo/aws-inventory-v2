@@ -1,3 +1,8 @@
+#![allow(
+    clippy::panic_in_result_fn,
+    reason = "tests assert, then propagate mapping errors with `?`"
+)]
+
 use std::time::Duration;
 
 use http::{HeaderValue, header::RETRY_AFTER};

@@ -23,11 +23,11 @@ pub(super) fn parse_seed_draft(arguments: &[String]) -> Result<SeedDraftOptions,
 pub(super) fn parse(arguments: &[String]) -> Result<Command, HarnessError> {
     #[cfg(unix)]
     {
-        return parse_unix(arguments);
+        parse_unix(arguments)
     }
     #[cfg(not(unix))]
     {
-        return parse_windows(arguments);
+        parse_windows(arguments)
     }
 }
 

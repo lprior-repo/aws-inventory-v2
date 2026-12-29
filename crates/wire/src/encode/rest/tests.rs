@@ -1,3 +1,8 @@
+#![allow(
+    clippy::panic_in_result_fn,
+    reason = "tests assert, then propagate encode errors with `?`"
+)]
+
 use inventory_core::catalog::Catalog;
 use inventory_core::record::Value;
 

@@ -1,3 +1,16 @@
+#![allow(
+    clippy::panic_in_result_fn,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::arithmetic_side_effects,
+    clippy::too_many_arguments,
+    clippy::unusual_byte_groupings,
+    dead_code,
+    clippy::duplicate_mod,
+    reason = "integration tests assert, then propagate errors with `?`"
+)]
+
 macro_rules! check {
     ($condition:expr, $($message:tt)+) => {
         if !$condition {

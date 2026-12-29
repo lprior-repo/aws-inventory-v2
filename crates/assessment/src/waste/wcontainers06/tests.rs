@@ -10,7 +10,7 @@ fn service_ev(
     observed_mib: i128,
     tasks_observed: bool,
     desired: i128,
-    peak: i128,
+    _peak: i128,
     minimum: i128,
     workload_active_periods: i128,
     age_days: i128,

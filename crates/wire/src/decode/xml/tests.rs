@@ -1,3 +1,8 @@
+#![allow(
+    clippy::panic_in_result_fn,
+    reason = "tests assert, then propagate decode errors with `?`"
+)]
+
 mod bodies;
 mod model;
 
