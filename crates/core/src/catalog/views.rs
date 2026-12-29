@@ -36,9 +36,8 @@ impl<'a> Service<'a> {
         field_offsets: &'a [u8],
         visit: impl FnMut(&'a str, Operation<'a>),
     ) -> Result<(Self, &'a str), CatalogError> {
-        let map = MapRef::from_bytes_bounded(bytes)?;
-        let fields = fields::Fields::new(map)?;
-        let shapes = fields.list(CatalogKey::Shapes)?;
+        let (map, fields) = fields::Fields::from_bounded_bytes(bytes)?;
+        let shapes = fields.raw_list(CatalogKey::Shapes)?;
         let shapes_storage = shapes.encoded_storage();
         let offsets = fields.bytes(CatalogKey::ShapeOffsets)?;
         let (shape_count, shapes_bytes) = validate_shapes(
@@ -47,7 +46,7 @@ impl<'a> Service<'a> {
             offsets,
             field_names,
             field_offsets,
-            Shape::validate,
+            Shape::validate_raw,
         )?;
         let service = Self {
             map,
@@ -211,7 +210,7 @@ fn validate_shapes<'a>(
     offsets: &[u8],
     field_names: &'a [u8],
     field_offsets: &'a [u8],
-    validate: impl Fn(Shape<'a>) -> Result<(), CatalogError>,
+    validate: impl Fn(MapRef<'a>, usize, &'a [u8], &'a [u8]) -> Result<(), CatalogError>,
 ) -> Result<(usize, &'a [u8]), CatalogError> {
     let count = shapes.count()?;
     if offsets.len() != count.checked_mul(4).ok_or(CatalogError::Overflow)? {
@@ -233,7 +232,7 @@ fn scan_shapes<'a>(
     encoded: &'a [u8],
     offsets: &[u8],
     field_registry: (&'a [u8], &'a [u8]),
-    validate: &impl Fn(Shape<'a>) -> Result<(), CatalogError>,
+    validate: &impl Fn(MapRef<'a>, usize, &'a [u8], &'a [u8]) -> Result<(), CatalogError>,
 ) -> Result<usize, CatalogError> {
     (0..count).try_fold(header, |end, index| {
         let start = offset_at(offsets, index)?;
@@ -255,17 +254,12 @@ fn validate_shape_item<'a>(
     start: usize,
     count: usize,
     field_registry: (&'a [u8], &'a [u8]),
-    validate: &impl Fn(Shape<'a>) -> Result<(), CatalogError>,
+    validate: &impl Fn(MapRef<'a>, usize, &'a [u8], &'a [u8]) -> Result<(), CatalogError>,
 ) -> Result<usize, CatalogError> {
     let suffix = encoded.get(start..).ok_or(CatalogError::Reference)?;
     let (value, consumed) = read_one(suffix)?;
     let end = start.checked_add(consumed).ok_or(CatalogError::Overflow)?;
-    validate(Shape::new(
-        map_value(value)?,
-        count,
-        field_registry.0,
-        field_registry.1,
-    )?)?;
+    validate(map_value(value)?, count, field_registry.0, field_registry.1)?;
     if consumed == 0 || end > encoded.len() {
         return Err(CatalogError::Reference);
     }

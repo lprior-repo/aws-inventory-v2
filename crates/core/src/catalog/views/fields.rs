@@ -11,6 +11,11 @@ pub(super) struct Fields<'a> {
 }
 
 impl<'a> Fields<'a> {
+    pub(super) fn from_bounded_bytes(bytes: &'a [u8]) -> Result<(MapRef<'a>, Self), CatalogError> {
+        let (map, positions) = MapRef::from_bytes_bounded_positions::<FIELD_SLOTS>(bytes)?;
+        Ok((map, Self { map, positions }))
+    }
+
     pub(super) fn new(map: MapRef<'a>) -> Result<Self, CatalogError> {
         let mut positions = [0; FIELD_SLOTS];
         for entry in map.field_positions()? {
@@ -93,6 +98,22 @@ impl<'a> Fields<'a> {
             ValueRef::List(value) => Ok(value),
             _ => Err(CatalogError::Field(key)),
         }
+    }
+
+    pub(super) fn raw_list(&self, key: CatalogKey) -> Result<ListRef<'a>, CatalogError> {
+        let index = usize::try_from(key.field()?.value()).map_err(|_| CatalogError::Overflow)?;
+        let position = self
+            .positions
+            .get(index)
+            .copied()
+            .ok_or(CatalogError::Field(key))?;
+        if position == 0 {
+            return Err(CatalogError::Field(key));
+        }
+        let position = usize::try_from(position).map_err(|_| CatalogError::Overflow)?;
+        self.map
+            .indexed_raw_list(position)?
+            .ok_or(CatalogError::Field(key))
     }
 
     pub(super) fn optional_list(
