@@ -205,7 +205,7 @@ mod verification {
         classify_owner_value,
     };
 
-    const MAX_MARKER_BYTES: usize = 8;
+    const MAX_MARKER_BYTES: usize = 10;
 
     fn bounded_marker(byte: u8) -> &'static str {
         match byte % 9 {
