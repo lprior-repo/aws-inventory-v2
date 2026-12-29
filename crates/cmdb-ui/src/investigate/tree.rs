@@ -754,7 +754,10 @@ mod tree_tests {
         assert_eq!(rows.len(), 2);
         assert_eq!(rows.first().map(|row| row.direct_search_hit), Some(false));
         assert_eq!(rows.last().map(|row| row.direct_search_hit), Some(true));
-        assert!(rows.last().is_some_and(|row| !row.preview.contains("Needle")));
+        assert!(
+            rows.last()
+                .is_some_and(|row| !row.preview.contains("Needle"))
+        );
     }
 
     #[test]
