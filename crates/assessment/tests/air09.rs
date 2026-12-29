@@ -918,3 +918,88 @@ proptest! {
         prop_assert_eq!(withheld_zero_finding, withheld);
     }
 }
+
+#[test]
+fn known_zero_savings_requires_explicit_evidence_and_consent() -> Result<(), Box<dyn Error>> {
+    let key = resource_key()?;
+    let source = b"cur://known-zero";
+    let zero = finding(source, AmountBasis::KnownZero)?;
+    let view = view_for(&zero, &key, source, SectionStatus::Complete)?;
+    let finding_view = view.findings().next().ok_or("known-zero finding missing")?;
+    let explicit =
+        SavingsRecommendationInput::known_zero(finding_view, "USD", BillingPeriod::Monthly)?;
+    let ordinary = recommendation(&view, None)?;
+    let consented = safe_report(&view, true)?;
+    let withheld = safe_report(&view, false)?;
+    assert_eq!(
+        encode_savings_csv(&view, &consented, &[explicit])?,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,known\r\n"),
+    );
+    assert_eq!(
+        encode_savings_csv(&view, &withheld, &[explicit])?,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
+    );
+    assert_eq!(
+        encode_savings_csv(&view, &consented, &[ordinary])?,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
+    );
+
+    for basis in [AmountBasis::Gross { usd_micros: 0 }, AmountBasis::Absent] {
+        let not_known_zero = finding(source, basis)?;
+        let view = view_for(&not_known_zero, &key, source, SectionStatus::Partial)?;
+        let fv = view.findings().next().ok_or("non-known-zero finding missing")?;
+        assert_eq!(
+            SavingsRecommendationInput::known_zero(fv, "USD", BillingPeriod::Monthly),
+            Err(SavingsInputError::InvalidKnownZeroEvidence),
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn historical_known_zero_savings_remains_unknown_with_consent() -> Result<(), Box<dyn Error>> {
+    let key = resource_key()?;
+    let (old_source, new_source) = (&b"cur://known-zero-old"[..], &b"cur://known-zero-current"[..]);
+    let old = finding(old_source, AmountBasis::KnownZero)?;
+    let new = finding(new_source, AmountBasis::Gross { usd_micros: 1 })?;
+    let coverage = |source| {
+        [ResourceCoverageEvidence::new(
+            &key,
+            Eligibility::Eligible,
+            true,
+            source,
+        )]
+    };
+    let mut builder = ViewBuilder::new();
+    builder.add_section(section(
+        "savings",
+        &[&old],
+        &coverage(old_source),
+        &[(&key, old_source)],
+        1_735_689_600_000,
+    ))?;
+    let before = view_for(&old, &key, old_source, SectionStatus::Complete)?;
+    let historical = SavingsRecommendationInput::known_zero(
+        before.findings().next().ok_or("historical finding missing")?,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    builder.replace_section(section(
+        "savings",
+        &[&new],
+        &coverage(new_source),
+        &[(&key, new_source)],
+        1_735_689_600_001,
+    ))?;
+    let view = builder.finish();
+    let safe = safe_report(&view, true)?;
+    let current = recommendation(&view, Some("7"))?;
+    assert_eq!(
+        encode_savings_csv(&view, &safe, &[historical, current])?,
+        format!(
+            "{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n\
+             123456789012,7,USD,monthly,known\r\n"
+        ),
+    );
+    Ok(())
+}
