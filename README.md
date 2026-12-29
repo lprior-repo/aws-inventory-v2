@@ -464,7 +464,7 @@ The explorer keeps at most 600 resources, and stacks count towards that limit. T
 
 ### Estate services and panes
 
-The Estate tab has a chip for each service, showing its resource count. Clicking a chip scopes the map to that service, and the scope line reads "All services › EC2". Clicking the chip again returns to "All services". Services that do not fit as chips are counted as "+ N more". View relationships opens the Relationships explorer on the selected resource.
+The Estate tab shows up to 12 service chips at a time, ordered by resource count. Clicking a chip scopes the map to that service, and the scope line reads "All services › EC2". Clicking the chip again returns to "All services". When there are more than 12 services, the chip row pages with ‹ / › and a page label such as "1–12 of 37". View relationships opens the Relationships explorer on the selected resource.
 
 The facet rail on the left and the inspector on the right can be resized by dragging their splitters. The rail keeps at least 150 points and the inspector at least 220, and neither takes more than 40 per cent of the window. In a narrow window, the minimum wins.
 
