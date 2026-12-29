@@ -77,14 +77,24 @@ async fn prepare(shape: Shape, round: u8, fixture: &Fixture) -> SuiteResult<Vec<
         .and_then(|index| async move {
             let scope = pipeline_fixture::scope(index)?;
             let sweep = SweepId::new(format!("suite-retire-{round}-{index}"))?;
+            let work = WorkSpec::new(sweep.clone(), scope.clone(), None, Vec::new())?;
+            let selection = inventory_engine::inventory::SweepSelection::from_dimensions(
+                inventory_engine::inventory::SweepSelectionMode::Full,
+                scope.account().clone(),
+                inventory_engine::inventory::SweepPartition::Aws,
+                Vec::new(),
+                &[],
+            )?;
+            let plan = inventory_engine::inventory::SweepPlan::new(
+                selection,
+                *fixture.store.registry().digest(),
+                std::iter::once(work.scope()),
+            )?;
             fixture
                 .store
-                .create_sweep_manifest(&sweep, scope.account().as_str())
+                .create_sweep_manifest_with_plan(&sweep, scope.account(), &plan)
                 .await?;
-            fixture
-                .store
-                .seed_works(&[WorkSpec::new(sweep.clone(), scope, None, Vec::new())?])
-                .await?;
+            fixture.store.seed_works(&[work]).await?;
             Ok(sweep)
         })
         .try_collect()
