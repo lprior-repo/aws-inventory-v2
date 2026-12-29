@@ -116,37 +116,27 @@ pub(super) async fn rebuild_graph<S: ProjectionStore, G: GraphBackend>(
 }
 
 #[derive(Clone, Copy)]
-enum RebuildPass {
+pub(super) enum RebuildPass {
     Nodes,
     Edges,
 }
 
-async fn rebuild_resources<G: GraphBackend>(
+pub(super) async fn rebuild_resources<G: GraphBackend>(
     snapshot: &mut impl ProjectionSnapshotRead,
     client: &G,
     limit: u16,
     pass: RebuildPass,
 ) -> Result<bool, EntryError> {
-    let (snapshot, after, done) = stream::iter(0..MAX_REBUILD_PAGES)
-        .map(Ok::<_, EntryError>)
-        .try_fold(
-            (snapshot, None, false),
-            |(snapshot, after, done), _| async move {
-                if done {
-                    return Ok((snapshot, after, done));
-                }
-                let page = snapshot.resources(after, limit).await?;
-                let done = page.len() < usize::from(limit);
-                let after = page.last().map(|resource| resource.key.clone());
-                project_resources(snapshot, client, page, limit, pass).await?;
-                Ok((snapshot, after, done))
-            },
-        )
-        .await?;
-    if done {
-        return Ok(true);
+    let mut after = None;
+    loop {
+        let page = snapshot.resources(after, limit).await?;
+        let done = page.len() < usize::from(limit);
+        after = page.last().map(|resource| resource.key.clone());
+        project_resources(snapshot, client, page, limit, pass).await?;
+        if done {
+            return Ok(true);
+        }
     }
-    Ok(snapshot.resources(after, 1).await?.is_empty())
 }
 
 async fn project_resources<G: GraphBackend>(
