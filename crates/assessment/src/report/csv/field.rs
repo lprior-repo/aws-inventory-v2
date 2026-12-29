@@ -77,6 +77,15 @@ pub(crate) fn encoded_record_len(fields: &[&str]) -> Result<usize, FieldError> {
 }
 
 pub(crate) fn append_record(output: &mut String, fields: &[&str]) -> Result<(), FieldError> {
+    let start = output.len();
+    let result = append_fields(output, fields);
+    if result.is_err() {
+        output.truncate(start);
+    }
+    result
+}
+
+fn append_fields(output: &mut String, fields: &[&str]) -> Result<(), FieldError> {
     for (index, field) in fields.iter().enumerate() {
         if index > 0 {
             output.push(',');
@@ -106,8 +115,19 @@ fn is_formula_like(value: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{FieldError, MAX_CSV_FIELD_BYTES, append_field, encoded_field_len};
+    use super::{FieldError, MAX_CSV_FIELD_BYTES, append_field, append_record, encoded_field_len};
     use proptest::prelude::*;
+
+    #[test]
+    fn failed_record_leaves_existing_output_untouched() {
+        let oversized = "x".repeat(MAX_CSV_FIELD_BYTES + 1);
+        let mut output = String::from("a,b\r\n");
+        let result = append_record(&mut output, &["ok", oversized.as_str()]);
+        assert!(result.is_err());
+        assert_eq!(output, "a,b\r\n");
+        assert!(append_record(&mut output, &["c", "d"]).is_ok());
+        assert_eq!(output, "a,b\r\nc,d\r\n");
+    }
 
     fn decode_field(encoded: &str) -> Option<String> {
         let mut characters = encoded.chars().peekable();
