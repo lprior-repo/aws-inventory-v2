@@ -22,8 +22,9 @@ use inventory_assessment::evidence::view::{
 };
 use inventory_assessment::report::parquet::{
     CURRENT_PARQUET_SCHEMA, ColumnType, MAX_PARQUET_BATCH_ROWS, ParquetPrivateRowsBatch,
-    ParquetResourceMetadata, ParquetRowsAudience, ParquetRowsError, ResourceIdentityMetadata,
-    ResourceLifecycleMetadata, Schema, SchemaError, SchemaFamily, project_private_rows,
+    ParquetResourceMetadata, ParquetRowsAudience, ParquetRowsError, ParquetSchemaVersion,
+    ResourceIdentityMetadata, ResourceLifecycleMetadata, Schema, SchemaError, SchemaFamily,
+    project_private_rows,
     project_rows_for_audience, project_rows_for_audience_with_resource_metadata,
 };
 use inventory_core::inventory::{
@@ -222,6 +223,10 @@ fn assert_parquet_finding_rows(
 ) -> Result<(), Box<dyn Error>> {
     assert_eq!(rows.len(), batch.finding_rows().len());
     for (actual, expected) in rows.iter().zip(batch.finding_rows()) {
+        assert_eq!(
+            actual.len(),
+            batch.schema(SchemaFamily::Finding).columns().len()
+        );
         assert_eq!(actual.get_string(0)?, expected.resource_account_id());
         assert_eq!(actual.get_string(1)?, expected.resource_region());
         assert_eq!(actual.get_string(2)?, expected.resource_kind());
@@ -259,6 +264,9 @@ fn assert_parquet_finding_rows(
             actual.get_string(18)?,
             next_action_name(expected.next_action())
         );
+        if batch.schema_version() == ParquetSchemaVersion::V2 {
+            assert_eq!(actual.get_string(19)?, expected.section_id());
+        }
     }
     Ok(())
 }
@@ -858,7 +866,14 @@ fn write_finding_columns(
             .iter()
             .map(|row| next_action_name(row.next_action()))
             .collect::<Vec<_>>(),
-    )
+    )?;
+    if batch.schema_version() == ParquetSchemaVersion::V2 {
+        write_required_strings(
+            group,
+            &rows.iter().map(|row| row.section_id()).collect::<Vec<_>>(),
+        )?;
+    }
+    Ok(())
 }
 
 fn write_finding_summary_columns(
