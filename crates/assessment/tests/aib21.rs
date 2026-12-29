@@ -608,6 +608,43 @@ fn conversion_rounds_once_symmetrically_to_nearest_even() -> TestResult {
 }
 
 #[test]
+fn identity_rate_annualization_matches_signed_model_rounding_controls() -> TestResult {
+    let all_periods = month_set()?;
+    for (months, amounts, expected) in [
+        (8, ["0.0000000001", "0", "0", "0"], 2),
+        (8, ["0.0000000003", "0", "0", "0"], 4),
+        (8, ["-0.0000000001", "0", "0", "0"], -2),
+        (8, ["-0.0000000003", "0", "0", "0"], -4),
+        (7, ["0.0000000020", "0.0000000020", "0", "0"], 69),
+        (7, ["-0.0000000010"; 4], -69),
+        (7, ["0.0000000010", "0", "0", "0"], 17),
+        (7, ["-0.0000000010", "0", "0", "0"], -17),
+    ] {
+        let periods = &all_periods[..months];
+        let rows = periods
+            .iter()
+            .enumerate()
+            .map(|(index, period)| {
+                row(
+                    index.saturating_add(1),
+                    period.month(),
+                    amounts.get(index).copied().unwrap_or("0"),
+                    "USD",
+                )
+            })
+            .collect::<Vec<_>>();
+        let cost = trend(&rows, periods, Currency::USD)?;
+        let window = ObservationWindow::new(periods[0], periods[months - 1]);
+        require_eq(
+            &estimate(&annualize(&cost, &window, &FxRate::not_required()))?,
+            &(Money::new(expected, Currency::USD), u8::try_from(months)?),
+            "signed identity-rate nearest-even model witness",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn signed_totals_and_adjacent_window_length_are_preserved() -> TestResult {
     let periods = month_set()?;
     let eleven_rows = fixture_rows(&periods[..11], "10.0000000000", "USD");
