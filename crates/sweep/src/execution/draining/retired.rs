@@ -125,7 +125,17 @@ fn compiled_publisher_plans_keep_supported_regions_and_exclude_only_reviewed_gap
             ("eu-north-1", true),
             ("sa-east-1", true),
         ] {
-            let (scope, _) = root_input(&account, &home, plan, None, Region::parse(region)?)?;
+            let service = ServiceId::parse(plan.service_name())?;
+            let operation = OperationId::parse(plan.operation_name())?;
+            let (scope, _) = root_input(
+                &account,
+                &home,
+                plan,
+                &service,
+                &operation,
+                None,
+                Region::parse(region)?,
+            )?;
             assert_eq!(
                 availability::excludes(plan, &scope),
                 excluded,

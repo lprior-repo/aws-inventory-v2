@@ -47,6 +47,7 @@ pub(in crate::execution) async fn seed_enumerations(
 
 fn add_endpoint_host(
     hosts: &mut std::collections::BTreeSet<String>,
+    host_cache: &mut std::collections::HashMap<RegionId, bool>,
     catalog: &RuntimeCatalog<'_>,
     endpoints: &super::super::resolved_endpoints::ResolvedEndpoints,
     home: &RegionId,
@@ -62,6 +63,10 @@ fn add_endpoint_host(
     else {
         return;
     };
+    if host_cache.contains_key(&region) {
+        return;
+    }
+    host_cache.insert(region.clone(), true);
     let Ok(endpoint) = endpoints.resolve(catalog, plan, &region) else {
         return;
     };
@@ -132,11 +137,25 @@ fn prepare_roots<C: CredentialSource, S: InventoryStore>(
             .skip(start)
             .try_for_each(|root| lambda::bind_all(root, field))?;
     }
+    let mut host_cache = std::collections::HashMap::new();
+    let mut branch_owners: std::collections::HashMap<&str, ServiceId> =
+        std::collections::HashMap::new();
+    if aws_endpoint {
+        for branch in plan.branches() {
+            if let Some(owner) = branch.owner_service.as_deref() {
+                branch_owners.insert(
+                    branch.discriminator.as_str(),
+                    ServiceId::parse(owner).map_err(SweepError::from)?,
+                );
+            }
+        }
+    }
     for root in work.iter_mut().skip(start) {
         if aws_endpoint {
-            mark_work_availability(root, plan)?;
+            mark_work_availability(root, plan, &branch_owners)?;
             add_endpoint_host(
                 hosts,
+                &mut host_cache,
                 context.bootstrap.catalog,
                 context.bootstrap.resolved_endpoints,
                 context.bootstrap.home,
@@ -206,24 +225,27 @@ pub(in crate::execution) fn plan_enumerations<'catalog>(
     Ok(planned)
 }
 
-fn mark_work_availability(work: &mut WorkSpec, plan: &CallablePlan<'_>) -> Result<(), SweepError> {
+fn mark_work_availability(
+    work: &mut WorkSpec,
+    plan: &CallablePlan<'_>,
+    branch_owners: &std::collections::HashMap<&str, ServiceId>,
+) -> Result<(), SweepError> {
     super::super::availability::mark(work, plan);
     if work.is_region_unavailable() {
         return Ok(());
     }
-    let owner_service = plan
-        .branches()
-        .iter()
-        .find(|branch| Some(branch.discriminator.as_str()) == work.scope().branch())
-        .and_then(|branch| branch.owner_service.as_deref());
-    let Some(owner_service) = owner_service else {
+    let Some(owner_service) = work
+        .scope()
+        .branch()
+        .and_then(|branch| branch_owners.get(branch))
+    else {
         return Ok(());
     };
     let scope = work.scope();
     let owner_scope = ScopeKey::new(
         scope.account().clone(),
         scope.region().clone(),
-        ServiceId::parse(owner_service).map_err(SweepError::from)?,
+        owner_service.clone(),
         scope.operation().clone(),
         scope.parent().cloned(),
     )
@@ -244,22 +266,29 @@ pub(in crate::execution) fn append_plan_work(
     regions: &[Region],
     work: &mut Vec<WorkSpec>,
 ) -> Result<(), SweepError> {
+    let service = ServiceId::parse(plan.service_name()).map_err(SweepError::from)?;
+    let operation = OperationId::parse(plan.operation_name()).map_err(SweepError::from)?;
     for branch in plan
         .branches()
         .iter()
         .map(Some)
         .chain(std::iter::once(None).filter(|_| plan.branches().is_empty()))
     {
-        append_branch(account, home, sweep, plan, regions, branch, work)?;
+        append_branch(
+            account, home, sweep, plan, &service, &operation, regions, branch, work,
+        )?;
     }
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn append_branch(
     account: &AccountId,
     home: &RegionId,
     sweep: &SweepId,
     plan: &CallablePlan<'_>,
+    service: &ServiceId,
+    operation: &OperationId,
     regions: &[Region],
     branch: Option<&ExecutionBranch>,
     work: &mut Vec<WorkSpec>,
@@ -274,7 +303,8 @@ fn append_branch(
                 "root enumeration scope count exceeds bound",
             ));
         }
-        let (scope, bindings) = root_input(account, home, plan, branch, region.scope)?;
+        let (scope, bindings) =
+            root_input(account, home, plan, service, operation, branch, region.scope)?;
         work.try_reserve(1)?;
         work.push(WorkSpec::new(sweep.clone(), scope, None, bindings)?);
     }
@@ -371,10 +401,19 @@ fn root_input(
     account: &AccountId,
     home: &RegionId,
     plan: &CallablePlan<'_>,
+    service: &ServiceId,
+    operation: &OperationId,
     branch: Option<&ExecutionBranch>,
     region: Region,
 ) -> Result<(ScopeKey, Vec<u8>), SweepError> {
-    let mut scope = scope_key(plan, account, region)?;
+    let mut scope = ScopeKey::new(
+        account.clone(),
+        region,
+        service.clone(),
+        operation.clone(),
+        None,
+    )
+    .map_err(SweepError::from)?;
     if let Some(branch) = branch {
         scope = scope.with_branch(branch.discriminator.clone())?;
     }
@@ -454,6 +493,7 @@ fn planned_region_ref(region: &Region) -> PlannedRegion {
     }
 }
 
+#[cfg(test)]
 pub(in crate::execution) fn scope_key(
     plan: &CallablePlan<'_>,
     account: &AccountId,
@@ -531,12 +571,23 @@ pub(in crate::execution) mod tests {
         let mut unavailable_hosts = std::collections::BTreeSet::new();
         for plan in catalog.plans() {
             let start = work.len();
+            let mut host_cache = std::collections::HashMap::new();
+            let mut unavailable_cache = std::collections::HashMap::new();
             append_plan_work(&account, &home, &sweep, plan, &regions, &mut work)?;
             for root in work.iter_mut().skip(start) {
-                add_endpoint_host(&mut hosts, &catalog, &endpoints, &home, plan, root);
+                add_endpoint_host(
+                    &mut hosts,
+                    &mut host_cache,
+                    &catalog,
+                    &endpoints,
+                    &home,
+                    plan,
+                    root,
+                );
                 root.mark_region_unavailable();
                 add_endpoint_host(
                     &mut unavailable_hosts,
+                    &mut unavailable_cache,
                     &catalog,
                     &endpoints,
                     &home,
