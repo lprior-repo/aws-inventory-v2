@@ -689,8 +689,7 @@ pub(crate) mod consumer_tests {
         SavingsRow, project_savings_batch, project_savings_observation, project_savings_row,
     };
     use crate::evidence::fact::{
-        AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext,
-        Finding, ReasonCode,
+        AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, Finding, ReasonCode,
     };
     use crate::evidence::view::{
         AssessmentView, FindingView, ResourceCoverageEvidence, ResourceDenominator,
@@ -1801,5 +1800,24 @@ pub(crate) mod consumer_tests {
             assert_eq!(project_savings_batch(view, safe, &rows)?, batch);
             Ok(())
         })
+    }
+
+    pub fn redaction_withholds_account_but_retains_amount() -> Result<(), Box<dyn Error>> {
+        for case in CASES {
+            let withheld = with_live_report(false, &[case], |view, safe, findings| {
+                let valid = row(finding_for(findings, case.check)?, case)?;
+                Ok(project_savings_row(view, safe, &valid)?)
+            })?;
+            let digits = case.amount.split(',').next().unwrap_or("");
+            assert!(withheld.contains("123456789012,,USD,monthly,"));
+            assert!(!withheld.contains(digits));
+            let consented = with_live_report(true, &[case], |view, safe, findings| {
+                let valid = row(finding_for(findings, case.check)?, case)?;
+                Ok(project_savings_row(view, safe, &valid)?)
+            })?;
+            assert!(consented.contains(&format!(",{}", case.amount)));
+            assert!(!consented.contains("123456789012"));
+        }
+        Ok(())
     }
 }

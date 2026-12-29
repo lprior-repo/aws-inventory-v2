@@ -1,5 +1,5 @@
 use super::*;
-use crate::temp_state_dir::TempStateDir;
+use crate::aii06::temp_state_dir::TempStateDir;
 use inventory_assessment::iac::terraform_coverage::read_state_source;
 use std::fs;
 use std::io;

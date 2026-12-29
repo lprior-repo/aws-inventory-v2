@@ -86,7 +86,7 @@ pub(super) fn render_show(
         }
         Target::Library(subject, question) => {
             let query = library_query(library, schema, subject, question)?;
-            render::render_library_query(&query, question)
+            render::render_library_query(&query, subject, question)
         }
     };
     rendered.map_err(anyhow::Error::from)

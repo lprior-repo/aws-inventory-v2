@@ -56,7 +56,7 @@ fn contending_publisher_fails_before_staging_then_rechecks_the_upgraded_baseline
     let result = Command::new("timeout")
         .arg("10s")
         .arg(std::env::current_exe()?)
-        .args(["--exact", "profile::contending_publisher_fails_before_staging_then_rechecks_the_upgraded_baseline"])
+        .args(["--exact", "ais08::profile::contending_publisher_fails_before_staging_then_rechecks_the_upgraded_baseline"])
         .env(CHILD, directory.path())
         .output()?;
     assert!(

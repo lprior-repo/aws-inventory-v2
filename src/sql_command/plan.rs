@@ -2,6 +2,7 @@ use crate::cli::SqlArgs;
 use inventory_engine::sql::{Bounds, SqlError, validate};
 
 pub(super) const DEFAULT_DATABASE_ENV: &str = "INVENTORY_READER_DATABASE_URL";
+pub(super) const DEFAULT_POSTGRES_SQL: &str = "SELECT name, kind, region, id FROM inventory.resources ORDER BY account, region, kind, id LIMIT 50";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum DatabaseSource {
@@ -21,11 +22,15 @@ pub(super) fn prepare_query(options: SqlArgs) -> anyhow::Result<PreparedSql> {
         rows: options.limit,
         ..Bounds::default()
     };
-    validate(&options.sql)?;
+    let sql = options.sql.as_deref().unwrap_or(DEFAULT_POSTGRES_SQL);
+    validate(sql)?;
     bounds.validate()?;
-    let database = resolve_database_source(options.database, options.database_env);
+    let database = resolve_database_source(
+        options.database.map(|url| url.as_str().to_owned()),
+        options.database_env,
+    );
     Ok(PreparedSql {
-        sql: options.sql,
+        sql: sql.to_owned(),
         bounds,
         database,
     })
@@ -62,9 +67,9 @@ mod tests {
         database_env: Option<&str>,
     ) -> SqlArgs {
         SqlArgs {
-            database: database.map(str::to_owned),
+            database: database.and_then(|url| url.parse().ok()),
             database_env: database_env.map(str::to_owned),
-            sql: sql.to_owned(),
+            sql: Some(sql.to_owned()),
             limit,
             history_dir: None,
             as_of_local_ms: None,
@@ -73,6 +78,7 @@ mod tests {
             account: None,
             region: None,
             local_history: false,
+            partition: "aws".to_owned(),
         }
     }
 

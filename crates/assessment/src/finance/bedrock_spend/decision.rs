@@ -777,9 +777,7 @@ pub(super) fn aggregate<'row, 'data, 'model>(
                 .ok_or(BedrockSpendError::EmptyGroup)?,
         )
         .map_err(|error| match error {
-            super::core::SpendFoldError::EmptyGroup | super::core::SpendFoldError::InvalidGroup => {
-                BedrockSpendError::EmptyGroup
-            }
+            super::core::SpendFoldError::EmptyGroup => BedrockSpendError::EmptyGroup,
             super::core::SpendFoldError::CurrencyMismatch { row_number } => {
                 BedrockSpendError::Spend {
                     row_number,

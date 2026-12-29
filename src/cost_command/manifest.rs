@@ -57,6 +57,36 @@ pub fn validate_manifest_size(byte_len: usize, path_label: &str) -> Result<(), R
     Ok(())
 }
 
+pub fn is_manifest_name(name: &std::ffi::OsStr) -> bool {
+    name.as_encoded_bytes()
+        .ends_with(MANIFEST_SUFFIX.as_bytes())
+}
+
+pub fn select_candidates<T: AsRef<std::ffi::OsStr>>(
+    mut manifests: impl Iterator<Item = T>,
+    period: &str,
+) -> Result<T, Refusal> {
+    match (manifests.next(), manifests.next()) {
+        (Some(name), None) => Ok(name),
+        (None, _) => Err(refuse(
+            Reason::NoManifest,
+            format!(
+                "no *{MANIFEST_SUFFIX} directly under {}",
+                metadata_dir(period)
+            ),
+        )),
+        (Some(first), Some(second)) => Err(refuse(
+            Reason::AmbiguousManifest,
+            format!(
+                "{} holds more than one manifest ({}, {}, ...)",
+                metadata_dir(period),
+                first.as_ref().to_string_lossy(),
+                second.as_ref().to_string_lossy()
+            ),
+        )),
+    }
+}
+
 /// Picks the one manifest among the regular files directly in the metadata
 /// directory.
 pub fn select_manifest<'a>(names: &'a [String], period: &str) -> Result<&'a str, Refusal> {

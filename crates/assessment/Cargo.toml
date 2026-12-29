@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 [dependencies]
+aho-corasick = "1.1.5"
 idna = "1.1.0"
 inventory-core.workspace = true
 inventory-deployment.workspace = true
@@ -14,6 +15,8 @@ inventory-fleet-core.workspace = true
 blake3.workspace = true
 base16ct.workspace = true
 inventory-read.workspace = true
+inventory-sdk-runtime = { path = "../sdk-runtime" }
+inventory-wire = { path = "../wire" }
 minicbor.workspace = true
 num-bigint = "0.5.1"
 num-integer = "0.1.47"

@@ -113,7 +113,7 @@ fn render_library_query_adds_library_notes_for_every_question() -> TestResult {
     let library = InventoryLibrary::new(&schema)?;
     for question in Question::ALL {
         let query = library_query(&library, &schema, Subject::Instances, question)?;
-        let (output, code) = render_library_query(&query, question)?;
+        let (output, code) = render_library_query(&query, Subject::Instances, question)?;
         check_eq(code, ExitCode::SUCCESS)?;
         let parsed: Value = serde_json::from_str(&output)?;
         check_eq(

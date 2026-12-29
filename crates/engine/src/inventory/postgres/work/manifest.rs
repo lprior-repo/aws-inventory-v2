@@ -394,6 +394,18 @@ pub async fn load_work_scope_lineage(
     Ok(lineage::root(fingerprint, root_scope))
 }
 
+pub async fn load_work_scope_lineages(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    sweep: &SweepId,
+    work_scopes: &[Vec<u8>],
+) -> Result<Vec<Option<([u8; 32], Vec<u8>)>>, StoreError> {
+    let mut lineages = Vec::new();
+    for scope in work_scopes {
+        lineages.push(load_work_scope_lineage(tx, sweep, scope).await?);
+    }
+    Ok(lineages)
+}
+
 async fn persisted_plan_header(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     sweep: &SweepId,

@@ -108,7 +108,7 @@ async fn attempt(
             .provide_credentials()
             .await
             .map_err(|error| SdkServiceError::dispatch_failure(Box::new(error)))?;
-        sign::sign(
+        sign::sign_at(
             sign::SigningConfig {
                 signing_mode: call.signing_mode,
                 payload_header_policy: call.payload_header_policy,

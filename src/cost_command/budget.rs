@@ -40,7 +40,11 @@ impl Export {
 pub struct ExportBudget {
     rows_read: usize,
     max_rows: usize,
+    retained: u64,
 }
+
+pub const MAX_PART_ROW_GROUP_BYTES: u64 = 64 * 1024 * 1024;
+pub const MAX_RETAINED_BYTES: u64 = 32 * 1024 * 1024;
 
 impl Default for ExportBudget {
     fn default() -> Self {
@@ -53,6 +57,7 @@ impl ExportBudget {
         Self {
             rows_read: 0,
             max_rows: MAX_BILL_LINES,
+            retained: 0,
         }
     }
 
@@ -60,6 +65,7 @@ impl ExportBudget {
         Self {
             rows_read: 0,
             max_rows,
+            retained: 0,
         }
     }
 
@@ -67,6 +73,7 @@ impl ExportBudget {
         Self {
             rows_read,
             max_rows: MAX_BILL_LINES,
+            retained: 0,
         }
     }
 
@@ -74,7 +81,26 @@ impl ExportBudget {
         Self {
             rows_read,
             max_rows,
+            retained: 0,
         }
+    }
+
+    pub fn retain_row(
+        &mut self,
+        file_id: &str,
+        row: &super::projection::OwnedRow,
+    ) -> Result<(), Refusal> {
+        self.retained = self.retained.saturating_add(owned_row_bytes(row));
+        if self.retained > MAX_RETAINED_BYTES {
+            return Err(refuse(
+                Reason::UnreadablePart,
+                format!(
+                    "{file_id}: the export's projected rows retain {} bytes, above the {MAX_RETAINED_BYTES} byte bound",
+                    self.retained
+                ),
+            ));
+        }
+        Ok(())
     }
 
     pub const fn rows_read(self) -> usize {
@@ -147,6 +173,30 @@ impl ExportAssembly {
             claimed_rows: self.claimed_rows,
         }
     }
+}
+
+pub fn owned_row_bytes(row: &super::projection::OwnedRow) -> u64 {
+    const OVERHEAD: u64 = 64;
+    let text = [
+        row.line_item_type.as_deref(),
+        row.reservation_arn.as_deref(),
+        row.period_start.as_deref(),
+        row.payer_account.as_deref(),
+        row.usage_account.as_deref(),
+        row.region.as_deref(),
+        row.service.as_deref(),
+        row.usage.as_deref(),
+        row.usage_start.as_deref(),
+        row.usage_end.as_deref(),
+        row.usage_amount.as_deref(),
+        row.amount.as_deref(),
+        row.currency.as_deref(),
+        row.resource_id.as_deref(),
+    ]
+    .into_iter()
+    .map(|field| field.map_or(0_u64, |text| u64::try_from(text.len()).unwrap_or(u64::MAX)))
+    .fold(0_u64, |total, bytes| total.saturating_add(bytes));
+    text.saturating_add(OVERHEAD)
 }
 
 pub fn part_open_refusal(file_id: &str, kind: ErrorKind, detail: &str) -> Refusal {
