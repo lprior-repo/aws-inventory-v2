@@ -1,5 +1,6 @@
 use super::*;
 
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug)]
 pub(super) enum RejectedHint {
     Invalid,
@@ -55,15 +56,16 @@ impl PacingState {
         &mut self,
         hint: RetryAfter,
         now: Instant,
-    ) -> Result<(), RejectedHint> {
+    ) {
         let delay = match hint {
-            RetryAfter::Delay(delay) if delay <= Duration::from_millis(MAX_RETRY_AFTER_MS) => delay,
-            RetryAfter::Delay(_) | RetryAfter::Excessive => return Err(RejectedHint::Excessive),
-            RetryAfter::Invalid => return Err(RejectedHint::Invalid),
+            RetryAfter::Delay(delay) => delay.min(Duration::from_millis(MAX_RETRY_AFTER_MS)),
+            RetryAfter::Excessive => Duration::from_millis(MAX_RETRY_AFTER_MS),
+            RetryAfter::Invalid => return,
         };
-        let deadline = now.checked_add(delay).ok_or(RejectedHint::Excessive)?;
+        let Some(deadline) = now.checked_add(delay) else {
+            return;
+        };
         self.cooldown_until = self.cooldown_until.max(Some(deadline));
-        Ok(())
     }
 
     pub(super) fn feedback<T>(
@@ -71,19 +73,8 @@ impl PacingState {
         result: &Result<T, ApiError>,
         now: Instant,
     ) -> Result<(), ApiError> {
-        if let Err(ApiError::RetryAfter {
-            kind,
-            message,
-            retry_after,
-        }) = result
-            && let Err(reason) = self.apply_hint(*retry_after, now)
-        {
-            self.rejected = Some(reason);
-            return Err(ApiError::RetryAfterRejected(format!(
-                "{}; {kind}: {}",
-                reason.detail(),
-                bounded_message(message)
-            )));
+        if let Err(ApiError::RetryAfter { retry_after, .. }) = result {
+            self.apply_hint(*retry_after, now);
         }
         Ok(())
     }

@@ -886,7 +886,7 @@ async fn refused_origin_fails_fast_while_its_circuit_is_open() -> TestResult {
     )?;
     let rejected = connection_error(Box::new(second), &connector.telemetry);
     let mapped = crate::error::map_dispatch_error(rejected);
-    crate::check_eq(mapped.kind, crate::SdkErrorKind::Permanent)?;
+    crate::check_eq(mapped.kind, crate::SdkErrorKind::Transient)?;
     crate::check_eq(mapped.retry_after, None)?;
     ensure(
         started.elapsed() < Duration::from_millis(500),

@@ -49,6 +49,7 @@ impl CredentialError {
     fn sts_throttled(&self) -> bool {
         self.any_cause(|cause| {
             sts_operation_code(cause, STS_THROTTLE_CODES)
+                || sts_modeled_code(cause, STS_THROTTLE_CODES)
                 || cause.to_string() == CREDENTIAL_PROVIDER_THROTTLED
         })
     }
@@ -360,5 +361,26 @@ mod throttle_tests {
         ] {
             assert!(modeled(text).is_retryable(), "{text} was terminal");
         }
+    }
+
+    #[test]
+    fn modeled_sts_throttles_are_classified_with_or_without_a_message() {
+        for text in [
+            "ThrottlingException",
+            "ThrottlingException: Rate exceeded",
+            "SlowDown",
+            "RequestLimitExceeded: too many requests",
+        ] {
+            let throttled = modeled(text);
+            assert!(throttled.is_retryable(), "{text} was terminal");
+            assert!(
+                rendered_is_redacted_throttle(&throttled.into_provider()),
+                "{text} was not preserved as a throttle"
+            );
+        }
+        assert!(
+            modeled("ExpiredTokenException: the source session may refresh").is_retryable(),
+            "non-throttle modeled text was treated as a refusal"
+        );
     }
 }

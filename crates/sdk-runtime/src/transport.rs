@@ -464,7 +464,7 @@ fn connection_error(error: BoxError, telemetry: &SocketTelemetry) -> ConnectorEr
         if is_network_timeout(error.as_ref()) {
             return ConnectorError::timeout(error);
         }
-        return ConnectorError::user(error);
+        return ConnectorError::other(error, None);
     }
     if is_network_timeout(error.as_ref()) {
         telemetry.timeout();
