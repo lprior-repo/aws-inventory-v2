@@ -563,22 +563,22 @@ script_mod! {
                         OverviewColumn{
                             overview_first_1_count := OverviewCount{}
                             overview_first_1 := mod.widgets.OverviewBar{width: 22 height: 72}
-                            OverviewCaption{text: "8–30d"}
+                            OverviewCaption{text: ">7–30d"}
                         }
                         OverviewColumn{
                             overview_first_2_count := OverviewCount{}
                             overview_first_2 := mod.widgets.OverviewBar{width: 22 height: 72}
-                            OverviewCaption{text: "31–90d"}
+                            OverviewCaption{text: ">30–90d"}
                         }
                         OverviewColumn{
                             overview_first_3_count := OverviewCount{}
                             overview_first_3 := mod.widgets.OverviewBar{width: 22 height: 72}
-                            OverviewCaption{text: "91d–1y"}
+                            OverviewCaption{text: ">90–365d"}
                         }
                         OverviewColumn{
                             overview_first_4_count := OverviewCount{}
                             overview_first_4 := mod.widgets.OverviewBar{width: 22 height: 72}
-                            OverviewCaption{text: "Older"}
+                            OverviewCaption{text: ">365d"}
                         }
                     }
                 }
@@ -597,17 +597,17 @@ script_mod! {
                         OverviewColumn{
                             overview_changed_1_count := OverviewCount{}
                             overview_changed_1 := mod.widgets.OverviewBar{width: 22 height: 72}
-                            OverviewCaption{text: "2–7d"}
+                            OverviewCaption{text: ">1–7d"}
                         }
                         OverviewColumn{
                             overview_changed_2_count := OverviewCount{}
                             overview_changed_2 := mod.widgets.OverviewBar{width: 22 height: 72}
-                            OverviewCaption{text: "8–30d"}
+                            OverviewCaption{text: ">7–30d"}
                         }
                         OverviewColumn{
                             overview_changed_3_count := OverviewCount{}
                             overview_changed_3 := mod.widgets.OverviewBar{width: 22 height: 72}
-                            OverviewCaption{text: "Older"}
+                            OverviewCaption{text: ">30d"}
                         }
                     }
                 }
