@@ -206,6 +206,10 @@ fn accepted_filter_controls_reach_the_html_report() -> Result<(), Box<dyn Error>
             .as_html()
             .to_owned();
         println!("AIR17_HTML_BEGIN\n{html}\nAIR17_HTML_END");
+        assert!(html.contains("<h2>inventory</h2>"));
+        assert!(html.contains(
+            ">AWS::EC2::Instance · i-first (123456789012 / us-east-1)</li>"
+        ));
         assert!(html.contains("data-resource-account=\"123456789012\" data-resource-region=\"us-east-1\" data-resource-kind=\"AWS::EC2::Instance\" data-resource-id=\"i-first\""));
         assert!(!html.contains("data-resource-account=\"210987654321\""));
         assert!(html.contains("data-filter=\"account\" data-selection-state=\"selected\""));
@@ -302,6 +306,9 @@ fn lifecycle_filter_independently_selects_rendered_resources() -> Result<(), Box
             .as_html()
             .to_owned();
         assert!(html.contains("<option value=\"retired\" selected>retired</option>"));
+        assert!(html.contains(
+            ">s3 · DescribeInstances (210987654321 / eu-west-1) · AWS::EC2::Instance i-second</li>"
+        ));
         assert!(html.contains("data-resource-account=\"210987654321\""));
         assert!(!html.contains("data-resource-account=\"123456789012\""));
         Ok(())
