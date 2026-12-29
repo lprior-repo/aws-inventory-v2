@@ -86,9 +86,7 @@ fn push_signed(
     Ok(())
 }
 
-fn finish_signed(
-    values: &[Money],
-) -> Result<Option<Money>, CommitmentUtilizationSummaryError> {
+fn finish_signed(values: &[Money]) -> Result<Option<Money>, CommitmentUtilizationSummaryError> {
     let Some(first) = values.first() else {
         return Ok(None);
     };
@@ -131,7 +129,9 @@ impl CommitmentUtilizationSummary {
         match outcome {
             CommitmentUtilizationOutcome::Complete(value) => self.record_complete(value),
             CommitmentUtilizationOutcome::Partial(value) => self.record_partial(value),
-            CommitmentUtilizationOutcome::Unknown(reason) => self.record_unknown(reason, charge, pending),
+            CommitmentUtilizationOutcome::Unknown(reason) => {
+                self.record_unknown(reason, charge, pending)
+            }
         }
     }
 
@@ -167,7 +167,11 @@ impl CommitmentUtilizationSummary {
         pending: &mut PendingSignedTotals,
     ) -> Result<(), CommitmentUtilizationSummaryError> {
         increment(&mut self.unknown_count)?;
-        if let Some(total) = pending.unknown.iter_mut().find(|total| total.reason == reason) {
+        if let Some(total) = pending
+            .unknown
+            .iter_mut()
+            .find(|total| total.reason == reason)
+        {
             return push_signed(&mut total.charges, charge);
         }
         pending
@@ -176,7 +180,9 @@ impl CommitmentUtilizationSummary {
             .map_err(|_| CommitmentUtilizationSummaryError::AllocationFailure)?;
         let mut charges = Vec::new();
         push_signed(&mut charges, charge)?;
-        pending.unknown.push(PendingUnknownTotal { reason, charges });
+        pending
+            .unknown
+            .push(PendingUnknownTotal { reason, charges });
         Ok(())
     }
 

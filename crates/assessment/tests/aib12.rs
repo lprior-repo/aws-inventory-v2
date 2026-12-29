@@ -748,15 +748,17 @@ fn production_summary_signed_charge_totals_narrow_only_after_cancellation() {
     };
     use inventory_assessment::prices::p01::PriceError;
 
-    let a = summary_charge_with_arn(
-        1, "RIFee", "17014118346046923173168730371.5884105727", RI,
-    );
+    let a = summary_charge_with_arn(1, "RIFee", "17014118346046923173168730371.5884105727", RI);
     let b = summary_charge_with_arn(
-        2, "RIFee", "0.0000000001",
+        2,
+        "RIFee",
+        "0.0000000001",
         "arn:aws:ec2:us-east-1:123456789012:reserved-instances/ri-124",
     );
     let c = summary_charge_with_arn(
-        3, "RIFee", "-17014118346046923173168730371.5884105727",
+        3,
+        "RIFee",
+        "-17014118346046923173168730371.5884105727",
         "arn:aws:ec2:us-east-1:123456789012:reserved-instances/ri-125",
     );
     assert_eq!(a.amount().scaled_units(), i128::MAX);
@@ -766,15 +768,17 @@ fn production_summary_signed_charge_totals_narrow_only_after_cancellation() {
     let expected = Some(Money::new(1, Currency::USD));
     for windows in [None, Some(empty.as_slice())] {
         for order in [
-            [&a, &b, &c], [&a, &c, &b], [&b, &a, &c],
-            [&b, &c, &a], [&c, &a, &b], [&c, &b, &a],
+            [&a, &b, &c],
+            [&a, &c, &b],
+            [&b, &a, &c],
+            [&b, &c, &a],
+            [&c, &a, &b],
+            [&c, &b, &a],
         ] {
             let entries = order.map(|charge| (charge, windows));
-            let summary = summarize_commitment_utilization(
-                &entries,
-                CommitmentSourceCoverage::Complete,
-            )
-            .expect("representable final signed commitment sum");
+            let summary =
+                summarize_commitment_utilization(&entries, CommitmentSourceCoverage::Complete)
+                    .expect("representable final signed commitment sum");
             assert_eq!(summary.commitment_count(), 3);
             assert_eq!(summary.total_commitment_charge(), expected);
             assert_eq!(summary.complete_count(), 0);
@@ -801,16 +805,24 @@ fn production_summary_signed_charge_totals_narrow_only_after_cancellation() {
                 &[(&a, windows), (&b, windows)],
                 CommitmentSourceCoverage::Complete
             ),
-            Err(CommitmentUtilizationSummaryError::Amount(PriceError::Overflow))
+            Err(CommitmentUtilizationSummaryError::Amount(
+                PriceError::Overflow
+            ))
         ));
     }
     for mixed in [
         [(&a, None), (&b, None), (&c, Some(empty.as_slice()))],
-        [(&a, Some(empty.as_slice())), (&b, Some(empty.as_slice())), (&c, None)],
+        [
+            (&a, Some(empty.as_slice())),
+            (&b, Some(empty.as_slice())),
+            (&c, None),
+        ],
     ] {
         assert!(matches!(
             summarize_commitment_utilization(&mixed, CommitmentSourceCoverage::Complete),
-            Err(CommitmentUtilizationSummaryError::Amount(PriceError::Overflow))
+            Err(CommitmentUtilizationSummaryError::Amount(
+                PriceError::Overflow
+            ))
         ));
     }
 }
