@@ -28,6 +28,7 @@ pub(crate) fn palette_matches(query: &str, rows: &[Row]) -> Vec<PaletteItem> {
                 id: row.id.clone(),
                 account: row.account.clone(),
                 region: row.region.clone(),
+                kind: row.kind.clone(),
                 shared_id: shared.get(row.id.as_str()).copied().unwrap_or_default(),
             });
         }
@@ -102,6 +103,7 @@ mod tests {
                 id: "i-000077".to_owned(),
                 account: String::new(),
                 region: String::new(),
+                kind: String::new(),
                 shared_id: false,
             }]
         );
@@ -113,6 +115,7 @@ mod tests {
                 id: "i-000078".to_owned(),
                 account: String::new(),
                 region: String::new(),
+                kind: String::new(),
                 shared_id: false,
             }]
         );
@@ -141,6 +144,30 @@ mod tests {
             vec![
                 ("A|us-east-1|role|arn:role", true),
                 ("B|us-east-1|role|arn:role", true),
+            ]
+        );
+    }
+
+    #[test]
+    fn shared_ids_in_distinct_resource_kinds_have_distinct_captions() {
+        let mut bucket = row("events", "events");
+        bucket.account = "111".to_owned();
+        bucket.region = "us-east-1".to_owned();
+        bucket.kind = "Bucket".to_owned();
+        bucket.key = "111|us-east-1|Bucket|events".to_owned();
+        let mut queue = bucket.clone();
+        queue.kind = "Queue".to_owned();
+        queue.key = "111|us-east-1|Queue|events".to_owned();
+
+        let captions: Vec<_> = palette_matches("events", &[bucket, queue])
+            .iter()
+            .map(PaletteItem::label)
+            .collect();
+        assert_eq!(
+            captions,
+            vec![
+                "Bucket  ·  events  ·  events  ·  111 us-east-1".to_owned(),
+                "Queue  ·  events  ·  events  ·  111 us-east-1".to_owned(),
             ]
         );
     }
