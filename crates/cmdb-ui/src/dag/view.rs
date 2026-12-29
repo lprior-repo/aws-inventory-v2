@@ -16,7 +16,19 @@ pub const LARGE_LABEL_FIT_SCALE: f32 = 0.6;
 pub const GRID_FIT_MAX_SCALE: f32 = 1.25;
 
 fn bounded_max_scale(max_scale: f32) -> f32 {
-    max_scale.min(MAX_SCALE).max(MIN_SCALE)
+    if !max_scale.is_finite() {
+        if max_scale.is_sign_negative() {
+            MIN_SCALE
+        } else {
+            MAX_SCALE
+        }
+    } else if max_scale < MIN_SCALE {
+        MIN_SCALE
+    } else if max_scale > MAX_SCALE {
+        MAX_SCALE
+    } else {
+        max_scale
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
