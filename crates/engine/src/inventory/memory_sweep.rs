@@ -324,12 +324,12 @@ impl Active {
             }
         };
         let (repeated_token, kept) = self.queue.advance(&item.page, item.keep_ms)?;
-        let result = CommitResult {
-            stats: ChangeStats::default(),
-            next_generation: (!item.page.done && !repeated_token)
-                .then_some(item.page.lease.generation()),
+        let result = CommitResult::page_outcome(
+            ChangeStats::default(),
+            item.page.lease.generation(),
+            item.page.done,
             repeated_token,
-        };
+        );
         staged.commit();
         self.lease_fences.extend(fence);
         Ok((result, kept))

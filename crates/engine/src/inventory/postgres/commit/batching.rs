@@ -248,17 +248,13 @@ impl Collect for Many {
 }
 
 impl Outcome {
-    fn result(&self, page: &PageCommit) -> CommitResult {
-        CommitResult {
-            stats: self.stats,
-            next_generation: (!page.done && !self.repeated_token)
-                .then_some(page.lease.generation()),
-            repeated_token: self.repeated_token,
-        }
-    }
-
     pub fn owned(self, page: PageCommit) -> (CommitResult, Option<WorkLease>) {
-        let result = self.result(&page);
+        let result = CommitResult::page_outcome(
+            self.stats,
+            page.lease.generation(),
+            page.done,
+            self.repeated_token,
+        );
         let kept = self
             .keep_until
             .map(|until| page.lease.continued(page.next_token, until));

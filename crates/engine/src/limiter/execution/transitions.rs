@@ -1,6 +1,20 @@
 use super::*;
 use proptest::prelude::*;
 
+#[test]
+fn timing_window_closes_once_at_full_precision() {
+    let start = Instant::now();
+    let elapsed = Duration::from_nanos(123_456);
+    let end = start.checked_add(elapsed).unwrap_or(start);
+    let mut window = TimingWindow(Some(start));
+    assert_eq!(window.close_at(end), Some(elapsed));
+    assert_eq!(window.close_at(end), None);
+    assert_eq!(
+        TimingWindow(Some(end)).close_at(start),
+        Some(Duration::ZERO)
+    );
+}
+
 proptest! {
     #[test]
     fn mixed_failures_use_independent_budgets(limit in 1..=MAX_ATTEMPTS, ceiling in 1..=MAX_DURATION_MS, events in prop::collection::vec(0u8..3, 1..30)) {

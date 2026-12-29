@@ -109,7 +109,17 @@ enum TimingPhase {
 struct TimingSample<'a> {
     observer: &'a dyn ExecutionTimingObserver,
     phase: TimingPhase,
-    started: Option<Instant>,
+    window: TimingWindow,
+}
+
+struct TimingWindow(Option<Instant>);
+
+impl TimingWindow {
+    fn close_at(&mut self, now: Instant) -> Option<Duration> {
+        self.0
+            .take()
+            .map(|start| now.saturating_duration_since(start))
+    }
 }
 
 impl<'a> TimingSample<'a> {
@@ -117,19 +127,18 @@ impl<'a> TimingSample<'a> {
         observer.map(|observer| Self {
             observer,
             phase,
-            started: Some(Instant::now()),
+            window: TimingWindow(Some(Instant::now())),
         })
     }
 
     fn finish(mut self, succeeded: bool) {
-        let Some(started) = self.started.take() else {
-            return;
-        };
-        let elapsed = started.elapsed();
-        self.record(elapsed, succeeded);
+        self.record(succeeded);
     }
 
-    fn record(&self, elapsed: Duration, succeeded: bool) {
+    fn record(&mut self, succeeded: bool) {
+        let Some(elapsed) = self.window.close_at(Instant::now()) else {
+            return;
+        };
         match self.phase {
             TimingPhase::Admission => self.observer.internal_admission(elapsed),
             TimingPhase::Attempt => self.observer.attempt_elapsed(elapsed, succeeded),
@@ -140,8 +149,8 @@ impl<'a> TimingSample<'a> {
 
 impl Drop for TimingSample<'_> {
     fn drop(&mut self) {
-        if let Some(started) = self.started.take() {
-            self.record(started.elapsed(), false);
+        if self.window.0.is_some() {
+            self.record(false);
         }
     }
 }
