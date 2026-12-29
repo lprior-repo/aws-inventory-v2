@@ -46,6 +46,14 @@ pub(crate) struct ReadSession<'a> {
     deadline: Instant,
 }
 
+fn redacted_endpoint(endpoint: &str) -> String {
+    let Some((scheme, rest)) = endpoint.split_once("://") else {
+        return endpoint.to_owned();
+    };
+    let host = rest.rsplit_once('@').map_or(rest, |(_, host)| host);
+    format!("{scheme}://{host}")
+}
+
 impl FalkorDb {
     pub fn connect(endpoint: &str, graph: &str) -> Result<Self, GraphError> {
         if graph.is_empty() || graph.len() > 128 || graph.chars().any(char::is_control) {
@@ -55,7 +63,7 @@ impl FalkorDb {
             client: redis::Client::open(endpoint)?,
             graph: graph.to_owned(),
             requests: Semaphore::new(16),
-            endpoint: endpoint.to_owned(),
+            endpoint: redacted_endpoint(endpoint),
             claims: Mutex::new(()),
             session: Mutex::new(None),
         })
