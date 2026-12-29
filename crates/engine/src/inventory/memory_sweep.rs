@@ -162,41 +162,9 @@ impl MemorySweep {
                 "sweep plan does not match memory catalog",
             ));
         }
-        let started_at_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(|_| StoreError::Invalid("system clock precedes the Unix epoch"))?
-            .as_millis();
-        let started_at_ms = i64::try_from(started_at_ms)
-            .map_err(|_| StoreError::Invalid("system clock exceeds lease range"))?;
+        let started_at_ms = now_ms()?;
         let mut state = self.lock()?;
-        if let Some(active) = state.as_ref() {
-            return if &active.sweep == sweep && active.plan.as_ref() == plan {
-                Ok(())
-            } else if &active.sweep == sweep {
-                Err(StoreError::Invalid("memory sweep plan does not match"))
-            } else {
-                Err(StoreError::ActiveSweepConflict)
-            };
-        }
-        let queue = Queue::new(
-            sweep.clone(),
-            self.account.clone(),
-            self.limits.queue_scopes.get(),
-            self.limits.queue_tokens.get(),
-            self.limits.queue_bytes.get(),
-        )?;
-        *state = Some(Active {
-            sweep: sweep.clone(),
-            started_at_ms,
-            plan: plan.cloned(),
-            queue,
-            stage: StagedWork::new(self.account.clone(), sweep.clone(), self.limits.stage),
-            seeds: Vec::new(),
-            lease_fences: Vec::new(),
-            seed_items: 0,
-            seed_bytes: 0,
-        });
-        Ok(())
+        Active::start_at(&mut state, sweep, account, plan, self.limits, started_at_ms)
     }
 
     pub fn new(
@@ -263,7 +231,7 @@ impl MemorySweep {
 
     fn page(
         &self,
-        mut page: PageCommit,
+        page: PageCommit,
         expected_children: Option<Vec<inventory_core::inventory::ScopeKey>>,
         keep_ms: Option<i64>,
     ) -> Result<(CommitResult, Option<WorkLease>), StoreError> {
@@ -275,44 +243,133 @@ impl MemorySweep {
         self.active(&sweep, |active| {
             // The scheduler treats a stale lease as a benign lost race. Do
             // not put a sound staged prefix at risk for that rejected item.
-            let (lease, fence) = active.prepare_lease(&page.lease, page.observed_at_ms)?;
-            page.lease = lease;
-            let item = BatchCommit { page, keep_ms };
-            let staged_item = if let Some(expected_children) = &expected_children {
-                WorkCommit::PageWithExpectedChildren {
-                    item,
-                    expected_children: expected_children.clone(),
-                }
-            } else {
-                WorkCommit::Page(item)
-            };
-            let staged = active
-                .stage
-                .prepare(staged_item, &self.cancel)
-                .map_err(stage_error)?;
-            let item = match staged.item() {
-                WorkCommit::Page(item) | WorkCommit::PageWithExpectedChildren { item, .. } => item,
-                WorkCommit::Finish(_) => {
-                    return Err(StoreError::Invalid("memory stage work kind mismatch"));
-                }
-            };
-            let (repeated_token, kept) = active.queue.advance(&item.page, item.keep_ms)?;
-            let result = CommitResult {
-                // A RAM trace has not mutated any durable resource rows. Report
-                // durable write statistics from publication, not collection.
-                stats: ChangeStats::default(),
-                next_generation: (!item.page.done && !repeated_token)
-                    .then_some(item.page.lease.generation()),
-                repeated_token,
-            };
-            staged.commit();
-            active.lease_fences.extend(fence);
-            Ok((result, kept))
+            active.page(page, expected_children, keep_ms, &self.cancel)
         })
     }
 }
 
+fn now_ms() -> Result<i64, StoreError> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| StoreError::Invalid("system clock precedes the Unix epoch"))?;
+    i64::try_from(now.as_millis())
+        .map_err(|_| StoreError::Invalid("system clock exceeds lease range"))
+}
+
 impl Active {
+    fn start_at(
+        state: &mut Option<Self>,
+        sweep: &SweepId,
+        account: &AccountId,
+        plan: Option<&SweepPlan>,
+        limits: MemorySweepLimits,
+        started_at_ms: i64,
+    ) -> Result<(), StoreError> {
+        if let Some(active) = state.as_ref() {
+            return if &active.sweep == sweep && active.plan.as_ref() == plan {
+                Ok(())
+            } else if &active.sweep == sweep {
+                Err(StoreError::Invalid("memory sweep plan does not match"))
+            } else {
+                Err(StoreError::ActiveSweepConflict)
+            };
+        }
+        let queue = Queue::new(
+            sweep.clone(),
+            account.clone(),
+            limits.queue_scopes.get(),
+            limits.queue_tokens.get(),
+            limits.queue_bytes.get(),
+        )?;
+        *state = Some(Active {
+            sweep: sweep.clone(),
+            started_at_ms,
+            plan: plan.cloned(),
+            queue,
+            stage: StagedWork::new(account.clone(), sweep.clone(), limits.stage),
+            seeds: Vec::new(),
+            lease_fences: Vec::new(),
+            seed_items: 0,
+            seed_bytes: 0,
+        });
+        Ok(())
+    }
+
+    fn page(
+        &mut self,
+        mut page: PageCommit,
+        expected_children: Option<Vec<inventory_core::inventory::ScopeKey>>,
+        keep_ms: Option<i64>,
+        cancel: &CancellationToken,
+    ) -> Result<(CommitResult, Option<WorkLease>), StoreError> {
+        let (lease, fence) = self.prepare_lease(&page.lease, page.observed_at_ms)?;
+        page.lease = lease;
+        let item = BatchCommit { page, keep_ms };
+        let staged_item = if let Some(expected_children) = expected_children {
+            WorkCommit::PageWithExpectedChildren {
+                item,
+                expected_children,
+            }
+        } else {
+            WorkCommit::Page(item)
+        };
+        let staged = self
+            .stage
+            .prepare(staged_item, cancel)
+            .map_err(stage_error)?;
+        let item = match staged.item() {
+            WorkCommit::Page(item) | WorkCommit::PageWithExpectedChildren { item, .. } => item,
+            WorkCommit::Finish(_) => {
+                return Err(StoreError::Invalid("memory stage work kind mismatch"));
+            }
+        };
+        let (repeated_token, kept) = self.queue.advance(&item.page, item.keep_ms)?;
+        let result = CommitResult {
+            stats: ChangeStats::default(),
+            next_generation: (!item.page.done && !repeated_token)
+                .then_some(item.page.lease.generation()),
+            repeated_token,
+        };
+        staged.commit();
+        self.lease_fences.extend(fence);
+        Ok((result, kept))
+    }
+
+    fn finish(
+        &mut self,
+        lease: WorkLease,
+        outcome: ScopeOutcome,
+        observed_at_ms: i64,
+        detail: Option<&str>,
+        cancel: &CancellationToken,
+    ) -> Result<ChangeStats, StoreError> {
+        let (lease, fence) = self.prepare_lease(&lease, observed_at_ms)?;
+        let staged = self
+            .stage
+            .prepare(
+                WorkCommit::Finish(ScopeFinish {
+                    lease,
+                    outcome,
+                    observed_at_ms,
+                    detail: detail.map(str::to_owned),
+                }),
+                cancel,
+            )
+            .map_err(stage_error)?;
+        let WorkCommit::Finish(item) = staged.item() else {
+            return Err(StoreError::Invalid("memory stage work kind mismatch"));
+        };
+        self.queue.finish(
+            &item.lease,
+            item.observed_at_ms,
+            item.outcome,
+            item.detail.as_deref(),
+        )?;
+        staged.commit();
+        self.lease_fences.extend(fence);
+        Ok(ChangeStats::default())
+    }
+
     fn prepare_lease(
         &mut self,
         lease: &WorkLease,
@@ -409,5 +466,38 @@ fn stage_error(error: StageError) -> StoreError {
         StageError::Payload => StoreError::Invalid("memory sweep staged byte budget exceeded"),
         StageError::Capacity(_) => StoreError::Invalid("memory sweep staging allocation failed"),
         StageError::InvalidItem(error) => error,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeated_start_preserves_original_time_and_rejects_foreign_sweep() {
+        let run = || -> Result<bool, StoreError> {
+            let account = AccountId::parse("123456789012")?;
+            let sweep = SweepId::new("initial".into())?;
+            let other = SweepId::new("foreign".into())?;
+            let one = NonZeroUsize::MIN;
+            let limits = MemorySweepLimits {
+                queue_scopes: one,
+                queue_tokens: one,
+                queue_bytes: one,
+                stage: StageLimits {
+                    items: one,
+                    payload_bytes: one,
+                },
+                seed_items: one,
+                seed_bytes: one,
+            };
+            let mut state = None;
+            Active::start_at(&mut state, &sweep, &account, None, limits, 7)?;
+            Active::start_at(&mut state, &sweep, &account, None, limits, 12)?;
+            let conflict = Active::start_at(&mut state, &other, &account, None, limits, 15);
+            Ok(matches!(conflict, Err(StoreError::ActiveSweepConflict))
+                && state.is_some_and(|active| active.started_at_ms == 7 && active.sweep == sweep))
+        };
+        assert!(matches!(run(), Ok(true)));
     }
 }

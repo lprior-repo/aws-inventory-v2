@@ -532,3 +532,28 @@ fn merging_accumulators_checks_cumulative_limits_without_changing_receiver() -> 
     assert_eq!(left, admitted);
     Ok(())
 }
+
+#[test]
+fn partitions_preserve_order_and_reject_invalid_singletons() {
+    let input = (0..=MAX_COMMIT_BATCH_PAGES)
+        .map(finish)
+        .collect::<Result<Vec<_>, _>>();
+    assert!(input.is_ok_and(|mut items| {
+        let valid = BatchCounts::partition_work(&items).is_ok_and(|parts| {
+            parts
+                .iter()
+                .map(|part| part.len())
+                .eq([MAX_COMMIT_BATCH_PAGES, 1])
+                && parts
+                    .into_iter()
+                    .flatten()
+                    .zip(&items)
+                    .all(|(a, b)| std::ptr::eq(a, b))
+        });
+        let Some(WorkCommit::Finish(last)) = items.last_mut() else {
+            return false;
+        };
+        last.observed_at_ms = -1;
+        valid && BatchCounts::partition_work(&items).is_err()
+    }));
+}

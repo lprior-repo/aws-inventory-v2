@@ -66,19 +66,7 @@ impl StagedWork {
     ) -> Result<PreparedStage<'_>, StageError> {
         let mut open = self.open.take().ok_or(StageError::Closed)?;
         check_cancel(cancel)?;
-        if open.items.len() == self.limits.items.get() {
-            return Err(StageError::Items);
-        }
-        if !self.permits(&item) {
-            return Err(StageError::ForeignWork);
-        }
-        let mut item_counts = BatchCounts::default();
-        item_counts.try_add_work(&item)?;
-        open.payload_bytes = open
-            .payload_bytes
-            .checked_add(item_counts.payload_bytes())
-            .filter(|bytes| *bytes <= self.limits.payload_bytes.get())
-            .ok_or(StageError::Payload)?;
+        open.payload_bytes = self.admitted_payload(&open, &item)?;
         if open.items.len() == open.items.capacity() {
             let goal = open
                 .items
@@ -110,6 +98,21 @@ impl StagedWork {
         let open = self.open.ok_or(StageError::Closed)?;
         check_cancel(cancel)?;
         Ok(open.items)
+    }
+
+    fn admitted_payload(&self, open: &Open, item: &WorkCommit) -> Result<usize, StageError> {
+        if open.items.len() == self.limits.items.get() {
+            return Err(StageError::Items);
+        }
+        if !self.permits(item) {
+            return Err(StageError::ForeignWork);
+        }
+        let mut item_counts = BatchCounts::default();
+        item_counts.try_add_work(item)?;
+        open.payload_bytes
+            .checked_add(item_counts.payload_bytes())
+            .filter(|bytes| *bytes <= self.limits.payload_bytes.get())
+            .ok_or(StageError::Payload)
     }
 
     fn permits(&self, item: &WorkCommit) -> bool {

@@ -62,6 +62,29 @@ pub(super) enum LeaseChange {
     Renew { previous_until: i64, until: i64 },
 }
 
+fn lease_change(
+    generation: i64,
+    previous: i64,
+    retained_until: Option<i64>,
+    until: i64,
+) -> Option<LeaseChange> {
+    let retained = retained_until.is_some();
+    if generation > previous.saturating_add(i64::from(!retained)) {
+        Some(LeaseChange::Reclaim { previous, retained })
+    } else {
+        retained_until
+            .filter(|&prior| prior < until)
+            .map(|previous_until| LeaseChange::Renew {
+                previous_until,
+                until,
+            })
+    }
+}
+
+fn expired_at(deadline: i64, now: i64) -> bool {
+    deadline <= now
+}
+
 impl Queue {
     pub(super) fn new(
         sweep: SweepId,
@@ -164,6 +187,52 @@ impl Queue {
     // The durable queue prioritizes (last_complete, early_start DESC, md5(scope_key)::uuid,
     // scope_key). Within each priority, expired and ready work compete by
     // the same stable digest order. Claims return in that deterministic order.
+    fn claim_candidates(
+        &mut self,
+        now: i64,
+        limit: usize,
+    ) -> Result<BTreeSet<OrderKey>, StoreError> {
+        let clock_regressed = now < self.high_water_now;
+        self.high_water_now = self.high_water_now.max(now);
+        while self
+            .by_expiry
+            .first()
+            .is_some_and(|(deadline, _)| expired_at(*deadline, now))
+        {
+            let (_, key) = self
+                .by_expiry
+                .pop_first()
+                .ok_or(StoreError::Invalid("memory expiry index drift"))?;
+            let entry = self
+                .entries
+                .get(&key)
+                .ok_or(StoreError::Invalid("memory queue index drift"))?;
+            self.expired.insert((entry.priority, key));
+        }
+        let mut chosen: BTreeSet<_> = self.ready.iter().take(limit).cloned().collect();
+        let expired: Vec<_> = if clock_regressed {
+            self.expired
+                .iter()
+                .filter(|(_, key)| {
+                    self.leased
+                        .get(key)
+                        .is_some_and(|deadline| expired_at(*deadline, now))
+                })
+                .take(limit)
+                .cloned()
+                .collect()
+        } else {
+            self.expired.iter().take(limit).cloned().collect()
+        };
+        for order_key in &expired {
+            chosen.insert(order_key.clone());
+            if chosen.len() > limit {
+                chosen.pop_last();
+            }
+        }
+        Ok(chosen)
+    }
+
     pub(super) fn claim(
         &mut self,
         sweep: &SweepId,
@@ -183,44 +252,7 @@ impl Queue {
             .checked_add(keep_interval(lease_ms)?)
             .ok_or(StoreError::Invalid("lease interval overflow"))?;
         let limit = usize::from(limit);
-        let clock_regressed = now < self.high_water_now;
-        self.high_water_now = self.high_water_now.max(now);
-        while self
-            .by_expiry
-            .first()
-            .is_some_and(|(deadline, _)| *deadline <= now)
-        {
-            let (_, key) = self
-                .by_expiry
-                .pop_first()
-                .ok_or(StoreError::Invalid("memory expiry index drift"))?;
-            let entry = self
-                .entries
-                .get(&key)
-                .ok_or(StoreError::Invalid("memory queue index drift"))?;
-            self.expired.insert((entry.priority, key));
-        }
-        let mut chosen: BTreeSet<_> = self.ready.iter().take(limit).cloned().collect();
-        let expired: Vec<_> = if clock_regressed {
-            self.expired
-                .iter()
-                .filter(|(_, key)| {
-                    self.leased
-                        .get(key)
-                        .is_some_and(|deadline| *deadline <= now)
-                })
-                .take(limit)
-                .cloned()
-                .collect()
-        } else {
-            self.expired.iter().take(limit).cloned().collect()
-        };
-        for order_key in &expired {
-            chosen.insert(order_key.clone());
-            if chosen.len() > limit {
-                chosen.pop_last();
-            }
-        }
+        let chosen = self.claim_candidates(now, limit)?;
         let depth = if with_depth {
             Some(self.pending()?)
         } else {
@@ -426,19 +458,12 @@ impl Queue {
             .get(&key)
             .copied()
             .ok_or(StoreError::StaleLease)?;
-        let retained = entry.retained_until.is_some();
-        let previous = entry.committed_generation;
-        let change = if entry.generation > previous.saturating_add(i64::from(!retained)) {
-            Some(LeaseChange::Reclaim { previous, retained })
-        } else {
-            entry
-                .retained_until
-                .filter(|&prior| prior < until)
-                .map(|previous_until| LeaseChange::Renew {
-                    previous_until,
-                    until,
-                })
-        };
+        let change = lease_change(
+            entry.generation,
+            entry.committed_generation,
+            entry.retained_until,
+            until,
+        );
         let fence = change.map(|change| LeaseFence {
             offset,
             generation: entry.generation,
@@ -488,7 +513,7 @@ impl Queue {
             || entry.work.token.as_deref() != lease.token()
             || entry.work.bindings != lease.bindings()
             || entry.work.context != lease.context()
-            || at.is_some_and(|at| current_until.is_some_and(|until| at >= until))
+            || at.is_some_and(|at| current_until.is_some_and(|until| expired_at(until, at)))
         {
             return Err(StoreError::StaleLease);
         }

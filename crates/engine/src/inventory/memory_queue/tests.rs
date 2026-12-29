@@ -482,3 +482,38 @@ fn cold_chain_precedes_scope_order_in_a_claim_batch_and_after_expiry() -> TestRe
     }
     Ok(())
 }
+
+#[test]
+fn retained_reclaim_takes_precedence_over_renewal() {
+    assert!(matches!(
+        lease_change(2, 1, Some(10), 20),
+        Some(LeaseChange::Reclaim {
+            previous: 1,
+            retained: true
+        })
+    ));
+    assert!(lease_change(2, 1, None, 20).is_none());
+    assert!(matches!(
+        lease_change(1, 1, Some(10), 20),
+        Some(LeaseChange::Renew {
+            previous_until: 10,
+            until: 20
+        })
+    ));
+}
+
+proptest::proptest! {
+    #[test]
+    fn claim_reclaims_at_deadline_only(start in 0i64..10000, elapsed in 0i64..41) {
+        let run = || -> Result<bool, StoreError> {
+            let mut queue = fixture(1, 1, 4096)?;
+            queue.seed(&[work(&queue, "List", None)?])?;
+            let first = claim_one(&mut queue, start)?;
+            let now = start.saturating_add(elapsed);
+            let live = queue.live(&first, Some(now)).is_ok();
+            let claimed = queue.claim(&queue.sweep.clone(), now, 20, 1, false)?;
+            Ok(live == (elapsed < 20) && claimed.is_empty() == live && claimed.iter().all(|lease| lease.generation() == 2))
+        };
+        proptest::prop_assert!(matches!(run(), Ok(true)));
+    }
+}
