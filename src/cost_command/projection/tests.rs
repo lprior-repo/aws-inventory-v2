@@ -349,28 +349,6 @@ fn rounded_costs_are_flagged_and_timestamps_read_from_plain_int64() -> Result<()
 }
 
 #[test]
-fn misordered_same_type_fields_are_unreadable() -> Result<(), Reason> {
-    let projection = plan(&[], &[])?;
-    let mut fields = row_with(&[]).into_columns();
-    let amount = fields
-        .iter()
-        .position(|(name, _)| name == "line_item_unblended_cost")
-        .ok_or(Reason::UnreadablePart)?;
-    let usage = fields
-        .iter()
-        .position(|(name, _)| name == "line_item_usage_amount")
-        .ok_or(Reason::UnreadablePart)?;
-    fields.swap(amount, usage);
-    assert_eq!(
-        project_row(&Row::new(fields), &projection, "2026-01", 9, "part")
-            .map(|_| ())
-            .map_err(|refusal| refusal.reason),
-        Err(Reason::UnreadablePart)
-    );
-    Ok(())
-}
-
-#[test]
 fn a_row_with_the_wrong_shape_is_unreadable() -> Result<(), Reason> {
     let projection = plan(&[], &[])?;
     let short = Row::new(vec![(
@@ -456,6 +434,28 @@ fn values_must_carry_the_unit_their_column_declares() -> Result<(), Reason> {
     );
     assert_eq!(
         read(row(Field::TimestampMillis(JAN))).map(|_| ()),
+        Err(Reason::UnreadablePart)
+    );
+    Ok(())
+}
+
+#[test]
+fn misordered_same_type_fields_are_unreadable() -> Result<(), Reason> {
+    let projection = plan(&[], &[])?;
+    let mut fields = row_with(&[]).into_columns();
+    let amount = fields
+        .iter()
+        .position(|(name, _)| name == "line_item_unblended_cost")
+        .ok_or(Reason::UnreadablePart)?;
+    let usage = fields
+        .iter()
+        .position(|(name, _)| name == "line_item_usage_amount")
+        .ok_or(Reason::UnreadablePart)?;
+    fields.swap(amount, usage);
+    assert_eq!(
+        project_row(&Row::new(fields), &projection, "2026-01", 9, "part")
+            .map(|_| ())
+            .map_err(|refusal| refusal.reason),
         Err(Reason::UnreadablePart)
     );
     Ok(())
