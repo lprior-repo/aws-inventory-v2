@@ -50,7 +50,7 @@ path = "tests/aiq06.rs"
 
 [[test]]
 name = "aio22"
-path = "../../tests/aio22.rs"
+path = "tests/aio22.rs"
 
 [[test]]
 name = "aib20"

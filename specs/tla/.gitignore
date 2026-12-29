@@ -3,3 +3,5 @@
 *_TTrace_*.bin
 states/
 *.st
+*.log
+run_*.txt

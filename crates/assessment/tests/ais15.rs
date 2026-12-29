@@ -26,7 +26,7 @@ mod child_bounds;
 #[path = "../../engine/tests/postgres_support/mod.rs"]
 mod catalog;
 
-#[path = "../../../tests/ais15/replay.rs"]
+#[path = "ais15/replay.rs"]
 mod replay;
 
 fn resource(id: &str) -> Result<ResourceKey, Box<dyn std::error::Error>> {
