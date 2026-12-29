@@ -556,8 +556,8 @@ mod tests {
                 super::push_pending(&mut total_overflow, class, Money::new(value, Currency::USD))
                     .map_err(|error| debug(&error))?;
             }
-            let result = super::materialize_pending(total_overflow)
-                .map_err(|error| debug(&error))?;
+            let result =
+                super::materialize_pending(total_overflow).map_err(|error| debug(&error))?;
             assert_eq!(result.total(), Err(PriceError::Overflow));
         }
 
