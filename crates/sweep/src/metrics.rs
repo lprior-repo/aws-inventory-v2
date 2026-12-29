@@ -182,6 +182,64 @@ impl PartialOrd for HeapScope {
 
 const SLOW_SCOPE_LIMIT: usize = 10;
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct MetricsState {
+    pub(crate) decode_ns: u64,
+    pub(crate) store_commit_ns: u64,
+    pub(crate) store_commits: u64,
+    pub(crate) claims: u64,
+    pub(crate) claim_calls: u64,
+    pub(crate) claim_empty: u64,
+    pub(crate) claim_reserve_ns: u64,
+    pub(crate) claim_store_ns: u64,
+    pub(crate) child_requests_skipped: u64,
+}
+
+#[allow(dead_code)]
+impl MetricsState {
+    pub(crate) fn record_decoded(&mut self, duration: std::time::Duration) {
+        self.decode_ns = self.decode_ns.saturating_add(duration_ns(duration));
+    }
+
+    pub(crate) fn record_commit(&mut self, duration: std::time::Duration, succeeded: bool) {
+        self.store_commit_ns = self.store_commit_ns.saturating_add(duration_ns(duration));
+        if succeeded {
+            self.store_commits = self.store_commits.saturating_add(1);
+        }
+    }
+
+    pub(crate) fn record_claim(
+        &mut self,
+        leases: u64,
+        reserve: std::time::Duration,
+        store: std::time::Duration,
+        empty: bool,
+    ) {
+        self.claims = self.claims.saturating_add(leases);
+        self.claim_calls = self.claim_calls.saturating_add(1);
+        self.claim_empty = self.claim_empty.saturating_add(u64::from(empty));
+        self.claim_reserve_ns = self.claim_reserve_ns.saturating_add(duration_ns(reserve));
+        self.claim_store_ns = self.claim_store_ns.saturating_add(duration_ns(store));
+    }
+
+    pub(crate) fn record_skipped_children(&mut self, count: u64) {
+        self.child_requests_skipped = self.child_requests_skipped.saturating_add(count);
+    }
+
+    fn publish(&self, metrics: &mut SweepMetrics) {
+        metrics.decode_ns = self.decode_ns;
+        metrics.store_commit_ns = self.store_commit_ns;
+        metrics.store_commits = self.store_commits;
+        metrics.pages = self.store_commits;
+        metrics.claims = self.claims;
+        metrics.claim_calls = self.claim_calls;
+        metrics.claim_empty = self.claim_empty;
+        metrics.claim_reserve_ns = self.claim_reserve_ns;
+        metrics.claim_store_ns = self.claim_store_ns;
+        metrics.child_requests_skipped = self.child_requests_skipped;
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Accumulators {
     decode_ns: AtomicU64,
@@ -366,16 +424,18 @@ impl Accumulators {
     }
 
     fn snapshot(&self, metrics: &mut SweepMetrics) {
-        metrics.decode_ns = self.decode_ns.load(Ordering::Relaxed);
-        metrics.store_commit_ns = self.store_commit_ns.load(Ordering::Relaxed);
-        metrics.store_commits = self.store_commits.load(Ordering::Relaxed);
-        metrics.pages = metrics.store_commits;
-        metrics.claims = self.claims.load(Ordering::Relaxed);
-        metrics.claim_calls = self.claim_calls.load(Ordering::Relaxed);
-        metrics.claim_empty = self.claim_empty.load(Ordering::Relaxed);
-        metrics.claim_reserve_ns = self.claim_reserve_ns.load(Ordering::Relaxed);
-        metrics.claim_store_ns = self.claim_store_ns.load(Ordering::Relaxed);
-        metrics.child_requests_skipped = self.child_requests_skipped.load(Ordering::Relaxed);
+        let state = MetricsState {
+            decode_ns: self.decode_ns.load(Ordering::Relaxed),
+            store_commit_ns: self.store_commit_ns.load(Ordering::Relaxed),
+            store_commits: self.store_commits.load(Ordering::Relaxed),
+            claims: self.claims.load(Ordering::Relaxed),
+            claim_calls: self.claim_calls.load(Ordering::Relaxed),
+            claim_empty: self.claim_empty.load(Ordering::Relaxed),
+            claim_reserve_ns: self.claim_reserve_ns.load(Ordering::Relaxed),
+            claim_store_ns: self.claim_store_ns.load(Ordering::Relaxed),
+            child_requests_skipped: self.child_requests_skipped.load(Ordering::Relaxed),
+        };
+        state.publish(metrics);
         metrics.phase_timing = phase_snapshot(&self.phases);
         metrics.slowest_scopes = slowest_scopes(&self.scope_calls);
         metrics.phase_histograms = phase_histograms(&self.scope_calls);
@@ -726,7 +786,7 @@ fn add(counter: &AtomicU64, amount: u64) {
 
 #[cfg(test)]
 mod scope_timing_tests {
-    use super::{Accumulators, slowest_scopes};
+    use super::{slowest_scopes, Accumulators};
 
     #[test]
     fn scope_timings_aggregate_calls_and_keep_only_the_slowest_ten() {

@@ -228,11 +228,9 @@ fn given_collection_when_response_and_commit_happen_then_phase_timestamps_are_re
         phases.as_ref().map(|timing| timing.catalog_loaded_ms),
         Some(42)
     );
-    assert!(
-        phases
-            .as_ref()
-            .is_some_and(|p| p.last_aws_response_ms.is_some())
-    );
+    assert!(phases
+        .as_ref()
+        .is_some_and(|p| p.last_aws_response_ms.is_some()));
     assert!(phases.as_ref().is_some_and(|p| p.final_commit_ms.is_some()));
 }
 
@@ -333,10 +331,9 @@ fn tied_scope_timings_are_deterministic_across_workers() {
             .collect::<Vec<_>>(),
         ["k", "j", "i", "h", "g", "f", "e", "d", "c", "b"]
     );
-    assert!(
-        rows.iter()
-            .all(|row| (row.wall_ns, row.pages, row.retries) == (400, 4, 8))
-    );
+    assert!(rows
+        .iter()
+        .all(|row| (row.wall_ns, row.pages, row.retries) == (400, 4, 8)));
 }
 
 #[test]

@@ -72,18 +72,10 @@ impl Progress {
         }
     }
     pub(crate) fn queue(&self, pending: Option<u64>, in_flight: usize) {
-        if self.sender.is_none() {
-            return;
-        }
-        let Some(pending) = pending else { return };
-        let Ok(in_flight) = u32::try_from(in_flight) else {
-            tracing::error!(in_flight, "scheduler exceeds progress counter range");
+        let Some(event) = queue_event(pending, in_flight) else {
             return;
         };
-        self.emit(|| ProgressEvent::Queue {
-            pending: pending.saturating_sub(u64::from(in_flight)),
-            in_flight,
-        });
+        self.emit(|| event);
     }
 
     pub(crate) fn finish(&self, mut summary: SweepSummary) -> SweepSummary {
@@ -99,10 +91,26 @@ impl Progress {
         if !self.enabled() {
             return;
         }
-        if let Some(outcome) = scope_outcome(&summary.outcomes) {
-            self.emit(|| ProgressEvent::Scope { outcome });
+        if let Some(event) = scope_event(&summary.outcomes) {
+            self.emit(|| event);
         }
     }
+}
+
+fn queue_event(pending: Option<u64>, in_flight: usize) -> Option<ProgressEvent> {
+    let pending = pending?;
+    let Ok(in_flight) = u32::try_from(in_flight) else {
+        tracing::error!(in_flight, "scheduler exceeds progress counter range");
+        return None;
+    };
+    Some(ProgressEvent::Queue {
+        pending: pending.saturating_sub(u64::from(in_flight)),
+        in_flight,
+    })
+}
+
+fn scope_event(outcomes: &crate::ScopeOutcomes) -> Option<ProgressEvent> {
+    scope_outcome(outcomes).map(|outcome| ProgressEvent::Scope { outcome })
 }
 
 fn scope_outcome(outcomes: &crate::ScopeOutcomes) -> Option<ScopeOutcome> {

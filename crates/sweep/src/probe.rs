@@ -97,8 +97,8 @@ struct Probe<'a, 'catalog> {
 
 impl Probe<'_, '_> {
     async fn run(&self) -> Result<ProbeAnswer, SweepError> {
-        self.validate()?;
-        let scope = self.scope();
+        validate_probe(self.catalog, self.plan)?;
+        let scope = probe_scope(self.plan, self.scope.region);
         let branch = self.plan.branches().first();
         let region = routing::request_region(
             self.plan,
@@ -163,27 +163,8 @@ impl Probe<'_, '_> {
         })
     }
 
-    fn validate(&self) -> Result<(), SweepError> {
-        let found = self
-            .catalog
-            .lookup(self.plan.service_name(), self.plan.operation_name());
-        if !found.is_some_and(|plan| std::ptr::eq(plan, self.plan))
-            || ProbeAnswer::requires_parent(self.plan)
-        {
-            return Err(SweepError::InvalidConfig(
-                "probe requires a root callable from this catalog",
-            ));
-        }
-        Ok(())
-    }
-
     fn scope(&self) -> Region {
-        match self.plan.scope() {
-            PlanScope::Account => Region::Global,
-            PlanScope::Region | PlanScope::HomeRegion => {
-                Region::Regional(self.scope.region.clone())
-            }
-        }
+        probe_scope(self.plan, self.scope.region)
     }
 
     fn account(&self, response: &Record) -> Result<Option<AccountId>, SweepError> {
@@ -244,6 +225,23 @@ impl Probe<'_, '_> {
         }
         .run()
         .await
+    }
+}
+
+fn validate_probe(catalog: &RuntimeCatalog<'_>, plan: &CallablePlan<'_>) -> Result<(), SweepError> {
+    let found = catalog.lookup(plan.service_name(), plan.operation_name());
+    if !found.is_some_and(|entry| std::ptr::eq(entry, plan)) || ProbeAnswer::requires_parent(plan) {
+        return Err(SweepError::InvalidConfig(
+            "probe requires a root callable from this catalog",
+        ));
+    }
+    Ok(())
+}
+
+fn probe_scope(plan: &CallablePlan<'_>, region: &RegionId) -> Region {
+    match plan.scope() {
+        PlanScope::Account => Region::Global,
+        PlanScope::Region | PlanScope::HomeRegion => Region::Regional(region.clone()),
     }
 }
 

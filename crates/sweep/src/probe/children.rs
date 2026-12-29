@@ -75,15 +75,7 @@ pub async fn probe_children<'a, 'catalog>(
         samples,
     } = children;
 
-    if plans.iter().any(|plan| !belongs(catalog, plan))
-        || parents
-            .iter()
-            .any(|(plan, answer)| !belongs(catalog, plan) || key(plan) != answer.page.key())
-    {
-        return Err(SweepError::InvalidConfig(
-            "probe child plans and parents must come from this catalog",
-        ));
-    }
+    validate_children(catalog, plans, &parents)?;
     parents.sort_unstable_by_key(|(plan, _)| key(plan));
     let mut wave = Wave::new(catalog, plans, scope, samples)?;
     let services = &probe_services(catalog)?;
@@ -238,21 +230,7 @@ impl<'a, 'catalog> Wave<'a, 'catalog, '_> {
         (plan, result): (Plan<'a, 'catalog>, Result<ProbeAnswer, SweepError>),
     ) -> Result<Vec<Parent<'a, 'catalog>>, SweepError> {
         let state = self.state_mut(plan)?;
-        match result {
-            Ok(answer) if answer.items != 0 => {
-                state.items = state
-                    .items
-                    .checked_add(answer.items)
-                    .ok_or(SweepError::Operation("probe item count overflow"))?;
-                next.try_reserve(1)?;
-                next.push((plan, answer));
-            }
-            Ok(_) => {}
-            Err(error) => {
-                state.errors.try_reserve(1)?;
-                state.errors.push(error);
-            }
-        }
+        fold_probe_answer(state, &mut next, plan, result)?;
         Ok(next)
     }
 
@@ -297,21 +275,14 @@ impl State {
     }
 
     fn finish(self, plan: &CallablePlan<'_>) -> ChildProbeOutcome {
-        if self.requests != 0 {
-            return ChildProbeOutcome::Called {
-                items: self.items,
-                errors: self.errors,
-            };
-        }
-        if self.parent_items {
-            return ChildProbeOutcome::Unbound(self.binding_error);
-        }
-        if matches!(plan.purpose(), PlanPurpose::TagEndpoint(_))
-            && !branches(plan).any(|(_, branch)| input::requires_parent_branch(plan, branch))
-        {
-            return ChildProbeOutcome::TagEndpointBinding;
-        }
-        ChildProbeOutcome::NoParentItems
+        classify_child_outcome(
+            plan,
+            self.requests,
+            self.parent_items,
+            self.binding_error,
+            self.items,
+            self.errors,
+        )
     }
 }
 
@@ -457,6 +428,69 @@ impl Bound<'_, '_> {
             )
             .await
     }
+}
+
+fn validate_children(
+    catalog: &RuntimeCatalog<'_>,
+    plans: &[Plan<'_, '_>],
+    parents: &[Parent<'_, '_>],
+) -> Result<(), SweepError> {
+    if plans.iter().any(|plan| !belongs(catalog, plan))
+        || parents
+            .iter()
+            .any(|(plan, answer)| !belongs(catalog, plan) || key(plan) != answer.page.key())
+    {
+        return Err(SweepError::InvalidConfig(
+            "probe child plans and parents must come from this catalog",
+        ));
+    }
+    Ok(())
+}
+
+fn fold_probe_answer<'a, 'catalog>(
+    state: &mut State,
+    next: &mut Vec<Parent<'a, 'catalog>>,
+    plan: Plan<'a, 'catalog>,
+    result: Result<ProbeAnswer, SweepError>,
+) -> Result<(), SweepError> {
+    match result {
+        Ok(answer) if answer.items != 0 => {
+            state.items = state
+                .items
+                .checked_add(answer.items)
+                .ok_or(SweepError::Operation("probe item count overflow"))?;
+            next.try_reserve(1)?;
+            next.push((plan, answer));
+        }
+        Ok(_) => {}
+        Err(error) => {
+            state.errors.try_reserve(1)?;
+            state.errors.push(error);
+        }
+    }
+    Ok(())
+}
+
+fn classify_child_outcome(
+    plan: &CallablePlan<'_>,
+    requests: usize,
+    parent_items: bool,
+    binding_error: Option<String>,
+    items: u64,
+    errors: Vec<SweepError>,
+) -> ChildProbeOutcome {
+    if requests != 0 {
+        return ChildProbeOutcome::Called { items, errors };
+    }
+    if parent_items {
+        return ChildProbeOutcome::Unbound(binding_error);
+    }
+    if matches!(plan.purpose(), PlanPurpose::TagEndpoint(_))
+        && !branches(plan).any(|(_, branch)| input::requires_parent_branch(plan, branch))
+    {
+        return ChildProbeOutcome::TagEndpointBinding;
+    }
+    ChildProbeOutcome::NoParentItems
 }
 
 fn consumes(
