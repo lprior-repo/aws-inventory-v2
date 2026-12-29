@@ -1223,7 +1223,7 @@ fn published_lambda_quote_requires_exact_scope_unit_currency_date_and_conversion
         PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid instant"),
         Some(MEMORY_MIB),
     );
-    assert_eq!(quote.usd_scaled_per_gb_second, Some(2_500));
+    assert_eq!(quote.usd_scaled_per_gb_second, Some(25_000_000));
     assert_eq!(quote.memory_mib, Some(MEMORY_MIB));
     assert_eq!(quote.region_digest, Some(region_binding(&region)));
     assert_eq!(quote.source_digest, Some(*valid.source_sha256()));

@@ -38,8 +38,8 @@ pub enum CheckId {
 impl CheckId {
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::NatSustainedZeroTraffic => "wnetwork02.nat_sustained_zero_traffic",
-            Self::EndpointSustainedZeroTraffic => "wnetwork02.endpoint_sustained_zero_traffic",
+            Self::NatSustainedZeroTraffic => "network.nat_zero_traffic",
+            Self::EndpointSustainedZeroTraffic => "network.endpoint_zero_traffic",
         }
     }
 }

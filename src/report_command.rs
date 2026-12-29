@@ -9,6 +9,7 @@ pub(crate) mod source;
 mod waste;
 
 use crate::cli::ReportArgs;
+use crate::signal_watcher::{INTERRUPTED, interruptible};
 use args::SourceArg;
 use aws_inventory::{catalog, cost_command};
 #[cfg(test)]
@@ -36,8 +37,11 @@ fn now_ms() -> anyhow::Result<i64> {
 }
 
 pub(super) async fn run(options: ReportArgs) -> anyhow::Result<(String, ExitCode)> {
-    match report(&options).await? {
+    let cancel = CancellationToken::new();
+    let published = interruptible(&cancel, report(&options)).await?;
+    match published {
         Ok(path) => Ok((pipeline::format_published(&path), ExitCode::SUCCESS)),
+        Err(_) if cancel.is_cancelled() => anyhow::bail!(INTERRUPTED),
         Err(refusal) => {
             let (stdout, stderr, code) = pipeline::refused_exit(&refusal);
             eprintln!("{stderr}");

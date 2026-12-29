@@ -4,7 +4,7 @@ use super::{
     select::LibraryRequest,
 };
 use inventory_assessment::query::{
-    library::{InventoryLibrary, Question},
+    library::{InventoryLibrary, Question, Subject},
     q03, q07, q08,
 };
 use serde_json::{Value, json};
@@ -55,26 +55,33 @@ pub(super) fn render_list(
     library: &InventoryLibrary<'_>,
     schema: &q03::SnapshotSchema,
 ) -> CliResult {
-    let mut queries = local.list()?;
+    let mut entries: Vec<Value> = local
+        .list()?
+        .iter()
+        .map(|query| query_summary(query, None))
+        .collect::<Result<_, _>>()?;
     for pack in library.packs() {
+        let subject = pack.subject();
         let catalog = q07::QueryCatalog::new(pack.definitions(), schema);
         for definition in pack.definitions() {
-            queries.push(
-                q07::validate_named_query(definition, &catalog)
-                    .map_err(q08::CatalogLookupError::from)?,
-            );
+            let query = q07::validate_named_query(definition, &catalog)
+                .map_err(q08::CatalogLookupError::from)?;
+            let question = Question::ALL
+                .into_iter()
+                .find(|question| question.id_value(subject) == query.id().get());
+            entries.push(query_summary(
+                &query,
+                question.map(|question| (subject, question)),
+            )?);
         }
     }
-    let entries: Vec<Value> = queries
-        .iter()
-        .map(query_summary)
-        .collect::<Result<_, _>>()?;
     let output = serde_json::to_string_pretty(&json!({"queries": entries}))?;
     Ok((output, ExitCode::SUCCESS))
 }
 
 pub(super) fn render_library_query(
     query: &q07::ValidatedNamedQuery<'_>,
+    subject: Subject,
     question: Question,
 ) -> CliResult {
     let (mut output, code) = render_query(query)?;
@@ -82,9 +89,25 @@ pub(super) fn render_library_query(
     let object = value
         .as_object_mut()
         .ok_or(LocalQueryCliError::OutputShape)?;
-    object.insert("library".to_owned(), library_run::library_notes(question));
+    object.insert(
+        "library".to_owned(),
+        library_discovery(subject, question, library_run::library_notes(question)),
+    );
     output = serde_json::to_string_pretty(&value)?;
     Ok((output, code))
+}
+
+fn library_discovery(subject: Subject, question: Question, notes: Value) -> Value {
+    let mut discovery = json!({
+        "subject": format!("{subject:?}"),
+        "pack": subject.pack_number(),
+        "catalog_kind": subject.catalog_kind(),
+        "question": question.documentation_for(subject).stable_name,
+    });
+    if let (Some(object), Value::Object(notes)) = (discovery.as_object_mut(), notes) {
+        object.extend(notes);
+    }
+    discovery
 }
 
 pub(super) fn render_query(query: &q07::ValidatedNamedQuery<'_>) -> CliResult {
@@ -121,13 +144,31 @@ pub(super) fn render_library_answer(
     Ok((output, ExitCode::SUCCESS))
 }
 
-fn query_summary(query: &q07::ValidatedNamedQuery<'_>) -> Result<Value, std::fmt::Error> {
-    Ok(json!({
+fn query_summary(
+    query: &q07::ValidatedNamedQuery<'_>,
+    library: Option<(Subject, Question)>,
+) -> Result<Value, std::fmt::Error> {
+    let mut value = json!({
         "id": query.id().to_string(),
         "name": query.name(),
         "version": query.version(),
         "plan_hash": hex_digest(query.plan_hash())?,
-    }))
+        "requires_database": library.is_some(),
+    });
+    if let Some((subject, question)) = library
+        && let Some(object) = value.as_object_mut()
+    {
+        object.insert(
+            "library".to_owned(),
+            json!({
+                "subject": format!("{subject:?}"),
+                "pack": subject.pack_number(),
+                "catalog_kind": subject.catalog_kind(),
+                "question": question.documentation_for(subject).stable_name,
+            }),
+        );
+    }
+    Ok(value)
 }
 
 pub(super) fn render_outcome(
@@ -185,7 +226,7 @@ fn render_rows(
     let digest = hex_digest(provenance.catalog_digest)?;
     let mut result = json!({
         "status": status,
-        "query": query_summary(query)?,
+        "query": query_summary(query, None)?,
         "columns": column_names,
         "rows": values,
         "provenance": {

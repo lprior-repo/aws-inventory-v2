@@ -87,7 +87,7 @@ pub fn read_export(cur_dir: &Path, period: &str) -> Result<Export, Refusal> {
     let mut assembly = budget::ExportAssembly::from_plan(&plan);
     for file_id in plan.parts {
         let path = cur_dir.join(&file_id);
-        let file = std::fs::File::open(&path).map_err(|error| {
+        let file = open_no_follow(&path).map_err(|error| {
             budget::part_open_refusal(&file_id, error.kind(), &error.to_string())
         })?;
         let rows = read_part_with_budget(file, &file_id, period, assembly.budget_mut())?;
@@ -105,20 +105,26 @@ fn read_manifest(cur_dir: &Path, period: &str) -> Result<Vec<u8>, Refusal> {
         )
     };
     let entries = std::fs::read_dir(&directory).map_err(|error| no_manifest(error.to_string()))?;
-    let mut observed = Vec::new();
+    let mut names = Vec::new();
     for entry in entries {
         let entry = entry.map_err(|error| no_manifest(error.to_string()))?;
-        let is_file = std::fs::metadata(entry.path())
-            .ok()
-            .map(|metadata| metadata.is_file());
-        let name = entry.file_name().into_string().ok();
-        observed.push(manifest::DirectoryEntry { name, is_file });
+        let name = entry.file_name();
+        if !manifest::is_manifest_name(&name) {
+            continue;
+        }
+        if entry
+            .file_type()
+            .is_ok_and(|kind| !kind.is_file() && !kind.is_symlink())
+        {
+            continue;
+        }
+        names.push(name);
     }
-    let names = manifest::filter_manifest_candidates(&observed);
-    let name = manifest::select_manifest(&names, period)?;
-    let path = directory.join(name);
+    names.sort();
+    let name = manifest::select_candidates(names.into_iter(), period)?;
+    let path = directory.join(&name);
     let bad = |why: String| refuse(Reason::BadManifest, format!("{}: {why}", path.display()));
-    let file = std::fs::File::open(&path).map_err(|error| bad(error.to_string()))?;
+    let file = open_no_follow(&path).map_err(|error| bad(error.to_string()))?;
     let mut bytes = Vec::new();
     file.take(manifest::manifest_read_limit())
         .read_to_end(&mut bytes)
@@ -163,6 +169,16 @@ fn read_part_rows<R: ChunkReader + 'static>(
     let unreadable = |why: String| refuse(Reason::UnreadablePart, format!("{file_id}: {why}"));
     let reader =
         SerializedFileReader::new(source).map_err(|error| unreadable(error.to_string()))?;
+    for group in reader.metadata().row_groups() {
+        let bytes = u64::try_from(group.total_byte_size())
+            .map_err(|_| unreadable("a row group reports a negative byte size".to_owned()))?;
+        if bytes > budget::MAX_PART_ROW_GROUP_BYTES {
+            return Err(unreadable(format!(
+                "a row group holds {bytes} bytes, above the {} byte bound",
+                budget::MAX_PART_ROW_GROUP_BYTES
+            )));
+        }
+    }
     let projection = plan_projection(reader.metadata().file_metadata().schema_descr())
         .map_err(|refusal| budget::scope_part_refusal(file_id, refusal))?;
     let rows = reader
@@ -172,7 +188,9 @@ fn read_part_rows<R: ChunkReader + 'static>(
     for row in rows {
         let row = row.map_err(|error| unreadable(error.to_string()))?;
         let number = budget.admit_row(file_id)?;
-        owned.push(project_row(&row, &projection, period, number, file_id)?);
+        let projected = project_row(&row, &projection, period, number, file_id)?;
+        budget.retain_row(file_id, &projected)?;
+        owned.push(projected);
     }
     Ok(owned)
 }
@@ -181,32 +199,48 @@ async fn read_stored_keys(
     database_env: &str,
     keys: &[CandidateKey],
 ) -> Result<BTreeSet<CandidateKey>, Refusal> {
-    let unavailable = |why: String| refuse(Reason::DbUnavailable, why);
-    let url = std::env::var(database_env)
-        .map_err(|_| unavailable(format!("set {database_env} to a PostgreSQL reader URL")))?;
+    let unavailable = |_| refuse(Reason::DbUnavailable, "PostgreSQL operation failed");
+    let url = std::env::var(database_env).map_err(|_| {
+        refuse(
+            Reason::DbUnavailable,
+            format!("set {database_env} to a PostgreSQL reader URL"),
+        )
+    })?;
     let database = inventory_read::pg::Database::open_topology(&url, Duration::from_secs(30))
         .await
-        .map_err(|error| unavailable(error.to_string()))?;
+        .map_err(unavailable)?;
     let result = async {
-        let mut snapshot = database
-            .snapshot()
-            .await
-            .map_err(|error| unavailable(error.to_string()))?;
+        let mut snapshot = database.snapshot().await.map_err(unavailable)?;
         let mut stored = BTreeSet::new();
         for ids in budget::key_lookup_batches(keys, inventory_read::model::MAX_PAGE_LIMIT) {
             let found = snapshot
                 .stored_resource_ids(&ids)
                 .await
-                .map_err(|error| unavailable(error.to_string()))?;
+                .map_err(unavailable)?;
             stored.extend(found);
         }
-        snapshot
-            .finish()
-            .await
-            .map_err(|error| unavailable(error.to_string()))?;
+        snapshot.finish().await.map_err(unavailable)?;
         Ok(stored)
     }
     .await;
     database.close().await;
     result
+}
+
+fn open_no_follow(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::File::options();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_NOFOLLOW);
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
+    }
+    Ok(file)
 }

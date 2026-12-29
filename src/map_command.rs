@@ -7,8 +7,13 @@ use crate::cli::MapArgs;
 use anyhow::{Context, Result};
 use inventory_read::model::{EdgeDirection, ResourceFilter};
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 pub(super) async fn run(options: MapArgs) -> Result<String> {
+    crate::signal_watcher::interruptible(&CancellationToken::new(), draw(options)).await
+}
+
+async fn draw(options: MapArgs) -> Result<String> {
     let url = std::env::var(&options.database_env)
         .with_context(|| format!("set {} to a PostgreSQL reader URL", options.database_env))?;
     let filter = resource_filter(&options);
