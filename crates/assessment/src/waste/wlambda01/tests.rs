@@ -879,6 +879,7 @@ fn lambda_finding(
     )
 }
 
+#[allow(dead_code)]
 fn put_section<'a>(
     builder: &mut ViewBuilder<'a>,
     id: &'a str,
@@ -1718,7 +1719,7 @@ fn project_unpriced(check: CheckId, subject: &str) -> Result<String, String> {
     let findings = [&resource_finding];
     let view = view_for(&findings, &keys).map_err(|error| error.to_string())?;
     let assessment = assess_lambda(&view, &request(vec![input], unresolved()));
-    let safe = safe_report_with_consent(&view, true).map_err(|error| error.to_string())?;
+    let _safe = safe_report_with_consent(&view, true).map_err(|error| error.to_string())?;
     let recommendations = current_recommendations(&view, &assessment);
     let recommendation = recommendations
         .iter()

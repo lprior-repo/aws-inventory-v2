@@ -83,6 +83,7 @@ verified_core_items! {
         quantity.checked_mul(rate)
     }
 
+    #[allow(dead_code)]
     #[cfg(any(test, flux, inventory_verus))]
     #[cfg_attr(flux, flux::sig(fn(used: i128) -> Option<i128{v: v == used}>[0 <= used]))]
     #[cfg_attr(inventory_verus, verus_verify)]
@@ -111,6 +112,7 @@ verified_core_items! {
         }
     }
 
+    #[allow(dead_code)]
     #[cfg(any(test, flux, inventory_verus))]
     #[cfg_attr(flux, flux::sig(fn(present: bool) -> bool[present]))]
     #[cfg_attr(inventory_verus, verus_verify)]
@@ -119,6 +121,7 @@ verified_core_items! {
         present
     }
 
+    #[allow(dead_code)]
     #[cfg(any(test, flux, inventory_verus))]
     #[cfg_attr(flux, flux::sig(fn(present: bool) -> bool[present]))]
     #[cfg_attr(inventory_verus, verus_verify)]
@@ -141,6 +144,7 @@ verified_core_items! {
         quantity >= 0i128
     }
 
+    #[allow(dead_code)]
     #[cfg(any(test, flux, inventory_verus))]
     #[cfg_attr(
         flux,
