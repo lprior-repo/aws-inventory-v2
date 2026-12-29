@@ -128,5 +128,13 @@ path = "tests/aiwebs04.rs"
 name = "aiwlambda03"
 path = "tests/aiwlambda03.rs"
 
+[[test]]
+name = "aiwnetwork02"
+path = "tests/aiwnetwork02.rs"
+
+[[test]]
+name = "aiwother01"
+path = "tests/aiwother01.rs"
+
 [lints]
 workspace = true
