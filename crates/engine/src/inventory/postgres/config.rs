@@ -35,6 +35,15 @@ impl PgWriteConfig {
         })
     }
 
+    pub(super) fn validate_projection(self) -> Result<(), StoreError> {
+        if self.max_connections < 2 {
+            return Err(StoreError::Invalid(
+                "PostgreSQL projection requires at least two pool connections",
+            ));
+        }
+        Ok(())
+    }
+
     pub fn max_connections(self) -> u32 {
         self.max_connections
     }
@@ -49,5 +58,22 @@ impl PgWriteConfig {
 
     pub(super) fn copy_min_rows(self) -> usize {
         self.copy_min_rows
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writer_and_projection_capacity_are_distinct() {
+        for size in [0, 1, 2, 8, 64, 65, u32::MAX] {
+            let config = PgWriteConfig::new(size);
+            assert_eq!(config.is_ok(), (1..=64).contains(&size));
+            assert_eq!(
+                config.and_then(PgWriteConfig::validate_projection).is_ok(),
+                (2..=64).contains(&size)
+            );
+        }
     }
 }

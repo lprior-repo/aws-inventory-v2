@@ -3,7 +3,6 @@ mod db;
 mod tests;
 
 use super::work::SweepId;
-pub use db::{last_completed_sweep, plan_run};
 use inventory_core::inventory::AccountId;
 
 /// How a scheduled collection for one account must begin, given persisted state.
@@ -26,10 +25,18 @@ pub fn decide_start(active: Option<(SweepId, Option<&str>)>, account: &AccountId
     }
 }
 
+/// Resolve resume-versus-new against the database's real state.
+pub use db::plan_run;
+
 pub struct LastSweep {
     pub sweep_id: String,
     pub ended_at_ms: i64,
 }
+
+/// The account's latest successful sweep. Only drained sweeps with every scope complete
+/// are marked `completed`, so failed or partial sweeps never qualify. Ties on `ended_at`
+/// resolve to the greatest sweep id so the answer is deterministic.
+pub use db::last_completed_sweep;
 
 fn last_completed(row: Option<(String, i64)>) -> Option<LastSweep> {
     row.map(|(sweep_id, ended_at_ms)| LastSweep {

@@ -16,7 +16,7 @@ fn registry() -> TestResult<SchemaRegistry> {
     Ok(SchemaRegistry::from_complete(&catalog)?)
 }
 
-fn full_plan(account: &AccountId, catalog_digest: [u8; 32]) -> TestResult<SweepPlan> {
+pub(super) fn full_plan(account: &AccountId, catalog_digest: [u8; 32]) -> TestResult<SweepPlan> {
     let scope = ScopeKey::new(
         account.clone(),
         Region::parse("us-east-1")?,

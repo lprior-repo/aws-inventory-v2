@@ -135,45 +135,78 @@ async fn insert_mode_admitted(
     mode: SeedMode,
     admitting_scope: Option<Vec<u8>>,
 ) -> Result<(), StoreError> {
-    let scopes = scope_keys(works)?;
-    let tokens: Vec<_> = works.iter().map(|work| work.token.as_deref()).collect();
-    let bindings: Vec<_> = works.iter().map(|work| work.bindings.as_slice()).collect();
-    let contexts: Vec<_> = works.iter().map(|work| work.context.as_ref()).collect();
-    let unavailable: Vec<_> = works.iter().map(WorkSpec::is_region_unavailable).collect();
-    let priorities: Vec<_> = works.iter().map(WorkSpec::early_start).collect();
-    let authority_keys: Vec<_> = works
-        .iter()
-        .map(|work| {
-            if work.scope().parent().is_some() || work.scope().context().is_some() {
-                crate::inventory::work::ownership_scope_bytes(work.scope(), &work.bindings)
-            } else {
-                Ok(Vec::new())
-            }
-        })
-        .collect::<Result<_, _>>()?;
-    let sql = match mode {
-        SeedMode::Historical => HISTORICAL,
-        SeedMode::FreshWithoutHistory | SeedMode::ChildAdmission => WITHOUT_HISTORY,
-        SeedMode::ExistingSeedRetry => {
-            return Err(StoreError::Invalid("completed sweep cannot admit new work"));
-        }
-    };
-    let admitted_scopes = vec![admitting_scope.as_deref(); works.len()];
-    sqlx::query(sql)
+    let params = SeedParameters::new(works, mode, admitting_scope.as_deref())?;
+    sqlx::query(params.sql)
         .bind(sweep.as_str())
-        .bind(&scopes)
-        .bind(&authority_keys)
-        .bind(&tokens)
-        .bind(&bindings)
-        .bind(&contexts)
-        .bind(&unavailable)
+        .bind(&params.scopes)
+        .bind(&params.authority_keys)
+        .bind(&params.tokens)
+        .bind(&params.bindings)
+        .bind(&params.contexts)
+        .bind(&params.unavailable)
         .bind(observed_at)
         .bind(WorkSpec::REGION_UNAVAILABLE_DETAIL)
-        .bind(&priorities)
-        .bind(&admitted_scopes)
+        .bind(&params.priorities)
+        .bind(&params.admitted_scopes)
         .execute(&mut **tx)
         .await?;
     Ok(())
+}
+
+struct SeedParameters<'a> {
+    sql: &'static str,
+    scopes: Vec<Vec<u8>>,
+    authority_keys: Vec<Vec<u8>>,
+    tokens: Vec<Option<&'a [u8]>>,
+    bindings: Vec<&'a [u8]>,
+    contexts: Vec<&'a [u8]>,
+    unavailable: Vec<bool>,
+    priorities: Vec<bool>,
+    admitted_scopes: Vec<Option<&'a [u8]>>,
+}
+
+impl<'a> SeedParameters<'a> {
+    fn new(
+        works: &'a [WorkSpec],
+        mode: SeedMode,
+        admitting_scope: Option<&'a [u8]>,
+    ) -> Result<Self, StoreError> {
+        let scopes = scope_keys(works)?;
+        let tokens: Vec<_> = works.iter().map(|work| work.token.as_deref()).collect();
+        let bindings: Vec<_> = works.iter().map(|work| work.bindings.as_slice()).collect();
+        let contexts: Vec<_> = works.iter().map(|work| work.context.as_ref()).collect();
+        let unavailable: Vec<_> = works.iter().map(WorkSpec::is_region_unavailable).collect();
+        let priorities: Vec<_> = works.iter().map(WorkSpec::early_start).collect();
+        let authority_keys: Vec<_> = works
+            .iter()
+            .map(|work| {
+                if work.scope().parent().is_some() || work.scope().context().is_some() {
+                    crate::inventory::work::ownership_scope_bytes(work.scope(), &work.bindings)
+                } else {
+                    Ok(Vec::new())
+                }
+            })
+            .collect::<Result<_, _>>()?;
+        let sql = match mode {
+            SeedMode::Historical => HISTORICAL,
+            SeedMode::FreshWithoutHistory | SeedMode::ChildAdmission => WITHOUT_HISTORY,
+            SeedMode::ExistingSeedRetry => {
+                return Err(StoreError::Invalid("completed sweep cannot admit new work"));
+            }
+        };
+        let admitted_scopes = vec![admitting_scope; works.len()];
+        Ok(Self {
+            sql,
+            scopes,
+            authority_keys,
+            tokens,
+            bindings,
+            contexts,
+            unavailable,
+            priorities,
+            admitted_scopes,
+        })
+    }
 }
 
 // Keep the fresh query free of any historical subplan while sharing the
@@ -257,4 +290,37 @@ async fn only_history_in_the_target_account_selects_the_historical_seed()
     .await;
     database.finish().await?;
     result
+}
+
+#[cfg(test)]
+#[test]
+fn seed_parameters_keep_ordinality_and_exclude_completed_sweeps() {
+    use inventory_core::inventory::{OperationId, Region, ScopeKey, ServiceId};
+    fn root(operation: &str, token: Option<Vec<u8>>) -> Result<WorkSpec, StoreError> {
+        let scope = ScopeKey::new(
+            AccountId::parse("123456789012")?,
+            Region::Global,
+            ServiceId::parse("example")?,
+            OperationId::parse(operation)?,
+            None,
+        )?;
+        WorkSpec::new(SweepId::new("seed".into())?, scope, token, vec![])
+    }
+    let mut first = root("ListOne", Some(vec![7])).unwrap_or_else(|_| unreachable!());
+    first.prioritize_cold_start();
+    let mut second = root("ListTwo", None).unwrap_or_else(|_| unreachable!());
+    second.mark_region_unavailable();
+    let works = [first, second];
+    let parent = Some(b"parent".as_slice());
+    let params = SeedParameters::new(&works, SeedMode::ChildAdmission, parent)
+        .unwrap_or_else(|_| unreachable!());
+    assert_eq!(params.sql, WITHOUT_HISTORY);
+    assert_eq!(params.tokens, [Some([7].as_slice()), None]);
+    assert_eq!(params.admitted_scopes, [parent, parent]);
+    assert_eq!(params.priorities, [true, false]);
+    assert_eq!(params.unavailable, [false, true]);
+    assert!(
+        matches!(SeedParameters::new(&works, SeedMode::Historical, None), Ok(batch) if batch.sql == HISTORICAL)
+    );
+    assert!(SeedParameters::new(&works, SeedMode::ExistingSeedRetry, None).is_err());
 }

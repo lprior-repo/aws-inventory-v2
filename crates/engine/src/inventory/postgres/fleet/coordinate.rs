@@ -45,12 +45,7 @@ impl PgStore {
     pub async fn release_fleet(&self, lease: &FleetLease) -> Result<(), StoreError> {
         let mut tx = self.pool.begin().await?;
         let state = state::lock(&mut tx, lease.account()).await?;
-        let mut current = state.current.ok_or(StoreError::FleetLeaseLost)?;
-        if !state::matches(&current, lease) {
-            return Err(StoreError::FleetLeaseLost);
-        }
-        if current.lease_until_ms != 0 {
-            current.lease_until_ms = 0;
+        if let Some(current) = released(state.current, lease)? {
             state::write(&mut tx, &current).await?;
         }
         tx.commit().await?;
@@ -88,11 +83,30 @@ async fn renew(
     types::interval(lease_ms)?;
     let mut tx = pool.begin().await?;
     let state = state::require(&mut tx, lease).await?;
-    let mut renewed = state.current.ok_or(StoreError::FleetLeaseLost)?;
-    renewed.lease_until_ms = renewed.lease_until_ms.max(deadline(state.now, lease_ms)?);
+    let renewed = renewed_lease(state, lease_ms)?;
     state::write(&mut tx, &renewed).await?;
     tx.commit().await?;
     Ok(renewed)
+}
+
+fn released(
+    current: Option<FleetLease>,
+    expected: &FleetLease,
+) -> Result<Option<FleetLease>, StoreError> {
+    let mut current = current
+        .filter(|lease| state::matches(lease, expected))
+        .ok_or(StoreError::FleetLeaseLost)?;
+    if current.lease_until_ms == 0 {
+        return Ok(None);
+    }
+    current.lease_until_ms = 0;
+    Ok(Some(current))
+}
+
+fn renewed_lease(state: state::State, lease_ms: i64) -> Result<FleetLease, StoreError> {
+    let mut lease = state.current.ok_or(StoreError::FleetLeaseLost)?;
+    lease.lease_until_ms = lease.lease_until_ms.max(deadline(state.now, lease_ms)?);
+    Ok(lease)
 }
 
 fn decide(
@@ -138,4 +152,64 @@ fn decide(
 fn deadline(now: i64, lease_ms: i64) -> Result<i64, StoreError> {
     now.checked_add(lease_ms)
         .ok_or(StoreError::Invalid("fleet lease deadline overflow"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    fn lease(until: i64) -> FleetLease {
+        FleetLease {
+            account: AccountId::parse("123456789012").unwrap_or_else(|_| unreachable!()),
+            owner: FleetOwner::parse("10000000-0000-0000-0000-000000000000")
+                .unwrap_or_else(|_| unreachable!()),
+            epoch: 7,
+            contract_hash: [9; 32],
+            lease_until_ms: until,
+        }
+    }
+
+    #[test]
+    fn release_is_idempotent_but_stale_epochs_are_rejected() {
+        let expected = lease(100);
+        let released_once = released(Some(lease(200)), &expected);
+        assert!(matches!(&released_once, Ok(Some(current)) if current == &lease(0)));
+        assert!(matches!(released(Some(lease(0)), &expected), Ok(None)));
+        let mut stale = expected.clone();
+        stale.epoch = 6;
+        assert!(matches!(
+            released(Some(expected), &stale),
+            Err(StoreError::FleetLeaseLost)
+        ));
+    }
+
+    #[test]
+    fn renewal_checks_deadline_overflow_and_missing_owner() {
+        let state = state::State {
+            now: i64::MAX - 1,
+            current: Some(lease(i64::MAX)),
+        };
+        assert!(matches!(
+            renewed_lease(state, 30_000),
+            Err(StoreError::Invalid(_))
+        ));
+        let state = state::State {
+            now: 0,
+            current: None,
+        };
+        assert!(matches!(
+            renewed_lease(state, 30_000),
+            Err(StoreError::FleetLeaseLost)
+        ));
+    }
+
+    proptest! {
+        #[test]
+        fn renewal_preserves_fence_and_never_shortens_a_live_lease(now in 0i64..=1_000_000, remaining in 1i64..=4_000_000, duration in 30_000i64..=3_600_000) {
+            let state = state::State { now, current: Some(lease(now.saturating_add(remaining))) };
+            let renewed = renewed_lease(state, duration)?;
+            prop_assert_eq!(renewed, lease(now.saturating_add(remaining.max(duration))));
+        }
+    }
 }

@@ -78,10 +78,10 @@ fn validate_limit(limit: u16) -> Result<(), StoreError> {
 
 // Query limit is one extra row. Do not decode that lookahead or derive the
 // continuation from it: the cursor names the last delivered row.
-fn page<T, C>(
-    rows: Vec<PgRow>,
+fn page<R, T, C>(
+    rows: Vec<R>,
     limit: u16,
-    decode: impl FnMut(PgRow) -> Result<T, StoreError>,
+    decode: impl FnMut(R) -> Result<T, StoreError>,
     cursor: impl FnOnce(&T) -> C,
 ) -> Result<(Vec<T>, Option<C>), StoreError> {
     let limit = usize::from(limit);
@@ -102,4 +102,20 @@ fn key(row: &PgRow, [account, region, kind, id]: [&str; 4]) -> Result<ResourceKe
         kind: Kind::parse(&row.try_get::<String, _>(kind)?)?,
         id: ResourceId::parse(&row.try_get::<String, _>(id)?)?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn continuation_names_last_delivered_key_and_lookahead_is_not_decoded() {
+        let rows = vec![Ok(1), Ok(2), Err(StoreError::Invalid("lookahead"))];
+        let result = page(rows, 2, std::convert::identity, |item| *item);
+        assert!(matches!(result, Ok((rows, Some(2))) if rows == [1, 2]));
+        assert!(matches!(
+            page(vec![1, 2], 2, Ok, |item| *item),
+            Ok((_, None))
+        ));
+    }
 }
