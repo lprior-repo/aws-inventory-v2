@@ -1,7 +1,7 @@
 use std::collections::{HashMap, hash_map::RandomState};
 use std::future::Future;
 use std::hash::BuildHasher;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -179,3 +179,16 @@ mod retained;
 pub use retained::{ExecutorQuotaState, MAX_RETAINED_QUOTA_ENTRIES, QuotaBudget};
 mod retry;
 use retry::*;
+
+fn jitter_ms(seed: u64, nonce: u64, attempt: u32, ceiling_ms: u64) -> Result<u64, ApiError> {
+    let cap = BASE_BACKOFF_MS
+        .saturating_mul(2_u64.saturating_pow(attempt))
+        .min(ceiling_ms);
+    mix(seed ^ nonce ^ u64::from(attempt).rotate_left(32))
+        .checked_rem(cap.saturating_add(1))
+        .ok_or_else(|| ApiError::Permanent("zero internal backoff range".into()))
+}
+
+fn retry_wait_ms(now_ms: u64, deadline_ms: u64, jitter_ms: u64) -> u64 {
+    deadline_ms.saturating_sub(now_ms).max(jitter_ms)
+}
