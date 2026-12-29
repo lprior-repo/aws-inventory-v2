@@ -19,6 +19,21 @@ use crate::{WireError, error, request, sign};
 pub const INPUT_MAP: &str = "operation input must be a record map";
 pub const UNKNOWN_FIELD: &str = "operation input contains an unknown field";
 
+fn refuse_ungated(
+    services: &Services<'_>,
+    service: &str,
+    operation: &str,
+    call: &Call<'_>,
+) -> Result<(), SdkServiceError> {
+    if services.requires_gate() && !call.gated {
+        return Err(unsupported(WireError::UngatedOperation {
+            service: service.into(),
+            operation: operation.into(),
+        }));
+    }
+    Ok(())
+}
+
 pub fn supports(catalog: Catalog<'_>, service: &str, operation: &str) -> bool {
     declared(catalog, service, operation).unwrap_or(false)
 }
@@ -46,6 +61,7 @@ pub async fn invoke(
     input: Value,
 ) -> Result<Page, SdkServiceError> {
     let call = services.call(service, operation).map_err(unsupported)?;
+    refuse_ungated(services, service, operation, &call)?;
     let signing_name = call.signing_name.ok_or_else(|| WireError::SigningName {
         service: call.service.name.clone(),
     })?;
@@ -61,6 +77,7 @@ pub async fn invoke_at(
     signing_name: &str,
 ) -> Result<Page, SdkServiceError> {
     let call = services.call(service, operation).map_err(unsupported)?;
+    refuse_ungated(services, service, operation, &call)?;
     dispatch(call, context, input, signing_name).await
 }
 

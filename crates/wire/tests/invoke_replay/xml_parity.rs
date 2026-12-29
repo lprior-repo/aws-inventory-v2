@@ -106,8 +106,24 @@ async fn query_xml_access_key_uses_generated_error_correction() -> TestResult {
         ),
     ]);
     let expected = record([(access_key_field, expected_key)]);
-    let actual = invoke_xml(
+    let refused = invoke_xml(
         &services,
+        "iam",
+        "CreateAccessKey",
+        b"<CreateAccessKeyResponse><CreateAccessKeyResult><AccessKey><AccessKeyId>id</AccessKeyId><Status>Active</Status><SecretAccessKey>secret</SecretAccessKey></AccessKey></CreateAccessKeyResult></CreateAccessKeyResponse>",
+    )
+    .await
+    .err()
+    .ok_or("CreateAccessKey was invoked without a read gate")?;
+    if !refused
+        .to_string()
+        .contains("operation CreateAccessKey on service iam has no read gate")
+    {
+        return Err(format!("unexpected ungated refusal: {refused}").into());
+    }
+    let ungated = Services::new(_runtime.catalog())?;
+    let actual = invoke_xml(
+        &ungated,
         "iam",
         "CreateAccessKey",
         b"<CreateAccessKeyResponse><CreateAccessKeyResult><AccessKey><AccessKeyId>id</AccessKeyId><Status>Active</Status><SecretAccessKey>secret</SecretAccessKey></AccessKey></CreateAccessKeyResult></CreateAccessKeyResponse>",

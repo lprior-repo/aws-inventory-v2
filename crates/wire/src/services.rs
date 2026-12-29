@@ -38,6 +38,7 @@ pub struct Call<'a> {
     pub path_mode: inventory_core::catalog::runtime::EndpointPathMode,
     pub exclusions: MemberExclusions,
     pub presence: Option<&'a Presence>,
+    pub gated: bool,
 }
 
 struct Compiled {
@@ -59,6 +60,7 @@ struct Slot<'catalog> {
 
 pub struct Services<'catalog> {
     slots: Box<[Slot<'catalog>]>,
+    require_gate: bool,
 }
 
 impl Gate {
@@ -201,6 +203,7 @@ impl<'catalog> Services<'catalog> {
         slots.sort_unstable_by_key(|slot| slot.name);
         Ok(Self {
             slots: slots.into_boxed_slice(),
+            require_gate: false,
         })
     }
 
@@ -228,7 +231,10 @@ impl<'catalog> Services<'catalog> {
         for slot in &mut slots {
             slot.gates.sort_unstable_by_key(|(name, _)| *name);
         }
-        Ok(Self { slots })
+        Ok(Self {
+            slots,
+            require_gate: true,
+        })
     }
 
     pub fn len(&self) -> usize {
@@ -245,6 +251,10 @@ impl<'catalog> Services<'catalog> {
 
     pub fn get(&self, service: &str) -> Result<&ServiceIr, WireError> {
         Ok(&self.found(service)?.compiled()?.service)
+    }
+
+    pub fn requires_gate(&self) -> bool {
+        self.require_gate
     }
 
     pub fn call(&self, service: &str, operation: &str) -> Result<Call<'_>, WireError> {
@@ -285,6 +295,7 @@ impl<'catalog> Services<'catalog> {
                 .unwrap_or(inventory_core::catalog::runtime::EndpointPathMode::Standard),
             exclusions: gate.map(|gate| gate.exclusions).unwrap_or_default(),
             presence: metadata.and_then(|entry| entry.presence.as_ref()),
+            gated: gate.is_some(),
         })
     }
 
@@ -444,5 +455,24 @@ mod tests {
         same(&*found.names, &["tagSet".to_owned()])?;
         let query = service(RuntimeProtocol::AwsQuery, member("Tags", None, None)?);
         same(&presence(&query)?.protocol, &WireProtocol::QueryXml)
+    }
+
+    #[test]
+    fn call_refuses_operations_with_no_read_gate() -> TestResult {
+        let bytes = std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog"),
+        )?;
+        let bytes = Box::leak(bytes.into_boxed_slice());
+        let runtime = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(bytes)?;
+        let services = crate::Services::from_runtime(&runtime)?;
+        let readable = services.call("ec2", "DescribeInstances")?;
+        if !readable.gated {
+            return Err("DescribeInstances lost its read gate".into());
+        }
+        let ungated = services.call("ec2", "RunInstances")?;
+        if ungated.gated {
+            return Err("RunInstances unexpectedly carried a read gate".into());
+        }
+        Ok(())
     }
 }
