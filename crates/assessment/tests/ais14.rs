@@ -6,10 +6,11 @@ use inventory_assessment::snapshot::s14::{
     AdmissionError, ChargedPage, MAX_ACTIVE_BYTES, MAX_ACTIVE_PAGES, PageAdmission, PageUsage,
     StageBufferError, StageError,
 };
+use inventory_core::catalog::runtime::{BindingSource, BindingValue};
 use inventory_core::inventory::{
     AccountId, Kind, Observation, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ServiceId,
 };
-use inventory_core::record::{Exclusions, Record, Value};
+use inventory_core::record::{Exclusions, Key, Record, Value};
 use inventory_engine::inventory::{
     CompleteCatalog, InventoryStore, MemorySweep, MemorySweepLimits, PageCommit, SchemaRegistry,
     StageLimits, SweepId, WorkLease, WorkSpec,
@@ -346,8 +347,18 @@ async fn consumer_fixture() -> TestResult<(
         limits,
         tokio_util::sync::CancellationToken::new(),
     );
-    let work = WorkSpec::new(sweep.clone(), scope, None, vec![0xa0])?;
-    let second_work = WorkSpec::new(sweep.clone(), second_scope, None, vec![0xa0])?;
+    let work = WorkSpec::new(
+        sweep.clone(),
+        scope,
+        None,
+        catalog_request(&catalog, "ec2", "DescribeVpcs")?,
+    )?;
+    let second_work = WorkSpec::new(
+        sweep.clone(),
+        second_scope,
+        None,
+        catalog_request(&catalog, "ec2", "DescribeInstances")?,
+    )?;
     store.create_sweep_manifest(&sweep, &account).await?;
     store.seed_works(&[work, second_work]).await?;
     let leases = store.claim_batch(&sweep, 1, 100, 2).await?;
@@ -389,6 +400,27 @@ fn encode_consumer_scope(scope: &ScopeKey) -> TestResult<Vec<u8>> {
     }
     bytes.push(0);
     Ok(bytes)
+}
+
+fn catalog_request(
+    catalog: &CompleteCatalog<'_>,
+    service: &str,
+    operation: &str,
+) -> TestResult<Vec<u8>> {
+    let plan = catalog
+        .plans()
+        .iter()
+        .find(|plan| plan.service_name() == service && plan.operation_name() == operation)
+        .ok_or("catalog plan absent")?;
+    let mut fields = std::collections::BTreeMap::new();
+    for binding in plan.bindings() {
+        let BindingSource::Fixed(BindingValue::Boolean(value)) = &binding.source else {
+            return Err("fixture only encodes fixed boolean catalog bindings".into());
+        };
+        let field = *binding.path.first().ok_or("binding path is empty")?;
+        fields.insert(Key::Field(field), Value::Bool(*value));
+    }
+    Ok(Record::encode(&Value::Map(fields))?.into_bytes())
 }
 
 fn consumer_page(

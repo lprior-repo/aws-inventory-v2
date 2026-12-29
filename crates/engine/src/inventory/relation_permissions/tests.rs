@@ -208,3 +208,57 @@ fn given_identical_relation_shapes_when_provenance_differs_then_authority_does_n
     assert!(!matches_reference(&rule, &reference));
     Ok(())
 }
+
+fn catalog_plan<'a>(
+    catalog: &'a crate::inventory::CompleteCatalog<'a>,
+    operation: &str,
+) -> TestResult<&'a inventory_core::catalog::runtime::CallablePlan<'a>> {
+    catalog
+        .plans()
+        .iter()
+        .find(|plan| plan.service_name() == "ec2" && plan.operation_name() == operation)
+        .ok_or_else(|| format!("ec2 {operation} plan absent").into())
+}
+
+fn fixed_request(plan: &inventory_core::catalog::runtime::CallablePlan<'_>) -> TestResult<Vec<u8>> {
+    use inventory_core::catalog::runtime::{BindingSource, BindingValue};
+    use inventory_core::record::Key;
+    let mut fields = std::collections::BTreeMap::new();
+    for binding in plan.bindings() {
+        let BindingSource::Fixed(BindingValue::Boolean(value)) = &binding.source else {
+            return Err("expected a fixed boolean catalog binding".into());
+        };
+        let field = *binding.path.first().ok_or("binding path is empty")?;
+        fields.insert(
+            Key::Field(field),
+            inventory_core::record::Value::Bool(*value),
+        );
+    }
+    Ok(
+        inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields))?
+            .into_bytes(),
+    )
+}
+
+#[test]
+fn describe_instances_empty_request_is_rejected_until_fixed_bindings_are_present() -> TestResult {
+    let bytes = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog"),
+    )?;
+    let catalog = crate::inventory::CompleteCatalog::from_bytes(&bytes)?;
+    let instances = catalog_plan(&catalog, "DescribeInstances")?;
+    let volumes = catalog_plan(&catalog, "DescribeVolumes")?;
+    let vpcs = catalog_plan(&catalog, "DescribeVpcs")?;
+    let empty = [0xa0];
+    bindings::validate(&bindings::compile(instances, None)?, &empty)
+        .expect_err("empty DescribeInstances request must be refused");
+    bindings::validate(&bindings::compile(volumes, None)?, &[])
+        .expect_err("empty DescribeVolumes request must be refused");
+    bindings::validate(&bindings::compile(vpcs, None)?, &empty)?;
+    bindings::validate(
+        &bindings::compile(instances, None)?,
+        &fixed_request(instances)?,
+    )?;
+    bindings::validate(&bindings::compile(volumes, None)?, &fixed_request(volumes)?)?;
+    Ok(())
+}
