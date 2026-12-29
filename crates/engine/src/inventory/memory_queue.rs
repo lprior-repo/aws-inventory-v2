@@ -111,11 +111,14 @@ impl Queue {
             }
             work.validate_context()?;
             let encoded = encode_scope(work.scope())?;
-            if self.entries.contains_key(encoded.as_slice())
-                || staged.contains_key(encoded.as_slice())
-            {
+            if self.entries.contains_key(encoded.as_slice()) {
                 continue;
             }
+            let std::collections::btree_map::Entry::Vacant(slot) =
+                staged.entry(Key::from(encoded))
+            else {
+                continue;
+            };
             if completed {
                 return Err(StoreError::Invalid("completed sweep cannot admit new work"));
             }
@@ -123,7 +126,7 @@ impl Queue {
                 return Err(StoreError::Invalid("memory queue work limit exceeded"));
             }
             bytes = [
-                encoded.len(),
+                slot.key().len(),
                 work.bindings.len(),
                 work.context.len(),
                 token_bytes(&work.token),
@@ -132,20 +135,17 @@ impl Queue {
             .try_fold(bytes, |total, count| self.add_bytes(total, count))?;
             let priority = (
                 std::cmp::Reverse(work.early_start()),
-                scope_priority(&encoded),
+                scope_priority(slot.key()),
             );
-            staged.insert(
-                Key::from(encoded),
-                Entry {
-                    work: work.clone(),
-                    priority,
-                    generation: 0,
-                    committed_generation: 0,
-                    retained_until: None,
-                    history: BTreeSet::new(),
-                    outcome: None,
-                },
-            );
+            slot.insert(Entry {
+                work: work.clone(),
+                priority,
+                generation: 0,
+                committed_generation: 0,
+                retained_until: None,
+                history: BTreeSet::new(),
+                outcome: None,
+            });
         }
         Ok((staged, bytes))
     }
@@ -196,21 +196,14 @@ impl Queue {
             self.expired.insert((entry.priority, key));
         }
         let mut chosen: BTreeSet<_> = self.ready.iter().take(limit).cloned().collect();
-        let expired: Vec<_> = if clock_regressed {
-            self.expired
-                .iter()
-                .filter(|(_, key)| {
-                    self.leased
-                        .get(key)
-                        .is_some_and(|deadline| *deadline <= now)
-                })
-                .take(limit)
-                .cloned()
-                .collect()
-        } else {
-            self.expired.iter().take(limit).cloned().collect()
-        };
-        for order_key in &expired {
+        let expired_iter = self.expired.iter().filter(|(_, key)| {
+            !clock_regressed
+                || self
+                    .leased
+                    .get(key)
+                    .is_some_and(|deadline| *deadline <= now)
+        });
+        for order_key in expired_iter.take(limit) {
             chosen.insert(order_key.clone());
             if chosen.len() > limit {
                 chosen.pop_last();
@@ -249,15 +242,11 @@ impl Queue {
             ));
         }
         for (key, lease) in &lease_plan {
-            let priority = self
-                .entries
-                .get(key)
-                .ok_or(StoreError::Invalid("memory queue index drift"))?
-                .priority;
             let entry = self
                 .entries
                 .get_mut(key)
                 .ok_or(StoreError::Invalid("memory queue index drift"))?;
+            let priority = entry.priority;
             entry.generation = lease.generation;
             self.ready.remove(&(priority, Arc::clone(key)));
             self.expired.remove(&(priority, Arc::clone(key)));
