@@ -84,7 +84,10 @@ impl IsolatedDatabase {
         let path_start = authority_and_path
             .rfind('/')
             .ok_or("PostgreSQL URL is missing its database path")?;
-        let mut url = format!("{}/{name}", &authority_and_path[..path_start]);
+        let authority = authority_and_path
+            .get(..path_start)
+            .ok_or("PostgreSQL URL database separator is not on a character boundary")?;
+        let mut url = format!("{authority}/{name}");
         if let Some(query) = query {
             url.push('?');
             url.push_str(query);

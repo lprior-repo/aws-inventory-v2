@@ -1,3 +1,5 @@
+#![allow(clippy::panic_in_result_fn)]
+
 use super::support::{Fixture, TestResult};
 use inventory_control::{
     AuthToken, Client, ClientOptions, Endpoint, Error, Id, JobState, OptionsSpec, Report, Request,
@@ -341,7 +343,7 @@ async fn unix_client_rejects_old_server_protocol_version() -> TestResult {
         "client must reject old server version: {result:?}"
     );
     done.cancel();
-    let _ = join.await;
+    drop(join.await);
     fixture.store.release(&lease).await?;
     fixture.finish().await
 }

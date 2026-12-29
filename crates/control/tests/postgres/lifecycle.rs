@@ -1,3 +1,5 @@
+#![allow(clippy::panic_in_result_fn)]
+
 use super::support::{Fixture, IsolatedDatabase, TestResult};
 use inventory_control::{
     Contract, ControlStore, Error, Id, JobState, Options, OptionsSpec, Report, ReportFormat,
@@ -81,7 +83,7 @@ async fn reports_publish_with_completion_and_support_bounded_chunks() -> TestRes
     );
     let header = fixture.store.report_header(&job.id).await?;
     assert_eq!(header.format, ReportFormat::Cbor);
-    assert_eq!(header.bytes, u32::try_from(finished.report_bytes)?);
+    assert_eq!(header.bytes, finished.report_bytes);
     assert_eq!(header.sha256.len(), 64);
     let digest: String = sha2::Sha256::digest(report.bytes())
         .iter()
@@ -206,8 +208,10 @@ async fn legacy_json_report_converts_to_cbor_without_touching_stored_row() -> Te
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn oversized_legacy_report_fails_closed() -> TestResult {
-    let mut spec = OptionsSpec::default();
-    spec.report_bytes = 4096;
+    let spec = OptionsSpec {
+        report_bytes: 4096,
+        ..OptionsSpec::default()
+    };
     let fixture = Fixture::new(spec).await?;
     let lease = fixture.store.acquire().await?;
     let (job, _) = fixture.store.submit(&lease, &Id::new(), "").await?;

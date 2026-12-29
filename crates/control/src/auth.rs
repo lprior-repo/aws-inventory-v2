@@ -171,6 +171,7 @@ fn nibble(value: u8) -> Result<u8> {
 }
 
 #[cfg(test)]
+#[allow(clippy::panic_in_result_fn)]
 mod tests {
     use super::*;
     use tokio::io::duplex;

@@ -1,3 +1,5 @@
+#![allow(clippy::panic_in_result_fn)]
+
 use inventory_control::{
     AuthToken, Client, ClientOptions, Endpoint, Error, Id, PROTOCOL_VERSION_BYTE, Request,
     Response,

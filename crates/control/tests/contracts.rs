@@ -1,3 +1,5 @@
+#![allow(clippy::panic_in_result_fn)]
+
 use inventory_control::{
     Contract, Error, Id, Job, JobState, MAX_FRAME_BYTES, MAX_PAGE, Options, OptionsSpec, Report,
     ReportFormat, Request, Response, ServiceName,

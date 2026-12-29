@@ -1,3 +1,5 @@
+#![allow(clippy::panic_in_result_fn)]
+
 use super::support::{IsolatedDatabase, TestResult};
 use inventory_control::{Contract, ControlStore, Options, OptionsSpec, ServiceName};
 use std::time::Duration;
@@ -86,8 +88,8 @@ async fn exercise(database: &IsolatedDatabase) -> TestResult {
     .await;
     if !matches!(index_wait, Ok(Ok(()))) {
         blocker.commit().await?;
-        let _ = first_task.await;
-        let _ = second_task.await;
+        drop(first_task.await);
+        drop(second_task.await);
         return Err(std::io::Error::other(
             "new initializer did not reach its concurrent index build",
         )
@@ -127,7 +129,7 @@ async fn exercise(database: &IsolatedDatabase) -> TestResult {
     match legacy_finished {
         Ok(joined) => joined??,
         Err(_) => {
-            let _ = legacy_task.await;
+            drop(legacy_task.await);
             return Err(std::io::Error::other(
                 "legacy initializer remained blocked by additive index build",
             )
