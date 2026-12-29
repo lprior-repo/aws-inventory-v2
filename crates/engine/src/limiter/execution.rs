@@ -1,4 +1,8 @@
 use super::*;
+mod state;
+#[cfg(test)]
+use state::Backoff;
+use state::RetryState;
 
 impl ApiExecutor {
     /// Link an executor to its owner's cancellation before admitting work.
@@ -101,61 +105,30 @@ impl ApiExecutor {
             bucket: &bucket,
             started: None,
         };
-        let mut attempts = 0_u32;
-        let mut throttles = 0_u32;
-        let mut timeouts = 0_u32;
+        let mut retries = RetryState::default();
         loop {
-            let result = self
-                .attempt(
-                    &bucket,
-                    policy,
-                    attempts.saturating_add(throttles),
-                    &mut operation,
-                    observer,
-                )
-                .await;
-            match result {
+            let error = match self
+                .attempt(&bucket, policy, retries.ordinal(), &mut operation, observer)
+                .await
+            {
                 Ok(value) => return Ok(value),
-                Err(error) if retry_kind(&error) == Some(RetryKind::Throttled) => {
-                    if throttles >= MAX_THROTTLE_RETRIES {
-                        return Err(exhausted(error));
-                    }
-                    throttles = throttles.saturating_add(1);
-                    chain.started.get_or_insert_with(Instant::now);
-                    self.backoff(
-                        key,
-                        &bucket,
-                        nonce,
-                        throttles.saturating_sub(1),
-                        self.config.max_backoff_ms.min(MAX_THROTTLE_BACKOFF_MS),
-                        observer,
-                    )
-                    .await?;
-                }
-                Err(error) if retryable(&error) => {
-                    attempts = attempts.saturating_add(1);
-                    if retry_kind(&error) == Some(RetryKind::Timeout) {
-                        timeouts = timeouts.saturating_add(1);
-                    }
-                    if attempts >= self.config.max_attempts || timeouts >= 2 {
-                        return Err(exhausted(error));
-                    }
-                    chain.started.get_or_insert_with(Instant::now);
-                    self.backoff(
-                        key,
-                        &bucket,
-                        nonce,
-                        attempts.saturating_sub(1),
-                        self.config.max_backoff_ms,
-                        observer,
-                    )
-                    .await?;
-                }
-                Err(error) => return Err(error),
-            }
+                Err(error) => error,
+            };
+            let backoff = retries.failure(error, self.config)?;
+            chain.started.get_or_insert_with(Instant::now);
+            self.backoff(
+                key,
+                &bucket,
+                nonce,
+                backoff.index,
+                backoff.ceiling_ms,
+                observer,
+            )
+            .await?;
         }
     }
 }
+
 // Record even if cancellation drops a future while it is sleeping. A successful
 // first attempt needs no extra clock read or atomic update.
 struct RetryChain<'a> {
@@ -278,3 +251,6 @@ mod throttle_retry_tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod transitions;
