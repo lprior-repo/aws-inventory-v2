@@ -872,6 +872,7 @@ fn retain_key_finding<'a>(
 fn finding_precedes(left: &FindingLine<'_>, right: &FindingLine<'_>) -> bool {
     left.rank
         .cmp(&right.rank)
+        .then_with(|| left.resource_id.cmp(right.resource_id))
         .then_with(|| left.local_id.cmp(&right.local_id))
         .is_lt()
 }
