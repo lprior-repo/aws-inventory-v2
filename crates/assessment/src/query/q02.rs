@@ -366,6 +366,7 @@ pub fn query<'a>(
     if cancel.is_cancelled() {
         return Err(ProjectionError::Cancelled);
     }
+    let page_cap_truncated = after.is_some();
     let next = if has_more {
         emitted_identity.map(|identity| ServiceCursor {
             identity,
@@ -378,7 +379,9 @@ pub fn query<'a>(
     } else {
         None
     };
-    let coverage = if !unknown_kinds.is_empty() || scan_coverage == q01::ScopeCoverageState::Partial
+    let coverage = if page_cap_truncated
+        || !unknown_kinds.is_empty()
+        || scan_coverage == q01::ScopeCoverageState::Partial
     {
         q01::ScopeCoverageState::Partial
     } else {

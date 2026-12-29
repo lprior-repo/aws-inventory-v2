@@ -213,7 +213,10 @@ pub(super) fn validate(parts: &super::PlanParts<'_>) -> Result<(), RuntimeCatalo
     Ok(())
 }
 
-pub(super) fn validate_plans(plans: &[super::CallablePlan<'_>]) -> Result<(), RuntimeCatalogError> {
+pub(super) fn validate_plans(
+    plans: &[super::CallablePlan<'_>],
+    indices: &std::collections::HashMap<(&str, &str), usize>,
+) -> Result<(), RuntimeCatalogError> {
     for plan in plans {
         let RequestRouting::Discovered {
             operation,
@@ -225,12 +228,9 @@ pub(super) fn validate_plans(plans: &[super::CallablePlan<'_>]) -> Result<(), Ru
         else {
             continue;
         };
-        let discovery = plans
-            .iter()
-            .find(|candidate| {
-                candidate.service_name() == plan.service_name()
-                    && candidate.operation_name() == operation
-            })
+        let discovery = indices
+            .get(&(plan.service_name(), operation.as_str()))
+            .and_then(|&index| plans.get(index))
             .ok_or(RuntimeCatalogError::Capability)?;
         if !matches!(
             discovery.purpose(),

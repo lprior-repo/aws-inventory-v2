@@ -9,16 +9,10 @@ use crate::{
     record::FieldId,
 };
 
-pub(super) fn validate(plans: &[CallablePlan<'_>]) -> Result<(), RuntimeCatalogError> {
-    let mut indices = std::collections::HashMap::new();
-    indices
-        .try_reserve(plans.len())
-        .map_err(|_| RuntimeCatalogError::Bounds)?;
-    for (index, plan) in plans.iter().enumerate() {
-        indices
-            .entry((plan.service_name(), plan.operation_name()))
-            .or_insert(index);
-    }
+pub(super) fn validate(
+    plans: &[CallablePlan<'_>],
+    indices: &std::collections::HashMap<(&str, &str), usize>,
+) -> Result<(), RuntimeCatalogError> {
     let parent_index = |service: &str, operation: &str| {
         indices
             .get(&(service, operation))

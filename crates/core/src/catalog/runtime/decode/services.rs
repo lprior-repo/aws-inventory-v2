@@ -13,7 +13,7 @@ impl<'a> Services<'a> {
     pub(super) fn open(catalog: Catalog<'a>) -> Result<Self, RuntimeCatalogError> {
         let count = catalog.services.count().map_err(CatalogError::from)?;
         let mut entries = if (64..=4096).contains(&count) {
-            let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
+            let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(16));
             parallel_entries(catalog, workers)?
         } else {
             serial_entries(catalog)?

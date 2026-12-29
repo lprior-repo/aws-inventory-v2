@@ -97,6 +97,17 @@ fn definite_scalars_preserve_skip_errors_and_sibling_offsets() {
 }
 
 #[test]
+fn nested_list_storage_ends_at_the_list_and_excludes_following_siblings() -> TestResult {
+    // {1: [7, 8], 2: 3}: the list under key 1 occupies exactly 0x82 7 8.
+    let record = Record::from_bytes(vec![0xA2, 1, 0x82, 7, 8, 2, 3])?;
+    let Some(ValueRef::List(list)) = record.root().get_field(FieldId::new(1)?)? else {
+        return Err("field 1 is not a list".into());
+    };
+    assert_eq!(list.encoded_storage(), &[0x82, 7, 8]);
+    assert_target(&record)
+}
+
+#[test]
 fn lookup_skips_nested_indefinite_forms_without_allocating_a_skip_stack() -> TestResult {
     let record = Record::from_bytes(vec![0xA2, 1, 0x82, 0x9F, 0xFF, 0, 2, 3])?;
 
