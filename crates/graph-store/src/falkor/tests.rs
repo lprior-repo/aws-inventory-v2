@@ -13,6 +13,31 @@ use redis::Value;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+#[test]
+fn projection_identity_redacts_redis_credentials() -> TestResult {
+    let graph = FalkorDb::connect("redis://inventory:s3cret@127.0.0.1:6379/0", "inventory")?;
+    let (endpoint, name) = graph
+        .target_identity()
+        .ok_or("missing projection identity")?;
+    if endpoint != "redis://127.0.0.1:6379/0" {
+        return Err(format!("credentialed endpoint was stored as {endpoint}").into());
+    }
+    if endpoint.contains("s3cret") || endpoint.contains("inventory:") {
+        return Err("projection identity retained Redis credentials".into());
+    }
+    if name != "inventory" {
+        return Err("projection identity lost the graph name".into());
+    }
+    let plain = FalkorDb::connect("redis://127.0.0.1:6379", "inventory")?;
+    let (plain_endpoint, _) = plain
+        .target_identity()
+        .ok_or("missing plain projection identity")?;
+    if plain_endpoint != "redis://127.0.0.1:6379" {
+        return Err("uncredentialed endpoint was rewritten".into());
+    }
+    Ok(())
+}
+
 fn owner() -> Result<NodeKey, Box<dyn std::error::Error>> {
     fixture_node("owner")
 }
