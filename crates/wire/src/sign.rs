@@ -112,6 +112,8 @@ fn sign_at(
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::panic_in_result_fn)]
+
     use super::*;
     use std::time::Duration;
 
@@ -142,7 +144,9 @@ mod tests {
                 region: "us-east-1",
             },
             credentials(),
-            SystemTime::UNIX_EPOCH + Duration::from_secs(1_440_938_160),
+            SystemTime::UNIX_EPOCH
+                .checked_add(Duration::from_secs(1_440_938_160))
+                .ok_or("signing time is out of range")?,
             &mut request,
         )?;
         assert_eq!(request.uri().to_string(), uri);

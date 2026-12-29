@@ -113,9 +113,9 @@ fn sparse_lists_emit_null_and_dense_lists_reject_it() -> TestResult<()> {
     let sparse = service
         .shapes
         .iter()
-        .find_map(|shape| match &shape.kind {
-            ShapeKind::List(list) if list.sparse => Some(shape),
-            _ => None,
+        .find(|shape| match &shape.kind {
+            ShapeKind::List(list) => list.sparse,
+            _ => false,
         })
         .ok_or("sparse list shape missing")?;
     let mut out = Vec::new();

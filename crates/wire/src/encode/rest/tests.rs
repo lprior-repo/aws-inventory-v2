@@ -1,3 +1,5 @@
+#![allow(clippy::panic_in_result_fn)]
+
 use inventory_core::catalog::Catalog;
 use inventory_core::record::Value;
 
