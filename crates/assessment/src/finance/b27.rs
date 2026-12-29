@@ -901,13 +901,17 @@ fn region_from_zone(mut zone: String) -> Option<String> {
     if !zone.pop()?.is_ascii_lowercase() {
         return None;
     }
-    let mut parts = zone.split('-');
-    let area = parts.next()?;
-    let location = parts.next()?;
+    let mut parts = zone.rsplitn(3, '-');
     let number = parts.next()?;
-    if parts.next().is_some()
-        || area.is_empty()
-        || !area.bytes().all(|byte| byte.is_ascii_lowercase())
+    let location = parts.next()?;
+    let area = parts.next()?;
+    let area_supported = !area.is_empty()
+        && (area.bytes().all(|byte| byte.is_ascii_lowercase())
+            || matches!(
+                area,
+                "us-gov" | "us-iso" | "us-isob" | "eu-isoe" | "us-isof" | "eusc-de"
+            ));
+    if !area_supported
         || location.is_empty()
         || !location.bytes().all(|byte| byte.is_ascii_lowercase())
         || number.is_empty()
@@ -1083,6 +1087,12 @@ mod tests {
         for (zone, expected) in [
             ("us-east-1a", "us-east-1"),
             ("eu-central-12z", "eu-central-12"),
+            ("us-gov-west-1a", "us-gov-west-1"),
+            ("us-iso-east-1a", "us-iso-east-1"),
+            ("us-isob-east-1a", "us-isob-east-1"),
+            ("eu-isoe-west-1a", "eu-isoe-west-1"),
+            ("us-isof-south-1a", "us-isof-south-1"),
+            ("eusc-de-east-1a", "eusc-de-east-1"),
         ] {
             assert_eq!(
                 super::region_from_zone(zone.to_owned()).as_deref(),
