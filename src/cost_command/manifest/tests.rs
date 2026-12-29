@@ -171,7 +171,10 @@ fn part_and_row_bounds_are_enforced_without_truncation() {
         Some(Reason::TooManyParts)
     );
     let limit = MAX_BILL_LINES.to_string();
-    assert!(plan_manifest(&manifest(&[], &limit), PERIOD).is_ok());
+    assert_eq!(
+        plan_manifest(&manifest(&[], &limit), PERIOD).map(|plan| plan.row_count),
+        Ok(MAX_BILL_LINES)
+    );
     let above = (MAX_BILL_LINES + 1).to_string();
     assert_eq!(
         reason(plan_manifest(&manifest(&[], &above), PERIOD)),
@@ -242,6 +245,21 @@ fn metadata_dir_rejects_periods_that_escape_the_export_root() {
 }
 
 proptest! {
+    #[test]
+    fn valid_manifests_preserve_claimed_row_count(
+        rows in 1usize..=MAX_BILL_LINES,
+        part_count in 1usize..8,
+    ) {
+        let files: Vec<String> = (0..part_count)
+            .map(|index| uri(&format!("cur-{index:05}.snappy.parquet")))
+            .collect();
+        prop_assert_eq!(
+            plan_manifest(&manifest(&files, &rows.to_string()), PERIOD)
+                .map(|plan| plan.row_count),
+            Ok(rows)
+        );
+    }
+
     #[test]
     fn accepted_plans_only_hold_unique_parquet_parts_of_the_period(
         names in proptest::collection::vec("[a-z0-9./-]{1,12}", 0..8),
