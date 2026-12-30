@@ -517,7 +517,10 @@ pub(super) fn xml_character_emission(value: u32) -> Option<XmlCharacterEmission>
 
 #[cfg(kani)]
 mod proofs {
-    use super::{checked_label_total, output_admitted};
+    use super::{
+        checked_label_total, coordinate, evidence_count_admitted, output_admitted,
+        xml_character_admitted,
+    };
 
     #[kani::proof]
     fn label_sum_is_checked_and_output_comparison_is_exact() {

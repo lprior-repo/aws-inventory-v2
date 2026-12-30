@@ -413,6 +413,40 @@ fn malformed_ledger_region_stays_visible_as_unallocated_and_conserved() {
 }
 
 #[test]
+fn gross_region_overflow_rejects_even_when_net_would_fit() -> Result<(), Box<dyn std::error::Error>> {
+    let period = BillingPeriod::parse("2026-01")?;
+    for region in ["us-east-1", "eu-west-1"] {
+        for (endpoint, offset) in [(i128::MAX, 1_i128), (i128::MIN, -1_i128)] {
+            let maximum = RegionCharge::new(
+                RegionEvidence::Regional("us-east-1"),
+                period,
+                Money::new(endpoint, Currency::USD),
+            )?;
+            let extra = RegionCharge::new(
+                RegionEvidence::Regional(region),
+                period,
+                Money::new(offset, Currency::USD),
+            )?;
+            let cancel = RegionCharge::new(
+                RegionEvidence::Regional(region),
+                period,
+                Money::new(-offset, Currency::USD),
+            )?;
+            assert_eq!(
+                allocate_region_charges(&[maximum, extra, cancel]),
+                Err(RegionAllocationError::Overflow)
+            );
+            let valid = allocate_region_charges(&[maximum, cancel])?;
+            assert_eq!(
+                valid.scopes().first().map(|scope| scope.source_total().scaled_units()),
+                endpoint.checked_sub(offset)
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn region_overflow_and_invalid_identity_reject_without_poisoning_recovery() {
     let period = BillingPeriod::parse("2026-01").expect("valid billing month");
     let maximum = RegionCharge::new(

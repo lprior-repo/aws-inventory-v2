@@ -476,6 +476,17 @@ LinkageResourceMismatchInvariant ==
         /\ Evaluate(LinkageResourceRequest).reason = "no-eligible-target"
         /\ Evaluate(LinkageResourceRequest).unallocated = LinkageResourceRequest.discount.units
 
+SignedAmountsAdmitted(result) ==
+    /\ (IF result.totalDiscount < 0
+        THEN result.totalDiscount <= result.unallocated /\ result.unallocated <= 0
+        ELSE 0 <= result.unallocated /\ result.unallocated <= result.totalDiscount)
+    /\ \A i \in 1..Len(result.allocations) :
+        IF result.totalDiscount < 0
+        THEN /\ result.totalDiscount <= result.allocations[i].amount
+             /\ result.allocations[i].amount < 0
+        ELSE /\ 0 < result.allocations[i].amount
+             /\ result.allocations[i].amount <= result.totalDiscount
+
 ResultConforms(result, requestValue) ==
     /\ result.scope = "provided-rows-only"
     /\ result.exportCompleteness = "unknown"
@@ -504,6 +515,7 @@ ResultConforms(result, requestValue) ==
           /\ HasPositiveLinkedUsage(requestValue)
           /\ result.totalDiscount = requestValue.discount.units
           /\ SignedConservation(result)
+          /\ SignedAmountsAdmitted(result)
           /\ \A i \in 1..Len(result.allocations) :
                 \E j \in 1..Len(requestValue.rows) :
                     /\ result.allocations[i].row_number = requestValue.rows[j].row_number
@@ -515,6 +527,19 @@ ResultConforms(result, requestValue) ==
                          THEN -result.allocations[i].amount <= requestValue.rows[j].units
                          ELSE result.allocations[i].amount <= requestValue.rows[j].units
        ELSE result.status = "none"
+
+SignedResultNegativeControls ==
+    /\ ~ResultConforms(Result("allocated", "none", 10, <<Allocation(11, 1)>>, -11, -10),
+                       SuccessRequest)
+    /\ ~ResultConforms(Result("allocated", "none", 10, <<Allocation(11, -20)>>, 10, -10),
+                       SuccessRequest)
+    /\ ~ResultConforms(Result("allocated", "none", 90, <<Allocation(91, -1)>>, 201, 200),
+                       SignedRequest)
+    /\ ~ResultConforms(Result("allocated", "none", 100, <<Allocation(101, 1)>>, -1, 0),
+                       ZeroRequest)
+    /\ ResultConforms(Evaluate(SuccessRequest), SuccessRequest)
+    /\ ResultConforms(Evaluate(SignedRequest), SignedRequest)
+    /\ ResultConforms(Evaluate(ZeroRequest), ZeroRequest)
 
 HistoryContract ==
     \A i \in 1..Len(history) :
@@ -733,6 +758,7 @@ Safety ==
     /\ CurrentCallContract
     /\ HistoryContract
     /\ AccountingInvariant
+    /\ SignedResultNegativeControls
     /\ ConsumerCapacityInvariant
     /\ LinkageEvidenceInvariant
     /\ ProvidedRowsScopeNotCompletenessInvariant

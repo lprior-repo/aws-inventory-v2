@@ -51,6 +51,8 @@ pub enum RegionAllocationError {
     TooManyLines,
     #[error("regional allocation received an invalid region identity")]
     InvalidRegion,
+    #[error("regional allocation received an inconsistent billing period")]
+    InvalidPeriod,
     #[error("could not reserve regional allocation output space")]
     AllocationFailure,
     #[error("regional allocation arithmetic exceeds the supported amount range")]
@@ -116,6 +118,11 @@ impl<'a> RegionCharge<'a> {
         amount: Money,
     ) -> Result<Self, RegionAllocationError> {
         let identity = identity_for_region(region)?;
+        let parsed = BillingPeriod::parse(period.as_str())
+            .map_err(|_| RegionAllocationError::InvalidPeriod)?;
+        if parsed != period {
+            return Err(RegionAllocationError::InvalidPeriod);
+        }
         Ok(Self {
             identity,
             period,
@@ -619,5 +626,40 @@ fn compare_identities(left: RegionIdentity<'_>, right: RegionIdentity<'_>) -> Or
         (RegionKind::UnknownRegion, RegionKind::Unallocated) => Ordering::Less,
         (RegionKind::Unallocated, RegionKind::UnknownRegion) => Ordering::Greater,
         (RegionKind::Regional(left), RegionKind::Regional(right)) => left.cmp(right),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn caller_charges_require_consistent_billing_periods() -> Result<(), Box<dyn std::error::Error>> {
+        let period = BillingPeriod::parse("2026-01")?;
+        let amount = Money::new(1, Currency::USD);
+        let region = RegionEvidence::Global;
+        let mut mismatched_label = period;
+        mismatched_label.raw = "2026-02";
+        let mut mismatched_year = period;
+        mismatched_year.year = 2027;
+        let mut invalid_month = period;
+        invalid_month.month = 13;
+        for invalid in [mismatched_label, mismatched_year, invalid_month] {
+            assert_eq!(
+                RegionCharge::new(region, invalid, amount),
+                Err(RegionAllocationError::InvalidPeriod)
+            );
+        }
+
+        let first = RegionCharge::new(region, period, amount)?;
+        let second = RegionCharge::new(region, BillingPeriod::parse("2026-01")?, amount)?;
+        let totals = allocate_region_charges(&[first, second])?;
+        assert_eq!(totals.buckets().len(), 1);
+        assert_eq!(totals.scopes().len(), 1);
+        assert_eq!(
+            totals.scopes().first().map(|scope| scope.source_total()),
+            Some(Money::new(2, Currency::USD))
+        );
+        Ok(())
     }
 }

@@ -59,15 +59,39 @@ RegionalTotal(sequence, scope) == SumSeq([i \in DOMAIN sequence |->
 ScopePartition(sequence, scope) ==
     GlobalTotal(sequence, scope) + UnknownTotal(sequence, scope)
     + RegionalTotal(sequence, scope) + UnallocatedTotal(sequence, scope)
+GrossBucketCharges(sequence, key) == SumSeq([i \in DOMAIN sequence |->
+    IF Key(sequence[i]) = key /\ sequence[i].amount > 0 THEN sequence[i].amount ELSE 0])
+GrossBucketCredits(sequence, key) == SumSeq([i \in DOMAIN sequence |->
+    IF Key(sequence[i]) = key /\ sequence[i].amount < 0 THEN sequence[i].amount ELSE 0])
+GrossScopeCharges(sequence, key) == SumSeq([i \in DOMAIN sequence |->
+    IF ScopeKey(sequence[i]) = key /\ sequence[i].amount > 0 THEN sequence[i].amount ELSE 0])
+GrossScopeCredits(sequence, key) == SumSeq([i \in DOMAIN sequence |->
+    IF ScopeKey(sequence[i]) = key /\ sequence[i].amount < 0 THEN sequence[i].amount ELSE 0])
 Fits(sequence) ==
     /\ \A key \in Keys(sequence) :
         /\ -ModelAggregateBound <= Bucket(sequence, key)
         /\ Bucket(sequence, key) <= ModelAggregateBound
+        /\ GrossBucketCharges(sequence, key) <= ModelAggregateBound
+        /\ -ModelAggregateBound <= GrossBucketCredits(sequence, key)
     /\ \A scope \in ScopeKeys(sequence) :
         /\ -ModelAggregateBound <= Scope(sequence, scope)
         /\ Scope(sequence, scope) <= ModelAggregateBound
+        /\ GrossScopeCharges(sequence, scope) <= ModelAggregateBound
+        /\ -ModelAggregateBound <= GrossScopeCredits(sequence, scope)
         /\ -ModelAggregateBound <= ScopePartition(sequence, scope)
         /\ ScopePartition(sequence, scope) <= ModelAggregateBound
+GrossCancellationLines(amount, offset, region) ==
+    <<Line("us-east-1", "2026-01", "USD", amount),
+      Line(region, "2026-01", "USD", offset),
+      Line(region, "2026-01", "USD", -offset)>>
+GrossCancellationRejected ==
+    /\ \A region \in {"us-east-1", "eu-west-1"} :
+        /\ ~Fits(GrossCancellationLines(ModelAggregateBound, 1, region))
+        /\ ~Fits(GrossCancellationLines(-ModelAggregateBound, -1, region))
+        /\ Fits(<<Line("us-east-1", "2026-01", "USD", ModelAggregateBound),
+                  Line(region, "2026-01", "USD", -1)>>)
+        /\ Fits(<<Line("us-east-1", "2026-01", "USD", -ModelAggregateBound),
+                  Line(region, "2026-01", "USD", 1)>>)
 RepresentativeCheckedAddOverflow(sequence) ==
     \E key \in Keys(sequence) :
         Bucket(sequence, key) > ModelAggregateBound

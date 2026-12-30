@@ -217,8 +217,8 @@ EdgeCalls == <<FeeCall,
                Call(CommitmentFeeRow, <<0, 1>>, ExpectedKnownOne),
                Call(CommitmentFeeRow, MaxUtilization, ExpectedKnownMaximum),
                Call(CommitmentFeeRow, AboveMax, ExpectedCommitmentFee),
-               Call([CommitmentFeeRow EXCEPT !.payment_option = "none"], NoUtilization, ExpectedAmbiguousFee),
-               Call([CommitmentFeeRow EXCEPT !.payment_option = "Unknown"], NoUtilization, ExpectedAmbiguousFee),
+               Call([CommitmentFeeRow EXCEPT !.payment_option = "none"], <<0, 1>>, ExpectedAmbiguousFee),
+               Call([CommitmentFeeRow EXCEPT !.payment_option = "Unknown"], MaxUtilization, ExpectedAmbiguousFee),
                Call([CommitmentFeeRow EXCEPT !.payment_option = "Partial Upfront"], NoUtilization, ExpectedCommitmentFee)>>
 
 Calls == CASE Scenario = "happy" -> HappyCalls
@@ -278,7 +278,9 @@ AmountAndUtilizationPreserved ==
         /\ results[i].evidence.amount_scaled = Calls[i].row.amount_scaled
         /\ results[i].evidence.currency = Calls[i].row.currency
         /\ results[i].evidence.utilization =
-              UtilizationEvidence(Calls[i].utilization_metadata)
+              IF results[i].status = "Success"
+              THEN UtilizationEvidence(Calls[i].utilization_metadata)
+              ELSE NoUtilization
 
 ThreeComponentsRemainDistinct ==
     Scenario = "happy" /\ phase >= 3 =>
@@ -375,6 +377,10 @@ EdgeWitness ==
     /\ Len(results) = 9
     /\ results[7] = ExpectedAmbiguousFee
     /\ results[8] = ExpectedAmbiguousFee
+    /\ Calls[7].utilization_metadata = <<0, 1>>
+    /\ Calls[8].utilization_metadata = MaxUtilization
+    /\ results[7].evidence.utilization = NoUtilization
+    /\ results[8].evidence.utilization = NoUtilization
     /\ \A i \in {7, 8} : results[i].rejected_identity = <<983, "SavingsPlanRecurringFee">>
     /\ results[9] = ExpectedCommitmentFee
     /\ ~Contains(published, ExpectedAmbiguousFee)

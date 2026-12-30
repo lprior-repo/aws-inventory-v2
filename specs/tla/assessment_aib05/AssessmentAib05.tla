@@ -203,8 +203,23 @@ MissingAccountRecoveryPreservesNextLine ==
         /\ output[14].resource = Events[14].candidate
         /\ output[14].amount = Events[14].amount
 
+RECURSIVE OutputSum(_, _, _, _)
+OutputSum(rows, count, currency, partition) ==
+    IF count = 0 THEN 0
+    ELSE LET row == rows[count]
+             included == row.currency = currency /\
+                 (partition = "all"
+                  \/ (partition = "matched" /\ row.status = "matched")
+                  \/ (partition = "unresolved" /\ row.status # "matched"))
+         IN OutputSum(rows, count - 1, currency, partition) +
+             (IF included THEN row.amount ELSE 0)
+
 PreserveCurrencyConservation ==
-    \A currency \in Currencies : sourceTotals[currency] = matchedTotals[currency] + unresolvedTotals[currency]
+    \A currency \in Currencies :
+        /\ sourceTotals[currency] = matchedTotals[currency] + unresolvedTotals[currency]
+        /\ sourceTotals[currency] = OutputSum(output, Len(output), currency, "all")
+        /\ matchedTotals[currency] = OutputSum(output, Len(output), currency, "matched")
+        /\ unresolvedTotals[currency] = OutputSum(output, Len(output), currency, "unresolved")
 
 PreserveSourceLineAndProvenance ==
     /\ Len(output) = position

@@ -1,8 +1,9 @@
 use super::decision;
 use super::schema::{
-    CURRENT_PARQUET_SCHEMA, MAX_PARQUET_BATCH_ROWS, ParquetBatch, ParquetCoverageRow,
+    CURRENT_PARQUET_SCHEMA_VERSION, MAX_PARQUET_BATCH_ROWS, ParquetBatch, ParquetCoverageRow,
     ParquetFindingRow, ParquetFindingSummaryRow, ParquetResourceMetadata, ParquetResourceRow,
-    Schema, SchemaError, SchemaFamily, project_view, project_view_with_resource_metadata,
+    ParquetSchemaVersion, Schema, SchemaError, SchemaFamily, project_view_for_version,
+    project_view_with_resource_metadata_for_version,
 };
 
 #[derive(Debug, PartialEq, thiserror::Error)]
@@ -42,7 +43,15 @@ pub fn project_rows_for_audience<'data>(
     view: &'_ crate::evidence::view::AssessmentView<'data>,
     audience: ParquetRowsAudience,
 ) -> Result<ParquetPrivateRowsBatch<'data>, ParquetRowsError> {
-    project_for_audience(audience, || project_private_rows(view))
+    project_rows_for_audience_for_version(view, audience, CURRENT_PARQUET_SCHEMA_VERSION)
+}
+
+pub fn project_rows_for_audience_for_version<'data>(
+    view: &'_ crate::evidence::view::AssessmentView<'data>,
+    audience: ParquetRowsAudience,
+    version: ParquetSchemaVersion,
+) -> Result<ParquetPrivateRowsBatch<'data>, ParquetRowsError> {
+    project_for_audience(audience, || project_private_rows_for_version(view, version))
 }
 
 pub fn project_rows_for_audience_with_resource_metadata<'data>(
@@ -50,13 +59,28 @@ pub fn project_rows_for_audience_with_resource_metadata<'data>(
     resource_metadata: &'_ [ParquetResourceMetadata<'data>],
     audience: ParquetRowsAudience,
 ) -> Result<ParquetPrivateRowsBatch<'data>, ParquetRowsError> {
+    project_rows_for_audience_with_resource_metadata_for_version(
+        view,
+        resource_metadata,
+        audience,
+        CURRENT_PARQUET_SCHEMA_VERSION,
+    )
+}
+
+pub fn project_rows_for_audience_with_resource_metadata_for_version<'data>(
+    view: &'_ crate::evidence::view::AssessmentView<'data>,
+    resource_metadata: &'_ [ParquetResourceMetadata<'data>],
+    audience: ParquetRowsAudience,
+    version: ParquetSchemaVersion,
+) -> Result<ParquetPrivateRowsBatch<'data>, ParquetRowsError> {
     project_for_audience(audience, || {
-        project_private_rows_with_resource_metadata(view, resource_metadata)
+        project_private_rows_with_resource_metadata_for_version(view, resource_metadata, version)
     })
 }
 
 #[derive(Debug)]
 pub struct ParquetPrivateRowsBatch<'data> {
+    version: ParquetSchemaVersion,
     resource_rows: Vec<ParquetResourceRow<'data>>,
     finding_rows: Vec<ParquetFindingRow<'data>>,
     finding_summaries: Vec<ParquetFindingSummaryRow<'data>>,
@@ -64,8 +88,12 @@ pub struct ParquetPrivateRowsBatch<'data> {
 }
 
 impl<'data> ParquetPrivateRowsBatch<'data> {
+    pub const fn schema_version(&self) -> ParquetSchemaVersion {
+        self.version
+    }
+
     pub const fn schema(&self, family: SchemaFamily) -> Schema<'static> {
-        CURRENT_PARQUET_SCHEMA.schema(family)
+        self.version.spec().schema(family)
     }
 
     read_fields! {
@@ -79,16 +107,36 @@ impl<'data> ParquetPrivateRowsBatch<'data> {
 pub fn project_private_rows<'data>(
     view: &'_ crate::evidence::view::AssessmentView<'data>,
 ) -> Result<ParquetPrivateRowsBatch<'data>, ParquetRowsError> {
-    materialize_rows(project_view(view)?)
+    project_private_rows_for_version(view, CURRENT_PARQUET_SCHEMA_VERSION)
+}
+
+pub fn project_private_rows_for_version<'data>(
+    view: &'_ crate::evidence::view::AssessmentView<'data>,
+    version: ParquetSchemaVersion,
+) -> Result<ParquetPrivateRowsBatch<'data>, ParquetRowsError> {
+    materialize_rows(project_view_for_version(view, version)?)
 }
 
 pub fn project_private_rows_with_resource_metadata<'data>(
     view: &'_ crate::evidence::view::AssessmentView<'data>,
     resource_metadata: &'_ [ParquetResourceMetadata<'data>],
 ) -> Result<ParquetPrivateRowsBatch<'data>, ParquetRowsError> {
-    materialize_rows(project_view_with_resource_metadata(
+    project_private_rows_with_resource_metadata_for_version(
         view,
         resource_metadata,
+        CURRENT_PARQUET_SCHEMA_VERSION,
+    )
+}
+
+pub fn project_private_rows_with_resource_metadata_for_version<'data>(
+    view: &'_ crate::evidence::view::AssessmentView<'data>,
+    resource_metadata: &'_ [ParquetResourceMetadata<'data>],
+    version: ParquetSchemaVersion,
+) -> Result<ParquetPrivateRowsBatch<'data>, ParquetRowsError> {
+    materialize_rows(project_view_with_resource_metadata_for_version(
+        view,
+        resource_metadata,
+        version,
     )?)
 }
 
@@ -96,6 +144,7 @@ fn materialize_rows<'data>(
     projected: ParquetBatch<'_, 'data>,
 ) -> Result<ParquetPrivateRowsBatch<'data>, ParquetRowsError> {
     Ok(ParquetPrivateRowsBatch {
+        version: projected.schema_version(),
         resource_rows: collect_bounded(SchemaFamily::Resource, projected.resource_rows())?,
         finding_rows: collect_bounded(SchemaFamily::Finding, projected.finding_rows())?,
         finding_summaries: collect_bounded(

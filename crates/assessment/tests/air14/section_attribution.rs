@@ -1,4 +1,10 @@
 use super::*;
+use inventory_assessment::report::parquet::{
+    Column, PARQUET_SCHEMA_V1, PARQUET_SCHEMA_V2, prepare_report_for_version,
+    prepare_report_with_resource_metadata_for_version, project_rows_for_audience_for_version,
+    project_rows_for_audience_with_resource_metadata_for_version, project_view_for_version,
+    project_view_with_resource_metadata_for_version,
+};
 
 #[test]
 fn duplicate_resource_findings_keep_section_attribution_in_parquet() -> Result<(), Box<dyn Error>> {
@@ -58,21 +64,159 @@ fn duplicate_resource_findings_keep_section_attribution_in_parquet() -> Result<(
             ResourceLifecycleMetadata::new(None, None, None, None),
         ),
     ];
-    let batch = project_rows_for_audience_with_resource_metadata(
+    let v1 = project_rows_for_audience_with_resource_metadata(
         &view,
         &metadata,
         ParquetRowsAudience::Private,
     )?;
+    assert_eq!(v1.schema_version(), ParquetSchemaVersion::V1);
+    assert_eq!(v1.schema(SchemaFamily::Finding).columns().len(), 19);
+    let v1_rows = parquet_finding_rows(&v1)?;
+    assert_parquet_finding_rows(&v1_rows, &v1)?;
+    assert_eq!(v1_rows.len(), 2);
+    assert!(v1_rows.iter().all(|row| row.len() == 19));
+
+    let v2 = project_rows_for_audience_with_resource_metadata_for_version(
+        &view,
+        &metadata,
+        ParquetRowsAudience::Private,
+        ParquetSchemaVersion::V2,
+    )?;
     assert_eq!(
-        batch
-            .finding_rows()
+        v2.finding_rows()
             .iter()
             .map(|row| row.section_id())
             .collect::<Vec<_>>(),
         ["section-a", "section-b"]
     );
-    let rows = parquet_finding_rows(&batch)?;
-    assert_parquet_finding_rows(&rows, &batch)?;
-    assert_eq!(rows.len(), 2);
+
+    let v2_rows = parquet_finding_rows(&v2)?;
+    assert_parquet_finding_rows(&v2_rows, &v2)?;
+    let [first, second] = v2_rows.as_slice() else {
+        return Err("expected two V2 findings".into());
+    };
+    assert_eq!(first.len(), 20);
+    assert_eq!(second.len(), 20);
+    assert_eq!(first.get_bytes(7)?.data(), second.get_bytes(7)?.data());
+    let [v1_first, v1_second] = v1_rows.as_slice() else {
+        return Err("expected two V1 findings".into());
+    };
+    assert_eq!(first.get_bytes(7)?.data(), v1_first.get_bytes(7)?.data());
+    assert_eq!(second.get_bytes(7)?.data(), v1_second.get_bytes(7)?.data());
+    assert_eq!(first.get_string(19)?, "section-a");
+    assert_eq!(second.get_string(19)?, "section-b");
+
+    let version = ParquetSchemaVersion::V2;
+    let columns = v2.schema(SchemaFamily::Finding).columns();
+    assert_eq!(
+        columns.get(..19),
+        Some(v1.schema(SchemaFamily::Finding).columns())
+    );
+    assert_eq!(
+        columns.last(),
+        Some(&Column::new(
+            "finding.section_id",
+            ColumnType::Utf8,
+            false,
+            false
+        ))
+    );
+    assert!(PARQUET_SCHEMA_V1.validate().is_ok());
+    assert!(PARQUET_SCHEMA_V2.validate().is_ok());
+    let borrowed = project_view_for_version(&view, version)?;
+    let borrowed_metadata =
+        project_view_with_resource_metadata_for_version(&view, &metadata, version)?;
+    let materialized =
+        project_rows_for_audience_for_version(&view, ParquetRowsAudience::Private, version)?;
+    let plan = prepare_report_for_version(&view, version)?;
+    let plan_metadata =
+        prepare_report_with_resource_metadata_for_version(&view, &metadata, version)?;
+    for family in [
+        SchemaFamily::Resource,
+        SchemaFamily::Finding,
+        SchemaFamily::FindingSummary,
+        SchemaFamily::Coverage,
+    ] {
+        let expected = PARQUET_SCHEMA_V2.schema(family);
+        assert_eq!(expected.version(), version);
+        assert_eq!(v2.schema(family), expected);
+        assert_eq!(borrowed.schema(family), expected);
+        assert_eq!(borrowed_metadata.schema(family), expected);
+        assert_eq!(materialized.schema(family), expected);
+        assert_eq!(plan.schema(family), expected);
+        assert_eq!(plan_metadata.schema(family), expected);
+        assert_eq!(v1.schema(family), PARQUET_SCHEMA_V1.schema(family));
+    }
+    assert_eq!(v2.schema_version(), version);
+    assert_eq!(borrowed.schema_version(), version);
+    assert_eq!(borrowed_metadata.schema_version(), version);
+    assert_eq!(materialized.schema_version(), version);
+    for plan in [plan, plan_metadata] {
+        assert_eq!(plan.schema_version(), version);
+        let finding_statistics = plan.statistics(SchemaFamily::Finding);
+        assert_eq!(finding_statistics.row_count(), 2);
+        let section = finding_statistics
+            .columns()
+            .iter()
+            .find(|column| column.column() == "finding.section_id")
+            .ok_or("missing section statistics")?;
+        assert_eq!((section.known_rows(), section.null_rows()), (2, 0));
+    }
+
+    let v1_plan = prepare_report_for_version(&view, ParquetSchemaVersion::V1)?;
+    assert_eq!(v1_plan.schema_version(), ParquetSchemaVersion::V1);
+    assert_eq!(
+        v1_plan.schema(SchemaFamily::Finding),
+        PARQUET_SCHEMA_V1.schema(SchemaFamily::Finding)
+    );
+    assert_eq!(
+        v1_plan.statistics(SchemaFamily::Finding).columns().len(),
+        19
+    );
+
+    for version in [ParquetSchemaVersion::V1, ParquetSchemaVersion::V2] {
+        assert!(matches!(
+            project_rows_for_audience_for_version(&view, ParquetRowsAudience::ShareSafe, version),
+            Err(ParquetRowsError::ShareProjectionUnavailable)
+        ));
+        assert!(matches!(
+            project_rows_for_audience_with_resource_metadata_for_version(
+                &view,
+                &metadata,
+                ParquetRowsAudience::ShareSafe,
+                version
+            ),
+            Err(ParquetRowsError::ShareProjectionUnavailable)
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn explicit_v2_empty_report_retains_version_and_families() -> Result<(), Box<dyn Error>> {
+    let view = ViewBuilder::new().finish();
+    let version = ParquetSchemaVersion::V2;
+    let batch =
+        project_rows_for_audience_for_version(&view, ParquetRowsAudience::Private, version)?;
+    let plan = prepare_report_for_version(&view, version)?;
+    assert_eq!(batch.schema_version(), version);
+    assert_eq!(plan.schema_version(), version);
+    for family in [
+        SchemaFamily::Resource,
+        SchemaFamily::Finding,
+        SchemaFamily::FindingSummary,
+        SchemaFamily::Coverage,
+    ] {
+        let expected = PARQUET_SCHEMA_V2.schema(family);
+        assert_eq!(batch.schema(family), expected);
+        assert_eq!(plan.schema(family), expected);
+        let statistics = plan.statistics(family);
+        assert_eq!(statistics.row_count(), 0);
+        assert_eq!(statistics.columns().len(), expected.columns().len());
+    }
+    assert!(batch.resource_rows().is_empty());
+    assert!(batch.finding_rows().is_empty());
+    assert!(batch.finding_summaries().is_empty());
+    assert!(batch.coverage_rows().is_empty());
     Ok(())
 }

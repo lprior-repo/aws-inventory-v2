@@ -186,15 +186,21 @@ ZeroFactorIsNotPriced == phase = "factor-rejected" => conversionFactor = 0 /\ st
 PricedConversionFactorIsPositive == status = "priced" => conversionFactor > 0
 DatabaseThroughputUsesIndependentCapacity == phase = "database-priced" => dimension = "database-throughput" /\ units = 2 /\ total = 2 /\ status = "priced"
 ExactConversionThresholdIsPriced == phase = "threshold" => intervalSeconds = 3600 /\ convertedUnits = 1 /\ total = 1
-ExactHalfHourConversionIsPriced == phase = "converted" => halfHourIntervals = 1 /\ conversionFactor = 2 /\ convertedUnits = 1 /\ total = 1
+ExactHalfHourConversionIsPriced == phase = "converted" =>
+    /\ status = "priced" /\ dimension = "cache"
+    /\ halfHourIntervals = 1 /\ intervalSeconds = 1800 * halfHourIntervals
+    /\ conversionFactor = 2 /\ convertedUnits = 1 /\ total = 1
+PricedQuantityConservesExactHours == status = "priced" =>
+    /\ convertedUnits * 3600 = units * intervalSeconds * conversionFactor
+    /\ total = convertedUnits
 
 
 NotReachedHappy == ~(Mode = "happy" /\ phase = "priced" /\ total = 2 /\ units = 2)
 NotReachedFailure == ~(Mode = "failure" /\ phase = "rejected" /\ status = "unpriced" /\ total = 0)
 NotReachedRequests == ~(Mode = "requests" /\ phase = "request-rejected" /\ status = "unpriced" /\ dimension = "requests" /\ total = 0)
 NotReachedThreshold == ~(Mode = "threshold" /\ phase = "threshold" /\ convertedUnits = 1 /\ total = 1)
-NotReachedConversion == ~(Mode = "conversion" /\ phase = "converted" /\ halfHourIntervals = 1 /\ conversionFactor = 2 /\ convertedUnits = 1 /\ total = 1)
-NotReachedCache == ~(Mode = "cache" /\ phase = "converted" /\ dimension = "cache" /\ halfHourIntervals = 1 /\ conversionFactor = 2 /\ convertedUnits = 1 /\ total = 1)
+NotReachedConversion == ~(Mode = "conversion" /\ phase = "converted" /\ status = "priced" /\ intervalSeconds = 1800 /\ halfHourIntervals = 1 /\ conversionFactor = 2 /\ convertedUnits = 1 /\ total = 1)
+NotReachedCache == ~(Mode = "cache" /\ phase = "converted" /\ status = "priced" /\ dimension = "cache" /\ intervalSeconds = 1800 /\ halfHourIntervals = 1 /\ conversionFactor = 2 /\ convertedUnits = 1 /\ total = 1)
 NotReachedInference == ~(Mode = "inference" /\ phase = "threshold" /\ dimension = "inference" /\ intervalSeconds = 3600 /\ convertedUnits = 1 /\ total = 1)
 NotReachedZeroFactor == ~(Mode \in {"zero-factor", "positive"} /\ phase = "factor-rejected" /\ conversionFactor = 0 /\ status = "unpriced" /\ total = 0)
 NotReachedDatabaseThroughput == ~(Mode = "database" /\ phase = "database-priced" /\ dimension = "database-throughput" /\ units = 2 /\ total = 2 /\ status = "priced")

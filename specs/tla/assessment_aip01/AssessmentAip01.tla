@@ -364,6 +364,7 @@ PublishedRateAndDateAreExact ==
         /\ pricedCurrency = currencyLeft
         /\ quantityUnit = rateUnit
         /\ total = (rate * quantity) \div Scale
+        /\ pricedAmount * Scale = rate * quantity
         /\ PriceIsExact(rate, quantity))
 
 ExpectedRejection ==

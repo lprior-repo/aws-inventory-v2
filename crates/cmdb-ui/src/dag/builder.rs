@@ -111,7 +111,8 @@ fn add_row(dag: &mut DagGraph, row: &Row, recent: bool) {
     let Some((_, _, kind)) = add_containment(dag, row) else {
         return;
     };
-    let label = truncate_label(short_name(&row.name, &row.id));
+    let title = short_name(&row.name, &row.id).replace(['\n', '\r'], " ");
+    let label = truncate_label(&title);
     let Some(resource) = dag.add_node(NodeKind::from_facet(&row.kind), &row.key, label) else {
         return;
     };

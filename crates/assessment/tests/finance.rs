@@ -26,6 +26,8 @@ mod aib11;
 mod aib12;
 #[path = "aib13.rs"]
 mod aib13;
+#[path = "aib13_period.rs"]
+mod aib13_period;
 #[path = "aib13_snapshot.rs"]
 mod aib13_snapshot;
 #[path = "aib14.rs"]

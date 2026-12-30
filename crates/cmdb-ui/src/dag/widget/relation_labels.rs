@@ -301,14 +301,8 @@ impl DagView {
         let inset_x = width * 0.5 + VIEWPORT_PADDING;
         let inset_y = height * 0.5 + VIEWPORT_PADDING;
         dvec2(
-            centre.x.clamp(
-                self.rect.pos.x + inset_x,
-                self.rect.pos.x + self.rect.size.x - inset_x,
-            ),
-            centre.y.clamp(
-                self.rect.pos.y + inset_y,
-                self.rect.pos.y + self.rect.size.y - inset_y,
-            ),
+            clamp_viewport_axis(centre.x, self.rect.pos.x, self.rect.size.x, inset_x),
+            clamp_viewport_axis(centre.y, self.rect.pos.y, self.rect.size.y, inset_y),
         )
     }
 
@@ -333,6 +327,12 @@ impl DagView {
             })
         })
     }
+}
+
+fn clamp_viewport_axis(value: f64, origin: f64, size: f64, inset: f64) -> f64 {
+    let lower = origin + inset;
+    let upper = (origin + size - inset).max(lower);
+    value.clamp(lower, upper)
 }
 
 fn chip_caption<'a>(label: &'a EdgeLabel, graph: &DagGraph, detailed_cards: bool) -> &'a str {
@@ -396,10 +396,19 @@ fn curve_point(start: DVec2, end: DVec2, bend: f64, t: f64) -> DVec2 {
 
 #[cfg(test)]
 mod tests {
-    use super::{ScreenBox, chip_caption, curve_point};
+    use super::{ScreenBox, chip_caption, clamp_viewport_axis, curve_point};
     use crate::dag::graph::{DagGraph, NodeKind};
     use crate::dag::relations::relation_labels;
     use makepad_widgets::dvec2;
+
+    #[test]
+    fn exact_fit_with_fractional_origin_has_a_valid_clamp_interval() {
+        assert_eq!(clamp_viewport_axis(200.0, 0.1, 108.0, 54.0), 54.1);
+        assert_eq!(clamp_viewport_axis(-10.0, 0.1, 108.0, 54.0), 54.1);
+        assert_eq!(clamp_viewport_axis(100.0, 10.0, 150.0, 20.0), 100.0);
+        assert_eq!(clamp_viewport_axis(-10.0, 10.0, 150.0, 20.0), 30.0);
+        assert_eq!(clamp_viewport_axis(300.0, 10.0, 150.0, 20.0), 140.0);
+    }
 
     #[test]
     fn small_policy_chips_fit_the_relation_without_appending_iam_provenance() {

@@ -165,6 +165,15 @@ mod tests {
     }
 
     #[test]
+    fn rate_preserves_wide_intermediate_and_fails_closed_on_out_of_range_result() {
+        assert_eq!(super::rate(u64::MAX, 1_000_000_000).unwrap(), u64::MAX);
+        assert!(super::rate(u64::MAX, 999_999_999).is_err());
+        assert_eq!(super::rate(1, 3).unwrap(), 333_333_333);
+        assert_eq!(super::rate(1, 1_000_000_001).unwrap(), 0);
+        assert_eq!(super::rate(0, 1).unwrap(), 0);
+    }
+
+    #[test]
     fn distribution_does_not_mutate_input_and_rejects_empty_input() {
         let values = [u64::MAX, 0, 7, 7, 1];
         let original = values;

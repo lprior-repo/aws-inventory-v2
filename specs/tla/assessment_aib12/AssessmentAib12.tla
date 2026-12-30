@@ -61,7 +61,8 @@ ResultStateOptionsValid(result) ==
                  /\ IsKnownAmount(result.coverage_qualified_amount)
             ELSE IF result.status = "unknown"
                  THEN /\ result.coverage = "missing"
-                      /\ result.reason \in {"missing-window", "currency-mismatch", "invalid-amounts"}
+                      /\ result.reason \in {"missing-window", "currency-mismatch", "invalid-amounts",
+                                             "duplicate-windows", "mismatched-interval", "charge-does-not-reconcile"}
                       /\ IsUnknownValue(result.committed_amount)
                       /\ IsUnknownValue(result.utilized_amount)
                       /\ IsUnknownValue(result.unused_amount)
@@ -174,6 +175,19 @@ ChargeMismatchEvidence(window) ==
             /\ window.committed_amount.amount > 0
             /\ window.utilized_amount.amount \in 0..window.committed_amount.amount
        ELSE FALSE
+WrongIntervalEvidence(window) ==
+    /\ window.coverage # "missing"
+    /\ WindowIdentityMatches(window)
+    /\ ~MatchingWindowAtRequestedInterval(window)
+InvalidCompleteAmountsEvidence(window) ==
+    /\ window.coverage = "complete"
+    /\ MatchingWindowAtRequestedInterval(window)
+    /\ window.currency = Commitment.currency
+    /\ IF IsKnownAmount(window.committed_amount) /\ IsKnownAmount(window.utilized_amount)
+       THEN \/ window.committed_amount.amount <= 0
+            \/ window.utilized_amount.amount < 0
+            \/ window.utilized_amount.amount > window.committed_amount.amount
+       ELSE FALSE
 ResourceMismatchEvidence(window) ==
     /\ window.identity # Commitment.ri_identity
     /\ window.window_start = Commitment.window_start
@@ -229,6 +243,11 @@ PartialOverCommittedEvidence(window) ==
      utilization_ratio |-> UnknownRatio, coverage_qualified_amount |-> UnknownValue]
 UnknownAmountsResult == [UnknownResult EXCEPT !.reason = "invalid-amounts"]
 CurrencyMismatchResult == [UnknownResult EXCEPT !.reason = "currency-mismatch"]
+DuplicateWindowsResult == [UnknownResult EXCEPT !.reason = "duplicate-windows"]
+MismatchedIntervalResult == [UnknownResult EXCEPT !.reason = "mismatched-interval"]
+ChargeDoesNotReconcileResult == [UnknownResult EXCEPT !.reason = "charge-does-not-reconcile"]
+UnknownResults == {UnknownResult, UnknownAmountsResult, CurrencyMismatchResult,
+                   DuplicateWindowsResult, MismatchedIntervalResult, ChargeDoesNotReconcileResult}
 PendingResult ==
     [status |-> "pending", coverage |-> "pending",
      committed_amount |-> UnknownValue, utilized_amount |-> UnknownValue, unused_amount |-> UnknownValue,
@@ -248,13 +267,17 @@ Assess(window) ==
           utilized_amount |-> window.utilized_amount,
           unused_amount |-> UnknownValue, utilization_ratio |-> UnknownRatio,
           coverage_qualified_amount |-> window.utilized_amount]
-    ELSE IF PartialOverchargeEvidence(window)
-         THEN UnknownAmountsResult
-         ELSE IF window.identity # Commitment.ri_identity
-              THEN UnknownResult
-              ELSE IF window.currency # Commitment.currency
-                   THEN CurrencyMismatchResult
-                   ELSE UnknownResult
+     ELSE IF window.identity # Commitment.ri_identity
+          THEN UnknownResult
+          ELSE IF WrongIntervalEvidence(window)
+               THEN MismatchedIntervalResult
+               ELSE IF window.currency # Commitment.currency
+                    THEN CurrencyMismatchResult
+                    ELSE IF PartialOverchargeEvidence(window) \/ InvalidCompleteAmountsEvidence(window)
+                         THEN UnknownAmountsResult
+                         ELSE IF ChargeMismatchEvidence(window)
+                              THEN ChargeDoesNotReconcileResult
+                              ELSE UnknownResult
 
 Calls ==
     CASE Scenario = "happy" -> <<CompleteWindow>>
@@ -288,15 +311,18 @@ DuplicateMatchingWindows(index) ==
             /\ MatchingWindowAtRequestedInterval(InputWindows(index)[left])
             /\ MatchingWindowAtRequestedInterval(InputWindows(index)[right])
 AssessCall(index) ==
-    IF Len(InputWindows(index)) = 0 \/ DuplicateMatchingWindows(index)
-    THEN UnknownResult
-    ELSE Assess(Calls[index])
+     IF Len(InputWindows(index)) = 0
+     THEN UnknownResult
+     ELSE IF DuplicateMatchingWindows(index)
+          THEN DuplicateWindowsResult
+          ELSE Assess(Calls[index])
 NoResult ==
      [status |-> "none", coverage |-> "none", committed_amount |-> NoValue, utilized_amount |-> NoValue,
      unused_amount |-> NoValue, utilization_ratio |-> NoRatio,
      coverage_qualified_amount |-> NoValue]
  ResultDomain ==
-    {NoResult, UnknownResult, UnknownAmountsResult, CurrencyMismatchResult, PendingResult, Assess(CompleteWindow),
+     UnknownResults \cup
+     {NoResult, PendingResult, Assess(CompleteWindow),
      Assess(ZeroUtilizationWindow), Assess(LeadingPartialWindow), Assess(PartialWindow),
      Assess(PartialUnderchargeWindow), Assess(PartialOverchargeWindow),
      Assess(PartialOverchargeUnderChargeWindow), Assess(PartialOverCommittedAtChargeWindow),
@@ -396,7 +422,8 @@ PartialResultMatches(window, result) ==
     ELSE FALSE
  UnknownResultMatches(result) ==
     /\ result.status = "unknown" /\ result.coverage = "missing"
-    /\ result.reason \in {"missing-window", "currency-mismatch", "invalid-amounts"}
+    /\ result.reason \in {"missing-window", "currency-mismatch", "invalid-amounts",
+                            "duplicate-windows", "mismatched-interval", "charge-does-not-reconcile"}
     /\ IsUnknownValue(result.committed_amount)
     /\ IsUnknownValue(result.utilized_amount) /\ IsUnknownValue(result.unused_amount)
     /\ IsUnknownRatio(result.utilization_ratio)
@@ -408,15 +435,20 @@ PartialResultMatches(window, result) ==
 ResultMatchesOracle(window, result) ==
     IF CompleteMatchingWindow(window) THEN CompleteResultMatches(window, result)
     ELSE IF PartialMatchingWindow(window) THEN PartialResultMatches(window, result)
-         ELSE IF PartialOverchargeEvidence(window) THEN result = UnknownAmountsResult
-              ELSE IF window.identity # Commitment.ri_identity
-                   THEN result = UnknownResult
-                   ELSE IF window.currency # Commitment.currency
-                        THEN result = CurrencyMismatchResult
-                        ELSE UnknownResultMatches(result)
+          ELSE IF window.identity # Commitment.ri_identity
+               THEN result = UnknownResult
+               ELSE IF WrongIntervalEvidence(window)
+                    THEN result = MismatchedIntervalResult
+                    ELSE IF window.currency # Commitment.currency
+                         THEN result = CurrencyMismatchResult
+                         ELSE IF PartialOverchargeEvidence(window) \/ InvalidCompleteAmountsEvidence(window)
+                              THEN result = UnknownAmountsResult
+                              ELSE IF ChargeMismatchEvidence(window)
+                                   THEN result = ChargeDoesNotReconcileResult
+                                   ELSE result = UnknownResult
 ResultMatchesCall(index, result) ==
     IF DuplicateMatchingWindows(index)
-    THEN UnknownResultMatches(result)
+     THEN result = DuplicateWindowsResult
     ELSE ResultMatchesOracle(Calls[index], result)
 PublicResultMatchesOracle ==
     /\ IF public_call = 0
@@ -426,9 +458,7 @@ PublicResultMatchesOracle ==
     /\ (Len(history) > 0 => public_call = Len(history))
     /\ (Len(history) > 0 => public_result = history[Len(history)])
 EvaluatedConsumerResultMatchesOracle ==
-    IF ResultMatchesCall(call, UnknownResult)
-        \/ ResultMatchesCall(call, UnknownAmountsResult)
-        \/ ResultMatchesCall(call, CurrencyMismatchResult)
+     IF (\E rejection \in UnknownResults : ResultMatchesCall(call, rejection))
     THEN ResultMatchesCall(call, ConsumerView)
     ELSE ConsumerView = PendingResult
 EvaluationIsNotPublishedToConsumer ==
@@ -562,16 +592,16 @@ PartialWindowsAreClassifiedByExactInterval ==
     /\ \A i \in 1..Len(history) :
         (Calls[i].coverage = "partial" /\ WindowIdentityMatches(Calls[i])
             /\ PartialWindowIsProperSubwindow(Calls[i]) =>
-            /\ history[i] = UnknownResult
+            /\ history[i] = MismatchedIntervalResult
             /\ NoUtilizationAmounts(history[i]))
 
 ChargeMismatchIsUnknown ==
     /\ \A i \in 1..Len(history) : (ChargeMismatchEvidence(Calls[i]) =>
-        /\ history[i] = UnknownResult /\ NoUtilizationAmounts(history[i]))
+        /\ history[i] = ChargeDoesNotReconcileResult /\ NoUtilizationAmounts(history[i]))
     /\ \A i \in 1..Len(consumer_history) : (ChargeMismatchEvidence(Calls[i]) =>
-        /\ consumer_history[i] = UnknownResult /\ NoUtilizationAmounts(consumer_history[i]))
+        /\ consumer_history[i] = ChargeDoesNotReconcileResult /\ NoUtilizationAmounts(consumer_history[i]))
     /\ (phase \in {"evaluated", "published"} /\ ChargeMismatchEvidence(Calls[call]) =>
-        /\ public_result = UnknownResult /\ ConsumerView = UnknownResult
+        /\ public_result = ChargeDoesNotReconcileResult /\ ConsumerView = ChargeDoesNotReconcileResult
         /\ NoUtilizationAmounts(public_result) /\ NoUtilizationAmounts(ConsumerView))
 MissingEvidenceIsUnknown ==
     \A i \in 1..Len(history) : (Calls[i] = NoWindow =>
@@ -632,11 +662,11 @@ UnavailableUsageIsUnknown ==
         /\ UnknownResultMatches(consumer_result) /\ NoUtilizationAmounts(consumer_result))
 OvercommittedEvidenceIsUnknown ==
     /\ \A i \in 1..Len(history) : (Calls[i] = OvercommittedWindow =>
-        /\ history[i] = UnknownResult /\ NoUtilizationAmounts(history[i]))
+        /\ history[i] = UnknownAmountsResult /\ NoUtilizationAmounts(history[i]))
     /\ \A i \in 1..Len(consumer_history) : (Calls[i] = OvercommittedWindow =>
-        /\ consumer_history[i] = UnknownResult /\ NoUtilizationAmounts(consumer_history[i]))
+        /\ consumer_history[i] = UnknownAmountsResult /\ NoUtilizationAmounts(consumer_history[i]))
     /\ (phase \in {"evaluated", "published"} /\ Calls[call] = OvercommittedWindow =>
-        /\ public_result = UnknownResult /\ ConsumerView = UnknownResult
+        /\ public_result = UnknownAmountsResult /\ ConsumerView = UnknownAmountsResult
         /\ NoUtilizationAmounts(public_result) /\ NoUtilizationAmounts(ConsumerView))
 NoStaleSuccessAfterUnavailableUsage ==
     /\ \A i \in 1..Len(consumer_history) : (UnavailableUsage(Calls[i]) =>
@@ -749,16 +779,16 @@ ReachedMissingUnknown ==
     \E i \in 1..Len(history) : PartialResultMatches(Calls[i], history[i])
 DuplicateWindowsAreUnknown ==
     /\ \A i \in 1..Len(history) : (DuplicateMatchingWindows(i) =>
-        /\ history[i] = UnknownResult
+        /\ history[i] = DuplicateWindowsResult
         /\ NoUtilizationAmounts(history[i])
         /\ (i <= Len(consumer_history) =>
-            /\ consumer_history[i] = UnknownResult
+            /\ consumer_history[i] = DuplicateWindowsResult
             /\ NoUtilizationAmounts(consumer_history[i])))
     /\ (phase \in {"evaluated", "published"} /\ DuplicateMatchingWindows(call) =>
-        /\ public_result = UnknownResult
+        /\ public_result = DuplicateWindowsResult
         /\ NoUtilizationAmounts(public_result)
-        /\ (phase = "evaluated" => consumer_result = UnknownResult)
-        /\ (phase = "published" => consumer_result = UnknownResult))
+        /\ (phase = "evaluated" => consumer_result = DuplicateWindowsResult)
+        /\ (phase = "published" => consumer_result = DuplicateWindowsResult))
  HappyWitness ==
     /\ Scenario = "happy" /\ phase = "done" /\ call = CallLimit /\ CallLimit = 1
     /\ ReachedAcceptedResult /\ Len(history) = 1 /\ Len(consumer_history) = 1
@@ -791,8 +821,8 @@ DuplicateEvidenceWitness ==
     /\ Scenario = "failure" /\ phase = "done" /\ call = CallLimit /\ CallLimit = 6
     /\ InputWindows(4) = <<CompleteWindow, CompleteWindow>>
     /\ DuplicateMatchingWindows(4)
-    /\ history[4] = UnknownResult /\ NoUtilizationAmounts(history[4])
-    /\ consumer_history[4] = UnknownResult /\ NoUtilizationAmounts(consumer_history[4])
+    /\ history[4] = DuplicateWindowsResult /\ NoUtilizationAmounts(history[4])
+    /\ consumer_history[4] = DuplicateWindowsResult /\ NoUtilizationAmounts(consumer_history[4])
     /\ publication_history[4] = "published"
 OvercommittedResultWitness ==
     /\ Scenario = "failure" /\ phase = "done" /\ call = CallLimit
@@ -801,11 +831,11 @@ OvercommittedResultWitness ==
     /\ AmountEquals(Calls[call].utilized_amount,
                     KnownAmount(Commitment.committed_amount.amount + 1))
     /\ ~CompleteMatchingWindow(Calls[call])
-    /\ Assess(Calls[call]) = UnknownResult
-    /\ AssessCall(call) = UnknownResult
-    /\ Len(history) = call /\ history[call] = UnknownResult
+    /\ Assess(Calls[call]) = UnknownAmountsResult
+    /\ AssessCall(call) = UnknownAmountsResult
+    /\ Len(history) = call /\ history[call] = UnknownAmountsResult
     /\ NoUtilizationAmounts(history[call])
-    /\ public_result = UnknownResult /\ consumer_result = UnknownResult
+    /\ public_result = UnknownAmountsResult /\ consumer_result = UnknownAmountsResult
     /\ NoUtilizationAmounts(public_result) /\ NoUtilizationAmounts(consumer_result)
 FailureWitness ==
     /\ Scenario = "failure" /\ phase = "done" /\ call = CallLimit /\ Len(history) = 6 /\ Len(consumer_history) = 6
@@ -813,7 +843,7 @@ FailureWitness ==
     /\ history[2] = UnknownResult /\ ReachedMissingUnknown /\ consumer_history[2] = UnknownResult /\ publication_history[2] = "failed"
     /\ history[3] = Assess(CompleteWindow) /\ CompleteResultMatches(CompleteWindow, consumer_history[3]) /\ publication_history[3] = "published"
     /\ RecoveryIsFreshAfterMissing /\ DuplicateEvidenceWitness /\ OvercommittedResultWitness
-    /\ history[5] = UnknownResult /\ history[6] = UnknownResult
+    /\ history[5] = UnknownResult /\ history[6] = UnknownAmountsResult
     /\ NoUtilizationAmounts(history[5]) /\ NoUtilizationAmounts(history[6])
     /\ public_result = history[6] /\ consumer_result = history[6] /\ consumer_call = 6
 EdgeWitness ==
@@ -826,17 +856,17 @@ EdgeWitness ==
     /\ IsUnknownValue(history[1].unused_amount)
     /\ IsUnknownRatio(history[1].utilization_ratio)
     /\ AmountEquals(history[1].coverage_qualified_amount, KnownAmount(3))
-    /\ history[2] = UnknownResult /\ NoUtilizationAmounts(history[2])
+    /\ history[2] = MismatchedIntervalResult /\ NoUtilizationAmounts(history[2])
     /\ consumer_history[1] = history[1] /\ consumer_history[2] = history[2]
     /\ publication_history[1] = "published" /\ publication_history[2] = "published"
     /\ public_result = history[2] /\ consumer_result = consumer_history[2]
 ChargeMismatchWitness ==
     /\ Scenario = "charge-mismatch" /\ phase = "done" /\ call = CallLimit /\ CallLimit = 1
     /\ ChargeMismatchEvidence(Calls[1])
-    /\ history[1] = UnknownResult /\ consumer_history[1] = UnknownResult
-    /\ Assess(Calls[1]) = UnknownResult /\ NoUtilizationAmounts(history[1])
+    /\ history[1] = ChargeDoesNotReconcileResult /\ consumer_history[1] = ChargeDoesNotReconcileResult
+    /\ Assess(Calls[1]) = ChargeDoesNotReconcileResult /\ NoUtilizationAmounts(history[1])
     /\ NoUtilizationAmounts(consumer_history[1])
-    /\ public_result = UnknownResult /\ consumer_result = UnknownResult
+    /\ public_result = ChargeDoesNotReconcileResult /\ consumer_result = ChargeDoesNotReconcileResult
 PartialUnderchargeWitness ==
     /\ Scenario = "partial-undercharge" /\ phase = "done" /\ call = CallLimit /\ CallLimit = 1
     /\ Calls[1] = PartialUnderchargeWindow /\ PartialOverCommittedEvidence(Calls[1])

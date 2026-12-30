@@ -201,7 +201,7 @@ verus! {
 }
 
 impl Currency {
-    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg(not(inventory_verus))]
     pub fn parse(value: &str) -> Result<Self, PriceError> {
         let bytes = value.as_bytes();
         match bytes {

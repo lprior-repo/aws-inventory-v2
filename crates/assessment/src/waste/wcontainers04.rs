@@ -967,6 +967,8 @@ pub enum ReportProjectionError {
     AmountOverflow,
     #[error("price query does not match its check's service, candidates, or USD region")]
     InvalidPriceQuery,
+    #[error("container savings projection requires a monthly billing period")]
+    InvalidBillingPeriod,
     #[error("savings recommendation is invalid: {0}")]
     SavingsInput(#[from] SavingsInputError),
 }
@@ -987,6 +989,9 @@ impl<'view> ReportProjection<'view> {
     where
         'view: 'projection,
     {
+        if billing_period != BillingPeriod::Monthly {
+            return Err(ReportProjectionError::InvalidBillingPeriod);
+        }
         self.findings
             .iter()
             .map(|(finding, classification, amount)| {
@@ -1521,6 +1526,34 @@ fn assess_with_rate_source(
 #[cfg(all(test, not(flux)))]
 mod tests {
     use super::*;
+
+    #[cfg(not(inventory_verus))]
+    #[test]
+    fn savings_projection_requires_monthly_period() {
+        let projection = ReportProjection {
+            assessment: AssessmentReport {
+                items: Vec::new(),
+                total_savings: 0,
+            },
+            findings: Vec::new(),
+        };
+        assert!(matches!(
+            projection.savings_inputs(BillingPeriod::Monthly),
+            Ok(inputs) if inputs.is_empty()
+        ));
+        for period in [
+            BillingPeriod::Hourly,
+            BillingPeriod::Daily,
+            BillingPeriod::Weekly,
+            BillingPeriod::Quarterly,
+            BillingPeriod::Annual,
+        ] {
+            assert!(matches!(
+                projection.savings_inputs(period),
+                Err(ReportProjectionError::InvalidBillingPeriod)
+            ));
+        }
+    }
 
     fn policy() -> ContainerPolicy {
         ContainerPolicy::default_policy()

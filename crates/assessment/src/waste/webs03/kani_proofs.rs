@@ -1,8 +1,9 @@
 use super::{
     CheckId, Disposition, GP3_INCLUDED_THROUGHPUT_MBPS, Gp3VolumeEvidence, Guidance,
-    NoFindingReason, NotAssessedReason, ProtectionState, UtilizationObservation, VolumeId,
-    VolumeType, classify, evaluate_webs03, removable_units,
+    NoFindingReason, NotAssessedReason, ProtectionState, QuoteSource, UtilizationObservation,
+    VolumeId, VolumeType, classify, evaluate_webs03,
 };
+use super::flux_core::removable_units;
 
 #[kani::proof]
 #[kani::unwind(8)]
@@ -12,21 +13,18 @@ fn removable_boundary_is_exact_either_side() {
     kani::assume(provisioned >= 0 && provisioned <= i128::MAX / 6);
     kani::assume(p95 >= 0 && p95 <= i128::MAX / 6);
 
-    let removable = removable_units(provisioned, p95, GP3_INCLUDED_THROUGHPUT_MBPS);
-    match removable {
-        Ok(rem) => {
-            assert!(rem >= 0);
-            assert!(rem == 0 || provisioned > p95);
-            if rem > 0 {
-                assert!(provisioned > p95);
-            }
-        }
-        Err(NotAssessedReason::ArithmeticOverflow) => {}
-        Err(other) => {
-            let _ = other;
-            unreachable!();
-        }
-    }
+    let target = ((p95 * 5 + 3) / 4).max(GP3_INCLUDED_THROUGHPUT_MBPS);
+    let expected = if provisioned > target {
+        provisioned - target
+    } else {
+        0
+    };
+    assert_eq!(
+        removable_units(provisioned, p95, GP3_INCLUDED_THROUGHPUT_MBPS),
+        Some(expected)
+    );
+    kani::cover!(expected == 0);
+    kani::cover!(expected > 0);
 }
 
 #[kani::proof]
@@ -34,6 +32,7 @@ fn removable_boundary_is_exact_either_side() {
 fn throughput_boundary_is_exact_either_side() {
     let ev = Gp3VolumeEvidence {
         volume_id: VolumeId(1),
+        quote_source: QuoteSource::SyntheticFixture,
         volume_type: VolumeType::Gp3,
         provisioned_throughput_mbps: Some(500),
         provisioned_iops: None,
@@ -44,7 +43,9 @@ fn throughput_boundary_is_exact_either_side() {
         observed_iops_p95: None,
         protection: ProtectionState::Unprotected,
         throughput_rate_per_excess_mbps: Some(2),
+        throughput_quote_quantity_mbps: Some(1),
         iops_rate_per_excess_unit: None,
+        iops_quote_quantity_units: None,
     };
     assert_eq!(
         classify(CheckId::ExcessGp3Throughput, &ev),
@@ -72,6 +73,7 @@ fn throughput_boundary_is_exact_either_side() {
 fn iops_boundary_is_exact_either_side() {
     let ev = Gp3VolumeEvidence {
         volume_id: VolumeId(2),
+        quote_source: QuoteSource::SyntheticFixture,
         volume_type: VolumeType::Gp3,
         provisioned_throughput_mbps: None,
         provisioned_iops: Some(16_000),
@@ -82,7 +84,9 @@ fn iops_boundary_is_exact_either_side() {
         }),
         protection: ProtectionState::Unprotected,
         throughput_rate_per_excess_mbps: None,
+        throughput_quote_quantity_mbps: None,
         iops_rate_per_excess_unit: Some(1),
+        iops_quote_quantity_units: Some(1),
     };
     assert_eq!(
         classify(CheckId::ExcessGp3Iops, &ev),
@@ -110,6 +114,7 @@ fn iops_boundary_is_exact_either_side() {
 fn duplicate_evidence_yields_one_item_per_subject_and_id() {
     let ev = Gp3VolumeEvidence {
         volume_id: VolumeId(3),
+        quote_source: QuoteSource::SyntheticFixture,
         volume_type: VolumeType::Gp3,
         provisioned_throughput_mbps: Some(500),
         provisioned_iops: Some(16_000),
@@ -123,7 +128,9 @@ fn duplicate_evidence_yields_one_item_per_subject_and_id() {
         }),
         protection: ProtectionState::Unprotected,
         throughput_rate_per_excess_mbps: Some(2),
+        throughput_quote_quantity_mbps: Some(343),
         iops_rate_per_excess_unit: Some(1),
+        iops_quote_quantity_units: Some(11_000),
     };
     let items = evaluate_webs03(&[ev, ev, ev]);
     let throughput_items = items
@@ -144,6 +151,7 @@ fn duplicate_evidence_yields_one_item_per_subject_and_id() {
 fn missing_observation_is_not_assessed() {
     let ev = Gp3VolumeEvidence {
         volume_id: VolumeId(4),
+        quote_source: QuoteSource::SyntheticFixture,
         volume_type: VolumeType::Gp3,
         provisioned_throughput_mbps: Some(500),
         provisioned_iops: None,
@@ -151,7 +159,9 @@ fn missing_observation_is_not_assessed() {
         observed_iops_p95: None,
         protection: ProtectionState::Unprotected,
         throughput_rate_per_excess_mbps: Some(2),
+        throughput_quote_quantity_mbps: None,
         iops_rate_per_excess_unit: None,
+        iops_quote_quantity_units: None,
     };
     assert_eq!(
         classify(CheckId::ExcessGp3Throughput, &ev),
@@ -164,6 +174,7 @@ fn missing_observation_is_not_assessed() {
 fn protection_or_retention_blocks_guidance() {
     let base = Gp3VolumeEvidence {
         volume_id: VolumeId(5),
+        quote_source: QuoteSource::SyntheticFixture,
         volume_type: VolumeType::Gp3,
         provisioned_throughput_mbps: Some(500),
         provisioned_iops: None,
@@ -174,7 +185,9 @@ fn protection_or_retention_blocks_guidance() {
         observed_iops_p95: None,
         protection: ProtectionState::Unprotected,
         throughput_rate_per_excess_mbps: Some(2),
+        throughput_quote_quantity_mbps: Some(343),
         iops_rate_per_excess_unit: None,
+        iops_quote_quantity_units: None,
     };
     assert_eq!(
         classify(CheckId::ExcessGp3Throughput, &base),
@@ -201,7 +214,7 @@ fn protection_or_retention_blocks_guidance() {
 #[kani::unwind(8)]
 fn wrong_volume_class_is_not_eligible() {
     let volume_type: u8 = kani::any();
-    kani::assume(volume_type != 1);
+    kani::assume(volume_type <= 3 && volume_type != 1);
     let mapped = match volume_type {
         0 => VolumeType::Gp2,
         2 => VolumeType::Io1,
@@ -210,6 +223,7 @@ fn wrong_volume_class_is_not_eligible() {
     };
     let ev = Gp3VolumeEvidence {
         volume_id: VolumeId(6),
+        quote_source: QuoteSource::SyntheticFixture,
         volume_type: mapped,
         provisioned_throughput_mbps: Some(500),
         provisioned_iops: Some(16_000),
@@ -223,7 +237,9 @@ fn wrong_volume_class_is_not_eligible() {
         }),
         protection: ProtectionState::Unprotected,
         throughput_rate_per_excess_mbps: Some(2),
+        throughput_quote_quantity_mbps: Some(343),
         iops_rate_per_excess_unit: Some(1),
+        iops_quote_quantity_units: Some(11_000),
     };
     assert_eq!(
         classify(CheckId::ExcessGp3Throughput, &ev),

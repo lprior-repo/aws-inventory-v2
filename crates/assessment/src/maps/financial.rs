@@ -217,13 +217,13 @@ impl<'data> FinancialView<'data> {
                 }
                 FinancialTarget::Unattributed => None,
             };
-            let mut amounts = bucket.amounts;
-            amounts.sort_unstable_by_key(|amount| amount.currency().code());
+            let line_count = bucket.line_count;
+            let amounts = bucket.totals()?;
             nodes.push(FinancialNode {
                 target,
                 amounts,
                 ownership,
-                line_count: bucket.line_count,
+                line_count,
             });
         }
         nodes.sort_unstable_by(financial_node_order);
@@ -265,25 +265,38 @@ impl AmountBucket {
             decision::FinancialClass::Unattributed => delta.unattributed,
         };
         let projected = Money::new(projected, amount.currency());
-        if let Some(current) = self
-            .amounts
-            .iter_mut()
-            .find(|current| current.currency() == projected.currency())
-        {
-            *current = current
-                .checked_add(projected)
-                .map_err(FinancialProjectionError::Price)?;
-        } else {
-            self.amounts
-                .try_reserve(1)
-                .map_err(|_| FinancialProjectionError::Allocation)?;
-            self.amounts.push(projected);
-        }
+        self.amounts
+            .try_reserve(1)
+            .map_err(|_| FinancialProjectionError::Allocation)?;
+        self.amounts.push(projected);
         self.line_count = self
             .line_count
             .checked_add(1)
             .ok_or(FinancialProjectionError::LineCountOverflow)?;
         Ok(())
+    }
+
+    fn totals<'rows>(mut self) -> Result<Vec<Money>, FinancialProjectionError<'rows>> {
+        self.amounts
+            .sort_unstable_by_key(|amount| amount.currency().code());
+        let mut totals = Vec::new();
+        for group in self
+            .amounts
+            .chunk_by(|left, right| left.currency() == right.currency())
+        {
+            let first = group
+                .first()
+                .ok_or(FinancialProjectionError::Price(PriceError::Overflow))?;
+            let units = crate::finance::account_allocation::exact_signed_sum(
+                group.iter().map(|amount| amount.scaled_units()),
+            )
+            .ok_or(FinancialProjectionError::Price(PriceError::Overflow))?;
+            totals
+                .try_reserve(1)
+                .map_err(|_| FinancialProjectionError::Allocation)?;
+            totals.push(Money::new(units, first.currency()));
+        }
+        Ok(totals)
     }
 }
 
@@ -435,4 +448,61 @@ fn map_bill_error<'rows>(error: BillError<'rows>) -> FinancialProjectionError<'r
         return FinancialProjectionError::Amount { row_number, source };
     }
     FinancialProjectionError::Bill(error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::prices::p01::Currency;
+
+    #[test]
+    fn financial_bucket_sums_signed_currency_groups_without_prefix_overflow()
+    -> Result<(), FinancialProjectionError<'static>> {
+        for units in [
+            [i128::MAX, 1, -i128::MAX],
+            [i128::MAX, -i128::MAX, 1],
+            [1, i128::MAX, -i128::MAX],
+            [1, -i128::MAX, i128::MAX],
+            [-i128::MAX, i128::MAX, 1],
+            [-i128::MAX, 1, i128::MAX],
+        ] {
+            let mut bucket = AmountBucket::default();
+            for (index, units) in units.into_iter().enumerate() {
+                bucket.add(
+                    index,
+                    Money::new(units, Currency::USD),
+                    CurLineAttribution::Unresolved,
+                )?;
+            }
+            bucket.add(
+                3,
+                Money::new(7, Currency::EUR),
+                CurLineAttribution::Unresolved,
+            )?;
+            assert_eq!(bucket.line_count, 4);
+            assert_eq!(
+                bucket.totals()?,
+                [Money::new(7, Currency::EUR), Money::new(1, Currency::USD)]
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn financial_bucket_rejects_a_truly_unrepresentable_total()
+    -> Result<(), FinancialProjectionError<'static>> {
+        let mut bucket = AmountBucket::default();
+        for (index, units) in [i128::MAX, 1].into_iter().enumerate() {
+            bucket.add(
+                index,
+                Money::new(units, Currency::USD),
+                CurLineAttribution::Matched,
+            )?;
+        }
+        assert!(matches!(
+            bucket.totals(),
+            Err(FinancialProjectionError::Price(PriceError::Overflow))
+        ));
+        Ok(())
+    }
 }

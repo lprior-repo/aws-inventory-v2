@@ -131,7 +131,7 @@ pub(crate) fn count(value: usize) -> String {
 }
 
 pub(crate) fn status_text(model: &OntologyModel) -> String {
-    if model.edges_scanned == 0 {
+    if model.edges_scanned == 0 && !model.truncated {
         return String::from("No relationships recorded yet");
     }
     let mut text = format!(
@@ -549,6 +549,19 @@ mod tests {
     fn given_no_relationships_when_status_read_then_calm_empty_state() {
         let empty = model(&[], &[("AWS::EC2::Vpc", 3)]);
         assert_eq!(status_text(&empty), "No relationships recorded yet");
+    }
+
+    #[test]
+    fn given_truncated_empty_scan_when_status_read_then_incomplete_scan_is_visible() {
+        let mut stopped = model(&[], &[("AWS::EC2::Vpc", 3)]);
+        stopped.truncated = true;
+        stopped.stopped_after_secs = Some(1);
+        assert_eq!(
+            status_text(&stopped),
+            "1 kind · 0 relationship types · 0 relationships scanned · scan stopped after 1 s"
+        );
+        stopped.stopped_after_secs = None;
+        assert!(status_text(&stopped).contains(" · scan stopped at "));
     }
 
     #[test]

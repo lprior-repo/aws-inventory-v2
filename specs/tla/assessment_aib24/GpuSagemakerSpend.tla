@@ -2,12 +2,14 @@
 EXTENDS Integers, Sequences
 
 CONSTANT TestCase
-Cases == {"Success", "Adverse", "Boundary", "Recovery"}
+Cases == {"Success", "Adverse", "Boundary", "Recovery", "Signed"}
 
 Row(known, amount, resource) == [known |-> known, amount |-> amount, resource |-> resource]
 SuccessRows == <<Row(TRUE, 10, "gpu")>>
 AdverseRows == <<Row(TRUE, 10, "gpu"), Row(FALSE, 4, "unknown")>>
 BoundaryRows == <<Row(TRUE, 3, "missing")>>
+SignedRows == <<Row(TRUE, 4, "gpu"), Row(TRUE, -7, "missing"),
+                Row(FALSE, 1, "unknown"), Row(FALSE, -1, "unknown")>>
 RecoveryAdverseRows == <<Row(FALSE, 4, "unknown")>>
 RecoverySuccessRows == <<Row(TRUE, 10, "gpu")>>
 RowsFor(case, run) ==
@@ -15,6 +17,7 @@ RowsFor(case, run) ==
     IF run = 2 THEN RecoveryAdverseRows ELSE RecoverySuccessRows
   ELSE IF case = "Success" THEN SuccessRows
   ELSE IF case = "Adverse" THEN AdverseRows
+  ELSE IF case = "Signed" THEN SignedRows
   ELSE BoundaryRows
 MaxRuns(case) == IF case = "Recovery" THEN 3 ELSE 1
 
@@ -71,11 +74,11 @@ Spec == Init /\ [][Next]_vars
 
 TypeOK ==
   /\ phase \in {"ready", "collect", "done"}
-  /\ attempt \in 0..3 /\ cursor \in 0..3
-  /\ stagedKnown \in 0..14 /\ stagedUnknown \in 0..14
-  /\ stagedTotal \in 0..14 /\ stagedCount \in 0..2 /\ stagedMissing \in 0..3
-  /\ visibleKnown \in 0..14 /\ visibleUnknown \in 0..14
-  /\ visibleTotal \in 0..14 /\ visibleCount \in 0..2 /\ visibleMissing \in 0..3
+  /\ attempt \in 0..3 /\ cursor \in 0..5
+  /\ stagedKnown \in (-14)..14 /\ stagedUnknown \in (-14)..14
+  /\ stagedTotal \in (-14)..14 /\ stagedCount \in 0..4 /\ stagedMissing \in (-7)..7
+  /\ visibleKnown \in (-14)..14 /\ visibleUnknown \in (-14)..14
+  /\ visibleTotal \in (-14)..14 /\ visibleCount \in 0..4 /\ visibleMissing \in (-7)..7
   /\ visibleAttempt \in 0..3 /\ sawAdverse \in BOOLEAN
 Conservation ==
   /\ stagedTotal = stagedKnown + stagedUnknown
@@ -103,6 +106,12 @@ ReachedRecovery ==
   TestCase = "Recovery" /\ phase = "done" /\ sawAdverse
     /\ visibleAttempt = 3 /\ visibleKnown = 10 /\ visibleUnknown = 0
     /\ visibleTotal = 10 /\ visibleCount = 1
+SignedPublicationCorrect ==
+  (TestCase = "Signed" /\ phase = "done") =>
+    (visibleAttempt = 1 /\ visibleKnown = -3 /\ visibleUnknown = 0
+      /\ visibleTotal = -3 /\ visibleCount = 4 /\ visibleMissing = -7)
+ReachedSigned == TestCase = "Signed" /\ phase = "done" /\ SignedPublicationCorrect
+NotReachedSigned == ~ReachedSigned
 NotReachedHappy == ~ReachedSuccess
 NotReachedAdverse == ~ReachedAdverse
 NotReachedBoundary == ~ReachedBoundary

@@ -9,7 +9,11 @@ pub(super) fn pdf_text(value: &str, field: &'static str) -> Result<String, PdfEr
     pdf_text_bounded(value, field, MAX_PDF_FIELD_BYTES)
 }
 
-fn pdf_text_bounded(value: &str, field: &'static str, maximum: usize) -> Result<String, PdfError> {
+pub(crate) fn pdf_text_bounded(
+    value: &str,
+    field: &'static str,
+    maximum: usize,
+) -> Result<String, PdfError> {
     if !decision::field_fits(value.len(), maximum) {
         return Err(PdfError::FieldTooLong { field });
     }
@@ -103,6 +107,13 @@ fn push_wrapped_normalized(
             .ok_or(PdfError::TooManyBytes)?;
         if word_width > LINE_WIDTH_UNITS {
             if separator == 1 {
+                if current_width
+                    .checked_add(helvetica_width(' '))
+                    .ok_or(PdfError::TooManyBytes)?
+                    > LINE_WIDTH_UNITS
+                {
+                    flush_line(lines, &mut current)?;
+                }
                 current.try_reserve(1)?;
                 current.push(' ');
             }
@@ -229,5 +240,22 @@ fn lowercase_helvetica_width(character: char) -> usize {
         's' => 500,
         't' => 278,
         _ => 556,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PdfError, line_fits, push_wrapped};
+
+    #[test]
+    fn long_word_separator_stays_within_line_width() -> Result<(), PdfError> {
+        let first = "W".repeat(54);
+        let text = format!("{first} {}", "W".repeat(55));
+        let mut lines = Vec::new();
+        push_wrapped(&mut lines, &text)?;
+        assert!(lines.iter().all(|line| line_fits(line)));
+        assert_eq!(lines.concat(), text);
+        assert_eq!(lines.first(), Some(&first));
+        Ok(())
     }
 }

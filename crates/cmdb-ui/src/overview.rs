@@ -791,8 +791,10 @@ pub(crate) fn tag_label(tag: &inventory_read::model::TagFilter) -> String {
 
 fn scope_label(filter: &crate::data::Filter) -> String {
     let mut parts = Vec::new();
-    if filter.class == crate::data::RecordClass::WithoutBenchmarks {
-        parts.push("Benchmarks hidden".to_owned());
+    match filter.class {
+        crate::data::RecordClass::Deployed => {}
+        crate::data::RecordClass::WithoutBenchmarks => parts.push("Benchmarks hidden".to_owned()),
+        class => parts.push(class.label().to_owned()),
     }
     if let Some(account) = &filter.account {
         parts.push(account.clone());
@@ -915,6 +917,35 @@ fn friendly_kind(kind: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scope_caption_identifies_nondefault_record_classes() {
+        use crate::data::{Filter, RecordClass};
+
+        assert_eq!(
+            scope_label(&Filter::default()),
+            "Select a kind, account, region or tag to open Inventory."
+        );
+        for class in [RecordClass::All, RecordClass::Excluded, RecordClass::Unknown] {
+            let mut filter = Filter {
+                class,
+                ..Filter::default()
+            };
+            assert_eq!(scope_label(&filter), format!("Filtered inventory  ·  {}", class.label()));
+            filter.account = Some("example".to_owned());
+            assert_eq!(
+                scope_label(&filter),
+                format!("Filtered inventory  ·  {}  ·  example", class.label())
+            );
+        }
+        assert_eq!(
+            scope_label(&Filter {
+                class: RecordClass::WithoutBenchmarks,
+                ..Filter::default()
+            }),
+            "Filtered inventory  ·  Benchmarks hidden"
+        );
+    }
 
     #[test]
     fn given_no_growth_running_then_a_bar_sits_at_its_target() {

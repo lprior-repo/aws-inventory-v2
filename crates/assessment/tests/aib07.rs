@@ -539,7 +539,12 @@ fn finance_publisher_replaces_complete_result_with_immediate_adverse_result()
             assess_attribution_coverage(AttributionCoverageInput::Reconciled(&complete_report))?;
         let mut success_builder = ViewBuilder::new();
         success_builder.publish_finance_attribution(&complete_coverage)?;
-        let published_success_json = encode_assessment_json(&success_builder.finish())?;
+        let published_view = success_builder.finish();
+        let empty_view = ViewBuilder::new().finish();
+        let published_success_json = encode_assessment_json(&published_view)?;
+        assert_ne!(published_success_json, encode_assessment_json(&empty_view)?);
+        assert_ne!(published_view, empty_view);
+        assert_eq!(empty_view, ViewBuilder::new().finish());
         let published_success = decode_assessment_json(&published_success_json)?;
         let published_success = published_success
             .finance_attribution()

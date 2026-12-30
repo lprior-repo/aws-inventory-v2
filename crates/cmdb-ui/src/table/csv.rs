@@ -36,6 +36,13 @@ pub(crate) fn rows_to_csv<'a>(
 }
 
 pub(crate) fn copy_status(count: usize, total: usize) -> String {
+    if count == 0 {
+        return if total == 0 {
+            "There are no loaded resources to copy".to_owned()
+        } else {
+            "Nothing copied · CSV size limit reached".to_owned()
+        };
+    }
     let grouped = |n: usize| cmdb_ui::naming::grouped(u64::try_from(n).unwrap_or(u64::MAX));
     let noun = |n: usize| if n == 1 { "row" } else { "rows" };
     if count == total {
@@ -140,6 +147,16 @@ mod tests {
             let expected = format!("\"'{}\"", value.replace('"', "\"\""));
             assert_eq!(text, expected, "leading {lead:?}");
         }
+    }
+
+    #[test]
+    fn zero_export_rows_distinguish_empty_table_from_size_limit() {
+        let rows = [row("a", "1")];
+        let header_bytes = format!("{HEADER}\r\n").len();
+        let (_, count) = rows_to_csv(rows.iter(), 1, header_bytes);
+        assert_eq!(count, 0);
+        assert_eq!(copy_status(count, rows.len()), "Nothing copied · CSV size limit reached");
+        assert_eq!(copy_status(0, 0), "There are no loaded resources to copy");
     }
 
     #[test]
