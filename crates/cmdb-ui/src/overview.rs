@@ -710,7 +710,13 @@ impl OverviewPanel {
             false,
         );
         self.paint_histogram(cx, &model.first_seen, &FIRST_SEEN_SLOTS);
+        self.view
+            .label(cx, ids!(overview_first_coverage))
+            .set_text(cx, &history_coverage_label(&model.first_seen, total));
         self.paint_histogram(cx, &model.changed, &CHANGED_SLOTS);
+        self.view
+            .label(cx, ids!(overview_changed_coverage))
+            .set_text(cx, &history_coverage_label(&model.changed, total));
     }
 
     fn paint_list(
@@ -900,6 +906,16 @@ fn stagger(index: usize) -> f64 {
     f64::from(u32::try_from(index).unwrap_or(u32::MAX)) * STAGGER_SECONDS
 }
 
+fn history_coverage_label<const N: usize>(counts: &[usize; N], total: usize) -> String {
+    let known = counts.iter().copied().fold(0_usize, usize::saturating_add);
+    format!(
+        "{} of {} timestamped · {} unknown",
+        count_text(known),
+        count_text(total),
+        count_text(total.saturating_sub(known))
+    )
+}
+
 fn count_text(count: usize) -> String {
     grouped(u64::try_from(count).unwrap_or(u64::MAX))
 }
@@ -944,6 +960,22 @@ mod tests {
                 ..Filter::default()
             }),
             "Filtered inventory  ·  Benchmarks hidden"
+        );
+    }
+
+    #[test]
+    fn history_coverage_distinguishes_missing_timestamps_from_known_buckets() {
+        assert_eq!(
+            history_coverage_label(&[0, 0, 0, 0, 0], 3),
+            "0 of 3 timestamped · 3 unknown"
+        );
+        assert_eq!(
+            history_coverage_label(&[0, 1, 0, 0], 3),
+            "1 of 3 timestamped · 2 unknown"
+        );
+        assert_eq!(
+            history_coverage_label(&[1, 1, 1, 0], 3),
+            "3 of 3 timestamped · 0 unknown"
         );
     }
 
