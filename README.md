@@ -21,9 +21,9 @@ cargo run --locked --release -p cmdb-bench --no-default-features -- suite list -
 cargo run --locked --release -p cmdb-bench --no-default-features -- suite run --profile smoke --out target/perf-smoke
 ```
 
-The dedicated workflow runs cross-platform release smoke checks on PRs and
-offers a manually dispatched, sharded full matrix. See the guide for isolated
-PostgreSQL runs, exact measurement boundaries, and the companion full-sweep lane.
+Run smoke checks and sharded full-matrix benchmarks locally. See the guide for
+isolated PostgreSQL runs, exact measurement boundaries, and the companion
+full-sweep lane.
 
 For the 12-second target, use the [cold command to PostgreSQL benchmark](docs/PERFORMANCE_SUITE.md#cold-command-to-durable-inventory).
 It checks all enabled emulator regions, includes process startup and durable
