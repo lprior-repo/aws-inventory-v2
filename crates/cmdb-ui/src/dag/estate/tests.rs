@@ -85,6 +85,7 @@ fn layout_ignores_input_order() {
         );
     }
     assert_eq!(a.layout().width(), b.layout().width());
+    assert_eq!(a.layout().height(), b.layout().height());
 }
 
 #[test]
@@ -822,7 +823,9 @@ fn services_beyond_the_palette_share_one_grey_colour() {
             .take(11)
             .all(|e| e.color != super::model::OTHER)
     );
-    assert_eq!(services.last().map(|e| e.color), Some(super::model::OTHER));
+    assert!(
+        services.iter().skip(11).all(|e| e.color == super::model::OTHER)
+    );
 }
 
 #[test]
