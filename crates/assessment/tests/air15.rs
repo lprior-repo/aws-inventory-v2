@@ -242,6 +242,36 @@ fn rendered_report_is_self_contained_with_sections_anchors_windows_and_controls(
 }
 
 #[test]
+fn unprioritized_html_actions_retain_available_schedule_metadata() -> Result<(), Box<dyn Error>> {
+    let fixture = fixture()?;
+    let presentation = compose(&fixture)?;
+    let controls = controls_for(&fixture)?;
+    for (urgency, day, expected) in [
+        (None, Some(31), "Day 31 - Finding 0 - unknown urgency - assess"),
+        (Some(ActionUrgency::High), None, "Unscheduled - Finding 0 - high urgency - assess"),
+        (None, None, "Unscheduled - Finding 0 - unknown urgency - assess"),
+    ] {
+        let schedules = [ActionScheduleInput::new(
+            fixture.finding.stable_id(),
+            fixture.resource_ref,
+            urgency,
+            day,
+        )];
+        let actions = ActionPlanReport::from_view(&fixture.view, &schedules)?;
+        let document = render_standalone_html(
+            &fixture.view,
+            &presentation,
+            &actions,
+            &controls,
+            &branding_opted_in(),
+        )?;
+        check!(document.contains("data-unprioritized-action=\"true\" data-finding-local-id=\"0\""));
+        check!(document.contains(expected));
+    }
+    Ok(())
+}
+
+#[test]
 fn stale_views_are_rejected_after_valid_render_and_recovery_succeeds() -> Result<(), Box<dyn Error>>
 {
     let other = fixture()?;
