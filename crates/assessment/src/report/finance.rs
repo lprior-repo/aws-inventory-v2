@@ -353,7 +353,6 @@ fn annualize_observed_coverage<'source, 'rows, 'line>(
         }) {
             continue;
         }
-        let counts = total.evidence();
         let scope = TrendScope::new(
             key.payer_account(),
             key.usage_account(),
@@ -363,7 +362,7 @@ fn annualize_observed_coverage<'source, 'rows, 'line>(
             key.resource_id(),
             key.currency(),
         );
-        let status = if counts.observed_lines() > 0 && counts.unresolved_lines() == 0 {
+        let status = if total.state() == AttributionCoverageState::Complete {
             CoverageStatus::Complete
         } else {
             CoverageStatus::Partial
