@@ -557,6 +557,11 @@ impl<'a> BatchRecommendation<'a> {
         if finding.finding().rule_id() != check.as_str().as_bytes() || expected != recommendation {
             return Err(RecommendationError::CheckFindingMismatch);
         }
+        if !matches!(classification, Classification::Priced { monthly_savings } if monthly_savings == amount)
+            || recommendation.currency().as_str() != "USD"
+        {
+            return Err(RecommendationError::PriceMismatch);
+        }
         let price = price_identity(finding, check, evidence, classification, priced, amount)?;
         Ok(Self {
             check,

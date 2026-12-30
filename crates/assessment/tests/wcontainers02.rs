@@ -1860,6 +1860,39 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
         ),
         "batch intake accepted a manually constructed annual recommendation",
     )?;
+    let wrong_currency =
+        SavingsRecommendationInput::new(finding_view, Some("768"), "EUR", BillingPeriod::Monthly)?;
+    ensure(
+        matches!(
+            BatchRecommendation::new(
+                CheckId::LowRequestedMemory,
+                finding_view,
+                priced,
+                classification,
+                wrong_currency,
+                price,
+            ),
+            Err(RecommendationError::PriceMismatch)
+        ),
+        "batch intake accepted a currency that differs from its USD price",
+    )?;
+    let wrong_amount =
+        SavingsRecommendationInput::new(finding_view, Some("896"), "USD", BillingPeriod::Monthly)?;
+    let wrong_amount_price = priced_container(&price_index, "0.875")?;
+    ensure(
+        matches!(
+            BatchRecommendation::new(
+                CheckId::LowRequestedMemory,
+                finding_view,
+                priced,
+                classification,
+                wrong_amount,
+                wrong_amount_price,
+            ),
+            Err(RecommendationError::PriceMismatch)
+        ),
+        "batch intake accepted a quoted amount that differs from its classification",
+    )?;
     let mut annual_buffer = String::from("caller-prefix");
     ensure(
         matches!(
