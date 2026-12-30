@@ -639,12 +639,10 @@ impl App {
         } else {
             let (csv, count) =
                 crate::table::rows_to_csv(table.display_rows(), MAX_CSV_ROWS, MAX_CSV_BYTES);
-            if count == 0 {
-                "There are no loaded resources to copy".to_owned()
-            } else {
+            if count > 0 {
                 cx.copy_to_clipboard(&csv);
-                crate::table::copy_status(count, total)
             }
+            crate::table::copy_status(count, total)
         };
         table.set_status_note(Some(message));
         drop(table);
