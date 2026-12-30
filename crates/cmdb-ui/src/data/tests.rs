@@ -287,10 +287,12 @@ fn filters_are_owned_and_query_state_is_normalized() {
 #[test]
 fn empty_database_status_is_distinct_from_loading_and_error() {
     let mut data = Data::default();
+    assert!(data.empty_inventory_unavailable());
     data.set_loading(true);
     assert_eq!(data.status_line(), "Loading inventory…");
     data.set_loading(false);
     data.set_counts(Counts::default());
+    assert!(!data.empty_inventory_unavailable());
     assert_eq!(
         data.status_line(),
         "No deployed resources verified in this snapshot"
@@ -409,6 +411,7 @@ fn given_no_catalog_when_estate_fails_closed_then_status_explains_instead_of_cla
         "Can't tell which resources are deployed · This database has no AWS service catalog.";
     data.set_estate(Estate::default(), Some(reason.to_owned()));
     assert_eq!(data.status_line(), reason);
+    assert!(data.empty_inventory_unavailable());
     data.set_estate(
         Estate {
             nodes: vec![row("111111111111", "AWS::EC2::VPC", "vpc-1")].into(),
@@ -418,6 +421,7 @@ fn given_no_catalog_when_estate_fails_closed_then_status_explains_instead_of_cla
     );
     deployed_page(&mut data, 1, 1);
     assert_eq!(data.status_line(), "1 deployed");
+    assert!(!data.empty_inventory_unavailable());
 }
 
 #[test]
