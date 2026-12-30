@@ -629,3 +629,30 @@ fn resolver_rejects_invalid_or_unknown_support_and_component_evidence() -> Resul
     )?;
     Ok(())
 }
+
+#[test]
+fn direct_price_preserves_representable_scaled_limit() -> Result<(), Box<dyn Error>> {
+    let bytes = String::from_utf8(bytes("Single-AZ", "Database instance hour")?)?;
+    let bytes = bytes.replace(
+        "\"0.0000000100\"",
+        "\"17014118346046923173168730371.5884105727\"",
+    );
+    let region = Region::parse(REGION)?;
+    let index = ingest_offer_file(Partition::Aws, Region::parse(REGION)?, bytes.as_bytes())?;
+    let at = PriceInstant::parse("2026-02-01T00:00:00Z")?;
+    let query = direct_query(&region, DatabaseEngine::MySql, Deployment::Instance, at);
+    let priced = price_managed_db(&index, query)?;
+    ensure_eq!(priced.usage_hours_scaled(), 10_000_000_000, "one-hour usage")?;
+    ensure_eq!(priced.amount().scaled_units(), i128::MAX, "exact maximum amount")?;
+    ensure_eq!(
+        price_managed_db(&index, ManagedDbQuery { support_end_seconds: 7200, ..query }).err(),
+        Some(ManagedDbPriceError::Arithmetic),
+        "true overflow"
+    )?;
+    ensure_eq!(
+        price_managed_db(&index, ManagedDbQuery { support_end_seconds: 1800, ..query }).err(),
+        Some(ManagedDbPriceError::Arithmetic),
+        "half-maximum is inexact"
+    )?;
+    Ok(())
+}
