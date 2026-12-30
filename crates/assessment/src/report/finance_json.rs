@@ -203,14 +203,14 @@ fn validate_keys(
 }
 
 fn validate_key(key: &Map<String, Value>, graph_coverage: Option<&str>) -> Result<(), JsonError> {
-    for field in [
-        "payer_account",
-        "usage_account",
-        "region",
-        "service",
-        "usage",
-    ] {
+    for field in ["payer_account", "region", "service", "usage"] {
         required_string(key, field)?;
+    }
+    if !matches!(
+        key.get("usage_account"),
+        Some(Value::Null | Value::String(_))
+    ) {
+        return Err(JsonError::InvalidField("finance_attribution.usage_account"));
     }
     let year = key
         .get("period_year")
@@ -1041,4 +1041,55 @@ fn key_scope_matches(key: &Value, scope: &Map<String, Value>) -> bool {
     ]
     .iter()
     .all(|field| key.get(*field) == scope.get(*field))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        FinanceAttributionKey, JsonError, Value, attribution_state_for, key_json, validate_key,
+    };
+
+    #[test]
+    fn optional_usage_account_round_trips_without_accepting_invalid_fields() -> Result<(), JsonError>
+    {
+        let mut key = FinanceAttributionKey {
+            payer_account: "123456789012",
+            usage_account: None,
+            region: "us-east-1",
+            service: "AmazonEC2",
+            usage: "Usage",
+            product: None,
+            period_year: 2026,
+            period_month: 12,
+            currency: *b"USD",
+            resource_id: None,
+            state: attribution_state_for(true, 1, 1),
+            observed_lines: 1,
+            matched_lines: 0,
+            unresolved_lines: 1,
+            observed: 1,
+            matched: 0,
+            unresolved: 1,
+        };
+        let encoded = key_json(&key);
+        let mut object = encoded
+            .as_object()
+            .cloned()
+            .ok_or(JsonError::InvalidField("finance_attribution.key"))?;
+        assert_eq!(object.get("usage_account"), Some(&Value::Null));
+        assert!(validate_key(&object, Some("complete")).is_ok());
+        object.remove("usage_account");
+        assert!(validate_key(&object, Some("complete")).is_err());
+        object.insert("usage_account".into(), Value::Bool(false));
+        assert!(validate_key(&object, Some("complete")).is_err());
+
+        key.usage_account = Some("123456789012");
+        let encoded = key_json(&key);
+        assert!(
+            encoded
+                .as_object()
+                .is_some_and(|object| { validate_key(object, Some("complete")).is_ok() })
+        );
+        Ok(())
+    }
 }
