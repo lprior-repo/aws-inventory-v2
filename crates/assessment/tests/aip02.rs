@@ -1468,3 +1468,34 @@ fn term_types_keep_independent_effective_intervals_at_the_consumer_boundary() {
         );
     }
 }
+
+#[test]
+fn numeric_zero_infinite_tiers_project_to_scalar_rates() {
+    use inventory_assessment::prices::p01::Money;
+
+    for (begin, end, scalar_expected) in [
+        ("0", "Inf", true),
+        ("0.0", "Inf", true),
+        ("0.0000000000", "Inf", true),
+        ("0.1", "Inf", false),
+        ("0", "100", false),
+    ] {
+        let mut doc: Value = serde_json::from_slice(DIGEST_ORACLE_OFFER).unwrap();
+        let dim = &mut doc["terms"]["OnDemand"]["S"]["S.VALID"]["priceDimensions"]
+            ["S.VALID.hourly"];
+        dim["beginRange"] = json!(begin);
+        dim["endRange"] = json!(end);
+        let bytes = serde_json::to_vec(&doc).unwrap();
+        let index = ingest_offer_file(Partition::Aws, region("us-east-1"), &bytes).unwrap();
+        let rate = &index.products()[0].rates()[0];
+        assert_eq!(rate.begin_range(), begin);
+        assert_eq!(rate.end_range(), end);
+        assert_eq!(rate.as_rate().is_some(), scalar_expected, "{begin}..{end}");
+        if scalar_expected {
+            assert_eq!(
+                rate.as_rate().unwrap().amount(),
+                Money::new(100_000_000, Currency::USD)
+            );
+        }
+    }
+}
