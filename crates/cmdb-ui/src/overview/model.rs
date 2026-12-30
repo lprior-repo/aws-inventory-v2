@@ -129,9 +129,10 @@ fn ranked_tags(rows: &[Row]) -> Vec<((&str, &str), usize)> {
 }
 
 fn confirmed_untagged(row: &Row) -> bool {
-    row.tag_observation.as_ref().is_some_and(|observation| {
-        observation.coverage == inventory_core::inventory::TagCoverage::Complete
-    })
+    !row.tags_truncated
+        && row.tag_observation.as_ref().is_some_and(|observation| {
+            observation.coverage == inventory_core::inventory::TagCoverage::Complete
+        })
 }
 
 fn by_frequency<'a>(values: impl Iterator<Item = &'a str>) -> Vec<(String, usize)> {
@@ -351,6 +352,38 @@ mod tests {
         assert_eq!(model.untagged, 1);
         assert_eq!(model.unknown_tags, 1);
         assert_eq!(model.tagged_fraction, 0.0);
+    }
+
+    #[test]
+    fn truncated_empty_tags_are_unknown_not_confirmed_untagged() {
+        let observed = || inventory_read::model::StoredTagObservation {
+            coverage: inventory_core::inventory::TagCoverage::Complete,
+            observed_at_ms: 0,
+            last_complete_at_ms: None,
+            sweep_id: String::new(),
+            scope_key: None,
+        };
+        let rows = [
+            Row {
+                tag_observation: Some(observed()),
+                tags_truncated: false,
+                ..row("prod", "us-east-1", "AWS::S3::Bucket", false)
+            },
+            Row {
+                tag_observation: Some(observed()),
+                tags_truncated: true,
+                ..row("prod", "us-east-1", "AWS::S3::Bucket", false)
+            },
+            Row {
+                tag_observation: Some(observed()),
+                tags_truncated: true,
+                ..row("prod", "us-east-1", "AWS::S3::Bucket", true)
+            },
+        ];
+        let model = overview_model(&rows, NOW);
+        assert_eq!(model.untagged, 1);
+        assert_eq!(model.unknown_tags, 1);
+        assert!((model.tagged_fraction - 1.0 / 3.0).abs() < 1e-6);
     }
 
     #[test]
