@@ -392,7 +392,19 @@ RecoveryPublishesFreshTotal == phase = "published" /\ attempt > 0 =>
   /\ derivedAmount = result
   /\ observedAmount = ObservedAmount
 
+BoundedArithmeticMatchesFixtures ==
+  \A t \in AtCases :
+    /\ AmountIsExact(0, t)
+    /\ TotalExact(0, t) = 0
+    /\ AmountIsExact(Boundary, t)
+    /\ TotalExact(Boundary, t) = (IF t = EarlyInstant THEN 1001 ELSE 2001)
+    /\ AmountIsExact(150, t)
+    /\ TotalExact(150, t) = (IF t = EarlyInstant THEN 1252 ELSE 2302)
+    /\ ~AmountIsExact(Boundary + 1, t)
+    /\ ~AmountIsExact(Boundary + 11, t)
+
 Safety ==
+  /\ BoundedArithmeticMatchesFixtures
   /\ InputMatchesScenario
   /\ ResultCoherent
   /\ HonestNegativeEvidence
