@@ -305,6 +305,9 @@ fn interval_is_priced_by_one_rate(
         observed.usage_interval().end(),
         Cur2UsageEstimateError::InvalidUsageEnd,
     )?;
+    if end.instant < start || (end.instant == start && !end.has_fractional_second) {
+        return Err(Cur2UsageEstimateError::InvalidUsageEnd);
+    }
     if effective_start > start
         || effective_start > end.instant
         || effective_end.is_some_and(|cutover| {
