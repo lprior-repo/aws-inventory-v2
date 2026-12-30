@@ -436,10 +436,16 @@ pub struct OverviewPanel {
 
 impl OverviewPanel {
     pub fn sync_table(&mut self, cx: &mut Cx, table: &crate::table::ResourceTable, animate: bool) {
-        let ready = table.can_drill() && !table.more_pending();
+        let settled = table.can_drill() && !table.more_pending();
+        let empty_unavailable = settled
+            && table.loaded_rows().is_empty()
+            && table.empty_inventory_unavailable();
+        let ready = settled && !empty_unavailable;
         let filter = table.filter();
         let scope = if let Some(error) = table.inventory_error() {
             format!("Inventory unavailable · {error}")
+        } else if empty_unavailable {
+            format!("Inventory unavailable · {}", table.inventory_status())
         } else if !ready {
             if table.more_pending() {
                 format!(
