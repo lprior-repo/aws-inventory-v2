@@ -353,7 +353,7 @@ pub fn allocate_for_target(
 
 #[cfg(kani)]
 mod kani_proofs {
-    use super::allocate_for_target;
+    use super::{ChargeCategory, LinkageIdentity, allocate_for_target, qualify_linked_usage};
 
     #[kani::proof]
     fn signed_remainder_and_target_bounds_hold_for_all_inputs() {
@@ -370,7 +370,20 @@ mod kani_proofs {
             usage_end: "end",
             resource_id: Some("resource"),
         };
-        let eligible = qualify_linked_usage(source, source, ChargeCategory::Usage, 1, 1);
+        let linked: bool = kani::any();
+        let qualifying_amount: bool = kani::any();
+        let target = LinkageIdentity {
+            resource_id: Some(if linked { "resource" } else { "other-resource" }),
+            ..source
+        };
+        let eligible = qualify_linked_usage(
+            source,
+            target,
+            ChargeCategory::Usage,
+            if qualifying_amount { 1 } else { 0 },
+            1,
+        );
+        assert_eq!(eligible.is_some(), linked && qualifying_amount);
         let allocated = allocate_for_target(remaining, capacity, eligible);
         let remainder = remaining.checked_sub(allocated);
         if eligible.is_some() && capacity > 0 {
@@ -422,5 +435,7 @@ mod kani_proofs {
         kani::cover!(eligible.is_some() && remaining == -1 && capacity == 0);
         kani::cover!(eligible.is_some() && remaining == i128::MIN && capacity == 0);
         kani::cover!(eligible.is_some() && remaining == i128::MAX && capacity == 0);
+        kani::cover!(!linked && qualifying_amount && remaining == -10 && capacity == 6);
+        kani::cover!(linked && !qualifying_amount && remaining == -10 && capacity == 6);
     }
 }
