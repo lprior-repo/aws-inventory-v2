@@ -13,6 +13,7 @@ fn append_report_field(output: &mut String, label: &str, value: Option<&str>) {
         output.push_str(": ");
         for character in value.chars() {
             match character {
+                '\\' => output.push_str("\\\\"),
                 '\n' => output.push_str("\\n"),
                 '\r' => output.push_str("\\r"),
                 '\t' => output.push_str("\\t"),
@@ -247,5 +248,22 @@ impl<'a> BrandingRenderInput<'a> {
     #[cfg_attr(inventory_verus, verus_spec(value => ensures value == self.contact_block,))]
     pub fn contact_block(&self) -> Option<ContactDetails<'a>> {
         self.contact_block
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Branding;
+
+    #[test]
+    fn literal_escape_sequences_are_distinct_from_control_characters() {
+        let branding = Branding::default();
+        for (control, literal) in [("\n", r"\n"), ("\r", r"\r"), ("\t", r"\t")] {
+            let actual = branding.render_report("Demo", control);
+            let escaped = branding.render_report("Demo", literal);
+            assert_eq!(actual, format!("Report: Demo\nSummary: {literal}"));
+            assert_eq!(escaped, format!("Report: Demo\nSummary: \\{literal}"));
+            assert_ne!(actual, escaped);
+        }
     }
 }
