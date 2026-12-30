@@ -209,6 +209,26 @@ mod tests {
     }
 
     #[test]
+    fn multibyte_field_limit_uses_bytes_not_scalar_count() {
+        let value = "🙂".repeat(MAX_CSV_FIELD_BYTES / '🙂'.len_utf8());
+        assert_eq!(value.len(), MAX_CSV_FIELD_BYTES);
+        let mut output = String::from("prefix");
+        assert_eq!(encoded_field_len(&value), Ok(MAX_CSV_FIELD_BYTES));
+        assert_eq!(append_field(&mut output, &value), Ok(()));
+        assert_eq!(&output["prefix".len()..], value.as_str());
+
+        let oversized = format!("{value}x");
+        assert_eq!(oversized.len(), MAX_CSV_FIELD_BYTES + 1);
+        let before = output.clone();
+        assert_eq!(encoded_field_len(&oversized), Err(FieldError::InputTooLarge));
+        assert_eq!(
+            append_field(&mut output, &oversized),
+            Err(FieldError::InputTooLarge)
+        );
+        assert_eq!(output, before);
+    }
+
+    #[test]
     fn field_byte_limit_rejects_before_mutating_output() {
         let value = "x".repeat(MAX_CSV_FIELD_BYTES + 1);
         let mut output = String::from("prefix");
