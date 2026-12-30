@@ -108,6 +108,12 @@ fn only_all_upfront_recurring_charges_report_unused_commitment() {
         assert_eq!(rejected.row_number(), fee.row_number());
         assert_eq!(rejected.line_item_type(), "SavingsPlanRecurringFee");
         assert_eq!(rejected.amount(), fee.amount());
+        for raw in [1, 10_000_000_000] {
+            assert_eq!(
+                assess_commitment_charge(&fee, payment, Some(DecimalScaled::from_scaled(raw))),
+                Err(rejected)
+            );
+        }
     }
     let offset = row(984, "SavingsPlanNegation", "BoxUsage:m7i.large", "-0.25");
     let line = adapt_cur2_row(&offset).expect("valid negation");
