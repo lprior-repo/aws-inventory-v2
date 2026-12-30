@@ -350,3 +350,25 @@ fn given_a_row_named_by_its_arn_when_projected_then_cards_carry_the_short_name()
         "relationship card shows {card:?}"
     );
 }
+
+#[test]
+fn hierarchy_resource_name_cannot_create_a_kind_subtitle() {
+    let mut row = projected_row(
+        "111111111111",
+        "us-east-1",
+        "AWS::S3::Bucket",
+        "bucket",
+        "key-bucket",
+    );
+    row.name = "alpha\nbeta\rgamma".to_owned();
+    let source = Graph {
+        nodes: vec![row],
+        ..Graph::default()
+    };
+    let hierarchy = builder::from_data_graph(&source);
+    let label = hierarchy.index_of("key-bucket").and_then(|i| hierarchy.node(i));
+    assert_eq!(label.map(|node| node.label()), Some("alpha beta gamma"));
+    let relationships = builder::from_relationship_graph(&source);
+    let label = relationships.index_of("key-bucket").and_then(|i| relationships.node(i));
+    assert!(label.is_some_and(|node| node.label().starts_with("alpha beta gamma\n")));
+}
