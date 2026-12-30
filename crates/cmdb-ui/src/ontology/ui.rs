@@ -147,10 +147,11 @@ pub(crate) fn status_text(model: &OntologyModel) -> String {
     if model.truncated {
         match model.stopped_after_secs {
             Some(seconds) => text.push_str(&format!(" · scan stopped after {seconds} s")),
-            None => {
+            None if model.edges_scanned >= MAX_EDGES_SCANNED => {
                 text.push_str(" · scan stopped at ");
                 text.push_str(&count(MAX_EDGES_SCANNED));
             }
+            None => text.push_str(" · scan incomplete"),
         }
     }
     text
@@ -561,7 +562,10 @@ mod tests {
             "1 kind · 0 relationship types · 0 relationships scanned · scan stopped after 1 s"
         );
         stopped.stopped_after_secs = None;
-        assert!(status_text(&stopped).contains(" · scan stopped at "));
+        assert_eq!(
+            status_text(&stopped),
+            "1 kind · 0 relationship types · 0 relationships scanned · scan incomplete"
+        );
     }
 
     #[test]
@@ -584,7 +588,15 @@ mod tests {
             &[],
         );
         capped.truncated = true;
-        assert!(status_text(&capped).ends_with(" · scan stopped at 200,000"));
+        assert_eq!(
+            status_text(&capped),
+            "2 kinds · 1 relationship type · 1 relationship scanned · scan incomplete"
+        );
+        capped.edges_scanned = MAX_EDGES_SCANNED;
+        assert_eq!(
+            status_text(&capped),
+            "2 kinds · 1 relationship type · 200,000 relationships scanned · scan stopped at 200,000"
+        );
     }
 
     #[test]

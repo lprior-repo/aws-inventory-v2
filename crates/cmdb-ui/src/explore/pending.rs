@@ -109,10 +109,6 @@ impl Pendings {
         (pending.generation == self.generation).then_some(pending)
     }
 
-    pub fn cancel(&mut self, ticket: u64) {
-        self.waiting.retain(|pending| pending.ticket != ticket);
-    }
-
     pub fn waiting_seed(&self) -> Option<Row> {
         self.waiting
             .iter()
@@ -224,18 +220,6 @@ mod tests {
         }
         if pendings.take(2).is_none() {
             return Err("the newest request should answer".to_owned());
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn given_a_failed_send_when_cancelled_then_no_answer_is_taken() -> Result<(), String> {
-        let mut pendings = Pendings::default();
-        pendings.restart();
-        pendings.request(Purpose::Expand, row("a"), 1);
-        pendings.cancel(1);
-        if pendings.take(1).is_some() {
-            return Err("a cancelled request must not answer".to_owned());
         }
         Ok(())
     }

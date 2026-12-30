@@ -42,6 +42,7 @@ enum Intent {
     Select,
     Explore,
     Inspect,
+    RetargetMenu,
 }
 
 #[derive(Default)]
@@ -112,7 +113,21 @@ impl App {
     pub(super) fn drill_event(&mut self, cx: &mut Cx, event: &Event) -> bool {
         match event {
             Event::MouseDown(m) => return self.begin_drill(cx, m),
-            Event::MouseUp(m) => return self.finish_drill(cx, m),
+            Event::MouseUp(m) => {
+                if matches!(
+                    self.drill_gesture.state,
+                    State::Down(_, Intent::RetargetMenu)
+                ) && !self.ui.menu_layer(cx, ids!(menus)).is_open()
+                {
+                    // Let the dismissed menu release its grab before opening the next one.
+                    self.ui
+                        .widget(cx, ids!(menus))
+                        .handle_event(cx, event, &mut Scope::empty());
+                    self.finish_drill(cx, m);
+                    return true;
+                }
+                return self.finish_drill(cx, m);
+            }
             Event::MouseMove(m) => {
                 if let State::Down(press, _) = &self.drill_gesture.state
                     && !press.contains(m.window_id, m.abs)
@@ -134,7 +149,11 @@ impl App {
 
     fn begin_drill(&mut self, cx: &mut Cx, m: &MouseDownEvent) -> bool {
         let previous = std::mem::take(&mut self.drill_gesture.state);
-        if self.ui.menu_layer(cx, ids!(menus)).is_open() {
+        let menu = self.ui.menu_layer(cx, ids!(menus)).open_owner();
+        let retarget = menu == Some(live_id!(resource_actions))
+            && self.view_mode == ViewMode::Table
+            && m.button == MouseButton::SECONDARY;
+        if menu.is_some() && !retarget {
             return false;
         }
         let inspect = m.button == MouseButton::SECONDARY
@@ -152,14 +171,17 @@ impl App {
             button: m.button,
             time: m.time,
         };
-        let intent = if inspect {
+        let intent = if retarget {
+            // The layer determines whether this is a click away or inside the menu.
+            Intent::RetargetMenu
+        } else if inspect {
             Intent::Inspect
         } else if matches!(previous, State::Clicked(old) if press.follows(&old)) {
             Intent::Explore
         } else {
             Intent::Select
         };
-        let capture = !matches!(intent, Intent::Select);
+        let capture = !matches!(intent, Intent::Select | Intent::RetargetMenu);
         self.drill_gesture.state = State::Down(press, intent);
         capture
     }
@@ -187,8 +209,26 @@ impl App {
     }
 
     fn drill_target(&self, cx: &mut Cx, abs: Vec2d) -> Option<Target> {
-        if self.palette_open(cx) || !self.deployment_scope(cx) {
+        if self.palette_open(cx) {
             return None;
+        }
+        {
+            let widget = self.table(cx);
+            let table = widget.borrow::<ResourceTable>()?;
+            let class = table.record_class();
+            if !class.is_deployment_scope()
+                && !(self.view_mode == ViewMode::Table && class == crate::data::RecordClass::All)
+            {
+                return None;
+            }
+            // A rendered row takes precedence over a previously selected inspector target.
+            if self.view_mode == ViewMode::Table
+                && !self.sql_action.is_open()
+                && table.can_drill()
+                && let Some(key) = table.resource_at(cx, abs)
+            {
+                return Some(Target::Resource(key));
+            }
         }
         if matches!(
             self.view_mode,
@@ -224,34 +264,37 @@ impl App {
                 .widget(cx, ids!(dag))
                 .borrow::<crate::dag::widget::DagView>()
                 .and_then(|map| map.resource_at(cx, abs)),
-            ViewMode::Table if !self.sql_action.is_open() => self
-                .table(cx)
-                .borrow::<ResourceTable>()
-                .filter(|table| table.can_drill())
-                .and_then(|table| table.resource_at(cx, abs)),
             ViewMode::Ontology => self.ontology_target(cx, abs),
             _ => None,
         };
         key.map(Target::Resource)
     }
 
-    fn deployment_scope(&self, cx: &mut Cx) -> bool {
-        self.table(cx)
-            .borrow::<ResourceTable>()
-            .is_some_and(|table| table.record_class().is_deployment_scope())
-    }
-
     fn deployed_target(&self, cx: &mut Cx, key: &str) -> Option<crate::data::Row> {
+        use crate::data::RecordClass;
         let table = self.table(cx);
         let table = table.borrow::<ResourceTable>()?;
-        if !table.record_class().is_deployment_scope() {
-            return None;
-        }
+        let class = table.record_class();
         if self.view_mode == ViewMode::Table {
             if !table.can_drill() {
                 return None;
             }
-            return table.display_rows().find(|row| row.key == key).cloned();
+            let row = table.display_rows().find(|row| row.key == key)?;
+            // All mixes deployments with metadata. Match the full identity, not
+            // the selected row, a display index, or an ID shared across regions.
+            let deployed = class.is_deployment_scope()
+                || (class == RecordClass::All
+                    && table.estate().records.iter().any(|record| {
+                        record.id == row.id
+                            && record.kind == row.kind
+                            && record.region == row.region
+                            && record.account == row.account
+                            && RecordClass::Deployed.includes(record.disposition, &record.id)
+                    }));
+            return deployed.then(|| row.clone());
+        }
+        if !class.is_deployment_scope() {
+            return None;
         }
         table
             .estate()
@@ -269,7 +312,7 @@ impl App {
         let Some(row) = self.deployed_target(cx, &key) else {
             return;
         };
-        if matches!(intent, Intent::Inspect) {
+        if matches!(intent, Intent::Inspect | Intent::RetargetMenu) {
             self.show_resource_menu(cx, &row, point);
         } else {
             self.explore_target(cx, row);

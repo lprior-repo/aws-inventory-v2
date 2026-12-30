@@ -39,8 +39,40 @@ script_mod! {
         draw_text +: {max_lines: 2 color: mod.tokens.text}
     }
 
+    let RailHeading = SectionLabel{
+        width: Fill padding: Inset{left: 10 top: 6 bottom: 4 right: 0}
+    }
+    let RailRow = View{
+        width: Fill height: 28 flow: Right spacing: 2 align: Align{y: 0.5}
+        cursor: MouseCursor.Hand
+    }
+    let RailCount = ButtonFlatter{
+        width: Fit height: 26
+        padding: Inset{left: 3 right: 4 top: 0 bottom: 0}
+        margin: 0 spacing: 0
+        text: "" visible: false
+        draw_text.color: mod.tokens.text_secondary
+        draw_text.text_style: theme.font_body_s
+    }
+    let RailBrowse = ViewTab{
+        width: Fit height: 26 margin: 0
+        padding: Inset{left: 4 right: 4 top: 0 bottom: 0}
+        text: "See all" visible: false draw_text.color: mod.tokens.text_link
+    }
+    let KindChip = FilterChip{
+        height: Fit flow: Flow.Right{wrap: true}
+        padding: Inset{left: 5 right: 3 top: 5 bottom: 5}
+        draw_text.max_lines: 2
+    }
+    let TimeChip = FilterChip{
+        width: Fill height: 26
+        padding: 0
+        label_align: Align{x: 0.5 y: 0.5}
+    }
+    let TimeSlot = View{width: Fill height: 29 flow: Down spacing: 1}
     let WorkspaceTab = ViewTab{
-        height: 28
+        height: 30 margin: 0 spacing: 0
+        align: Align{x: 0.5 y: 0.5}
         padding: Inset{left: 12 right: 12 top: 0 bottom: 0}
         draw_bg +: {
             color: mod.tokens.transparent
@@ -68,7 +100,7 @@ script_mod! {
                         AppBar{
                             width: Fill height: 68 bar_height: 68
                             padding: Inset{left: 26 right: 26 top: 0 bottom: 0}
-                            gap: 16
+                            gap: 12 middle_align: 0.5
                             draw_bg +: {
                                 color: mod.tokens.surface
                                 color_raised: mod.tokens.surface
@@ -83,26 +115,26 @@ script_mod! {
                                     icon_walk: Walk{width: 14. height: 14.}
                                     draw_icon +: {svg: crate_resource("makepad_widgets:resources/icons/back.svg")}
                                 }
-                                Label{
+                                workspace_brand := Label{
                                     width: Fit height: Fit
                                     text: "AWS Inventory"
                                     draw_text.color: mod.tokens.text
                                     draw_text.text_style: theme.font_bold{font_size: 15}
                                 }
-                                View{width: 1 height: 24 show_bg: true draw_bg.color: mod.tokens.surface_hover}
                             }
                             center: RoundedView{
-                                width: Fit height: Fit flow: Right spacing: 2
-                                align: Align{y: 0.5}
-                                padding: Inset{left: 3 right: 3 top: 3 bottom: 3}
+                                width: Fit height: 40 flow: Right spacing: 4
+                                align: Align{x: 0.5 y: 0.5}
+                                padding: 5
                                 draw_bg.color: mod.tokens.surface
                                 draw_bg.border_color: mod.tokens.border
                                 draw_bg.border_size: 1.0
                                 draw_bg.border_radius: 10
                                 table_tab := WorkspaceTab{text: "Inventory"}
-                                estate_tab := WorkspaceTab{text: "Estate"}
+                                estate_tab := WorkspaceTab{text: "Resource map"}
                                 overview_tab := WorkspaceTab{text: "Overview"}
-                                ontology_tab := WorkspaceTab{text: "Ontology"}
+                                tags_tab := WorkspaceTab{text: "Tags"}
+                                ontology_tab := WorkspaceTab{text: "Resource types"}
                             }
                             trailing: View{
                                 width: Fit height: Fit flow: Right spacing: 4
@@ -125,6 +157,11 @@ script_mod! {
                         width: Fill height: Fill
                         visible: false
                         overview_panel := mod.widgets.OverviewPanel{}
+                    }
+                    tags_workspace := View{
+                        width: Fill height: Fill
+                        visible: false
+                        tags_panel := mod.widgets.TagsPanel{}
                     }
                     investigation_workspace := View{
                         width: Fill height: Fill
@@ -546,11 +583,11 @@ script_mod! {
 
                         rail_split := mod.widgets.Sash{
                         width: Fill height: Fill
-                        align: FromA(222.)
+                        align: FromA(260.)
                         exact_floors: true
                         bar_reopens: false
                         size: 6.0
-                        min_vertical: 150.
+                        min_vertical: 200.
                         max_vertical: 540.
                         draw_bg +: {
                             color: mod.tokens.surface_hover
@@ -564,130 +601,126 @@ script_mod! {
                         facet_rail := SolidView{
                             width: Fill height: Fill
                             flow: Down spacing: theme.space_1
-                            padding: Inset{left: 20, right: 16, top: 18, bottom: 18}
+                            padding: Inset{left: 12 right: 10 top: 14 bottom: 14}
                             draw_bg.color: mod.tokens.surface
                             ScrollYView{
                             width: Fill height: Fill
                             flow: Down spacing: 2
-                            View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                            padding: Inset{right: 10}
+                            RailRow{
                                 View{width: 3 height: 18 all_mark := RailMark{}}
                                 all_button := FilterChip{text: "All resources"}
                             }
-                            View{width: Fill height: theme.space_2}
-                            SectionLabel{text: "RECORD CLASS"}
-                            class_all_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
-                                View{width: 3 height: 18 class_all_mark := RailMark{}}
-                                class_all := FilterChip{text: "All records"}
+                            View{width: Fill height: Fit flow: Right
+                                RailHeading{text: "SHOW"}
                             }
-                            View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                            RailRow{
                                 View{width: 3 height: 18 class_deployed_mark := RailMark{}}
-                                class_deployed := FilterChip{text: "Deployed"}
+                                class_deployed := FilterChip{text: "Resources"}
                             }
-                            View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
-                                View{width: 3 height: 18 class_normal_mark := RailMark{}}
-                                class_normal := FilterChip{text: "Hide benchmarks"}
-                            }
-                            class_excluded_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                            class_excluded_row := RailRow{
                                 View{width: 3 height: 18 class_excluded_mark := RailMark{}}
-                                class_excluded := FilterChip{text: "Excluded"}
+                                class_excluded := FilterChip{text: "Metadata"}
                             }
-                            class_unknown_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                            class_unknown_row := RailRow{
                                 View{width: 3 height: 18 class_unknown_mark := RailMark{}}
                                 class_unknown := FilterChip{text: "Unclassified"}
                             }
-                            View{width: Fill height: Fit flow: Right align: Align{y: 0.5}
-                                account_heading := SectionLabel{width: Fill text: "ACCOUNTS"}
-                                account_browse := ViewTab{width: Fit height: 22 text: "See all" visible: false draw_text.color: mod.tokens.text_link}
+                            class_all_row := RailRow{
+                                View{width: 3 height: 18 class_all_mark := RailMark{}}
+                                class_all := FilterChip{text: "All"}
                             }
-                            account_option_0_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5} cursor: MouseCursor.Hand
+                            RailRow{
+                                View{width: 3 height: 18 class_normal_mark := RailMark{}}
+                                class_normal := FilterChip{text: "Hide awsi-bench-"}
+                            }
+                            View{width: Fill height: Fit flow: Right align: Align{y: 0.5}
+                                account_heading := RailHeading{width: Fill text: "ACCOUNTS"}
+                                account_browse := RailBrowse{}
+                            }
+                            account_option_0_row := RailRow{
                                 View{width: 3 height: 18 prod_mark := RailMark{}}
                                 prod_button := FilterChip{text: "prod"}
+                                facet_count := RailCount{}
                             }
-                            account_option_1_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5} cursor: MouseCursor.Hand
+                            account_option_1_row := RailRow{
                                 View{width: 3 height: 18 staging_mark := RailMark{}}
                                 staging_button := FilterChip{text: "staging"}
+                                facet_count := RailCount{}
                             }
-                            account_option_2_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5} cursor: MouseCursor.Hand
+                            account_option_2_row := RailRow{
                                 View{width: 3 height: 18 sandbox_mark := RailMark{}}
                                 sandbox_button := FilterChip{text: "sandbox"}
+                                facet_count := RailCount{}
                             }
-
-                            View{width: Fill height: theme.space_2}
                             View{width: Fill height: Fit flow: Right align: Align{y: 0.5}
-                                region_heading := SectionLabel{width: Fill text: "REGIONS"}
-                                region_browse := ViewTab{width: Fit height: 22 text: "See all" visible: false draw_text.color: mod.tokens.text_link}
+                                region_heading := RailHeading{width: Fill text: "REGIONS"}
+                                region_browse := RailBrowse{}
                             }
-                            region_option_0_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5} cursor: MouseCursor.Hand
+                            region_option_0_row := RailRow{
                                 View{width: 3 height: 18 useast_mark := RailMark{}}
                                 useast_button := FilterChip{text: "us-east-1"}
+                                facet_count := RailCount{}
                             }
-                            region_option_1_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5} cursor: MouseCursor.Hand
+                            region_option_1_row := RailRow{
                                 View{width: 3 height: 18 euwest_mark := RailMark{}}
                                 euwest_button := FilterChip{text: "eu-west-1"}
+                                facet_count := RailCount{}
                             }
-
-                            View{width: Fill height: theme.space_2}
                             View{width: Fill height: Fit flow: Right align: Align{y: 0.5}
-                                kind_heading := SectionLabel{width: Fill text: "KINDS"}
-                                kind_browse := ViewTab{width: Fit height: 22 text: "See all" visible: false draw_text.color: mod.tokens.text_link}
+                                kind_heading := RailHeading{width: Fill text: "KINDS"}
+                                kind_browse := RailBrowse{}
                             }
-                            kind_option_0_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5} cursor: MouseCursor.Hand
+                            kind_option_0_row := RailRow{height: Fit
                                 View{width: 3 height: 18 ec2_mark := RailMark{}}
-                                ec2_button := FilterChip{text: "ec2"}
+                                ec2_button := KindChip{text: "ec2"}
+                                facet_count := RailCount{}
                             }
-                            kind_option_1_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5} cursor: MouseCursor.Hand
+                            kind_option_1_row := RailRow{height: Fit
                                 View{width: 3 height: 18 s3_mark := RailMark{}}
-                                s3_button := FilterChip{text: "s3"}
+                                s3_button := KindChip{text: "s3"}
+                                facet_count := RailCount{}
                             }
-                            kind_option_2_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5} cursor: MouseCursor.Hand
+                            kind_option_2_row := RailRow{height: Fit
                                 View{width: 3 height: 18 rds_mark := RailMark{}}
-                                rds_button := FilterChip{text: "rds"}
+                                rds_button := KindChip{text: "rds"}
+                                facet_count := RailCount{}
                             }
-                            kind_option_3_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5} cursor: MouseCursor.Hand
+                            kind_option_3_row := RailRow{height: Fit
                                 View{width: 3 height: 18 lambda_mark := RailMark{}}
-                                lambda_button := FilterChip{text: "lambda"}
+                                lambda_button := KindChip{text: "lambda"}
+                                facet_count := RailCount{}
                             }
-                            View{width: Fill height: theme.space_2}
-                            changed_heading := SectionLabel{text: "CHANGED"}
-                            View{width: Fill height: Fit flow: Right spacing: 3
-                                View{width: Fill height: Fit flow: Down spacing: 1
-                                    changed_any := FilterChip{width: Fill height: 24 align: Align{x: 0.5 y: 0.5} label_align: Align{x: 0.5 y: 0.5} padding: Inset{left: 2 right: 2 top: 0 bottom: 0} text: "Any"}
+                            View{width: Fill height: Fit flow: Right
+                                changed_heading := RailHeading{text: "CHANGED"}
+                            }
+                            View{width: Fill height: Fit flow: Right spacing: 4
+                                TimeSlot{
+                                    changed_any := TimeChip{text: "Any"}
                                     changed_any_mark := mod.widgets.RailMark{width: Fill height: 2}
                                 }
-                                View{width: Fill height: Fit flow: Down spacing: 1
-                                    changed_24h := FilterChip{width: Fill height: 24 align: Align{x: 0.5 y: 0.5} label_align: Align{x: 0.5 y: 0.5} padding: Inset{left: 2 right: 2 top: 0 bottom: 0} text: "24h"}
+                                TimeSlot{
+                                    changed_24h := TimeChip{text: "24h"}
                                     changed_24h_mark := mod.widgets.RailMark{width: Fill height: 2}
                                 }
-                                View{width: Fill height: Fit flow: Down spacing: 1
-                                    changed_7d := FilterChip{width: Fill height: 24 align: Align{x: 0.5 y: 0.5} label_align: Align{x: 0.5 y: 0.5} padding: Inset{left: 2 right: 2 top: 0 bottom: 0} text: "7d"}
+                                TimeSlot{
+                                    changed_7d := TimeChip{text: "7d"}
                                     changed_7d_mark := mod.widgets.RailMark{width: Fill height: 2}
                                 }
-                                View{width: Fill height: Fit flow: Down spacing: 1
-                                    changed_30d := FilterChip{width: Fill height: 24 align: Align{x: 0.5 y: 0.5} label_align: Align{x: 0.5 y: 0.5} padding: Inset{left: 2 right: 2 top: 0 bottom: 0} text: "30d"}
+                                TimeSlot{
+                                    changed_30d := TimeChip{text: "30d"}
                                     changed_30d_mark := mod.widgets.RailMark{width: Fill height: 2}
                                 }
                             }
-                            View{width: Fill height: theme.space_2}
-                            SectionLabel{text: "EXACT FILTERS"}
+                            View{width: Fill height: Fit flow: Right
+                                RailHeading{text: "EXACT FILTERS"}
+                            }
                             account_filter_input := mod.widgets.FilterInput{height: 28 empty_text: "Account ID"}
                             region_filter_input := mod.widgets.FilterInput{height: 28 empty_text: "Region"}
                             kind_filter_input := mod.widgets.FilterInput{height: 28 empty_text: "Resource kind"}
-                            SectionLabel{text: "EXACT TAG FILTER"}
+                            View{width: Fill height: Fit flow: Right
+                                RailHeading{text: "EXACT TAG FILTER"}
+                            }
                             tag_key_input := mod.widgets.FilterInput{height: 28 empty_text: "Tag key"}
                             tag_value_input := mod.widgets.FilterInput{height: 28 empty_text: "Tag value · blank ok"}
                             tag_value_exact := mod.widgets.RailCheck{text: "Match value"}
@@ -708,7 +741,7 @@ script_mod! {
                         width: Fill height: Fill
                         inspector_split := mod.widgets.Sash{
                         width: Fill height: Fill
-                        align: FromB(260.)
+                        align: FromB(282.)
                         exact_floors: true
                         bar_reopens: false
                         size: 6.0
@@ -727,32 +760,32 @@ script_mod! {
                             draw_bg.color: mod.tokens.bg
 
                             View{
-                                width: Fill height: 60
+                                width: Fill height: Fit
                                 flow: Right spacing: theme.space_2
                                 padding: Inset{left: 28, right: 24, top: theme.space_3, bottom: theme.space_2}
                                 align: Align{y: 0.5}
-                                inventory_workspace_title := Label{
-                                    height: Fit
-                                    text: "Inventory"
-                                    draw_text.color: mod.tokens.text
-                                    draw_text.text_style: theme.font_title_s
-                                }
-                                table_status := Label{
-                                    width: Fill height: Fit
-                                    max_lines: 1 text_overflow: Ellipsis
-                                    text: ""
-                                    draw_text.color: mod.tokens.text_secondary
-                                    draw_text.text_style: theme.font_body_s
-                                }
-                                inventory_header_spacer := View{width: 1 height: 1}
-                                estate_status := Label{
-                                    width: Fill height: Fit
-                                    visible: false
-                                    max_lines: 1
-                                    text_overflow: Ellipsis
-                                    text: ""
-                                    draw_text.color: mod.tokens.text_secondary
-                                    draw_text.text_style: theme.font_body_s
+                                View{
+                                    width: Fill height: Fit flow: Down spacing: 3
+                                    inventory_workspace_title := Label{
+                                        width: Fill height: Fit padding: 0
+                                        text: "Inventory"
+                                        draw_text.color: mod.tokens.text
+                                        draw_text.text_style: theme.font_title_s
+                                    }
+                                    table_status := Label{
+                                        width: Fill height: Fit padding: 0
+                                        max_lines: 2 text_overflow: Ellipsis
+                                        text: ""
+                                        draw_text.color: mod.tokens.text_secondary
+                                        draw_text.text_style: theme.font_body_s
+                                    }
+                                    estate_status := Label{
+                                        width: Fill height: Fit padding: 0
+                                        visible: false max_lines: 1 text_overflow: Ellipsis
+                                        text: ""
+                                        draw_text.color: mod.tokens.text_secondary
+                                        draw_text.text_style: theme.font_body_s
+                                    }
                                 }
                                 estate_tag_search := mod.widgets.FilterInput{width: 210 height: 28 visible: false empty_text: "Filter tag key or value"}
                                 estate_tags := ViewTab{visible: false text: "Shared tags"}
@@ -764,7 +797,7 @@ script_mod! {
                                 refresh_button := mod.widgets.RefreshTab{text: "Refresh"}
                                 sql_toggle := ViewTab{text: "SQL"}
                                 search_box := View{width: 220 height: 30 flow: Overlay align: Align{x: 0.0 y: 0.5}
-                                    search_input := mod.widgets.FilterInput{width: Fill height: 30 padding: Inset{left: 30 right: 8 top: 0 bottom: 0} empty_text: "Find name or ID · Ctrl K"}
+                                    search_input := mod.widgets.FilterInput{width: Fill height: 30 padding: Inset{left: 30 right: 8 top: 0 bottom: 0} empty_text: "Name or ID"}
                                     search_icon := mod.widgets.IconSearch{margin: Inset{left: 9}}
                                 }
                             }
@@ -878,15 +911,20 @@ script_mod! {
                                             fit_graph := mod.widgets.InspectorAction{text: "Fit"}
                                             trace_graph := mod.widgets.InspectorAction{text: "Trace"}
                                             map_focus := mod.widgets.InspectorAction{text: "Map focus"}
-                                            explore_divider := View{
-                                                width: 1 height: 22
-                                                show_bg: true
-                                                draw_bg.color: mod.tokens.surface_raised
+                                            explore_actions := View{
+                                                width: Fit height: Fit
+                                                flow: Right spacing: 8
+                                                align: Align{y: 0.5}
+                                                explore_divider := View{
+                                                    width: 1 height: 22
+                                                    show_bg: true
+                                                    draw_bg.color: mod.tokens.surface_raised
+                                                }
+                                                explore_expand := mod.widgets.InspectorAction{text: "Expand"}
+                                                explore_collapse := mod.widgets.InspectorAction{text: "Collapse"}
+                                                explore_pin := mod.widgets.InspectorAction{text: "Pin"}
+                                                explore_reset := mod.widgets.InspectorAction{text: "Start over"}
                                             }
-                                            explore_expand := mod.widgets.InspectorAction{text: "Expand"}
-                                            explore_collapse := mod.widgets.InspectorAction{text: "Collapse"}
-                                            explore_pin := mod.widgets.InspectorAction{text: "Pin"}
-                                            explore_reset := mod.widgets.InspectorAction{text: "Start over"}
                                         }
                                         }
                                         explore_bar := View{
@@ -980,20 +1018,7 @@ script_mod! {
                                         flow: Right spacing: 10
                                     View{
                                         width: Fill height: Fill new_batch: true
-                                        flow: Overlay
                                         dag := mod.widgets.DagView{width: Fill height: Fill}
-                                        View{
-                                            width: Fill height: Fill
-                                            flow: Down
-                                            align: Align{x: 0.0 y: 1.0}
-                                            padding: Inset{left: 12 bottom: 8}
-                                            map_gesture_hint := Label{
-                                                width: Fit height: Fit
-                                                text: "Drag to pan · Scroll to zoom · Right-click for actions · Double-click to expand"
-                                                draw_text.color: mod.tokens.text_muted
-                                                draw_text.text_style: theme.font_body_s
-                                            }
-                                        }
                                     }
                                     explore_panel := RoundedView{
                                         width: 260 height: Fill visible: false
@@ -1376,9 +1401,10 @@ script_mod! {
                                         }
                                     }
                                     }
-                                    map_gesture_footer := Label{
-                                        width: Fill height: Fit visible: false
+                                    map_gesture_hint := Label{
+                                        width: Fill height: Fit
                                         max_lines: 1
+                                        text_overflow: Ellipsis
                                         text: "Drag to pan · Scroll to zoom · Right-click for actions · Double-click to expand"
                                         draw_text.color: mod.tokens.text_muted
                                         draw_text.text_style: theme.font_body_s
@@ -1491,28 +1517,29 @@ script_mod! {
                         inspector_rail := SolidView{
                             width: Fill height: Fill
                             flow: Down spacing: theme.space_2
-                            padding: Inset{left: 22, right: 22, top: 26, bottom: 18}
+                            padding: Inset{left: 16 right: 12 top: 18 bottom: 16}
                             draw_bg.color: mod.tokens.surface
 
                             View{
                                 width: Fill height: Fit flow: Right spacing: 4 align: Align{y: 0.5}
-                                SectionLabel{text: "RESOURCE"}
+                                padding: Inset{right: 10}
+                                detail_heading := SectionLabel{padding: 0 text: "RESOURCE"}
                                 Filler{}
-                                inspect_configuration := mod.widgets.InspectorAction{text: "Configuration"}
+                                inspect_configuration := mod.widgets.InspectorAction{margin: 0 text: "Configuration"}
                             }
                             SolidView{width: Fill height: 1 draw_bg.color: theme.color_u_1}
                             ScrollYView{
                                 width: Fill height: Fill
-                                flow: Down spacing: theme.space_2
+                                flow: Down spacing: 12 padding: Inset{right: 10 bottom: 8}
                                 detail_body := mod.widgets.DetailFields{}
                                 View{
                                     width: Fill height: Fit flow: Right spacing: 8 align: Align{y: 0.5}
-                                    SectionLabel{text: "TAGS"}
+                                    SectionLabel{padding: 0 text: "TAGS"}
                                     Filler{}
-                                    detail_all_tags := mod.widgets.InspectorAction{text: "Show all tags"}
+                                    detail_all_tags := mod.widgets.InspectorAction{margin: 0 text: "Show all tags"}
                                 }
                                 detail_tags := Label{
-                                    width: Fill height: Fit
+                                    width: Fill height: Fit padding: 0
                                     text: ""
                                     draw_text.color: theme.color_text
                                     draw_text.text_style: theme.font_body_s
@@ -1520,7 +1547,7 @@ script_mod! {
                                 detail_empty := Label{
                                     width: Fill height: Fit
                                     visible: false
-                                    text: "Select a resource to inspect."
+                                    text: "Select an item to inspect."
                                     draw_text.color: theme.color_text_meta
                                     draw_text.text_style: theme.font_body_s
                                 }

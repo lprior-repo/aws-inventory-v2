@@ -5,7 +5,7 @@ use super::Presentation;
 use super::paint_style::{
     advance_phase, change_requests_frame, flow_live, flow_strength, keeps_frames, selection_flow,
 };
-use crate::dag::motion::{Fade, MAX_STEP, Pulse};
+use crate::dag::motion::{Fade, Pulse, frame_step};
 
 const HOVER_RATE: f64 = 18.0;
 const FOCUS_RATE: f64 = 9.0;
@@ -36,10 +36,7 @@ impl DagView {
     }
 
     pub(super) fn tick(&mut self, cx: &mut Cx, time: f64) {
-        let dt = self
-            .last_tick
-            .map_or(1.0 / 60.0, |last| (time - last).clamp(0.0, MAX_STEP));
-        self.last_tick = Some(time);
+        let dt = frame_step(&mut self.last_tick, time);
         if self.camera.is_active() {
             let stepped = self.camera.step(self.view, self.rect, dt);
             self.view = self.bounded(stepped);

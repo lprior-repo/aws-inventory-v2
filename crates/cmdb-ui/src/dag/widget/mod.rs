@@ -172,6 +172,8 @@ pub struct DagView {
     #[rust]
     needs_fit: bool,
     #[rust]
+    fit_whole: bool,
+    #[rust]
     framing_anchor: Option<usize>,
     #[rust]
     camera: Camera,
@@ -350,6 +352,9 @@ impl DagView {
         self.presentation = mode;
         self.marks = marks;
         self.framing_anchor = None;
+        if !keep_camera {
+            self.fit_whole = false;
+        }
         self.lanes = lanes::plan(&graph);
         self.relation_chips.clear();
         self.relationship_labels = if graph.kind_center().is_some() {
@@ -634,9 +639,7 @@ impl Widget for DagView {
     fn draw_walk(&mut self, cx: &mut Cx2d, _scope: &mut Scope, walk: Walk) -> DrawStep {
         let previous_rect = self.rect;
         let next_rect = cx.walk_turtle(walk);
-        let refit_on_resize = self.presentation == Presentation::Evidence
-            || self.graph.grid_layout()
-            || self.detailed_cards;
+        let refit_on_resize = self.presentation.relationships() || self.graph.grid_layout();
         if refit_on_resize
             && previous_rect.size != next_rect.size
             && !self.needs_fit

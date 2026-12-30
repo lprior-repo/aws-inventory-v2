@@ -290,6 +290,8 @@ pub struct OperationsPanel {
     #[rust]
     queue_view: QueueView,
     #[rust]
+    technical: bool,
+    #[rust]
     click_epoch: u64,
 
     #[rust]
@@ -419,6 +421,10 @@ impl OperationsPanel {
 
     pub fn activate(&mut self, cx: &mut Cx) {
         self.active = true;
+        self.set_technical(cx, false);
+        self.view
+            .view(cx, ids!(ops_summary))
+            .set_scroll_pos(cx, dvec2(0., 0.));
         if !self.loaded && !self.loading && !self.refresh_deferred {
             self.refresh(cx);
         }
@@ -426,7 +432,9 @@ impl OperationsPanel {
 
     pub fn set_deployed(&mut self, cx: &mut Cx, estate: &crate::data::Estate, errored: bool) {
         self.deployed_footprint = Some(deployed_footprint(estate, errored));
-        self.sync_footprint(cx, self.report.as_ref());
+        if self.technical {
+            self.sync_footprint(cx, self.report.as_ref());
+        }
     }
 
     pub fn refresh(&mut self, cx: &mut Cx) {
@@ -493,24 +501,9 @@ impl OperationsPanel {
 
     pub fn set_reduced_motion(&mut self, cx: &mut Cx, reduced: bool) {
         self.reduced_motion = reduced;
-        if reduced {
-            self.next_frame = NextFrame::default();
-            if let Some(reveal) = self.reveal.take() {
-                self.displayed = Some(reveal.target());
-            }
+        if reduced && self.technical {
+            self.finish_reveal();
             self.paint_counts(cx);
-        }
-    }
-
-    pub fn isolated_resources(&self) -> Option<u64> {
-        self.report
-            .as_ref()
-            .map(|report| report.lod.isolated_resources)
-    }
-
-    pub fn ensure_report_for_overview(&mut self, cx: &mut Cx) {
-        if overview_requests_report(self.report.is_some(), self.loading) {
-            self.refresh(cx);
         }
     }
 
@@ -527,6 +520,18 @@ impl OperationsPanel {
     pub fn handle_actions(&mut self, cx: &mut Cx, actions: &Actions) -> Option<OperationsAction> {
         if self.view.button(cx, ids!(refresh_ops)).clicked(actions) {
             self.refresh(cx);
+        }
+        let switch = if self.technical {
+            ids!(ops_back_to_summary)
+        } else {
+            ids!(ops_technical_details)
+        };
+        if self.view.button(cx, switch).clicked(actions) {
+            self.set_technical(cx, !self.technical);
+            return None;
+        }
+        if !self.technical {
+            return None;
         }
         if let Some(search) = self.view.text_input(cx, ids!(ops_search)).changed(actions) {
             self.set_view(
@@ -588,6 +593,35 @@ impl OperationsPanel {
             })
     }
 
+    fn set_technical(&mut self, cx: &mut Cx, technical: bool) {
+        if self.technical == technical {
+            return;
+        }
+        self.technical = technical;
+        self.click_epoch = self.click_epoch.saturating_add(1);
+        cx.set_key_focus(Area::Empty);
+        for id in [
+            ids!(ops_summary),
+            ids!(ops_summary_header),
+            ids!(ops_technical_details),
+        ] {
+            self.view.widget(cx, id).set_visible(cx, !technical);
+        }
+        for id in [
+            ids!(ops_details),
+            ids!(ops_checks_summary),
+            ids!(ops_back_to_summary),
+        ] {
+            self.view.widget(cx, id).set_visible(cx, technical);
+        }
+        if technical {
+            self.start_reveal(cx);
+        } else {
+            self.finish_reveal();
+        }
+        self.sync(cx);
+    }
+
     fn set_view(&mut self, cx: &mut Cx, view: QueueView) {
         if self.queue_view == view {
             return;
@@ -642,12 +676,11 @@ impl OperationsPanel {
         }
         match event.result {
             Ok(report) => {
-                let sweeps = self.report.is_none();
-                let target =
-                    OUTCOME_CARDS.map(|(filter, _)| outcome_count(report.freshness.counts, filter));
                 self.report = Some(report);
                 self.state = OperationsState::Ready;
-                self.start_reveal(cx, target, sweeps);
+                if self.technical {
+                    self.start_reveal(cx);
+                }
             }
             Err(error) => self.state = OperationsState::Error(error),
         }
@@ -678,11 +711,156 @@ impl OperationsPanel {
             .label(cx, ids!(ops_status))
             .set_text(cx, &self.status_text());
         self.view
+            .widget(cx, ids!(refresh_busy))
+            .set_visible(cx, matches!(self.state, OperationsState::Loading));
+        if self.technical {
+            self.sync_details(cx);
+        } else {
+            self.sync_summary(cx);
+        }
+        self.view.redraw(cx);
+    }
+
+    fn sync_summary(&self, cx: &mut Cx) {
+        let summary = self
+            .report
+            .as_ref()
+            .and_then(|report| check_summary(&report.freshness));
+        let total = summary.as_ref().map(|s| s.checks.total_scopes);
+        let summary = summary.filter(|s| s.checks.total_scopes > 0);
+        let status = self.view.label(cx, ids!(ops_summary_status));
+        if let Some(current) = &summary {
+            let n = current.checks.total_scopes;
+            let unit = if n == 1 { "check" } else { "checks" };
+            status.set_text(
+                cx,
+                &format!(
+                    "Saved results for {} service {unit}. Reloading does not start a new scan.",
+                    grouped(n)
+                ),
+            );
+        } else {
+            status.set_text(
+                cx,
+                "Reloading reads saved results. It does not start a new scan.",
+            );
+        }
+        let notice = match self.state {
+            OperationsState::Error(_) if summary.is_some() => {
+                "Could not reload. Showing the last results we could load."
+            }
+            OperationsState::Error(_) => {
+                "Could not load saved results. Check your connection to the inventory and try again."
+            }
+            OperationsState::Loading if summary.is_some() => {
+                "Showing previous results while reloading."
+            }
+            OperationsState::Loading | OperationsState::Unconfigured => {
+                "Waiting for saved results…"
+            }
+            OperationsState::Ready if total.is_none() => {
+                "The saved counts do not add up. Ask the inventory owner to review them."
+            }
+            OperationsState::Ready if total == Some(0) => {
+                "No checks have been saved yet. Ask the inventory owner when collection will run."
+            }
+            OperationsState::Ready => "",
+        };
+        let message = self.view.widget(cx, ids!(ops_summary_notice));
+        message.set_text(cx, notice);
+        message.set_visible(cx, !notice.is_empty());
+        self.view
+            .widget(cx, ids!(ops_summary_data))
+            .set_visible(cx, summary.is_some());
+        let Some(summary) = summary else {
+            return;
+        };
+        let checks = summary.checks;
+        for (id, count) in [
+            (ids!(ops_incomplete_count), summary.incomplete),
+            (ids!(ops_skipped_count), checks.skipped_regions),
+            (ids!(ops_success_count), checks.counts.complete),
+        ] {
+            self.view.label(cx, id).set_text(cx, &grouped(count));
+        }
+        self.view.label(cx, ids!(ops_incomplete_note)).set_text(
+            cx,
+            if summary.incomplete == 0 {
+                "No checks need follow-up."
+            } else {
+                "Some information may be missing."
+            },
+        );
+        self.view.label(cx, ids!(ops_skipped_note)).set_text(
+            cx,
+            if checks.skipped_regions == 0 {
+                "No checks were skipped."
+            } else {
+                "Service unavailable in that region. No action needed."
+            },
+        );
+        self.view.label(cx, ids!(ops_success_note)).set_text(
+            cx,
+            if checks.counts.complete == 0 {
+                "No checks returned a full result."
+            } else {
+                "Results saved. No action needed."
+            },
+        );
+        self.view
+            .widget(cx, ids!(ops_deployed_note))
+            .set_visible(cx, crate::data::deployed_only());
+        self.view
+            .widget(cx, ids!(ops_next_steps))
+            .set_visible(cx, summary.incomplete > 0);
+        for (row, label, count) in [
+            (
+                ids!(ops_denied),
+                ids!(ops_denied_count),
+                checks.access_denied,
+            ),
+            (
+                ids!(ops_setup),
+                ids!(ops_setup_count),
+                checks.setup_required,
+            ),
+            (
+                ids!(ops_unavailable),
+                ids!(ops_unavailable_count),
+                summary.unavailable,
+            ),
+            (
+                ids!(ops_unsupported),
+                ids!(ops_unsupported_count),
+                checks.counts.unsupported,
+            ),
+            (
+                ids!(ops_connection),
+                ids!(ops_connection_count),
+                checks.dns_failures,
+            ),
+            (
+                ids!(ops_failed_partial),
+                ids!(ops_failed_partial_count),
+                summary.failed_or_partial,
+            ),
+            (
+                ids!(ops_no_result),
+                ids!(ops_no_result_count),
+                summary.no_result,
+            ),
+        ] {
+            self.view.widget(cx, row).set_visible(cx, count > 0);
+            if count > 0 {
+                self.view.label(cx, label).set_text(cx, &grouped(count));
+            }
+        }
+    }
+
+    fn sync_details(&mut self, cx: &mut Cx) {
+        self.view
             .label(cx, ids!(ops_checks_summary))
             .set_text(cx, &api_checks_summary(self.report.as_ref(), &self.state));
-        self.view
-            .widget(cx, ids!(refresh_busy))
-            .set_visible(cx, self.loading);
         let selected = self.queue_view.filter;
         for (filter, id) in OUTCOME_CARDS {
             style_choice(cx, self.view.button(cx, id), filter == selected);
@@ -697,10 +875,22 @@ impl OperationsPanel {
             self.queue_view.stale_only,
         );
         self.sync_footprint(cx, self.report.as_ref());
-        self.view.redraw(cx);
     }
 
-    fn start_reveal(&mut self, cx: &mut Cx, target: [u64; 6], sweeps: bool) {
+    fn finish_reveal(&mut self) {
+        self.next_frame = NextFrame::default();
+        if let Some(reveal) = self.reveal.take() {
+            self.displayed = Some(reveal.target());
+        }
+    }
+
+    fn start_reveal(&mut self, cx: &mut Cx) {
+        let Some(report) = &self.report else {
+            return;
+        };
+        let target =
+            OUTCOME_CARDS.map(|(filter, _)| outcome_count(report.freshness.counts, filter));
+        let sweeps = self.displayed.is_none();
         let from = self.displayed.unwrap_or([0; 6]);
         if self.reduced_motion || (!sweeps && from == target) {
             self.reveal = None;
@@ -1002,14 +1192,10 @@ impl OutcomeFilter {
             Self::Unsupported => "unsupported",
             Self::Failed => "failed",
             Self::Unobserved => "unobserved",
-            Self::Excluded => "excluded",
+            Self::Excluded => "skipped",
             Self::DnsFailure => "DNS failure",
         }
     }
-}
-
-pub(crate) fn overview_requests_report(has_report: bool, loading: bool) -> bool {
-    !has_report && !loading
 }
 
 fn style_outcome(cx: &mut Cx, mut label: LabelRef, mut pill: ViewRef, outcome: &str) {
@@ -1090,33 +1276,51 @@ fn empty_queue(report: &OperationsReport) -> String {
     }
 }
 
+struct CheckSummary<'a> {
+    checks: &'a FreshnessPanel,
+    incomplete: u64,
+    unavailable: u64,
+    failed_or_partial: u64,
+    no_result: u64,
+}
+
+// The queue can be searched, filtered and capped. Only the full report can tell us
+// which checks were deliberately skipped and which still need attention.
+fn check_summary(checks: &FreshnessPanel) -> Option<CheckSummary<'_>> {
+    let counts = checks.counts;
+    let unavailable = counts
+        .inaccessible
+        .checked_sub(checks.access_denied)?
+        .checked_sub(checks.setup_required)?;
+    let not_observed = counts.unobserved.checked_sub(checks.skipped_regions)?;
+    let no_result = not_observed.checked_sub(checks.dns_failures)?;
+    let failed_or_partial = counts.failed.checked_add(counts.partial)?;
+    let incomplete = failed_or_partial
+        .checked_add(counts.inaccessible)?
+        .checked_add(counts.unsupported)?
+        .checked_add(not_observed)?;
+    let total = incomplete
+        .checked_add(checks.skipped_regions)?
+        .checked_add(counts.complete)?;
+    (total == checks.total_scopes).then_some(CheckSummary {
+        checks,
+        incomplete,
+        unavailable,
+        failed_or_partial,
+        no_result,
+    })
+}
+
 fn api_checks_summary(report: Option<&OperationsReport>, state: &OperationsState) -> String {
     let Some(report) = report else {
         return match state {
             OperationsState::Loading => {
-                "Loading API check total across services and regions. Unobserved includes skipped regions."
-                    .to_owned()
+                "Loading API check total across services and regions.".to_owned()
             }
-            OperationsState::Error(_) => {
-                "API check total unavailable. Unobserved includes skipped regions.".to_owned()
-            }
-            OperationsState::Unconfigured | OperationsState::Ready => {
-                "API check total unavailable. Unobserved includes skipped regions.".to_owned()
-            }
+            _ => "API check total unavailable.".to_owned(),
         };
     };
-    let counts = report.freshness.counts;
-    let outcome_total = [
-        counts.complete,
-        counts.partial,
-        counts.inaccessible,
-        counts.unsupported,
-        counts.failed,
-        counts.unobserved,
-    ]
-    .into_iter()
-    .try_fold(0_u64, u64::checked_add);
-    if outcome_total != Some(report.freshness.total_scopes) {
+    if check_summary(&report.freshness).is_none() {
         return "API check total unavailable because saved outcome counts do not reconcile."
             .to_owned();
     }
@@ -1140,7 +1344,7 @@ fn api_checks_summary(report: Option<&OperationsReport>, state: &OperationsState
     } else if matches!(state, OperationsState::Loading) {
         summary.push_str(" Refresh in progress.");
     }
-    summary.push_str(" Unobserved includes skipped regions.");
+    summary.push_str(" Unobserved can include intentionally skipped checks.");
     summary
 }
 

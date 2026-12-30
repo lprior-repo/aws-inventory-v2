@@ -69,6 +69,23 @@ fn position(model: &EstateModel, key: &str) -> [f32; 2] {
 }
 
 #[test]
+fn embedded_line_breaks_cannot_push_the_estate_tip_details_off_screen() {
+    let mut entry = row("AWS::EC2::VPC", "vpc-a");
+    entry.name = "Alpha\nBeta\rGamma".into();
+    let model = EstateModel::build(&Estate {
+        nodes: vec![entry].into(),
+        ..Estate::default()
+    });
+    assert_eq!(model.map_label(0), "Alpha Beta Gamma");
+    assert_eq!(model.tip(0).lines().count(), 2);
+    let failure = super::EstateState::Failed("Disconnected\nRefresh to retry");
+    assert_eq!(
+        super::estate_message(failure, &Estate::default()),
+        "Disconnected Refresh to retry"
+    );
+}
+
+#[test]
 fn layout_ignores_input_order() {
     let forward = estate();
     let mut reversed = forward.clone();
@@ -595,15 +612,18 @@ fn service_chips_and_status_include_unknown_and_unreadable_denominators() -> Res
         .find(|service| service.name == "S3")
         .ok_or("missing S3 service")?;
     assert_eq!((s3.count, s3.excluded), (0, 1));
-    assert!(s3.explanations.iter().any(
-        |line| line.contains("catalog-bucket") && line.contains("deployment rule excluded it")
-    ));
+    assert!(
+        s3.explanations
+            .iter()
+            .any(|line| line.contains("catalog-bucket")
+                && line.contains("not a separate deployment"))
+    );
     assert_eq!(
         super::scope::service_chips(model.services())
             .iter()
             .find(|chip| chip.text.starts_with("S3"))
             .map(|chip| chip.text.as_str()),
-        Some("S3 · 1 excluded")
+        Some("S3 · 1 metadata record")
     );
     assert!(
         ec2.explanations
@@ -628,7 +648,7 @@ fn service_chips_and_status_include_unknown_and_unreadable_denominators() -> Res
                 ..estate
             },
         ),
-        "No deployed resources verified in this snapshot · 1 unknown · 1 unreadable · 1 excluded"
+        "No deployed resources verified in this snapshot · 1 unknown · 1 unreadable · 1 metadata record"
     );
     assert_eq!(
         super::estate_message(super::EstateState::Ready, &Estate::default()),
@@ -824,7 +844,10 @@ fn services_beyond_the_palette_share_one_grey_colour() {
             .all(|e| e.color != super::model::OTHER)
     );
     assert!(
-        services.iter().skip(11).all(|e| e.color == super::model::OTHER)
+        services
+            .iter()
+            .skip(11)
+            .all(|e| e.color == super::model::OTHER)
     );
 }
 

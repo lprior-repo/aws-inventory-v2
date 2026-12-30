@@ -187,7 +187,10 @@ impl ViewTransform {
         let avail_h = (rect.size.y - margin).max(1.0);
         let scale = (avail_w / f64::from(width))
             .min(avail_h / f64::from(height))
-            .clamp(f64::from(MIN_SCALE), f64::from(bounded_max_scale(max_scale)));
+            .clamp(
+                f64::from(MIN_SCALE),
+                f64::from(bounded_max_scale(max_scale)),
+            );
         let centre_x = f64::from(x) + f64::from(width) * 0.5;
         let centre_y = f64::from(y) + f64::from(height) * 0.5;
         Self {

@@ -740,7 +740,9 @@ impl DagView {
         };
         let (top_left, width, height) = self.label_metrics(rect);
         let grid = self.graph.grid_layout();
-        let pad = if (grid && width < 140.0) || (self.detailed_cards && width < 180.0) {
+        let pad = if self.presentation.relationships() && width < 100.0 {
+            4.0
+        } else if (grid && width < 140.0) || (self.detailed_cards && width < 180.0) {
             5.0
         } else {
             LABEL_PAD_X

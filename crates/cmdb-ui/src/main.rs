@@ -34,6 +34,7 @@ mod ontology;
 mod overview;
 mod palette;
 mod table;
+mod tags;
 mod templates;
 mod tips;
 mod topology_impact;

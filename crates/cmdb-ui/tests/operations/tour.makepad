@@ -13,7 +13,7 @@ key k ctrl
 sleep_frames 4
 click path=search_input @ 8 12
 text "tree"
-expect_text path=table_empty_title "No resources match"
+expect_text path=table_empty_title "No matching items"
 sleep_frames 20
 snapshot 03-inventory-no-match
 click path=clear_filters_empty
@@ -80,7 +80,7 @@ click path=overview_tab
 sleep_frames 60
 snapshot 12-overview
 click path=collection_status
-expect_text path=outcome_complete_count "1"
+expect_text path=ops_success_count "1"
 sleep_frames 60
 snapshot 13-collection-status
 click path=table_tab

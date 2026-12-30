@@ -1,11 +1,11 @@
 wait_frame
 wait_gpu
 expect_text path=overview_total "2,986"
-expect_text path=overview_deployed "✓ Deployed"
+expect_text path=overview_deployed "✓ Resources"
 snapshot deployed-default-overview
 click path=table_tab
 expect_text path=table_status "2,986 deployed"
-expect_text path=class_deployed "Deployed"
+expect_text path=class_deployed "Resources"
 snapshot deployed-default-inventory
 click path=estate_tab
 expect_text path=estate_tags "Shared tags"
@@ -27,3 +27,7 @@ click path=overview_kind_0
 expect_text path=inventory_workspace_title "Inventory"
 click path=workspace_back
 expect_text path=overview_total "2,986"
+click path=collection_status
+expect_text path=ops_deployed_note "Inventory only shows deployed resources. Checks can also cover services with no deployed resources."
+click path=ops_technical_details
+expect_text path=ops_resources_label "Deployed resources"

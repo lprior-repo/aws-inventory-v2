@@ -1,6 +1,7 @@
 use super::*;
 use crate::model::{
-    ScopeFailureReason, ScopeFreshnessQuery, ScopeIssue, ScopeOutcomeSelection, ScopeProviderCode,
+    ScopeFailureReason, ScopeFreshnessQuery, ScopeIssue, ScopeIssueCounts, ScopeOutcomeSelection,
+    ScopeProviderCode,
 };
 use inventory_core::inventory::ScopeOutcome;
 
@@ -30,6 +31,8 @@ const FRESHNESS: &str = r#"WITH provider_codes(code,class) AS (
            ('Skipped after an earlier lookup returned no address for this AWS service endpoint','dns')
 ), observations AS (
     SELECT o.scope_key,o.sweep_id,o.outcome,o.observed_at AS raw_observed_at,
+           CASE WHEN o.outcome IN ('unobserved','inaccessible','failed','partial')
+                THEN o.detail END AS detail,
            CASE WHEN o.outcome='unobserved'
                 THEN GREATEST(o.observed_at,COALESCE(s.started_at,o.observed_at))
                 ELSE o.observed_at END AS observed_at,
@@ -68,121 +71,27 @@ const FRESHNESS: &str = r#"WITH provider_codes(code,class) AS (
                CASE WHEN NOT retained_order_complete AND outcome<>'complete' THEN 1 ELSE 0 END DESC,
                sweep_id COLLATE "C" DESC) AS rn
     FROM ordered
-), latest AS MATERIALIZED (
-    SELECT scope_key,sweep_id,selected_outcome AS outcome,raw_observed_at AS observed_at
-    FROM ranked WHERE rn=1
-), counts AS (
-    SELECT count(*) AS total_scopes,
-           count(*) FILTER (WHERE outcome='complete') AS complete,
-           count(*) FILTER (WHERE outcome='partial') AS partial,
-           count(*) FILTER (WHERE outcome='inaccessible') AS inaccessible,
-           count(*) FILTER (WHERE outcome='unsupported') AS unsupported,
-           count(*) FILTER (WHERE outcome='failed') AS failed,
-           count(*) FILTER (WHERE outcome='unobserved') AS unobserved
-    FROM latest
-), selected AS MATERIALIZED (
-    SELECT * FROM latest
-    WHERE ($2::text[] IS NULL OR outcome=ANY($2::text[]))
-      AND ($4::bigint IS NULL OR observed_at < $4)
-      AND ($5::text IS NULL OR EXISTS (
-          SELECT 1 FROM inventory.scope_outcomes o
-          JOIN unobserved_issues u ON u.detail=o.detail
-          WHERE o.scope_key=latest.scope_key AND o.sweep_id=latest.sweep_id
-            AND u.issue=$5::text
-      ))
-), candidates AS (
-    SELECT * FROM selected
-    WHERE $3::text IS NOT NULL OR observed_at <= (
-        SELECT max(observed_at) FROM (
-            SELECT observed_at FROM selected ORDER BY observed_at LIMIT $1
-        ) earliest
-    )
-), field1 AS (
-    SELECT c.*,1::bigint AS p1,
-           CASE WHEN octet_length(c.scope_key)>=4
-                THEN get_byte(c.scope_key,0)::bigint*16777216
-                   + get_byte(c.scope_key,1)::bigint*65536
-                   + get_byte(c.scope_key,2)::bigint*256
-                   + get_byte(c.scope_key,3)::bigint END AS n1
-    FROM candidates c OFFSET 0
-), field2 AS (
-    SELECT f.*,CASE WHEN n1 IS NOT NULL THEN p1+4+n1 END AS p2,
-           CASE WHEN n1 IS NOT NULL AND p1+4+n1 BETWEEN 1 AND octet_length(scope_key)-3
-                THEN get_byte(scope_key,(p1+4+n1-1)::integer)::bigint*16777216
-                   + get_byte(scope_key,(p1+4+n1)::integer)::bigint*65536
-                   + get_byte(scope_key,(p1+4+n1+1)::integer)::bigint*256
-                   + get_byte(scope_key,(p1+4+n1+2)::integer)::bigint END AS n2
-    FROM field1 f OFFSET 0
-), field3 AS (
-    SELECT f.*,CASE WHEN n2 IS NOT NULL THEN p2+4+n2 END AS p3,
-           CASE WHEN n2 IS NOT NULL AND p2+4+n2 BETWEEN 1 AND octet_length(scope_key)-3
-                THEN get_byte(scope_key,(p2+4+n2-1)::integer)::bigint*16777216
-                   + get_byte(scope_key,(p2+4+n2)::integer)::bigint*65536
-                   + get_byte(scope_key,(p2+4+n2+1)::integer)::bigint*256
-                   + get_byte(scope_key,(p2+4+n2+2)::integer)::bigint END AS n3
-    FROM field2 f OFFSET 0
-), field4 AS (
-    SELECT f.*,CASE WHEN n3 IS NOT NULL THEN p3+4+n3 END AS p4,
-           CASE WHEN n3 IS NOT NULL AND p3+4+n3 BETWEEN 1 AND octet_length(scope_key)-3
-                THEN get_byte(scope_key,(p3+4+n3-1)::integer)::bigint*16777216
-                   + get_byte(scope_key,(p3+4+n3)::integer)::bigint*65536
-                   + get_byte(scope_key,(p3+4+n3+1)::integer)::bigint*256
-                   + get_byte(scope_key,(p3+4+n3+2)::integer)::bigint END AS n4
-    FROM field3 f OFFSET 0
-), decoded AS (
-    SELECT scope_key,sweep_id,outcome,observed_at,
-           CASE WHEN n1<=octet_length(scope_key)-p1-3
-                     AND n2<=octet_length(scope_key)-p2-3
-                     AND n3<=octet_length(scope_key)-p3-3
-                     AND n4<=octet_length(scope_key)-p4-3
-                THEN ARRAY[
-                    encode(substring(scope_key FROM (p1+4)::integer FOR n1::integer),'hex'),
-                    encode(substring(scope_key FROM (p2+4)::integer FOR n2::integer),'hex'),
-                    encode(substring(scope_key FROM (p3+4)::integer FOR n3::integer),'hex'),
-                    encode(substring(scope_key FROM (p4+4)::integer FOR n4::integer),'hex')
-                ]::text[] COLLATE "C"
-                ELSE ARRAY[NULL,NULL,NULL,NULL]::text[] COLLATE "C" END AS names
-    FROM field4 OFFSET 0
-), matched AS (
-    SELECT d.scope_key,d.sweep_id,d.outcome,d.observed_at,d.names
-    FROM decoded d
-    WHERE ($3::text IS NULL OR array_position(d.names,NULL) IS NOT NULL OR strpos(lower(
-        convert_from(decode(d.names[1],'hex'),'UTF8')||'/'||convert_from(decode(d.names[2],'hex'),'UTF8')||' '||
-        convert_from(decode(d.names[3],'hex'),'UTF8')||':'||convert_from(decode(d.names[4],'hex'),'UTF8')||' '||
-        d.sweep_id),$3::text)>0)
-), matching AS (
-    SELECT CASE WHEN $3::text IS NULL THEN (SELECT count(*) FROM selected)
-                ELSE (SELECT count(*) FROM matched) END AS matching_scopes
-), page AS (
-    SELECT m.scope_key,m.sweep_id,m.outcome,m.observed_at,m.names,
-           (SELECT max(observed_at) FROM inventory.scope_outcomes o WHERE o.scope_key=m.scope_key AND o.outcome='complete') AS last_complete_at
-    FROM matched m
-    ORDER BY observed_at,names COLLATE "C",scope_key
-    LIMIT $1
-), page_detail AS (
-    SELECT p.*,
+), latest_detail AS (
+    SELECT d.scope_key,d.sweep_id,d.selected_outcome AS outcome,d.raw_observed_at AS observed_at,
            d.detail,
-           (regexp_match(
-               d.detail,
-               '^(?:denied: (?:API executor error: access denied: )?|other: (?:API executor error: permanent API failure: )?|transport: API executor error: API execution budget exhausted: transient: )AWS service failure: [A-Za-z]+ [(]([A-Za-z0-9_-]+)[)](?::|$)'
-           ))[1] AS legacy_provider_code,
+           CASE WHEN d.outcome IN ('failed','inaccessible','partial')
+                     AND NOT starts_with(d.detail,'scope-failure:v1:')
+                THEN (regexp_match(
+                    d.detail,
+                    '^(?:denied: (?:API executor error: access denied: )?|other: (?:API executor error: permanent API failure: )?|transport: API executor error: API execution budget exhausted: transient: )AWS service failure: [A-Za-z]+ [(]([A-Za-z0-9_-]+)[)](?::|$)'
+                ))[1] END AS legacy_provider_code,
            CASE WHEN starts_with(d.detail,'scope-failure:v1:')
                 THEN split_part(d.detail,':',3) END AS canonical_reason,
            CASE WHEN starts_with(d.detail,'scope-failure:v1:')
                 THEN array_length(string_to_array(d.detail,':'),1) END AS canonical_components,
            CASE WHEN starts_with(d.detail,'scope-failure:v1:')
                 THEN nullif(split_part(d.detail,':',4),'') END AS canonical_provider_code
-    FROM page p
-    LEFT JOIN LATERAL (
-        SELECT o.detail
-        FROM inventory.scope_outcomes o
-        WHERE o.scope_key=p.scope_key AND o.sweep_id=p.sweep_id
-    ) d ON true
-)
-SELECT p.scope_key,p.sweep_id,p.outcome,p.observed_at,p.last_complete_at,
-       c.total_scopes,c.complete,c.partial,c.inaccessible,c.unsupported,c.failed,c.unobserved,
-       m.matching_scopes,
+    FROM ranked d WHERE d.rn=1 OFFSET 0
+), latest AS MATERIALIZED (
+    SELECT p.scope_key,p.sweep_id,p.outcome,p.observed_at,
        CASE
+           WHEN p.outcome='failed' AND p.detail='scope-failure:v1:service_error' THEN 'service'
+           WHEN p.outcome='failed' AND p.detail='scope-failure:v1:not_found' THEN 'missing'
            WHEN p.outcome='failed' AND starts_with(p.detail,'throttled: ') THEN 'throttled'
            WHEN p.outcome='failed' AND starts_with(p.detail,'transport: API executor error: API execution budget exhausted: transient: AWS service failure: Retryable (InternalFailure)') THEN 'service'
            WHEN p.outcome='failed' AND (
@@ -228,11 +137,104 @@ SELECT p.scope_key,p.sweep_id,p.outcome,p.observed_at,p.last_complete_at,
                THEN p.canonical_provider_code
            WHEN legacy_codes.class IS NOT NULL THEN p.legacy_provider_code
        END END AS provider_code
-FROM counts c CROSS JOIN matching m LEFT JOIN page_detail p ON true
-LEFT JOIN provider_codes legacy_codes ON legacy_codes.code=p.legacy_provider_code
-LEFT JOIN provider_codes canonical_codes
-    ON canonical_codes.code=p.canonical_provider_code
-   AND canonical_codes.class=p.canonical_reason
+    FROM latest_detail p
+    LEFT JOIN provider_codes legacy_codes ON legacy_codes.code=p.legacy_provider_code
+    LEFT JOIN provider_codes canonical_codes
+        ON canonical_codes.code=p.canonical_provider_code
+       AND canonical_codes.class=p.canonical_reason
+), counts AS (
+    SELECT count(*) AS total_scopes,
+           count(*) FILTER (WHERE outcome='complete') AS complete,
+           count(*) FILTER (WHERE outcome='partial') AS partial,
+           count(*) FILTER (WHERE outcome='inaccessible') AS inaccessible,
+           count(*) FILTER (WHERE outcome='unsupported') AS unsupported,
+           count(*) FILTER (WHERE outcome='failed') AS failed,
+           count(*) FILTER (WHERE outcome='unobserved') AS unobserved,
+           count(*) FILTER (WHERE outcome='unobserved' AND issue='endpoint') AS skipped_regions,
+           count(*) FILTER (WHERE outcome='unobserved' AND issue='dns') AS dns_failures,
+           count(*) FILTER (WHERE outcome='inaccessible' AND failure_reason='prerequisite') AS setup_required,
+           count(*) FILTER (WHERE outcome='inaccessible' AND failure_reason='denied') AS access_denied
+    FROM latest
+), selected AS MATERIALIZED (
+    SELECT * FROM latest
+    WHERE ($2::text[] IS NULL OR outcome=ANY($2::text[]))
+      AND ($4::bigint IS NULL OR observed_at < $4)
+      AND ($5::text IS NULL OR issue=$5)
+), candidates AS (
+    SELECT * FROM selected
+    WHERE $3::text IS NOT NULL OR observed_at <= (
+        SELECT max(observed_at) FROM (
+            SELECT observed_at FROM selected ORDER BY observed_at LIMIT $1
+        ) earliest
+    )
+), field1 AS (
+    SELECT c.*,1::bigint AS p1,
+           CASE WHEN octet_length(c.scope_key)>=4
+                THEN get_byte(c.scope_key,0)::bigint*16777216
+                   + get_byte(c.scope_key,1)::bigint*65536
+                   + get_byte(c.scope_key,2)::bigint*256
+                   + get_byte(c.scope_key,3)::bigint END AS n1
+    FROM candidates c OFFSET 0
+), field2 AS (
+    SELECT f.*,CASE WHEN n1 IS NOT NULL THEN p1+4+n1 END AS p2,
+           CASE WHEN n1 IS NOT NULL AND p1+4+n1 BETWEEN 1 AND octet_length(scope_key)-3
+                THEN get_byte(scope_key,(p1+4+n1-1)::integer)::bigint*16777216
+                   + get_byte(scope_key,(p1+4+n1)::integer)::bigint*65536
+                   + get_byte(scope_key,(p1+4+n1+1)::integer)::bigint*256
+                   + get_byte(scope_key,(p1+4+n1+2)::integer)::bigint END AS n2
+    FROM field1 f OFFSET 0
+), field3 AS (
+    SELECT f.*,CASE WHEN n2 IS NOT NULL THEN p2+4+n2 END AS p3,
+           CASE WHEN n2 IS NOT NULL AND p2+4+n2 BETWEEN 1 AND octet_length(scope_key)-3
+                THEN get_byte(scope_key,(p2+4+n2-1)::integer)::bigint*16777216
+                   + get_byte(scope_key,(p2+4+n2)::integer)::bigint*65536
+                   + get_byte(scope_key,(p2+4+n2+1)::integer)::bigint*256
+                   + get_byte(scope_key,(p2+4+n2+2)::integer)::bigint END AS n3
+    FROM field2 f OFFSET 0
+), field4 AS (
+    SELECT f.*,CASE WHEN n3 IS NOT NULL THEN p3+4+n3 END AS p4,
+           CASE WHEN n3 IS NOT NULL AND p3+4+n3 BETWEEN 1 AND octet_length(scope_key)-3
+                THEN get_byte(scope_key,(p3+4+n3-1)::integer)::bigint*16777216
+                   + get_byte(scope_key,(p3+4+n3)::integer)::bigint*65536
+                   + get_byte(scope_key,(p3+4+n3+1)::integer)::bigint*256
+                   + get_byte(scope_key,(p3+4+n3+2)::integer)::bigint END AS n4
+    FROM field3 f OFFSET 0
+), decoded AS (
+    SELECT scope_key,sweep_id,outcome,observed_at,issue,failure_reason,provider_code,
+           CASE WHEN n1<=octet_length(scope_key)-p1-3
+                     AND n2<=octet_length(scope_key)-p2-3
+                     AND n3<=octet_length(scope_key)-p3-3
+                     AND n4<=octet_length(scope_key)-p4-3
+                THEN ARRAY[
+                    encode(substring(scope_key FROM (p1+4)::integer FOR n1::integer),'hex'),
+                    encode(substring(scope_key FROM (p2+4)::integer FOR n2::integer),'hex'),
+                    encode(substring(scope_key FROM (p3+4)::integer FOR n3::integer),'hex'),
+                    encode(substring(scope_key FROM (p4+4)::integer FOR n4::integer),'hex')
+                ]::text[] COLLATE "C"
+                ELSE ARRAY[NULL,NULL,NULL,NULL]::text[] COLLATE "C" END AS names
+    FROM field4 OFFSET 0
+), matched AS (
+    SELECT d.*
+    FROM decoded d
+    WHERE ($3::text IS NULL OR array_position(d.names,NULL) IS NOT NULL OR strpos(lower(
+        convert_from(decode(d.names[1],'hex'),'UTF8')||'/'||convert_from(decode(d.names[2],'hex'),'UTF8')||' '||
+        convert_from(decode(d.names[3],'hex'),'UTF8')||':'||convert_from(decode(d.names[4],'hex'),'UTF8')||' '||
+        d.sweep_id),$3::text)>0)
+), matching AS (
+    SELECT CASE WHEN $3::text IS NULL THEN (SELECT count(*) FROM selected)
+                ELSE (SELECT count(*) FROM matched) END AS matching_scopes
+), page AS (
+    SELECT m.*,
+           (SELECT max(observed_at) FROM inventory.scope_outcomes o WHERE o.scope_key=m.scope_key AND o.outcome='complete') AS last_complete_at
+    FROM matched m
+    ORDER BY observed_at,names COLLATE "C",scope_key
+    LIMIT $1
+)
+SELECT p.scope_key,p.sweep_id,p.outcome,p.observed_at,p.last_complete_at,
+       p.issue,p.failure_reason,p.provider_code,
+       c.total_scopes,c.complete,c.partial,c.inaccessible,c.unsupported,c.failed,c.unobserved,
+       c.skipped_regions,c.dns_failures,c.setup_required,c.access_denied,m.matching_scopes
+FROM counts c CROSS JOIN matching m LEFT JOIN page p ON true
 ORDER BY p.observed_at,p.names COLLATE "C",p.scope_key"#;
 
 const PENDING: &str = "SELECT count(*) FILTER (WHERE state=0) AS queued, \
@@ -321,6 +323,12 @@ impl Snapshot {
                 totals = Some((
                     queries::unsigned(&row, "total_scopes")?,
                     queries::unsigned(&row, "matching_scopes")?,
+                    ScopeIssueCounts {
+                        skipped_regions: queries::unsigned(&row, "skipped_regions")?,
+                        dns_failures: queries::unsigned(&row, "dns_failures")?,
+                        setup_required: queries::unsigned(&row, "setup_required")?,
+                        access_denied: queries::unsigned(&row, "access_denied")?,
+                    },
                 ));
                 counts = ScopeOutcomeCounts {
                     complete: queries::unsigned(&row, "complete")?,
@@ -335,7 +343,7 @@ impl Snapshot {
                 scopes.push(decode(row, now_ms)?);
             }
         }
-        let (total_scopes, matching_scopes) = totals.ok_or(StoreError::StoredRow)?;
+        let (total_scopes, matching_scopes, issue_counts) = totals.ok_or(StoreError::StoredRow)?;
         let known_outcomes = [
             counts.complete,
             counts.partial,
@@ -361,6 +369,7 @@ impl Snapshot {
             total_scopes,
             matching_scopes,
             counts,
+            issue_counts,
         })
     }
 }

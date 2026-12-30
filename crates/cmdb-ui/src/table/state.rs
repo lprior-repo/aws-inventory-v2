@@ -71,7 +71,9 @@ pub(super) fn apply_snapshot_data(
 
 pub(super) fn apply_portable_error_data(data: &mut Data, error: String, preserve_view: bool) {
     data.set_loading(false);
-    if !preserve_view {
+    if preserve_view {
+        data.cancel_paging();
+    } else {
         data.clear_counts();
         data.replace_page(Vec::new(), 0, false);
         data.set_graph(Graph::default(), Some(error.clone()));

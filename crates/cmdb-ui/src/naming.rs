@@ -31,7 +31,9 @@ fn arn_tail(value: &str) -> Option<&str> {
     let last = match segments.next() {
         Some(previous)
             if service == "elasticloadbalancing"
-                && (generated_hex(last) || target_group_id(resource) || load_balancer_id(resource)) =>
+                && (load_balancer_id(resource)
+                    || target_group_id(resource)
+                    || (!resource.starts_with("loadbalancer/") && generated_hex(last))) =>
         {
             previous
         }
@@ -218,8 +220,11 @@ mod tests {
                 assert_eq!(short_name("", &arn), "my-balancer");
             }
         }
-        let classic = "arn:aws:elasticloadbalancing:us-west-2:123456789012:loadbalancer/1234567890123456";
-        assert_eq!(short_name("", classic), "1234567890123456");
+        for name in ["1234567890123456", "abc123def4567890", "abcdefabcdefabcd"] {
+            let classic =
+                format!("arn:aws:elasticloadbalancing:us-west-2:123456789012:loadbalancer/{name}");
+            assert_eq!(short_name("", &classic), name);
+        }
         let unknown = "arn:aws:elasticloadbalancing:us-west-2:123456789012:loadbalancer/other/name/1234567890123456";
         assert_eq!(short_name("", unknown), "1234567890123456");
     }

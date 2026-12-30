@@ -257,6 +257,11 @@ const CRUMB_IDS: [&[LiveId]; CRUMBS] = [
     ids!(explore_crumb_7),
 ];
 
+pub(super) struct ExpansionError {
+    target: String,
+    pub(super) message: String,
+}
+
 pub(super) struct ExploreAnswer {
     purpose: Purpose,
     hood: Hood,
@@ -285,11 +290,18 @@ impl App {
         })
     }
 
-    pub(super) fn panel_closes_on_resize(open: bool, width: f64) -> bool {
-        open && width < EXPLORE_PANEL_BREAKPOINT
+    pub(super) fn resize_explore_panel(&mut self, cx: &mut Cx, old_width: f64) {
+        let wide = self.window_width >= EXPLORE_PANEL_BREAKPOINT;
+        if wide == (old_width >= EXPLORE_PANEL_BREAKPOINT) {
+            return;
+        }
+        if !wide {
+            self.explore_panel_pref = Some(false);
+        }
+        self.sync_explore_panel_visibility(cx);
     }
 
-    pub(super) fn explore_panel_open(&self) -> bool {
+    fn explore_panel_open(&self) -> bool {
         self.explore_panel_pref
             .unwrap_or(self.window_width >= EXPLORE_PANEL_BREAKPOINT)
     }
@@ -376,8 +388,7 @@ impl App {
             .clicked(actions)
         {
             self.explore_panel_pref = Some(!self.explore_panel_open());
-            self.explore_reframe = true;
-            self.refresh(cx);
+            self.sync_explore_panel_visibility(cx);
         }
         if self
             .ui
@@ -641,25 +652,6 @@ impl App {
         }
     }
 
-    fn explore_answer(
-        &mut self,
-        pending: crate::explore::pending::Pending,
-        graph: &Graph,
-        successful: bool,
-    ) -> Option<ExploreAnswer> {
-        if !successful {
-            self.explore_failed =
-                crate::explore::pending::Pendings::retry_target(&pending.purpose, &pending.row);
-            return None;
-        }
-        Some(ExploreAnswer {
-            purpose: pending.purpose,
-            hood: canvas::seed_hood(graph, &pending.row),
-            rows: graph.nodes.clone(),
-            root_row: pending.row,
-        })
-    }
-
     pub(super) fn apply_explore_answer(&mut self, answer: ExploreAnswer) {
         let ExploreAnswer {
             purpose,
@@ -669,6 +661,8 @@ impl App {
         } = answer;
         match purpose {
             Purpose::Seed => {
+                self.expansion_error = None;
+                self.explore_failed = None;
                 self.explore_rows.clear();
                 self.explore.seed(&hood);
                 self.explore_seed = Some(hood);
@@ -779,37 +773,80 @@ impl App {
         pending: crate::explore::pending::Pending,
         outcome: crate::worker::ExploreOutcome,
     ) {
+        let target = match &pending.purpose {
+            Purpose::Seed => None,
+            Purpose::Expand => Some(&pending.root),
+            Purpose::Page(stack) => Some(stack),
+        };
+        if let Some(target) = target {
+            if !self.explore.contains(target) {
+                return;
+            }
+            if self
+                .expansion_error
+                .as_ref()
+                .is_some_and(|error| &error.target == target)
+            {
+                self.expansion_error = None;
+            }
+        }
         match outcome {
-            crate::worker::ExploreOutcome::Loaded { mut graph, error } => {
+            crate::worker::ExploreOutcome::Loaded {
+                graph,
+                error: Some(message),
+            } => self.fail_explore_load(cx, pending, Some(graph), message),
+            crate::worker::ExploreOutcome::Loaded {
+                mut graph,
+                error: None,
+            } => {
                 self.scope_graph(cx, &mut graph);
-                let successful = error.is_none();
-                if successful
-                    && crate::data::deployed_only()
+                if crate::data::deployed_only()
                     && !graph.nodes.iter().any(|row| row.key == pending.root)
                 {
                     return;
                 }
-                let answer = self.explore_answer(pending, &graph, successful);
-                let page = matches!(
-                    answer.as_ref().map(|answer| &answer.purpose),
-                    Some(Purpose::Page(_))
-                );
-                let accepted = if page {
-                    true
-                } else {
-                    self.apply_scoped_graph(cx, graph, error)
+                let answer = ExploreAnswer {
+                    purpose: pending.purpose,
+                    hood: canvas::seed_hood(&graph, &pending.row),
+                    rows: graph.nodes.clone(),
+                    root_row: pending.row,
                 };
-                if let Some(answer) = answer {
-                    self.apply_explore_answer(answer);
-                }
-                if accepted && successful {
+                if matches!(answer.purpose, Purpose::Page(_))
+                    || self.apply_scoped_graph(cx, graph, None)
+                {
                     self.graph_access_error = None;
                 }
+                self.apply_explore_answer(answer);
             }
             crate::worker::ExploreOutcome::Superseded => {
                 self.explore_failed =
                     crate::explore::pending::Pendings::retry_target(&pending.purpose, &pending.row);
             }
+        }
+    }
+
+    fn fail_explore_load(
+        &mut self,
+        cx: &mut Cx,
+        pending: crate::explore::pending::Pending,
+        graph: Option<Graph>,
+        message: String,
+    ) {
+        let target = match pending.purpose {
+            Purpose::Seed => {
+                self.explore_failed = Some(pending.row);
+                if let Some(graph) = graph {
+                    self.apply_scoped_graph(cx, graph, Some(message));
+                } else if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
+                    table.graph_request_failed(cx, message);
+                }
+                return;
+            }
+            Purpose::Expand => pending.root,
+            Purpose::Page(stack) => stack,
+        };
+        if self.explore.contains(&target) {
+            self.expansion_error = Some(ExpansionError { target, message });
         }
     }
 
@@ -824,9 +861,8 @@ impl App {
             match sent {
                 Ok(()) => break,
                 Err(error) => {
-                    self.explore_pending.cancel(ticket);
-                    if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
-                        table.graph_request_failed(cx, error);
+                    if let Some(pending) = self.explore_pending.take(ticket) {
+                        self.fail_explore_load(cx, pending, None, error);
                     }
                     next = self.explore_outbox.settled(ticket);
                 }
@@ -903,6 +939,7 @@ impl App {
 
     fn clear_explorer_cache(&mut self) {
         self.explore_find_at = None;
+        self.expansion_error = None;
         self.explore = ExploreGraph::default();
         self.explore_rows.clear();
         self.explore_seed = None;
@@ -921,6 +958,7 @@ impl App {
         self.explore_pending.restart();
         self.explore_outbox.clear();
         self.explore_stack = None;
+        self.expansion_error = None;
         self.explore.seed(&seed);
         self.map_history.clear();
         self.explore_reframe = true;
@@ -972,6 +1010,13 @@ impl App {
     fn prune_explore_rows(&mut self) {
         let explore = &self.explore;
         self.explore_rows.retain(|key, _| explore.contains(key));
+        if self
+            .expansion_error
+            .as_ref()
+            .is_some_and(|error| !explore.contains(&error.target))
+        {
+            self.expansion_error = None;
+        }
     }
 
     fn deselect_if_gone(&mut self, cx: &mut Cx) {
@@ -1034,6 +1079,10 @@ impl App {
     }
 
     pub(super) fn sync_explore_controls(&mut self, cx: &mut Cx, marks: Option<&Marks>) {
+        if self.topology_graph().is_some() {
+            self.sync_explore_panel_visibility(cx);
+            return;
+        }
         let failed = self.explore.is_empty() && self.explore_failed.is_some();
         self.ui
             .widget(cx, ids!(explore_retry))
@@ -1096,13 +1145,19 @@ impl App {
         self.sync_explore_panel(cx, marks);
     }
 
-    fn sync_explore_panel(&mut self, cx: &mut Cx, marks: Option<&Marks>) {
-        let active = self.explore_active();
-        let shown = active && self.explore_panel_open() && !self.map_focus && !self.compact_layout;
+    fn sync_explore_panel_visibility(&self, cx: &mut Cx) {
+        let available = self.explore_active() && !self.map_focus;
+        self.ui
+            .widget(cx, ids!(explore_panel_toggle))
+            .set_visible(cx, available);
         self.ui
             .widget(cx, ids!(explore_panel))
-            .set_visible(cx, shown);
-        if !active {
+            .set_visible(cx, available && self.explore_panel_open());
+    }
+
+    fn sync_explore_panel(&mut self, cx: &mut Cx, marks: Option<&Marks>) {
+        self.sync_explore_panel_visibility(cx);
+        if !self.explore_active() {
             return;
         }
         let selected = self.selected_row(cx).map(|row| row.key);
@@ -1339,54 +1394,5 @@ impl App {
                 .set_text(cx, if row.hidden { "Show" } else { "Hide" });
         }
         rows.len().saturating_sub(LEGEND_ROWS)
-    }
-}
-
-pub(crate) fn compact(width: f64, height: f64) -> bool {
-    width < 1100.0 || height < 700.0
-}
-
-#[cfg(test)]
-mod compact_tests {
-    use super::compact;
-
-    #[test]
-    fn given_a_wide_and_tall_window_when_checked_then_it_is_not_compact() {
-        assert!(!compact(1440.0, 900.0));
-    }
-
-    #[test]
-    fn given_a_narrow_window_when_checked_then_it_is_compact() {
-        assert!(compact(1099.0, 900.0));
-    }
-
-    #[test]
-    fn given_a_short_window_when_checked_then_it_is_compact() {
-        assert!(compact(1440.0, 699.0));
-    }
-
-    #[test]
-    fn given_exactly_the_thresholds_when_checked_then_it_is_not_compact() {
-        assert!(!compact(1100.0, 700.0));
-    }
-}
-
-#[cfg(test)]
-mod panel_resize_tests {
-    use super::App;
-
-    #[test]
-    fn given_open_panel_when_window_narrows_below_breakpoint_then_it_closes() {
-        assert!(App::panel_closes_on_resize(true, 960.0));
-    }
-
-    #[test]
-    fn given_closed_panel_when_window_narrows_then_nothing_changes() {
-        assert!(!App::panel_closes_on_resize(false, 960.0));
-    }
-
-    #[test]
-    fn given_open_panel_when_window_is_wide_then_it_stays_open() {
-        assert!(!App::panel_closes_on_resize(true, 1_440.0));
     }
 }

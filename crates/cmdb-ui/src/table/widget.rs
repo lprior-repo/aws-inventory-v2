@@ -21,7 +21,7 @@ fn empty_title(inventory_failed: bool) -> &'static str {
     if inventory_failed {
         "Inventory unavailable"
     } else {
-        "No resources match"
+        "No matching items"
     }
 }
 
@@ -99,7 +99,7 @@ mod tests {
     #[test]
     fn empty_title_distinguishes_inventory_failure_from_no_matches() {
         assert_eq!(empty_title(true), "Inventory unavailable");
-        assert_eq!(empty_title(false), "No resources match");
+        assert_eq!(empty_title(false), "No matching items");
     }
 
     #[test]

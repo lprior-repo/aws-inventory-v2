@@ -196,69 +196,9 @@ script_mod! {
         draw_ring: mod.draw.DrawOutcomeRing{}
     }
 
-    mod.widgets.OperationsPanelBase = #(OperationsPanel::register_widget(vm))
-    mod.widgets.OperationsPanel = set_type_default() do mod.widgets.OperationsPanelBase{
+    let TechnicalResults = View{
         width: Fill height: Fill
-        flow: Down spacing: 15
-        padding: Inset{left: 24 right: 24 top: 22 bottom: 20}
-        draw_bg.color: mod.tokens.bg
-        View{
-            width: Fill height: Fit
-            flow: Right spacing: 16
-            align: Align{y: 0.5}
-            View{
-                width: Fill height: Fit
-                flow: Down spacing: 4
-                collection_title := Label{
-                    width: Fill height: Fit
-                    text: "Collection status"
-                    draw_text.color: mod.tokens.text
-                    draw_text.text_style: theme.font_title_m
-                }
-                ops_checks_summary := Label{
-                    width: Fill height: Fit
-                    text: "API check total unavailable. Unobserved includes skipped regions."
-                    draw_text.color: mod.tokens.text_subtle
-                    draw_text.text_style: theme.font_body_s
-                }
-            }
-            refresh_busy := RoundedView{
-                width: Fit height: 24 visible: false
-                flow: Right align: Align{y: 0.5}
-                padding: Inset{left: 9 right: 9 top: 0 bottom: 0}
-                margin: Inset{right: 8}
-                draw_bg.color: mod.tokens.surface_raised
-                draw_bg.border_color: mod.tokens.info
-                draw_bg.border_radius: 12
-                Label{
-                    width: Fit height: Fit max_lines: 1
-                    text: "Refreshing…"
-                    draw_text.color: mod.tokens.info
-                    draw_text.text_style: theme.font_body_s
-                }
-            }
-            refresh_ops := mod.widgets.RefreshTab{
-                width: 116 height: 34
-                text: "Refresh"
-                align: Align{x: 0.5 y: 0.5}
-                padding: Inset{left: 14 right: 14 top: 0 bottom: 0}
-                draw_bg +: {
-                    color: mod.tokens.surface_raised
-                    color_hover: mod.tokens.surface_hover
-                    color_down: mod.tokens.surface_selected
-                    border_color: mod.tokens.border_strong
-                    border_color_hover: mod.tokens.accent
-                    border_color_down: mod.tokens.accent_strong
-                    border_radius: theme.radius_s
-                }
-                draw_text +: {
-                    color: mod.tokens.text
-                    color_hover: mod.tokens.text_strong
-                    color_down: mod.tokens.text_strong
-                    text_style: theme.font_body_s
-                }
-            }
-        }
+        flow: Down spacing: 12
         View{
             width: Fill height: Fit
             flow: Right spacing: 9
@@ -348,7 +288,7 @@ script_mod! {
                     align: Align{y: 0.5}
                     ops_search := mod.widgets.FilterInput{
                         width: Fill height: 34
-                        empty_text: "Search checks and sweeps"
+                        empty_text: "Search checks"
                     }
                     RoundedView{
                         width: Fit height: Fit
@@ -418,5 +358,194 @@ script_mod! {
                 }
             }
         }
+    }
+
+    let CheckCard = RoundedView{
+        width: Fill height: Fit
+        flow: Down spacing: 7
+        padding: Inset{left: 18 right: 14 top: 16 bottom: 14}
+        draw_bg.color: mod.tokens.surface
+        draw_bg.border_color: mod.tokens.border
+        draw_bg.border_radius: theme.radius_s
+    }
+    let CheckCaption = Label{
+        width: Fill height: Fit padding: 0
+        draw_text.color: mod.tokens.text
+        draw_text.text_style: theme.font_bold{font_size: 13}
+    }
+    let CheckValue = Label{
+        width: Fill height: Fit padding: 0
+        text: "—"
+        draw_text.text_style: theme.font_bold{font_size: 23}
+    }
+    let CheckNote = Label{
+        width: Fill height: Fit
+        draw_text.color: mod.tokens.text_secondary
+        draw_text.text_style: theme.font_body_m
+    }
+    let CheckExplanation = CheckNote{
+        padding: 0 height: 48
+    }
+    let StepRow = View{
+        width: Fill height: Fit flow: Right spacing: 16
+        padding: Inset{top: 10 bottom: 10}
+        align: Align{y: 0.5}
+    }
+    let StepCount = Label{
+        width: 92 height: Fit
+        draw_text.color: mod.tokens.warning
+        draw_text.text_style: theme.font_bold{font_size: 13}
+    }
+    let StepReason = Label{
+        width: 204 height: Fit
+        draw_text.color: mod.tokens.text
+        draw_text.text_style: theme.font_bold
+    }
+
+    mod.widgets.OperationsPanelBase = #(OperationsPanel::register_widget(vm))
+    mod.widgets.OperationsPanel = set_type_default() do mod.widgets.OperationsPanelBase{
+        width: Fill height: Fill
+        flow: Down spacing: 12
+        padding: Inset{left: 24 right: 24 top: 16 bottom: 14}
+        draw_bg.color: mod.tokens.bg
+        View{
+            width: Fill height: Fit flow: Down spacing: 5
+            View{
+                width: Fill height: Fit flow: Right spacing: 10
+                align: Align{y: 0.5}
+                collection_title := Label{
+                    width: Fill height: Fit
+                    text: "Collection status"
+                    draw_text.color: mod.tokens.text
+                    draw_text.text_style: theme.font_title_m
+                }
+                refresh_busy := Label{
+                    width: Fit height: Fit visible: false
+                    text: "Reloading…"
+                    draw_text.color: mod.tokens.info
+                    draw_text.text_style: theme.font_body_s
+                }
+                ops_technical_details := mod.widgets.InspectorAction{
+                    height: 34 text: "Technical details"
+                }
+                ops_back_to_summary := mod.widgets.InspectorAction{
+                    height: 34 visible: false text: "Back to summary"
+                    icon_walk: Walk{width: 14. height: 14.}
+                    draw_icon +: {svg: crate_resource("makepad_widgets:resources/icons/back.svg")}
+                }
+                refresh_ops := mod.widgets.RefreshTab{
+                    width: Fit height: 34
+                    text: "Reload results"
+                    padding: Inset{left: 14 right: 14 top: 0 bottom: 0}
+                    draw_bg +: {
+                        color: mod.tokens.surface_raised
+                        color_hover: mod.tokens.surface_hover
+                        color_down: mod.tokens.surface_selected
+                        border_color: mod.tokens.border_strong
+                        border_color_hover: mod.tokens.accent
+                        border_color_down: mod.tokens.accent_strong
+                        border_radius: theme.radius_s
+                    }
+                    draw_text +: {
+                        color: mod.tokens.text
+                        color_hover: mod.tokens.text_strong
+                        color_down: mod.tokens.text_strong
+                        text_style: theme.font_body_m
+                    }
+                }
+            }
+            ops_summary_header := View{
+                width: Fill height: Fit flow: Down spacing: 5
+                ops_summary_status := CheckNote{}
+                ops_summary_notice := CheckNote{
+                    text: "Waiting for saved results…"
+                    draw_text.color: mod.tokens.warning
+                }
+            }
+            ops_checks_summary := Label{
+                width: Fill height: Fit visible: false
+                draw_text.color: mod.tokens.text_muted
+                draw_text.text_style: theme.font_body_s
+            }
+        }
+        ops_summary := ScrollYView{
+            width: Fill height: Fill flow: Down spacing: 12
+            padding: Inset{right: 8 bottom: 8}
+            ops_summary_data := View{
+                width: Fill height: Fit visible: false
+                flow: Down spacing: 16
+                View{
+                    width: Fill height: Fit flow: Right spacing: 12
+                    CheckCard{
+                        CheckCaption{text: "Incomplete"}
+                        ops_incomplete_count := CheckValue{draw_text.color: mod.tokens.warning}
+                        ops_incomplete_note := CheckExplanation{}
+                    }
+                    CheckCard{
+                        CheckCaption{text: "Skipped on purpose"}
+                        ops_skipped_count := CheckValue{draw_text.color: mod.tokens.info}
+                        ops_skipped_note := CheckExplanation{}
+                    }
+                    CheckCard{
+                        CheckCaption{text: "Checked successfully"}
+                        ops_success_count := CheckValue{draw_text.color: mod.tokens.accent}
+                        ops_success_note := CheckExplanation{}
+                    }
+                }
+                ops_next_steps := RoundedView{
+                    width: Fill height: Fit flow: Down spacing: 2
+                    padding: Inset{left: 18 right: 18 top: 6 bottom: 8}
+                    draw_bg.color: mod.tokens.surface
+                    draw_bg.border_color: mod.tokens.border
+                    draw_bg.border_radius: theme.radius_s
+                    StepRow{
+                        CheckCaption{width: 92 padding: theme.mspace_1 text: "Checks"}
+                        CheckCaption{width: 204 padding: theme.mspace_1 text: "Why they’re incomplete"}
+                        CheckCaption{padding: theme.mspace_1 text: "What to do"}
+                    }
+                    SolidView{width: Fill height: 1 draw_bg.color: mod.tokens.border}
+                    ops_denied := StepRow{
+                        ops_denied_count := StepCount{}
+                        StepReason{text: "Access denied"}
+                        CheckNote{text: "Ask an administrator to check the inventory’s read permissions."}
+                    }
+                    ops_setup := StepRow{
+                        ops_setup_count := StepCount{}
+                        StepReason{text: "Setup required"}
+                        CheckNote{text: "Confirm you use the service before asking an administrator to set it up."}
+                    }
+                    ops_unavailable := StepRow{
+                        ops_unavailable_count := StepCount{}
+                        StepReason{text: "Access unavailable"}
+                        CheckNote{text: "Ask the account owner whether this service is available in the region."}
+                    }
+                    ops_unsupported := StepRow{
+                        ops_unsupported_count := StepCount{}
+                        StepReason{text: "Check not supported"}
+                        CheckNote{text: "Check the service directly if you need this information."}
+                    }
+                    ops_connection := StepRow{
+                        ops_connection_count := StepCount{}
+                        StepReason{text: "Could not connect"}
+                        CheckNote{text: "Ask your network team to check whether the service address can be found."}
+                    }
+                    ops_failed_partial := StepRow{
+                        ops_failed_partial_count := StepCount{}
+                        StepReason{text: "Failed or partial"}
+                        CheckNote{text: "Ask the inventory owner to run these checks again."}
+                    }
+                    ops_no_result := StepRow{
+                        ops_no_result_count := StepCount{}
+                        StepReason{text: "No result available"}
+                        CheckNote{text: "Ask the inventory owner why these checks returned no information."}
+                    }
+                }
+                ops_deployed_note := CheckNote{
+                    visible: false
+                    text: "Inventory only shows deployed resources. Checks can also cover services with no deployed resources."
+                }
+            }
+        }
+        ops_details := TechnicalResults{visible: false}
     }
 }

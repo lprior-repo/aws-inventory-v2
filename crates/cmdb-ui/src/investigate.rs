@@ -736,7 +736,7 @@ impl InvestigationPanel {
             }
             return;
         };
-        let Some(row) = self.rows.get(index) else {
+        let Some(row) = self.rows.get(index).filter(|row| !row.path.is_empty()) else {
             return;
         };
         if toggle && row.expandable {

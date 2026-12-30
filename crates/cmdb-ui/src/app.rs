@@ -39,6 +39,7 @@ enum ViewMode {
     Investigation,
     Saved,
     Overview,
+    Tags,
     Ontology,
 }
 
@@ -68,8 +69,6 @@ pub struct App {
     window_width: f64,
     #[rust]
     window_height: f64,
-    #[rust]
-    hint_in_footer: bool,
     #[rust]
     workspace_chrome_state: Option<(ViewMode, bool, bool, bool)>,
     #[rust]
@@ -171,6 +170,8 @@ pub struct App {
     #[rust]
     explore_failed: Option<crate::data::Row>,
     #[rust]
+    expansion_error: Option<exploration::ExpansionError>,
+    #[rust]
     ontology: crate::ontology::ui::OntologyScreen,
 }
 
@@ -229,6 +230,8 @@ impl App {
             self.view_mode = mode;
             if mode == ViewMode::Table {
                 self.restore_inventory_selection(cx);
+            } else if matches!(mode, ViewMode::Tags | ViewMode::Overview) {
+                self.ensure_summary_class(cx);
             }
             self.sync_view(cx);
             self.activate_workspace(cx);
@@ -238,6 +241,37 @@ impl App {
                 self.scene_frame = cx.new_next_frame();
             }
         }
+    }
+
+    // Never summarize the combined diagnostic list or a category the
+    // snapshot doesn't contain. Keep other filters; Back restores the list.
+    fn ensure_summary_class(&mut self, cx: &mut Cx) {
+        use crate::data::RecordClass;
+        let mut filter = {
+            let widget = self.table(cx);
+            let Some(table) = widget.borrow::<ResourceTable>() else {
+                return;
+            };
+            let class = table.record_class();
+            let needs_resources = match self.view_mode {
+                ViewMode::Tags => !class.is_deployment_scope(),
+                ViewMode::Overview => {
+                    class == RecordClass::All
+                        || (class == RecordClass::Unknown
+                            && table.estate_loaded()
+                            && table.estate().unclassified == 0
+                            && (table.estate_error().is_none()
+                                || !table.estate().records.is_empty()))
+                }
+                _ => false,
+            };
+            if !needs_resources {
+                return;
+            }
+            table.filter()
+        };
+        filter.class = RecordClass::Deployed;
+        self.request_filter(cx, filter);
     }
 
     fn restore_inventory_selection(&mut self, cx: &mut Cx) {
@@ -322,6 +356,10 @@ impl App {
             let explored = match (&drawn, overlay.is_none()) {
                 (Some((graph, marks)), true) => Some(crate::graph_view::Explored {
                     graph,
+                    error: self
+                        .expansion_error
+                        .as_ref()
+                        .map(|error| error.message.as_str()),
                     marks,
                     keep_camera,
                     stack: self.explore_stack.clone(),
@@ -352,7 +390,11 @@ impl App {
     }
 
     fn reset_filters(&mut self, cx: &mut Cx) {
-        let filter = Filter::initial();
+        let filter = if matches!(self.view_mode, ViewMode::Tags | ViewMode::Overview) {
+            Filter::default()
+        } else {
+            Filter::initial()
+        };
         self.sync_filter_inputs(cx, &filter);
         self.request_filter(cx, filter);
         self.set_changed_within(cx, ChangedWithin::Any);
@@ -438,7 +480,7 @@ impl App {
                 if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
                     table.apply_portable_error(cx, error.clone(), preserve_view);
                 }
-                self.sync_overview_rows(cx);
+                self.sync_inventory_panels(cx);
                 if !preserve_view {
                     self.fail_deployed_snapshot(cx, &error);
                     self.sync_estate_map(cx);
@@ -475,7 +517,7 @@ impl App {
                 else {
                     return;
                 };
-                self.sync_overview_rows(cx);
+                self.sync_inventory_panels(cx);
                 if succeeded {
                     self.request_more(cx);
                 }
@@ -529,6 +571,10 @@ impl App {
         mut estate: crate::data::Estate,
         error: Option<String>,
     ) {
+        // The projected graph can contain all records or only a subset. Capture
+        // the classification totals before dropping raw records in restricted mode.
+        let totals =
+            crate::overview::model::DeploymentTotals::from_estate(&estate, error.is_some());
         if crate::data::deployed_only() {
             self.invalidate_topology_scope();
             self.replace_explorer_scope(cx, &estate.nodes, error.is_none());
@@ -548,8 +594,19 @@ impl App {
                 ops.set_deployed(cx, &estate, error.is_some());
             }
             table.apply_estate(cx, estate, error);
+            if let Some(mut overview) = self
+                .ui
+                .widget(cx, ids!(overview_panel))
+                .borrow_mut::<crate::overview::OverviewPanel>()
+            {
+                overview.set_deployments(cx, totals, &table);
+            }
         }
         self.tag_projection = Default::default();
+        // Classification can finish after navigation, or change on refresh.
+        if self.view_mode == ViewMode::Overview && totals.is_some_and(|t| t.unclassified == 0) {
+            self.ensure_summary_class(cx);
+        }
         if crate::data::deployed_only() {
             if self.view_mode == ViewMode::Overview {
                 self.sync_overview_isolated(cx);
@@ -608,7 +665,7 @@ impl App {
         if matches!(self.view_mode, ViewMode::Investigation | ViewMode::Saved) {
             self.activate_workspace(cx);
         }
-        self.sync_overview_rows(cx);
+        self.sync_inventory_panels(cx);
         match error {
             Some(error) => {
                 self.fail_deployed_snapshot(cx, &error);

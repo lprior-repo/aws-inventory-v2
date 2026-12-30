@@ -7,6 +7,7 @@ use crate::table::ResourceTable;
 
 pub(crate) struct Explored<'a> {
     pub graph: &'a Graph,
+    pub error: Option<&'a str>,
     pub marks: &'a Marks,
     pub keep_camera: bool,
     pub stack: Option<String>,
@@ -28,8 +29,15 @@ pub(crate) fn sync(
         .as_ref()
         .and_then(|explored| explored.stack.clone())
         .or_else(|| table.selected_key());
-    ui.view(cx, ids!(map_filters))
-        .set_visible(cx, overlay.is_none());
+    // Path and impact evidence replace the neighborhood, not just its drawing.
+    for id in [
+        ids!(map_filters),
+        ids!(explore_actions),
+        ids!(explore_bar),
+        ids!(map_gesture_hint),
+    ] {
+        ui.widget(cx, id).set_visible(cx, overlay.is_none());
+    }
     ui.widget(cx, ids!(map_direction))
         .set_text(cx, direction.label());
     let mut filter_status = String::new();
@@ -49,15 +57,19 @@ pub(crate) fn sync(
                 &ui.text_input(cx, ids!(map_relation)).text(),
             );
             if let Some(graph) = &filtered {
-                let count = graph.edges.len();
+                let count = graph
+                    .edges
+                    .iter()
+                    .filter(|edge| crate::explore::canvas::is_relationship(edge))
+                    .count();
                 let noun = if count == 1 { "edge" } else { "edges" };
                 filter_status = format!(" · showing {count} matching {noun}");
             }
-            let status = if explored.is_some() {
+            let status = if let Some(explored) = &explored {
                 crate::data::graph_display_status(
-                    neighborhood.as_ref(),
-                    None,
-                    selected.is_some(),
+                    explored.graph,
+                    explored.error,
+                    crate::data::GraphContext::Explored,
                 )
             } else {
                 table.graph_status()
@@ -167,7 +179,10 @@ mod fixture {
                 map_direction := mod.widgets.InspectorAction{text: "All directions"}
                 map_relation := mod.widgets.FilterInput{width: 220 height: 30}
             }
+            explore_actions := View{width: Fit height: Fit}
+            explore_bar := View{width: Fill height: Fit}
             dag := mod.widgets.DagView{width: Fill height: 200}
+            map_gesture_hint := Label{width: Fill height: Fit text: "Double-click to expand"}
             graph_counts := Label{width: Fill height: Fit text: ""}
         }
 
@@ -289,6 +304,7 @@ mod tests {
                 Direction::All,
                 Some(Explored {
                     graph: &graph,
+                    error: None,
                     marks: &marks,
                     keep_camera: false,
                     stack: Some("a".into()),
@@ -451,9 +467,15 @@ mod tests {
             );
             assert_eq!(counts(&ui, &mut cx), "Directed path found · 2 hops");
             assert_eq!(dag(&ui, &mut cx, |dag| dag.edge_count())?, 2);
-            assert!(!ui.view(&cx, ids!(map_filters)).visible());
+            let neighborhood = [
+                ui.widget(&cx, ids!(map_filters)),
+                ui.widget(&cx, ids!(explore_actions)),
+                ui.widget(&cx, ids!(explore_bar)),
+                ui.widget(&cx, ids!(map_gesture_hint)),
+            ];
+            assert!(neighborhood.iter().all(|widget| !widget.visible()));
             sync(&ui, &mut cx, "PostgreSQL", None, Direction::All, None);
-            assert!(ui.view(&cx, ids!(map_filters)).visible());
+            assert!(neighborhood.iter().all(|widget| widget.visible()));
             Ok(())
         })
     }

@@ -253,6 +253,99 @@ fn small_iam_fan_fits_both_directions_and_keeps_each_target_selectable()
 }
 
 #[test]
+fn fit_keeps_labels_on_a_five_column_map_beside_the_panel() -> Result<(), Box<dyn std::error::Error>>
+{
+    let (mut cx, root) = dag_widget();
+    let mut graph = chain();
+    for (from, to) in [("target", "subnet"), ("subnet", "vpc")] {
+        graph.nodes.push(Row {
+            key: to.into(),
+            id: to.into(),
+            kind: "AWS::EC2::VPC".into(),
+            ..Row::default()
+        });
+        graph.edges.push(Edge {
+            from: from.into(),
+            to: to.into(),
+            label: "in".into(),
+            provenance: "model".into(),
+        });
+    }
+    {
+        let mut dag = root.borrow_mut::<DagView>().ok_or("missing graph")?;
+        dag.set_explored(&mut cx, &graph, Default::default(), false);
+        dag.fit_graph(&mut cx);
+    }
+    draw(&mut cx, &root, dvec2(632.0, 470.0));
+    let dag = root.borrow::<DagView>().ok_or("missing graph")?;
+    assert_eq!(dag.drawn_node_labels, 5);
+    assert_eq!(dag.clipped_node_titles, 0);
+    Ok(())
+}
+
+#[test]
+fn fit_includes_both_ends_of_a_long_neighborhood_even_after_resize()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut cx, root) = dag_widget();
+    let mut graph = chain();
+    let mut last = String::from("target");
+    for index in 0..18 {
+        let key = format!("next-{index}");
+        graph.edges.push(Edge {
+            from: last,
+            to: key.clone(),
+            label: "uses".into(),
+            provenance: "model".into(),
+        });
+        graph.nodes.push(Row {
+            key: key.clone(),
+            id: key.clone(),
+            kind: "AWS::EC2::Instance".into(),
+            ..Row::default()
+        });
+        last = key;
+    }
+    let normal = dvec2(632.0, 538.0);
+    root.borrow_mut::<DagView>()
+        .ok_or("missing graph")?
+        .set_explored(&mut cx, &graph, Default::default(), false);
+    draw(&mut cx, &root, normal);
+    for reduced in [false, true] {
+        {
+            let mut dag = root.borrow_mut::<DagView>().ok_or("missing graph")?;
+            dag.set_reduced_motion(&mut cx, reduced);
+            dag.select_id(&mut cx, &last);
+            dag.view = dag.view.panned(dvec2(-320.0, 36.0));
+            dag.fit_graph(&mut cx);
+            for frame in 0..90 {
+                if !dag.camera.is_active() {
+                    break;
+                }
+                dag.tick(&mut cx, f64::from(frame) / 60.0);
+            }
+            assert!(!dag.camera.is_active());
+        }
+        for size in [normal, dvec2(420.0, 216.0), dvec2(905.0, 538.0), normal] {
+            draw(&mut cx, &root, size);
+            let dag = root.borrow::<DagView>().ok_or("missing graph")?;
+            assert_eq!(dag.selected_id(), Some(last.as_str()));
+            assert_eq!(dag.node_count(), graph.nodes.len());
+            for node in 0..dag.node_count() {
+                let r = dag.dag.rect(node).ok_or("missing node")?;
+                let tl = dag.view.to_screen(dag.rect, r.x, r.y);
+                let br = dag.view.to_screen(dag.rect, r.right(), r.y + r.height);
+                assert!(
+                    tl.x >= 23.0 && tl.y >= 23.0 && br.x <= size.x - 23.0 && br.y <= size.y - 23.0,
+                    "node {node} at {tl:?}..{br:?} in {size:?}"
+                );
+                assert_eq!(super::input::hit_node(&dag, (tl + br) * 0.5), Some(node));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn folded_incoming_fan_fits_after_panel_opens_and_keeps_camera_on_expansion()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::explore::{ExploreGraph, canvas};

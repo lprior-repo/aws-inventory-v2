@@ -143,7 +143,7 @@ def main() -> int:
         for index, size in ((3, (1440, 900)), (5, (1100, 760))):
             verify(Path(sys.argv[index]), size,
                    "222222222222/eu-west-1 lambda:ListFunctions",
-                   "No reviewed endpoint", "1 excluded check · oldest first")
+                   "No reviewed endpoint", "1 skipped check · oldest first")
             verify(Path(sys.argv[index + 1]), size,
                    "222222222222/us-east-1 lambda:ListEventSourceMappings",
                    "DNS lookup failed", "1 DNS failure check · oldest first")

@@ -150,13 +150,13 @@ script_mod! {
         draw_icon +: {svg: crate_resource("self:resources/icons/unlink.svg")}
     }
     mod.widgets.FieldKey = Label{
-        height: Fit
+        height: Fit padding: 0
         draw_text.color: mod.tokens.text_muted
         draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
     }
 
     mod.widgets.FieldValue = Label{
-        width: Fill height: Fit
+        width: Fill height: Fit padding: 0
         max_lines: 1
         text_overflow: Ellipsis
         draw_text.color: theme.color_text
@@ -165,10 +165,10 @@ script_mod! {
 
     mod.widgets.DetailLink = InventoryButton{
         width: Fill height: 22
-        margin: 0
+        margin: 0 padding: 0 spacing: 0
         align: Align{x: 0.0 y: 0.5}
         label_align: Align{x: 0.0 y: 0.5}
-        padding: Inset{left: 3 right: 3 top: 0 bottom: 0}
+        label_walk: Walk{width: Fill height: Fit}
         draw_text +: {
             max_lines: 1
             text_overflow: Ellipsis
@@ -213,10 +213,11 @@ script_mod! {
 
     mod.widgets.FilterChip = InventoryButton{
         width: Fill height: 26
-        margin: 0
+        margin: 0 spacing: 0
         align: Align{x: 0.0 y: 0.5}
+        label_walk: Walk{width: Fill height: Fit}
         label_align: Align{x: 0.0 y: 0.5}
-        padding: Inset{left: 7 right: 6 top: 0 bottom: 0}
+        padding: Inset{left: 5 right: 5 top: 0 bottom: 0}
         draw_text +: {
             max_lines: 1
             text_overflow: Ellipsis
@@ -322,60 +323,59 @@ script_mod! {
         }
     }
 
+    let DetailAction = mod.widgets.InspectorAction{
+        margin: 0 padding: Inset{left: 6 right: 6 top: 0 bottom: 0}
+        spacing: 5
+    }
+    let DetailField = View{width: Fill height: Fit flow: Down spacing: 4}
     mod.widgets.DetailFields = View{
         width: Fill height: Fit
-        flow: Down spacing: theme.space_2
-        padding: Inset{top: theme.space_2}
+        flow: Down spacing: 15
+        padding: Inset{top: 4}
         detail_name_block := View{
             width: Fill height: Fit cursor: MouseCursor.Default
-            detail_name := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: theme.color_white draw_text.text_style: theme.font_title_s}
+            detail_name := Label{width: Fill height: Fit padding: 0 max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: theme.color_white draw_text.text_style: theme.font_title_s}
         }
         View{
-            width: Fill height: Fit flow: Right spacing: 8
-            copy_resource_id := mod.widgets.InspectorAction{text: "Copy ID"}
-            open_resource_graph := mod.widgets.InspectorAction{
+            width: Fill height: Fit flow: Flow.Right{wrap: true} spacing: 8
+            copy_resource_id := DetailAction{text: "Copy ID"}
+            open_resource_graph := DetailAction{
                 text: "Relationships"
                 icon_walk: Walk{width: 12. height: 12.}
                 draw_icon +: {svg: crate_resource("makepad_widgets:resources/icons/tab_tree.svg")}
             }
         }
-        View{
-            width: Fill height: Fit flow: Down spacing: 1
+        DetailField{
             mod.widgets.FieldKey{text: "ACCOUNT"}
             detail_account := mod.widgets.DetailLink{text: ""}
         }
-        View{
-            width: Fill height: Fit flow: Down spacing: 1
+        DetailField{
             mod.widgets.FieldKey{text: "REGION"}
             detail_region := mod.widgets.DetailLink{text: ""}
         }
-        View{
-            width: Fill height: Fit flow: Down spacing: 1
+        DetailField{
             mod.widgets.FieldKey{text: "KIND"}
             detail_kind := mod.widgets.DetailLink{text: ""}
         }
-        View{
-            width: Fill height: Fit flow: Down spacing: 1
+        detail_id_block := DetailField{
+            cursor: MouseCursor.Default
             mod.widgets.FieldKey{text: "ID"}
-            detail_id := mod.widgets.FieldValue{text: ""}
+            detail_id := mod.widgets.FieldValue{text: "" max_lines: 2}
         }
-        View{
-            width: Fill height: Fit flow: Down spacing: 1
-            mod.widgets.FieldKey{text: "RECORD"}
+        DetailField{
+            mod.widgets.FieldKey{text: "RECORD SIZE"}
             detail_record := mod.widgets.FieldValue{text: ""}
         }
-        View{
-            width: Fill height: Fit flow: Down spacing: 1
+        DetailField{
             mod.widgets.FieldKey{text: "FIRST SEEN · UTC"}
-            detail_first_seen := mod.widgets.FieldValue{text: ""}
+            detail_first_seen := mod.widgets.FieldValue{text: "" max_lines: 2}
         }
-        View{
-            width: Fill height: Fit flow: Down spacing: 1
+        DetailField{
             mod.widgets.FieldKey{text: "LAST CHANGED · UTC"}
-            detail_last_changed := mod.widgets.FieldValue{text: "" max_lines: 2}
+            detail_last_changed := mod.widgets.FieldValue{text: "" max_lines: 3}
         }
-        detail_hash_block := View{
-            width: Fill height: Fit flow: Down spacing: 1 cursor: MouseCursor.Default
+        detail_hash_block := DetailField{
+            cursor: MouseCursor.Default
             mod.widgets.FieldKey{text: "CONTENT HASH"}
             detail_hash := mod.widgets.FieldValue{text: ""}
         }

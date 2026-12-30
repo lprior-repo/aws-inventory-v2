@@ -421,6 +421,8 @@ pub struct OverviewPanel {
     #[rust]
     model: OverviewModel,
     #[rust]
+    deployments: Option<model::DeploymentTotals>,
+    #[rust]
     isolated: Option<u64>,
     #[rust]
     bars: Vec<BarPlan>,
@@ -435,22 +437,106 @@ pub struct OverviewPanel {
 }
 
 impl OverviewPanel {
+    pub(crate) fn set_deployments(
+        &mut self,
+        cx: &mut Cx,
+        totals: Option<model::DeploymentTotals>,
+        table: &crate::table::ResourceTable,
+    ) {
+        self.deployments = totals;
+        self.paint_deployments(cx, table.can_drill() && !table.more_pending());
+    }
+
+    fn paint_deployments(&self, cx: &mut Cx, ready: bool) {
+        let totals = self.deployments.filter(|_| ready);
+        let figures = [
+            (ids!(overview_deployed_count), totals.map(|t| t.deployed)),
+            (ids!(overview_metadata_count), totals.map(|t| t.excluded)),
+            (
+                ids!(overview_without_benchmarks),
+                totals.map(|t| t.deployed - t.benchmarks),
+            ),
+            (ids!(overview_benchmark_count), totals.map(|t| t.benchmarks)),
+        ];
+        for (id, value) in figures {
+            self.view
+                .label(cx, id)
+                .set_text(cx, &value.map_or_else(|| NO_FIGURE.to_owned(), count_text));
+        }
+        let show_metadata = !crate::data::deployed_only();
+        self.view
+            .widget(cx, ids!(overview_metadata))
+            .set_visible(cx, show_metadata);
+        let details = totals.filter(|_| show_metadata);
+        let unknown = details.filter(|t| t.unclassified > 0);
+        self.view
+            .widget(cx, ids!(overview_unknown))
+            .set_visible(cx, unknown.is_some());
+        let note = self.view.label(cx, ids!(overview_unverified));
+        note.set_visible(cx, unknown.is_some());
+        if let Some(counts) = unknown {
+            let what = if counts.unclassified == 1 {
+                "this inventory item"
+            } else {
+                "these inventory items"
+            };
+            note.set_text(cx, &format!(
+                "Unclassified: {}. CMDB couldn’t tell whether to list {what} under Resources or Metadata.",
+                count_text(counts.unclassified)
+            ));
+        }
+        let unreadable = details.filter(|t| t.unreadable > 0);
+        let warning = self.view.label(cx, ids!(overview_unreadable));
+        warning.set_visible(cx, unreadable.is_some());
+        if let Some(counts) = unreadable {
+            let records = cmdb_ui::naming::items(counts.unreadable, "record", "records");
+            warning.set_text(cx, &format!("{records} couldn’t be read."));
+        }
+        self.view
+            .button(cx, ids!(overview_name_toggle))
+            .set_enabled(cx, totals.is_some());
+    }
+
     pub fn sync_table(&mut self, cx: &mut Cx, table: &crate::table::ResourceTable, animate: bool) {
-        let ready = table.can_drill() && !table.more_pending();
         let filter = table.filter();
-        let scope = if let Some(error) = table.inventory_error() {
+        let loaded = table.can_drill() && !table.more_pending();
+        let ready = loaded && filter.class != crate::data::RecordClass::All;
+        self.paint_deployments(cx, loaded);
+        self.view
+            .widget(cx, ids!(overview_isolated_card))
+            .set_visible(cx, crate::data::deployed_only());
+        self.view
+            .widget(cx, ids!(overview_browse_tags))
+            .set_visible(cx, filter.class.is_deployment_scope());
+        self.view.label(cx, ids!(overview_empty)).set_text(
+            cx,
+            if filter.class.is_deployment_scope() {
+                "No matching resources"
+            } else {
+                "No matching records"
+            },
+        );
+        let scope = if let Some(error) = table
+            .inventory_error()
+            .or_else(|| (!table.can_drill()).then(|| table.estate_error()).flatten())
+        {
             format!("Inventory unavailable · {error}")
+        } else if filter.class == crate::data::RecordClass::All {
+            "Choose Resources or Metadata. The combined count is in Collection status → Technical details.".to_owned()
         } else if !ready {
             if table.more_pending() {
-                format!(
-                    "Loading inventory…  {} resources read",
-                    count_text(table.loaded_rows().len())
-                )
+                let (one, many) = if filter.class.is_deployment_scope() {
+                    ("resource", "resources")
+                } else {
+                    ("record", "records")
+                };
+                let read = cmdb_ui::naming::items(table.loaded_rows().len(), one, many);
+                format!("Loading inventory…  {read} read")
             } else {
                 "Loading inventory…".to_owned()
             }
         } else {
-            scope_label(&filter)
+            scope_label(&filter, crate::data::RecordClass::Deployed)
         };
         self.view
             .label(cx, ids!(overview_scope))
@@ -532,6 +618,22 @@ impl OverviewPanel {
 
     pub fn handle_actions(&mut self, cx: &mut Cx, actions: &Actions) -> Option<OverviewAction> {
         use crate::data::Facet;
+        let toggle = self.view.button(cx, ids!(overview_name_toggle));
+        if toggle.clicked(actions) {
+            let names = self.view.widget(cx, ids!(overview_names));
+            let expanded = !names.visible();
+            names.set_visible(cx, expanded);
+            toggle.set_text(
+                cx,
+                if expanded {
+                    "Hide name breakdown"
+                } else {
+                    "Show name breakdown"
+                },
+            );
+            self.view.redraw(cx);
+            return None;
+        }
         for (facet, folded, slots) in [
             (Facet::Kind, self.model.kinds_folded, &KIND_SLOTS),
             (Facet::Region, self.model.regions_folded, &REGION_SLOTS),
@@ -672,7 +774,7 @@ impl OverviewPanel {
             .saturating_sub(model.untagged)
             .saturating_sub(model.unknown_tags);
         let (percent, note) = if total == 0 {
-            (NO_FIGURE.to_owned(), "No resources to count yet".to_owned())
+            (NO_FIGURE.to_owned(), "No records to count yet".to_owned())
         } else {
             (
                 coverage_label(tagged, total),
@@ -784,22 +886,24 @@ impl Widget for OverviewPanel {
 }
 
 pub(crate) fn tag_label(tag: &inventory_read::model::TagFilter) -> String {
-    use inventory_relationships::tags::{TagPair, escaped_key};
+    // These labels are for people, not serialized filter keys. Quote
+    // ambiguous parts so "A=B" = "C" and "A" = "B=C" remain distinct.
+    let key = &tag.key;
+    let quote = |s: &str| s.contains(['=', '"', '\n', '\r', '\t']) || s.trim() != s;
     match tag.value.as_deref() {
-        Some(value) => TagPair {
-            key: &tag.key,
-            value,
-        }
-        .label(),
-        None => escaped_key(&tag.key),
+        Some(value) if quote(key) || quote(value) => format!("{key:?} = {value:?}"),
+        Some("") => format!("{key}=\"\""),
+        Some(value) => format!("{key}={value}"),
+        None if quote(key) => format!("{key:?}"),
+        None => key.clone(),
     }
 }
 
-fn scope_label(filter: &crate::data::Filter) -> String {
+fn scope_label(filter: &crate::data::Filter, initial_class: crate::data::RecordClass) -> String {
     let mut parts = Vec::new();
     match filter.class {
-        crate::data::RecordClass::Deployed => {}
-        crate::data::RecordClass::WithoutBenchmarks => parts.push("Benchmarks hidden".to_owned()),
+        class if class == initial_class => {}
+        crate::data::RecordClass::WithoutBenchmarks => parts.push("awsi-bench- hidden".to_owned()),
         class => parts.push(class.label().to_owned()),
     }
     if let Some(account) = &filter.account {
@@ -939,28 +1043,58 @@ mod tests {
         use crate::data::{Filter, RecordClass};
 
         assert_eq!(
-            scope_label(&Filter::default()),
+            scope_label(&Filter::default(), RecordClass::Deployed),
             "Select a kind, account, region or tag to open Inventory."
         );
-        for class in [RecordClass::All, RecordClass::Excluded, RecordClass::Unknown] {
+        for class in [
+            RecordClass::All,
+            RecordClass::Excluded,
+            RecordClass::Unknown,
+        ] {
             let mut filter = Filter {
                 class,
                 ..Filter::default()
             };
-            assert_eq!(scope_label(&filter), format!("Filtered inventory  ·  {}", class.label()));
+            assert_eq!(
+                scope_label(&filter, RecordClass::Deployed),
+                format!("Filtered inventory  ·  {}", class.label())
+            );
             filter.account = Some("example".to_owned());
             assert_eq!(
-                scope_label(&filter),
+                scope_label(&filter, RecordClass::Deployed),
                 format!("Filtered inventory  ·  {}  ·  example", class.label())
             );
         }
         assert_eq!(
-            scope_label(&Filter {
-                class: RecordClass::WithoutBenchmarks,
-                ..Filter::default()
-            }),
-            "Filtered inventory  ·  Benchmarks hidden"
+            scope_label(
+                &Filter {
+                    class: RecordClass::WithoutBenchmarks,
+                    ..Filter::default()
+                },
+                RecordClass::Deployed,
+            ),
+            "Filtered inventory  ·  awsi-bench- hidden"
         );
+    }
+
+    #[test]
+    fn all_records_workspace_only_shows_a_class_when_narrowed() {
+        use crate::data::{Filter, RecordClass};
+
+        let initial = Filter {
+            class: RecordClass::All,
+            ..Filter::default()
+        };
+        let unfiltered = "Select a kind, account, region or tag to open Inventory.";
+        let mut filter = initial.clone();
+        assert_eq!(scope_label(&filter, initial.class), unfiltered);
+        filter.class = RecordClass::Deployed;
+        assert_eq!(
+            scope_label(&filter, initial.class),
+            "Filtered inventory  ·  Resources"
+        );
+        filter = initial;
+        assert_eq!(scope_label(&filter, RecordClass::All), unfiltered);
     }
 
     #[test]

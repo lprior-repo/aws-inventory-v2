@@ -1,9 +1,12 @@
 wait_frame
 wait_gpu
 expect_text path=table_status "2,986 of 2,986 inventory records"
-expect_text path=class_all "All records"
-expect_text path=class_excluded "Excluded"
+expect_text path=class_all "All"
+expect_text path=class_excluded "Metadata"
 expect_text path=class_unknown "Unclassified"
 click path=overview_tab
-expect_text path=overview_all "✓ All records"
+expect_text path=overview_deployed "✓ Resources"
+expect_text path=overview_class "RESOURCES"
 snapshot raw-records-overview
+click path=workspace_back
+expect_text path=table_status "2,986 of 2,986 inventory records"

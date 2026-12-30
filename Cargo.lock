@@ -2322,6 +2322,7 @@ dependencies = [
  "inventory-harness",
  "inventory-read",
  "inventory-sdk-runtime",
+ "inventory-windows",
  "inventory-wire",
  "libc",
  "loom",

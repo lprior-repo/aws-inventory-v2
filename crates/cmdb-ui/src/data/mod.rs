@@ -110,16 +110,25 @@ mod startup;
 pub use startup::{StartView, configure_native_workspace, deployed_only, start_view};
 
 impl RecordClass {
+    fn resource_noun(self) -> &'static str {
+        match self {
+            Self::All => "inventory record",
+            Self::Deployed | Self::WithoutBenchmarks => "resource",
+            Self::Excluded => "metadata record",
+            Self::Unknown => "unclassified record",
+        }
+    }
+
     pub fn is_deployment_scope(self) -> bool {
         matches!(self, Self::Deployed | Self::WithoutBenchmarks)
     }
 
     pub fn label(&self) -> &'static str {
         match self {
-            Self::All => "All records",
-            Self::WithoutBenchmarks => "Hide benchmarks",
-            Self::Deployed => "Deployed",
-            Self::Excluded => "Excluded",
+            Self::All => "All",
+            Self::WithoutBenchmarks => "Hide awsi-bench-",
+            Self::Deployed => "Resources",
+            Self::Excluded => "Metadata",
             Self::Unknown => "Unclassified",
         }
     }
@@ -228,65 +237,84 @@ pub struct Data {
     estate_loaded: bool,
 }
 
-pub fn graph_display_status(
-    graph: &Graph,
-    error: Option<&str>,
-    has_selection: bool,
-) -> String {
-    let status = match error {
-        Some(error) => format!("Graph offline · {error}"),
-        None => graph_summary(graph, has_selection),
-    };
-    let status = if graph.postgres_fallback {
-        format!("{status} · direct relationships only")
-    } else {
-        status
-    };
-    let status = if graph.truncated {
-        format!("{status} · neighborhood truncated by query limits")
-    } else {
-        status
-    };
-    if graph.tags_truncated {
-        format!("{status} · tag affiliations truncated by query limits")
-    } else {
-        status
-    }
+#[derive(Clone, Copy)]
+pub enum GraphContext {
+    Passive { has_selection: bool },
+    Explored,
 }
 
-fn graph_summary(graph: &Graph, has_selection: bool) -> String {
+pub fn graph_display_status(graph: &Graph, error: Option<&str>, context: GraphContext) -> String {
+    let mut status = match (context, error) {
+        (GraphContext::Passive { .. }, Some(error)) => format!("Graph offline · {error}"),
+        (GraphContext::Explored, Some(error)) => {
+            format!(
+                "Expansion failed · {error} · {}",
+                graph_summary(graph, context)
+            )
+        }
+        (_, None) => graph_summary(graph, context),
+    };
+    if graph.postgres_fallback {
+        status.push_str(" · direct relationships only");
+    }
+    if graph.truncated {
+        status.push_str(" · neighborhood truncated by query limits");
+    }
+    if graph.tags_truncated {
+        status.push_str(" · tag affiliations truncated by query limits");
+    }
+    status
+}
+
+fn graph_summary(graph: &Graph, context: GraphContext) -> String {
+    use std::fmt::Write as _;
+
     if graph.nodes.is_empty() {
-        return if has_selection {
-            "No graph data loaded for the selected resource".to_owned()
-        } else {
-            "Select a resource to expand its graph neighbors".to_owned()
-        };
+        return match context {
+            GraphContext::Explored => "All nodes hidden · Show a resource kind in Legend",
+            GraphContext::Passive {
+                has_selection: true,
+            } => "No graph data loaded for the selected resource",
+            GraphContext::Passive {
+                has_selection: false,
+            } => "Select a resource to expand its graph neighbors",
+        }
+        .to_owned();
     }
-    let edges = &graph.edges;
-    let nodes = graph.nodes.len();
-    let count = edges.len();
-    let node_label = if nodes == 1 { "node" } else { "nodes" };
-    if edges.is_empty() {
-        return format!("{nodes} {node_label} · 0 relationships");
-    }
-    let mut counts = std::collections::HashMap::new();
-    edges.iter().for_each(|edge| {
-        let entry = counts.entry(edge.provenance.clone()).or_insert(0usize);
+    let mut counts = std::collections::BTreeMap::new();
+    let mut count = 0usize;
+    for edge in &graph.edges {
+        if !crate::explore::canvas::is_relationship(edge) {
+            continue;
+        }
+        count = count.saturating_add(1);
+        let entry = counts.entry(edge.provenance.as_str()).or_insert(0usize);
         *entry = entry.saturating_add(1);
-    });
-    let mut entries: Vec<_> = counts.into_iter().collect();
-    entries.sort_by(|a, b| a.0.cmp(&b.0));
-    let labels = entries
-        .iter()
-        .map(|(name, count)| format!("{name}({count})"))
-        .collect::<Vec<_>>()
-        .join(" · ");
+    }
+    let nodes = graph.nodes.len();
+    let node_label = if nodes == 1 { "node" } else { "nodes" };
     let edge_label = if count == 1 {
         "relationship"
     } else {
         "relationships"
     };
-    format!("{nodes} {node_label} · {count} {edge_label} · {labels}")
+    let mut status = format!("{nodes} {node_label}");
+    if matches!(context, GraphContext::Explored) {
+        let groups = graph
+            .nodes
+            .iter()
+            .filter(|row| crate::explore::canvas::is_stack(&row.key))
+            .count();
+        if groups > 0 {
+            let noun = if groups == 1 { "group" } else { "groups" };
+            write!(status, " ({groups} {noun})").unwrap_or_default();
+        }
+    }
+    write!(status, " · {count} {edge_label}").unwrap_or_default();
+    for (name, count) in counts {
+        write!(status, " · {name}({count})").unwrap_or_default();
+    }
+    status
 }
 
 impl Data {
@@ -386,6 +414,11 @@ impl Data {
 
     pub fn has_more(&self) -> bool {
         !self.loading && self.has_more
+    }
+
+    pub fn cancel_paging(&mut self) {
+        self.has_more = false;
+        self.more_pending = false;
     }
 
     pub fn begin_more(&mut self) -> Option<Filter> {
@@ -491,10 +524,19 @@ impl Data {
         }
     }
 
+    pub fn unavailable_reason(&self) -> Option<&str> {
+        self.inventory_error().or_else(|| {
+            self.estate_error().filter(|_| {
+                !self.loading
+                    && !self.more_pending
+                    && self.rows.is_empty()
+                    && self.estate.nodes.is_empty()
+            })
+        })
+    }
+
     pub fn empty_inventory_unavailable(&self) -> bool {
-        self.inventory_error().is_some()
-            || self.counts.is_none()
-            || (!self.more_pending && self.estate_error.is_some() && self.estate.nodes.is_empty())
+        self.counts.is_none() || self.unavailable_reason().is_some()
     }
 
     pub fn set_graph(&mut self, graph: Graph, error: Option<String>) {
@@ -660,7 +702,9 @@ impl Data {
         graph_display_status(
             &self.graph,
             self.graph_error.as_deref(),
-            self.selected.is_some(),
+            GraphContext::Passive {
+                has_selection: self.selected.is_some(),
+            },
         )
     }
 
@@ -700,15 +744,7 @@ impl Data {
         };
         format!(
             "{} · {} · {} · {}",
-            plural(
-                counts.resources,
-                match self.filter.class {
-                    RecordClass::All => "inventory record",
-                    RecordClass::Deployed | RecordClass::WithoutBenchmarks => "resource",
-                    RecordClass::Excluded => "excluded record",
-                    RecordClass::Unknown => "unclassified record",
-                },
-            ),
+            plural(counts.resources, self.filter.class.resource_noun()),
             plural(counts.accounts, "account"),
             plural(counts.regions, "Region"),
             plural(counts.services, "service"),
@@ -727,36 +763,34 @@ impl Data {
                     && self.estate.unreadable == 0
                     && let Some(estate_error) = &self.estate_error
                 {
+                    if error == estate_error {
+                        return format!("Database error · {error}");
+                    }
                     return format!("Database error · {error} · {estate_error}");
                 }
                 return format!(
-                    "Database error · {error} · Last loaded snapshot: {} deployed · {} excluded · {} unknown · {} unreadable",
+                    "Database error · {error} · Last loaded snapshot: {} map entries · {} · {} unknown · {} unreadable",
                     grouped(u64::try_from(self.estate.nodes.len()).unwrap_or(u64::MAX)),
-                    grouped(self.estate.excluded),
+                    additional_records(self.estate.excluded),
                     grouped(self.estate.unclassified),
                     grouped(self.estate.unreadable),
                 );
             }
             return format!("Database error · {error}");
         }
-        if !self.more_pending
-            && let Some(error) = self
-                .estate_error
-                .as_ref()
-                .filter(|_| self.estate.nodes.is_empty())
-        {
+        if let Some(error) = self.unavailable_reason() {
             if self.estate_loaded && (self.estate.unclassified > 0 || self.estate.unreadable > 0) {
                 let mut message = format!(
                     "{error} · {} unknown · {} unreadable",
                     grouped(self.estate.unclassified),
                     grouped(self.estate.unreadable),
                 );
-                append_excluded(&mut message, self.estate.excluded);
+                append_additional_records(&mut message, self.estate.excluded);
                 return message;
             }
-            let mut message = error.clone();
+            let mut message = error.to_owned();
             if self.estate_loaded {
-                append_excluded(&mut message, self.estate.excluded);
+                append_additional_records(&mut message, self.estate.excluded);
             }
             return message;
         }
@@ -767,22 +801,15 @@ impl Data {
         let alternate = self.filter.class != RecordClass::Deployed;
         let mut line = if self.filter.class == RecordClass::WithoutBenchmarks {
             format!(
-                "{} of {} deployed · awsi-bench-* hidden",
-                grouped(self.total_matching),
-                grouped(counts.resources)
-            )
-        } else if self.filter.class == RecordClass::All {
-            format!(
-                "{} of {} inventory records",
+                "{} of {} deployed · awsi-bench- hidden",
                 grouped(self.total_matching),
                 grouped(counts.resources)
             )
         } else if alternate {
             format!(
-                "{} of {} {} records",
+                "{} of {}",
                 grouped(self.total_matching),
-                grouped(counts.resources),
-                self.filter.class.label().to_lowercase()
+                plural(counts.resources, self.filter.class.resource_noun())
             )
         } else if unfiltered && self.total_matching == 0 {
             "No deployed resources verified in this snapshot".to_owned()
@@ -795,8 +822,8 @@ impl Data {
                 grouped(counts.resources)
             )
         };
-        if !alternate && self.estate_loaded && self.estate.excluded > 0 {
-            line.push_str(&format!(" · {} excluded", grouped(self.estate.excluded)));
+        if !alternate && self.estate_loaded {
+            append_additional_records(&mut line, self.estate.excluded);
         }
         if !alternate
             && self.estate_loaded
@@ -831,9 +858,14 @@ impl Data {
     }
 }
 
-fn append_excluded(message: &mut String, excluded: u64) {
-    if excluded > 0 {
-        message.push_str(&format!(" · {} excluded", grouped(excluded)));
+pub fn additional_records(count: u64) -> String {
+    crate::naming::counted(count, "metadata record", "metadata records")
+}
+
+pub fn append_additional_records(message: &mut String, count: u64) {
+    if count > 0 {
+        message.push_str(" · ");
+        message.push_str(&additional_records(count));
     }
 }
 

@@ -161,7 +161,7 @@ impl Deployed {
         for row in self.rows.iter() {
             accounts.insert(row.account.as_str());
             regions.insert(row.region.as_str());
-            services.insert(row.kind.split("::").nth(1).unwrap_or_default());
+            services.insert(crate::dag::estate::model::service_of(&row.kind));
         }
         Counts {
             accounts: count(accounts.len()),

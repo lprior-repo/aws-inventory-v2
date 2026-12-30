@@ -94,7 +94,12 @@ pub(super) fn mark(work: &mut WorkSpec, plan: &CallablePlan<'_>) {
 pub(super) fn excludes(plan: &CallablePlan<'_>, scope: &ScopeKey) -> bool {
     if plan.scope() != PlanScope::Region
         || plan.endpoint_class() != EndpointClass::Regional
-        || !matches!(plan.routing(), RequestRouting::Regional)
+        // Endpoint discovery (Timestream) starts with a call in the scope's
+        // region too. Fixed-region and cross-region routes must stay eligible.
+        || !matches!(
+            plan.routing(),
+            RequestRouting::Regional | RequestRouting::Discovered { .. }
+        )
         || !unavailable_pair(scope)
     {
         return false;
@@ -129,7 +134,64 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
         (@only $locations:pat) => { !matches!(region, $locations) };
         (@except $locations:pat) => { matches!(region, $locations) };
     }
+    // EC2-Classic and Elastic Graphics have closed. Other EC2 inventory
+    // operations, including ClassicLink settings, can still return results.
+    if service == "ec2" && matches!(operation, "DescribeMovingAddresses" | "DescribeElasticGpus") {
+        return true;
+    }
     regions! {
+        // Public SSM /aws/service/global-infrastructure/services/<name>/regions,
+        // 2026-12-30. These service names differ from the catalog IDs or were
+        // missing from the snapshot. Absence of a DNS response is not evidence.
+        ("appfabric", "ListAppBundles") => only ["ap-northeast-1", "eu-west-1", "us-east-1"]; // aws-appfabric
+        ("deadline", "ListFarms" | "ListLicenseEndpoints" | "ListMonitors") => only [ // deadline-cloud
+            "ap-northeast-1", "ap-northeast-2", "ap-southeast-1", "ap-southeast-2", "eu-central-1",
+            "eu-west-1", "eu-west-2", "us-east-1", "us-east-2", "us-west-2"
+        ];
+        ("lex-models-v2", "ListBots") => only [ // lexv2-models
+            "af-south-1", "ap-northeast-1", "ap-northeast-2", "ap-southeast-1", "ap-southeast-2",
+            "ca-central-1", "eu-central-1", "eu-west-1", "eu-west-2", "us-east-1", "us-gov-west-1", "us-west-2"
+        ];
+        ("location", "ListMaps" | "ListTrackers" | "ListPlaceIndexes" | "ListRouteCalculators"
+            | "ListGeofenceCollections") => except [ // amazonlocationservice
+            "ap-northeast-2", "ap-northeast-3", "eu-west-3", "us-west-1"
+        ];
+        ("opensearchmemory", "ListSpaces") => only [
+            "ap-northeast-1", "eu-central-1", "us-east-1", "us-west-2"
+        ];
+        ("qconnect", "ListAssistants" | "ListKnowledgeBases") => only [ // wisdom
+            "af-south-1", "ap-northeast-1", "ap-northeast-2", "ap-southeast-1", "ap-southeast-2",
+            "ca-central-1", "eu-central-1", "eu-west-2", "us-east-1", "us-west-2"
+        ];
+        ("wellarchitected", _) => except ["ap-northeast-3"]; // wellarchitectedtool
+        // AWS General Reference: the service endpoints, not the set of
+        // locations where a fleet can host sessions or a workflow can run.
+        ("gameliftstreams", "ListStreamGroups" | "ListApplications") => only [
+            "ap-northeast-1", "eu-central-1", "us-east-2", "us-west-2"
+        ];
+        ("gamelift", "ListBuilds" | "ListAliases" | "ListLocations" | "ListContainerFleets"
+            | "ListGameServerGroups" | "DescribeFleetAttributes" | "DescribeMatchmakingRuleSets"
+            | "ListScripts") => except ["ap-northeast-3", "eu-north-1", "eu-west-3"];
+        // The DocumentDB elastic-cluster availability table is narrower than
+        // the list of regions for standard instance-based clusters.
+        ("docdb-elastic", "ListClusters" | "ListPendingMaintenanceActions") => except [
+            "ap-northeast-3", "eu-north-1", "us-west-1"
+        ];
+        ("omics", "ListSequenceStores" | "ListReferenceStores") => except [
+            "ap-northeast-1", "ap-northeast-2", "us-east-2"
+        ];
+        ("healthlake", "ListFHIRDatastores" | "ListDataTransformationProfiles") => only [
+            "ap-south-1", "ap-southeast-2", "ca-central-1", "eu-west-1", "eu-west-2",
+            "us-east-1", "us-east-2", "us-west-2"
+        ];
+        ("codeguru-security", "ListScans") => only [
+            "ap-northeast-1", "ap-southeast-1", "ap-southeast-2", "eu-central-1", "eu-north-1",
+            "eu-west-1", "eu-west-2", "us-east-1", "us-east-2", "us-west-2"
+        ];
+        // Multi-party approval and DevOps Agent regional support tables.
+        ("mpa", "ListIdentitySources" | "ListApprovalTeams") => only ["us-east-1"];
+        ("devops-agent", "ListAgentSpaces" | "ListServices" | "ListPrivateConnections")
+            => except ["us-west-1", "ap-northeast-3"];
         ("sagemaker", "ListAIBenchmarkJobs" | "ListAIRecommendationJobs" | "ListAIWorkloadConfigs") => only [
             "ap-northeast-1", "ap-southeast-1", "eu-central-1", "eu-west-1", "us-east-1",
             "us-east-2", "us-west-2"
@@ -227,6 +289,7 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
             "ca-central-1", "eu-central-1", "eu-north-1", "eu-west-1", "eu-west-2", "eu-west-3",
             "us-east-1", "us-east-2", "us-gov-west-1", "us-west-1", "us-west-2"
         ];
+        ("bedrock-agentcore-control", _) => except ["ap-northeast-3"]; // SSM bedrock-agentcore
         ("elb-proxy", "ListProxies")
         | ("eventbridgev2", _) => only [
             "ap-east-1", "ap-northeast-1", "ap-south-1", "ap-southeast-1", "ap-southeast-2",
@@ -285,6 +348,7 @@ fn parse_report(report: &'static str) -> Option<BTreeMap<&'static str, BTreeSet<
 
 pub(super) fn retired_service(service: &str) -> Option<&'static str> {
     match service {
+        "iotthingsgraph" => Some("iotthingsgraph"),
         "lookoutequipment" => Some("lookoutequipment"),
         _ => None,
     }

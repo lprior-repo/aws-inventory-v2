@@ -3,6 +3,15 @@ wait_gpu
 expect_text path=table_status "1,201 deployed"
 click path=collection_status
 expect_text path=collection_title "Collection status"
+expect_text path=ops_incomplete_count "5"
+expect_text path=ops_skipped_count "1"
+expect_text path=ops_success_count "1"
+expect_text path=ops_unavailable_count "1"
+expect_text path=ops_unsupported_count "1"
+expect_text path=ops_connection_count "1"
+expect_text path=ops_failed_partial_count "2"
+snapshot collection-summary-wide
+click path=ops_technical_details
 expect_text path=ops_resources "1,201"
 expect_text path=ops_edges "69"
 expect_text path=outcome_complete_count "1"
@@ -15,7 +24,7 @@ expect_text path=ops_status "1 unsupported check · oldest first"
 click path=outcome_unobserved
 expect_text path=ops_status "2 unobserved checks · oldest first"
 click path=ops_outcome_excluded
-expect_text path=ops_status "1 excluded check · oldest first"
+expect_text path=ops_status "1 skipped check · oldest first"
 expect_text path=issue_label "No reviewed endpoint"
 query ui
 expect "button \"No endpoint\""
@@ -35,6 +44,11 @@ expect_text path=ops_status "1 check older than 7 days · oldest first"
 expect_text path=scope_title "222222222222/us-east-1 rds:DescribeDBInstances"
 expect_text path=scope_meta "Never completed · sweep-24"
 snapshot oldest-checks
+click path=ops_back_to_summary
+expect_text path=ops_incomplete_count "5"
+expect_text path=ops_skipped_count "1"
+click path=ops_technical_details
+expect_text path=ops_status "1 check older than 7 days · oldest first"
 click path=outcome_complete
 expect_text path=empty_message "No complete checks older than 7 days in saved inventory"
 click path=ops_outcome_all
@@ -161,9 +175,12 @@ click path=impact_run
 expect_text path=impact_status "i-000100 · at least 64 reachable within 3 hops · observed H1 64 / H2 0 / H3 0 · scan limited"
 resize 1100 760
 click path=collection_status
+expect_text path=ops_incomplete_count "5"
+snapshot collection-summary-compact
+click path=ops_technical_details
 expect_text path=ops_resources "1,201"
 click path=ops_outcome_excluded
-expect_text path=ops_status "1 excluded check · oldest first"
+expect_text path=ops_status "1 skipped check · oldest first"
 expect_text path=issue_label "No reviewed endpoint"
 query ui
 expect "button \"No endpoint\""

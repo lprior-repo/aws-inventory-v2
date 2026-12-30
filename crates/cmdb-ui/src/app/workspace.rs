@@ -14,7 +14,7 @@ use inventory_read::model::GraphNode;
 
 pub(super) const COMPACT_INSPECTOR_BREAKPOINT: f64 = 1_100.0;
 
-pub(super) const RAIL_MIN_WIDTH: f64 = 150.0;
+pub(super) const RAIL_MIN_WIDTH: f64 = 200.0;
 pub(super) const INSPECTOR_MIN_WIDTH: f64 = 220.0;
 
 pub(super) const PANE_MAX_SHARE: f64 = 0.4;
@@ -24,10 +24,11 @@ pub(super) fn clamp_pane_width(width: f64, window: f64, minimum: f64) -> f64 {
     width.max(minimum).min(ceiling)
 }
 
-const TOP_CONTROLS: [(TopControl, ViewMode, &[LiveId]); 5] = [
+const TOP_CONTROLS: [(TopControl, ViewMode, &[LiveId]); 6] = [
     (TopControl::Inventory, ViewMode::Table, ids!(table_tab)),
     (TopControl::Estate, ViewMode::Estate, ids!(estate_tab)),
     (TopControl::Overview, ViewMode::Overview, ids!(overview_tab)),
+    (TopControl::Tags, ViewMode::Tags, ids!(tags_tab)),
     (TopControl::Ontology, ViewMode::Ontology, ids!(ontology_tab)),
     (
         TopControl::CollectionStatus,
@@ -48,8 +49,9 @@ const RAIL_TIPS: [(&[LiveId], &[LiveId]); 9] = [
     (ids!(kind_option_3_row), ids!(lambda_button)),
 ];
 
-const INSPECTOR_TIPS: [(&[LiveId], &[LiveId]); 2] = [
+const INSPECTOR_TIPS: [(&[LiveId], &[LiveId]); 3] = [
     (ids!(detail_name_block), ids!(detail_name)),
+    (ids!(detail_id_block), ids!(detail_id)),
     (ids!(detail_hash_block), ids!(detail_hash)),
 ];
 
@@ -144,6 +146,7 @@ pub(super) enum TopControl {
     Inventory,
     Estate,
     Overview,
+    Tags,
     Ontology,
     CollectionStatus,
 }
@@ -155,6 +158,7 @@ pub(super) fn active_top_control(mode: ViewMode) -> TopControl {
         }
         ViewMode::Estate => TopControl::Estate,
         ViewMode::Overview => TopControl::Overview,
+        ViewMode::Tags => TopControl::Tags,
         ViewMode::Ontology => TopControl::Ontology,
         ViewMode::Fleet => TopControl::CollectionStatus,
     }
@@ -190,20 +194,18 @@ impl App {
         if self.workspace_chrome_state == Some(state) {
             return;
         }
-        let first_sync = self.workspace_chrome_state.is_none();
         self.workspace_chrome_state = Some(state);
-        if cfg!(target_os = "macos") && first_sync {
-            let mut search = self.ui.text_input(cx, ids!(search_input));
-            script_apply_eval!(cx, search, {empty_text: "Find name or ID · Cmd K"});
-        }
+        self.ui
+            .widget(cx, ids!(workspace_brand))
+            .set_visible(cx, !self.compact_layout);
         let commands = self.ui.button(cx, ids!(command_search));
         commands.set_visible(cx, !self.compact_layout);
         commands.set_text(
             cx,
             if cfg!(target_os = "macos") {
-                "Commands · Cmd P"
+                "Go to · Cmd+P"
             } else {
-                "Commands · Ctrl P"
+                "Go to · Ctrl+P"
             },
         );
         let mut tag_search = self.ui.text_input(cx, ids!(estate_tag_search));
@@ -222,6 +224,7 @@ impl App {
                 ),
             ),
             (ids!(ops_workspace), self.view_mode == ViewMode::Fleet),
+            (ids!(tags_workspace), self.view_mode == ViewMode::Tags),
             (
                 ids!(overview_workspace),
                 self.view_mode == ViewMode::Overview,
@@ -405,6 +408,18 @@ impl App {
         }
     }
 
+    pub(super) fn toggle_map_focus(&mut self, cx: &mut Cx) {
+        self.map_focus = !self.map_focus;
+        self.sync_view(cx);
+        if let Some(mut dag) = self
+            .ui
+            .widget(cx, ids!(dag))
+            .borrow_mut::<crate::dag::widget::DagView>()
+        {
+            dag.fit_after_resize(cx);
+        }
+    }
+
     pub(super) fn handle_workspace_navigation(&mut self, cx: &mut Cx, actions: &Actions) {
         self.handle_hover_tips(cx, actions);
         self.handle_operations_tips(cx, actions);
@@ -428,15 +443,7 @@ impl App {
         }
         if self.view_mode == ViewMode::Graph && self.ui.button(cx, ids!(map_focus)).clicked(actions)
         {
-            self.map_focus = !self.map_focus;
-            self.sync_view(cx);
-            if let Some(mut dag) = self
-                .ui
-                .widget(cx, ids!(dag))
-                .borrow_mut::<crate::dag::widget::DagView>()
-            {
-                dag.fit_after_resize(cx);
-            }
+            self.toggle_map_focus(cx);
         }
         if self
             .ui
@@ -530,6 +537,7 @@ impl App {
             }
             ViewMode::Estate => {}
             ViewMode::Overview => self.activate_overview(cx),
+            ViewMode::Tags => self.sync_inventory_panels(cx),
             ViewMode::Ontology => self.activate_ontology(cx),
             ViewMode::Graph | ViewMode::Table => {}
         }
@@ -542,9 +550,6 @@ impl App {
             .borrow_mut::<OperationsPanel>()
         {
             panel.poll(cx);
-        }
-        if self.view_mode == ViewMode::Overview && !crate::data::deployed_only() {
-            self.sync_overview_isolated(cx);
         }
         let path_completed = self.topology_path.poll();
         let impact_completed = self.topology_impact.poll();
@@ -615,6 +620,7 @@ impl App {
             ViewMode::Investigation => self.open_comparison_path(cx, actions),
             ViewMode::Estate => self.handle_estate_actions(cx, actions),
             ViewMode::Overview => self.handle_overview_actions(cx, actions),
+            ViewMode::Tags => self.handle_tags_actions(cx, actions),
             ViewMode::Table => self.handle_table_export(cx, actions),
             ViewMode::Ontology => self.handle_ontology_actions(cx, actions),
         }
@@ -656,7 +662,7 @@ impl App {
             cx,
             match mode {
                 ViewMode::Graph => "Relationships",
-                ViewMode::Estate => "Estate",
+                ViewMode::Estate => "Resource map",
                 _ => "Inventory",
             },
         );
@@ -681,7 +687,6 @@ impl App {
         }
         for (id, visible) in [
             (ids!(table_status), mode == ViewMode::Table),
-            (ids!(inventory_header_spacer), !estate),
             (ids!(search_box), !estate),
             (ids!(search_input), !estate),
             (ids!(open_resource_graph), mode == ViewMode::Table),
@@ -815,11 +820,9 @@ impl App {
                 }
             }
             if no_bench {
-                status.push_str(" · benchmarks hidden");
+                status.push_str(" · awsi-bench- hidden");
             }
-            if table.estate().excluded > 0 {
-                status.push_str(&format!(" · {} excluded", table.estate().excluded));
-            }
+            crate::data::append_additional_records(&mut status, table.estate().excluded);
             if table.estate().unclassified > 0 || table.estate().unreadable > 0 {
                 status.push_str(&format!(
                     " · {} unknown · {} unreadable",
@@ -1090,8 +1093,12 @@ impl App {
             return Some(format!("{} · {} deployed", service.name, service.count));
         }
         let mut text = format!(
-            "{} · {} deployed · {} excluded · {} unknown · {} unreadable",
-            service.name, service.count, service.excluded, service.unknown, service.unreadable,
+            "{} · {} deployed · {} · {} unknown · {} unreadable",
+            service.name,
+            service.count,
+            crate::data::additional_records(service.excluded as u64),
+            service.unknown,
+            service.unreadable,
         );
         for explanation in &service.explanations {
             text.push('\n');
@@ -1261,26 +1268,30 @@ impl App {
                 .borrow_mut::<OverviewPanel>(),
         ) {
             panel.sync_table(cx, &table, true);
+            if crate::data::deployed_only() {
+                panel.set_isolated(cx, scoped_isolated(&table));
+            }
         }
-        if !crate::data::deployed_only()
-            && let Some(mut ops) = self
-                .ui
-                .widget(cx, ids!(ops_panel))
-                .borrow_mut::<OperationsPanel>()
-        {
-            ops.ensure_report_for_overview(cx);
-        }
-        self.sync_overview_isolated(cx);
     }
 
-    pub(super) fn sync_overview_rows(&self, cx: &mut Cx) {
-        if self.view_mode != ViewMode::Overview {
+    pub(super) fn sync_inventory_panels(&self, cx: &mut Cx) {
+        if !matches!(self.view_mode, ViewMode::Overview | ViewMode::Tags) {
             return;
         }
         let table = self.table(cx);
         let Some(table) = table.borrow::<ResourceTable>() else {
             return;
         };
+        if self.view_mode == ViewMode::Tags {
+            if let Some(mut panel) = self
+                .ui
+                .widget(cx, ids!(tags_panel))
+                .borrow_mut::<crate::tags::TagsPanel>()
+            {
+                panel.sync_table(cx, &table);
+            }
+            return;
+        }
         if let Some(mut panel) = self
             .ui
             .widget(cx, ids!(overview_panel))
@@ -1294,16 +1305,10 @@ impl App {
     }
 
     pub(super) fn sync_overview_isolated(&self, cx: &mut Cx) {
-        let isolated = if crate::data::deployed_only() {
-            self.table(cx)
-                .borrow::<ResourceTable>()
-                .and_then(|table| scoped_isolated(&table))
-        } else {
-            self.ui
-                .widget(cx, ids!(ops_panel))
-                .borrow::<OperationsPanel>()
-                .and_then(|panel| panel.isolated_resources())
-        };
+        let isolated = self
+            .table(cx)
+            .borrow::<ResourceTable>()
+            .and_then(|table| scoped_isolated(&table));
         if let Some(mut panel) = self
             .ui
             .widget(cx, ids!(overview_panel))
@@ -1313,7 +1318,33 @@ impl App {
         }
     }
 
+    fn handle_tags_actions(&mut self, cx: &mut Cx, actions: &Actions) {
+        if self.ui.button(cx, ids!(tags_show_all)).clicked(actions) {
+            self.remember_location(cx);
+            self.reset_filters(cx);
+            return;
+        }
+        let tag = self
+            .ui
+            .widget(cx, ids!(tags_panel))
+            .borrow_mut::<crate::tags::TagsPanel>()
+            .and_then(|mut panel| panel.handle_actions(cx, actions));
+        if let Some(tag) = tag {
+            let mut filter = self.filter(cx);
+            filter.refine_tag(tag);
+            self.open_inventory_filter(cx, filter);
+        }
+    }
+
     fn handle_overview_actions(&mut self, cx: &mut Cx, actions: &Actions) {
+        if self
+            .ui
+            .button(cx, ids!(overview_browse_tags))
+            .clicked(actions)
+        {
+            self.set_view_mode(cx, ViewMode::Tags);
+            return;
+        }
         if !self
             .table(cx)
             .borrow::<ResourceTable>()
@@ -1371,8 +1402,9 @@ impl App {
     }
 
     pub(super) fn open_inventory_filter(&mut self, cx: &mut Cx, filter: Filter) {
-        let reset_window = !matches!(self.view_mode, ViewMode::Table | ViewMode::Saved)
-            || filter.query.starts_with("id=");
+        let reset_window = self.view_mode != ViewMode::Tags
+            && (!matches!(self.view_mode, ViewMode::Table | ViewMode::Saved)
+                || filter.query.starts_with("id="));
         if self.view_mode != ViewMode::Table || self.filter(cx) != filter {
             self.remember_location(cx);
         }

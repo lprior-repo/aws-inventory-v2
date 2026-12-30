@@ -5,7 +5,7 @@ key k ctrl
 sleep_frames 4
 click path=search_input @ 8 12
 text "zzzz-no-such"
-expect_text path=table_empty_title "No resources match"
+expect_text path=table_empty_title "No matching items"
 snapshot polish-empty
 click path=clear_filters_empty
 expect_text path=table_status "1,206 deployed"
@@ -26,31 +26,57 @@ snapshot polish-sorted
 click path=export_csv
 expect_text path=table_status "Copied 1,206 rows as CSV"
 click path=changed_24h
-expect_text path=table_empty_title "No resources match"
+expect_text path=table_empty_title "No matching items"
 snapshot polish-changed
 click path=changed_any
 expect_text path=table_status "1,206 deployed"
 click path=sort_name
 click path=overview_tab
+expect_text path=overview_deployed_count "1,206"
+expect_text path=overview_metadata_count "0"
 expect_text path=overview_total "1,206"
 sleep_frames 60
 snapshot polish-overview
+click path=tags_tab
+click path=find_tag_name
+text "environment"
+click path=find_tag_value
+text "staging"
+expect_text path=tags_by_count "Resources ↓"
+snapshot polish-tags
+key enter
+expect_text path=active_tags_label "Environment=staging"
+click path=workspace_back
+click path=tags_clear
+click path=overview_tab
+expect_text path=overview_total "1,206"
+click path=overview_name_toggle
+expect_text path=overview_without_benchmarks "1,206"
+expect_text path=overview_benchmark_count "0"
 click path=overview_normal
 expect_text path=overview_total "1,206"
 click path=table_tab
-expect_text path=table_status "1,206 of 1,206 deployed · awsi-bench-* hidden"
-click path=overview_tab
-click path=overview_all
-expect_text path=overview_class "ALL RECORDS"
-click path=table_tab
+expect_text path=table_status "1,206 of 1,206 deployed · awsi-bench- hidden"
+click path=class_all
 expect_text path=table_status "1,206 of 1,206 inventory records"
 click path=overview_tab
+expect_text path=overview_class "RESOURCES"
+expect_text path=overview_deployed_count "1,206"
+click path=overview_name_toggle
 click path=overview_excluded
-expect_text path=overview_class "EXCLUDED"
+expect_text path=overview_class "METADATA"
 expect_text path=overview_total "0"
+expect_text path=overview_deployed_count "1,206"
 click path=table_tab
-expect_text path=table_status "0 of 0 excluded records"
+expect_text path=table_status "0 of 0 metadata records"
+expect_text path=table_empty_title "No matching items"
+expect_text path=detail_heading "RECORD"
 click path=class_unknown
+expect_text path=table_status "0 of 0 unclassified records"
+click path=overview_tab
+expect_text path=overview_class "RESOURCES"
+expect_text path=overview_total "1,206"
+click path=workspace_back
 expect_text path=table_status "0 of 0 unclassified records"
 click path=class_deployed
 expect_text path=table_status "1,206 deployed"

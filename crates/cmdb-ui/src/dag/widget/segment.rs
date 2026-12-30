@@ -46,13 +46,13 @@ pub(crate) fn draw_segment(
 
 #[allow(clippy::arithmetic_side_effects)]
 pub(crate) fn clip_segment(rect: Rect, a: DVec2, b: DVec2, inset: f64) -> Option<(DVec2, DVec2)> {
-    let left = rect.pos.x + inset;
-    let top = rect.pos.y + inset;
-    let right = rect.pos.x + rect.size.x - inset;
-    let bottom = rect.pos.y + rect.size.y - inset;
-    if right < left || bottom < top {
+    if rect.size.x < 2.0 * inset || rect.size.y < 2.0 * inset {
         return None;
     }
+    let left = rect.pos.x + inset;
+    let top = rect.pos.y + inset;
+    let right = rect.pos.x + (rect.size.x - inset);
+    let bottom = rect.pos.y + (rect.size.y - inset);
     if a.x.min(b.x) >= left
         && a.x.max(b.x) <= right
         && a.y.min(b.y) >= top
@@ -100,6 +100,22 @@ pub(crate) fn clip_segment(rect: Rect, a: DVec2, b: DVec2, inset: f64) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fractional_origin_does_not_round_an_exact_fit_out_of_view() {
+        let rect = Rect {
+            pos: dvec2(2.1, 2.1),
+            size: dvec2(10.0, 2.0),
+        };
+        let a = dvec2(4.0, 3.1);
+        let b = dvec2(8.0, 3.1);
+        assert_eq!(clip_segment(rect, a, b, 1.0), Some((a, b)));
+        let narrow = Rect {
+            size: dvec2(10.0, 2.0_f64.next_down()),
+            ..rect
+        };
+        assert_eq!(clip_segment(narrow, a, b, 1.0), None);
+    }
 
     #[test]
     fn stroke_exactly_fitting_one_viewport_axis_remains_visible() {

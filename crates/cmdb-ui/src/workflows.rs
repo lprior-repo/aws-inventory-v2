@@ -468,6 +468,14 @@ impl Workspace {
         };
         for v in &self.views {
             let f = &v.filter;
+            // Keep the v2/v3 file token independent of the displayed class name.
+            let class = match f.class {
+                crate::data::RecordClass::Deployed => "Deployed",
+                crate::data::RecordClass::WithoutBenchmarks => "Hide benchmarks",
+                crate::data::RecordClass::All => "All records",
+                crate::data::RecordClass::Excluded => "Excluded",
+                crate::data::RecordClass::Unknown => "Unclassified",
+            };
             let (k, val) = f.tag.as_ref().map_or(("N".into(), "N".into()), |t| {
                 (
                     format!("S{}", enc(&t.key)),
@@ -498,11 +506,11 @@ impl Workspace {
                         })
                         .collect::<Vec<_>>()
                         .join(";");
-                    format!("\t{}\t{tags}", f.class.label())
+                    format!("\t{class}\t{tags}")
                 } else if f.class == crate::data::RecordClass::Deployed {
                     String::new()
                 } else {
-                    format!("\t{}", f.class.label())
+                    format!("\t{class}")
                 }
             ));
         }

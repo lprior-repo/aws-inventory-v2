@@ -1,0 +1,76 @@
+use super::*;
+use inventory_read::model::ResourceTag;
+
+fn row(tags: &[(&str, &str)]) -> Row {
+    Row {
+        tags: tags
+            .iter()
+            .map(|(key, value)| ResourceTag {
+                key: (*key).into(),
+                value: (*value).into(),
+            })
+            .collect(),
+        ..Row::default()
+    }
+}
+
+fn directory(rows: &[Row]) -> Directory {
+    let mut d = Directory::default();
+    d.replace(rows.iter());
+    d
+}
+
+#[test]
+fn filtering_intersects_name_and_value_without_collapsing_distinct_aws_keys() {
+    let rows = [
+        row(&[
+            ("City", "Göteborg"),
+            ("City", "Göteborg"),
+            ("zone", "Göteborg"),
+        ]),
+        row(&[("City", "Göteborg"), ("city", "GÖTEBORG")]),
+        row(&[("City", "Oslo"), ("", "Göteborg")]),
+    ];
+    let mut d = directory(&rows);
+    d.search(" CI ", " GÖT ", false);
+    let picked = d.entry(0).unwrap();
+    assert_eq!(picked.count, 2);
+    assert_eq!(picked.filter().key, "City");
+    assert_eq!(picked.filter().value.as_deref(), Some("Göteborg"));
+    assert_eq!(d.entry(1).unwrap().name, "city");
+    assert!(d.entry(2).is_none());
+    d.search("", "Göte", false);
+    assert_eq!(d.matches.len(), 3);
+    d.search("city", "missing", false);
+    assert!(d.entry(0).is_none());
+}
+
+#[test]
+fn empty_values_and_equals_signs_drill_by_identity_not_display_text() {
+    let mut d = directory(&[row(&[("a=b", ""), ("a", "b="), ("b", "No value")])]);
+    d.search("", "", true);
+    assert_eq!(d.matches.len(), 1);
+    let filter = d.entry(0).unwrap().filter();
+    assert_eq!(filter.key, "a=b");
+    assert_eq!(filter.value.as_deref(), Some(""));
+    d.search("", "no value", false);
+    assert_eq!(d.entry(0).unwrap().name, "b");
+    d.search("a", "=", false);
+    assert_eq!(d.entry(0).unwrap().value, "b=");
+}
+
+#[test]
+fn the_full_directory_includes_pairs_that_do_not_fit_in_the_overview() {
+    let rows: Vec<_> = (0..1300)
+        .map(|i| row(&[("Project", &format!("name-{i:04}"))]))
+        .collect();
+    let mut d = directory(&rows);
+    d.search("", "1299", false);
+    assert_eq!(d.entry(0).unwrap().value, "name-1299");
+    d.column = Column::Value;
+    d.reverse = true;
+    d.sort();
+    d.search("", "", false);
+    assert_eq!(d.entry(0).unwrap().value, "name-1299");
+    assert_eq!(d.entry(1299).unwrap().value, "name-0000");
+}

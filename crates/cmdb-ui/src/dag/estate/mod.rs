@@ -12,7 +12,7 @@ mod tests;
 use makepad_widgets::*;
 
 use self::model::EstateModel;
-use crate::dag::motion::{Camera, Fade, MAX_STEP};
+use crate::dag::motion::{Camera, Fade, frame_step};
 use crate::dag::view::ViewTransform;
 use crate::dag::widget::paint_style::{
     advance_phase, change_requests_frame, flow_live, keeps_frames, selection_flow,
@@ -168,12 +168,6 @@ pub struct EstateMap {
     chip_page: usize,
 }
 
-fn append_excluded(message: &mut String, excluded: u64) {
-    if excluded > 0 {
-        message.push_str(&format!(" · {excluded} excluded"));
-    }
-}
-
 fn sample_rows(estate: &Estate) -> Vec<crate::data::Row> {
     let connected: std::collections::HashSet<_> =
         estate.edges.iter().flat_map(|e| [&e.from, &e.to]).collect();
@@ -203,8 +197,8 @@ fn estate_message(state: EstateState<'_>, estate: &Estate) -> String {
         EstateState::Loading => "Loading estate…".to_owned(),
         EstateState::EmptyTags(query) => empty_tags(query).to_owned(),
         EstateState::Failed(error) => {
-            let mut message = error.to_owned();
-            append_excluded(&mut message, estate.excluded);
+            let mut message = error.replace(['\r', '\n'], " ");
+            crate::data::append_additional_records(&mut message, estate.excluded);
             message
         }
         EstateState::FailedWithUnverified {
@@ -212,13 +206,14 @@ fn estate_message(state: EstateState<'_>, estate: &Estate) -> String {
             unknown,
             unreadable,
         } => {
-            let mut message = format!("{error} · {unknown} unknown · {unreadable} unreadable");
-            append_excluded(&mut message, estate.excluded);
+            let mut message = error.replace(['\r', '\n'], " ");
+            message.push_str(&format!(" · {unknown} unknown · {unreadable} unreadable"));
+            crate::data::append_additional_records(&mut message, estate.excluded);
             message
         }
         EstateState::Ready if estate.nodes.is_empty() => {
             let mut message = "No deployed resources verified in this snapshot".to_owned();
-            append_excluded(&mut message, estate.excluded);
+            crate::data::append_additional_records(&mut message, estate.excluded);
             message
         }
         EstateState::ReadyWithUnverified {
@@ -228,7 +223,7 @@ fn estate_message(state: EstateState<'_>, estate: &Estate) -> String {
             let mut message = format!(
                 "No deployed resources verified in this snapshot · {unknown} unknown · {unreadable} unreadable"
             );
-            append_excluded(&mut message, estate.excluded);
+            crate::data::append_additional_records(&mut message, estate.excluded);
             message
         }
         EstateState::ReadyWithUnverified {
@@ -236,7 +231,7 @@ fn estate_message(state: EstateState<'_>, estate: &Estate) -> String {
             unreadable,
         } => {
             let mut message = format!("{unknown} unknown · {unreadable} unreadable");
-            append_excluded(&mut message, estate.excluded);
+            crate::data::append_additional_records(&mut message, estate.excluded);
             message
         }
         EstateState::Ready => String::new(),
@@ -454,10 +449,7 @@ impl EstateMap {
     }
 
     fn tick(&mut self, cx: &mut Cx, time: f64) {
-        let dt = self
-            .last_tick
-            .map_or(1.0 / 60.0, |last| (time - last).clamp(0.0, MAX_STEP));
-        self.last_tick = Some(time);
+        let dt = frame_step(&mut self.last_tick, time);
         let moving = self.camera.is_active();
         if moving {
             let stepped = self.camera.step(self.view, self.map_rect, dt);

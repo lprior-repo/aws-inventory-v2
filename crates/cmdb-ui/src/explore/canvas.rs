@@ -35,6 +35,10 @@ pub fn is_stack(id: &str) -> bool {
     id.starts_with(STACK_PREFIX)
 }
 
+pub fn is_relationship(edge: &Edge) -> bool {
+    !is_stack(&edge.from) && !is_stack(&edge.to)
+}
+
 pub fn click_action(id: &str) -> NodeAction {
     NodeAction::Select(id.to_owned())
 }
@@ -84,17 +88,16 @@ pub fn drawn(view: &View) -> (Graph, Marks) {
     let graph = Graph {
         nodes,
         edges,
+        truncated: view.truncated,
+        postgres_fallback: view.postgres_fallback,
+        tags_truncated: view.tags_truncated,
         ..Graph::default()
     };
     (graph, marks)
 }
 
 pub fn seed_hood(graph: &Graph, root: &Row) -> Hood {
-    let mut hood = Hood::from_loaded(graph).unwrap_or_else(|| Hood {
-        root: root.key.clone(),
-        ..Hood::default()
-    });
-    hood.root = root.key.clone();
+    let mut hood = Hood::for_root(graph, &root.key);
     if !hood.nodes.iter().any(|node| node.id == root.key) {
         hood.nodes.insert(
             0,
@@ -264,6 +267,7 @@ mod tests {
                 relation: "uses".to_owned(),
                 source: "model".to_owned(),
             }],
+            ..View::default()
         };
 
         let (graph, marks) = drawn(&view);

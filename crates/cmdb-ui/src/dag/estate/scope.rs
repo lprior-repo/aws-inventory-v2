@@ -37,9 +37,7 @@ pub fn service_chips(window: &[ServiceEntry]) -> Vec<ServiceChip> {
             } else {
                 service.name.clone()
             };
-            if service.excluded > 0 {
-                text.push_str(&format!(" · {} excluded", service.excluded));
-            }
+            crate::data::append_additional_records(&mut text, service.excluded as u64);
             if service.unknown > 0 {
                 text.push_str(&format!(" · {} unknown", service.unknown));
             }
@@ -148,7 +146,7 @@ mod tests {
             service_chips(&[service])
                 .first()
                 .map(|chip| chip.text.as_str()),
-            Some("S3 · 7 excluded")
+            Some("S3 · 7 metadata records")
         );
     }
 

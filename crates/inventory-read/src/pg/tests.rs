@@ -531,6 +531,18 @@ async fn postgres_limits_operator_hints_to_recognized_latest_observations() -> T
     let cases = [
         (
             "failed",
+            "scope-failure:v1:service_error",
+            Some(ScopeIssue::ServiceError),
+        ),
+        (
+            "failed",
+            "scope-failure:v1:not_found",
+            Some(ScopeIssue::NotFound),
+        ),
+        ("failed", "scope-failure:v1:not_found:secret-detail", None),
+        ("complete", "scope-failure:v1:service_error", None),
+        (
+            "failed",
             "transport: API executor error: API execution budget exhausted: transient: AWS service failure: Retryable (InternalFailure)",
             Some(ScopeIssue::ServiceError),
         ),
@@ -571,6 +583,11 @@ async fn postgres_limits_operator_hints_to_recognized_latest_observations() -> T
         ),
         (
             "unobserved",
+            inventory_engine::inventory::WorkSpec::REGION_UNAVAILABLE_DETAIL,
+            Some(ScopeIssue::NoEndpoint),
+        ),
+        (
+            "unobserved",
             "The system resolver returned no address for the AWS service endpoint",
             Some(ScopeIssue::Dns),
         ),
@@ -607,6 +624,7 @@ async fn postgres_limits_operator_hints_to_recognized_latest_observations() -> T
     let mut snapshot = reader.snapshot().await?;
     let report = snapshot.scope_freshness(100, cases.len()).await?;
     assert_eq!(report.scopes.len(), cases.len());
+    assert_eq!(report.issue_counts.skipped_regions, 2);
     for (scope, (_, _, expected)) in report.scopes.iter().zip(cases) {
         assert_eq!(scope.sweep_id, "b");
         assert_eq!(scope.issue, expected, "{}", scope.operation);
@@ -776,6 +794,8 @@ async fn postgres_roundtrips_only_allowlisted_scope_failure_reasons_and_legacy_d
     let mut snapshot = reader.snapshot().await?;
     let report = snapshot.scope_freshness(100, cases.len()).await?;
     assert_eq!(report.scopes.len(), cases.len());
+    assert_eq!(report.issue_counts.access_denied, 2);
+    assert_eq!(report.issue_counts.setup_required, 2);
     for (scope, (_, _, expected_reason, expected_code)) in report.scopes.iter().zip(cases) {
         assert_eq!(scope.failure_reason, expected_reason, "{}", scope.operation);
         assert_eq!(scope.provider_code, expected_code, "{}", scope.operation);
@@ -794,7 +814,7 @@ async fn postgres_roundtrips_only_allowlisted_scope_failure_reasons_and_legacy_d
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_filters_excluded_and_dns_failures_by_latest_canonical_details() -> TestResult {
-    use crate::model::{ScopeFreshnessQuery, ScopeIssue, ScopeOutcomeSelection};
+    use crate::model::{ScopeFreshnessQuery, ScopeIssue, ScopeIssueCounts, ScopeOutcomeSelection};
     use inventory_engine::inventory::WorkSpec;
 
     const CACHED_DNS: &str =
@@ -860,7 +880,63 @@ async fn postgres_filters_excluded_and_dns_failures_by_latest_canonical_details(
         ),
         ("OverrideDns", "old", "unobserved", direct_dns.as_str(), 90),
         ("DnsTarget", "new", "unobserved", CACHED_DNS, 100),
-        ("DnsOther", "new", "unobserved", direct_dns.as_str(), 110),
+        ("DnsOther", "new", "unobserved", "scope-failure:v1:dns", 110),
+        (
+            "EndpointSuffix",
+            "new",
+            "unobserved",
+            "AWS service has no reviewed endpoint in this Region: suffix",
+            120,
+        ),
+        (
+            "Setup",
+            "new",
+            "inaccessible",
+            "scope-failure:v1:prerequisite",
+            130,
+        ),
+        (
+            "Denied",
+            "new",
+            "inaccessible",
+            "scope-failure:v1:denied",
+            140,
+        ),
+        (
+            "DeniedCode",
+            "new",
+            "inaccessible",
+            "scope-failure:v1:denied:AccessDeniedException",
+            150,
+        ),
+        (
+            "Other",
+            "new",
+            "inaccessible",
+            "unknown private-sentinel",
+            160,
+        ),
+        (
+            "MismatchedCode",
+            "new",
+            "inaccessible",
+            "scope-failure:v1:denied:OptInRequired",
+            170,
+        ),
+        (
+            "SetupWrongOutcome",
+            "new",
+            "partial",
+            "scope-failure:v1:prerequisite",
+            180,
+        ),
+        (
+            "DeniedWrongOutcome",
+            "new",
+            "failed",
+            "scope-failure:v1:denied",
+            190,
+        ),
     ];
     for (operation, sweep, outcome, detail, observed_at) in cases {
         sqlx::query(
@@ -878,17 +954,27 @@ async fn postgres_filters_excluded_and_dns_failures_by_latest_canonical_details(
     sqlx::query(
         "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at,detail)
         VALUES ('new',$1,'complete',81,NULL),('new',$2,'unobserved',91,'unknown later detail'),
-        ('old',$3,'complete',95,NULL)",
+        ('old',$3,'complete',95,NULL),('old',$4,'inaccessible',135,'scope-failure:v1:denied')",
     )
     .bind(key("OverrideExcluded")?)
     .bind(key("OverrideDns")?)
     .bind(key("DnsTarget")?)
+    .bind(key("Other")?)
     .execute(&writer)
     .await?;
 
     let reader = Database::open(database.url()).await?;
     let mut snapshot = reader.snapshot().await?;
     let all = snapshot.scope_freshness(500, cases.len()).await?;
+    assert_eq!(
+        all.issue_counts,
+        ScopeIssueCounts {
+            skipped_regions: 1,
+            dns_failures: 4,
+            setup_required: 1,
+            access_denied: 2,
+        }
+    );
     let excluded = snapshot
         .scope_freshness_matching(
             500,
@@ -949,6 +1035,7 @@ async fn postgres_filters_excluded_and_dns_failures_by_latest_canonical_details(
         .await?;
     assert_eq!(older.matching_scopes, 2);
     assert_eq!(older.counts, all.counts);
+    assert_eq!(older.issue_counts, all.issue_counts);
     let [oldest] = older.scopes.as_slice() else {
         return Err("expected the first matching DNS failure".into());
     };
@@ -972,7 +1059,16 @@ async fn postgres_filters_excluded_and_dns_failures_by_latest_canonical_details(
     assert_eq!(target.age_ms, 400);
     assert_eq!(target.complete_age_ms, Some(405));
     assert_eq!(searched.counts, all.counts);
+    assert_eq!(searched.issue_counts, all.issue_counts);
+
+    let empty = snapshot
+        .scope_freshness_matching_before(500, 1, &ScopeFreshnessQuery::default(), Some(10))
+        .await?;
+    assert_eq!(empty.matching_scopes, 0);
+    assert!(empty.scopes.is_empty());
+    assert_eq!(empty.issue_counts, all.issue_counts);
     let wire = serde_json::to_value(&all)?;
+    assert!(wire.get("issue_counts").is_none());
     assert!(!wire.to_string().contains("private-sentinel"));
     assert!(
         wire.get("scopes")

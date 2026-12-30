@@ -48,18 +48,18 @@ impl ExploreGraph {
 
     pub fn absorb_page(&mut self, stack_id: &str, page: &Hood) -> Merge {
         let mut result = Merge::default();
-        let incoming = self.unheld(&page.nodes);
-
-        let room = admit(self.nodes.len(), incoming, MAX_HELD);
-        if room < incoming {
-            result.limit_reached = true;
-            self.truncated = true;
-        }
         let Some(stack) = self.stacks.get(stack_id) else {
             return result;
         };
         let root = stack.root.clone();
         let kind = stack.kind.clone();
+        self.merge_coverage(page);
+        let incoming = self.unheld(&page.nodes);
+        let room = admit(self.nodes.len(), incoming, MAX_HELD);
+        if room < incoming {
+            result.limit_reached = true;
+            self.truncated = true;
+        }
         let rows: Vec<_> = page
             .nodes
             .iter()
@@ -265,7 +265,11 @@ mod tests {
             .expect("page past the loaded 24");
         assert_eq!(first.offset, 24);
         assert_eq!(first.limit, PAGE_SIZE);
-        graph.absorb_page(stack_id(), &page(24, 6));
+        let mut next = page(24, 6);
+        next.postgres_fallback = true;
+        next.truncated = true;
+        next.tags_truncated = true;
+        graph.absorb_page(stack_id(), &next);
         assert!(graph.next_page(stack_id()).is_none(), "total reached");
         assert_eq!(
             stack_count(&graph),
@@ -274,6 +278,8 @@ mod tests {
         );
         unfold_all(&mut graph);
         assert_eq!(stack_count(&graph), None, "the stack goes once it is empty");
+        let (drawn, _) = crate::explore::canvas::drawn(&graph.visible());
+        assert!(drawn.postgres_fallback && drawn.truncated && drawn.tags_truncated);
     }
 
     #[test]

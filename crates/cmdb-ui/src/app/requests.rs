@@ -30,7 +30,7 @@ impl App {
                     table.apply_more(cx, &filter, Vec::new(), false, Some(error))
                 });
             if accepted {
-                self.sync_overview_rows(cx);
+                self.sync_inventory_panels(cx);
             }
         }
     }
@@ -93,7 +93,7 @@ impl App {
             }
             self.reset_copy_feedback(cx);
         }
-        self.sync_overview_rows(cx);
+        self.sync_inventory_panels(cx);
         self.refresh(cx);
         accepted
     }

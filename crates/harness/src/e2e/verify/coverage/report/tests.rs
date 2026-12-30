@@ -21,6 +21,9 @@ fn given_persisted_failure_details_when_read_then_only_valid_codes_are_reported(
         (Some("Prefix: x"), "Prefix"),
         (Some("denied: access denied: private"), "denied"),
         (Some("scope-failure:v1:decode"), "decode"),
+        (Some("scope-failure:v1:service_error"), "service_error"),
+        (Some("scope-failure:v1:not_found"), "not_found"),
+        (Some("scope-failure:v1:service_error:private"), "unknown"),
         (Some("scope-failure:v1:denied"), "denied"),
         (
             Some("scope-failure:v1:denied:AccessDeniedException"),

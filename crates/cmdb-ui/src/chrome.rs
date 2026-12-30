@@ -113,7 +113,7 @@ impl FacetControls {
 type RecordClassControls = (
     &'static [LiveId],
     &'static [LiveId],
-    &'static [LiveId],
+    Option<&'static [LiveId]>,
     crate::data::RecordClass,
 );
 
@@ -121,31 +121,31 @@ pub(crate) const RECORD_CLASSES: [RecordClassControls; 5] = [
     (
         ids!(class_normal),
         ids!(class_normal_mark),
-        ids!(overview_normal),
+        Some(ids!(overview_normal)),
         crate::data::RecordClass::WithoutBenchmarks,
     ),
     (
         ids!(class_all),
         ids!(class_all_mark),
-        ids!(overview_all),
+        None,
         crate::data::RecordClass::All,
     ),
     (
         ids!(class_deployed),
         ids!(class_deployed_mark),
-        ids!(overview_deployed),
+        Some(ids!(overview_deployed)),
         crate::data::RecordClass::Deployed,
     ),
     (
         ids!(class_excluded),
         ids!(class_excluded_mark),
-        ids!(overview_excluded),
+        Some(ids!(overview_excluded)),
         crate::data::RecordClass::Excluded,
     ),
     (
         ids!(class_unknown),
         ids!(class_unknown_mark),
-        ids!(overview_unknown),
+        Some(ids!(overview_unknown)),
         crate::data::RecordClass::Unknown,
     ),
 ];
@@ -218,14 +218,26 @@ pub(crate) fn sync_chrome(ui: &WidgetRef, cx: &mut Cx, expanded_tags: Option<&st
         }
         for (index, &(button, mark, row)) in controls.chips.iter().enumerate() {
             let option = shown.get(index);
-            ui.widget(cx, row).set_visible(cx, option.is_some());
-            write_chip(
-                ui.widget(cx, button),
-                ui.widget(cx, mark),
-                cx,
-                option.map(|(value, count)| (value.as_str(), controls.facet, *count)),
-                active,
-            );
+            let row = ui.widget(cx, row);
+            row.set_visible(cx, option.is_some());
+            let button = ui.widget(cx, button);
+            button.set_visible(cx, option.is_some());
+            if let Some((value, count)) = option {
+                let count_button = row.button(cx, ids!(facet_count));
+                count_button.set_visible(cx, count.is_some());
+                if let Some(count) = count {
+                    count_button.set_text(cx, &cmdb_ui::naming::grouped(*count));
+                }
+                if controls.facet == Facet::Kind {
+                    let mut name = String::new();
+                    cmdb_ui::naming::write_friendly_kind(value, &mut name);
+                    button.set_text(cx, &name);
+                } else {
+                    button.set_text(cx, value);
+                }
+            }
+            let selected = option.is_some_and(|(value, _)| active == Some(value.as_str()));
+            set_chip_selection(button, ui.widget(cx, mark), cx, selected);
         }
     }
     for &(button, mark, window) in &CHANGED_CHIPS {
@@ -296,10 +308,6 @@ fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
     );
     let unfiltered = state.filter == Filter::initial() && state.changed == ChangedWithin::Any;
     let restricted = crate::data::deployed_only();
-    if restricted {
-        ui.label(cx, ids!(isolated_caption))
-            .set_text(cx, "ISOLATED");
-    }
     for row in [
         ids!(class_all_row),
         ids!(class_unknown_row),
@@ -308,25 +316,47 @@ fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
         ui.widget(cx, row).set_visible(cx, !restricted);
     }
     for (button, mark, overview, class) in RECORD_CLASSES {
-        ui.widget(cx, overview)
-            .set_visible(cx, !restricted || class.is_deployment_scope());
         let (active, label) = record_class_selection(class, state.filter.class);
         set_chip_selection(ui.widget(cx, button), ui.widget(cx, mark), cx, active);
-        ui.widget(cx, overview).set_text(cx, &label);
+        if let Some(overview) = overview {
+            let control = ui.widget(cx, overview);
+            // Overview owns Unclassified visibility from the snapshot totals.
+            if class != crate::data::RecordClass::Unknown {
+                control.set_visible(cx, !restricted || class.is_deployment_scope());
+            }
+            if class == crate::data::RecordClass::Deployed
+                && state.filter.class.is_deployment_scope()
+            {
+                control.set_text(cx, "✓ Resources");
+            } else {
+                control.set_text(cx, &label);
+            }
+        }
     }
+    ui.label(cx, ids!(detail_heading)).set_text(
+        cx,
+        if state.filter.class.is_deployment_scope() {
+            "RESOURCE"
+        } else {
+            "RECORD"
+        },
+    );
     ui.label(cx, ids!(overview_class)).set_text(
         cx,
-        &if state.filter.class == crate::data::RecordClass::WithoutBenchmarks {
-            "DEPLOYED".to_owned()
-        } else {
-            state.filter.class.label().to_uppercase()
+        match state.filter.class {
+            crate::data::RecordClass::Deployed | crate::data::RecordClass::WithoutBenchmarks => {
+                "RESOURCES"
+            }
+            crate::data::RecordClass::Excluded => "METADATA",
+            crate::data::RecordClass::Unknown => "UNCLASSIFIED",
+            crate::data::RecordClass::All => "ALL",
         },
     );
     let reset = ui.widget(cx, ids!(all_button));
     reset.set_text(
         cx,
         if unfiltered {
-            "All resources"
+            "No filters applied"
         } else {
             "Clear filters"
         },
@@ -347,34 +377,6 @@ pub(crate) fn chip_value(
     )
     .into_iter()
     .nth(index)
-}
-
-fn chip_text(value: &str, facet: Facet, count: Option<u64>) -> String {
-    let mut text = String::new();
-    match facet {
-        Facet::Kind => cmdb_ui::naming::write_friendly_kind(value, &mut text),
-        Facet::Account | Facet::Region => text.push_str(value),
-    }
-    if let Some(count) = count {
-        text.push_str(" · ");
-        text.push_str(&cmdb_ui::naming::grouped(count));
-    }
-    text
-}
-
-fn write_chip(
-    button: WidgetRef,
-    mark: WidgetRef,
-    cx: &mut Cx,
-    value: Option<(&str, Facet, Option<u64>)>,
-    active: Option<&str>,
-) {
-    button.set_visible(cx, value.is_some());
-    if let Some((name, facet, count)) = value {
-        button.set_text(cx, &chip_text(name, facet, count));
-    }
-    let selected = value.is_some_and(|(name, _, _)| active == Some(name));
-    set_chip_selection(button, mark, cx, selected);
 }
 
 fn set_chip_selection(mut button: WidgetRef, mark: WidgetRef, cx: &mut Cx, selected: bool) {
@@ -577,10 +579,10 @@ fn tag_observation_summary(row: &Row) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        chip_text, displayed_options, format_utc_millis, last_changed_text,
-        tag_observation_summary, tag_summary,
+        displayed_options, format_utc_millis, last_changed_text, tag_observation_summary,
+        tag_summary,
     };
-    use crate::data::{Facet, Row};
+    use crate::data::Row;
 
     #[test]
     fn only_the_selected_record_class_is_checked_and_labelled() {
@@ -668,18 +670,5 @@ mod tests {
             "2024-02-29T00:00:00.123Z · 3 hours ago"
         );
         assert_eq!(last_changed_text(None, now), "not recorded");
-    }
-
-    #[test]
-    fn chip_labels_carry_the_count_and_friendly_kinds() {
-        assert_eq!(chip_text("prod", Facet::Account, Some(12)), "prod · 12");
-        assert_eq!(
-            chip_text("us-east-1", Facet::Region, Some(1_204)),
-            "us-east-1 · 1,204"
-        );
-        assert_eq!(chip_text("prod", Facet::Account, None), "prod");
-        let kind = chip_text("AWS::EC2::VPC", Facet::Kind, Some(3));
-        assert!(kind.ends_with(" · 3"), "{kind}");
-        assert!(!kind.contains("AWS::"), "{kind}");
     }
 }

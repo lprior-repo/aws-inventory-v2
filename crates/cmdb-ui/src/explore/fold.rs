@@ -38,6 +38,9 @@ impl ExploreGraph {
         self.pinned.clear();
         self.trail.clear();
         self.truncated = false;
+        self.query_truncated = false;
+        self.postgres_fallback = false;
+        self.tags_truncated = false;
         self.at_limit = false;
         self.root = Some(hood.root.clone());
         self.merge(hood);
@@ -55,7 +58,7 @@ impl ExploreGraph {
             self.truncated = true;
         }
         let mut held_room = held_room;
-        self.truncated |= hood.truncated;
+        self.merge_coverage(hood);
         self.expanded.insert(hood.root.clone());
         self.release(root);
 

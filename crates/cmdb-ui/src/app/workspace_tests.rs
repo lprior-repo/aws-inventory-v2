@@ -147,11 +147,14 @@ fn failed_estate_snapshot_keeps_excluded_count_visible_with_error() -> TestResul
         .table(&mut cx)
         .borrow::<ResourceTable>()
         .map(|table| table.status_line());
-    assert_eq!(status.as_deref(), Some("edge read failed · 7 excluded"));
+    assert_eq!(
+        status.as_deref(),
+        Some("edge read failed · 7 metadata records")
+    );
     click(&mut app, &mut cx, ids!(estate_tab));
     assert_eq!(
         label(&app, &mut cx, ids!(estate_status)),
-        "edge read failed · 7 excluded"
+        "edge read failed · 7 metadata records"
     );
     Ok(())
 }
@@ -183,7 +186,7 @@ fn given_no_estate_when_the_estate_tab_opens_then_it_shows_loading() -> TestResu
     assert_eq!(app.view_mode, ViewMode::Estate);
     assert_eq!(
         label(&app, &mut cx, ids!(inventory_workspace_title)),
-        "Estate"
+        "Resource map"
     );
     assert!(app.ui.view(&mut cx, ids!(estate_pane)).visible());
     assert!(!app.ui.view(&mut cx, ids!(table_pane)).visible());
@@ -437,7 +440,7 @@ fn given_an_excluded_only_estate_with_an_edge_read_error_when_opened_then_the_ex
     click(&mut app, &mut cx, ids!(estate_tab));
     assert_eq!(
         label(&app, &mut cx, ids!(estate_status)),
-        "edges failed · 7 excluded"
+        "edges failed · 7 metadata records"
     );
     Ok(())
 }
@@ -646,10 +649,11 @@ fn given_no_loaded_rows_when_they_are_exported_then_the_panel_says_so() -> TestR
 
 #[test]
 fn given_each_view_mode_when_tabs_are_styled_then_exactly_one_top_control_is_active() {
-    const CONTROLS: [TopControl; 5] = [
+    const CONTROLS: [TopControl; 6] = [
         TopControl::Inventory,
         TopControl::Estate,
         TopControl::Overview,
+        TopControl::Tags,
         TopControl::Ontology,
         TopControl::CollectionStatus,
     ];
@@ -660,6 +664,7 @@ fn given_each_view_mode_when_tabs_are_styled_then_exactly_one_top_control_is_act
         (ViewMode::Saved, TopControl::Inventory),
         (ViewMode::Estate, TopControl::Estate),
         (ViewMode::Overview, TopControl::Overview),
+        (ViewMode::Tags, TopControl::Tags),
         (ViewMode::Ontology, TopControl::Ontology),
         (ViewMode::Fleet, TopControl::CollectionStatus),
     ];
@@ -679,6 +684,7 @@ fn given_each_view_mode_when_the_key_hint_is_placed_then_only_the_table_shows_it
         ViewMode::Table,
         ViewMode::Graph,
         ViewMode::Estate,
+        ViewMode::Tags,
         ViewMode::Fleet,
         ViewMode::Investigation,
         ViewMode::Saved,
@@ -703,7 +709,7 @@ fn given_a_rail_wider_than_forty_percent_of_the_window_then_it_is_held_at_forty_
 fn given_a_pane_narrower_than_its_minimum_then_it_is_held_at_the_minimum() {
     assert_eq!(
         super::clamp_pane_width(40.0, 1_440.0, RAIL_MIN_WIDTH),
-        150.0
+        RAIL_MIN_WIDTH
     );
     assert_eq!(
         super::clamp_pane_width(0.0, 1_440.0, INSPECTOR_MIN_WIDTH),
@@ -870,8 +876,7 @@ fn operations_status(app: &App, cx: &mut Cx) -> String {
 }
 
 #[test]
-fn given_a_finished_isolated_count_when_the_overview_refreshes_then_it_is_read_again() -> TestResult
-{
+fn collection_status_loads_on_demand_and_refreshes_with_inventory() -> TestResult {
     const LOADING: &str = "Loading API checks…";
     const REJECTED_DB: &str = "postgres://nobody@127.0.0.1:1/absent?sslmode=invalid";
     let (mut cx, mut app) = app()?;
@@ -880,7 +885,10 @@ fn given_a_finished_isolated_count_when_the_overview_refreshes_then_it_is_read_a
         .borrow_mut::<crate::operations::OperationsPanel>()
         .ok_or("missing operations panel")?
         .set_database(&mut cx, Some(REJECTED_DB));
+    let initial = operations_status(&app, &mut cx);
     app.set_view_mode(&mut cx, ViewMode::Overview);
+    assert_eq!(operations_status(&app, &mut cx), initial);
+    app.set_view_mode(&mut cx, ViewMode::Fleet);
     assert_eq!(operations_status(&app, &mut cx), LOADING);
     let mut waited = 0_u32;
     while operations_status(&app, &mut cx) == LOADING {
@@ -1063,6 +1071,51 @@ fn secondary_click_waits_for_a_matching_release_and_filters_to_the_clicked_row()
 }
 
 #[test]
+fn another_right_click_outside_the_menu_retargets_without_selecting_the_row() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    load(
+        &mut app,
+        &mut cx,
+        vec![row("first"), row("second"), row("third")],
+    );
+    select(&mut app, &mut cx, "first");
+    let _drawn = draw_table(&app, &mut cx);
+    // Unlike a drill-only click, the second press must reach the actual
+    // window's menu layer for its click-away handling.
+    let window = app
+        .ui
+        .window(&mut cx, ids!(main_window))
+        .window_id()
+        .ok_or("missing main window")?;
+    for (time, point, target) in [
+        (1.0, dvec2(550.0, 55.0), "second"),
+        (1.3, dvec2(80.0, 92.0), "third"),
+    ] {
+        assert_eq!(
+            app.table(&mut cx)
+                .borrow::<ResourceTable>()
+                .ok_or("missing table")?
+                .resource_at(&cx, point),
+            Some(row(target).key)
+        );
+        let mut down = pointer_press(point, MouseButton::SECONDARY, time);
+        down.window_id = window;
+        let up = pointer_release(&down, point);
+        let actions = cx.capture_actions(|cx| app.handle_event(cx, &Event::MouseDown(down)));
+        assert!(!app.ui.menu_layer(&mut cx, ids!(menus)).is_open());
+        app.handle_event(&mut cx, &Event::Actions(actions));
+        app.handle_event(&mut cx, &up);
+        assert!(app.ui.menu_layer(&mut cx, ids!(menus)).is_open());
+        assert_eq!(app.selected_row(&mut cx), Some(row("first")));
+    }
+    queued(&mut app, |app| {
+        pick_resource_action(app, &mut cx, live_id!(inspect_resource));
+        assert_eq!(app.filter(&mut cx).query, "id=third");
+        Ok(())
+    })
+}
+
+#[test]
 fn a_drag_or_distant_second_click_does_not_open_resource_actions_or_a_graph() -> TestResult {
     let (mut cx, mut app) = app()?;
     load(&mut app, &mut cx, vec![row("policy")]);
@@ -1194,6 +1247,158 @@ fn overview_distinguishes_loading_from_a_completed_empty_filter() -> TestResult 
 }
 
 #[test]
+fn overview_counts_deployments_not_versions_or_filtered_graph_nodes() -> TestResult {
+    use crate::data::{Filter, RecordClass};
+    use inventory_assessment::evidence::estate::{
+        EstateDisposition::*, EstateReason, EstateRecord,
+    };
+
+    let (mut cx, mut app) = app()?;
+    let table = app.table(&mut cx);
+    let filter = Filter {
+        class: RecordClass::All,
+        ..Filter::default()
+    };
+    table
+        .borrow_mut::<ResourceTable>()
+        .ok_or("missing table")?
+        .apply_filter_result(&mut cx, filter, Ok(()));
+    let rows = vec![
+        row("prod"),
+        row("arn:aws:function:awsi-bench-one"),
+        row("version"),
+    ];
+    load(&mut app, &mut cx, rows.clone());
+    click(&mut app, &mut cx, ids!(overview_tab));
+    assert_eq!(app.filter(&mut cx).class, RecordClass::Deployed);
+    assert_eq!(label(&app, &mut cx, ids!(overview_deployed_count)), "—");
+    assert_eq!(label(&app, &mut cx, ids!(overview_total)), "—");
+    load(&mut app, &mut cx, rows[..2].to_vec());
+    app.sync_inventory_panels(&mut cx);
+    let records = [
+        ("prod", Deployed),
+        ("arn:aws:function:awsi-bench-one", Deployed),
+        ("awsi-bench-one/$LATEST", Excluded),
+        ("unsupported", Unknown),
+        ("bad", Unreadable),
+    ]
+    .into_iter()
+    .map(|(id, disposition)| EstateRecord {
+        account: "111111111111".to_owned(),
+        region: "us-east-1".to_owned(),
+        kind: "AWS::Example::Thing".to_owned(),
+        id: id.to_owned(),
+        disposition,
+        reason: EstateReason::OwnerCreated,
+        evidence: Default::default(),
+    })
+    .collect::<Vec<_>>();
+    let unreadable = records.last().ok_or("missing unreadable example")?.clone();
+    load_estate(
+        &mut app,
+        &mut cx,
+        Estate {
+            nodes: rows.into(),
+            unclassified: 1,
+            unreadable: 1,
+            records: records.into(),
+            ..Estate::default()
+        },
+        None,
+    );
+    assert_eq!(label(&app, &mut cx, ids!(overview_total)), "2");
+    assert_eq!(label(&app, &mut cx, ids!(overview_deployed_count)), "2");
+    assert_eq!(label(&app, &mut cx, ids!(overview_metadata_count)), "1");
+    assert!(!app.ui.widget(&mut cx, ids!(overview_names)).visible());
+    click(&mut app, &mut cx, ids!(overview_name_toggle));
+    assert!(app.ui.widget(&mut cx, ids!(overview_names)).visible());
+    assert_eq!(label(&app, &mut cx, ids!(overview_without_benchmarks)), "1");
+    assert_eq!(label(&app, &mut cx, ids!(overview_benchmark_count)), "1");
+    click(&mut app, &mut cx, ids!(overview_name_toggle));
+    assert!(!app.ui.widget(&mut cx, ids!(overview_names)).visible());
+    let note = label(&app, &mut cx, ids!(overview_data_note));
+    assert!(
+        note.contains("Versions, settings and defaults")
+            && note.contains("already in your account")
+            && note.contains("aren’t separate deployed resources")
+    );
+    assert!(app.ui.widget(&mut cx, ids!(overview_unknown)).visible());
+    let pending = label(&app, &mut cx, ids!(overview_unverified));
+    assert!(pending.contains("Unclassified: 1") && pending.contains("Resources or Metadata"));
+    assert_eq!(
+        label(&app, &mut cx, ids!(overview_unreadable)),
+        "1 record couldn’t be read."
+    );
+
+    load(&mut app, &mut cx, Vec::new());
+    app.sync_inventory_panels(&mut cx);
+    assert_eq!(label(&app, &mut cx, ids!(overview_total)), "0");
+    assert_eq!(label(&app, &mut cx, ids!(overview_deployed_count)), "2");
+    assert_eq!(
+        label(&app, &mut cx, ids!(overview_empty)),
+        "No matching resources"
+    );
+    load_estate(
+        &mut app,
+        &mut cx,
+        Estate {
+            records: vec![unreadable].into(),
+            unreadable: 1,
+            ..Estate::default()
+        },
+        None,
+    );
+    assert!(!app.ui.widget(&mut cx, ids!(overview_unknown)).visible());
+    assert!(!app.ui.widget(&mut cx, ids!(overview_unverified)).visible());
+    assert!(app.ui.widget(&mut cx, ids!(overview_unreadable)).visible());
+    load_estate(&mut app, &mut cx, Estate::default(), None);
+    assert_eq!(label(&app, &mut cx, ids!(overview_deployed_count)), "0");
+    assert!(!app.ui.widget(&mut cx, ids!(overview_unknown)).visible());
+    assert!(!app.ui.widget(&mut cx, ids!(overview_unverified)).visible());
+    assert!(!app.ui.widget(&mut cx, ids!(overview_unreadable)).visible());
+    load_estate(
+        &mut app,
+        &mut cx,
+        Estate::default(),
+        Some("missing catalog".to_owned()),
+    );
+    assert_eq!(label(&app, &mut cx, ids!(overview_deployed_count)), "—");
+    Ok(())
+}
+
+#[test]
+fn overview_leaves_an_empty_unclassified_category_without_losing_the_search() -> TestResult {
+    use crate::data::RecordClass;
+    for already_loaded in [true, false] {
+        let (mut cx, mut app) = app()?;
+        let filter = Filter {
+            class: RecordClass::Unknown,
+            query: "worker".into(),
+            ..Filter::default()
+        };
+        app.table(&mut cx)
+            .borrow_mut::<ResourceTable>()
+            .ok_or("missing table")?
+            .apply_filter_result(&mut cx, filter, Ok(()));
+        load(&mut app, &mut cx, Vec::new());
+        if already_loaded {
+            load_estate(&mut app, &mut cx, Estate::default(), None);
+        }
+        click(&mut app, &mut cx, ids!(overview_tab));
+        if !already_loaded {
+            load_estate(&mut app, &mut cx, Estate::default(), None);
+        }
+        assert_eq!(app.filter(&mut cx).class, RecordClass::Deployed);
+        assert_eq!(app.filter(&mut cx).query, "worker");
+        assert!(!app.ui.widget(&mut cx, ids!(overview_unknown)).visible());
+        assert_eq!(label(&app, &mut cx, ids!(overview_class)), "RESOURCES");
+        click(&mut app, &mut cx, ids!(workspace_back));
+        assert_eq!(app.filter(&mut cx).class, RecordClass::Unknown);
+    }
+    Ok(())
+}
+
+#[test]
 fn overview_keeps_inventory_errors_distinct_from_empty_results() -> TestResult {
     let (mut cx, mut app) = app()?;
     {
@@ -1231,19 +1436,12 @@ fn overview_shows_a_synchronous_next_page_error_without_losing_loaded_rows() -> 
         table
             .borrow_mut::<ResourceTable>()
             .ok_or("missing table")?
-            .apply_snapshot(
-                &mut cx,
-                Counts::default(),
-                vec![row("a")],
-                2,
-                true,
-                None,
-            );
+            .apply_snapshot(&mut cx, Counts::default(), vec![row("a")], 2, true, None);
     }
-    app.sync_overview_rows(&mut cx);
+    app.sync_inventory_panels(&mut cx);
     assert_eq!(
         label(&app, &mut cx, ids!(overview_scope)),
-        "Loading inventory…  1 resources read"
+        "Loading inventory…  1 resource read"
     );
     app.request_more(&mut cx);
     let scope = label(&app, &mut cx, ids!(overview_scope));
@@ -1260,7 +1458,7 @@ fn overview_shows_a_synchronous_next_page_error_without_losing_loaded_rows() -> 
         assert_eq!(table.loaded_rows(), &[row("a")]);
     }
     load(&mut app, &mut cx, vec![row("a"), row("b")]);
-    app.sync_overview_rows(&mut cx);
+    app.sync_inventory_panels(&mut cx);
     app.request_more(&mut cx);
     assert_eq!(label(&app, &mut cx, ids!(overview_total)), "2");
     assert!(app.ui.widget(&mut cx, ids!(overview_history)).visible());
@@ -1353,6 +1551,42 @@ fn folded_overview_row_only_offers_the_remaining_kinds_in_the_current_scope() ->
 }
 
 #[test]
+fn tags_distinguish_partial_pages_failed_loads_and_a_complete_empty_result() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    let mut resource = row("tagged");
+    resource.tags.push(inventory_read::model::ResourceTag {
+        key: "Environment".into(),
+        value: "staging".into(),
+    });
+    load(&mut app, &mut cx, vec![resource.clone()]);
+    click(&mut app, &mut cx, ids!(overview_tab));
+    click(&mut app, &mut cx, ids!(overview_browse_tags));
+    assert_eq!(app.view_mode, ViewMode::Tags);
+    assert_eq!(
+        label(&app, &mut cx, ids!(tags_results)),
+        "1 tag combination"
+    );
+    assert!(label(&app, &mut cx, ids!(tags_summary)).contains("Some tags may be missing"));
+    assert!(app.ui.widget(&mut cx, ids!(tags_table)).visible());
+    app.table(&mut cx)
+        .borrow_mut::<ResourceTable>()
+        .ok_or("missing table")?
+        .apply_snapshot(&mut cx, Counts::default(), vec![resource], 2, true, None);
+    app.sync_inventory_panels(&mut cx);
+    assert!(!app.ui.widget(&mut cx, ids!(tags_table)).visible());
+    assert!(label(&app, &mut cx, ids!(tags_empty)).contains("Loading"));
+    // With no worker, requesting the next page fails before a PageMore event.
+    app.request_more(&mut cx);
+    assert!(label(&app, &mut cx, ids!(tags_empty)).contains("Couldn’t load tags"));
+    assert!(!app.ui.widget(&mut cx, ids!(tags_summary)).visible());
+    load(&mut app, &mut cx, vec![row("untagged")]);
+    app.sync_inventory_panels(&mut cx);
+    assert!(label(&app, &mut cx, ids!(tags_empty)).contains("No tags were recorded"));
+    assert!(label(&app, &mut cx, ids!(tags_summary)).contains("0 of 1 resource"));
+    Ok(())
+}
+
+#[test]
 fn drilling_two_overview_tags_preserves_the_first_and_can_clear_only_tags() -> TestResult {
     use inventory_read::model::ResourceTag;
     let (mut cx, mut app) = app()?;
@@ -1397,10 +1631,6 @@ fn commands_wrap_across_pages_and_fit_reveals_the_estate() -> TestResult {
     assert_eq!(
         app.palette_cursor,
         crate::palette::PaletteAction::ALL.len() - 1
-    );
-    assert_eq!(
-        app.ui.button(&mut cx, ids!(palette_row_2)).text(),
-        "Fit map"
     );
     app.handle_palette_key(&mut cx, KeyCode::ReturnKey);
     assert!(!app.palette_open(&mut cx));

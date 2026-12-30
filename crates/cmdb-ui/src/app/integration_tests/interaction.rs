@@ -39,8 +39,12 @@ fn portable_rejection_hides_unverified_counts_in_the_rendered_app() -> TestResul
         };
 
         app.apply_worker_event(&mut cx, snapshot());
-        let verified_summary = app.ui.label(&mut cx, ids!(summary)).text();
-        assert!(verified_summary.contains("2 resources"));
+        assert!(
+            app.ui
+                .label(&mut cx, ids!(summary))
+                .text()
+                .contains("2 resources")
+        );
         assert!(app.ui.widget(&mut cx, ids!(account_head)).visible());
         assert_eq!(visible_len(&app, &mut cx), 2);
 
@@ -53,7 +57,7 @@ fn portable_rejection_hides_unverified_counts_in_the_rendered_app() -> TestResul
         );
         assert_eq!(
             app.ui.label(&mut cx, ids!(summary)).text(),
-            "Inventory counts unavailable"
+            "Current inventory counts unavailable"
         );
         assert!(!app.ui.widget(&mut cx, ids!(account_head)).visible());
         assert_eq!(visible_len(&app, &mut cx), 0);
@@ -71,10 +75,17 @@ fn portable_rejection_hides_unverified_counts_in_the_rendered_app() -> TestResul
         );
         assert_eq!(
             app.ui.label(&mut cx, ids!(summary)).text(),
-            verified_summary
+            "Current inventory counts unavailable"
         );
         assert!(app.ui.widget(&mut cx, ids!(account_head)).visible());
         assert_eq!(visible_len(&app, &mut cx), 2);
+        app.apply_worker_event(&mut cx, snapshot());
+        assert!(
+            app.ui
+                .label(&mut cx, ids!(summary))
+                .text()
+                .contains("2 resources")
+        );
         shutdown(&mut app, &mut cx);
         Ok(())
     })
@@ -120,19 +131,42 @@ fn facet_chips_and_exact_inputs_use_the_displayed_facet() -> TestResult {
             (ids!(euwest_button), ids!(euwest_mark), "region-a"),
             (ids!(s3_button), ids!(s3_mark), "kind-b"),
         ];
-        for (button, label, count) in [
-            (ids!(prod_button), "account-b", 2),
-            (ids!(staging_button), "account-a", 1),
-            (ids!(useast_button), "region-b", 2),
-            (ids!(euwest_button), "region-a", 1),
-            (ids!(ec2_button), "kind-a", 1),
-            (ids!(s3_button), "kind-b", 1),
-            (ids!(rds_button), "kind-c", 1),
+        for (button, row, label, count) in [
+            (
+                ids!(prod_button),
+                ids!(account_option_0_row),
+                "account-b",
+                2,
+            ),
+            (
+                ids!(staging_button),
+                ids!(account_option_1_row),
+                "account-a",
+                1,
+            ),
+            (
+                ids!(useast_button),
+                ids!(region_option_0_row),
+                "region-b",
+                2,
+            ),
+            (
+                ids!(euwest_button),
+                ids!(region_option_1_row),
+                "region-a",
+                1,
+            ),
+            (ids!(ec2_button), ids!(kind_option_0_row), "kind-a", 1),
+            (ids!(s3_button), ids!(kind_option_1_row), "kind-b", 1),
+            (ids!(rds_button), ids!(kind_option_2_row), "kind-c", 1),
         ] {
-            assert_eq!(
-                app.ui.widget(&mut cx, button).text(),
-                format!("{label} · {count}")
-            );
+            assert_eq!(app.ui.widget(&mut cx, button).text(), label);
+            let count_chip = app
+                .ui
+                .widget(&mut cx, row)
+                .button(&mut cx, ids!(facet_count));
+            assert!(count_chip.visible());
+            assert_eq!(count_chip.text(), count.to_string());
         }
         for (button, mark, label) in chips {
             assert!(!app.ui.widget(&mut cx, mark).visible());
@@ -515,7 +549,7 @@ fn given_saturated_real_intake_when_app_rejects_actions_then_inputs_selection_an
         assert!(!app.ui.check_box(&cx, ids!(tag_value_exact)).active(&cx));
         assert_eq!(
             status(&app, &mut cx),
-            "Database error · inventory worker queue is full · Last loaded snapshot: 2 deployed · 0 excluded · 0 unknown · 0 unreadable"
+            "Database error · inventory worker queue is full · Last loaded snapshot: 2 map entries · 0 metadata records · 0 unknown · 0 unreadable"
         );
         let rejected = expected
             .iter()
@@ -731,7 +765,7 @@ fn reset_control_reflects_active_filters_and_clears_them_together() -> TestResul
         assert!(app.ui.widget(&mut cx, ids!(all_mark)).visible());
         assert_eq!(
             app.ui.button(&mut cx, ids!(all_button)).text(),
-            "All resources"
+            "No filters applied"
         );
         click(&mut app, &mut cx, ids!(detail_kind));
         click(&mut app, &mut cx, ids!(detail_region));
@@ -747,7 +781,7 @@ fn reset_control_reflects_active_filters_and_clears_them_together() -> TestResul
         assert!(app.ui.widget(&mut cx, ids!(all_mark)).visible());
         assert_eq!(
             app.ui.button(&mut cx, ids!(all_button)).text(),
-            "All resources"
+            "No filters applied"
         );
         for mark in [ids!(ec2_mark), ids!(useast_mark)] {
             assert!(!app.ui.widget(&mut cx, mark).visible());

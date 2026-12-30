@@ -135,7 +135,7 @@ fn given_snapshot_refresh_fails_when_the_retained_estate_is_displayed_then_full_
     assert_eq!(data.total_len(), None);
     assert_eq!(
         data.status_line(),
-        "Database error · schema unavailable · Last loaded snapshot: 9 deployed · 2 excluded · 3 unknown · 4 unreadable"
+        "Database error · schema unavailable · Last loaded snapshot: 9 map entries · 2 metadata records · 3 unknown · 4 unreadable"
     );
 }
 
@@ -362,7 +362,7 @@ fn failed_tag_refresh_immediately_after_valid_clears_all_stale_success() {
     );
     assert!(data.loaded_rows().is_empty());
     assert_eq!(data.counts(), None);
-    assert_eq!(data.summary(), "Inventory counts unavailable");
+    assert_eq!(data.summary(), "Current inventory counts unavailable");
     assert!(data.estate().nodes.is_empty());
     assert!(data.visual_graph().nodes.is_empty());
     assert!(data.visual_graph().tag_affiliations.is_empty());
@@ -375,6 +375,19 @@ fn failed_tag_refresh_immediately_after_valid_clears_all_stale_success() {
         data.estate_error()
             .is_some_and(|error| error.contains("failed tag read visible"))
     );
+}
+
+#[test]
+fn rejected_portable_refresh_retires_the_previous_page_request() -> Result<(), &'static str> {
+    let mut data = valid_portable_view();
+    data.replace_page(vec![row("portable")], 2, true);
+    let stale = data.begin_more().ok_or("missing page request")?;
+    apply_portable_error_data(&mut data, "empty portable snapshot".to_owned(), true);
+    assert_eq!(data.inventory_error(), Some("empty portable snapshot"));
+    assert!(!data.apply_more(&stale, vec![row("obsolete")], false, None));
+    assert_eq!(data.loaded_rows(), &[row("portable")]);
+    assert!(!data.has_more());
+    Ok(())
 }
 
 #[test]

@@ -35,7 +35,10 @@ fn menu_case(app: &mut App, cx: &mut Cx) -> TestResult {
     let (initial, filtered) = if deployed_only {
         ("2 deployed", "1 of 2 deployed")
     } else {
-        ("2 deployed · 1 excluded", "1 of 2 deployed · 1 excluded")
+        (
+            "2 deployed · 1 metadata record",
+            "1 of 2 deployed · 1 metadata record",
+        )
     };
     wait_for(app, cx, |app, cx| status(app, cx) == initial)?;
     let before = selected(app, cx).ok_or("no initial selection")?;
@@ -63,6 +66,43 @@ fn menu_case(app: &mut App, cx: &mut Cx) -> TestResult {
         status(app, cx) == filtered && selected(app, cx).is_some_and(|row| row.id == target)
     })?;
     assert!(!app.ui.menu_layer(cx, ids!(menus)).is_open());
+    if !deployed_only {
+        app.open_inventory_filter(
+            cx,
+            Filter {
+                class: RecordClass::All,
+                ..Filter::default()
+            },
+        );
+        wait_for(app, cx, |app, cx| {
+            status(app, cx) == "3 of 3 inventory records"
+        })?;
+        let _all = draw_table(app, cx);
+        let before = selected(app, cx).ok_or("no selection in All")?;
+        let other = if before.id == "alpha" {
+            "beta"
+        } else {
+            "alpha"
+        };
+        let metadata = row_point(app, cx, "excluded")?;
+        pointer_click(
+            app,
+            cx,
+            pointer_press(metadata, MouseButton::SECONDARY, 1.2),
+        );
+        assert!(!app.ui.menu_layer(cx, ids!(menus)).is_open());
+        let point = row_point(app, cx, other)?;
+        pointer_click(app, cx, pointer_press(point, MouseButton::SECONDARY, 1.4));
+        assert!(app.ui.menu_layer(cx, ids!(menus)).is_open());
+        assert_eq!(selected(app, cx), Some(before));
+        pick_resource_action(app, cx, live_id!(inspect_resource));
+        assert_eq!(app.filter(cx).class, RecordClass::All);
+        assert_eq!(app.filter(cx).query, format!("id={other}"));
+        wait_for(app, cx, |app, cx| {
+            status(app, cx) == "1 of 3 inventory records"
+                && selected(app, cx).is_some_and(|row| row.id == other)
+        })?;
+    }
     app.open_inventory_filter(
         cx,
         Filter {

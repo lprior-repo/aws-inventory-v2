@@ -55,15 +55,25 @@ fn classification(error: &SweepError) -> (&'static str, Option<&'static str>) {
             kind: RetryKind::Throttled,
             ..
         }) => ("throttled", None),
-        SweepError::Api(ApiError::Transient(_))
-        | SweepError::Api(ApiError::RetryAfter { .. })
-        | SweepError::Api(ApiError::RetryExhausted { .. }) => ("transport", None),
+        SweepError::Api(ApiError::Transient(message))
+        | SweepError::Api(ApiError::RetryAfter { message, .. })
+        | SweepError::Api(ApiError::RetryExhausted { message, .. }) => {
+            let reason = message.strip_prefix("transient: ").unwrap_or(message);
+            if reason.starts_with("AWS service failure: Retryable (InternalFailure)") {
+                ("service_error", None)
+            } else {
+                ("transport", None)
+            }
+        }
         SweepError::Api(ApiError::Denied(message)) => match provider_code(message, "denied") {
             ("input_shape", _) => ("denied", None),
             classified => classified,
         },
         SweepError::Api(ApiError::Permanent(message)) => match message.as_str() {
             value if value.starts_with("response decode failure:") => ("decode", None),
+            value if value == "HTTP 404 Not Found" || value.starts_with("HTTP 404 Not Found: ") => {
+                ("not_found", None)
+            }
             value => provider_code(value, "unknown"),
         },
         SweepError::Api(ApiError::Prerequisite(_)) => ("prerequisite", None),
@@ -136,6 +146,39 @@ mod tests {
         assert!(!detail(&denied_shape).contains("private parameter"));
         assert!(!detail(&prerequisite).contains("Audit Manager"));
         assert!(!detail(&shape).contains("private parameter"));
+    }
+
+    #[test]
+    fn service_responses_are_not_labeled_as_network_errors_or_saved_verbatim() {
+        for (error, expected) in [
+            (
+                ApiError::RetryExhausted {
+                    kind: RetryKind::Transient,
+                    message: "transient: AWS service failure: Retryable (InternalFailure): private"
+                        .into(),
+                },
+                "service_error",
+            ),
+            (
+                ApiError::Transient(
+                    "network: AWS service failure: Retryable (InternalFailure)".into(),
+                ),
+                "transport",
+            ),
+            (
+                ApiError::Permanent("HTTP 404 Not Found: private".into()),
+                "not_found",
+            ),
+            (
+                ApiError::Permanent("HTTP 404 Not FoundElsewhere: private".into()),
+                "unknown",
+            ),
+        ] {
+            assert_eq!(
+                detail(&SweepError::Api(error)),
+                format!("scope-failure:v1:{expected}")
+            );
+        }
     }
 
     #[test]

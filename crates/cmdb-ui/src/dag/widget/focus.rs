@@ -4,7 +4,7 @@ use super::DagView;
 use super::paint::{RELATIONSHIP_SAME_TIER_BEND, SAME_TIER_BEND};
 use crate::dag::motion::Fade;
 use crate::dag::relations::{EdgeLabel, lineage, relation_labels};
-use crate::dag::view::{LABEL_FIT_SCALE, LARGE_LABEL_FIT_SCALE, MIN_SCALE, ViewTransform};
+use crate::dag::view::{LABEL_FIT_SCALE, LABEL_MIN_SCALE, LARGE_LABEL_FIT_SCALE, ViewTransform};
 
 const LABEL_FIT_NODES: usize = 40;
 const FOCUS_MAX_SCALE: f32 = 1.6;
@@ -37,6 +37,7 @@ impl Focus {
 
 impl DagView {
     pub fn fit_graph(&mut self, cx: &mut Cx) {
+        self.fit_whole = true;
         self.focus_fade.target = 0.0;
         if self.graph.grid_layout() {
             self.dag = crate::dag::layout::DagLayout::grid_for_canvas(&self.graph, self.rect);
@@ -45,6 +46,7 @@ impl DagView {
     }
 
     pub fn fit_around(&mut self, cx: &mut Cx, id: &str) {
+        self.fit_whole = false;
         self.framing_anchor = self.graph.index_of(id);
         self.focus = None;
         self.focus_fade = Fade::default();
@@ -159,14 +161,13 @@ impl DagView {
             .and(self.focus.as_ref())
             .and_then(|focus| self.lineage_bounds(&focus.related));
         let edge_room = if self.detailed_cards
-            || self.graph.edges().is_empty()
-            || (self.presentation == super::Presentation::Evidence
-                && !self.dag.edges().iter().any(|edge| {
-                    self.dag
-                        .rect(edge.from)
-                        .zip(self.dag.rect(edge.to))
-                        .is_some_and(|(from, to)| from.x == to.x)
-                })) {
+            || self.graph.grid_layout()
+            || !self.dag.edges().iter().any(|edge| {
+                self.dag
+                    .rect(edge.from)
+                    .zip(self.dag.rect(edge.to))
+                    .is_some_and(|(from, to)| (from.x - to.x).abs() < 1.0)
+            }) {
             0.0
         } else if self.presentation.relationships() {
             RELATIONSHIP_SAME_TIER_BEND
@@ -206,7 +207,16 @@ impl DagView {
             );
         }
         if !self.presentation.relationships() {
-            return ViewTransform::fit_within(self.rect, width, height, MIN_SCALE);
+            return ViewTransform::fit(self.rect, width, height);
+        }
+        // Opening a dense neighborhood favors legible labels around the root.
+        // An explicit Fit must include the far side even at overview scale.
+        let whole = ViewTransform::fit_within(self.rect, width, height, 0.0);
+        if self.fit_whole
+            || self.presentation == super::Presentation::Evidence
+            || whole.scale >= LABEL_MIN_SCALE
+        {
+            return whole;
         }
         let floor = self.label_floor();
         let focus = self

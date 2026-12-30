@@ -24,7 +24,7 @@ use widget::{draw_empty, item_count, kind_pill_hugs};
 
 use makepad_widgets::*;
 
-use crate::dag::motion::{Fade, MAX_STEP};
+use crate::dag::motion::{Fade, frame_step};
 use crate::dag::view::f32_of;
 use crate::data::{Data, Filter, Row};
 use crate::tips::{TipRequest, label_is_cut_short, row_group_tip};
@@ -171,7 +171,7 @@ script_mod! {
             flow: Down spacing: 10 align: Align{x: 0.5 y: 0.5}
             table_empty_icon := mod.widgets.IconSearch{}
             table_empty_title := Label{
-                text: "No resources match"
+                text: "No matching items"
                 draw_text.color: mod.tokens.text
                 draw_text.text_style: theme.font_title_s
             }
@@ -275,6 +275,9 @@ pub struct ResourceTable {
 impl ResourceTable {
     pub(crate) fn resource_at(&self, cx: &Cx, abs: DVec2) -> Option<String> {
         self.row_hits.iter().find_map(|(area, key)| {
+            if !area.is_valid(cx) {
+                return None;
+            }
             let rect = area.clipped_rect(cx);
             (rect.size.x > 0.0 && rect.size.y > 0.0 && rect.contains(abs)).then(|| key.clone())
         })
@@ -513,11 +516,10 @@ impl ResourceTable {
     }
 
     pub(super) fn tick(&mut self, cx: &mut Cx, time: f64) {
-        let dt = self
-            .last_tick
-            .map_or(1.0 / 60.0, |last| (time - last).clamp(0.0, MAX_STEP));
-        self.last_tick = Some(time);
-        if let (Some(target), Some(y)) = (self.bar_target, self.bar_y) {
+        let dt = frame_step(&mut self.last_tick, time);
+        if dt > 0.0
+            && let (Some(target), Some(y)) = (self.bar_target, self.bar_y)
+        {
             self.bar_y = Some(glide(y, target.pos.y, dt));
         }
         self.hover_fade.step(HOVER_RATE, dt);
@@ -569,7 +571,7 @@ impl ResourceTable {
 
     fn scoped_status(&self) -> String {
         let line = self.data.status_line();
-        if self.data.inventory_error().is_some() {
+        if self.data.is_loading() || self.data.unavailable_reason().is_some() {
             return line;
         }
         match self.changed.label() {
@@ -660,7 +662,7 @@ impl ResourceTable {
     }
 
     pub(crate) fn export_blocked(&self) -> Option<String> {
-        if let Some(error) = self.data.inventory_error() {
+        if let Some(error) = self.data.unavailable_reason() {
             return Some(format!("Nothing copied · {error}"));
         }
         (!self.can_drill() || self.more_pending())
@@ -668,7 +670,7 @@ impl ResourceTable {
     }
 
     pub(crate) fn can_drill(&self) -> bool {
-        !self.data.is_loading() && self.data.inventory_error().is_none()
+        !self.data.is_loading() && self.data.unavailable_reason().is_none()
     }
 
     pub fn selected_row(&self) -> Option<Row> {

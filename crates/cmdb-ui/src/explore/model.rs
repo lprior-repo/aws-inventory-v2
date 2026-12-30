@@ -14,6 +14,8 @@ pub struct Hood {
     pub totals: Vec<GroupTotal>,
     pub totals_partial: bool,
     pub truncated: bool,
+    pub postgres_fallback: bool,
+    pub tags_truncated: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,7 +46,10 @@ pub struct HoodEdge {
 
 impl Hood {
     pub fn from_loaded(graph: &Graph) -> Option<Self> {
-        let root = graph.tag_root.clone()?;
+        Some(Self::for_root(graph, graph.tag_root.as_deref()?))
+    }
+
+    pub(super) fn for_root(graph: &Graph, root: &str) -> Self {
         let nodes = graph
             .nodes
             .iter()
@@ -65,14 +70,16 @@ impl Hood {
                 source: edge.provenance.clone(),
             })
             .collect();
-        Some(Self {
-            root,
+        Self {
+            root: root.to_owned(),
             nodes,
             edges,
             totals: graph.group_totals.clone(),
             totals_partial: graph.group_totals_partial,
             truncated: graph.truncated,
-        })
+            postgres_fallback: graph.postgres_fallback,
+            tags_truncated: graph.tags_truncated,
+        }
     }
 }
 
@@ -142,6 +149,9 @@ pub struct ExploreGraph {
     pub(super) hidden_kinds: BTreeSet<String>,
     pub(super) hidden_relations: BTreeSet<String>,
     pub(super) truncated: bool,
+    pub(super) query_truncated: bool,
+    pub(super) postgres_fallback: bool,
+    pub(super) tags_truncated: bool,
     pub(super) at_limit: bool,
 }
 
@@ -149,6 +159,9 @@ pub struct ExploreGraph {
 pub struct View {
     pub nodes: Vec<ViewNode>,
     pub edges: Vec<ViewEdge>,
+    pub truncated: bool,
+    pub postgres_fallback: bool,
+    pub tags_truncated: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -204,7 +217,13 @@ impl ExploreGraph {
     }
 
     pub fn any_truncated(&self) -> bool {
-        self.truncated
+        self.truncated || self.query_truncated
+    }
+
+    pub(super) fn merge_coverage(&mut self, hood: &Hood) {
+        self.query_truncated |= hood.truncated;
+        self.postgres_fallback |= hood.postgres_fallback;
+        self.tags_truncated |= hood.tags_truncated;
     }
 
     pub fn at_limit(&self) -> bool {
@@ -278,7 +297,13 @@ impl ExploreGraph {
                 source: edge.source.clone(),
             })
             .collect();
-        View { nodes, edges }
+        View {
+            nodes,
+            edges,
+            truncated: self.query_truncated,
+            postgres_fallback: self.postgres_fallback,
+            tags_truncated: self.tags_truncated,
+        }
     }
 
     pub fn legend(&self) -> Legend {
@@ -473,6 +498,8 @@ mod tests {
                 provenance: "model".to_owned(),
             }],
             truncated: true,
+            postgres_fallback: true,
+            tags_truncated: true,
             ..Graph::default()
         };
 
@@ -480,6 +507,8 @@ mod tests {
 
         assert_eq!(hood.root, "k1");
         assert!(hood.truncated);
+        assert!(hood.postgres_fallback);
+        assert!(hood.tags_truncated);
         assert_eq!(
             hood.nodes,
             vec![HoodNode {

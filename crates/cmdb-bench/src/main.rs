@@ -47,6 +47,7 @@ mod sweep {
         mod series;
     }
     mod summary;
+    mod table;
 }
 
 mod pipeline;

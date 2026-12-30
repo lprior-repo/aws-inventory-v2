@@ -17,7 +17,7 @@ sleep_frames 90
 snapshot polish-estate
 click path=table_tab
 click path=collection_status
-expect_text path=outcome_complete_count "1"
+expect_text path=ops_success_count "1"
 sleep_frames 60
 snapshot polish-collection
 click path=table_tab

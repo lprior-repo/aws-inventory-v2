@@ -129,7 +129,7 @@ done
 
 for surface in overview inventory; do
     snapshot="$MAKEPAD_HAL_SNAPSHOTS/deployed-default-$surface.txt"
-    if [[ ! -s "$snapshot" ]] || grep -Eq 'button "(✓ )?(All records|Excluded|Unclassified)"' "$snapshot"; then
+    if [[ ! -s "$snapshot" ]] || grep -Eq 'button "(✓ )?(All|Metadata|Unclassified)"' "$snapshot"; then
         echo "Expected deployed-only controls on $surface" >&2
         exit 1
     fi
@@ -145,6 +145,16 @@ if grep -En 'static_text "(ACCOUNTS|Resource explorer)"' "$map_snapshot"; then
     echo "map focus should hide the facet rail and resource-explorer header" >&2
     exit 1
 fi
+
+for width in wide compact; do
+    snapshot="$MAKEPAD_HAL_SNAPSHOTS/collection-summary-$width.txt"
+    if ! grep -Fq 'button "Technical details"' "$snapshot" ||
+        ! grep -Fq 'button "Reload results"' "$snapshot" ||
+        grep -Eq 'API checks|DNS failures|HTTP 404|sweep-24|DescribeInstances|STORED RECORDS|hidden-sentinel' "$snapshot"; then
+        echo "Expected plain-language collection summary at $width width" >&2
+        exit 1
+    fi
+done
 
 python3 "$fixture/verify-metric-snapshots.py" \
     "$MAKEPAD_HAL_SNAPSHOTS/fleet-compact.txt" \

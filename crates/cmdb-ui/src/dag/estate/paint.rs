@@ -900,8 +900,7 @@ mod segment_visibility_tests {
             })
         );
         assert!(
-            super::label_plate(canvas, centre, 5.0, dvec2(100.01, 20.0), true, |_| true)
-                .is_none()
+            super::label_plate(canvas, centre, 5.0, dvec2(100.01, 20.0), true, |_| true).is_none()
         );
     }
 

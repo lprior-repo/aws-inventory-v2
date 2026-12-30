@@ -49,9 +49,7 @@ mod support {
             root: root.to_owned(),
             nodes,
             edges,
-            totals: Vec::new(),
-            totals_partial: false,
-            truncated: false,
+            ..Hood::default()
         }
     }
 

@@ -318,7 +318,7 @@ fn empty_database_status_is_distinct_from_loading_and_error() {
     );
     assert_eq!(
         data.status_line(),
-        "No deployed resources verified in this snapshot · 3 excluded"
+        "No deployed resources verified in this snapshot · 3 metadata records"
     );
     data.set_error(Some("schema version 13".to_owned()));
     assert!(data.status_line().contains("schema version 13"));
@@ -356,7 +356,7 @@ fn given_inventory_read_error_when_an_estate_is_retained_then_status_marks_its_c
     data.set_error(Some("connection lost".to_owned()));
     assert_eq!(
         data.status_line(),
-        "Database error · connection lost · Last loaded snapshot: 148 deployed · 11,916 excluded · 6 unknown · 3 unreadable"
+        "Database error · connection lost · Last loaded snapshot: 148 map entries · 11,916 metadata records · 6 unknown · 3 unreadable"
     );
 }
 
@@ -380,12 +380,12 @@ fn given_excluded_records_when_inventory_opens_then_status_counts_only_deployed_
     );
     assert_eq!(
         data.status_line(),
-        "148 deployed · 11,916 excluded · 6 unknown · 3 unreadable"
+        "148 deployed · 11,916 metadata records · 6 unknown · 3 unreadable"
     );
     deployed_page(&mut data, 148, 100);
     assert_eq!(
         data.status_line(),
-        "148 deployed · 11,916 excluded · 6 unknown · 3 unreadable · 100 shown"
+        "148 deployed · 11,916 metadata records · 6 unknown · 3 unreadable · 100 shown"
     );
 }
 
@@ -854,7 +854,7 @@ fn summary_names_records_for_each_inventory_class() {
         (RecordClass::All, "inventory record"),
         (RecordClass::Deployed, "resource"),
         (RecordClass::WithoutBenchmarks, "resource"),
-        (RecordClass::Excluded, "excluded record"),
+        (RecordClass::Excluded, "metadata record"),
         (RecordClass::Unknown, "unclassified record"),
     ] {
         let mut data = Data::default();
@@ -868,6 +868,9 @@ fn summary_names_records_for_each_inventory_class() {
                 ..Counts::default()
             });
             let suffix = if count == 1 { "" } else { "s" };
+            if !class.is_deployment_scope() {
+                assert_eq!(data.status_line(), format!("0 of {count} {noun}{suffix}"));
+            }
             assert_eq!(
                 data.summary(),
                 format!("{count} {noun}{suffix} · 0 accounts · 0 Regions · 0 services")

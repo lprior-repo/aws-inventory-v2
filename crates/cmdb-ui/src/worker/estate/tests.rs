@@ -172,6 +172,23 @@ fn given_deployed_rows_when_counting_then_only_deployed_accounts_regions_and_ser
 }
 
 #[test]
+fn api_only_kinds_count_toward_their_actual_estate_service() {
+    let mut rows = vec![
+        row(ACCOUNT, REGION, "AWS::S3::Bucket", "a", "a"),
+        row(ACCOUNT, REGION, "AWS::ApiOnly::S3::Thing", "b", "b"),
+    ];
+    assert_eq!(deployed(rows.clone()).counts().services, 1);
+    rows.push(row(
+        ACCOUNT,
+        REGION,
+        "AWS::ApiOnly::Bedrock::Model",
+        "c",
+        "c",
+    ));
+    assert_eq!(deployed(rows).counts().services, 2);
+}
+
+#[test]
 fn given_more_than_a_page_when_paging_then_every_matching_row_arrives_once_in_order() {
     let rows = (0..1201)
         .map(|index| {

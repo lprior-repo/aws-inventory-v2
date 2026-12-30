@@ -240,6 +240,15 @@ pub struct ScopeOutcomeCounts {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ScopeIssueCounts {
+    /// Checks skipped for lack of a reviewed regional endpoint, not distinct regions.
+    pub skipped_regions: u64,
+    pub dns_failures: u64,
+    pub setup_required: u64,
+    pub access_denied: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ScopeOutcomeSelection {
     #[default]
     All,
@@ -262,6 +271,9 @@ pub struct ScopeFreshnessReport {
     pub total_scopes: u64,
     pub matching_scopes: u64,
     pub counts: ScopeOutcomeCounts,
+    /// Subsets of `counts` across all latest observations, before filtering or paging.
+    #[serde(skip)]
+    pub issue_counts: ScopeIssueCounts,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]

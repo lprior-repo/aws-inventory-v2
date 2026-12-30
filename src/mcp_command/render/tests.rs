@@ -6,7 +6,7 @@ use inventory_core::{
 };
 use inventory_read::{
     Cursor, ResourceHeader,
-    model::{ScopeFreshness, ScopeOutcomeCounts},
+    model::{ScopeFreshness, ScopeIssueCounts, ScopeOutcomeCounts},
 };
 use proptest::prelude::*;
 use std::sync::Arc;
@@ -241,6 +241,7 @@ fn history_response_sets_status_from_matching_and_returned_scopes() -> anyhow::R
         scopes: vec![sample_scope("sweep-1"), sample_scope("sweep-2")],
         total_scopes: 10,
         matching_scopes: 2,
+        issue_counts: ScopeIssueCounts::default(),
         counts: ScopeOutcomeCounts {
             complete: 2,
             ..ScopeOutcomeCounts::default()
@@ -257,6 +258,7 @@ fn history_response_sets_status_from_matching_and_returned_scopes() -> anyhow::R
         total_scopes: 10,
         matching_scopes: 3,
         counts: ScopeOutcomeCounts::default(),
+        issue_counts: ScopeIssueCounts::default(),
     };
     let truncated = history_response(truncated_report).map_err(|error| anyhow::anyhow!(error))?;
     anyhow::ensure!(truncated.get("status") == Some(&json!("truncated")));
@@ -377,6 +379,7 @@ proptest! {
             total_scopes: matching_scopes.max(u64::try_from(returned_count).unwrap_or(u64::MAX)),
             matching_scopes,
             counts: ScopeOutcomeCounts::default(),
+            issue_counts: ScopeIssueCounts::default(),
         };
         let rendered = history_response(report);
         prop_assert!(rendered.is_ok());

@@ -463,12 +463,51 @@ fn given_a_changed_window_when_the_table_is_exported_then_the_copy_counts_the_ro
 }
 
 #[test]
+fn missing_catalog_is_not_a_zero_change_count_or_an_exportable_inventory() -> TestResult {
+    let (mut cx, app) = app()?;
+    set_window(&app, &mut cx, ChangedWithin::Day)?;
+    snapshot_rows(&app, &mut cx, Vec::new())?;
+    with_table(&app, &mut cx, |table, cx| {
+        table.apply_estate(
+            cx,
+            crate::data::Estate::default(),
+            Some("Catalog missing".into()),
+        );
+        assert_eq!(table.status_line(), "Catalog missing");
+        assert!(!table.can_drill());
+        assert_eq!(
+            table.export_blocked().as_deref(),
+            Some("Nothing copied · Catalog missing")
+        );
+    })?;
+    snapshot_rows(&app, &mut cx, three_changes())?;
+    with_table(&app, &mut cx, |table, cx| {
+        let estate = crate::data::Estate {
+            nodes: three_changes().into(),
+            ..Default::default()
+        };
+        table.apply_estate(cx, estate, Some("Relationships unavailable".into()));
+        assert!(
+            table
+                .status_line()
+                .ends_with("1 changed in the last 24 hours")
+        );
+        assert!(table.can_drill());
+        assert_eq!(table.export_blocked(), None);
+    })?;
+    Ok(())
+}
+
+#[test]
 fn changed_window_status_distinguishes_unavailable_empty_and_recovered_data() -> TestResult {
     let (mut cx, app) = app()?;
     set_window(&app, &mut cx, ChangedWithin::Day)?;
     snapshot_rows(&app, &mut cx, Vec::new())?;
     let status = with_table(&app, &mut cx, |table, _| table.status_line())?;
-    assert!(status.ends_with("0 changed in the last 24 hours"), "{status}");
+    assert!(
+        status.ends_with("0 changed in the last 24 hours"),
+        "{status}"
+    );
 
     with_table(&app, &mut cx, |table, cx| {
         table.apply_snapshot(
@@ -482,20 +521,29 @@ fn changed_window_status_distinguishes_unavailable_empty_and_recovered_data() ->
         assert_eq!(table.visible_len(), 0);
         assert_eq!(table.changed_within(), ChangedWithin::Day);
         let status = table.status_line();
-        assert!(status.contains("Database error · connection refused"), "{status}");
+        assert!(
+            status.contains("Database error · connection refused"),
+            "{status}"
+        );
         assert!(!status.contains("changed in the last"), "{status}");
     })?;
 
     snapshot_rows(&app, &mut cx, three_changes())?;
     let status = with_table(&app, &mut cx, |table, _| table.status_line())?;
-    assert!(status.ends_with("1 changed in the last 24 hours"), "{status}");
+    assert!(
+        status.ends_with("1 changed in the last 24 hours"),
+        "{status}"
+    );
 
     with_table(&app, &mut cx, |table, cx| {
         table.apply_portable_error(cx, "refresh failed".to_owned(), true);
         assert_eq!(table.visible_len(), 1);
         assert_eq!(table.changed_within(), ChangedWithin::Day);
         let status = table.status_line();
-        assert!(status.contains("Database error · refresh failed"), "{status}");
+        assert!(
+            status.contains("Database error · refresh failed"),
+            "{status}"
+        );
         assert!(!status.contains("changed in the last"), "{status}");
     })?;
     Ok(())

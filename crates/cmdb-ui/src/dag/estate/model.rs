@@ -265,7 +265,7 @@ impl EstateModel {
 }
 
 fn label_of(row: &crate::data::Row) -> String {
-    crate::naming::short_name(&row.name, &row.id).to_owned()
+    crate::naming::short_name(&row.name, &row.id).replace(['\r', '\n'], " ")
 }
 
 fn record_fingerprint(record: &inventory_assessment::evidence::estate::EstateRecord) -> u64 {
@@ -438,7 +438,7 @@ fn rank_services<'a>(
 
 fn record_explanation(record: &inventory_assessment::evidence::estate::EstateRecord) -> String {
     let disposition = match record.disposition {
-        EstateDisposition::Excluded => "excluded",
+        EstateDisposition::Excluded => "metadata",
         EstateDisposition::Unknown => "unknown",
         EstateDisposition::Unreadable => "unreadable",
         EstateDisposition::Deployed => "deployed",
@@ -480,7 +480,7 @@ fn record_explanation(record: &inventory_assessment::evidence::estate::EstateRec
             "linked identity mismatch"
         }
         inventory_assessment::evidence::estate::EstateReason::RuleExcluded => {
-            "deployment rule excluded it"
+            "not a separate deployment"
         }
     };
     let sources = record

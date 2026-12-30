@@ -526,6 +526,8 @@ fn scope_failure_code(failure: &str) -> &str {
                     | "throttled"
                     | "timeout"
                     | "transport"
+                    | "service_error"
+                    | "not_found"
                     | "dns"
                     | "decode"
                     | "unknown"

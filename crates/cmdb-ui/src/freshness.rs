@@ -31,6 +31,10 @@ pub struct FreshnessPanel {
     pub total_scopes: u64,
     pub matching_scopes: u64,
     pub counts: ScopeOutcomeCounts,
+    pub skipped_regions: u64,
+    pub dns_failures: u64,
+    pub setup_required: u64,
+    pub access_denied: u64,
     pub rows: Vec<FreshnessRow>,
     pub truncated: bool,
 }
@@ -159,6 +163,10 @@ impl FreshnessPanel {
             total_scopes: report.total_scopes,
             matching_scopes: report.matching_scopes,
             counts,
+            skipped_regions: report.issue_counts.skipped_regions,
+            dns_failures: report.issue_counts.dns_failures,
+            setup_required: report.issue_counts.setup_required,
+            access_denied: report.issue_counts.access_denied,
             rows: report.scopes.iter().map(row).collect(),
             truncated: report.matching_scopes > listed,
         }
@@ -175,6 +183,7 @@ impl FreshnessPanel {
 mod tests {
     use super::*;
     use cmdb_view::ScopeOutcome;
+    use inventory_read::model::ScopeIssueCounts;
 
     fn scope(outcome: ScopeOutcome, age_ms: u64, complete_age_ms: Option<u64>) -> ScopeFreshness {
         ScopeFreshness {
@@ -217,6 +226,7 @@ mod tests {
             ],
             total_scopes: 2,
             matching_scopes: 2,
+            issue_counts: ScopeIssueCounts::default(),
             counts: ScopeOutcomeCounts {
                 partial: 1,
                 failed: 1,
@@ -311,6 +321,10 @@ mod tests {
             scopes: vec![disabled, prerequisite, absent, unknown],
             total_scopes: 4,
             matching_scopes: 4,
+            issue_counts: ScopeIssueCounts {
+                setup_required: 1,
+                ..ScopeIssueCounts::default()
+            },
             counts: ScopeOutcomeCounts {
                 inaccessible: 2,
                 partial: 1,
@@ -349,15 +363,27 @@ mod tests {
         let report = ScopeFreshnessReport {
             now_ms: 0,
             scopes: vec![parented],
-            total_scopes: 5,
+            total_scopes: 15,
             matching_scopes: 5,
             counts: ScopeOutcomeCounts {
                 complete: 5,
+                unobserved: 3,
+                inaccessible: 7,
                 ..ScopeOutcomeCounts::default()
+            },
+            issue_counts: ScopeIssueCounts {
+                skipped_regions: 1,
+                dns_failures: 2,
+                setup_required: 3,
+                access_denied: 4,
             },
         };
         let panel = FreshnessPanel::from_report(&report);
         assert!(panel.truncated);
+        assert_eq!(panel.skipped_regions, 1);
+        assert_eq!(panel.dns_failures, 2);
+        assert_eq!(panel.setup_required, 3);
+        assert_eq!(panel.access_denied, 4);
         assert!(
             panel
                 .rows
@@ -414,6 +440,7 @@ mod tests {
             scopes: vec![],
             total_scopes: 6,
             matching_scopes: 6,
+            issue_counts: ScopeIssueCounts::default(),
             counts: ScopeOutcomeCounts {
                 complete: 1,
                 partial: 2,

@@ -126,6 +126,17 @@ script_mod! {
         draw_text.color: mod.tokens.text
         draw_text.text_style: theme.font_bold{font_size: 17}
     }
+    let DeploymentFigure = View{
+        width: Fill height: Fit flow: Down spacing: 3
+    }
+    let DeploymentLabel = Label{
+        width: Fill height: Fit
+        draw_text.color: mod.tokens.text_secondary
+        draw_text.text_style: theme.font_body_s
+    }
+    let DeploymentValue = OverviewCardValue{
+        draw_text.text_style: theme.font_bold{font_size: 23}
+    }
     let OverviewList = RoundedView{
         width: Fill height: Fit
         flow: Down spacing: 6
@@ -142,21 +153,70 @@ script_mod! {
         padding: Inset{left: 24 right: 24 top: 14 bottom: 14}
         draw_bg.color: mod.tokens.bg
         View{
-            width: Fill height: Fit
-            flow: Down spacing: 4
-            View{
-                width: Fill height: Fit flow: Right align: Align{y: 0.5}
-                Label{
-                    width: Fill height: Fit
-                    text: "Overview"
-                    draw_text.color: mod.tokens.text
-                    draw_text.text_style: theme.font_title_m
+            width: Fill height: Fit flow: Right align: Align{y: 0.5}
+            Label{
+                width: Fill height: Fit
+                text: "Overview"
+                draw_text.color: mod.tokens.text
+                draw_text.text_style: theme.font_title_m
+            }
+            overview_name_toggle := mod.widgets.InspectorAction{height: 30 text: "Show name breakdown"}
+        }
+        overview_scroll := ScrollYView{
+            width: Fill height: Fill
+            flow: Down spacing: 12
+            RoundedView{
+                width: Fill height: Fit flow: Down spacing: 7
+                padding: Inset{left: 18 right: 18 top: 14 bottom: 14}
+                draw_bg.color: mod.tokens.surface
+                draw_bg.border_color: mod.tokens.border
+                draw_bg.border_size: 1.0
+                draw_bg.border_radius: theme.radius_s
+                View{
+                    width: Fill height: Fit flow: Right spacing: 18
+                    DeploymentFigure{
+                        width: 212
+                        DeploymentLabel{text: "Resources" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_bold}
+                        overview_deployed_count := DeploymentValue{draw_text.color: mod.tokens.accent draw_text.text_style: theme.font_bold{font_size: 26}}
+                        DeploymentLabel{text: "Deployed, before filters"}
+                    }
+                    overview_metadata := DeploymentFigure{
+                        DeploymentLabel{text: "Metadata" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_bold}
+                        overview_metadata_count := OverviewCardValue{draw_text.color: mod.tokens.text_secondary}
+                        overview_data_note := DeploymentLabel{text: "Versions, settings and defaults describe what’s already in your account. They aren’t separate deployed resources."}
+                    }
                 }
-                overview_all := ButtonFlatter{width: Fit height: 28 text: "All records"}
-                overview_deployed := ButtonFlatter{width: Fit height: 28 text: "Deployed"}
-                overview_normal := ButtonFlatter{width: Fit height: 28 text: "Hide benchmarks"}
-                overview_excluded := ButtonFlatter{width: Fit height: 28 text: "Excluded"}
-                overview_unknown := ButtonFlatter{width: Fit height: 28 text: "Unclassified"}
+                overview_unverified := DeploymentLabel{visible: false text: ""}
+                overview_unreadable := DeploymentLabel{visible: false text: ""}
+                overview_names := View{
+                    width: Fill height: Fit flow: Down spacing: 8 visible: false
+                    SolidView{width: Fill height: 1 draw_bg.color: mod.tokens.border}
+                    View{
+                        width: Fill height: Fit flow: Right spacing: 18 align: Align{y: 0.5}
+                        DeploymentFigure{
+                            DeploymentLabel{text: "ID part starts with awsi-bench-"}
+                            overview_benchmark_count := OverviewCardValue{}
+                        }
+                        DeploymentFigure{
+                            DeploymentLabel{text: "Other resource IDs"}
+                            overview_without_benchmarks := OverviewCardValue{}
+                        }
+                        overview_normal := mod.widgets.InspectorAction{height: 30 text: "Hide awsi-bench-"}
+                    }
+                    DeploymentLabel{text: "Both groups are deployed. The prefix can appear at the start of an ID or immediately after a colon or slash."}
+                }
+            }
+            View{
+                width: Fill height: Fit flow: Flow.Right{wrap: true} spacing: 4 align: Align{y: 0.5}
+                Label{
+                    width: Fit height: Fit
+                    text: "Show"
+                    draw_text.color: mod.tokens.text
+                    draw_text.text_style: theme.font_bold
+                }
+                overview_deployed := ButtonFlatter{width: Fit height: 28 text: "Resources"}
+                overview_excluded := ButtonFlatter{width: Fit height: 28 text: "Metadata"}
+                overview_unknown := ButtonFlatter{visible: false width: Fit height: 28 text: "Unclassified"}
                 overview_reset := ButtonFlatter{width: Fit height: 28 text: "Clear filters"}
             }
             overview_scope := Label{
@@ -165,19 +225,15 @@ script_mod! {
                 draw_text.color: mod.tokens.text_subtle
                 draw_text.text_style: theme.font_body_s
             }
-        }
-        overview_scroll := ScrollYView{
-            width: Fill height: Fill
-            flow: Down spacing: 12
             View{
                 width: Fill height: Fit
                 flow: Right spacing: 10
-                OverviewCard{OverviewCardHead{mod.widgets.IconCube{} overview_class := OverviewCardCaption{text: "DEPLOYED"}} overview_total := OverviewCardValue{draw_text.color: mod.tokens.accent}}
+                OverviewCard{OverviewCardHead{mod.widgets.IconCube{} overview_class := OverviewCardCaption{text: "RESOURCES"}} overview_total := OverviewCardValue{}}
                 OverviewCard{OverviewCardHead{mod.widgets.IconStack{} OverviewCardCaption{text: "ACCOUNTS"}} overview_accounts := OverviewCardValue{}}
                 OverviewCard{OverviewCardHead{mod.widgets.IconPin{} OverviewCardCaption{text: "REGIONS"}} overview_regions := OverviewCardValue{}}
                 OverviewCard{OverviewCardHead{mod.widgets.IconGrid{} OverviewCardCaption{text: "KINDS"}} overview_kinds := OverviewCardValue{}}
                 OverviewCard{OverviewCardHead{mod.widgets.IconTag{} OverviewCardCaption{text: "UNTAGGED"}} overview_untagged := OverviewCardValue{}}
-                OverviewCard{OverviewCardHead{mod.widgets.IconUnlink{} isolated_caption := OverviewCardCaption{text: "ISOLATED · ALL RECORDS"}} overview_isolated := OverviewCardValue{text: "—"}}
+                overview_isolated_card := OverviewCard{OverviewCardHead{mod.widgets.IconUnlink{} OverviewCardCaption{text: "ISOLATED"}} overview_isolated := OverviewCardValue{text: "—"}}
             }
             overview_empty := Label{
                 width: Fill height: Fit visible: false
@@ -442,7 +498,11 @@ script_mod! {
                     }
                 }
                 OverviewList{
-                    Label{width: Fill height: Fit text: "TOP TAGS · RESOURCES" draw_text.color: mod.tokens.text_subtle draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
+                    View{
+                        width: Fill height: Fit flow: Right align: Align{y: 0.5}
+                        Label{width: Fill height: Fit text: "TOP TAGS" draw_text.color: mod.tokens.text_subtle draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
+                        overview_browse_tags := ButtonFlatter{width: Fit height: 26 text: "Browse tags ›" draw_text.color: mod.tokens.text_link}
+                    }
                     overview_no_tags := OverviewCaption{text: "No tags observed"}
                     overview_tag_0_row := OverviewRow{
                         overview_tag_0 := mod.widgets.OverviewRowButton{}

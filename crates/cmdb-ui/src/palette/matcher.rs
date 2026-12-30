@@ -36,12 +36,12 @@ pub(crate) fn palette_matches(query: &str, rows: &[Row]) -> Vec<PaletteItem> {
     items
 }
 
-fn contains(text: &str, needle: &str) -> bool {
+pub(crate) fn contains(text: &str, needle: &str) -> bool {
     needle.is_empty() || search_key(text).contains(needle)
 }
 
 // Greek final sigma is a context-sensitive lowercase form of the same letter.
-fn search_key(text: &str) -> String {
+pub(crate) fn search_key(text: &str) -> String {
     let lowered = text.to_lowercase();
     if lowered.contains('ς') {
         lowered.replace('ς', "σ")
@@ -194,10 +194,23 @@ mod tests {
         assert_eq!(
             captions,
             vec![
-                "Bucket  ·  events  ·  events  ·  111 us-east-1".to_owned(),
-                "Queue  ·  events  ·  events  ·  111 us-east-1".to_owned(),
+                "111 us-east-1  ·  Bucket  ·  events  ·  events".to_owned(),
+                "111 us-east-1  ·  Queue  ·  events  ·  events".to_owned(),
             ]
         );
+    }
+
+    #[test]
+    fn shared_resource_scope_precedes_a_name_that_would_fill_the_palette() {
+        let mut first = row(&"long-name".repeat(20), "shared");
+        first.account = "111111111111".into();
+        first.region = "us-east-1".into();
+        let mut other = first.clone();
+        other.account = "222222222222".into();
+        other.key = "other".into();
+        let hits = palette_matches("shared", &[first, other]);
+        assert!(hits[0].label().starts_with("111111111111 us-east-1"));
+        assert!(hits[1].label().starts_with("222222222222 us-east-1"));
     }
 
     #[test]

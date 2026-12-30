@@ -16,7 +16,14 @@ const OPERATIONS: [&str; 5] = [
 fn shutdown_overrides_published_endpoints_only_for_the_retired_service() {
     use super::super::super::availability::retired_service;
     assert_eq!(retired_service(SERVICE), Some(SERVICE));
-    for other in ["lookoutequipment-v2", "glue", "sagemaker", "lookoutmetrics"] {
+    assert_eq!(retired_service("iotthingsgraph"), Some("iotthingsgraph"));
+    for other in [
+        "lookoutequipment-v2",
+        "glue",
+        "sagemaker",
+        "lookoutmetrics",
+        "iot",
+    ] {
         assert_eq!(retired_service(other), None);
     }
 }
@@ -96,6 +103,49 @@ async fn retired_roots_stay_durable_and_only_custom_endpoints_can_claim_them() -
         pool.close().await;
         store.close().await;
         database.finish().await?;
+    }
+    Ok(())
+}
+
+#[test]
+fn discovery_and_retirement_follow_the_compiled_root_route() -> TestResult {
+    use super::super::super::availability;
+    let bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../catalog/aws-api.catalog"
+    ))?;
+    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    let home = RegionId::parse("us-east-1")?;
+    let account = AccountId::parse("123456789012")?;
+    for (service, operation, at_home) in [
+        ("timestream-query", "ListScheduledQueries", true),
+        ("timestream-write", "ListDatabases", true),
+        ("timestream-write", "ListBatchLoadTasks", true),
+        ("mpa", "ListIdentitySources", true),
+        ("mpa", "ListApprovalTeams", true),
+        ("iotthingsgraph", "SearchFlowTemplates", false),
+        ("ec2", "DescribeElasticGpus", false),
+        ("ec2", "DescribeMovingAddresses", false),
+    ] {
+        let plan = catalog
+            .lookup(service, operation)
+            .ok_or("missing root plan")?;
+        for (region, excluded) in [("us-east-1", !at_home), ("eu-west-2", true)] {
+            let (scope, _) = root_input(
+                &account,
+                &home,
+                plan,
+                &ServiceId::parse(service)?,
+                &OperationId::parse(operation)?,
+                None,
+                Region::parse(region)?,
+            )?;
+            assert_eq!(
+                availability::excludes(plan, &scope),
+                excluded,
+                "{service}:{operation} in {region}"
+            );
+        }
     }
     Ok(())
 }

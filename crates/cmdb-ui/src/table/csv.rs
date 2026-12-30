@@ -155,7 +155,10 @@ mod tests {
         let header_bytes = format!("{HEADER}\r\n").len();
         let (_, count) = rows_to_csv(rows.iter(), 1, header_bytes);
         assert_eq!(count, 0);
-        assert_eq!(copy_status(count, rows.len()), "Nothing copied · CSV size limit reached");
+        assert_eq!(
+            copy_status(count, rows.len()),
+            "Nothing copied · CSV size limit reached"
+        );
         assert_eq!(copy_status(0, 0), "There are no loaded resources to copy");
     }
 

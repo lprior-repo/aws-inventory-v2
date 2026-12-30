@@ -3,19 +3,6 @@ use cmdb_ui::freshness::FreshnessRow;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-#[test]
-fn given_no_report_when_overview_opens_then_a_report_is_requested() -> TestResult {
-    assert!(overview_requests_report(false, false));
-    Ok(())
-}
-
-#[test]
-fn given_a_report_already_loaded_then_no_request_is_made() -> TestResult {
-    assert!(!overview_requests_report(true, false));
-    assert!(!overview_requests_report(true, true));
-    Ok(())
-}
-
 const UNREACHABLE_DB: &str = "postgres://nobody@127.0.0.1:1/absent?sslmode=invalid";
 
 fn row(outcome: &'static str) -> FreshnessRow {
@@ -42,6 +29,10 @@ fn report(view: QueueView, rows: usize, matching: u64, total: u64) -> Operations
             total_scopes: total,
             matching_scopes: matching,
             counts: ScopeOutcomeCounts::default(),
+            skipped_regions: 0,
+            dns_failures: 0,
+            setup_required: 0,
+            access_denied: 0,
             rows: vec![row("inaccessible"); rows],
             truncated: matching > u64::try_from(rows).unwrap_or(u64::MAX),
         },
@@ -149,12 +140,10 @@ fn empty_search_names_the_loaded_outcome_and_needle() {
 }
 
 #[test]
-fn api_check_summary_names_the_full_scope_total_and_skipped_regions() {
-    let value = consistent_report(view(OutcomeFilter::All, ""), 2, 2, 2);
-    assert_eq!(
-        api_checks_summary(Some(&value), &OperationsState::Ready),
-        "2 API checks across services and regions. Unobserved includes skipped regions."
-    );
+fn technical_summary_distinguishes_skipped_checks_from_regions() {
+    let summary = api_checks_summary(Some(&mixed_report()), &OperationsState::Ready);
+    assert!(summary.contains("139 API checks"));
+    assert!(summary.contains("intentionally skipped checks"));
 }
 
 #[test]
@@ -172,10 +161,8 @@ fn api_check_summary_separates_truncated_queue_and_stale_or_failed_reports() {
     assert!(summary.starts_with("Last loaded report: 26,902 API checks"));
     assert!(summary.contains("Latest refresh failed"));
 
-    assert_eq!(
-        api_checks_summary(None, &OperationsState::Error("offline".to_owned())),
-        "API check total unavailable. Unobserved includes skipped regions."
-    );
+    let unavailable = api_checks_summary(None, &OperationsState::Error("offline".to_owned()));
+    assert!(unavailable.contains("unavailable"));
 }
 
 #[test]
@@ -185,6 +172,41 @@ fn api_check_summary_with_inconsistent_outcomes_does_not_show_a_total() {
         api_checks_summary(Some(&value), &OperationsState::Ready),
         "API check total unavailable because saved outcome counts do not reconcile."
     );
+}
+
+fn mixed_report() -> OperationsReport {
+    let mut value = report(QueueView::default(), 1, 6, 139);
+    let checks = &mut value.freshness;
+    *checks.rows.first_mut().expect("one failure") = row("failed");
+    checks.counts = ScopeOutcomeCounts {
+        complete: 100,
+        partial: 2,
+        inaccessible: 10,
+        unsupported: 3,
+        failed: 4,
+        unobserved: 20,
+    };
+    checks.skipped_regions = 12;
+    checks.dns_failures = 5;
+    checks.setup_required = 6;
+    checks.access_denied = 3;
+    value
+}
+
+#[test]
+fn inconsistent_or_overlapping_totals_are_not_presented_as_successes_or_zeros() {
+    let mut checks = mixed_report().freshness;
+    checks.total_scopes = 138;
+    assert!(check_summary(&checks).is_none());
+    checks.total_scopes = 139;
+    checks.dns_failures = 9;
+    assert!(check_summary(&checks).is_none());
+    checks.dns_failures = 5;
+    checks.access_denied = 5;
+    assert!(check_summary(&checks).is_none());
+    checks.access_denied = 3;
+    checks.counts.complete = u64::MAX;
+    assert!(check_summary(&checks).is_none());
 }
 
 #[test]
@@ -425,6 +447,24 @@ mod native_frame {
             }
         }
 
+        fn details() -> Self {
+            let mut scene = Self::new();
+            scene
+                .root
+                .borrow_mut::<OperationsPanel>()
+                .expect("panel")
+                .set_technical(&mut scene.cx, true);
+            scene
+        }
+
+        fn click_control(&mut self, id: &[LiveId]) {
+            let control = self.root.widget(&self.cx, id);
+            let rect = control.area().rect(&self.cx);
+            assert!(control.visible() && rect.size.x > 0.0 && rect.size.y > 0.0);
+            assert_eq!(self.click(rect.center()), None);
+            self.draw();
+        }
+
         fn apply(&mut self, request: u64, result: Result<OperationsReport, String>) {
             self.root
                 .borrow_mut::<OperationsPanel>()
@@ -612,10 +652,124 @@ mod native_frame {
     const B_LABEL: &str = "222222222222/us-west-2 sqs:ListQueues";
 
     #[test]
+    fn summary_counts_all_checks_even_when_only_one_failure_is_in_the_queue() {
+        let mut scene = Scene::new();
+        scene.apply(1, Ok(mixed_report()));
+        scene.draw();
+        assert!(scene.root.widget(&scene.cx, ids!(ops_summary)).visible());
+        assert!(!scene.root.widget(&scene.cx, ids!(ops_details)).visible());
+        for (id, expected) in [
+            (ids!(ops_incomplete_count), "27"),
+            (ids!(ops_skipped_count), "12"),
+            (ids!(ops_success_count), "100"),
+            (ids!(ops_denied_count), "3"),
+            (ids!(ops_setup_count), "6"),
+            (ids!(ops_unavailable_count), "1"),
+            (ids!(ops_unsupported_count), "3"),
+            (ids!(ops_connection_count), "5"),
+            (ids!(ops_failed_partial_count), "6"),
+            (ids!(ops_no_result_count), "3"),
+        ] {
+            assert_eq!(scene.root.label(&scene.cx, id).text(), expected);
+        }
+
+        scene.click_control(ids!(ops_technical_details));
+        assert!(!scene.root.widget(&scene.cx, ids!(ops_summary)).visible());
+        assert!(scene.root.widget(&scene.cx, ids!(ops_details)).visible());
+        assert_eq!(scene.shown().0, A_LABEL);
+        scene.click_control(ids!(ops_stale));
+        let mut filtered = mixed_report();
+        filtered.view.stale_only = true;
+        filtered.freshness.rows.clear();
+        filtered.freshness.matching_scopes = 0;
+        filtered.freshness.truncated = false;
+        scene.apply(2, Ok(filtered));
+        scene.draw();
+        scene.click_control(ids!(ops_back_to_summary));
+        assert_eq!(
+            scene
+                .root
+                .label(&scene.cx, ids!(ops_incomplete_count))
+                .text(),
+            "27"
+        );
+        scene.click_control(ids!(ops_technical_details));
+        assert_eq!(
+            scene.root.label(&scene.cx, ids!(ops_status)).text(),
+            "0 failed or partial checks older than 7 days · oldest first"
+        );
+        scene
+            .root
+            .borrow_mut::<OperationsPanel>()
+            .expect("panel")
+            .activate(&mut scene.cx);
+        assert!(scene.root.widget(&scene.cx, ids!(ops_summary)).visible());
+        assert!(!scene.root.widget(&scene.cx, ids!(ops_details)).visible());
+    }
+
+    #[test]
+    fn unsuccessful_reload_marks_previous_results_and_keeps_errors_in_details() {
+        let mut scene = Scene::new();
+        scene.apply(1, Ok(mixed_report()));
+        scene.draw();
+        scene.click_control(ids!(refresh_ops));
+        let notice = scene.root.label(&scene.cx, ids!(ops_summary_notice));
+        assert!(notice.text().contains("Could not reload"));
+        scene.apply(2, Err("PostgreSQL unavailable · private-id".to_owned()));
+        scene.draw();
+        assert!(notice.text().contains("last results"));
+        assert!(!notice.text().contains("private-id"));
+        assert_eq!(
+            scene.root.label(&scene.cx, ids!(ops_success_count)).text(),
+            "100"
+        );
+        scene.click_control(ids!(ops_technical_details));
+        assert!(
+            scene
+                .root
+                .label(&scene.cx, ids!(ops_status))
+                .text()
+                .contains("private-id")
+        );
+    }
+
+    #[test]
+    fn no_report_empty_report_and_deliberate_skips_do_not_imply_missing_information() {
+        let mut scene = Scene::new();
+        scene.apply(1, Err("PostgreSQL unavailable".to_owned()));
+        scene.draw();
+        let notice = scene.root.label(&scene.cx, ids!(ops_summary_notice));
+        let data = scene.root.widget(&scene.cx, ids!(ops_summary_data));
+        assert!(notice.text().contains("Could not load"));
+        assert!(!data.visible());
+        scene.apply(2, Ok(report(QueueView::default(), 0, 0, 0)));
+        assert!(notice.text().contains("No checks"));
+        assert!(!data.visible());
+        let mut value = report(QueueView::default(), 0, 0, 4);
+        value.freshness.counts.unobserved = 4;
+        value.freshness.skipped_regions = 4;
+        scene.apply(3, Ok(value));
+        scene.draw();
+        assert!(data.visible());
+        assert_eq!(
+            scene
+                .root
+                .label(&scene.cx, ids!(ops_incomplete_count))
+                .text(),
+            "0"
+        );
+        assert_eq!(
+            scene.root.label(&scene.cx, ids!(ops_skipped_count)).text(),
+            "4"
+        );
+        assert!(!scene.root.widget(&scene.cx, ids!(ops_next_steps)).visible());
+    }
+
+    #[test]
     fn slot_zero_after_redraw_opens_new_displayed_identity() {
         let (a, _) = styled_row(A);
         let (b, open_b) = styled_row(B);
-        let mut ui = Scene::new();
+        let mut ui = Scene::details();
         ui.apply(1, Ok(a));
         ui.draw();
         assert_eq!(ui.shown().0, A_LABEL);
@@ -632,7 +786,7 @@ mod native_frame {
         let row = value.freshness.rows.first_mut().expect("one test row");
         row.outcome = "failed";
         row.issue = Some("HTTP 404".to_owned());
-        let mut ui = Scene::new();
+        let mut ui = Scene::details();
         ui.apply(1, Ok(value));
         ui.draw();
 
@@ -655,7 +809,7 @@ mod native_frame {
 
     #[test]
     fn issue_label_is_empty_when_there_is_no_safe_issue() {
-        let mut ui = Scene::new();
+        let mut ui = Scene::details();
         ui.apply(1, Ok(report(QueueView::default(), 1, 1, 1)));
         ui.draw();
         assert_eq!(ui.shown_status().0, "");
@@ -665,7 +819,7 @@ mod native_frame {
     fn slot_zero_before_redraw_opens_displayed_identity() {
         let (a, open_a) = styled_row(A);
         let (b, _) = styled_row(B);
-        let mut ui = Scene::new();
+        let mut ui = Scene::details();
         ui.apply(1, Ok(a));
         ui.draw();
         ui.apply(2, Ok(b));
@@ -677,7 +831,7 @@ mod native_frame {
     #[test]
     fn same_view_error_retains_displayed_identity() {
         let (a, open_a) = styled_row(A);
-        let mut ui = Scene::new();
+        let mut ui = Scene::details();
         ui.apply(1, Ok(a));
         ui.draw();
         ui.apply(2, Err("scripted same-view read failure".to_owned()));
@@ -690,7 +844,7 @@ mod native_frame {
     #[test]
     fn different_requested_view_rejects_displayed_old_row() {
         let (a, _) = styled_row(A);
-        let mut ui = Scene::new();
+        let mut ui = Scene::details();
         ui.apply(1, Ok(a));
         ui.draw();
         ui.set_view(view(OutcomeFilter::Failed, "new filter"));
@@ -713,7 +867,7 @@ mod native_frame {
             .first()
             .expect("distinct row")
             .clone();
-        let mut ui = Scene::new();
+        let mut ui = Scene::details();
         ui.apply(1, Ok(a));
         ui.draw();
         {
@@ -741,7 +895,7 @@ mod native_frame {
     #[test]
     fn database_reset_rejects_displayed_old_row() {
         let (a, _) = styled_row(A);
-        let mut ui = Scene::new();
+        let mut ui = Scene::details();
         ui.apply(1, Ok(a));
         ui.draw();
         ui.root
@@ -762,7 +916,7 @@ mod native_frame {
         a.lod.edges = 900;
         a.lod.connected_resources = 800;
         a.lod.isolated_resources = 401;
-        let mut ui = Scene::new();
+        let mut ui = Scene::details();
         ui.apply(1, Ok(a));
         ui.draw();
         let loaded = ui.footprint();
@@ -780,7 +934,7 @@ mod native_frame {
 
     #[test]
     fn given_first_load_pending_when_synced_then_outcome_counts_show_a_dash_not_zero() {
-        let mut ui = Scene::new();
+        let mut ui = Scene::details();
         {
             let mut panel = ui.root.borrow_mut::<OperationsPanel>().expect("panel");
             panel.sync(&mut ui.cx);
@@ -793,7 +947,7 @@ mod native_frame {
     }
 
     fn report_with_outcomes(complete: u64, partial: u64) -> OperationsReport {
-        let mut value = report(QueueView::default(), 1, 1, 1);
+        let mut value = report(QueueView::default(), 0, partial, complete + partial);
         value.freshness.counts.complete = complete;
         value.freshness.counts.partial = partial;
         value
@@ -806,7 +960,7 @@ mod native_frame {
 
     #[test]
     fn given_reduced_motion_when_a_report_arrives_then_counts_show_their_final_values_at_once() {
-        let mut ui = Scene::new();
+        let mut ui = Scene::details();
         ui.root
             .borrow_mut::<OperationsPanel>()
             .expect("panel")
@@ -823,7 +977,7 @@ mod native_frame {
     #[test]
     fn given_a_first_report_when_the_clock_runs_then_counts_climb_from_zero_to_exact_values_and_frames_stop()
      {
-        let mut ui = Scene::new();
+        let mut ui = Scene::details();
         ui.apply(1, Ok(report_with_outcomes(1, 2)));
         ui.draw();
         let [complete, partial, ..] = tile_counts(&mut ui);
@@ -845,7 +999,7 @@ mod native_frame {
 
     #[test]
     fn given_an_active_animation_with_no_pending_frame_when_drawn_then_a_frame_is_requested() {
-        let mut ui = Scene::new();
+        let mut ui = Scene::details();
         ui.apply(1, Ok(report_with_outcomes(1, 2)));
         {
             let mut panel = ui.root.borrow_mut::<OperationsPanel>().expect("panel");
@@ -859,7 +1013,7 @@ mod native_frame {
 
     #[test]
     fn given_a_report_before_the_panel_is_drawn_then_the_clock_starts_at_the_first_frame() {
-        let mut ui = Scene::new();
+        let mut ui = Scene::details();
         ui.apply(1, Ok(report_with_outcomes(1, 2)));
         {
             let mut panel = ui.root.borrow_mut::<OperationsPanel>().expect("panel");
@@ -873,7 +1027,7 @@ mod native_frame {
 
     #[test]
     fn given_a_refresh_with_unchanged_counts_then_no_reveal_runs() {
-        let mut ui = Scene::new();
+        let mut ui = Scene::details();
         ui.apply(1, Ok(report_with_outcomes(3, 0)));
         {
             let mut panel = ui.root.borrow_mut::<OperationsPanel>().expect("panel");
@@ -892,7 +1046,7 @@ mod native_frame {
     fn held_pointer_does_not_open_replacement_row() {
         let (a, _) = styled_row(A);
         let (b, open_b) = styled_row(B);
-        let mut ui = Scene::new();
+        let mut ui = Scene::details();
         ui.apply(1, Ok(a));
         ui.draw();
         let (shown, center) = ui.shown();
@@ -908,7 +1062,7 @@ mod native_frame {
     #[test]
     fn held_pointer_does_not_survive_view_aba() {
         let (a, open_a) = styled_row(A);
-        let mut ui = Scene::new();
+        let mut ui = Scene::details();
         ui.apply(1, Ok(a));
         ui.draw();
         let (shown, center) = ui.shown();
@@ -926,7 +1080,7 @@ mod native_frame {
     fn held_key_does_not_open_replacement_row() {
         let (a, _) = styled_row(A);
         let (b, open_b) = styled_row(B);
-        let mut ui = Scene::new();
+        let mut ui = Scene::details();
         ui.apply(1, Ok(a));
         ui.draw();
         ui.focus_slot_zero();

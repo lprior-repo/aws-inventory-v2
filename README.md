@@ -428,23 +428,27 @@ cargo run -p cmdb-ui -- --database-env INVENTORY_POSTGRES_URL
 
 `--database URL` takes the connection string directly, and `--database-env NAME` reads it from an environment variable. `--help` lists the remaining options.
 
+On Windows, set `INVENTORY_POSTGRES_URL` to a read-only inventory database URL and run `.\View.cmd` from PowerShell. The launcher builds and opens the viewer from this checkout. It does not start a database, sign in to AWS, or run a scan. An AWS Console browser session is not a database connection.
+
 Use **Back** at the upper left to retrace your steps across the workspace. On macOS, press **Command + [**. Back first steps out of an open relationship pair or returns to the preceding node in the explorer. It can then return you to the previous tab, service scope or filtered list. The viewer keeps up to 64 locations in memory and clears them when you switch data sources.
 
-A direct desktop launch opens **Overview** for deployed resources. Set `CMDB_UI_START_VIEW=inventory` for **Inventory** or `CMDB_UI_START_VIEW=estate` for the unsampled **Estate** map. In Overview, select a resource kind, region or account to drill down. Search, facets and saved views keep the selected record class. **Clear filters** restores the startup class.
+A direct desktop launch opens **Overview**. **Resources** counts everything deployed in the snapshot before filters. **Metadata** includes versions, settings and defaults that describe what’s already in your account, not separate deployed resources. Choose **Show name breakdown** to compare resource IDs with and without a part starting with `awsi-bench-`. Both groups are deployed. This is a name match, not a statement about purpose or ownership.
 
-The default `CMDB_UI_RECORDS=deployed-only` keeps raw record controls hidden. Double-click an Inventory row to explore relationships. Right-click a resource on the table, Estate or relationship graph to inspect it in Inventory. Refresh in Inventory clears filters. Use **Shared tags** in Estate and Ontology to see exact key/value memberships. Click a tag hub on Estate to open its members. **Dependencies** returns to resource links. Collection status counts API checks separately.
+Set `CMDB_UI_START_VIEW=inventory` for **Inventory** or `CMDB_UI_START_VIEW=estate` for the unsampled **Resource map**. The default `CMDB_UI_RECORDS=deployed-only` keeps raw record controls hidden. Double-click a row to explore relationships. Right-click a resource on the table or a graph to inspect it in Inventory. Refresh in Inventory clears filters. Use **Shared tags** in **Resource map** and **Resource types** to see exact key/value memberships. Click a tag hub on the map to open its members. **Dependencies** returns to resource links.
+
+**Collection status** explains which checks succeeded, which did not apply and which need attention. Checks are not resources. **Reload results** rereads saved data without contacting AWS. Use **Technical details** for individual operations, errors, run IDs and diagnostic counts.
 
 For PostgreSQL snapshots, optional local evidence files use JSON arrays. `CMDB_UI_TAG_FILE` takes objects with account, region, kind, id and tags (Key and Value pairs). `CMDB_UI_EDGE_FILE` takes from and to arrays in account, region, kind, id order plus label and provenance. Confirmed IAM ListEntitiesForPolicy attachments from a customer managed policy include its Identity Center role in the deployed view. `CMDB_UI_CUSTOMER_KEYS` takes private records with account, region, kind, id and key_manager set to CUSTOMER for KMS keys verified with DescribeKey. Use trusted files from the same snapshot. Replace them when rescanning and reopen the viewer. These files are read locally and do not modify the database.
 
-Set `CMDB_UI_RECORDS=checks` for the diagnostic workspace. It opens Inventory on **Deployed** with the full record picker available. Set `CMDB_UI_RECORDS=all` to open Inventory on **All records**, including defaults, versions and unclassified records. The other choices are **Deployed**, **Excluded** and **Unclassified**. These three choices retain the deployment map. **Hide benchmarks** narrows the deployment list and map to IDs without a segment starting with `awsi-bench-`. This name-based filter does not establish resource ownership or change AWS data. Collection status counts every stored record, including unreadable records.
+Set `CMDB_UI_RECORDS=checks` for the diagnostic workspace. It opens Inventory on **Resources** and also offers **Metadata**, **Unclassified** and **All**. Overview shows **Unclassified** only when CMDB couldn’t tell whether some inventory items are Resources or Metadata. Unreadable records are reported separately. Set `CMDB_UI_RECORDS=all` to start on **All**. Right-click a deployed row in either **Resources** or **All** to act on that row without changing the selection. From **All**, **Overview** and **Tags** open **Resources**; **Back** restores the list. **Hide awsi-bench-** filters the list and map without changing the deployment total. To count all stored records, including unreadable ones, open **Collection status → Technical details**.
 
-The Estate map draws up to 20,000 nodes. In **All records**, choose **12k view** for a stable 12,000-node sample that prioritizes nodes with connections. **Show all** restores the full map up to the drawing limit. The sample only changes the map. Pair `CMDB_UI_START_VIEW=estate-12k` with `CMDB_UI_RECORDS=all` to launch directly into this view.
+The resource map draws up to 20,000 nodes. In **All**, choose **12k view** for a stable 12,000-node sample that prioritizes nodes with connections. **Show all** restores the full map up to the drawing limit. The sample only changes the map. Pair `CMDB_UI_START_VIEW=estate-12k` with `CMDB_UI_RECORDS=all` to launch directly into this view.
 
-The four main tabs are Inventory, Estate, Overview and Ontology. Relationships opens within the workspace. Configuration and Saved views are available from Inventory.
+Open **Tags** to see exact tag names, values and resource counts. Search either column or both, choose **No value** for empty values, or select a column heading to sort. **View resources** opens the matching Inventory rows and keeps the current resource filters. **Enter** opens the first match; **Esc** clears the tag search. **Show all resources** clears the inventory filters. Configuration and Saved views are available from Inventory.
 
 Keys: Ctrl+K (or the logo key with K) focuses resource search, and Ctrl+P opens the command palette. In Inventory, the arrow keys, PageUp, PageDown, Home and End move the selection, and Alt+Up and Alt+Down also move it. Enter opens Relationships for the selected row.
 
-### Ontology
+### Resource types
 
 The deployed map opens around IAM roles when they have recorded links. The account card shows the scope of the central kind. Each arrow follows its recorded direction. A function assumes a role and an instance profile contains a role. A managed policy attachment and a permissions boundary have separate labels. A declared trust principal alone does not establish effective access.
 
@@ -470,13 +474,13 @@ Selecting an edge shows an edge card with the relationship and its two resources
 
 The explorer keeps at most 600 resources, and stacks count towards that limit. The status line gives the resources, relationships and expanded resources, for example "145 resources · 341 relationships · 1 expanded". If a neighbourhood load was cut short, the status line adds "some neighbours not loaded". When the explorer reaches 600, it adds "limit of 600 reached", and further expansions add nothing.
 
-### Estate services and panes
+### Resource map services and panes
 
-The Estate tab shows up to 12 service chips at a time, ordered by resource count. Clicking a chip scopes the map to that service, and the scope line reads "All services › EC2". Clicking the chip again returns to "All services". When there are more than 12 services, the chip row pages with ‹ / › and a page label such as "1–12 of 37". View relationships opens the Relationships explorer on the selected resource.
+The Resource map tab shows up to 12 service chips at a time, ordered by resource count. Clicking a chip scopes the map to that service, and the scope line reads "All services › EC2". Clicking the chip again returns to "All services". When there are more than 12 services, the chip row pages with ‹ / › and a page label such as "1–12 of 37". View relationships opens the Relationships explorer on the selected resource.
 
-The facet rail on the left and the inspector on the right can be resized by dragging their splitters. The rail keeps at least 150 points and the inspector at least 220, and neither takes more than 40 per cent of the window. In a narrow window, the minimum wins.
+The facet rail on the left and the inspector on the right can be resized by dragging their splitters. The rail keeps at least 200 points and the inspector at least 220, and neither takes more than 40 per cent of the window. In a narrow window, the minimum wins.
 
-When a label, chip or table value is cut short, hovering over it shows the full text in a small tip. The tip hides when the view scrolls, or when you click or drag. Dots on the Estate map show their own tip when hovered.
+When a label, chip or table value is cut short, hovering over it shows the full text in a small tip. The tip hides when the view scrolls, or when you click or drag. Dots on the resource map show their own tip when hovered.
 
 The "Reduce motion" switch turns off the viewer's animations. Counts and rings then show their final values at once.
 

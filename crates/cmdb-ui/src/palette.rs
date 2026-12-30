@@ -1,7 +1,7 @@
 mod matcher;
 mod ui;
 
-pub(crate) use matcher::{MAX_ITEMS, palette_matches};
+pub(crate) use matcher::{MAX_ITEMS, contains as contains_search, palette_matches, search_key};
 pub use ui::script_mod;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -9,6 +9,7 @@ pub(crate) enum PaletteAction {
     GoInventory,
     GoEstate,
     GoOverview,
+    GoTags,
     GoOntology,
     GoCollectionStatus,
     GoSavedViews,
@@ -20,10 +21,11 @@ pub(crate) enum PaletteAction {
 }
 
 impl PaletteAction {
-    pub(crate) const ALL: [PaletteAction; 11] = [
+    pub(crate) const ALL: [PaletteAction; 12] = [
         PaletteAction::GoInventory,
         PaletteAction::GoEstate,
         PaletteAction::GoOverview,
+        PaletteAction::GoTags,
         PaletteAction::GoOntology,
         PaletteAction::GoCollectionStatus,
         PaletteAction::GoSavedViews,
@@ -39,6 +41,7 @@ impl PaletteAction {
             PaletteAction::GoInventory
             | PaletteAction::GoEstate
             | PaletteAction::GoOverview
+            | PaletteAction::GoTags
             | PaletteAction::GoOntology
             | PaletteAction::GoCollectionStatus
             | PaletteAction::GoSavedViews => "View",
@@ -49,9 +52,10 @@ impl PaletteAction {
     pub(crate) fn label(self) -> &'static str {
         match self {
             PaletteAction::GoInventory => "Go to Inventory",
-            PaletteAction::GoEstate => "Go to Estate",
+            PaletteAction::GoEstate => "Go to Resource map",
             PaletteAction::GoOverview => "Go to Overview",
-            PaletteAction::GoOntology => "Go to Ontology",
+            PaletteAction::GoTags => "Go to Tags",
+            PaletteAction::GoOntology => "Go to Resource types",
             PaletteAction::GoCollectionStatus => "Go to Collection status",
             PaletteAction::GoSavedViews => "Go to Saved views",
             PaletteAction::Refresh => "Refresh",
@@ -107,7 +111,7 @@ impl PaletteItem {
                 kind,
                 shared_id,
                 ..
-            } if *shared_id => format!("{kind}  ·  {name}  ·  {id}  ·  {account} {region}"),
+            } if *shared_id => format!("{account} {region}  ·  {kind}  ·  {name}  ·  {id}"),
             PaletteItem::Resource { name, id, .. } => format!("{name}  ·  {id}"),
         }
     }

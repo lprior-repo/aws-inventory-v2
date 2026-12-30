@@ -331,7 +331,7 @@ impl App {
         self.handle_workspace_navigation(cx, actions);
         for (button, _, overview, class) in crate::chrome::RECORD_CLASSES {
             if self.ui.button(cx, button).clicked(actions)
-                || self.ui.button(cx, overview).clicked(actions)
+                || overview.is_some_and(|id| self.ui.button(cx, id).clicked(actions))
             {
                 let mut filter = self.filter(cx);
                 let class = if class == crate::data::RecordClass::WithoutBenchmarks
@@ -397,8 +397,14 @@ impl App {
                 self.open_command_palette(cx, Some(controls.facet));
                 return;
             }
-            for (index, &(button, _, _)) in controls.chips.iter().enumerate() {
-                if !self.ui.button(cx, button).clicked(actions) {
+            for (index, &(button, _, row)) in controls.chips.iter().enumerate() {
+                if !self.ui.button(cx, button).clicked(actions)
+                    && !self
+                        .ui
+                        .widget(cx, row)
+                        .button(cx, ids!(facet_count))
+                        .clicked(actions)
+                {
                     continue;
                 }
                 let value = self
@@ -519,6 +525,7 @@ impl AppMain for App {
         crate::dag::script_mod(vm);
         crate::operations::script_mod(vm);
         crate::overview::script_mod(vm);
+        crate::tags::script_mod(vm);
         crate::palette::script_mod(vm);
         crate::investigate::script_mod(vm);
         crate::workflows::script_mod(vm);
@@ -608,8 +615,29 @@ impl App {
             self.navigate_back(cx);
             return;
         }
-        if key.key_code == KeyCode::Escape && self.ui.widget(cx, ids!(search_input)).key_focus(cx) {
-            cx.set_key_focus(Area::Empty);
+        if self.view_mode == ViewMode::Tags {
+            if key.key_code == KeyCode::KeyF && (key.modifiers.control || key.modifiers.logo) {
+                if let Some(mut input) = self.ui.text_input(cx, ids!(find_tag_name)).borrow_mut() {
+                    input.take_key_focus(cx);
+                    input.select_all(cx);
+                }
+            } else if key.key_code == KeyCode::Escape
+                && let Some(mut panel) = self
+                    .ui
+                    .widget(cx, ids!(tags_panel))
+                    .borrow_mut::<crate::tags::TagsPanel>()
+            {
+                panel.clear_search(cx);
+                cx.set_key_focus(Area::Empty);
+            }
+            return;
+        }
+        if key.key_code == KeyCode::Escape {
+            if self.view_mode == ViewMode::Graph && self.map_focus && !cx.key_focus_takes_text() {
+                self.toggle_map_focus(cx);
+            } else if self.ui.widget(cx, ids!(search_input)).key_focus(cx) {
+                cx.set_key_focus(Area::Empty);
+            }
             return;
         }
         if self.view_mode == ViewMode::Graph
@@ -682,29 +710,25 @@ impl App {
 
     fn prepare_event(&mut self, cx: &mut Cx, event: &Event) {
         if let Event::WindowGeomChange(change) = event {
-            let open = self.explore_panel_open();
+            let old_width = self.window_width;
             self.window_width = change.new_geom.inner_size.x;
             self.window_height = change.new_geom.inner_size.y;
+            self.resize_explore_panel(cx, old_width);
             let mut search = self.ui.view(cx, ids!(search_box));
-            let width = (self.window_width - 1090.0).clamp(176.0, 350.0);
+            let width = (self.window_width - 1170.0).clamp(144.0, 310.0);
             script_apply_eval!(cx, search, {width: #(width)});
+            let mut input = self.ui.text_input(cx, ids!(search_input));
+            let hint = if width < 192.0 {
+                "Name or ID"
+            } else if cfg!(target_os = "macos") {
+                "Find name or ID · Cmd K"
+            } else {
+                "Find name or ID · Ctrl K"
+            };
+            script_apply_eval!(cx, input, {empty_text: #(hint)});
             let mut panel = self.ui.view(cx, ids!(ontology_panel));
             let panel_width = (self.window_width * 0.265).clamp(300.0, 378.0);
             script_apply_eval!(cx, panel, {width: #(panel_width)});
-            let known = self.window_width > 0.0 && self.window_height > 0.0;
-            let small = super::exploration::compact(self.window_width, self.window_height);
-            if known && small != self.hint_in_footer {
-                self.hint_in_footer = small;
-                self.ui
-                    .widget(cx, ids!(map_gesture_hint))
-                    .set_visible(cx, !small);
-                self.ui
-                    .widget(cx, ids!(map_gesture_footer))
-                    .set_visible(cx, small);
-            }
-            if Self::panel_closes_on_resize(open, self.window_width) {
-                self.explore_panel_pref = Some(false);
-            }
             self.hold_pane_widths(cx);
             let compact =
                 change.new_geom.inner_size.x < crate::app::workspace::COMPACT_INSPECTOR_BREAKPOINT;

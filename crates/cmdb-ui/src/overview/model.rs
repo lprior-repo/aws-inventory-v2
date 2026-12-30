@@ -10,6 +10,43 @@ pub(crate) const CHANGED_BUCKETS: usize = 4;
 
 pub(crate) const NO_FIGURE: &str = "—";
 
+/// One classification pass over the saved snapshot, independent of the table's
+/// selected class, search, page and graph node limit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct DeploymentTotals {
+    pub deployed: usize,
+    pub benchmarks: usize,
+    pub excluded: usize,
+    pub unclassified: usize,
+    pub unreadable: usize,
+}
+
+impl DeploymentTotals {
+    pub fn from_estate(estate: &crate::data::Estate, errored: bool) -> Option<Self> {
+        use crate::data::RecordClass;
+        use inventory_assessment::evidence::estate::EstateDisposition;
+
+        if estate.records.is_empty() && (errored || !estate.nodes.is_empty()) {
+            return None;
+        }
+        let mut totals = Self::default();
+        for record in estate.records.iter() {
+            match record.disposition {
+                EstateDisposition::Deployed => {
+                    totals.deployed += 1;
+                    if !RecordClass::WithoutBenchmarks.includes(record.disposition, &record.id) {
+                        totals.benchmarks += 1;
+                    }
+                }
+                EstateDisposition::Excluded => totals.excluded += 1,
+                EstateDisposition::Unknown => totals.unclassified += 1,
+                EstateDisposition::Unreadable => totals.unreadable += 1,
+            }
+        }
+        Some(totals)
+    }
+}
+
 const DAY_MS: i64 = 86_400_000;
 const FIRST_SEEN_LIMIT_DAYS: [i64; FIRST_SEEN_BUCKETS - 1] = [7, 30, 90, 365];
 
@@ -99,24 +136,7 @@ pub(crate) fn overview_model(rows: &[Row], now_ms: i64) -> OverviewModel {
 }
 
 fn ranked_tags(rows: &[Row]) -> Vec<((&str, &str), usize)> {
-    let mut counts = HashMap::<(&str, &str), (usize, usize)>::new();
-    for (index, row) in rows.iter().enumerate() {
-        for tag in &row.tags {
-            if tag.key.is_empty() {
-                continue;
-            }
-            let pair = (tag.key.as_str(), tag.value.as_str());
-            let (count, last) = counts.entry(pair).or_insert((0, usize::MAX));
-            if *last != index {
-                *count = count.saturating_add(1);
-                *last = index;
-            }
-        }
-    }
-    let mut list: Vec<_> = counts
-        .into_iter()
-        .map(|(key, (count, _))| (key, count))
-        .collect();
+    let mut list: Vec<_> = crate::tags::counts(rows.iter()).collect();
     let by_frequency = |a: &((&str, &str), usize), b: &((&str, &str), usize)| {
         b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0))
     };
@@ -568,8 +588,8 @@ mod tag_tests {
         assert_eq!(
             model.tags,
             [
-                ("A=B=C".into(), 2),
-                ("A%3DB=C".into(), 1),
+                (r#""A" = "B=C""#.into(), 2),
+                (r#""A=B" = "C""#.into(), 1),
                 ("env=\"\"".into(), 1)
             ]
         );

@@ -10,6 +10,15 @@ const ZOOM_RATE: f64 = 16.0;
 pub const GLIDE_SECONDS: f64 = 0.5;
 const PULSE_SECONDS: f64 = 0.7;
 
+pub fn frame_step(last_tick: &mut Option<f64>, time: f64) -> f64 {
+    if !time.is_finite() {
+        return 0.0;
+    }
+    last_tick
+        .replace(time)
+        .map_or(1.0 / 60.0, |last| (time - last).clamp(0.0, MAX_STEP))
+}
+
 pub(super) fn scroll_zoom_factor(scroll: DVec2) -> Option<f32> {
     let delta = if scroll.y.abs() > f64::EPSILON {
         scroll.y
@@ -264,7 +273,13 @@ mod tests {
         let mut inertia = Camera::default();
         inertia.fling(dvec2(300.0, 0.0));
         let mut glide = Camera::default();
-        glide.glide_to(start, ViewTransform { scale: 2.0, ..start });
+        glide.glide_to(
+            start,
+            ViewTransform {
+                scale: 2.0,
+                ..start
+            },
+        );
         for mut camera in [zoom, inertia, glide] {
             let before = camera;
             assert!(camera.is_active());
@@ -277,7 +292,10 @@ mod tests {
 
     #[test]
     fn nan_frame_duration_does_not_advance_fade_or_pulse() {
-        let mut fade = Fade { value: 0.0, target: 1.0 };
+        let mut fade = Fade {
+            value: 0.0,
+            target: 1.0,
+        };
         let before = fade;
         fade.step(14.0, f64::NAN);
         assert_eq!(fade, before);
@@ -290,6 +308,18 @@ mod tests {
         assert_eq!(pulse, before);
         assert!(pulse.step(1.0 / 60.0));
         assert!(pulse.progress > 0.0);
+    }
+
+    #[test]
+    fn a_bad_frame_does_not_poison_the_next_animation_step() {
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let mut last = None;
+            assert_eq!(frame_step(&mut last, bad), 0.0);
+            assert_eq!(frame_step(&mut last, 1.0), 1.0 / 60.0);
+            assert_eq!(frame_step(&mut last, bad), 0.0);
+            assert_eq!(frame_step(&mut last, 1.03125), 0.03125);
+            assert_eq!(frame_step(&mut last, 10.0), MAX_STEP);
+        }
     }
 
     #[test]
