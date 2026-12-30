@@ -943,3 +943,48 @@ fn same_compute_bucket_preserves_representable_signed_final_spend() -> Result<()
     }
     Ok(())
 }
+
+#[test]
+fn finance_compute_report_preserves_signed_net_across_compute_keys() -> Result<(), Box<dyn Error>> {
+    use inventory_assessment::report::finance::FinanceAttributionReport;
+
+    let catalog = RuntimeCatalog::from_bytes(CATALOG)?;
+    let edges: [ReferenceOutcome<'_>; 0] = [];
+    let findings: [Finding; 0] = [];
+    let graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
+        coverage: SnapshotCoverage::Complete,
+        nodes: &[],
+        edges: &edges,
+        evidence: &findings,
+    })?;
+    let index = graph.neighborhood_index(&[])?;
+    let max = "17014118346046923173168730371.5884105727";
+    let negative_max = "-17014118346046923173168730371.5884105727";
+    let one = "0.0000000001";
+    for [a, b, c] in [
+        [max, one, negative_max],
+        [max, negative_max, one],
+        [one, max, negative_max],
+        [one, negative_max, max],
+        [negative_max, max, one],
+        [negative_max, one, max],
+    ] {
+        let rows = [
+            cur2_row(1, "BoxUsage:p3.16xlarge", None, a),
+            cur2_row(2, "BoxUsage:p3.2xlarge", None, b),
+            cur2_row(3, "BoxUsage:p3.8xlarge", None, c),
+        ];
+        let spend = aggregate_reconciled_gpu_sagemaker(
+            "compute-key-prefix",
+            &rows,
+            &catalog,
+            &graph,
+            &index,
+        )?;
+        require_eq(spend.totals().len(), 3, "three distinct compute keys")?;
+        let report = FinanceAttributionReport::from_compute_spend(&spend)?;
+        require_eq(report.observed_lines(), 3, "observed lines retained")?;
+        require_eq(report.unresolved_lines(), 3, "unresolved lines retained")?;
+    }
+    Ok(())
+}
