@@ -2,3 +2,4 @@ GpuSagemakerSpend.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is
 GpuSagemakerSpend.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
 GpuSagemakerSpend.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 GpuSagemakerSpend.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+GpuSagemakerSpend.signed.expect-violation.cfg	12	Invariant NotReachedSigned is violated.

@@ -68,7 +68,7 @@ SelectComplete ==
     /\ rejected' = FALSE
     /\ rejectedEvidence' = FALSE
     /\ rows' = 1
-    /\ pages' = 1
+    /\ pages' \in 1..PageLimit
     /\ documentStatus' = StatusFor(TRUE, "inventory", "complete", 1, FALSE)
     /\ published' = FALSE
     /\ failedBeforeRecovery' = FALSE
@@ -471,5 +471,9 @@ NotReachedComplete == ~ValidRecoveryAfterFailure
 NotReachedFailureRecovery == ~ValidFailureRecovery
 NotReachedPageLimitRecovery == ~ValidPageLimitRecovery
 NotReachedAdverse == ~ValidAdverse
+ExactPageLimitRenderedWitness ==
+    phase = "rendered" /\ pages = PageLimit /\ documentStatus = "complete"
+    /\ ~rejected /\ ~published
+NotReachedExactPageLimitRendered == ~ExactPageLimitRenderedWitness
 NotReachedPageLimitReject == ~PageLimitRejectWitness
 ====

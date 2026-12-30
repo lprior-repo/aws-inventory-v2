@@ -88,6 +88,23 @@ AcceptedHasNoConflict ==
 ArmsAreDisjoint ==
   \A p \in Periods : Cardinality({PointArm(p)}) = 1
 
+PointArmsMatchCoverage ==
+  phase = "settled" =>
+    \A p \in Periods :
+      arms[p] = CASE coverage[p] = "complete" ->
+                       IF presence[p] THEN "observed" ELSE "observed-zero"
+                  [] coverage[p] = "partial" ->
+                       IF presence[p] THEN "observed" ELSE "gap-partial"
+                  [] coverage[p] = "unobserved" ->
+                       IF presence[p] THEN "conflict" ELSE "gap-unobserved"
+                  [] OTHER ->
+                       IF presence[p] THEN "conflict" ELSE "gap-missing"
+
+AcceptanceMatchesCoverage ==
+  phase = "settled" =>
+    accepted = (\A p \in Periods :
+      ~(presence[p] /\ coverage[p] \in {"missing", "unobserved"}))
+
 Happy ==
   /\ phase = "settled"
   /\ coverage = [p \in Periods |-> "complete"]

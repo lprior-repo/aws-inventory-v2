@@ -1,4 +1,5 @@
 MermaidExport.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 MermaidExport.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 MermaidExport.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+MermaidExport.output-budget.expect-violation.cfg	12	Invariant NotReachedOutputOnlyFailure is violated.
 MermaidExport.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.

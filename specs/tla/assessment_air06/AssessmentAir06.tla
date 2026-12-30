@@ -39,15 +39,22 @@ AcceptedBranding == [reportId |-> ReportId, kind |-> "optedIn", optIn |-> TRUE,
 EdgeBranding == [reportId |-> ReportId, kind |-> "optedIn", optIn |-> TRUE,
     organization |-> "Northstar Security", logo |-> None, contact |-> NoContact]
 
+MixedEmptyFields == [AcceptedBranding EXCEPT !.organization = "", !.logo = "",
+    !.contact.name = "", !.contact.phone = "", !.contact.website = ""]
+AllEmptyFields == [MixedEmptyFields EXCEPT !.contact.email = ""]
+
 Nonempty(value) == value # None /\ value # ""
 VisibleText(optIn, value) == IF optIn /\ Nonempty(value) THEN value ELSE None
+NormalizeContact(contact) == [name |-> VisibleText(TRUE, contact.name),
+    email |-> VisibleText(TRUE, contact.email), phone |-> VisibleText(TRUE, contact.phone),
+    website |-> VisibleText(TRUE, contact.website)]
 ContactPresent(contact) == Nonempty(contact.name) \/ Nonempty(contact.email)
     \/ Nonempty(contact.phone) \/ Nonempty(contact.website)
 NoRender == [present |-> FALSE]
 RenderOf(branding, evidenceStatus) == [present |-> TRUE, reportId |-> branding.reportId,
     organization |-> VisibleText(branding.optIn, branding.organization),
     logo |-> VisibleText(branding.optIn, branding.logo),
-    contact |-> IF branding.optIn THEN branding.contact ELSE NoContact,
+    contact |-> IF branding.optIn THEN NormalizeContact(branding.contact) ELSE NoContact,
     contactBlock |-> branding.optIn /\ ContactPresent(branding.contact),
     reportSuccess |-> (evidenceStatus = "verified")]
 RenderedDomain == {NoRender} \cup {RenderOf(branding, evidenceStatus) :
@@ -142,7 +149,15 @@ HistoryProjection == \A index \in 1..Len(history):
 NoStaleSuccessfulOutput ==
     /\ (phase \in {"defaultFresh", "optOutFresh"} =>
         rendered = NoRender /\ ~reportSuccess /\ evidenceStatus = "unverified")
-Safety == TypeOK /\ ConstructionInvariant /\ PresentationInvariant
+EmptyFieldProjection ==
+    /\ RenderOf(MixedEmptyFields, "verified").organization = None
+    /\ RenderOf(MixedEmptyFields, "verified").logo = None
+    /\ RenderOf(MixedEmptyFields, "verified").contact =
+        [name |-> None, email |-> "security@northstar.example", phone |-> None, website |-> None]
+    /\ RenderOf(MixedEmptyFields, "verified").contactBlock
+    /\ RenderOf(AllEmptyFields, "verified").contact = NoContact
+    /\ ~RenderOf(AllEmptyFields, "verified").contactBlock
+Safety == EmptyFieldProjection /\ TypeOK /\ ConstructionInvariant /\ PresentationInvariant
     /\ HistoryProjection /\ NoStaleSuccessfulOutput
 
 HappyOutcome == /\ scenario = "happy" /\ phase = "optInRendered"

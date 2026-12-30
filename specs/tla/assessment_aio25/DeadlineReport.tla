@@ -9,8 +9,8 @@ ASSUME Scenario \in {"pending-dates", "resolved-and-unknown",
 VARIABLES inputs, pending, resolved, unknown, bucketCounts
 vars == <<inputs, pending, resolved, unknown, bucketCounts>>
 
-SignalIds == {"past", "today", "p12", "p30", "p31", "p61", "p91", "p181", "resolved", "missing", "unknown"}
-CoreSignals == {"past", "today", "p12", "p30", "p31", "p61", "p91", "p181", "resolved", "missing", "unknown"}
+SignalIds == {"past", "today", "p1", "p12", "p30", "p31", "p60", "p61", "p90", "p91", "p180", "p181", "resolved", "missing", "unknown"}
+CoreSignals == {"past", "today", "p1", "p12", "p30", "p31", "p60", "p61", "p90", "p91", "p180", "p181", "resolved", "missing", "unknown"}
 Resources == {"r1", "r2"}
 MissingDate == -999
 PendingState == "pending"
@@ -20,33 +20,37 @@ BucketNames == {"Overdue", "DueToday", "Within30Days", "Days31To60",
                 "Days61To90", "Days91To180", "Beyond180Days"}
 SequenceSet(sequence) == {sequence[index] : index \in DOMAIN sequence}
 SignalSequence ==
-    CASE Scenario = "pending-dates" -> <<"past", "today", "p12", "p30", "p31", "p61", "p91", "p181">>
+    CASE Scenario = "pending-dates" -> <<"past", "today", "p1", "p12", "p30", "p31", "p60", "p61", "p90", "p91", "p180", "p181">>
       [] Scenario = "resolved-and-unknown" -> <<"resolved", "missing", "unknown">>
       [] Scenario = "same-resource-mixed" -> <<"past", "today", "p12", "p30", "p31", "p61", "p91", "resolved", "missing", "unknown">>
 ActiveSignals == SequenceSet(SignalSequence)
 
 SignalState(signal) ==
-    CASE signal \in {"past", "today", "p12", "p30", "p31", "p61", "p91", "p181", "missing"} -> PendingState
+    CASE signal \in {"past", "today", "p1", "p12", "p30", "p31", "p60", "p61", "p90", "p91", "p180", "p181", "missing"} -> PendingState
       [] signal = "resolved" -> ResolvedState
       [] signal = "unknown" -> UnknownState
 
 SignalDate(signal) ==
     CASE signal = "past" -> -1
       [] signal = "today" -> 0
+      [] signal = "p1" -> 1
       [] signal = "p12" -> 12
       [] signal = "p30" -> 30
       [] signal = "p31" -> 31
+      [] signal = "p60" -> 60
       [] signal = "p61" -> 61
+      [] signal = "p90" -> 90
       [] signal = "p91" -> 91
+      [] signal = "p180" -> 180
       [] signal = "p181" -> 181
       [] signal = "resolved" -> 12
       [] signal = "missing" -> MissingDate
       [] signal = "unknown" -> 12
 
 SignalResource(signal) ==
-    CASE signal \in {"past", "today", "p12", "p30", "resolved", "missing"} -> "r1"
-      [] signal \in {"p31", "p61", "p91", "p181", "unknown"} /\ Scenario = "same-resource-mixed" -> "r1"
-      [] signal \in {"p31", "p61", "p91", "p181", "unknown"} -> "r2"
+    CASE signal \in {"past", "today", "p1", "p12", "p30", "resolved", "missing"} -> "r1"
+      [] signal \in {"p31", "p60", "p61", "p90", "p91", "p180", "p181", "unknown"} /\ Scenario = "same-resource-mixed" -> "r1"
+      [] signal \in {"p31", "p60", "p61", "p90", "p91", "p180", "p181", "unknown"} -> "r2"
 
 Buckets == BucketNames
 

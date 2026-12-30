@@ -547,6 +547,22 @@ fn write_action_plan(
             )?;
             write_day(writer, u64::from(local_id))?;
             append(writer, "\">")?;
+            if let Some(day) = action.day() {
+                append(writer, "Day ")?;
+                write_day(writer, u64::from(day))?;
+            } else {
+                append(writer, "Unscheduled")?;
+            }
+            append(writer, " - Finding ")?;
+            write_day(writer, u64::from(local_id))?;
+            append(writer, " - ")?;
+            append(
+                writer,
+                action
+                    .urgency()
+                    .map_or("unknown", crate::report::urgency_label),
+            )?;
+            append(writer, " urgency - ")?;
             append(writer, crate::report::action_label(action.next_action()))?;
             append(writer, "</p>")?;
             rendered_entries = rendered_entries
@@ -757,7 +773,7 @@ fn safe_bytes_text(
             .as_u64()
             .and_then(|value| u8::try_from(value).ok())
             .ok_or(StandaloneHtmlError::MalformedField { field })?;
-        if byte.is_ascii_graphic() || byte == b' ' {
+        if (byte.is_ascii_graphic() && byte != b'\\') || byte == b' ' {
             text.push(char::from(byte));
         } else {
             write!(&mut text, "\\x{byte:02X}").map_err(|_| StandaloneHtmlError::Allocation)?;
@@ -951,4 +967,29 @@ fn write_day(writer: &mut BoundedHtmlWriter, day: u64) -> Result<(), StandaloneH
         .ok_or(StandaloneHtmlError::Allocation)?;
     let digits = std::str::from_utf8(digit_bytes).map_err(|_| StandaloneHtmlError::Allocation)?;
     append(writer, digits)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_HTML_FIELD_BYTES, StandaloneHtmlError, safe_bytes_text};
+
+    #[test]
+    fn binary_identifiers_do_not_alias_literal_escape_sequences() -> Result<(), StandaloneHtmlError>
+    {
+        let binary = serde_json::json!([0]);
+        let literal = serde_json::json!([92, 120, 48, 48]);
+        let plain = serde_json::json!([97, 32, 98]);
+        let escaped = safe_bytes_text(Some(&binary), "test.identifier")?;
+        let literal_text = safe_bytes_text(Some(&literal), "test.identifier")?;
+        assert_eq!(escaped, r"\x00");
+        assert_eq!(literal_text, r"\x5Cx00");
+        assert_ne!(escaped, literal_text);
+        assert_eq!(safe_bytes_text(Some(&plain), "test.identifier")?, "a b");
+
+        let backslashes = serde_json::json!(vec![92u8; 256]);
+        let maximum = safe_bytes_text(Some(&backslashes), "test.identifier")?;
+        assert_eq!(maximum.len(), MAX_HTML_FIELD_BYTES);
+        assert_eq!(maximum, r"\x5C".repeat(256));
+        Ok(())
+    }
 }

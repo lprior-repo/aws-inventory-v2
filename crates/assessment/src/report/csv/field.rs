@@ -66,10 +66,7 @@ pub(crate) fn encoded_record_len(fields: &[&str]) -> Result<usize, FieldError> {
             .checked_add(encoded_field_len(field)?)
             .ok_or(FieldError::OutputTooLarge)
     })?;
-    let separators = fields
-        .len()
-        .checked_sub(1)
-        .ok_or(FieldError::OutputTooLarge)?;
+    let separators = fields.len().saturating_sub(1);
     fields_length
         .checked_add(separators)
         .and_then(|length| length.checked_add(2))
@@ -117,6 +114,14 @@ fn is_formula_like(value: &str) -> bool {
 mod tests {
     use super::{FieldError, MAX_CSV_FIELD_BYTES, append_field, append_record, encoded_field_len};
     use proptest::prelude::*;
+
+    #[test]
+    fn empty_record_measurement_matches_encoding() {
+        let mut output = String::from("prefix");
+        assert_eq!(super::encoded_record_len(&[]), Ok(2));
+        assert_eq!(super::append_record(&mut output, &[]), Ok(()));
+        assert_eq!(output, "prefix\r\n");
+    }
 
     #[test]
     fn failed_record_leaves_existing_output_untouched() {
@@ -201,6 +206,26 @@ mod tests {
         let mut recovered = String::new();
         assert_eq!(append_field(&mut recovered, "ok"), Ok(()));
         assert_eq!(recovered, "ok");
+    }
+
+    #[test]
+    fn multibyte_field_limit_uses_bytes_not_scalar_count() {
+        let value = "🙂".repeat(MAX_CSV_FIELD_BYTES / '🙂'.len_utf8());
+        assert_eq!(value.len(), MAX_CSV_FIELD_BYTES);
+        let mut output = String::from("prefix");
+        assert_eq!(encoded_field_len(&value), Ok(MAX_CSV_FIELD_BYTES));
+        assert_eq!(append_field(&mut output, &value), Ok(()));
+        assert_eq!(&output["prefix".len()..], value.as_str());
+
+        let oversized = format!("{value}x");
+        assert_eq!(oversized.len(), MAX_CSV_FIELD_BYTES + 1);
+        let before = output.clone();
+        assert_eq!(encoded_field_len(&oversized), Err(FieldError::InputTooLarge));
+        assert_eq!(
+            append_field(&mut output, &oversized),
+            Err(FieldError::InputTooLarge)
+        );
+        assert_eq!(output, before);
     }
 
     #[test]

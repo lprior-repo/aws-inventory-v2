@@ -5,27 +5,31 @@ CONSTANT Scenario
 ASSUME Scenario \in {"happy", "failure", "edge", "review"}
 MaxRecommendations == 9
 
+SomeDay(value) == [present |-> TRUE, value |-> value]
+MissingDay == [present |-> FALSE, value |-> 0]
+
 Recommendation(id, urgency, day, nextAction) ==
   [findingId |-> id, urgency |-> urgency, day |-> day, nextAction |-> nextAction]
-R00 == Recommendation("F-00", "critical", 0, "assess")
-R30 == Recommendation("F-30", "high", 30, "assess")
-R31 == Recommendation("F-31", "medium", 31, "assess")
-R60 == Recommendation("F-60", "low", 60, "assess")
-R61 == Recommendation("F-61", "high", 61, "assess")
-R90 == Recommendation("F-90", "medium", 90, "assess")
-R29 == Recommendation("F-29", "critical", 29, "assess")
-R59 == Recommendation("F-59", "high", 59, "assess")
-R89 == Recommendation("F-89", "low", 89, "assess")
-RAdverseValid == Recommendation("F-11", "high", 30, "collectMissing")
-RResolved == Recommendation("F-11", "high", 30, "assess")
-RMissingUrgency == Recommendation("F-12", "missing", 31, "assess")
-RMissingDay == Recommendation("F-13", "critical", 999, "assess")
-RInvalidDay == Recommendation("F-14", "low", 91, "assess")
+R00 == Recommendation("F-00", "critical", SomeDay(0), "assess")
+R30 == Recommendation("F-30", "high", SomeDay(30), "assess")
+R31 == Recommendation("F-31", "medium", SomeDay(31), "assess")
+R60 == Recommendation("F-60", "low", SomeDay(60), "assess")
+R61 == Recommendation("F-61", "high", SomeDay(61), "assess")
+R90 == Recommendation("F-90", "medium", SomeDay(90), "assess")
+R29 == Recommendation("F-29", "critical", SomeDay(29), "assess")
+R59 == Recommendation("F-59", "high", SomeDay(59), "assess")
+R89 == Recommendation("F-89", "low", SomeDay(89), "assess")
+RAdverseValid == Recommendation("F-11", "high", SomeDay(30), "collectMissing")
+RResolved == Recommendation("F-11", "high", SomeDay(30), "assess")
+RMissingUrgency == Recommendation("F-12", "missing", SomeDay(31), "assess")
+RMissingDay == Recommendation("F-13", "critical", MissingDay, "assess")
+RInvalidDay == Recommendation("F-14", "low", SomeDay(91), "assess")
+ROutOfRangeDay == Recommendation("F-15", "critical", SomeDay(999), "assess")
 AcceptedRecommendations == <<R00, R29, R30, R31, R59, R60, R61, R89, R90>>
-AdverseRecommendations == <<RAdverseValid, RMissingUrgency, RMissingDay, RInvalidDay>>
+AdverseRecommendations == <<RAdverseValid, RMissingUrgency, RMissingDay, RInvalidDay, ROutOfRangeDay>>
 UnresolvedRecommendations == <<RAdverseValid>>
 RecoveryRecommendations == <<RResolved>>
-RecommendationDomain == {R00, R29, R30, R31, R59, R60, R61, R89, R90, RAdverseValid, RResolved, RMissingUrgency, RMissingDay, RInvalidDay}
+RecommendationDomain == {R00, R29, R30, R31, R59, R60, R61, R89, R90, RAdverseValid, RResolved, RMissingUrgency, RMissingDay, RInvalidDay, ROutOfRangeDay}
 
 PlanEntry(rec) == [findingId |-> rec.findingId, urgency |-> rec.urgency, day |-> rec.day, nextAction |-> rec.nextAction]
 PlanEntryDomain == {PlanEntry(rec) : rec \in RecommendationDomain}
@@ -38,9 +42,9 @@ WindowFromDay(day) ==
   IF day <= 30 THEN 1 ELSE IF day <= 60 THEN 2 ELSE IF day <= 90 THEN 3 ELSE 0
 
 WindowFor(rec) ==
-  IF rec.urgency = "missing" \/ rec.day = 999
+  IF rec.urgency = "missing" \/ ~rec.day.present
   THEN 0
-  ELSE WindowFromDay(rec.day)
+  ELSE WindowFromDay(rec.day.value)
 
 Insert(plan, rec) ==
   LET entry == PlanEntry(rec)
@@ -51,7 +55,7 @@ Insert(plan, rec) ==
 
 FlattenPlan(plan) == plan.windows[1] \o plan.windows[2] \o plan.windows[3] \o plan.unprioritized
 AcceptedExpectedPlan == Plan(<< <<PlanEntry(R00), PlanEntry(R29), PlanEntry(R30)>>, <<PlanEntry(R31), PlanEntry(R59), PlanEntry(R60)>>, <<PlanEntry(R61), PlanEntry(R89), PlanEntry(R90)>> >>, <<>>)
-AdverseExpectedPlan == Plan(<< <<PlanEntry(RAdverseValid)>>, <<>>, <<>> >>, <<PlanEntry(RMissingUrgency), PlanEntry(RMissingDay), PlanEntry(RInvalidDay)>>)
+AdverseExpectedPlan == Plan(<< <<PlanEntry(RAdverseValid)>>, <<>>, <<>> >>, <<PlanEntry(RMissingUrgency), PlanEntry(RMissingDay), PlanEntry(RInvalidDay), PlanEntry(ROutOfRangeDay)>>)
 ReviewExpectedPlan == Plan(<< <<PlanEntry(RAdverseValid)>>, <<>>, <<>> >>, <<>>)
 RecoveryExpectedPlan == Plan(<< <<PlanEntry(RResolved)>>, <<>>, <<>> >>, <<>>)
 RequiresReview(plan) ==
@@ -139,7 +143,7 @@ PlanCorresponds(items, plan, processed) ==
   /\ Len(FlattenPlan(plan)) = processed
   /\ \A position \in 1..processed :
        LET rec == items[position]
-       IN IF WindowFor(rec) = 0 \/ rec.urgency = "missing" \/ rec.day = 999
+       IN IF WindowFor(rec) = 0 \/ rec.urgency = "missing" \/ ~rec.day.present
           THEN \E p \in 1..Len(plan.unprioritized) : plan.unprioritized[p] = PlanEntry(rec)
           ELSE \E p \in 1..Len(plan.windows[WindowFor(rec)]) : plan.windows[WindowFor(rec)][p] = PlanEntry(rec)
   /\ \A w \in 1..3 : \A p \in 1..Len(plan.windows[w]) :
@@ -150,7 +154,7 @@ PlanCorresponds(items, plan, processed) ==
          plan.unprioritized[p] = PlanEntry(items[sourcePosition])
          /\ (WindowFor(items[sourcePosition]) = 0
              \/ items[sourcePosition].urgency = "missing"
-             \/ items[sourcePosition].day = 999)
+             \/ ~items[sourcePosition].day.present)
 
 TypeOK ==
   /\ Scenario \in {"happy", "failure", "edge", "review"}
@@ -213,7 +217,9 @@ AdversePublicationIsExplicit ==
   phase = "adversePublished" =>
     /\ mode = "adverse" /\ recommendations = AdverseRecommendations
     /\ staged = AdverseExpectedPlan /\ published = AdverseExpectedPlan
-    /\ resultStatus = "requiresReview" /\ Len(published.unprioritized) = 3
+    /\ resultStatus = "requiresReview" /\ Len(published.unprioritized) = 4
+    /\ published.unprioritized[2].day = [present |-> FALSE, value |-> 0]
+    /\ published.unprioritized[4].day = [present |-> TRUE, value |-> 999]
 
 EmptyInputProducesThreeWindows ==
   /\ (phase = "building" /\ recommendations = <<>> => published = NoPlan)
@@ -264,7 +270,7 @@ ReachedHappy ==
 ReachedFailure ==
   /\ Scenario = "failure" /\ phase = "adversePublished" /\ previous = AcceptedExpectedPlan
   /\ published = AdverseExpectedPlan
-  /\ published.unprioritized = <<PlanEntry(RMissingUrgency), PlanEntry(RMissingDay), PlanEntry(RInvalidDay)>>
+  /\ published.unprioritized = <<PlanEntry(RMissingUrgency), PlanEntry(RMissingDay), PlanEntry(RInvalidDay), PlanEntry(ROutOfRangeDay)>>
   /\ resultStatus = "requiresReview"
 ReachedEdge ==
   /\ Scenario = "edge" /\ phase = "edgePublished" /\ published = EmptyPlan

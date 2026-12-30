@@ -149,6 +149,9 @@ CoverageIsNeverPromoted ==
 RowCoverageIsEvidenceDriven ==
   /\ ResourceCoverage("eligible", TRUE) = "complete"
   /\ ResourceCoverage("eligible", FALSE) = "unknown"
+  /\ ResourceCoverage("default_resource", TRUE) = "complete"
+  /\ ResourceCoverage("default_resource", FALSE) = "unknown"
+  /\ ResourceCoverage("unknown", TRUE) = "unknown"
   /\ ResourceCoverage("unknown", FALSE) = "unknown"
   /\ CsvField(ResourceCoverage("unknown", FALSE)) = "unknown"
 

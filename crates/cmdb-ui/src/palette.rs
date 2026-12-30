@@ -77,6 +77,7 @@ pub(crate) enum PaletteItem {
         id: String,
         account: String,
         region: String,
+        kind: String,
         shared_id: bool,
     },
 }
@@ -103,9 +104,10 @@ impl PaletteItem {
                 id,
                 account,
                 region,
+                kind,
                 shared_id,
                 ..
-            } if *shared_id => format!("{name}  ·  {id}  ·  {account} {region}"),
+            } if *shared_id => format!("{kind}  ·  {name}  ·  {id}  ·  {account} {region}"),
             PaletteItem::Resource { name, id, .. } => format!("{name}  ·  {id}"),
         }
     }
@@ -139,6 +141,7 @@ mod tests {
             id: "i-1".to_owned(),
             account: String::new(),
             region: String::new(),
+            kind: String::new(),
             shared_id: false,
         };
         assert_eq!(resource.category(), "Resource");

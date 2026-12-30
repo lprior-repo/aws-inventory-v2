@@ -197,7 +197,12 @@ SourceMatchesRequest == status = "priced" => \A rate \in selected :
     /\ rate.start = request.date /\ rate.currency = request.currency /\ rate.unit = "Hrs"
 NoUnknownZero == status = "priced" /\ request.hours = 0 => Cardinality(selected) = 1 /\ pricedTotal = 0
 TieredConservation == status = "priced" =>
-  \A rate \in selected : pricedTotal = TieredAmount(rate.hourlyRate, request.hours)
+  \A rate \in selected :
+    /\ pricedTotal = TieredAmount(rate.hourlyRate, request.hours)
+    /\ pricedTotal = rate.hourlyRate *
+        (Cardinality({h \in 1..request.hours : h <= 2})
+        + 2 * Cardinality({h \in 1..request.hours : 2 < h /\ h <= 10})
+        + 3 * Cardinality({h \in 1..request.hours : 10 < h}))
 AmbiguityIsRejected == status = "ambiguous" => selected = {}
 UniqueDimensionsAreRequired == status = "selected" => Cardinality(Candidates(request)) = 1 /\ ~HasLicenseConflict(request)
 ReachedHappy == "happy" \in reached
@@ -218,6 +223,7 @@ ReachedFamilyMismatch == "familyMismatch" \in reached /\ Mode = "familyMismatch"
   /\ status = "unpriced" /\ selected = {} /\ pricedTotal = -1
 ReachedRecovery == "recovered" \in reached /\ "windows" \in reached /\ "failure" \in reached
   /\ "adverseAfterPrice" \in reached /\ priorAmount = 120
+  /\ status = "priced" /\ pricedTotal = 240
 EventuallyValidState == <>ReachedValidState
 EventuallyAmbiguousState == <>ReachedAmbiguousState
 EventuallyZeroHours == <>ReachedZeroHours

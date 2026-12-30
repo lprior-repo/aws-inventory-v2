@@ -129,9 +129,10 @@ fn ranked_tags(rows: &[Row]) -> Vec<((&str, &str), usize)> {
 }
 
 fn confirmed_untagged(row: &Row) -> bool {
-    row.tag_observation.as_ref().is_some_and(|observation| {
-        observation.coverage == inventory_core::inventory::TagCoverage::Complete
-    })
+    !row.tags_truncated
+        && row.tag_observation.as_ref().is_some_and(|observation| {
+            observation.coverage == inventory_core::inventory::TagCoverage::Complete
+        })
 }
 
 fn by_frequency<'a>(values: impl Iterator<Item = &'a str>) -> Vec<(String, usize)> {
@@ -193,7 +194,12 @@ pub(crate) fn coverage_label(tagged: usize, total: usize) -> String {
     if tagged == 0 {
         return "0%".to_owned();
     }
-    let tenths = tagged.saturating_mul(1000).checked_div(total).unwrap_or(0);
+    let tagged = u128::from(u64::try_from(tagged).unwrap_or(u64::MAX));
+    let total = u128::from(u64::try_from(total).unwrap_or(u64::MAX));
+    let tenths = tagged
+        .checked_mul(1000)
+        .and_then(|scaled| scaled.checked_div(total))
+        .unwrap_or(0);
     if tenths == 0 {
         return "<0.1%".to_owned();
     }
@@ -221,9 +227,14 @@ pub(crate) fn share(part: usize, whole: usize) -> f32 {
     if whole == 0 {
         return 0.0;
     }
-    let part = u32::try_from(part).unwrap_or(u32::MAX);
-    let whole = u32::try_from(whole).unwrap_or(u32::MAX);
-    crate::dag::view::f32_of(f64::from(part) / f64::from(whole))
+    crate::dag::view::f32_of(count_as_f64(part) / count_as_f64(whole))
+}
+
+fn count_as_f64(value: usize) -> f64 {
+    let value = u64::try_from(value).unwrap_or(u64::MAX);
+    let high = u32::try_from(value >> 32).unwrap_or(0);
+    let low = u32::try_from(value & u64::from(u32::MAX)).unwrap_or(0);
+    f64::from(high) * 4_294_967_296.0 + f64::from(low)
 }
 
 #[cfg(test)]
@@ -354,6 +365,38 @@ mod tests {
     }
 
     #[test]
+    fn truncated_empty_tags_are_unknown_not_confirmed_untagged() {
+        let observed = || inventory_read::model::StoredTagObservation {
+            coverage: inventory_core::inventory::TagCoverage::Complete,
+            observed_at_ms: 0,
+            last_complete_at_ms: None,
+            sweep_id: String::new(),
+            scope_key: None,
+        };
+        let rows = [
+            Row {
+                tag_observation: Some(observed()),
+                tags_truncated: false,
+                ..row("prod", "us-east-1", "AWS::S3::Bucket", false)
+            },
+            Row {
+                tag_observation: Some(observed()),
+                tags_truncated: true,
+                ..row("prod", "us-east-1", "AWS::S3::Bucket", false)
+            },
+            Row {
+                tag_observation: Some(observed()),
+                tags_truncated: true,
+                ..row("prod", "us-east-1", "AWS::S3::Bucket", true)
+            },
+        ];
+        let model = overview_model(&rows, NOW);
+        assert_eq!(model.untagged, 1);
+        assert_eq!(model.unknown_tags, 1);
+        assert!((model.tagged_fraction - 1.0 / 3.0).abs() < 1e-6);
+    }
+
+    #[test]
     fn given_rows_with_and_without_tags_then_untagged_and_fraction_agree() {
         let rows = [
             row("prod", "us-east-1", "AWS::S3::Bucket", true),
@@ -396,6 +439,18 @@ mod tests {
         ];
         let model = overview_model(&rows, NOW);
         assert_eq!(model.first_seen, [2, 2, 2, 2, 1]);
+    }
+
+    #[test]
+    fn first_seen_buckets_advance_immediately_after_each_day_bound() {
+        for (index, days) in FIRST_SEEN_LIMIT_DAYS.iter().copied().enumerate() {
+            let boundary = NOW.saturating_sub(days.saturating_mul(DAY_MS));
+            assert_eq!(first_seen_bucket(NOW, boundary), index);
+            assert_eq!(
+                first_seen_bucket(NOW, boundary.saturating_sub(1)),
+                index.saturating_add(1)
+            );
+        }
     }
 
     #[test]
@@ -460,6 +515,18 @@ mod tests {
     #[test]
     fn given_99999_of_100000_tagged_then_the_coverage_label_is_99_9_percent_not_100() {
         assert_eq!(coverage_label(99_999, 100_000), "99.9%");
+    }
+
+    #[test]
+    fn coverage_label_preserves_ratio_at_maximum_count() {
+        assert_eq!(coverage_label(usize::MAX - 1, usize::MAX), "99.9%");
+    }
+
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn share_preserves_ratio_above_u32_maximum() {
+        let half = 1_usize << 32;
+        assert_eq!(share(half, half * 2), 0.5);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-mod content;
+pub(crate) mod content;
 mod decision;
 pub(crate) mod encode;
 mod structure;
@@ -755,7 +755,7 @@ fn safe_byte_text(values: &[serde_json::Value], field: &'static str) -> Result<S
             .as_u64()
             .and_then(|value| u8::try_from(value).ok())
             .ok_or(PdfError::MalformedField { field })?;
-        if byte.is_ascii_graphic() || byte == b' ' {
+        if (byte.is_ascii_graphic() && byte != b'\\') || byte == b' ' {
             output.push(char::from(byte));
         } else {
             write!(&mut output, "\\x{byte:02X}")?;
@@ -872,6 +872,7 @@ fn retain_key_finding<'a>(
 fn finding_precedes(left: &FindingLine<'_>, right: &FindingLine<'_>) -> bool {
     left.rank
         .cmp(&right.rank)
+        .then_with(|| left.resource_id.cmp(right.resource_id))
         .then_with(|| left.local_id.cmp(&right.local_id))
         .is_lt()
 }
@@ -940,24 +941,7 @@ fn finding_line<'a>(
 }
 
 fn append_finding(lines: &mut Vec<String>, finding: &FindingLine<'_>) -> Result<(), PdfError> {
-    let mut rule = String::new();
-    let rule_bytes = finding
-        .rule_id
-        .len()
-        .checked_mul(4)
-        .ok_or(PdfError::TooManyBytes)?;
-    rule.try_reserve_exact(rule_bytes)?;
-    for byte in finding.rule_id {
-        let value = byte
-            .as_u64()
-            .and_then(|value| u8::try_from(value).ok())
-            .ok_or(PdfError::MalformedField { field: "rule_id" })?;
-        if value.is_ascii_graphic() || value == b' ' {
-            rule.push(char::from(value));
-        } else {
-            write!(&mut rule, "\\x{value:02X}")?;
-        }
-    }
+    let rule = safe_byte_text(finding.rule_id, "rule_id")?;
     let coverage = pdf_text(finding.coverage, "finding.coverage")?;
     let reason = pdf_text(finding.reason, "finding.reason")?;
     let next = pdf_text(finding.next_action, "next_action")?;

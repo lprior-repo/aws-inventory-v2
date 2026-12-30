@@ -392,7 +392,9 @@ CoordinateRefinement ==
     /\ PointForIndex(2 * LayoutColumns - 1) = <<LayoutColumns - 1, 1>>
     /\ \A index \in 0..(2 * LayoutColumns - 1) :
         LET point == PointForIndex(index)
-        IN point[1] < LayoutColumns /\ point[2] = index \div LayoutColumns
+        IN /\ point[1] \in 0..(LayoutColumns - 1)
+           /\ point[2] = index \div LayoutColumns
+           /\ point[2] * LayoutColumns + point[1] = index
 CanonicalIdentityOrder ==
     consumed > 0 /\ observed.variant = "Ok" =>
         Len(observed.positions) <= 1 \/

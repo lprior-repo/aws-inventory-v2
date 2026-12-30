@@ -87,4 +87,8 @@ NotReachedHappy == ~ReachedHappy
 NotReachedFailure == ~ReachedFailure
 NotReachedRecovery == ~ReachedRecovery
 NotReachedEdge == ~ReachedEdge
+ReachedOutputOnlyFailure ==
+  phase = "rejected" /\ rejected /\ inputNodes <= NodeCap /\ inputEdges <= EdgeCap
+  /\ inputNodes + inputEdges + 1 > OutputCap /\ priorOutput > 0 /\ currentOutput = priorOutput
+NotReachedOutputOnlyFailure == ~ReachedOutputOnlyFailure
 ====

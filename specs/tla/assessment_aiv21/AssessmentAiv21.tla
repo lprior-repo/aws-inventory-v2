@@ -125,6 +125,12 @@ TypeOK ==
 PreflightNoOutput == PreflightRejected /\ phase = "done" =>
     outputBytes = 0 /\ cells = 0 /\ nodeIds = <<>> /\ edgeEndpoints = <<>>
 OutputMatchesMeasured == phase = "emitted" => outputBytes = measuredBytes
+NumericInputWithinLimits ==
+    phase = "emitted" =>
+        /\ Len(CurrentInput.nodes) <= Limits.maxNodes
+        /\ Len(CurrentInput.edges) <= Limits.maxEdges
+        /\ CurrentInput.labels <= Limits.maxLabels
+        /\ outputBytes <= Limits.maxOutput
 OutputWithinLimit == outputBytes <= Limits.maxOutput
 CellCountExact == phase = "emitted" =>
     cells = Len(CurrentInput.nodes) + Len(CurrentInput.edges) + 2

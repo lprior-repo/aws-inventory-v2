@@ -31,9 +31,18 @@ CurrencyUppercase(currency) == currency \in {"USD", "EUR"}
 CoverageValue == {"known", "unknown"}
 
 VARIABLES recommendationAmount, currency, period, consent, findingCost, evidence, evidenceOccurrences,
-    viewResource, safeResource, redactAccount, csvAccount, amount, amountOrigin, coverage, phase, csvBytes
+    viewResource, safeResource, redactAccount, csvAccount, amount, amountOrigin, coverage, phase, csvBytes,
+    current, knownZeroEvidence, knownZeroRecommendation
 vars == <<recommendationAmount, currency, period, consent, findingCost, evidence, evidenceOccurrences,
-    viewResource, safeResource, redactAccount, csvAccount, amount, amountOrigin, coverage, phase, csvBytes>>
+    viewResource, safeResource, redactAccount, csvAccount, amount, amountOrigin, coverage, phase, csvBytes,
+    current, knownZeroEvidence, knownZeroRecommendation>>
+
+VisibleRecommendation == current /\ consent /\ recommendationAmount # ""
+VisibleKnownZero == current /\ consent /\ knownZeroRecommendation /\ knownZeroEvidence
+ProjectedAmount == IF VisibleRecommendation THEN recommendationAmount ELSE ""
+ProjectedOrigin == IF VisibleRecommendation THEN "recommendation" ELSE "none"
+ProjectedCoverage == IF VisibleRecommendation \/ VisibleKnownZero THEN "known" ELSE "unknown"
+KnownZeroInputValid == knownZeroRecommendation => (knownZeroEvidence /\ recommendationAmount = "")
 
 Init ==
     /\ recommendationAmount \in Amounts
@@ -41,6 +50,11 @@ Init ==
     /\ period \in Periods
     /\ consent \in BOOLEAN
     /\ findingCost \in Amounts
+    /\ current \in BOOLEAN
+    /\ knownZeroEvidence \in BOOLEAN
+    /\ (knownZeroEvidence => findingCost = "0")
+    /\ knownZeroRecommendation \in BOOLEAN
+    /\ KnownZeroInputValid
     /\ evidence \in EvidenceStates
     /\ evidenceOccurrences \in EvidenceOccurrences
     /\ viewResource \in ResourceKeys
@@ -64,23 +78,22 @@ Project ==
     /\ viewResource = safeResource
     /\ csvAccount' = IF redactAccount THEN "" ELSE viewResource.account
     /\ phase' = "projected"
-    /\ amount' = IF consent /\ recommendationAmount # ""
-        THEN recommendationAmount ELSE ""
-    /\ amountOrigin' = IF consent /\ recommendationAmount # ""
-        THEN "recommendation" ELSE "none"
-    /\ coverage' = IF consent /\ recommendationAmount # ""
-        THEN "known" ELSE "unknown"
+    /\ amount' = ProjectedAmount
+    /\ amountOrigin' = ProjectedOrigin
+    /\ coverage' = ProjectedCoverage
     /\ OptionalAmountValid(amount')
     /\ CurrencyLengthValid(currency)
     /\ CurrencyUppercase(currency)
     /\ csvBytes' = HeaderBytes + RowBytes(csvAccount', amount', currency, period, coverage')
     /\ UNCHANGED <<recommendationAmount, currency, period, consent, findingCost, evidence,
-        evidenceOccurrences, viewResource, safeResource, redactAccount>>
+        evidenceOccurrences, viewResource, safeResource, redactAccount,
+        current, knownZeroEvidence, knownZeroRecommendation>>
 
 WithholdRecommendation ==
     /\ phase = "projected"
     /\ phase' = "adverse"
     /\ recommendationAmount' = ""
+    /\ knownZeroRecommendation' = FALSE
     /\ csvAccount' = csvAccount
     /\ amount' = ""
     /\ amountOrigin' = "none"
@@ -90,7 +103,8 @@ WithholdRecommendation ==
     /\ CurrencyUppercase(currency)
     /\ csvBytes' = HeaderBytes + RowBytes(csvAccount', amount', currency, period, coverage')
     /\ UNCHANGED <<currency, period, consent, findingCost, evidence,
-        evidenceOccurrences, viewResource, safeResource, redactAccount>>
+        evidenceOccurrences, viewResource, safeResource, redactAccount,
+        current, knownZeroEvidence>>
 
 WithholdConsent ==
     /\ phase = "projected"
@@ -107,23 +121,24 @@ WithholdConsent ==
     /\ CurrencyUppercase(currency)
     /\ csvBytes' = HeaderBytes + RowBytes(csvAccount', amount', currency, period, coverage')
     /\ UNCHANGED <<currency, period, findingCost, evidence, evidenceOccurrences,
-        viewResource, safeResource, redactAccount>>
+        viewResource, safeResource, redactAccount, current, knownZeroEvidence, knownZeroRecommendation>>
 
 Recover ==
     /\ phase = "adverse"
     /\ phase' = "recovered"
     /\ recommendationAmount' = "8.00"
+    /\ knownZeroRecommendation' = FALSE
     /\ consent' = TRUE
     /\ csvAccount' = csvAccount
-    /\ amount' = "8.00"
-    /\ amountOrigin' = "recommendation"
-    /\ coverage' = "known"
+    /\ amount' = IF current THEN "8.00" ELSE ""
+    /\ amountOrigin' = IF current THEN "recommendation" ELSE "none"
+    /\ coverage' = IF current THEN "known" ELSE "unknown"
     /\ OptionalAmountValid(amount')
     /\ CurrencyLengthValid(currency)
     /\ CurrencyUppercase(currency)
     /\ csvBytes' = HeaderBytes + RowBytes(csvAccount', amount', currency, period, coverage')
     /\ UNCHANGED <<currency, period, findingCost, evidence, evidenceOccurrences,
-        viewResource, safeResource, redactAccount>>
+        viewResource, safeResource, redactAccount, current, knownZeroEvidence>>
 
 RejectBinding ==
     /\ phase = "ready"
@@ -131,7 +146,7 @@ RejectBinding ==
     /\ phase' = "rejected"
     /\ UNCHANGED <<recommendationAmount, currency, period, consent, findingCost,
         evidence, evidenceOccurrences, viewResource, safeResource, redactAccount, csvAccount,
-        amount, amountOrigin, coverage, csvBytes>>
+        amount, amountOrigin, coverage, csvBytes, current, knownZeroEvidence, knownZeroRecommendation>>
 
 TerminalStutter ==
     /\ phase \in {"recovered", "rejected"}
@@ -150,6 +165,11 @@ TypeOK ==
     /\ period \in Periods
     /\ consent \in BOOLEAN
     /\ findingCost \in Amounts
+    /\ current \in BOOLEAN
+    /\ knownZeroEvidence \in BOOLEAN
+    /\ (knownZeroEvidence => findingCost = "0")
+    /\ knownZeroRecommendation \in BOOLEAN
+    /\ KnownZeroInputValid
     /\ evidence \in EvidenceStates
     /\ evidenceOccurrences \in EvidenceOccurrences
     /\ viewResource \in ResourceKeys
@@ -166,16 +186,15 @@ RecommendationIsSoleAmountSource ==
     /\ (amountOrigin = "recommendation" => amount = recommendationAmount)
     /\ (amountOrigin = "none" => amount = "")
     /\ (phase \in {"projected", "adverse", "recovered"} =>
-        amount = IF consent /\ recommendationAmount # ""
-            THEN recommendationAmount ELSE "")
-    /\ (phase \in {"projected", "adverse", "recovered"} =>
-        amountOrigin = IF consent /\ recommendationAmount # ""
-            THEN "recommendation" ELSE "none")
+        amount = ProjectedAmount /\ amountOrigin = ProjectedOrigin)
 
 ConsentAndRecommendationOnly ==
-    /\ (amount # "" => consent /\ recommendationAmount = amount)
-    /\ (coverage = "known" => consent /\ recommendationAmount = amount /\ amount # "")
+    /\ (amount # "" => current /\ consent /\ recommendationAmount = amount)
+    /\ (coverage = "known" => current /\ consent /\
+        ((recommendationAmount = amount /\ amount # "") \/
+         (knownZeroRecommendation /\ knownZeroEvidence /\ recommendationAmount = "" /\ amount = "")))
     /\ (coverage = "unknown" => amount = "")
+    /\ (phase \in {"projected", "adverse", "recovered"} => coverage = ProjectedCoverage)
 
 FullResourceIdentityBoundProjection ==
     phase \in {"projected", "adverse", "recovered"} => viewResource = safeResource
@@ -186,9 +205,7 @@ VisibleAccountMatchesBoundResource ==
         => csvAccount = viewResource.account
 
 NoFindingCostSubstitution ==
-    phase \in {"projected", "adverse", "recovered"} =>
-        amount = IF consent /\ recommendationAmount # ""
-            THEN recommendationAmount ELSE ""
+    phase \in {"projected", "adverse", "recovered"} => amount = ProjectedAmount
 
 RejectBindingPreservesRejectionReason ==
     phase = "rejected" => evidence = "unbound" \/ evidenceOccurrences # 1
@@ -196,7 +213,7 @@ RejectBindingPreservesRejectionReason ==
 
 NoUnknownAsZero == (coverage = "unknown" => amount = "")
 NoNumericZeroForUnknown == (coverage = "unknown" => amount # "0")
-NoUnconsentedAmount == (amount # "" => consent)
+NoUnconsentedAmount == (amount # "" => consent /\ current)
 NoUnboundedAmount == OptionalAmountValid(recommendationAmount) /\ AmountValueValid(amount)
 AmountLengthsWithinLimit == \A candidate \in Amounts :
     Len(candidate) \in AmountLengths /\ Len(candidate) <= MAX_AMOUNT_BYTES
@@ -229,4 +246,13 @@ DuplicateFindingRejectedWitness == phase = "rejected" /\ evidenceOccurrences = 2
 NotReachedDuplicateFindingRejected == ~DuplicateFindingRejectedWitness
 RedactedAccountBlankWitness == phase = "projected" /\ redactAccount /\ csvAccount = ""
 NotReachedRedactedAccountBlank == ~RedactedAccountBlankWitness
+KnownZeroVisibleWitness == phase = "projected" /\ current /\ consent /\ knownZeroRecommendation
+    /\ knownZeroEvidence /\ amount = "" /\ coverage = "known"
+NotReachedKnownZeroVisible == ~KnownZeroVisibleWitness
+KnownZeroWithheldWitness == phase = "projected" /\ current /\ ~consent /\ knownZeroRecommendation
+    /\ knownZeroEvidence /\ amount = "" /\ coverage = "unknown"
+NotReachedKnownZeroWithheld == ~KnownZeroWithheldWitness
+KnownZeroHistoricalWitness == phase = "projected" /\ ~current /\ consent /\ knownZeroRecommendation
+    /\ knownZeroEvidence /\ amount = "" /\ coverage = "unknown"
+NotReachedKnownZeroHistorical == ~KnownZeroHistoricalWitness
 ====

@@ -3,6 +3,7 @@ use super::{
     PartialCommitmentUtilization, UnknownUtilizationReason, UtilizationWindow,
     assess_commitment_utilization,
 };
+use crate::finance::account_allocation::exact_signed_sum;
 use crate::finance::commitment_charge::assess_commitment_charge;
 use crate::finance::cur2_adapter::{Cur2Line, MAX_CUR2_ROWS};
 use crate::prices::p01::{Money, PriceError};
@@ -32,7 +33,7 @@ pub enum CommitmentUtilizationSummaryError {
     Amount(#[from] PriceError),
     #[error("CUR2 assessment counter overflow")]
     CountOverflow,
-    #[error("could not reserve space for unknown commitment reasons")]
+    #[error("could not reserve space for commitment summary totals")]
     AllocationFailure,
 }
 
@@ -54,6 +55,44 @@ record! {
         unavailable_count: usize => const_value,
         unavailable_charges: Option<Money> => const_value,
     }
+}
+
+#[derive(Default)]
+struct PendingSignedTotals {
+    commitment: Vec<Money>,
+    unavailable: Vec<Money>,
+    unknown: Vec<PendingUnknownTotal>,
+}
+
+struct PendingUnknownTotal {
+    reason: UnknownUtilizationReason,
+    charges: Vec<Money>,
+}
+
+fn push_signed(
+    values: &mut Vec<Money>,
+    value: Money,
+) -> Result<(), CommitmentUtilizationSummaryError> {
+    if values
+        .first()
+        .is_some_and(|first| first.currency() != value.currency())
+    {
+        return Err(PriceError::CurrencyMismatch.into());
+    }
+    values
+        .try_reserve(1)
+        .map_err(|_| CommitmentUtilizationSummaryError::AllocationFailure)?;
+    values.push(value);
+    Ok(())
+}
+
+fn finish_signed(values: &[Money]) -> Result<Option<Money>, CommitmentUtilizationSummaryError> {
+    let Some(first) = values.first() else {
+        return Ok(None);
+    };
+    let units = exact_signed_sum(values.iter().map(|value| value.scaled_units()))
+        .ok_or(PriceError::Overflow)?;
+    Ok(Some(Money::new(units, first.currency())))
 }
 
 impl CommitmentUtilizationSummary {
@@ -85,11 +124,14 @@ impl CommitmentUtilizationSummary {
         &mut self,
         outcome: CommitmentUtilizationOutcome<'_>,
         charge: Money,
+        pending: &mut PendingSignedTotals,
     ) -> Result<(), CommitmentUtilizationSummaryError> {
         match outcome {
             CommitmentUtilizationOutcome::Complete(value) => self.record_complete(value),
             CommitmentUtilizationOutcome::Partial(value) => self.record_partial(value),
-            CommitmentUtilizationOutcome::Unknown(reason) => self.record_unknown(reason, charge),
+            CommitmentUtilizationOutcome::Unknown(reason) => {
+                self.record_unknown(reason, charge, pending)
+            }
         }
     }
 
@@ -122,34 +164,35 @@ impl CommitmentUtilizationSummary {
         &mut self,
         reason: UnknownUtilizationReason,
         charge: Money,
+        pending: &mut PendingSignedTotals,
     ) -> Result<(), CommitmentUtilizationSummaryError> {
         increment(&mut self.unknown_count)?;
-        if let Some(total) = self
-            .unknown_totals
+        if let Some(total) = pending
+            .unknown
             .iter_mut()
             .find(|total| total.reason == reason)
         {
-            increment(&mut total.count)?;
-            total.charges = total.charges.checked_add(charge)?;
-            return Ok(());
+            return push_signed(&mut total.charges, charge);
         }
-        self.unknown_totals
+        pending
+            .unknown
             .try_reserve(1)
             .map_err(|_| CommitmentUtilizationSummaryError::AllocationFailure)?;
-        self.unknown_totals.push(UnknownChargeTotal {
-            reason,
-            charges: charge,
-            count: 1,
-        });
+        let mut charges = Vec::new();
+        push_signed(&mut charges, charge)?;
+        pending
+            .unknown
+            .push(PendingUnknownTotal { reason, charges });
         Ok(())
     }
 
     fn record_unavailable(
         &mut self,
         charge: Money,
+        pending: &mut PendingSignedTotals,
     ) -> Result<(), CommitmentUtilizationSummaryError> {
         increment(&mut self.unavailable_count)?;
-        add_total(&mut self.unavailable_charges, charge)
+        push_signed(&mut pending.unavailable, charge)
     }
 }
 
@@ -164,6 +207,7 @@ pub fn summarize_commitment_utilization(
         source_coverage,
         ..CommitmentUtilizationSummary::default()
     };
+    let mut pending = PendingSignedTotals::default();
     for (charge, windows) in charges {
         if charge.line_item_type() != "RIFee" {
             continue;
@@ -175,14 +219,29 @@ pub fn summarize_commitment_utilization(
             continue;
         }
         increment(&mut summary.commitment_count)?;
-        add_total(&mut summary.total_commitment_charge, charge.amount())?;
+        push_signed(&mut pending.commitment, charge.amount())?;
         match windows {
             Some(windows) => summary.record_outcome(
                 assess_commitment_utilization(charge, windows),
                 charge.amount(),
+                &mut pending,
             )?,
-            None => summary.record_unavailable(charge.amount())?,
+            None => summary.record_unavailable(charge.amount(), &mut pending)?,
         }
+    }
+    summary.total_commitment_charge = finish_signed(&pending.commitment)?;
+    summary.unavailable_charges = finish_signed(&pending.unavailable)?;
+    summary
+        .unknown_totals
+        .try_reserve_exact(pending.unknown.len())
+        .map_err(|_| CommitmentUtilizationSummaryError::AllocationFailure)?;
+    for total in pending.unknown {
+        let charges = finish_signed(&total.charges)?.ok_or(PriceError::Overflow)?;
+        summary.unknown_totals.push(UnknownChargeTotal {
+            reason: total.reason,
+            charges,
+            count: total.charges.len(),
+        });
     }
     Ok(summary)
 }

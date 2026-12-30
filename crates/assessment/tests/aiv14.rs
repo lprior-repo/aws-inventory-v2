@@ -458,6 +458,7 @@ fn aggregation_threshold_319_320_321_preserves_every_sorted_identity()
         match output.items().first() {
             Some(AggregatedItem::Aggregate(group)) if count >= AGGREGATION_MEMBER_THRESHOLD => {
                 assert_eq!(group.count(), count);
+                assert!(!group.summary().incomplete_coverage);
                 assert_eq!(
                     group
                         .members()

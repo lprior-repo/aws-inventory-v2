@@ -4,7 +4,7 @@ use crate::data::Row;
 pub(crate) const MAX_ITEMS: usize = 8;
 
 pub(crate) fn palette_matches(query: &str, rows: &[Row]) -> Vec<PaletteItem> {
-    let needle = query.trim().to_lowercase();
+    let needle = search_key(query.trim());
     let mut items: Vec<_> = PaletteAction::ALL
         .into_iter()
         .filter(|action| contains(action.label(), &needle))
@@ -28,6 +28,7 @@ pub(crate) fn palette_matches(query: &str, rows: &[Row]) -> Vec<PaletteItem> {
                 id: row.id.clone(),
                 account: row.account.clone(),
                 region: row.region.clone(),
+                kind: row.kind.clone(),
                 shared_id: shared.get(row.id.as_str()).copied().unwrap_or_default(),
             });
         }
@@ -36,7 +37,17 @@ pub(crate) fn palette_matches(query: &str, rows: &[Row]) -> Vec<PaletteItem> {
 }
 
 fn contains(text: &str, needle: &str) -> bool {
-    needle.is_empty() || text.to_lowercase().contains(needle)
+    needle.is_empty() || search_key(text).contains(needle)
+}
+
+// Greek final sigma is a context-sensitive lowercase form of the same letter.
+fn search_key(text: &str) -> String {
+    let lowered = text.to_lowercase();
+    if lowered.contains('ς') {
+        lowered.replace('ς', "σ")
+    } else {
+        lowered
+    }
 }
 
 #[cfg(test)]
@@ -102,6 +113,7 @@ mod tests {
                 id: "i-000077".to_owned(),
                 account: String::new(),
                 region: String::new(),
+                kind: String::new(),
                 shared_id: false,
             }]
         );
@@ -113,9 +125,28 @@ mod tests {
                 id: "i-000078".to_owned(),
                 account: String::new(),
                 region: String::new(),
+                kind: String::new(),
                 shared_id: false,
             }]
         );
+    }
+
+    #[test]
+    fn greek_sigma_matches_both_lowercase_forms() {
+        let rows = [row("ΟΣ", "plain-id")];
+        for query in ["Σ", "σ", "ς", "ΟΣ", "οσ"] {
+            let items = palette_matches(query, &rows);
+            assert!(matches!(
+                items.as_slice(),
+                [PaletteItem::Resource { key, .. }] if key == "plain-id"
+            ));
+        }
+        let rows = [row("ΣΧΕΔΙΟ", "other-id")];
+        let items = palette_matches("ς", &rows);
+        assert!(matches!(
+            items.as_slice(),
+            [PaletteItem::Resource { key, .. }] if key == "other-id"
+        ));
     }
 
     #[test]
@@ -141,6 +172,30 @@ mod tests {
             vec![
                 ("A|us-east-1|role|arn:role", true),
                 ("B|us-east-1|role|arn:role", true),
+            ]
+        );
+    }
+
+    #[test]
+    fn shared_ids_in_distinct_resource_kinds_have_distinct_captions() {
+        let mut bucket = row("events", "events");
+        bucket.account = "111".to_owned();
+        bucket.region = "us-east-1".to_owned();
+        bucket.kind = "Bucket".to_owned();
+        bucket.key = "111|us-east-1|Bucket|events".to_owned();
+        let mut queue = bucket.clone();
+        queue.kind = "Queue".to_owned();
+        queue.key = "111|us-east-1|Queue|events".to_owned();
+
+        let captions: Vec<_> = palette_matches("events", &[bucket, queue])
+            .iter()
+            .map(PaletteItem::label)
+            .collect();
+        assert_eq!(
+            captions,
+            vec![
+                "Bucket  ·  events  ·  events  ·  111 us-east-1".to_owned(),
+                "Queue  ·  events  ·  events  ·  111 us-east-1".to_owned(),
             ]
         );
     }

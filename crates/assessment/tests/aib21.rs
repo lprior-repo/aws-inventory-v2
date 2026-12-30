@@ -464,6 +464,43 @@ fn zero_reversed_and_overlong_windows_are_explicitly_unavailable() -> TestResult
 }
 
 #[test]
+fn inconsistent_observation_window_identity_is_unavailable() -> TestResult {
+    let january = period("2026-01")?;
+    let periods = [january];
+    let cost = trend(&[row(1, 1, "10", "USD")], &periods, Currency::USD)?;
+    let mut mislabeled = january;
+    mislabeled.raw = "2026-02";
+    let mut wrong_year = january;
+    wrong_year.year = 2027;
+    let mut invalid_raw = january;
+    invalid_raw.raw = "invalid";
+    for endpoint in [mislabeled, wrong_year, invalid_raw] {
+        for window in [
+            ObservationWindow::new(endpoint, january),
+            ObservationWindow::new(january, endpoint),
+            ObservationWindow::new(endpoint, endpoint),
+        ] {
+            require_eq(&window.months(), &None, "inconsistent endpoint identity")?;
+            require(
+                matches!(
+                    annualize(&cost, &window, &FxRate::not_required()),
+                    Annualization::Unavailable(AnnualizationUnavailable::InvalidWindow)
+                ),
+                "inconsistent endpoint must not publish an estimate",
+            )?;
+        }
+    }
+    let canonical = ObservationWindow::new(january, january);
+    require_eq(&canonical.months(), &Some(1), "canonical window length")?;
+    require_eq(
+        &estimate(&annualize(&cost, &canonical, &FxRate::not_required()))?,
+        &(Money::new(1_200_000_000_000, Currency::USD), 1),
+        "canonical window still annualizes",
+    )?;
+    Ok(())
+}
+
+#[test]
 fn missing_requested_period_is_not_filled_from_adjacent_observations() -> TestResult {
     let periods = month_set()?;
     let observed: Vec<_> = periods
@@ -602,6 +639,43 @@ fn conversion_rounds_once_symmetrically_to_nearest_even() -> TestResult {
             .0,
             &Money::new(expected, Currency::USD),
             "symmetric nearest-even conversion",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn identity_rate_annualization_matches_signed_model_rounding_controls() -> TestResult {
+    let all_periods = month_set()?;
+    for (months, amounts, expected) in [
+        (8, ["0.0000000001", "0", "0", "0"], 2),
+        (8, ["0.0000000003", "0", "0", "0"], 4),
+        (8, ["-0.0000000001", "0", "0", "0"], -2),
+        (8, ["-0.0000000003", "0", "0", "0"], -4),
+        (7, ["0.0000000020", "0.0000000020", "0", "0"], 69),
+        (7, ["-0.0000000010"; 4], -69),
+        (7, ["0.0000000010", "0", "0", "0"], 17),
+        (7, ["-0.0000000010", "0", "0", "0"], -17),
+    ] {
+        let periods = &all_periods[..months];
+        let rows = periods
+            .iter()
+            .enumerate()
+            .map(|(index, period)| {
+                row(
+                    index.saturating_add(1),
+                    period.month(),
+                    amounts.get(index).copied().unwrap_or("0"),
+                    "USD",
+                )
+            })
+            .collect::<Vec<_>>();
+        let cost = trend(&rows, periods, Currency::USD)?;
+        let window = ObservationWindow::new(periods[0], periods[months - 1]);
+        require_eq(
+            &estimate(&annualize(&cost, &window, &FxRate::not_required()))?,
+            &(Money::new(expected, Currency::USD), u8::try_from(months)?),
+            "signed identity-rate nearest-even model witness",
         )?;
     }
     Ok(())

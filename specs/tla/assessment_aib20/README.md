@@ -36,6 +36,10 @@ Source: `crates/assessment/src/finance/cost_trend.rs` (`make_point`,
   a conflict, not an absent total.
 - `AcceptedHasNoConflict`: acceptance implies no conflict arm anywhere.
 - `ArmsAreDisjoint`: point arm derivation is a total deterministic function.
+- `PointArmsMatchCoverage`: independently enumerates all eight coverage/presence cases,
+  including partial without a ledger total as a genuine gap, never an observed value.
+- `AcceptanceMatchesCoverage`: acceptance is equivalent to the absence of any
+  present total with missing/unobserved coverage, independent of the chosen arm.
 
 ## Witness probes (`expect-violation` configs)
 

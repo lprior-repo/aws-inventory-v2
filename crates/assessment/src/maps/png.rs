@@ -17,7 +17,7 @@ pub const MAX_PNG_PIXELS: usize = decision::MAX_PNG_PIXELS;
 pub const MAX_PNG_MEMORY_BYTES: usize = decision::MAX_PNG_MEMORY_BYTES;
 pub const MAX_PNG_BYTES: usize = decision::MAX_PNG_BYTES;
 
-#[cfg_attr(flux, flux::sig(fn(width: usize, height: usize) -> bool[width <= 10240 && height <= 3200 && width <= 4194304 / height]))]
+#[cfg_attr(flux, flux::sig(fn(width: usize, height: usize) -> bool[height > 0 && width > 0 && width <= 10240 && height <= 3200 && width <= 4194304 / height]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(admitted => ensures
     admitted == (width > 0 && height > 0
@@ -606,6 +606,7 @@ fn glyph_rows(character: char) -> [u8; 5] {
         '-' => [0, 0, 7, 0, 0],
         '_' => [0, 0, 0, 0, 7],
         '.' => [0, 0, 0, 0, 2],
+        ' ' => [0; 5],
         _ => [2, 5, 1, 0, 2],
     }
 }

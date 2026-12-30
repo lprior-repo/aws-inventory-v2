@@ -31,7 +31,7 @@ fn arn_tail(value: &str) -> Option<&str> {
     let last = match segments.next() {
         Some(previous)
             if service == "elasticloadbalancing"
-                && (generated_hex(last) || target_group_id(resource)) =>
+                && (generated_hex(last) || target_group_id(resource) || load_balancer_id(resource)) =>
         {
             previous
         }
@@ -48,6 +48,17 @@ fn target_group_id(resource: &str) -> bool {
     resource
         .strip_prefix("targetgroup/")
         .and_then(|tail| tail.split_once('/'))
+        .is_some_and(|(name, id)| {
+            !name.is_empty() && id.len() == 16 && id.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
+}
+
+fn load_balancer_id(resource: &str) -> bool {
+    resource
+        .strip_prefix("loadbalancer/")
+        .and_then(|tail| tail.split_once('/'))
+        .filter(|(kind, _)| matches!(*kind, "app" | "net" | "gwy"))
+        .and_then(|(_, tail)| tail.split_once('/'))
         .is_some_and(|(name, id)| {
             !name.is_empty() && id.len() == 16 && id.bytes().all(|byte| byte.is_ascii_hexdigit())
         })
@@ -195,6 +206,22 @@ mod tests {
         ] {
             assert_eq!(short_name("", arn), expected);
         }
+    }
+
+    #[test]
+    fn load_balancer_names_do_not_depend_on_hex_identifier_composition() {
+        for kind in ["app", "net", "gwy"] {
+            for id in ["1234567890123456", "abcdefabcdefabcd", "73e2d6bc24d8a067"] {
+                let arn = format!(
+                    "arn:aws:elasticloadbalancing:us-west-2:123456789012:loadbalancer/{kind}/my-balancer/{id}"
+                );
+                assert_eq!(short_name("", &arn), "my-balancer");
+            }
+        }
+        let classic = "arn:aws:elasticloadbalancing:us-west-2:123456789012:loadbalancer/1234567890123456";
+        assert_eq!(short_name("", classic), "1234567890123456");
+        let unknown = "arn:aws:elasticloadbalancing:us-west-2:123456789012:loadbalancer/other/name/1234567890123456";
+        assert_eq!(short_name("", unknown), "1234567890123456");
     }
 
     #[test]

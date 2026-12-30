@@ -716,7 +716,11 @@ fn recognized_partial_zero_matched_amount_mutation_is_rejected() -> Result<(), B
         )?;
         let mut builder = ViewBuilder::new();
         builder.publish_compute_finance_attribution(&spend)?;
-        let canonical = encode_assessment_json(&builder.finish())?;
+        let published_view = builder.finish();
+        let empty_view = ViewBuilder::new().finish();
+        let canonical = encode_assessment_json(&published_view)?;
+        assert_ne!(canonical, encode_assessment_json(&empty_view)?);
+        assert_ne!(published_view, empty_view);
         let decoded = decode_assessment_json(&canonical)?;
         let report = decoded
             .compute_finance_attribution()

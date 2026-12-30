@@ -37,10 +37,19 @@ fn summary_charge_kind<'a>(
     line_item_type: &'a str,
     amount: &'a str,
 ) -> inventory_assessment::finance::cur2_adapter::Cur2Line<'a> {
+    summary_charge_with_arn(row_number, line_item_type, amount, RI)
+}
+
+fn summary_charge_with_arn<'a>(
+    row_number: usize,
+    line_item_type: &'a str,
+    amount: &'a str,
+    reservation_arn: &'a str,
+) -> inventory_assessment::finance::cur2_adapter::Cur2Line<'a> {
     let row = Cur2ExportRow {
         row_number,
         line_item_type: Some(line_item_type),
-        reservation_arn: Some(RI),
+        reservation_arn: Some(reservation_arn),
         bill_billing_period_start_date: Some("2026-01-01T00:00:00Z"),
         payer_account: Some("123456789012"),
         usage_account: Some("123456789012"),
@@ -729,5 +738,91 @@ proptest! {
             prop_assert_eq!(summary.complete_ratio().map(|ratio| (ratio.numerator(), ratio.denominator())), Some((utilized_units, committed_units)));
             prop_assert_eq!(utilized_units + unused_units, committed_units);
         }
+    }
+}
+
+#[test]
+fn production_summary_signed_charge_totals_narrow_only_after_cancellation() {
+    use inventory_assessment::finance::commitment_utilization::{
+        CommitmentUtilizationSummaryError, summarize_commitment_utilization,
+    };
+    use inventory_assessment::prices::p01::PriceError;
+
+    let a = summary_charge_with_arn(1, "RIFee", "17014118346046923173168730371.5884105727", RI);
+    let b = summary_charge_with_arn(
+        2,
+        "RIFee",
+        "0.0000000001",
+        "arn:aws:ec2:us-east-1:123456789012:reserved-instances/ri-124",
+    );
+    let c = summary_charge_with_arn(
+        3,
+        "RIFee",
+        "-17014118346046923173168730371.5884105727",
+        "arn:aws:ec2:us-east-1:123456789012:reserved-instances/ri-125",
+    );
+    assert_eq!(a.amount().scaled_units(), i128::MAX);
+    assert_eq!(b.amount().scaled_units(), 1);
+    assert_eq!(c.amount().scaled_units(), -i128::MAX);
+    let empty: [UtilizationWindow<'static>; 0] = [];
+    let expected = Some(Money::new(1, Currency::USD));
+    for windows in [None, Some(empty.as_slice())] {
+        for order in [
+            [&a, &b, &c],
+            [&a, &c, &b],
+            [&b, &a, &c],
+            [&b, &c, &a],
+            [&c, &a, &b],
+            [&c, &b, &a],
+        ] {
+            let entries = order.map(|charge| (charge, windows));
+            let summary =
+                summarize_commitment_utilization(&entries, CommitmentSourceCoverage::Complete)
+                    .expect("representable final signed commitment sum");
+            assert_eq!(summary.commitment_count(), 3);
+            assert_eq!(summary.total_commitment_charge(), expected);
+            assert_eq!(summary.complete_count(), 0);
+            assert_eq!(summary.partial_count(), 0);
+            assert_eq!(summary.complete_ratio(), None);
+            if windows.is_some() {
+                assert_eq!(summary.unknown_count(), 3);
+                assert_eq!(summary.unknown_totals().len(), 1);
+                let reason = &summary.unknown_totals()[0];
+                assert_eq!(reason.reason(), UnknownUtilizationReason::MissingWindow);
+                assert_eq!(Some(reason.charges()), expected);
+                assert_eq!(reason.count(), 3);
+                assert_eq!(summary.unavailable_count(), 0);
+                assert_eq!(summary.unavailable_charges(), None);
+            } else {
+                assert_eq!(summary.unknown_count(), 0);
+                assert!(summary.unknown_totals().is_empty());
+                assert_eq!(summary.unavailable_count(), 3);
+                assert_eq!(summary.unavailable_charges(), expected);
+            }
+        }
+        assert!(matches!(
+            summarize_commitment_utilization(
+                &[(&a, windows), (&b, windows)],
+                CommitmentSourceCoverage::Complete
+            ),
+            Err(CommitmentUtilizationSummaryError::Amount(
+                PriceError::Overflow
+            ))
+        ));
+    }
+    for mixed in [
+        [(&a, None), (&b, None), (&c, Some(empty.as_slice()))],
+        [
+            (&a, Some(empty.as_slice())),
+            (&b, Some(empty.as_slice())),
+            (&c, None),
+        ],
+    ] {
+        assert!(matches!(
+            summarize_commitment_utilization(&mixed, CommitmentSourceCoverage::Complete),
+            Err(CommitmentUtilizationSummaryError::Amount(
+                PriceError::Overflow
+            ))
+        ));
     }
 }

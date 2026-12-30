@@ -1,6 +1,7 @@
 AssessmentAir16.edge.expect-violation.cfg	12	Invariant NotReachedNoDataPublished is violated.
 AssessmentAir16.empty-result.expect-violation.cfg	12	Invariant NotReachedEmptyResultPublished is violated.
 AssessmentAir16.empty-selection.expect-violation.cfg	12	Invariant NotReachedEmptySelectionPublished is violated.
+AssessmentAir16.exact-page-limit.expect-violation.cfg	12	Invariant NotReachedExactPageLimitRendered is violated.
 AssessmentAir16.failure.expect-violation.cfg	12	Invariant NotReachedRejectedEvidenceStatus is violated.
 AssessmentAir16.happy.expect-violation.cfg	12	Invariant NotReachedComplete is violated.
 AssessmentAir16.page-limit-recovery.expect-violation.cfg	12	Invariant NotReachedPageLimitRecovery is violated.
