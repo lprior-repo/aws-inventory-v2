@@ -16,7 +16,6 @@ use crate::finance::gpu_sagemaker_spend::{
     ComputeSpendSource,
 };
 use crate::maps::graph::SnapshotCoverage;
-use crate::prices::p01::Money;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
@@ -178,7 +177,6 @@ impl<'key> FinanceAttributionReport<'key> {
         let mut files: Vec<(usize, FinanceSourceFile)> = Vec::new();
         let mut compute_totals = reserved(spend.totals().len())?;
         for total in spend.totals() {
-            let mut source_amount = 0i128;
             let mut source_total = FinanceComputeTotal {
                 currency: total.key().currency().code(),
                 state: AttributionCoverageState::Unknown,
@@ -190,62 +188,46 @@ impl<'key> FinanceAttributionReport<'key> {
                 unresolved: 0,
             };
             for source in total.sources() {
-                let matched = match source.attribution() {
-                    ComputeSpendAttribution::Matched(_) => {
-                        total.product() != ComputeProduct::Unclassified
-                    }
-                    ComputeSpendAttribution::Unresolved(_) => false,
-                    ComputeSpendAttribution::NotProvided => return Err(inconsistent_source()),
-                };
-                source_amount = source_amount
-                    .checked_add(source.amount().scaled_units())
-                    .ok_or_else(amount_overflow)?;
-                source_total.observed = source_total
-                    .observed
-                    .checked_add(source.amount().scaled_units())
-                    .ok_or_else(amount_overflow)?;
+                if matches!(source.attribution(), ComputeSpendAttribution::NotProvided)
+                    || source.amount().currency().code() != source_total.currency
+                {
+                    return Err(inconsistent_source());
+                }
                 source_total.observed_lines = checked_report_count(source_total.observed_lines, 1)?;
-                if matched {
-                    source_total.matched = source_total
-                        .matched
-                        .checked_add(source.amount().scaled_units())
-                        .ok_or_else(amount_overflow)?;
+                if compute_source_is_matched(source, total.product()) {
                     source_total.matched_lines =
                         checked_report_count(source_total.matched_lines, 1)?;
                 } else {
-                    source_total.unresolved = source_total
-                        .unresolved
-                        .checked_add(source.amount().scaled_units())
-                        .ok_or_else(amount_overflow)?;
                     source_total.unresolved_lines =
                         checked_report_count(source_total.unresolved_lines, 1)?;
                 }
-                if keys
-                    .last()
-                    .is_some_and(|key| key.matches_compute_key(total.key(), total.product()))
-                {
-                    keys.last_mut()
-                        .ok_or_else(inconsistent_source)?
-                        .include_compute_source(source.amount(), matched)?;
-                } else {
-                    keys.push(FinanceAttributionKey::from_compute_source(
-                        total.key(),
-                        total.product(),
-                        source.amount(),
-                        matched,
-                    ));
-                }
                 append_compute_source_file(&mut files, source)?;
             }
-            if source_amount != total.spend().scaled_units() {
+            let (observed, matched, unresolved) =
+                exact_compute_source_amounts(total.sources().iter().map(|source| {
+                    (
+                        source.amount().scaled_units(),
+                        compute_source_is_matched(source, total.product()),
+                    )
+                }))?;
+            if observed != total.spend().scaled_units()
+                || total.spend().currency().code() != source_total.currency
+            {
                 return Err(inconsistent_source());
             }
+            source_total.observed = observed;
+            source_total.matched = matched;
+            source_total.unresolved = unresolved;
             source_total.state = attribution_state_for(
                 coverage.graph_coverage() == SnapshotCoverage::Complete,
                 source_total.observed_lines,
                 source_total.unresolved_lines,
             );
-            source_total.observed = total.spend().scaled_units();
+            keys.push(FinanceAttributionKey::from_compute_total(
+                total.key(),
+                total.product(),
+                source_total,
+            ));
             compute_totals.push(source_total);
         }
         compute_totals.sort_unstable_by_key(|total| total.currency);
@@ -428,14 +410,12 @@ fn observed_periods<'a>(
 }
 
 impl<'a> FinanceAttributionKey<'a> {
-    fn from_compute_source(
+    fn from_compute_total(
         key: ComputeSpendKey<'a>,
         product: ComputeProduct,
-        amount: Money,
-        matched: bool,
+        total: FinanceComputeTotal,
     ) -> Self {
         let period = key.period();
-        let amount = amount.scaled_units();
         Self {
             payer_account: key.payer_account(),
             usage_account: key.usage_account(),
@@ -447,55 +427,14 @@ impl<'a> FinanceAttributionKey<'a> {
             period_month: period.month(),
             currency: key.currency().code(),
             resource_id: key.resource_id(),
-            state: AttributionCoverageState::Unknown,
-            observed_lines: 1,
-            matched_lines: usize::from(matched),
-            unresolved_lines: usize::from(!matched),
-            observed: amount,
-            matched: if matched { amount } else { 0 },
-            unresolved: if matched { 0 } else { amount },
+            state: total.state,
+            observed_lines: total.observed_lines,
+            matched_lines: total.matched_lines,
+            unresolved_lines: total.unresolved_lines,
+            observed: total.observed,
+            matched: total.matched,
+            unresolved: total.unresolved,
         }
-    }
-
-    fn matches_compute_key(&self, key: ComputeSpendKey<'_>, product: ComputeProduct) -> bool {
-        let period = key.period();
-        self.product == Some(product)
-            && self.payer_account == key.payer_account()
-            && self.usage_account == key.usage_account()
-            && self.region == key.region()
-            && self.service == key.service().as_str()
-            && self.usage == key.usage()
-            && self.period_year == period.year()
-            && self.period_month == period.month()
-            && self.currency == key.currency().code()
-            && self.resource_id == key.resource_id()
-    }
-
-    fn include_compute_source(
-        &mut self,
-        amount: Money,
-        matched: bool,
-    ) -> Result<(), FinanceAttributionReportError> {
-        let amount = amount.scaled_units();
-        self.observed = self
-            .observed
-            .checked_add(amount)
-            .ok_or_else(amount_overflow)?;
-        self.observed_lines = checked_report_count(self.observed_lines, 1)?;
-        if matched {
-            self.matched = self
-                .matched
-                .checked_add(amount)
-                .ok_or_else(amount_overflow)?;
-            self.matched_lines = checked_report_count(self.matched_lines, 1)?;
-        } else {
-            self.unresolved = self
-                .unresolved
-                .checked_add(amount)
-                .ok_or_else(amount_overflow)?;
-            self.unresolved_lines = checked_report_count(self.unresolved_lines, 1)?;
-        }
-        Ok(())
     }
 
     fn from(total: &BillKeyCoverage<'a>) -> Self {
@@ -521,6 +460,61 @@ impl<'a> FinanceAttributionKey<'a> {
             matched: total.matched().scaled_units(),
             unresolved: total.unresolved().scaled_units(),
         }
+    }
+}
+
+fn compute_source_is_matched(source: &ComputeSpendSource<'_>, product: ComputeProduct) -> bool {
+    product != ComputeProduct::Unclassified
+        && matches!(source.attribution(), ComputeSpendAttribution::Matched(_))
+}
+
+fn exact_compute_source_amounts(
+    sources: impl ExactSizeIterator<Item = (i128, bool)> + Clone,
+) -> Result<(i128, i128, i128), FinanceAttributionReportError> {
+    if sources.len() > crate::finance::cur_line::MAX_CUR_BATCH_ROWS {
+        return Err(inconsistent_source());
+    }
+    let observed =
+        exact_signed_sum(sources.clone().map(|(amount, _)| amount)).ok_or_else(amount_overflow)?;
+    let matched = exact_signed_sum(
+        sources
+            .clone()
+            .filter_map(|(amount, matched)| matched.then_some(amount)),
+    )
+    .ok_or_else(amount_overflow)?;
+    let unresolved =
+        exact_signed_sum(sources.filter_map(|(amount, matched)| (!matched).then_some(amount)))
+            .ok_or_else(amount_overflow)?;
+    Ok((observed, matched, unresolved))
+}
+
+#[cfg(test)]
+mod compute_source_tests {
+    use super::{amount_overflow, exact_compute_source_amounts};
+
+    #[test]
+    fn compute_source_partitions_use_final_signed_sums() {
+        let max = i128::MAX;
+        assert_eq!(
+            exact_compute_source_amounts([(max, false), (1, false), (-max, false)].into_iter()),
+            Ok((1, 0, 1)),
+        );
+        assert_eq!(
+            exact_compute_source_amounts([(max, true), (1, true), (-max, true)].into_iter()),
+            Ok((1, 1, 0)),
+        );
+        assert_eq!(
+            exact_compute_source_amounts([(max, false), (1, false), (-max, true)].into_iter()),
+            Err(amount_overflow()),
+        );
+        assert_eq!(
+            exact_compute_source_amounts([(max, true), (1, true), (-max, false)].into_iter()),
+            Err(amount_overflow()),
+        );
+        assert_eq!(
+            exact_compute_source_amounts([(max, true), (1, false)].into_iter()),
+            Err(amount_overflow()),
+        );
     }
 }
 

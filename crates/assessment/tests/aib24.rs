@@ -992,3 +992,107 @@ fn finance_compute_report_preserves_signed_net_across_compute_keys() -> Result<(
     }
     Ok(())
 }
+
+#[test]
+fn finance_compute_report_preserves_signed_net_after_service_alias_coalescing()
+-> Result<(), Box<dyn Error>> {
+    use inventory_assessment::finance::gpu_sagemaker_spend::ReconciledComputeSpendError;
+    use inventory_assessment::report::finance::FinanceAttributionReport;
+
+    let catalog = RuntimeCatalog::from_bytes(CATALOG)?;
+    let edges: [ReferenceOutcome<'_>; 0] = [];
+    let findings: [Finding; 0] = [];
+    let graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
+        coverage: SnapshotCoverage::Complete,
+        nodes: &[],
+        edges: &edges,
+        evidence: &findings,
+    })?;
+    let index = graph.neighborhood_index(&[])?;
+
+    let usage = "BoxUsage:p3.2xlarge";
+    let mut rows = [
+        cur2_row(1, usage, None, "17014118346046923173168730371.5884105727"),
+        cur2_row(2, usage, None, "0.0000000001"),
+        cur2_row(3, usage, None, "-17014118346046923173168730371.5884105727"),
+    ];
+    rows[0].service = Some("Amazon Elastic Compute Cloud");
+    rows[1].service = Some("Amazon Elastic Compute Cloud - Compute");
+    rows[2].service = Some("AmazonEC2");
+
+    let spend = aggregate_reconciled_gpu_sagemaker(
+        "compute-alias-prefix",
+        &rows,
+        &catalog,
+        &graph,
+        &index,
+    )?;
+    require_eq(spend.line_count(), 3, "all three alias rows retained")?;
+    require_eq(
+        spend.totals().len(),
+        1,
+        "aliases coalesce to one compute bucket",
+    )?;
+    let total = spend.totals().first().ok_or("missing compute total")?;
+    require_eq(
+        total.key().service(),
+        ComputeService::Ec2,
+        "normalized EC2 service",
+    )?;
+    require_eq(
+        total.product(),
+        ComputeProduct::Ec2Gpu,
+        "recognized GPU usage",
+    )?;
+    require_eq(
+        total.spend().scaled_units(),
+        1,
+        "exact normalized compute spend",
+    )?;
+    let source_amounts = total
+        .sources()
+        .iter()
+        .map(|source| source.amount().scaled_units())
+        .collect::<Vec<_>>();
+    require_eq(
+        source_amounts,
+        vec![i128::MAX, 1, -i128::MAX],
+        "source order reproduces false intermediate overflow",
+    )?;
+    require(
+        total
+            .sources()
+            .iter()
+            .all(|source| matches!(source.attribution(), ComputeSpendAttribution::Unresolved(_))),
+        "resource-less aliases remain unresolved",
+    )?;
+
+    let report = FinanceAttributionReport::from_compute_spend(&spend)?;
+    require_eq(report.observed_lines(), 3, "report retains observed count")?;
+    require_eq(report.matched_lines(), 0, "report does not invent matches")?;
+    require_eq(
+        report.unresolved_lines(),
+        3,
+        "report retains unresolved count",
+    )?;
+
+    require(
+        matches!(
+            aggregate_reconciled_gpu_sagemaker(
+                "compute-alias-overflow",
+                &rows[..2],
+                &catalog,
+                &graph,
+                &index
+            ),
+            Err(ReconciledComputeSpendError::Spend(
+                ComputeSpendError::Spend {
+                    source: PriceError::Overflow,
+                    ..
+                }
+            ))
+        ),
+        "actual final overflow must fail",
+    )?;
+    Ok(())
+}
