@@ -648,9 +648,12 @@ fn scalar_and_tiered_estimates_reject_nonpositive_usage_intervals() {
     }
     scalar_line.interval.end = "2026-01-01T12:00:00.1Z";
     tiered_line.interval.end = "2026-01-01T12:00:00.1Z";
-    assert!(estimate_cur2_usage(&scalar_line, &scalar_index, scalar_query, mapping(&scalar)).is_ok());
     assert!(
-        estimate_cur2_usage_tiered(&tiered_line, &tier_index, tiered_query, mapping(&tiered)).is_ok()
+        estimate_cur2_usage(&scalar_line, &scalar_index, scalar_query, mapping(&scalar)).is_ok()
+    );
+    assert!(
+        estimate_cur2_usage_tiered(&tiered_line, &tier_index, tiered_query, mapping(&tiered))
+            .is_ok()
     );
 }
 
