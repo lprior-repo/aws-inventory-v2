@@ -7,3 +7,6 @@ AssessmentAir09.mismatched-account.expect-violation.cfg	12	Invariant NotReachedM
 AssessmentAir09.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
 AssessmentAir09.redacted-account.expect-violation.cfg	12	Invariant NotReachedRedactedAccountBlank is violated.
 AssessmentAir09.withheld.expect-violation.cfg	12	Invariant NotReachedWithheld is violated.
+AssessmentAir09.known-zero-historical.expect-violation.cfg	12	Invariant NotReachedKnownZeroHistorical is violated.
+AssessmentAir09.known-zero-visible.expect-violation.cfg	12	Invariant NotReachedKnownZeroVisible is violated.
+AssessmentAir09.known-zero-withheld.expect-violation.cfg	12	Invariant NotReachedKnownZeroWithheld is violated.
