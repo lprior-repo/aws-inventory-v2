@@ -229,15 +229,17 @@ impl InvestigationRecord {
         let FlattenOutput {
             mut rows,
             path_truncated,
+            node_truncated,
             ..
         } = output;
-        if rows.len() >= MAX_VISIBLE_NODES {
+        if node_truncated {
             rows.truncate(MAX_VISIBLE_NODES.saturating_sub(1));
+            let shown = rows.len();
             rows.push(VisibleNode {
                 path: String::new(),
                 label: "Tree display limited".to_owned(),
                 kind: "limit",
-                preview: format!("Showing the first {MAX_VISIBLE_NODES} visible fields"),
+                preview: format!("Showing {shown} visible rows; some rows may be omitted"),
                 depth: 0,
                 expandable: false,
                 expanded: false,
@@ -245,6 +247,7 @@ impl InvestigationRecord {
                 rails: 0,
             });
         } else if path_truncated {
+            rows.truncate(MAX_VISIBLE_NODES.saturating_sub(1));
             rows.push(VisibleNode {
                 path: String::new(),
                 label: "Some paths omitted".to_owned(),
@@ -363,6 +366,7 @@ struct FlattenOutput {
     rows: Vec<VisibleNode>,
     path_bytes: usize,
     path_truncated: bool,
+    node_truncated: bool,
 }
 
 fn flatten(
@@ -378,6 +382,7 @@ fn flatten(
         search, expanded, ..
     } = *walk;
     if output.rows.len() >= MAX_VISIBLE_NODES {
+        output.node_truncated = true;
         return false;
     }
     if path.len() > MAX_TREE_PATH_BYTES
@@ -695,7 +700,7 @@ mod comparison_tests {
 
 #[cfg(test)]
 mod tree_tests {
-    use super::{FieldLabels, InvestigationRecord, MAX_TREE_PATH_BYTES, search_contains};
+    use super::{FieldLabels, InvestigationRecord, MAX_TREE_PATH_BYTES, MAX_VISIBLE_NODES, search_contains};
     use crate::investigate::fields::FieldNames;
     use inventory_core::record::{FieldId, Key, Value};
     use std::collections::{BTreeMap, BTreeSet};
@@ -814,6 +819,47 @@ mod tree_tests {
             let search = text.to_lowercase();
             assert!(search_contains(text, &search, &mut scratch));
             assert_eq!(scratch, text.to_lowercase());
+        }
+    }
+
+    #[test]
+    fn search_reports_row_limit_even_when_a_nonmatching_ancestor_is_removed() {
+        let mut values = vec![Value::Bool(true); MAX_VISIBLE_NODES.saturating_sub(2)];
+        values.push(Value::List(vec![Value::Bool(true)]));
+        let record = record(
+            Value::List(values),
+            FieldLabels::Unavailable(Arc::from("no reviewed catalog")),
+        );
+        let rows = record.visible_nodes("true", &BTreeSet::new());
+        assert_eq!(rows.len(), MAX_VISIBLE_NODES);
+        assert_eq!(rows.last().map(|row| row.kind), Some("limit"));
+        assert_eq!(
+            rows.last().map(|row| row.preview.as_str()),
+            Some("Showing 29999 visible rows; some rows may be omitted")
+        );
+    }
+
+    #[test]
+    fn exact_row_cap_is_complete_but_one_extra_row_has_an_honest_notice() {
+        for (leaves, expected_limit) in [
+            (MAX_VISIBLE_NODES.saturating_sub(1), false),
+            (MAX_VISIBLE_NODES, true),
+        ] {
+            let record = record(
+                Value::List(vec![Value::Bool(true); leaves]),
+                FieldLabels::Unavailable(Arc::from("no reviewed catalog")),
+            );
+            let rows = record.visible_nodes("true", &BTreeSet::new());
+            assert_eq!(rows.len(), MAX_VISIBLE_NODES);
+            assert_eq!(rows.last().is_some_and(|row| row.kind == "limit"), expected_limit);
+            if expected_limit {
+                assert_eq!(
+                    rows.last().map(|row| row.preview.as_str()),
+                    Some("Showing 29999 visible rows; some rows may be omitted")
+                );
+            } else {
+                assert!(rows.iter().all(|row| row.kind != "limit"));
+            }
         }
     }
 
