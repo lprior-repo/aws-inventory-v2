@@ -236,6 +236,12 @@ fn validate_key(key: &Map<String, Value>, graph_coverage: Option<&str>) -> Resul
     {
         return Err(JsonError::InvalidField("finance_attribution.key"));
     }
+    if resource.is_null()
+        && (bounded_count(key, "matched_lines")? != 0
+            || signed_amount(key, "matched_scaled_units")? != 0)
+    {
+        return Err(JsonError::InvalidField("finance_attribution.resource_id"));
+    }
     let observed = bounded_count(key, "observed_lines")?;
     let unresolved = bounded_count(key, "unresolved_lines")?;
     if !state_matches_counts(state, observed, unresolved, graph_coverage) {
