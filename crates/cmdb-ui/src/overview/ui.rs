@@ -581,6 +581,12 @@ script_mod! {
                             OverviewCaption{text: ">365d"}
                         }
                     }
+                    overview_first_coverage := Label{
+                        width: Fill height: Fit max_lines: 2
+                        text: ""
+                        draw_text.color: mod.tokens.text_muted
+                        draw_text.text_style: theme.font_body_s
+                    }
                 }
                 OverviewCard{
                     width: Fill height: Fit flow: Down spacing: 10
@@ -609,6 +615,12 @@ script_mod! {
                             overview_changed_3 := mod.widgets.OverviewBar{width: 22 height: 72}
                             OverviewCaption{text: ">30d"}
                         }
+                    }
+                    overview_changed_coverage := Label{
+                        width: Fill height: Fit max_lines: 2
+                        text: ""
+                        draw_text.color: mod.tokens.text_muted
+                        draw_text.text_style: theme.font_body_s
                     }
                 }
             }
