@@ -102,6 +102,18 @@ BufferSizesMatchDimensions ==
     phase \in {"allocating", "ready", "published"} =>
         rawBytes = RawBytes(width, height) /\ encodedBytes = EncodedBytes(rawBytes)
 
+IndependentCombinedMemoryBound ==
+    allocated => rawBytes + encodedBytes <= MaxMemory
+StoredBlockBoundary ==
+    /\ EncodedBytes(65534) = 65602
+    /\ EncodedBytes(65535) = 65603
+    /\ EncodedBytes(65536) = 65609
+NotReachedMemoryOnlyReject ==
+    ~(phase = "rejected" /\ DimsAdmitted(width, height)
+      /\ RawBytes(width, height) <= MaxBytes
+      /\ EncodedBytes(RawBytes(width, height)) <= MaxBytes
+      /\ RawBytes(width, height) + EncodedBytes(RawBytes(width, height)) > MaxMemory)
+
 NotReachedHappy == phase # "published"
 NotReachedOversizedReject == ~(phase = "rejected" /\ ~DimsAdmitted(width, height))
 NotReachedRecovery ==
