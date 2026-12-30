@@ -212,6 +212,59 @@ fn valid_filter_combination_without_rows_has_visible_empty_state() -> Result<(),
 }
 
 #[test]
+fn matching_lifecycle_does_not_imply_resource_observation() -> Result<(), Box<dyn Error>> {
+    let seen = resource("123456789012", "us-east-1", "i-seen")?;
+    let unseen = resource("123456789012", "us-east-1", "i-unseen")?;
+    let source: &[u8] = b"inventory://air17";
+    let coverage = [
+        ResourceCoverageEvidence::new(&seen, Eligibility::Eligible, true, source),
+        ResourceCoverageEvidence::new(&unseen, Eligibility::Eligible, false, source),
+    ];
+    let links = [(&seen, source), (&unseen, source)];
+    let mut builder = ViewBuilder::new();
+    builder.add_section(SectionInput {
+        id: "inventory",
+        status: SectionStatus::Partial,
+        findings: &[],
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 2,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: &coverage,
+        expected_scopes: ScopeDenominator::Unknown,
+        scope_outcomes: &[],
+        source_links: &links,
+        scope_explanations: &[],
+        observed_at_ms: 15,
+    })?;
+    let view = builder.finish();
+    let ec2 = ServiceId::parse("ec2")?;
+    let active = LifecycleState::new("active")?;
+    let metadata = [
+        ResourceMetadata::new(&seen, Some(&ec2), Some(active)),
+        ResourceMetadata::new(&unseen, Some(&ec2), Some(active)),
+    ];
+    let filter = ReportFilter::new(None, None, Some("ec2"), Some(active))?;
+    let projection = project_with_controls(&view, filter, &metadata)?;
+    assert_eq!(projected_resource_count(&projection)?, 2);
+    let rendered = render_report_html(&view, filter, &metadata)?;
+    let html = rendered.as_html();
+    assert!(html.contains(
+        "i-seen (123456789012 / us-east-1) · Eligible · Observed</li>"
+    ));
+    assert!(html.contains(
+        "i-unseen (123456789012 / us-east-1) · Eligible · Not observed (deployment not confirmed)</li>"
+    ));
+    assert!(!html.contains("data-filter-uncertain=\"true\""));
+    assert!(!html.contains("data-filter-result=\"empty\""));
+    Ok(())
+}
+
+#[test]
 fn accepted_filter_controls_reach_the_html_report() -> Result<(), Box<dyn Error>> {
     with_fixture(|view, metadata| {
         let filter = ReportFilter::new(
@@ -245,7 +298,7 @@ fn accepted_filter_controls_reach_the_html_report() -> Result<(), Box<dyn Error>
         assert!(!html.contains("data-filter-result=\"empty\""));
         assert!(html.contains("<h2>inventory</h2>"));
         assert!(html.contains(
-            ">AWS::EC2::Instance · i-first (123456789012 / us-east-1)</li>"
+            ">AWS::EC2::Instance · i-first (123456789012 / us-east-1) · Eligible · Observed</li>"
         ));
         assert!(html.contains("data-resource-account=\"123456789012\" data-resource-region=\"us-east-1\" data-resource-kind=\"AWS::EC2::Instance\" data-resource-id=\"i-first\""));
         assert!(!html.contains("data-resource-account=\"210987654321\""));
