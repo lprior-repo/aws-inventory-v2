@@ -599,6 +599,14 @@ impl ResourceTable {
         self.data.inventory_error()
     }
 
+    pub(crate) fn empty_inventory_unavailable(&self) -> bool {
+        self.data.empty_inventory_unavailable()
+    }
+
+    pub(crate) fn inventory_status(&self) -> String {
+        self.data.status_line()
+    }
+
     pub fn estate_loaded(&self) -> bool {
         self.data.estate_loaded()
     }
