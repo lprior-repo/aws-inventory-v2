@@ -265,7 +265,7 @@ async fn ensure_concurrent_index(
     .await;
     result?;
     if !unlock? {
-        return Err(StoreError::Invalid("resource cursor index lock was lost"));
+        return Err(StoreError::Invalid("schema index advisory lock was lost"));
     }
     Ok(())
 }
