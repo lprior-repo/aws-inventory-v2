@@ -232,6 +232,24 @@ mod tests {
     }
 
     #[test]
+    fn row_coverage_requires_known_eligibility_and_observation() {
+        for (eligibility, observed, expected) in [
+            (Some("eligible"), Some(true), "complete"),
+            (Some("default_resource"), Some(true), "complete"),
+            (Some("unknown"), Some(true), "unknown"),
+            (Some("eligible"), Some(false), "unknown"),
+            (Some("default_resource"), Some(false), "unknown"),
+            (Some("unknown"), Some(false), "unknown"),
+            (Some("eligible"), None, "unknown"),
+            (Some("default_resource"), None, "unknown"),
+            (None, Some(true), "unknown"),
+            (Some("future_eligibility"), Some(true), "unknown"),
+        ] {
+            assert_eq!(super::resource_coverage_text(eligibility, observed), expected);
+        }
+    }
+
+    #[test]
     fn production_resource_count_admission_accepts_exact_bound_and_rejects_one_over()
     -> Result<(), Box<dyn std::error::Error>> {
         let count_before_max = MAX_INVENTORY_CSV_RESOURCES
