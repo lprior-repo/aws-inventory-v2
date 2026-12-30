@@ -226,3 +226,24 @@ fn conditional_reason_text(reason: ConditionalReason) -> &'static str {
         ConditionalReason::UsageUndercovered => "usage_undercovered",
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::decimal_json;
+
+    #[test]
+    fn decimal_json_preserves_signed_fixed_scale_boundaries() {
+        assert_eq!(
+            decimal_json(i128::MIN),
+            "-17014118346046923173168730371.5884105728"
+        );
+        assert_eq!(
+            decimal_json(i128::MAX),
+            "17014118346046923173168730371.5884105727"
+        );
+        assert_eq!(decimal_json(-1), "-0.0000000001");
+        assert_eq!(decimal_json(0), "0.0000000000");
+        assert_eq!(decimal_json(1), "0.0000000001");
+        assert_eq!(decimal_json(-10_000_000_001), "-1.0000000001");
+    }
+}
