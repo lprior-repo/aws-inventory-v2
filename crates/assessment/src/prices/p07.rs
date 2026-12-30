@@ -1,4 +1,4 @@
-use super::p01::{Currency, Money, PriceDate, Unit};
+use super::p01::{Currency, DecimalScaled, Money, PriceDate, Unit, UsageQuantity, price_quantity};
 use super::p02::{IndexedRate, PriceIndex, PriceInstant};
 use super::rate::{RateQuery, ResolvedRate, resolve_rate};
 use inventory_core::inventory::Region;
@@ -192,14 +192,11 @@ pub fn price_managed_db<'a>(
         i128::from(elapsed_seconds),
     )
     .ok_or(ManagedDbPriceError::Arithmetic)?;
-    let rate_units = scalar.amount().scaled_units();
-    let numerator = rate_units
-        .checked_mul(usage_hours_scaled)
-        .ok_or(ManagedDbPriceError::Arithmetic)?;
-    if numerator % 10_000_000_000 != 0 {
-        return Err(ManagedDbPriceError::Arithmetic);
-    }
-    let amount = Money::new(numerator / 10_000_000_000, query.currency);
+    let quantity = UsageQuantity::new(Unit::Hours, DecimalScaled::from_scaled(usage_hours_scaled))
+        .map_err(|_| ManagedDbPriceError::Arithmetic)?;
+    let amount = price_quantity(scalar, quantity)
+        .map_err(|_| ManagedDbPriceError::Arithmetic)?
+        .amount();
     Ok(ManagedDbPrice {
         amount,
         rate: resolved,
