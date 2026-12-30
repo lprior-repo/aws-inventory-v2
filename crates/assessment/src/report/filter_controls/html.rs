@@ -1,5 +1,7 @@
 use std::fmt::Write;
 
+use crate::evidence::fact::Eligibility;
+
 use super::super::filter::{FilterDimension, FilteredReport, FilteredSection};
 use super::{FilterControls, SelectionState};
 
@@ -121,7 +123,25 @@ fn write_section(
         append_escaped(html, resource.account.as_str())?;
         append(html, " / ")?;
         append_escaped(html, resource.region.as_str())?;
-        append(html, ")</li>")?;
+        append(html, ") · ")?;
+        append(
+            html,
+            match item.eligibility() {
+                Eligibility::Eligible => "Eligible",
+                Eligibility::DefaultResource => "Default resource",
+                Eligibility::Unknown => "Unknown",
+            },
+        )?;
+        append(html, " · ")?;
+        append(
+            html,
+            if item.observed() {
+                "Observed"
+            } else {
+                "Not observed (deployment not confirmed)"
+            },
+        )?;
+        append(html, "</li>")?;
     }
     append(html, "</ul><ul data-scopes>")?;
     for item in section.scope_outcomes() {
