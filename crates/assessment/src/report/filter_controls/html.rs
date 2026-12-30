@@ -33,6 +33,19 @@ pub(super) fn render_html_drilldown(
     )?;
     if let Some(report) = report {
         append(&mut html, "<main data-filtered-report=\"true\">")?;
+        let has_visible_rows = report
+            .sections()
+            .iter()
+            .chain(report.historical_sections())
+            .any(|section| {
+                !section.resource_coverage().is_empty() || !section.scope_outcomes().is_empty()
+            });
+        if !has_visible_rows {
+            append(
+                &mut html,
+                "<p data-filter-result=\"empty\">No resource or scope rows to display.</p>",
+            )?;
+        }
         let service_selected = controls.service().value().is_some();
         let lifecycle_selected = controls.lifecycle().value().is_some();
         let uncertain = report
