@@ -189,8 +189,7 @@ impl IndexedRate {
 
     pub(crate) fn is_untiered(&self) -> bool {
         self.end_range == "Inf"
-            && !self.begin_range.is_empty()
-            && self.begin_range.bytes().all(|byte| byte == b'0')
+            && parse_tier_bound(&self.begin_range).is_ok_and(|value| value == 0)
     }
 
     pub(crate) fn tier_identity(&self) -> &str {
