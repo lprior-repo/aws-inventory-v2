@@ -1247,6 +1247,39 @@ fn account_line_limit_rejects_excess_and_accepts_the_limit() {
 }
 
 #[test]
+fn attributed_partition_overflow_rejects_a_representable_scope_net()
+-> Result<(), Box<dyn std::error::Error>> {
+    let period = BillingPeriod::parse("2026-01")?;
+    let charge = |source_id: &'static str, account_id: Option<&'static str>, amount, category| {
+        AccountCharge::new(AccountChargeInput {
+            source_id,
+            account_id,
+            period,
+            payer_account: "123456789012",
+            service: "AmazonEC2",
+            region: "us-east-1",
+            amount: Money::new(amount, Currency::USD),
+            category,
+        })
+    };
+    for (endpoint, offset) in [(i128::MAX, 1_i128), (i128::MIN, -1_i128)] {
+        let first = charge("row-endpoint", Some("123456789012"), endpoint, ChargeCategory::Usage)?;
+        let second = charge("row-extra", Some("210987654321"), offset, ChargeCategory::Usage)?;
+        let cancel = charge("row-unallocated", None, -offset, ChargeCategory::Credit)?;
+        assert_eq!(
+            allocate_account_charges(&[first, second, cancel]),
+            Err(AccountAllocationError::Overflow)
+        );
+        let valid = allocate_account_charges(&[first, cancel])?;
+        let scope = valid.scopes().first().ok_or("expected scope")?;
+        assert_eq!(Some(scope.source_total().scaled_units()), endpoint.checked_sub(offset));
+        assert_eq!(scope.attributed_total().scaled_units(), endpoint);
+        assert_eq!(scope.unallocated_total().scaled_units(), -offset);
+    }
+    Ok(())
+}
+
+#[test]
 fn overflow_rejects_without_state_and_a_fresh_call_recovers() {
     let period = BillingPeriod::parse("2026-01").expect("valid month");
     let maximum = AccountCharge::new(AccountChargeInput {
