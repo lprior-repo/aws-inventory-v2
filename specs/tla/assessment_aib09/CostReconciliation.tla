@@ -2,7 +2,7 @@
 EXTENDS Integers, FiniteSets, Sequences
 
 CONSTANTS Scenario, CurAmount, CeAmount, Tolerance
-Scenarios == {"happy", "failure", "edge", "missing", "partial", "partial-ce", "partial-empty", "unobserved-cur", "negative-delta", "empty-cur", "empty-ce", "no-rows-observed", "boundary-recovery", "adjacent"}
+Scenarios == {"happy", "failure", "edge", "missing", "partial", "partial-ce", "partial-empty", "unobserved-cur", "negative-delta", "empty-cur", "empty-ce", "no-rows-observed", "boundary-recovery", "adjacent", "estimated-ce"}
 Accounts == {"A", "B"}
 Periods == {"jan", "missing"}
 Metrics == {"unblended", "amortized"}
@@ -11,10 +11,10 @@ Coverage == {"complete", "partial", "unobserved"}
 Phases == {"initial", "accepted", "adverse", "rejected", "recovery-ready", "final"}
 
 VARIABLES phase, curAccount, ceAccount, curPeriod, cePeriod, curMetric, ceMetric,
-    curCurrency, ceCurrency, curCoverage, ceCoverage, curRowsObserved, ceRowsObserved,
+    curCurrency, ceCurrency, curCoverage, ceCoverage, curRowsObserved, ceRowsObserved, ceEstimated,
     curValue, ceValue, tolerance, result, history
 vars == <<phase, curAccount, ceAccount, curPeriod, cePeriod, curMetric, ceMetric,
-    curCurrency, ceCurrency, curCoverage, ceCoverage, curRowsObserved, ceRowsObserved,
+    curCurrency, ceCurrency, curCoverage, ceCoverage, curRowsObserved, ceRowsObserved, ceEstimated,
     curValue, ceValue, tolerance, result, history>>
 
 ScopeMatches == (curAccount = ceAccount) /\ (curPeriod = cePeriod)
@@ -26,9 +26,9 @@ CeAmountKnown == ceRowsObserved
 CurAmountOutput == IF CurAmountKnown THEN curValue ELSE "none"
 CeAmountOutput == IF CeAmountKnown THEN ceValue ELSE "none"
 InputsComparable == ScopeMatches /\ ScopeKnown /\ EvidenceComplete
-    /\ CurAmountKnown /\ ceRowsObserved
+    /\ CurAmountKnown /\ ceRowsObserved /\ ~ceEstimated
 PartialObservedDelta == ScopeKnown /\ ScopeMatches /\ CurAmountKnown /\ ceRowsObserved
-    /\ (curCoverage = "partial" \/ ceCoverage = "partial")
+    /\ (curCoverage = "partial" \/ ceCoverage = "partial" \/ ceEstimated)
 Delta == curValue - ceValue
 WithinTolerance == (-tolerance <= Delta) /\ (Delta <= tolerance)
 UnknownResult == [status |-> "unknown", cur |-> "none", ce |-> "none", delta |-> "none"]
@@ -65,6 +65,7 @@ Init == /\ Scenario \in Scenarios
         ELSE IF Scenario = "unobserved-cur" THEN FALSE ELSE TRUE)
     /\ ceRowsObserved = (IF Scenario = "empty-ce" THEN FALSE
         ELSE IF Scenario = "no-rows-observed" THEN FALSE ELSE TRUE)
+    /\ ceEstimated = (Scenario = "estimated-ce")
     /\ curValue = (IF Scenario = "empty-cur" THEN 0
         ELSE IF Scenario = "partial-empty" THEN 0
         ELSE IF Scenario = "unobserved-cur" THEN 0 ELSE CurAmount)
@@ -83,7 +84,7 @@ EvaluateInitial == /\ phase = "initial"
     /\ phase' = (IF Scenario = "boundary-recovery" THEN "accepted" ELSE "final")
     /\ history' = Append(history, result'.status)
     /\ UNCHANGED <<curAccount, ceAccount, curPeriod, cePeriod, curMetric, ceMetric,
-        curCurrency, ceCurrency, curCoverage, ceCoverage, curRowsObserved, ceRowsObserved,
+        curCurrency, ceCurrency, curCoverage, ceCoverage, curRowsObserved, ceRowsObserved, ceEstimated,
         curValue, ceValue, tolerance>>
 
 AdverseAfterSuccess == /\ Scenario = "boundary-recovery" /\ phase = "accepted"
@@ -92,7 +93,7 @@ AdverseAfterSuccess == /\ Scenario = "boundary-recovery" /\ phase = "accepted"
     /\ ceAccount' = "B"
     /\ phase' = "adverse"
     /\ UNCHANGED <<curAccount, curPeriod, cePeriod, curMetric, ceMetric,
-        curCurrency, ceCurrency, curCoverage, ceCoverage, curRowsObserved, ceRowsObserved,
+        curCurrency, ceCurrency, curCoverage, ceCoverage, curRowsObserved, ceRowsObserved, ceEstimated,
         curValue, ceValue, tolerance, history>>
 
 EvaluateAdverse == /\ phase = "adverse"
@@ -104,7 +105,7 @@ EvaluateAdverse == /\ phase = "adverse"
     /\ phase' = "rejected"
     /\ history' = Append(history, result'.status)
     /\ UNCHANGED <<curAccount, ceAccount, curPeriod, cePeriod, curMetric, ceMetric,
-        curCurrency, ceCurrency, curCoverage, ceCoverage, curRowsObserved, ceRowsObserved,
+        curCurrency, ceCurrency, curCoverage, ceCoverage, curRowsObserved, ceRowsObserved, ceEstimated,
         curValue, ceValue, tolerance>>
 
 Recover == /\ Scenario = "boundary-recovery" /\ phase = "rejected"
@@ -112,7 +113,7 @@ Recover == /\ Scenario = "boundary-recovery" /\ phase = "rejected"
     /\ ceAccount' = "A"
     /\ phase' = "recovery-ready"
     /\ UNCHANGED <<curAccount, curPeriod, cePeriod, curMetric, ceMetric,
-        curCurrency, ceCurrency, curCoverage, ceCoverage, curRowsObserved, ceRowsObserved,
+        curCurrency, ceCurrency, curCoverage, ceCoverage, curRowsObserved, ceRowsObserved, ceEstimated,
         curValue, ceValue, tolerance, history>>
 
 EvaluateRecovery == /\ phase = "recovery-ready"
@@ -120,7 +121,7 @@ EvaluateRecovery == /\ phase = "recovery-ready"
     /\ phase' = "final"
     /\ history' = Append(history, result'.status)
     /\ UNCHANGED <<curAccount, ceAccount, curPeriod, cePeriod, curMetric, ceMetric,
-        curCurrency, ceCurrency, curCoverage, ceCoverage, curRowsObserved, ceRowsObserved,
+        curCurrency, ceCurrency, curCoverage, ceCoverage, curRowsObserved, ceRowsObserved, ceEstimated,
         curValue, ceValue, tolerance>>
 
 Done == /\ phase = "final" /\ UNCHANGED vars
@@ -133,7 +134,7 @@ TypeOK == /\ phase \in Phases
     /\ curMetric \in Metrics /\ ceMetric \in Metrics
     /\ curCurrency \in Currencies /\ ceCurrency \in Currencies
     /\ curCoverage \in Coverage /\ ceCoverage \in Coverage
-    /\ curRowsObserved \in BOOLEAN /\ ceRowsObserved \in BOOLEAN
+    /\ curRowsObserved \in BOOLEAN /\ ceRowsObserved \in BOOLEAN /\ ceEstimated \in BOOLEAN
     /\ curValue \in -1000..1000
     /\ ceValue \in -1000..1000
     /\ tolerance \in 0..1000
@@ -190,6 +191,9 @@ ReachedPartial == Scenario = "partial" /\ phase = "final"
     /\ result.status = "incomplete" /\ result.delta = CurAmount - CeAmount
 ReachedPartialCe == Scenario = "partial-ce" /\ phase = "final"
     /\ result.status = "incomplete" /\ result.delta = CurAmount - CeAmount
+ReachedEstimatedCe == Scenario = "estimated-ce" /\ phase = "final"
+    /\ result.status = "incomplete" /\ result.cur = CurAmount
+    /\ result.ce = CeAmount /\ result.delta = CurAmount - CeAmount
 ReachedPartialEmpty == Scenario = "partial-empty" /\ phase = "final"
     /\ result.status = "incomplete" /\ result.delta = "none"
 ReachedUnobservedCur == Scenario = "unobserved-cur" /\ phase = "final"
@@ -218,6 +222,7 @@ EventuallyAdjacent == <>ReachedAdjacent
 EventuallyNegativeDelta == <>ReachedNegativeDelta
 EventuallyPartial == <>ReachedPartial
 EventuallyPartialCe == <>ReachedPartialCe
+EventuallyEstimatedCe == <>ReachedEstimatedCe
 EventuallyPartialEmpty == <>ReachedPartialEmpty
 EventuallyUnobservedCur == <>ReachedUnobservedCur
 EventuallyEmptyCur == <>ReachedEmptyCur
@@ -229,6 +234,7 @@ FinalResultMatchesScenario == phase = "final" =>
     ELSE IF Scenario = "missing" THEN ReachedMissing
     ELSE IF Scenario = "partial" THEN ReachedPartial
     ELSE IF Scenario = "partial-ce" THEN ReachedPartialCe
+    ELSE IF Scenario = "estimated-ce" THEN ReachedEstimatedCe
     ELSE IF Scenario = "partial-empty" THEN ReachedPartialEmpty
     ELSE IF Scenario = "unobserved-cur" THEN ReachedUnobservedCur
     ELSE IF Scenario = "negative-delta" THEN ReachedNegativeDelta
