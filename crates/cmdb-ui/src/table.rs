@@ -867,6 +867,7 @@ impl ResourceTable {
                 list,
                 &self.scoped_status(),
                 self.data.is_loading(),
+                self.inventory_error().is_some(),
                 table_height,
             );
         } else {
