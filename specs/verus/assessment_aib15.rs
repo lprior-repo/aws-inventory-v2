@@ -1,5 +1,13 @@
 #![feature(proc_macro_hygiene)]
 
+macro_rules! new_from_fields {
+    ($vis:vis $($qualifier:ident)? ($($field:ident: $ty:ty),+ $(,)?)) => {
+        $vis $($qualifier)? fn new($($field: $ty),+) -> Self {
+            Self { $($field),+ }
+        }
+    };
+}
+
 #[path = "../../crates/assessment/src/finance/owner_allocation.rs"]
 mod owner_allocation;
 
