@@ -167,6 +167,8 @@ Encode(report) ==
            historical_sections |-> EncodeSections(report.historicalSections) ]
 EncodePartial == Encode(PartialView)
 EncodeEmpty == Encode(EmptyView)
+EmptyWithoutExtensionWire ==
+    [field \in DOMAIN EncodeEmpty \ {"future_number_lexemes"} |-> EncodeEmpty[field]]
 UnsupportedWire == [EncodePartial EXCEPT !.schema_version = UnsupportedSchemaVersion]
 MalformedExtensionWire ==
     [EncodePartial EXCEPT
@@ -186,7 +188,9 @@ DecodeSectionValue(section) ==
 DecodedExtensions(wire) ==
     [ values |-> [ hasRejectedSectionsPresent |-> "has_rejected_sections" \in DOMAIN wire,
                    hasRejectedSections |-> "has_rejected_sections" \in DOMAIN wire /\ wire.has_rejected_sections = TRUE ],
-      raw_extensions |-> [ values |-> wire.future_number_lexemes ] ]
+      raw_extensions |-> IF "future_number_lexemes" \in DOMAIN wire
+                          THEN [ values |-> wire.future_number_lexemes ]
+                          ELSE [key \in {} |-> key] ]
 DecodedPartial(wire) ==
     [ coverageState |-> wire.coverage_state,
       isGreen |-> wire.is_green,
@@ -208,9 +212,8 @@ DecodedUnknownCoverage(wire) ==
 Decode(wire) ==
     IF wire.schema_version # SupportedSchemaVersion
     THEN DecodeError("unsupportedSchemaVersion", wire.schema_version)
-    ELSE IF ~("future_number_lexemes" \in DOMAIN wire)
-    THEN DecodeError("invalidAssessment", wire.schema_version)
-    ELSE IF wire.future_number_lexemes # ExactExtensionNumberLexemes
+    ELSE IF (IF "future_number_lexemes" \in DOMAIN wire
+             THEN wire.future_number_lexemes # ExactExtensionNumberLexemes ELSE FALSE)
     THEN DecodeError("invalidAssessment", wire.schema_version)
     ELSE IF wire.coverage_state # ProductionCoverageCode(Len(wire.sections))
         /\ (wire.coverage_state = "empty" \/ wire.coverage_state = "reported")
@@ -515,7 +518,11 @@ NoUnknownOrPartialSuccess ==
        ELSE TRUE)
 
 MalformedExtensionRejected == Decode(MalformedExtensionWire) = DecodeError("invalidAssessment", SupportedSchemaVersion)
-Safety == TypeOK /\ ModelHistoryBound /\ PartialFieldsPreserved /\ CanonicalRoundTrip /\ FailClosedReplacement /\ NoUnknownOrPartialSuccess /\ MalformedExtensionRejected
+OptionalExtensionAccepted ==
+    /\ Decode(EmptyWithoutExtensionWire).kind = "success"
+    /\ Decode(EmptyWithoutExtensionWire).report.coverageState = "empty"
+    /\ Decode(EmptyWithoutExtensionWire).report.extensions.raw_extensions = [key \in {} |-> key]
+Safety == OptionalExtensionAccepted /\ TypeOK /\ ModelHistoryBound /\ PartialFieldsPreserved /\ CanonicalRoundTrip /\ FailClosedReplacement /\ NoUnknownOrPartialSuccess /\ MalformedExtensionRejected
 
 ReachedHappy == IF Scenario = "happy" THEN phase = "done" /\ result = AcceptedResult /\ published = EncodePartial /\ history = <<AcceptedResult>> ELSE FALSE
 ReachedFailureAndRecovery == IF Scenario = "failure" THEN phase = "done" /\ result = AcceptedResult /\ published = EncodePartial /\ history = <<AcceptedResult, AcceptedResult>> ELSE FALSE
