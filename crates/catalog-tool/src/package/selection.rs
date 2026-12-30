@@ -407,7 +407,11 @@ fn store_path(paths: &mut Vec<PathBuf>, path: PathBuf) -> io::Result<()> {
 }
 
 fn included(relative: &Path) -> bool {
-    if excluded_directory(relative) {
+    if excluded_directory(relative)
+        || ["edit", "libdecision.rlib", "mini"]
+            .iter()
+            .any(|name| relative == Path::new(name))
+    {
         return false;
     }
     let Some(name) = relative.file_name() else {
@@ -417,11 +421,13 @@ fn included(relative: &Path) -> bool {
 }
 
 fn excluded_directory(relative: &Path) -> bool {
-    relative.iter().any(|part| {
-        EXCLUDED_DIRECTORIES
-            .iter()
-            .any(|name| part == OsStr::new(name))
-    }) || excluded_artifact_tree(&relative.iter().collect::<Vec<_>>())
+    relative.starts_with(".preserved-untracked")
+        || relative.iter().any(|part| {
+            EXCLUDED_DIRECTORIES
+                .iter()
+                .any(|name| part == OsStr::new(name))
+        })
+        || excluded_artifact_tree(&relative.iter().collect::<Vec<_>>())
 }
 
 fn excluded_name(name: &OsStr) -> bool {
@@ -478,4 +484,24 @@ pub(super) fn slash_path(path: &Path) -> io::Result<String> {
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Path, excluded_directory, included};
+
+    #[test]
+    fn preservation_snapshot_and_root_scratch_artifacts_are_not_packaged() {
+        assert!(excluded_directory(Path::new(".preserved-untracked")));
+        assert!(!included(Path::new(
+            ".preserved-untracked/crates/example.rs"
+        )));
+        for name in ["edit", "libdecision.rlib", "mini"] {
+            assert!(!included(Path::new(name)));
+        }
+        assert!(included(Path::new("crates/example.rs")));
+        assert!(included(Path::new("docs/mini")));
+        assert!(included(Path::new("examples/edit")));
+        assert!(included(Path::new(".preserved-untracked-example/file.rs")));
+    }
 }
