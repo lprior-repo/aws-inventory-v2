@@ -1,8 +1,8 @@
 ---------------- MODULE FinancialTopology ----------------
-EXTENDS FiniteSets, Naturals
+EXTENDS FiniteSets, Naturals, Integers
 
 CONSTANTS Scenarios, MaxCalls
-ASSUME /\ Scenarios \subseteq {"accepted", "adverse", "boundary", "recovery"}
+ASSUME /\ Scenarios \subseteq {"accepted", "adverse", "boundary", "recovery", "signed"}
        /\ Scenarios # {}
        /\ MaxCalls = 4
 
@@ -12,11 +12,24 @@ vars == <<scenario, inputRows, phase, nodes, availability, attributed,
           unattributed, projectionError, calls>>
 
 Row == [resource: {"resource-a", "none"},
-        amount: {"valid", "missing", "invalid"}, value: 0..20]
+        amount: {"valid", "missing", "invalid"}, value: -20..20]
 AcceptedRows == {
     [resource |-> "resource-a", amount |-> "valid", value |-> 10],
     [resource |-> "none", amount |-> "valid", value |-> 5]
 }
+SignedRows == {
+    [resource |-> "resource-a", amount |-> "valid", value |-> 10],
+    [resource |-> "resource-a", amount |-> "valid", value |-> -15],
+    [resource |-> "none", amount |-> "valid", value |-> 5],
+    [resource |-> "none", amount |-> "valid", value |-> -5]
+}
+RECURSIVE AmountSum(_, _)
+AmountSum(rows, resource) ==
+    IF rows = {} THEN 0
+    ELSE LET row == CHOOSE item \in rows : TRUE
+         IN (IF row.resource = resource THEN row.value ELSE 0) +
+            AmountSum(rows \ {row}, resource)
+
 InvalidRows == {
     [resource |-> "resource-a", amount |-> "missing", value |-> 10],
     [resource |-> "none", amount |-> "invalid", value |-> 5]
@@ -24,6 +37,7 @@ InvalidRows == {
 InitialRows(s) ==
     CASE s = "boundary" -> {}
       [] s = "adverse" -> InvalidRows
+      [] s = "signed" -> SignedRows
       [] OTHER -> AcceptedRows
 
 Init ==
@@ -40,12 +54,12 @@ Init ==
 ProjectValid ==
     /\ phase = "ready"
     /\ calls < MaxCalls
-    /\ inputRows = AcceptedRows
+    /\ inputRows \in {AcceptedRows, SignedRows}
     /\ phase' = "published"
     /\ nodes' = {"resource-a", "unattributed"}
     /\ availability' = "available"
-    /\ attributed' = 10
-    /\ unattributed' = 5
+    /\ attributed' = AmountSum(inputRows, "resource-a")
+    /\ unattributed' = AmountSum(inputRows, "none")
     /\ projectionError' = "none"
     /\ calls' = calls + 1
     /\ UNCHANGED <<scenario, inputRows>>
@@ -112,8 +126,8 @@ TypeOK ==
     /\ phase \in {"ready", "published", "rejected"}
     /\ nodes \subseteq {"resource-a", "unattributed"}
     /\ availability \in {"available", "unavailable"}
-    /\ attributed \in 0..15
-    /\ unattributed \in 0..15
+    /\ attributed \in -20..20
+    /\ unattributed \in -20..20
     /\ projectionError \in {"none", "typed-projection-error"}
     /\ calls \in 0..MaxCalls
 
@@ -124,9 +138,10 @@ NoStaleOrPartialPublication ==
         projectionError = "typed-projection-error")
     /\ (projectionError = "typed-projection-error" => phase = "rejected")
     /\ (availability = "available" =>
-        phase = "published" /\ inputRows = AcceptedRows /\
-        nodes = {"resource-a", "unattributed"} /\
-        attributed = 10 /\ unattributed = 5 /\ projectionError = "none")
+        phase = "published" /\ nodes = {"resource-a", "unattributed"} /\
+        projectionError = "none" /\
+        ((inputRows = AcceptedRows /\ attributed = 10 /\ unattributed = 5) \/
+         (inputRows = SignedRows /\ attributed = -5 /\ unattributed = 0)))
     /\ (phase = "published" /\ inputRows = {} =>
         availability = "unavailable" /\ nodes = {} /\
         attributed = 0 /\ unattributed = 0)
@@ -147,6 +162,11 @@ RejectedAfterValidWitness ==
     scenario = "recovery" /\ phase = "rejected" /\ calls = 2 /\
     inputRows = InvalidRows /\ nodes = {} /\
     availability = "unavailable" /\ projectionError = "typed-projection-error"
+
+SignedWitness ==
+    scenario = "signed" /\ phase = "published" /\ availability = "available" /\
+    nodes = {"resource-a", "unattributed"} /\ attributed = -5 /\ unattributed = 0
+NotReachedSigned == ~SignedWitness
 
 NotReachedAccepted == ~AcceptedWitness
 NotReachedAdverse == ~AdverseWitness
