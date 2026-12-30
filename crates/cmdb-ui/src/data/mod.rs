@@ -683,6 +683,12 @@ impl Data {
     }
 
     pub fn summary(&self) -> String {
+        if self.loading {
+            return "Inventory counts loading…".to_owned();
+        }
+        if self.inventory_error().is_some() {
+            return "Current inventory counts unavailable".to_owned();
+        }
         let Some(counts) = self.counts.as_ref() else {
             return "Inventory counts unavailable".to_owned();
         };

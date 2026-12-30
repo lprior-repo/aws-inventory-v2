@@ -873,6 +873,44 @@ fn summary_names_records_for_each_inventory_class() {
 }
 
 #[test]
+fn summary_does_not_relabel_previous_counts_during_filter_refresh() {
+    let mut data = Data::default();
+    data.set_filter(Filter {
+        class: RecordClass::All,
+        ..Filter::default()
+    });
+    data.set_counts(Counts {
+        resources: 5,
+        ..Counts::default()
+    });
+    assert_eq!(
+        data.summary(),
+        "5 inventory records · 0 accounts · 0 Regions · 0 services"
+    );
+
+    data.set_filter(Filter {
+        class: RecordClass::Deployed,
+        ..Filter::default()
+    });
+    data.set_loading(true);
+    assert_eq!(data.summary(), "Inventory counts loading…");
+
+    data.set_loading(false);
+    data.set_error(Some("snapshot refresh failed".to_owned()));
+    assert_eq!(data.summary(), "Current inventory counts unavailable");
+
+    data.set_error(None);
+    data.set_counts(Counts {
+        resources: 2,
+        ..Counts::default()
+    });
+    assert_eq!(
+        data.summary(),
+        "2 resources · 0 accounts · 0 Regions · 0 services"
+    );
+}
+
+#[test]
 fn repeated_refresh_restores_the_wanted_key_and_discards_the_fallback_graph()
 -> Result<(), &'static str> {
     let mut data = Data::default();
