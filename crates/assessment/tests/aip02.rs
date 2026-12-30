@@ -1481,8 +1481,8 @@ fn numeric_zero_infinite_tiers_project_to_scalar_rates() {
         ("0", "100", false),
     ] {
         let mut doc: Value = serde_json::from_slice(DIGEST_ORACLE_OFFER).unwrap();
-        let dim = &mut doc["terms"]["OnDemand"]["S"]["S.VALID"]["priceDimensions"]
-            ["S.VALID.hourly"];
+        let dim =
+            &mut doc["terms"]["OnDemand"]["S"]["S.VALID"]["priceDimensions"]["S.VALID.hourly"];
         dim["beginRange"] = json!(begin);
         dim["endRange"] = json!(end);
         let bytes = serde_json::to_vec(&doc).unwrap();
