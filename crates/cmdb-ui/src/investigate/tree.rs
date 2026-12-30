@@ -700,7 +700,9 @@ mod comparison_tests {
 
 #[cfg(test)]
 mod tree_tests {
-    use super::{FieldLabels, InvestigationRecord, MAX_TREE_PATH_BYTES, MAX_VISIBLE_NODES, search_contains};
+    use super::{
+        FieldLabels, InvestigationRecord, MAX_TREE_PATH_BYTES, MAX_VISIBLE_NODES, search_contains,
+    };
     use crate::investigate::fields::FieldNames;
     use inventory_core::record::{FieldId, Key, Value};
     use std::collections::{BTreeMap, BTreeSet};
@@ -851,7 +853,10 @@ mod tree_tests {
             );
             let rows = record.visible_nodes("true", &BTreeSet::new());
             assert_eq!(rows.len(), MAX_VISIBLE_NODES);
-            assert_eq!(rows.last().is_some_and(|row| row.kind == "limit"), expected_limit);
+            assert_eq!(
+                rows.last().is_some_and(|row| row.kind == "limit"),
+                expected_limit
+            );
             if expected_limit {
                 assert_eq!(
                     rows.last().map(|row| row.preview.as_str()),
