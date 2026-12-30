@@ -93,7 +93,23 @@ ScopeMap(sequence) == [key \in ScopeKeys(sequence) |-> ScopeTotal(sequence, key)
 Fits(sequence) ==
     /\ \A key \in BucketKeys(sequence) : ((-MaxAmount) <= BucketTotal(sequence, key)) /\ ((BucketTotal(sequence, key)) <= MaxAmount)
     /\ \A key \in AccountKeys(sequence) : ((-MaxAmount) <= AccountTotal(sequence, key)) /\ ((AccountTotal(sequence, key)) <= MaxAmount)
-    /\ \A key \in ScopeKeys(sequence) : ((-MaxAmount) <= ScopeTotal(sequence, key)) /\ ((ScopeTotal(sequence, key)) <= MaxAmount)
+    /\ \A key \in ScopeKeys(sequence) :
+        /\ (-MaxAmount) <= ScopeTotal(sequence, key)
+        /\ ScopeTotal(sequence, key) <= MaxAmount
+        /\ (-MaxAmount) <= AttributedTotal(sequence, key)
+        /\ AttributedTotal(sequence, key) <= MaxAmount
+        /\ (-MaxAmount) <= UnallocatedTotal(sequence, key)
+        /\ UnallocatedTotal(sequence, key) <= MaxAmount
+PartitionCancellationLines(endpoint, offset) == <<
+    Line("A", "Usage", endpoint, "USD", "2026-01", "P", "EC2", "us-east-1", "overflow-01"),
+    Line("B", "Usage", offset, "USD", "2026-01", "P", "EC2", "us-east-1", "overflow-02"),
+    Line("UnallocatedAccount", "Credit", -offset, "USD", "2026-01", "P", "EC2", "us-east-1", "overflow-03")>>
+AttributionPartitionOverflowRejected ==
+    \A sign \in {-1, 1} :
+        LET lines == PartitionCancellationLines(sign * MaxAmount, sign)
+        IN /\ ~Fits(lines)
+           /\ Fits(<<lines[1], lines[3]>>)
+
 Computation(sequence) ==
     [status |-> IF Fits(sequence) THEN "Success" ELSE "Overflow",
      bucket_totals |-> BucketMap(sequence),
