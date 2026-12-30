@@ -22,10 +22,16 @@ impl App {
             || Err("inventory worker is not running".to_owned()),
             |worker| worker.load_more(filter.clone()),
         );
-        if let Err(error) = result
-            && let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>()
-        {
-            table.apply_more(cx, &filter, Vec::new(), false, Some(error));
+        if let Err(error) = result {
+            let accepted = self
+                .table(cx)
+                .borrow_mut::<ResourceTable>()
+                .is_some_and(|mut table| {
+                    table.apply_more(cx, &filter, Vec::new(), false, Some(error))
+                });
+            if accepted {
+                self.sync_overview_rows(cx);
+            }
         }
     }
 

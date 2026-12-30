@@ -1222,6 +1222,53 @@ fn overview_keeps_inventory_errors_distinct_from_empty_results() -> TestResult {
 }
 
 #[test]
+fn overview_shows_a_synchronous_next_page_error_without_losing_loaded_rows() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    assert!(app.worker.is_none());
+    app.view_mode = ViewMode::Overview;
+    {
+        let table = app.table(&mut cx);
+        table
+            .borrow_mut::<ResourceTable>()
+            .ok_or("missing table")?
+            .apply_snapshot(
+                &mut cx,
+                Counts::default(),
+                vec![row("a")],
+                2,
+                true,
+                None,
+            );
+    }
+    app.sync_overview_rows(&mut cx);
+    assert_eq!(
+        label(&app, &mut cx, ids!(overview_scope)),
+        "Loading inventory…  1 resources read"
+    );
+    app.request_more(&mut cx);
+    let scope = label(&app, &mut cx, ids!(overview_scope));
+    assert!(scope.starts_with("Inventory unavailable · "));
+    assert!(scope.contains("1 of 2 loaded"));
+    assert!(scope.contains("inventory worker is not running"));
+    assert!(scope.contains("Refresh to retry"));
+    assert_eq!(label(&app, &mut cx, ids!(overview_total)), "—");
+    assert!(!app.ui.widget(&mut cx, ids!(overview_history)).visible());
+    assert!(!app.ui.widget(&mut cx, ids!(overview_empty)).visible());
+    {
+        let table = app.table(&mut cx);
+        let table = table.borrow::<ResourceTable>().ok_or("missing table")?;
+        assert_eq!(table.loaded_rows(), &[row("a")]);
+    }
+    load(&mut app, &mut cx, vec![row("a"), row("b")]);
+    app.sync_overview_rows(&mut cx);
+    app.request_more(&mut cx);
+    assert_eq!(label(&app, &mut cx, ids!(overview_total)), "2");
+    assert!(app.ui.widget(&mut cx, ids!(overview_history)).visible());
+    assert!(!label(&app, &mut cx, ids!(overview_scope)).contains("unavailable"));
+    Ok(())
+}
+
+#[test]
 fn filter_picker_pages_through_facets_and_applies_a_row_from_the_new_page() -> TestResult {
     let (mut cx, mut app) = app()?;
     let rows: Vec<Row> = (0..10)
