@@ -21,7 +21,7 @@ use inventory_assessment::evidence::fact::{
 };
 use inventory_assessment::evidence::view::{
     AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
-    ScopeOutcomeEvidence, SectionInput, SectionStatus, ViewBuilder,
+    ScopeExplanation, ScopeOutcomeEvidence, SectionInput, SectionStatus, ViewBuilder,
 };
 use inventory_assessment::report::filter::{LifecycleState, ReportFilter, ResourceMetadata};
 use inventory_assessment::report::filter_controls::{
@@ -645,4 +645,57 @@ fn absent_lifecycle_is_preserved_and_next_valid_call_recovers() -> Result<(), Bo
         assert_eq!(projected_resource_count(&recovered)?, 2);
         Ok(())
     })
+}
+
+#[test]
+fn filtered_html_distinguishes_all_supplied_scope_outcomes() -> Result<(), Box<dyn Error>> {
+    let key = resource("123456789012", "us-east-1", "i-fixture")?;
+    let scope = ScopeKey::new(
+        key.account.clone(),
+        key.region.clone(),
+        ServiceId::parse("ec2")?,
+        OperationId::parse("DescribeInstances")?,
+        None,
+    )?;
+    let source: &[u8] = b"inventory://scope-fixture";
+    for (outcome, label) in [
+        (ScopeOutcome::Complete, "Complete"),
+        (ScopeOutcome::Partial, "Partial"),
+        (ScopeOutcome::Inaccessible, "Inaccessible"),
+        (ScopeOutcome::Unsupported, "Unsupported"),
+        (ScopeOutcome::Failed, "Failed"),
+        (ScopeOutcome::Unobserved, "Unobserved (coverage unknown)"),
+    ] {
+        let outcomes = [ScopeOutcomeEvidence::new(&scope, outcome, source)];
+        let explanations = if outcome == ScopeOutcome::Complete {
+            Vec::new()
+        } else {
+            vec![ScopeExplanation::new(
+                outcome,
+                &scope,
+                source,
+                b"fixture incomplete",
+            )]
+        };
+        let mut builder = ViewBuilder::new();
+        builder.add_section(SectionInput {
+            id: "inventory",
+            status: SectionStatus::Partial,
+            findings: &[],
+            eligible_resources: ResourceDenominator::Known { eligible: 0, observed: 0 },
+            default_resources: ResourceDenominator::Known { eligible: 0, observed: 0 },
+            resource_coverage: &[],
+            expected_scopes: ScopeDenominator::Known { expected: 1 },
+            scope_outcomes: &outcomes,
+            source_links: &[],
+            scope_explanations: &explanations,
+            observed_at_ms: 15,
+        })?;
+        let view = builder.finish();
+        let rendered = render_report_html(&view, ReportFilter::default(), &[])?;
+        assert!(rendered.as_html().contains(&format!(
+            "ec2 · DescribeInstances (123456789012 / us-east-1) · {label}</li>"
+        )));
+    }
+    Ok(())
 }

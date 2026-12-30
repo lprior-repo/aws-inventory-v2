@@ -1,5 +1,7 @@
 use std::fmt::Write;
 
+use inventory_core::inventory::ScopeOutcome;
+
 use crate::evidence::fact::Eligibility;
 
 use super::super::filter::{FilterDimension, FilteredReport, FilteredSection};
@@ -175,6 +177,18 @@ fn write_section(
             append(html, " ")?;
             append_escaped(html, parent.id.as_str())?;
         }
+        append(html, " · ")?;
+        append(
+            html,
+            match item.outcome() {
+                ScopeOutcome::Complete => "Complete",
+                ScopeOutcome::Partial => "Partial",
+                ScopeOutcome::Inaccessible => "Inaccessible",
+                ScopeOutcome::Unsupported => "Unsupported",
+                ScopeOutcome::Failed => "Failed",
+                ScopeOutcome::Unobserved => "Unobserved (coverage unknown)",
+            },
+        )?;
         append(html, "</li>")?;
     }
     append(html, "</ul></section>")
