@@ -504,6 +504,28 @@ fn partial_graph_rejects_stale_complete_report_then_recovers() -> Result<(), Box
                 800_000_000_000,
             ),
         )?;
+        let period = BillingPeriod::parse("2026-01")?;
+        let mut builder = ViewBuilder::new();
+        builder.publish_finance_attribution_with_annualization(
+            &coverage,
+            ObservationWindow::new(period, period),
+            FxRate::not_required(),
+        )?;
+        let encoded = encode_assessment_json(&builder.finish())?;
+        let document = decode_assessment_json(&encoded)?;
+        let series = document
+            .finance_attribution()
+            .and_then(|report| report.get("annualization"))
+            .and_then(|annualization| annualization.get("series"))
+            .and_then(Value::as_array)
+            .ok_or("partial graph annualization series missing")?;
+        assert_eq!(series.len(), 1);
+        let item = series.first().ok_or("partial graph annualization missing")?;
+        assert_eq!(item.get("kind").and_then(Value::as_str), Some("unavailable"));
+        assert_eq!(
+            item.get("reason").and_then(Value::as_str),
+            Some("incomplete_window")
+        );
         Ok(())
     });
     assert!(matches!(rejected, Ok(())), "{rejected:?}");
