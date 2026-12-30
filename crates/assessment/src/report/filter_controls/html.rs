@@ -1,6 +1,6 @@
 use std::fmt::Write;
 
-use super::super::filter::{FilteredReport, FilteredSection};
+use super::super::filter::{FilterDimension, FilteredReport, FilteredSection};
 use super::{FilterControls, SelectionState};
 
 const MAX_CONTROL_HTML_BYTES: usize = 1_048_576;
@@ -33,8 +33,39 @@ pub(super) fn render_html_drilldown(
     )?;
     if let Some(report) = report {
         append(&mut html, "<main data-filtered-report=\"true\">")?;
-        for section in report.sections().iter().chain(report.historical_sections()) {
-            write_section(&mut html, section)?;
+        let service_selected = controls.service().value().is_some();
+        let lifecycle_selected = controls.lifecycle().value().is_some();
+        let uncertain = report
+            .unknown_resources()
+            .iter()
+            .map(|row| row.dimensions())
+            .chain(report.unknown_scopes().iter().map(|row| row.dimensions()))
+            .any(|dimensions| {
+                (service_selected && dimensions.contains(FilterDimension::Service))
+                    || (lifecycle_selected && dimensions.contains(FilterDimension::Lifecycle))
+            });
+        if uncertain {
+            append(
+                &mut html,
+                "<p data-filter-uncertain=\"true\">Some retained rows have unknown metadata for selected filters and are not confirmed matches.</p>",
+            )?;
+        }
+        if !report.sections().is_empty() {
+            append(&mut html, "<div data-report-current=\"true\"><h1>Current results</h1>")?;
+            for section in report.sections() {
+                write_section(&mut html, section)?;
+            }
+            append(&mut html, "</div>")?;
+        }
+        if !report.historical_sections().is_empty() {
+            append(
+                &mut html,
+                "<div data-report-history=\"true\"><h1>Historical results (not current)</h1>",
+            )?;
+            for section in report.historical_sections() {
+                write_section(&mut html, section)?;
+            }
+            append(&mut html, "</div>")?;
         }
         append(&mut html, "</main>")?;
     } else {
