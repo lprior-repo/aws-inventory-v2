@@ -2,3 +2,4 @@ FinancialTopology.accepted.expect-violation.cfg	12	Invariant NotReachedAccepted 
 FinancialTopology.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
 FinancialTopology.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
 FinancialTopology.rejected-after-valid.expect-violation.cfg	12	Invariant NotReachedRejectedAfterValid is violated.
+FinancialTopology.signed.expect-violation.cfg	12	Invariant NotReachedSigned is violated.
