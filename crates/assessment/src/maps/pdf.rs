@@ -225,9 +225,14 @@ pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u
         )?;
     }
     if lines.is_empty() {
+        let label = if graph.coverage() == super::graph::SnapshotCoverage::Complete {
+            "EMPTY INVENTORY MAP (COMPLETE SNAPSHOT)"
+        } else {
+            "NO RESOURCE OBSERVATIONS (PARTIAL SNAPSHOT; DEPLOYMENT UNKNOWN)"
+        };
         let mut empty = String::new();
-        empty.try_reserve_exact("EMPTY INVENTORY MAP".len())?;
-        empty.push_str("EMPTY INVENTORY MAP");
+        empty.try_reserve_exact(label.len())?;
+        empty.push_str(label);
         lines.push(StyledPdfLine::regular(empty).positioned(map_text_position(0)?));
     }
     let pages: [&[StyledPdfLine]; 1] = [lines.as_slice()];
@@ -343,6 +348,22 @@ mod tests {
         push_map_line(&mut lines, "café".to_owned(), false, None, 48)?;
         assert_eq!(lines.first().map(PdfLine::text), Some(r"caf\u{E9}"));
         Ok(())
+    }
+
+    #[test]
+    fn empty_partial_map_does_not_claim_an_empty_inventory() {
+        let graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
+            coverage: SnapshotCoverage::Partial,
+            nodes: &[],
+            edges: &[],
+            evidence: &[],
+        })
+        .unwrap();
+        let bytes = render_pdf(&graph, PdfLimits::maximum()).unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.contains("NO RESOURCE OBSERVATIONS"));
+        assert!(text.contains("PARTIAL SNAPSHOT"));
+        assert!(!text.contains("EMPTY INVENTORY MAP"));
     }
 
     #[test]
