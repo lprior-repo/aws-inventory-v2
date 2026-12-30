@@ -14,18 +14,33 @@ pub(crate) fn pdf_text_bounded(
     field: &'static str,
     maximum: usize,
 ) -> Result<String, PdfError> {
+    pdf_text_with_style(value, field, maximum, false)
+}
+
+pub(super) fn pdf_resource_id(value: &str) -> Result<String, PdfError> {
+    pdf_text_with_style(value, "resource.id", MAX_PDF_FIELD_BYTES, true)
+}
+
+fn pdf_text_with_style(
+    value: &str,
+    field: &'static str,
+    maximum: usize,
+    identifier: bool,
+) -> Result<String, PdfError> {
     if !decision::field_fits(value.len(), maximum) {
         return Err(PdfError::FieldTooLong { field });
     }
     let encoded_length = value.chars().try_fold(0usize, |length, character| {
         length
-            .checked_add(pdf_character_bytes(character).ok_or(PdfError::TooManyBytes)?)
+            .checked_add(pdf_character_bytes(character, identifier).ok_or(PdfError::TooManyBytes)?)
             .ok_or(PdfError::TooManyBytes)
     })?;
     let mut output = String::new();
     output.try_reserve_exact(encoded_length)?;
     for character in value.chars() {
-        if character.is_ascii_graphic() || character == ' ' {
+        if identifier && matches!(character, '\\' | ' ') {
+            write!(&mut output, "\\u{{{:04X}}}", u32::from(character))?;
+        } else if character.is_ascii_graphic() || character == ' ' {
             output.push(character);
         } else if character.is_whitespace() || character.is_control() {
             write!(&mut output, "\\u{{{:04X}}}", u32::from(character))?;
@@ -36,7 +51,10 @@ pub(crate) fn pdf_text_bounded(
     Ok(output)
 }
 
-fn pdf_character_bytes(character: char) -> Option<usize> {
+fn pdf_character_bytes(character: char, identifier: bool) -> Option<usize> {
+    if identifier && matches!(character, '\\' | ' ') {
+        return Some(8);
+    }
     if character.is_ascii_graphic() || character == ' ' {
         return Some(1);
     }

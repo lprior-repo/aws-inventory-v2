@@ -157,3 +157,20 @@ fn pdf_binary_identifiers_do_not_alias_literal_escape_sequences() -> Result<(), 
     assert_ne!(page_content(&[escaped])?, page_content(&[literal_text])?);
     Ok(())
 }
+
+#[test]
+fn pdf_resource_ids_remain_distinct_after_normalization_and_wrapping() -> Result<(), PdfError> {
+    use super::content::{pdf_resource_id, push_wrapped};
+
+    let rendered = |value: &str| -> Result<Vec<String>, PdfError> {
+        let mut lines = Vec::new();
+        push_wrapped(&mut lines, &format!("Resource {}", pdf_resource_id(value)?))?;
+        Ok(lines)
+    };
+    assert_ne!(rendered("東京")?, rendered(r"\u{6771}\u{4EAC}")?);
+    assert_ne!(rendered("a  b")?, rendered("a b")?);
+    assert_eq!(pdf_resource_id("i-example-123")?, "i-example-123");
+    assert_eq!(pdf_resource_id(r"a\b")?, r"a\u{005C}b");
+    assert_eq!(pdf_resource_id("a b")?, r"a\u{0020}b");
+    Ok(())
+}
