@@ -464,6 +464,43 @@ fn zero_reversed_and_overlong_windows_are_explicitly_unavailable() -> TestResult
 }
 
 #[test]
+fn inconsistent_observation_window_identity_is_unavailable() -> TestResult {
+    let january = period("2026-01")?;
+    let periods = [january];
+    let cost = trend(&[row(1, 1, "10", "USD")], &periods, Currency::USD)?;
+    let mut mislabeled = january;
+    mislabeled.raw = "2026-02";
+    let mut wrong_year = january;
+    wrong_year.year = 2027;
+    let mut invalid_raw = january;
+    invalid_raw.raw = "invalid";
+    for endpoint in [mislabeled, wrong_year, invalid_raw] {
+        for window in [
+            ObservationWindow::new(endpoint, january),
+            ObservationWindow::new(january, endpoint),
+            ObservationWindow::new(endpoint, endpoint),
+        ] {
+            require_eq(&window.months(), &None, "inconsistent endpoint identity")?;
+            require(
+                matches!(
+                    annualize(&cost, &window, &FxRate::not_required()),
+                    Annualization::Unavailable(AnnualizationUnavailable::InvalidWindow)
+                ),
+                "inconsistent endpoint must not publish an estimate",
+            )?;
+        }
+    }
+    let canonical = ObservationWindow::new(january, january);
+    require_eq(&canonical.months(), &Some(1), "canonical window length")?;
+    require_eq(
+        &estimate(&annualize(&cost, &canonical, &FxRate::not_required()))?,
+        &(Money::new(1_200_000_000_000, Currency::USD), 1),
+        "canonical window still annualizes",
+    )?;
+    Ok(())
+}
+
+#[test]
 fn missing_requested_period_is_not_filled_from_adjacent_observations() -> TestResult {
     let periods = month_set()?;
     let observed: Vec<_> = periods

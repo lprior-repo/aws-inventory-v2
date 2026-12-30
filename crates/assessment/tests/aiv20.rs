@@ -312,6 +312,24 @@ fn pixel(data: &[u8], width: u32, x: u32, y: u32) -> Result<[u8; 4], &'static st
 }
 
 #[test]
+fn png_label_space_does_not_render_as_question_mark() -> Result<(), Box<dyn std::error::Error>> {
+    for (id, expected_pixel) in [
+        ("a b", [248, 250, 252, 255]),
+        ("a?b", [15, 23, 42, 255]),
+    ] {
+        let nodes = [key(id)?];
+        let input = snapshot_evidence(&nodes, &[], SnapshotCoverage::Complete);
+        let graph = inventory_assessment::maps::graph::CanonicalGraph::from_snapshot(&input)?;
+        let layout = layout(&input)?;
+        let bytes = render_png(&graph, &layout)?;
+        let decoded = decode_png(&bytes)?;
+        assert_eq!((decoded.width, decoded.height), (40, 28));
+        assert_eq!(pixel(&decoded.data, decoded.width, 20, 21)?, expected_pixel);
+    }
+    Ok(())
+}
+
+#[test]
 fn canonical_graph_render_decodes_to_bounded_png_with_visible_scene()
 -> Result<(), Box<dyn std::error::Error>> {
     let nodes = [key("source")?, key("target")?];

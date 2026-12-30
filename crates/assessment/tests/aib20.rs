@@ -266,6 +266,35 @@ fn check_drift_exact(point: &TrendPoint<'_>, delta: i128, denominator: u128) -> 
 }
 
 #[test]
+fn unrepresentable_drift_retains_observed_period_amounts() -> TestResult {
+    let positive = "10000000000000000000000000000.0000000000";
+    let negative = "-10000000000000000000000000000.0000000000";
+    let rows = [row(1, 1, positive, None)?, row(2, 2, negative, None)?];
+    let periods = [jan()?, feb()?];
+    let trend = aggregate_trend(
+        &ledger(&rows)?,
+        &periods,
+        &SourceCoverage::new(&complete_coverage(None, &periods)),
+    )?;
+    let points = only_series(&trend)?.points();
+    let first = point_at(points, 0, "missing first observed point")?;
+    let second = point_at(points, 1, "missing second observed point")?;
+    let expected = 100_000_000_000_000_000_000_000_000_000_000_000_000_i128;
+    require_eq(&observed_units(first)?, &expected, "first amount retained")?;
+    require_eq(
+        &observed_units(second)?,
+        &-expected,
+        "second amount retained",
+    )?;
+    require_eq(
+        &second.drift(),
+        &Drift::Unavailable(DriftUnavailable::Overflow),
+        "only the unrepresentable delta is unavailable",
+    )?;
+    Ok(())
+}
+
+#[test]
 fn observed_periods_yield_ordered_cost_points() -> TestResult {
     let rows = [
         row(1, 1, "10", None)?,
@@ -743,5 +772,82 @@ fn duplicate_coverage_for_scope_and_period_is_rejected() -> TestResult {
         aggregate_trend(&ledger(&rows)?, &[jan()?], &SourceCoverage::new(&coverage)),
         TrendError::DuplicateCoveragePeriod,
         "duplicate coverage must reject",
+    )
+}
+
+#[test]
+fn caller_trend_periods_require_canonical_month_identity() -> TestResult {
+    let rows = [row(1, 1, "10", None)?];
+    let bill = ledger(&rows)?;
+    let canonical = jan()?;
+    let canonical_coverage = complete_coverage(None, &[canonical]);
+    let mut raw_mismatch = canonical;
+    raw_mismatch.raw = "2026-02";
+    let mut year_mismatch = canonical;
+    year_mismatch.year = 2027;
+    let mut month_mismatch = canonical;
+    month_mismatch.month = 2;
+    let mut invalid_month = canonical;
+    invalid_month.month = 13;
+    let mut invalid_year = canonical;
+    invalid_year.year = 0;
+    let mut unlabeled_invalid_month = invalid_month;
+    unlabeled_invalid_month.raw = "";
+    let mut unlabeled_invalid_year = invalid_year;
+    unlabeled_invalid_year.raw = "";
+    for invalid in [
+        raw_mismatch,
+        year_mismatch,
+        month_mismatch,
+        invalid_month,
+        invalid_year,
+        unlabeled_invalid_month,
+        unlabeled_invalid_year,
+    ] {
+        let evidence = complete_coverage(None, &[invalid]);
+        require_error(
+            aggregate_trend(&bill, &[invalid], &SourceCoverage::new(&evidence)),
+            TrendError::InvalidPeriod,
+            "malformed requested month must reject",
+        )?;
+        let expected = if period_key(invalid) == period_key(canonical) {
+            TrendError::InvalidPeriod
+        } else {
+            TrendError::UnexpectedCoveragePeriod
+        };
+        require_error(
+            aggregate_trend(&bill, &[canonical], &SourceCoverage::new(&evidence)),
+            expected,
+            "malformed coverage month must reject",
+        )?;
+    }
+    let trend = aggregate_trend(
+        &bill,
+        &[canonical],
+        &SourceCoverage::new(&canonical_coverage),
+    )?;
+    let point = point_at(only_series(&trend)?.points(), 0, "expected one point")?;
+    require_eq(&point.period(), &canonical, "canonical month retained")?;
+    require_eq(
+        &observed_units(point)?,
+        &scaled(10)?,
+        "canonical cost retained",
+    )
+}
+
+#[test]
+fn unlabeled_requested_months_are_accepted_when_the_month_is_valid() -> TestResult {
+    let rows = [row(1, 1, "10", None)?];
+    let bill = ledger(&rows)?;
+    let canonical = jan()?;
+    let mut unlabeled = canonical;
+    unlabeled.raw = "";
+    let coverage = complete_coverage(None, &[canonical]);
+    let trend = aggregate_trend(&bill, &[unlabeled], &SourceCoverage::new(&coverage))?;
+    let point = point_at(only_series(&trend)?.points(), 0, "expected one point")?;
+    require_eq(
+        &observed_units(point)?,
+        &scaled(10)?,
+        "January cost retained",
     )
 }

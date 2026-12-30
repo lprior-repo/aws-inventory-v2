@@ -680,6 +680,7 @@ fn write_reference_label(output: &mut impl FmtWrite, reference: &Reference<'_>) 
         write_text(output, reference_mode_label(term.mode()))?;
         output.write_char(':')?;
         write_reference_path(output, term.path())?;
+        output.write_str(" value ")?;
         write_text(output, term.value())?;
     }
     Ok(())
@@ -734,5 +735,42 @@ fn reference_mode_label(
             "bound-context-root-text"
         }
         inventory_core::catalog::runtime::RelationTargetMode::CanonicalId => "canonical-id",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Reference, write_reference_label};
+    use crate::snapshot::s05::ReferenceTerm;
+    use inventory_core::catalog::runtime::RelationTargetMode;
+
+    #[test]
+    fn distinct_component_paths_and_values_have_distinct_labels()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let label = |path: &[u32], value: &str| -> Result<String, Box<dyn std::error::Error>> {
+            let reference = Reference::new(
+                "123456789012",
+                "us-east-1",
+                "AWS::EC2::Instance",
+                RelationTargetMode::CanonicalId,
+                &[],
+                "primary",
+                &["AWS::EC2::Instance"],
+            )?
+            .with_components(vec![ReferenceTerm::new(
+                RelationTargetMode::SelectedFields,
+                path,
+                value,
+            )?])?;
+            let mut text = String::new();
+            write_reference_label(&mut text, &reference)?;
+            Ok(text)
+        };
+        let first = label(&[1], "23")?;
+        let second = label(&[12], "3")?;
+        assert_ne!(first, second);
+        assert!(first.ends_with(" component selected%2Dfields:1 value 23"));
+        assert!(second.ends_with(" component selected%2Dfields:12 value 3"));
+        Ok(())
     }
 }

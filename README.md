@@ -21,9 +21,9 @@ cargo run --locked --release -p cmdb-bench --no-default-features -- suite list -
 cargo run --locked --release -p cmdb-bench --no-default-features -- suite run --profile smoke --out target/perf-smoke
 ```
 
-The dedicated workflow runs cross-platform release smoke checks on PRs and
-offers a manually dispatched, sharded full matrix. See the guide for isolated
-PostgreSQL runs, exact measurement boundaries, and the companion full-sweep lane.
+Run smoke checks and sharded full-matrix benchmarks locally. See the guide for
+isolated PostgreSQL runs, exact measurement boundaries, and the companion
+full-sweep lane.
 
 For the 12-second target, use the [cold command to PostgreSQL benchmark](docs/PERFORMANCE_SUITE.md#cold-command-to-durable-inventory).
 It checks all enabled emulator regions, includes process startup and durable
@@ -127,9 +127,9 @@ moon run aws-inventory:test-fleet-e2e      # Ignored fleet integration cases wit
 
 Both test tasks require PostgreSQL 18+ binaries on `PATH` and a non-root
 user. They use the loopback fixture rather than a live database or AWS
-account. Moon result caching is disabled for all tasks: generated
-catalogs, fixture credentials, test logs, and build artifacts aren't
-published to a Moon cache. Cargo can still reuse its normal local artifacts.
+account. Moon result caching is disabled by default; `fmt`, `check`, and
+`clippy` explicitly enable it. The catalog bootstrap and both fixture test
+tasks are not cached. Cargo can still reuse its normal local artifacts.
 
 ## Run
 

@@ -463,6 +463,45 @@ fn given_a_changed_window_when_the_table_is_exported_then_the_copy_counts_the_ro
 }
 
 #[test]
+fn changed_window_status_distinguishes_unavailable_empty_and_recovered_data() -> TestResult {
+    let (mut cx, app) = app()?;
+    set_window(&app, &mut cx, ChangedWithin::Day)?;
+    snapshot_rows(&app, &mut cx, Vec::new())?;
+    let status = with_table(&app, &mut cx, |table, _| table.status_line())?;
+    assert!(status.ends_with("0 changed in the last 24 hours"), "{status}");
+
+    with_table(&app, &mut cx, |table, cx| {
+        table.apply_snapshot(
+            cx,
+            Counts::default(),
+            three_changes(),
+            3,
+            false,
+            Some("connection refused".to_owned()),
+        );
+        assert_eq!(table.visible_len(), 0);
+        assert_eq!(table.changed_within(), ChangedWithin::Day);
+        let status = table.status_line();
+        assert!(status.contains("Database error · connection refused"), "{status}");
+        assert!(!status.contains("changed in the last"), "{status}");
+    })?;
+
+    snapshot_rows(&app, &mut cx, three_changes())?;
+    let status = with_table(&app, &mut cx, |table, _| table.status_line())?;
+    assert!(status.ends_with("1 changed in the last 24 hours"), "{status}");
+
+    with_table(&app, &mut cx, |table, cx| {
+        table.apply_portable_error(cx, "refresh failed".to_owned(), true);
+        assert_eq!(table.visible_len(), 1);
+        assert_eq!(table.changed_within(), ChangedWithin::Day);
+        let status = table.status_line();
+        assert!(status.contains("Database error · refresh failed"), "{status}");
+        assert!(!status.contains("changed in the last"), "{status}");
+    })?;
+    Ok(())
+}
+
+#[test]
 fn given_a_changed_window_when_facet_counts_are_read_then_they_count_only_the_rows_shown()
 -> TestResult {
     let (mut cx, app) = app()?;

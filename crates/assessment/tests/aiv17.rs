@@ -79,6 +79,27 @@ fn render<'a>(
     Ok(render_html(&scene(nodes, edges)?, limits)?)
 }
 
+#[test]
+fn html_map_node_captions_preserve_distinct_spaces() -> Result<(), Box<dyn Error>> {
+    let nodes = [key("a b")?, key("a  b")?];
+    let html = render(&nodes, &[], RenderLimits::maximum())?;
+    expect(
+        html.contains(".node code{white-space:pre-wrap;white-space:break-spaces}"),
+        "node caption whitespace is preserved",
+    )?;
+    for raw in ["a b", "a  b"] {
+        expect(
+            html.contains(&format!("<code>{ACCOUNT} / {REGION} / {KIND} / {raw}</code>")),
+            "original resource label remains visible",
+        )?;
+        expect(
+            html.contains(&format!("data-resource-id=\"{raw}\"")),
+            "original resource attribute is unchanged",
+        )?;
+    }
+    Ok(())
+}
+
 fn html_escape(value: &str) -> String {
     let mut escaped = String::new();
     for character in value.chars() {

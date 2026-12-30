@@ -617,6 +617,49 @@ fn cur_usage_estimate_rejects_non_usage_and_adapter_rejects_invalid_interval_end
 }
 
 #[test]
+fn scalar_and_tiered_estimates_reject_empty_usage_intervals() {
+    let (scalar_index, _) = index(&[(EARLY_CODE, "2026-01-01T00:00:00Z", "0.10")]);
+    let (tier_index, _) = tiered_index("Requests");
+    let region = Region::parse(REGION).expect("region fixture is valid");
+    let scalar = [RateCandidate {
+        sku: SKU,
+        dimension_code: EARLY_DIMENSION,
+    }];
+    let tiered = [RateCandidate {
+        sku: SKU,
+        dimension_code: LOWER_TIER_DIMENSION,
+    }];
+    let scalar_query = query(&region, &scalar, instant(USAGE_SOURCE));
+    let tiered_query = query(&region, &tiered, instant(USAGE_SOURCE));
+    let mut scalar_line = observed_line("0.17", USAGE_SOURCE, "2026-01-01T13:00:00Z");
+    let mut tiered_line = progressive_line(USAGE_SOURCE, "2026-01-01T13:00:00Z");
+    for end in [USAGE_SOURCE, "2026-01-01T12:00:00.0Z"] {
+        let empty = observed_line_type("Credit", "0.17", USAGE_SOURCE, end).interval;
+        scalar_line.interval = empty;
+        tiered_line.interval = empty;
+        assert_eq!(
+            estimate_cur2_usage(&scalar_line, &scalar_index, scalar_query, mapping(&scalar)).err(),
+            Some(Cur2UsageEstimateError::InvalidUsageEnd)
+        );
+        assert_eq!(
+            estimate_cur2_usage_tiered(&tiered_line, &tier_index, tiered_query, mapping(&tiered))
+                .err(),
+            Some(Cur2UsageEstimateError::InvalidUsageEnd)
+        );
+    }
+    let positive = observed_line("0.17", USAGE_SOURCE, "2026-01-01T12:00:00.1Z").interval;
+    scalar_line.interval = positive;
+    tiered_line.interval = positive;
+    assert!(
+        estimate_cur2_usage(&scalar_line, &scalar_index, scalar_query, mapping(&scalar)).is_ok()
+    );
+    assert!(
+        estimate_cur2_usage_tiered(&tiered_line, &tier_index, tiered_query, mapping(&tiered))
+            .is_ok()
+    );
+}
+
+#[test]
 fn cur_usage_estimate_rejects_fractional_cutover_end() {
     let (index, _) = cutover_index();
     let region = Region::parse(REGION).expect("region fixture is valid");

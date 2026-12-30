@@ -1205,6 +1205,8 @@ impl PartialEq for AssessmentView<'_> {
         self.sections == other.sections
             && self.history == other.history
             && self.rejected_sections == other.rejected_sections
+            && self.finance_attribution == other.finance_attribution
+            && self.compute_finance_attribution == other.compute_finance_attribution
     }
 }
 

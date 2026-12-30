@@ -13,7 +13,7 @@ pub(super) fn tip_text(name: &str, kind: &str, account: &str, region: &str) -> S
 }
 
 pub(super) fn tip_due(rest_from: f64, now: f64) -> bool {
-    now - rest_from >= TIP_REST
+    rest_from.is_finite() && now.is_finite() && now - rest_from >= TIP_REST
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -30,12 +30,23 @@ pub(super) fn rest_step(
     shown: bool,
     time: f64,
 ) -> RestStep {
-    let rest_from = if reset { None } else { rest_from };
+    let rest_from = if reset {
+        None
+    } else {
+        rest_from.filter(|since| since.is_finite())
+    };
     if !resting || shown {
         return RestStep {
             rest_from,
             show: false,
             keeps_frames: false,
+        };
+    }
+    if !time.is_finite() {
+        return RestStep {
+            rest_from,
+            show: false,
+            keeps_frames: true,
         };
     }
     let since = rest_from.unwrap_or(time);
@@ -72,6 +83,27 @@ mod tests {
             tip_text("vpc-a", "EC2 · VPC", "", "us-east-1"),
             "vpc-a\nEC2 · VPC · us-east-1"
         );
+    }
+
+    #[test]
+    fn invalid_clock_ticks_do_not_poison_the_rest_timer() {
+        for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(!tip_due(1.0, invalid));
+            assert!(!tip_due(invalid, 2.0));
+            let first = rest_step(None, false, true, false, invalid);
+            assert_eq!(first.rest_from, None);
+            assert!(!first.show && first.keeps_frames);
+            let armed = rest_step(first.rest_from, false, true, false, 2.0);
+            assert_eq!(armed.rest_from, Some(2.0));
+            let waiting = rest_step(armed.rest_from, false, true, false, invalid);
+            assert_eq!(waiting.rest_from, Some(2.0));
+            assert!(!waiting.show && waiting.keeps_frames);
+            assert!(rest_step(waiting.rest_from, false, true, false, 2.31).show);
+
+            let recovered = rest_step(Some(invalid), false, true, false, 2.0);
+            assert_eq!(recovered.rest_from, Some(2.0));
+            assert!(!recovered.show && recovered.keeps_frames);
+        }
     }
 
     #[test]

@@ -17,11 +17,20 @@ pub(super) fn empty_block_top(table_height: f64, block_height: f64) -> f64 {
     ((table_height - block_height) / 2.0).max(0.0)
 }
 
+fn empty_title(inventory_failed: bool) -> &'static str {
+    if inventory_failed {
+        "Inventory unavailable"
+    } else {
+        "No resources match"
+    }
+}
+
 pub(super) fn draw_empty(
     cx: &mut Cx2d,
     list: &mut PortalList,
     status: &str,
     loading: bool,
+    inventory_failed: bool,
     table_height: f64,
 ) {
     let mut drawn = false;
@@ -47,6 +56,8 @@ pub(super) fn draw_empty(
             margin: mod.turtle.Inset{top: #(top) left: 0 right: 0 bottom: 0}
         });
         item.label(cx, ids!(empty_text)).set_text(cx, status);
+        item.label(cx, ids!(table_empty_title))
+            .set_text(cx, empty_title(inventory_failed));
         item.label(cx, ids!(table_empty_detail))
             .set_text(cx, status);
         item.draw_all_unscoped(cx);
@@ -83,6 +94,12 @@ mod tests {
     #[test]
     fn given_matching_rows_when_item_range_is_computed_then_one_item_per_row_is_drawn() {
         assert_eq!(item_count(5), 5);
+    }
+
+    #[test]
+    fn empty_title_distinguishes_inventory_failure_from_no_matches() {
+        assert_eq!(empty_title(true), "Inventory unavailable");
+        assert_eq!(empty_title(false), "No resources match");
     }
 
     #[test]

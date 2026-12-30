@@ -170,6 +170,22 @@ fn renderable_svg() -> Result<String, Box<dyn std::error::Error>> {
 }
 
 #[test]
+fn svg_identity_labels_preserve_distinct_whitespace() -> Result<(), Box<dyn std::error::Error>> {
+    let nodes = [key("a b")?, key("a  b")?];
+    let graph = graph(&nodes, &[], &[], SnapshotCoverage::Complete)?;
+    let svg = render_svg(&graph, RenderLimits::default())?;
+    assert!(svg.contains(".node .identity{font:12px ui-monospace,monospace;font-weight:600;fill:#102a43;white-space:pre}"));
+    let parsed = collect_xml(&svg)?;
+    for raw in ["a b", "a  b"] {
+        assert!(parsed.texts.iter().any(|value| value.ends_with(raw)));
+        assert!(parsed.element_attributes.values().any(|attributes|
+            attributes.get("class").is_some_and(|class| class.starts_with("node "))
+                && attributes.get("data-resource-id").is_some_and(|id| id == raw)));
+    }
+    Ok(())
+}
+
+#[test]
 fn emits_every_canonical_relationship_and_only_verified_resource_links()
 -> Result<(), Box<dyn std::error::Error>> {
     let keys = [key("node-0")?, key("node-1")?, key("node-2")?];

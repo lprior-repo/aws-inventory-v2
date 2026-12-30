@@ -60,8 +60,8 @@ mod witness {
 #[cfg(test)]
 mod tests {
     use super::decision::{
-        Classification, EvidenceScope, OrphanRow, SnapshotCompletion, SnapshotEvidence,
-        SnapshotOutcome, assess, classify, complete_for, deleted_cost,
+        Classification, EvidenceScope, OrphanCostError, OrphanRow, SnapshotCompletion,
+        SnapshotEvidence, SnapshotOutcome, assess, classify, complete_for, deleted_cost,
     };
     use super::witness::{
         COMPLETE_EVIDENCE, FAILED_EVIDENCE, HISTORICAL_IDS, UNSERVED_EVIDENCE, WITNESS_ROWS,
@@ -117,7 +117,7 @@ mod tests {
     }
 
     #[test]
-    fn failure_snapshot_is_unknown_not_deleted() {
+    fn failure_snapshot_is_unknown_not_deleted() -> Result<(), OrphanCostError> {
         assert_eq!(
             classify(row("i-123", 300), HISTORICAL_IDS, FAILED_EVIDENCE),
             Classification::Unknown
@@ -136,14 +136,15 @@ mod tests {
             WITNESS_SCOPE,
             HISTORICAL_IDS,
             FAILED_EVIDENCE,
-        )
-        .unwrap_or_default();
+        )?;
+        assert_eq!(assessments.len(), WITNESS_ROWS.len());
         assert!(
             assessments
                 .iter()
                 .all(|a| a.classification == Classification::Unknown)
         );
         assert!(assessments.iter().all(|a| a.deleted_cost_scaled.is_none()));
+        Ok(())
     }
 
     #[test]
