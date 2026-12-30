@@ -410,6 +410,87 @@ fn partial_sections_keep_known_present_finding_counts() -> Result<(), Box<dyn Er
 }
 
 #[test]
+fn finding_amount_statistics_preserve_known_zero_and_absent() -> Result<(), Box<dyn Error>> {
+    let zero_key = resource_key("i-zero")?;
+    let absent_key = resource_key("i-absent")?;
+    let source = b"cur://aws/account-a/2026-12";
+    let mut findings = Vec::new();
+    for (subject, coverage_class, reason, basis) in [
+        (
+            b"i-zero".as_slice(),
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            AmountBasis::KnownZero,
+        ),
+        (
+            b"i-absent".as_slice(),
+            CoverageClass::NoCoverage,
+            ReasonCode::FieldAbsent,
+            AmountBasis::Absent,
+        ),
+    ] {
+        findings.push(Finding::new(
+            b"aws.ec2.cost",
+            b"2",
+            subject,
+            source,
+            EvidenceReference::from_bytes([7; 32]),
+            17,
+            Envelope::new(
+                EvidenceContext::known(Eligibility::Eligible, b"aws/account-a")?,
+                coverage_class,
+                reason,
+                1_735_689_600_000,
+                1000,
+                basis,
+            )?,
+        )?);
+    }
+    let findings: Vec<_> = findings.iter().collect();
+    let coverage = [
+        ResourceCoverageEvidence::new(&zero_key, Eligibility::Eligible, true, source),
+        ResourceCoverageEvidence::new(&absent_key, Eligibility::Eligible, true, source),
+    ];
+    let links = [(&zero_key, source.as_slice()), (&absent_key, source.as_slice())];
+    let mut builder = ViewBuilder::new();
+    builder.add_section(SectionInput {
+        id: "amounts",
+        status: SectionStatus::Partial,
+        findings: &findings,
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 2,
+            observed: 2,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: &coverage,
+        expected_scopes: ScopeDenominator::Known { expected: 0 },
+        scope_outcomes: &[],
+        source_links: &links,
+        scope_explanations: &[],
+        observed_at_ms: 1_735_689_600_000,
+    })?;
+    let view = builder.finish();
+    let plan = prepare_report(&view)?;
+    assert_eq!(plan.statistics(SchemaFamily::Finding).row_count(), 2);
+    assert_eq!(
+        known_column(&plan, SchemaFamily::Finding, "finding.amount_micros"),
+        Some((1, 1))
+    );
+    let batch = super::schema::project_view(&view)?;
+    for (key, expected) in [(&zero_key, Some(0)), (&absent_key, None)] {
+        let row = batch
+            .finding_rows()
+            .find(|row| row.resource() == key)
+            .ok_or("missing amount row")?;
+        assert_eq!(row.amount_micros(), expected);
+    }
+    Ok(())
+}
+
+#[test]
 fn partial_empty_section_does_not_report_zero_findings() -> Result<(), Box<dyn Error>> {
     let key = resource_key("i-0abc1234")?;
     let source = b"cur://aws/account-a/2026-12";
