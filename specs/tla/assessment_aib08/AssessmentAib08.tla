@@ -6,7 +6,8 @@ CONSTANT Scenario
 MaxPeriods == 12
 MaxGroups == 16
 MaxDims == 5
-GroupKey == <<"EC2", "us-east-1">>
+GroupValues == <<"us-east-1", "us-east-2", "us-west-1", "us-west-2", "eu-west-1", "eu-west-2", "eu-west-3", "eu-central-1", "eu-north-1", "ap-south-1", "ap-northeast-1", "ap-northeast-2", "ap-northeast-3", "ap-southeast-1", "ap-southeast-2", "ca-central-1">>
+GroupKey(group) == <<"EC2", GroupValues[group]>>
 AmountTexts == {"1.2345678901", "-0.0000000001", "bad", "0"}
 AmountRepresentatives == {"positive", "negative", "zero"}
 Phases == {"ready", "accepted", "rejected", "recovered"}
@@ -14,8 +15,9 @@ Phases == {"ready", "accepted", "rejected", "recovered"}
 Point(period, group, amount, source) ==
   [period |-> period, dimensions |-> group, amount |-> amount, source |-> source]
 
-PointPeriod(index) == ((index - 1) \div MaxGroups) + 1
-PointType == [period : 1..MaxPeriods, dimensions : {GroupKey},
+PointPeriod(index, groups) == ((index - 1) \div groups) + 1
+PointGroup(index, groups) == ((index - 1) % groups) + 1
+PointType == [period : 1..MaxPeriods, dimensions : {GroupKey(g) : g \in 1..MaxGroups},
     amount : AmountRepresentatives, source : {"source-a"}]
 BoundedPoints(sequence) ==
   \E count \in 0..(MaxPeriods * MaxGroups):
@@ -30,9 +32,9 @@ vars == <<inputPeriods, inputGroups, dimensions, amountText, sourceId,
           rejectedSeen, acceptedSeen>>
 
 Init ==
-  /\ Scenario \in {"happy", "failure", "edge", "recovery", "partial"}
-  /\ inputPeriods = IF Scenario = "edge" THEN 0 ELSE MaxPeriods
-  /\ inputGroups = IF Scenario = "edge" THEN 0 ELSE MaxGroups
+  /\ Scenario \in {"happy", "failure", "edge", "recovery", "partial", "narrow"}
+  /\ inputPeriods = CASE Scenario = "edge" -> 0 [] Scenario = "narrow" -> 2 [] OTHER -> MaxPeriods
+  /\ inputGroups = CASE Scenario = "edge" -> 0 [] Scenario = "narrow" -> 1 [] OTHER -> MaxGroups
   /\ dimensions = 2
   /\ amountText = "1.2345678901"
   /\ sourceId = "source-a"
@@ -55,7 +57,7 @@ Accept ==
   /\ phase' = "accepted"
   /\ points' = IF inputPeriods = 0 \/ inputGroups = 0 THEN <<>>
       ELSE [index \in 1..(inputPeriods * inputGroups) |->
-        Point(PointPeriod(index), GroupKey,
+        Point(PointPeriod(index, inputGroups), GroupKey(PointGroup(index, inputGroups)),
           IF amountText = "0" THEN "zero"
           ELSE IF amountText = "-0.0000000001" THEN "negative"
           ELSE "positive",
@@ -92,7 +94,7 @@ Recover ==
   /\ dimensions' = 2
   /\ amountText' = "1.2345678901"
   /\ points' = [index \in 1..(MaxPeriods * MaxGroups) |->
-      Point(PointPeriod(index), GroupKey, "positive", sourceId)]
+      Point(PointPeriod(index, MaxGroups), GroupKey(PointGroup(index, MaxGroups)), "positive", sourceId)]
   /\ status' = "complete"
   /\ error' = "none"
   /\ seen' = TRUE
@@ -103,7 +105,17 @@ Recover ==
 Next == Accept \/ Reject \/ Recover \/ (phase \in {"accepted", "recovered"} /\ UNCHANGED vars)
 Spec == Init /\ [][Next]_vars
 
+AcceptedShape ==
+  phase \in {"accepted", "recovered"} =>
+    /\ Len(points) = inputPeriods * inputGroups
+    /\ \A period \in 1..inputPeriods:
+         Cardinality({i \in DOMAIN points : points[i].period = period}) = inputGroups
+    /\ \A i, j \in DOMAIN points:
+         (i # j /\ points[i].period = points[j].period) =>
+           points[i].dimensions # points[j].dimensions
+
 TypeOK ==
+  /\ AcceptedShape
   /\ inputPeriods \in 0..MaxPeriods
   /\ inputGroups \in 0..MaxGroups
   /\ dimensions \in 1..MaxDims
@@ -122,8 +134,8 @@ TypeOK ==
 KeyAndAmountPreserved ==
   phase \in {"accepted", "recovered"} =>
     \A index \in 1..Len(points):
-      points[index].period = PointPeriod(index)
-        /\ points[index].dimensions = GroupKey
+      points[index].period = PointPeriod(index, inputGroups)
+        /\ points[index].dimensions = GroupKey(PointGroup(index, inputGroups))
         /\ points[index].source = sourceId
         /\ points[index].amount =
           IF amountText = "0" THEN "zero"
@@ -149,9 +161,9 @@ HappyWitness ==
     /\ inputPeriods = MaxPeriods /\ inputGroups = MaxGroups /\ dimensions = 2
     /\ Len(points) = inputPeriods * inputGroups
     /\ points[1].period = 1 /\ points[1].amount = "positive"
-    /\ points[1].dimensions = GroupKey
+    /\ points[1].dimensions = GroupKey(1)
     /\ \A index \in 1..Len(points):
-      points[index].period = PointPeriod(index)
+      points[index].period = PointPeriod(index, inputGroups)
         /\ points[index].amount = "positive"
 FailureWitness ==
   Scenario = "failure" /\ acceptedSeen /\ rejectedSeen
@@ -171,8 +183,14 @@ RecoveryWitness ==
     /\ points[1].period = 1 /\ points[1].amount = "positive"
     /\ status = "complete"
     /\ \A index \in 1..Len(points):
-      points[index].period = PointPeriod(index)
+      points[index].period = PointPeriod(index, inputGroups)
         /\ points[index].amount = "positive"
+
+NarrowWitness ==
+  Scenario = "narrow" /\ phase = "accepted" /\ Len(points) = 2
+    /\ points[1].period = 1 /\ points[2].period = 2
+    /\ points[1].dimensions = GroupKey(1) /\ points[2].dimensions = GroupKey(1)
+NotReachedNarrow == ~NarrowWitness
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
