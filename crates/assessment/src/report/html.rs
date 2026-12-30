@@ -462,6 +462,16 @@ fn write_coverage(
         }
         crate::evidence::view::ResourceDenominator::Unknown => append(writer, "Unknown")?,
     }
+    append(writer, "</dd><dt>Default resources</dt><dd>")?;
+    match coverage.default_resources() {
+        crate::evidence::view::ResourceDenominator::Known { eligible, observed } => {
+            write_day(writer, u64::from(observed))?;
+            append(writer, " observed of ")?;
+            write_day(writer, u64::from(eligible))?;
+            append(writer, " default resources")?;
+        }
+        crate::evidence::view::ResourceDenominator::Unknown => append(writer, "Unknown")?,
+    }
     append(writer, "</dd><dt>Expected scopes</dt><dd>")?;
     match coverage.expected_scopes() {
         crate::evidence::view::ScopeDenominator::Known { expected } => {
@@ -469,11 +479,22 @@ fn write_coverage(
         }
         crate::evidence::view::ScopeDenominator::Unknown => append(writer, "Unknown")?,
     }
+    let (complete, partial, unavailable, unknown) = coverage.scope_counts();
+    append(writer, "</dd><dt>Source scope outcomes</dt><dd>Complete ")?;
+    write_day(writer, u64::from(complete))?;
+    append(writer, "; partial ")?;
+    write_day(writer, u64::from(partial))?;
+    append(writer, "; unavailable ")?;
+    write_day(writer, u64::from(unavailable))?;
+    append(writer, "; unknown ")?;
+    write_day(writer, u64::from(unknown))?;
+    append(writer, "</dd><dt>Resources with unknown eligibility</dt><dd>")?;
+    write_day(writer, u64::from(coverage.unknown_resources()))?;
     append(writer, "</dd></dl>")?;
     if coverage.unknown_resources() > 0 {
         append(
             writer,
-            "<p data-unknown-resources=\"true\">Unknown resource dimensions are omitted from totals.</p>",
+            "<p data-unknown-resources=\"true\">Unknown resource eligibility is not counted in known totals.</p>",
         )?;
     }
     Ok(())
