@@ -25,7 +25,8 @@ use inventory_assessment::evidence::fact::{
 };
 use inventory_assessment::evidence::view::{
     AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
-    ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
+    ScopeDenominator, ScopeExplanation, ScopeOutcomeEvidence, SectionInput, SectionStatus,
+    ViewBuilder,
 };
 use inventory_assessment::report::action_plan::{
     ActionPlanReport, ActionScheduleInput, ActionUrgency,
@@ -37,7 +38,9 @@ use inventory_assessment::report::filter_controls::project_with_controls;
 use inventory_assessment::report::html::{StandaloneHtmlError, render_standalone_html};
 use inventory_assessment::report::redaction::RedactionPolicy;
 use inventory_assessment::report::template::Template;
-use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use inventory_core::inventory::{
+    AccountId, Kind, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ScopeOutcome, ServiceId,
+};
 
 const EVIDENCE: &[u8] = b"private-bucket-source";
 const INJECTED: &str = "<script>alert(\"xss & more\")</script>";
@@ -856,6 +859,99 @@ fn resource_table_distinguishes_observed_and_unconfirmed_rows() -> Result<(), Bo
     check!(document.contains(
         "<td>unseen</td><td>Eligible</td><td>Not observed (deployment not confirmed)</td>"
     ));
+    Ok(())
+}
+
+#[test]
+fn html_coverage_summary_preserves_defaults_and_scope_outcomes() -> Result<(), Box<dyn Error>> {
+    let seen = resource("default-seen")?;
+    let unseen = resource("default-unseen")?;
+    let coverage = [
+        ResourceCoverageEvidence::new(&seen, Eligibility::DefaultResource, true, EVIDENCE),
+        ResourceCoverageEvidence::new(&unseen, Eligibility::DefaultResource, false, EVIDENCE),
+    ];
+    let links = [(&seen, EVIDENCE), (&unseen, EVIDENCE)];
+    let make_scope = |operation| -> Result<ScopeKey, Box<dyn Error>> {
+        Ok(ScopeKey::new(
+            seen.account.clone(),
+            seen.region.clone(),
+            ServiceId::parse("ec2")?,
+            OperationId::parse(operation)?,
+            None,
+        )?)
+    };
+    let complete = make_scope("DescribeInstances")?;
+    let partial = make_scope("DescribeVolumes")?;
+    let unavailable = make_scope("DescribeImages")?;
+    let unknown = make_scope("DescribeSnapshots")?;
+    let outcomes = [
+        ScopeOutcomeEvidence::new(&complete, ScopeOutcome::Complete, EVIDENCE),
+        ScopeOutcomeEvidence::new(&partial, ScopeOutcome::Partial, EVIDENCE),
+        ScopeOutcomeEvidence::new(&unavailable, ScopeOutcome::Inaccessible, EVIDENCE),
+        ScopeOutcomeEvidence::new(&unknown, ScopeOutcome::Unobserved, EVIDENCE),
+    ];
+    let explanations = [
+        ScopeExplanation::new(ScopeOutcome::Partial, &partial, EVIDENCE, b"partial"),
+        ScopeExplanation::new(
+            ScopeOutcome::Inaccessible,
+            &unavailable,
+            EVIDENCE,
+            b"unavailable",
+        ),
+        ScopeExplanation::new(ScopeOutcome::Unobserved, &unknown, EVIDENCE, b"unknown"),
+    ];
+    let mut builder = ViewBuilder::new();
+    builder.add_section(SectionInput {
+        id: "inventory",
+        status: SectionStatus::Partial,
+        findings: &[],
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 2,
+            observed: 1,
+        },
+        resource_coverage: &coverage,
+        expected_scopes: ScopeDenominator::Known { expected: 4 },
+        scope_outcomes: &outcomes,
+        source_links: &links,
+        scope_explanations: &explanations,
+        observed_at_ms: 15,
+    })?;
+    let view = builder.finish();
+    let metadata = [
+        ResourceMetadata::new(&seen, None, None),
+        ResourceMetadata::new(&unseen, None, None),
+    ];
+    let presentation = compose_report(
+        &view,
+        &Template::parse(&["inventory"])?,
+        ReportFilter::default(),
+        &metadata,
+        &RedactionPolicy::new(&[], &[], &[]),
+    )?;
+    let controls = project_with_controls(&view, ReportFilter::default(), &metadata)?
+        .into_parts()
+        .0;
+    let actions = ActionPlanReport::from_view(&view, &[])?;
+    let document = render_standalone_html(
+        &view,
+        &presentation,
+        &actions,
+        &controls,
+        &Branding::default(),
+    )?;
+    check!(document.contains("<dt>Eligible resources</dt><dd>0 observed of 0 eligible</dd>"));
+    check!(document.contains(
+        "<dt>Default resources</dt><dd>1 observed of 2 default resources</dd>"
+    ));
+    check!(document.contains("<dt>Expected scopes</dt><dd>4</dd>"));
+    check!(document.contains(
+        "<dt>Source scope outcomes</dt><dd>Complete 1; partial 1; unavailable 1; unknown 1</dd>"
+    ));
+    check!(document.contains("<dt>Resources with unknown eligibility</dt><dd>0</dd>"));
     Ok(())
 }
 
