@@ -1427,6 +1427,35 @@ fn overview_keeps_inventory_errors_distinct_from_empty_results() -> TestResult {
 }
 
 #[test]
+fn overview_refreshes_filtered_totals_when_deployment_classification_changes() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    load(&mut app, &mut cx, Vec::new());
+    click(&mut app, &mut cx, ids!(overview_tab));
+    assert_eq!(label(&app, &mut cx, ids!(overview_total)), "0");
+    assert!(app.ui.widget(&mut cx, ids!(overview_empty)).visible());
+
+    let reason = "deployment classification unavailable";
+    load_estate(
+        &mut app,
+        &mut cx,
+        Estate::default(),
+        Some(reason.to_owned()),
+    );
+    assert_eq!(
+        label(&app, &mut cx, ids!(overview_scope)),
+        format!("Inventory unavailable · {reason}")
+    );
+    assert_eq!(label(&app, &mut cx, ids!(overview_total)), "—");
+    assert!(!app.ui.widget(&mut cx, ids!(overview_empty)).visible());
+    assert!(!app.ui.widget(&mut cx, ids!(overview_history)).visible());
+
+    load_estate(&mut app, &mut cx, Estate::default(), None);
+    assert_eq!(label(&app, &mut cx, ids!(overview_total)), "0");
+    assert!(app.ui.widget(&mut cx, ids!(overview_empty)).visible());
+    Ok(())
+}
+
+#[test]
 fn overview_shows_a_synchronous_next_page_error_without_losing_loaded_rows() -> TestResult {
     let (mut cx, mut app) = app()?;
     assert!(app.worker.is_none());
