@@ -3,7 +3,7 @@ mod decision;
 pub(crate) mod encode;
 mod structure;
 
-use content::{pdf_text, push_line, push_wrapped, push_wrapped_prefixed};
+use content::{pdf_resource_id, pdf_text, push_line, push_wrapped, push_wrapped_prefixed};
 use encode::{encode_document, paginate};
 use std::fmt::Write as FmtWrite;
 use std::path::Path;
@@ -623,7 +623,7 @@ fn append_resource_rows(
             lines,
             &format!(
                 "  Resource {}: eligible {:?}; observed {}; evidence {evidence}",
-                pdf_text(id, "resource.id")?,
+                pdf_resource_id(id)?,
                 row.eligibility(),
                 yes_no(row.observed())
             ),
@@ -648,7 +648,7 @@ fn append_resource_rows(
             lines,
             &format!(
                 "  Evidence link for resource {}: evidence {evidence}",
-                pdf_text(id, "resource.id")?
+                pdf_resource_id(id)?
             ),
         )?;
     }
@@ -952,7 +952,7 @@ fn append_finding(lines: &mut Vec<String>, finding: &FindingLine<'_>) -> Result<
             "Finding {} (rank {}) for resource {}: rule {}; coverage {}; reason {}; next action {}; evidence {}",
             finding.local_id,
             finding.rank,
-            finding.resource_id,
+            pdf_resource_id(finding.resource_id)?,
             rule,
             coverage,
             reason,
