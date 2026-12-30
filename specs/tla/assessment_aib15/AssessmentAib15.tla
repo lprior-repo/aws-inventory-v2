@@ -13,9 +13,11 @@ EdgeInput == <<Line("r1", "owner-a", "team-a", "app-a", 10),
                Line("r3", "ambiguous", "ambiguous", "app-a", 4),
                Line("r4", "owner-a", "", "app-a", 6)>>
 AmbiguousInput == EdgeInput
+DuplicateInput == <<Line("r1", "owner-a", "team-a", "app-a", 7),
+                   Line("r1", "owner-b", "team-b", "app-b", 9)>>
 
-VARIABLES scenario, phase, input, output, accepted, rejected
-vars == <<scenario, phase, input, output, accepted, rejected>>
+VARIABLES scenario, phase, input, output, accepted, rejected, reason
+vars == <<scenario, phase, input, output, accepted, rejected, reason>>
 Init ==
     /\ scenario \in Scenarios
     /\ phase = "ready"
@@ -23,6 +25,7 @@ Init ==
     /\ output = <<>>
     /\ accepted = FALSE
     /\ rejected = FALSE
+    /\ reason = "none"
 
 InputFor(s) == CASE s = "happy" -> HappyInput
                    [] s = "adverse" -> AdverseInput
@@ -44,52 +47,87 @@ Compute(lines) ==
      totals |-> [key \in Keys(lines) |-> Sum(lines, key)],
      keys |-> Keys(lines)]
 
+DuplicateResource(lines) ==
+    \E i \in 1..Len(lines) :
+        \E j \in (i + 1)..Len(lines) : lines[i].resource = lines[j].resource
+Apply(lines) ==
+    /\ input' = lines
+    /\ accepted' = ~DuplicateResource(lines)
+    /\ rejected' = DuplicateResource(lines)
+    /\ reason' = IF DuplicateResource(lines) THEN "duplicate-resource" ELSE "none"
+    /\ output' = IF DuplicateResource(lines) THEN <<>> ELSE Compute(lines)
+
 Resolve ==
     /\ phase = "ready"
     /\ UNCHANGED scenario
-    /\ input' = InputFor(scenario)
-    /\ accepted' = TRUE
-    /\ rejected' = FALSE
-    /\ output' = IF scenario = "adverse" THEN Compute(HappyInput) ELSE Compute(input')
+    /\ Apply(IF scenario = "adverse" THEN HappyInput ELSE InputFor(scenario))
     /\ phase' = IF scenario = "adverse" THEN "adverse" ELSE "done"
-RejectAfterSuccess ==
+ObserveUnowned ==
     /\ phase = "adverse"
     /\ accepted
     /\ UNCHANGED scenario
-    /\ input' = AdverseInput
-    /\ output' = Compute(input')
-    /\ accepted' = FALSE
-    /\ rejected' = TRUE
+    /\ Apply(AdverseInput)
+    /\ phase' = "rejecting"
+RejectAfterSuccess ==
+    /\ phase = "rejecting"
+    /\ accepted
+    /\ UNCHANGED scenario
+    /\ Apply(DuplicateInput)
+    /\ phase' = "recovering"
+RecoverAfterReject ==
+    /\ phase = "recovering"
+    /\ rejected
+    /\ UNCHANGED scenario
+    /\ Apply(AdverseInput)
     /\ phase' = "done"
 Finish ==
     /\ phase = "done"
     /\ UNCHANGED vars
-Next == Resolve \/ RejectAfterSuccess \/ Finish
+Next == Resolve \/ ObserveUnowned \/ RejectAfterSuccess \/ RecoverAfterReject \/ Finish
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
     /\ scenario \in Scenarios
-    /\ phase \in {"ready", "adverse", "done"}
+    /\ phase \in {"ready", "adverse", "rejecting", "recovering", "done"}
     /\ accepted \in BOOLEAN
     /\ rejected \in BOOLEAN
-    /\ input \in {<<>>, HappyInput, AdverseInput, AmbiguousInput}
+    /\ reason \in {"none", "duplicate-resource"}
+    /\ input \in {<<>>, HappyInput, AdverseInput, AmbiguousInput, DuplicateInput}
     /\ output \in {<<>>, Compute(HappyInput), Compute(AdverseInput), Compute(AmbiguousInput)}
-NoEarlyPublication == phase = "ready" => output = <<>>
-PublicationMatchesInput == phase = "done" => output = Compute(input)
+NoEarlyPublication == phase = "ready" =>
+    /\ output = <<>>
+    /\ ~accepted /\ ~rejected /\ reason = "none"
+PublicationMatchesInput == phase # "ready" =>
+    /\ accepted = ~DuplicateResource(input)
+    /\ rejected = DuplicateResource(input)
+    /\ IF accepted
+       THEN /\ reason = "none" /\ output = Compute(input)
+       ELSE /\ reason = "duplicate-resource" /\ output = <<>>
 ResolvedTotals ==
-    phase = "done" =>
-        \A key \in output.keys : output.totals[key] = Sum(input, key)
+    accepted =>
+        /\ output.keys = Keys(input)
+        /\ \A key \in output.keys : output.totals[key] = Sum(input, key)
 NoFalseOwnership ==
-    phase = "done" =>
+    accepted =>
         \A i \in 1..Len(input) :
             /\ (input[i].owner = "none" => output.status[i] = "unallocated")
             /\ ((input[i].owner = "" \/ input[i].team = "") => output.status[i] = "unallocated")
 AdverseAfterValid == phase = "adverse" =>
-    accepted /\ output = Compute(HappyInput)
-NoStaleAfterReject == rejected =>
-    /\ ~accepted
-    /\ output = Compute(AdverseInput)
+    /\ accepted /\ ~rejected /\ reason = "none"
+    /\ input = HappyInput /\ output = Compute(HappyInput)
+UnownedAfterValid == phase = "rejecting" =>
+    /\ accepted /\ ~rejected /\ reason = "none"
+    /\ input = AdverseInput /\ output = Compute(AdverseInput)
     /\ output.status[2] = "unallocated"
+    /\ output.totals[<<"app-a", "team-a">>] = 10
+    /\ output.totals[<<"none", "none", "unallocated">>] = 7
+NoStaleAfterReject ==
+    /\ UnownedAfterValid
+    /\ (rejected =>
+        /\ ~accepted /\ phase = "recovering"
+        /\ reason = "duplicate-resource"
+        /\ input = DuplicateInput /\ DuplicateResource(input)
+        /\ output = <<>>)
 HappyResult == scenario = "happy" /\ phase = "done" /\ output.totals[<<"app-a", "team-a">>] = 15
 EdgeResult ==
     /\ scenario = "edge"
@@ -102,13 +140,22 @@ ReachedHappy == HappyResult
 ReachedAdverse ==
     /\ scenario = "adverse"
     /\ phase = "done"
-    /\ rejected
-    /\ ~accepted
+    /\ accepted /\ ~rejected /\ reason = "none"
     /\ input = AdverseInput
     /\ output = Compute(AdverseInput)
     /\ output.status[2] = "unallocated"
+    /\ output.totals[<<"app-a", "team-a">>] = 10
+    /\ output.totals[<<"none", "none", "unallocated">>] = 7
+ReachedDuplicateReject ==
+    /\ scenario = "adverse"
+    /\ phase = "recovering"
+    /\ rejected /\ ~accepted
+    /\ reason = "duplicate-resource"
+    /\ input = DuplicateInput /\ DuplicateResource(input)
+    /\ output = <<>>
 ReachedEdge == EdgeResult
 NotReachedHappy == ~ReachedHappy
 NotReachedAdverse == ~ReachedAdverse
 NotReachedEdge == ~ReachedEdge
+NotReachedDuplicateReject == ~ReachedDuplicateReject
 ====
