@@ -549,6 +549,7 @@ impl App {
             }
             table.apply_estate(cx, estate, error);
         }
+        self.sync_overview_rows(cx);
         self.tag_projection = Default::default();
         if crate::data::deployed_only() {
             if self.view_mode == ViewMode::Overview {
