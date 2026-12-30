@@ -51,7 +51,10 @@ pub(super) fn render_html_drilldown(
             )?;
         }
         if !report.sections().is_empty() {
-            append(&mut html, "<div data-report-current=\"true\"><h1>Current results</h1>")?;
+            append(
+                &mut html,
+                "<div data-report-current=\"true\"><h1>Current results</h1>",
+            )?;
             for section in report.sections() {
                 write_section(&mut html, section)?;
             }

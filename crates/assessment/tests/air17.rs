@@ -453,7 +453,11 @@ fn filtered_html_distinguishes_unknown_selected_metadata_from_known_matches()
         ];
         let selected = ReportFilter::new(None, None, None, Some(LifecycleState::new("active")?))?;
         let uncertain = render_report_html(view, selected, &missing_lifecycle)?;
-        assert!(uncertain.as_html().contains("data-filter-uncertain=\"true\""));
+        assert!(
+            uncertain
+                .as_html()
+                .contains("data-filter-uncertain=\"true\"")
+        );
         let known = render_report_html(view, selected, metadata)?;
         assert!(!known.as_html().contains("data-filter-uncertain"));
         let unfiltered = render_report_html(view, ReportFilter::default(), &missing_lifecycle)?;
@@ -481,9 +485,11 @@ fn filtered_html_distinguishes_current_and_historical_sections() -> Result<(), B
     assert_eq!(report.historical_sections().len(), 1);
     let rendered = render_report_html(&view, ReportFilter::default(), &[])?;
     let html = rendered.as_html();
-    let current = html.find("<div data-report-current=\"true\"><h1>Current results</h1>")
+    let current = html
+        .find("<div data-report-current=\"true\"><h1>Current results</h1>")
         .ok_or("current results heading missing")?;
-    let historical = html.find("<div data-report-history=\"true\"><h1>Historical results (not current)</h1>")
+    let historical = html
+        .find("<div data-report-history=\"true\"><h1>Historical results (not current)</h1>")
         .ok_or("historical results heading missing")?;
     assert!(current < historical);
     assert!(html[current..historical].contains("data-section=\"inventory\""));
