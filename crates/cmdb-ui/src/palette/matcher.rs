@@ -4,7 +4,7 @@ use crate::data::Row;
 pub(crate) const MAX_ITEMS: usize = 8;
 
 pub(crate) fn palette_matches(query: &str, rows: &[Row]) -> Vec<PaletteItem> {
-    let needle = query.trim().to_lowercase();
+    let needle = search_key(query.trim());
     let mut items: Vec<_> = PaletteAction::ALL
         .into_iter()
         .filter(|action| contains(action.label(), &needle))
@@ -37,7 +37,17 @@ pub(crate) fn palette_matches(query: &str, rows: &[Row]) -> Vec<PaletteItem> {
 }
 
 fn contains(text: &str, needle: &str) -> bool {
-    needle.is_empty() || text.to_lowercase().contains(needle)
+    needle.is_empty() || search_key(text).contains(needle)
+}
+
+// Greek final sigma is a context-sensitive lowercase form of the same letter.
+fn search_key(text: &str) -> String {
+    let lowered = text.to_lowercase();
+    if lowered.contains('ς') {
+        lowered.replace('ς', "σ")
+    } else {
+        lowered
+    }
 }
 
 #[cfg(test)]
@@ -119,6 +129,24 @@ mod tests {
                 shared_id: false,
             }]
         );
+    }
+
+    #[test]
+    fn greek_sigma_matches_both_lowercase_forms() {
+        let rows = [row("ΟΣ", "plain-id")];
+        for query in ["Σ", "σ", "ς", "ΟΣ", "οσ"] {
+            let items = palette_matches(query, &rows);
+            assert!(matches!(
+                items.as_slice(),
+                [PaletteItem::Resource { key, .. }] if key == "plain-id"
+            ));
+        }
+        let rows = [row("ΣΧΕΔΙΟ", "other-id")];
+        let items = palette_matches("ς", &rows);
+        assert!(matches!(
+            items.as_slice(),
+            [PaletteItem::Resource { key, .. }] if key == "other-id"
+        ));
     }
 
     #[test]
