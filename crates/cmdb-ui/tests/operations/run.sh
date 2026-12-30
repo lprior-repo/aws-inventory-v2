@@ -127,24 +127,38 @@ done
     printf "estate-scope: %s\n" "$result"
 ' bash "$fixture" "$artifacts" "$ui_bin"
 
-for surface in overview inventory; do
-    snapshot="$MAKEPAD_HAL_SNAPSHOTS/deployed-default-$surface.txt"
-    if [[ ! -s "$snapshot" ]] || grep -Eq 'button "(✓ )?(All|Metadata|Unclassified)"' "$snapshot"; then
-        echo "Expected deployed-only controls on $surface" >&2
-        exit 1
+# A negative assertion needs a real snapshot and a successful no-match search.
+assert_snapshot_omits() {
+    local snapshot=$1 pattern=$2 message=$3 status
+    if [[ ! -f "$snapshot" || ! -s "$snapshot" || ! -r "$snapshot" ]]; then
+        printf 'Missing, empty, or unreadable snapshot: %s\n' "$snapshot" >&2
+        return 1
     fi
+    if grep -En -- "$pattern" "$snapshot"; then
+        printf '%s\n' "$message" >&2
+        return 1
+    else
+        status=$?
+        if [[ "$status" -ne 1 ]]; then
+            printf 'Could not inspect snapshot: %s (grep status %s)\n' "$snapshot" "$status" >&2
+            return 1
+        fi
+    fi
+}
+
+for surface in overview inventory; do
+    assert_snapshot_omits "$MAKEPAD_HAL_SNAPSHOTS/deployed-default-$surface.txt" \
+        'button "(✓ )?(All|Metadata|Unclassified)"' \
+        "Expected deployed-only controls on $surface"
 done
 
-if grep -Eq 'button "(12k view|Show all)"' "$MAKEPAD_HAL_SNAPSHOTS/deployed-direct-estate.txt"; then
-    echo "Deployed Estate should use the full map" >&2
-    exit 1
-fi
+assert_snapshot_omits "$MAKEPAD_HAL_SNAPSHOTS/deployed-direct-estate.txt" \
+    'button "(12k view|Show all)"' "Deployed Estate should use the full map"
 
 map_snapshot="$artifacts/snapshots/connection-map-focus.txt"
-if grep -En 'static_text "(ACCOUNTS|Resource explorer)"' "$map_snapshot"; then
-    echo "map focus should hide the facet rail and resource-explorer header" >&2
-    exit 1
-fi
+assert_snapshot_omits "$map_snapshot" \
+    'static_text "(ACCOUNTS|Resource explorer)"' \
+    "map focus should hide the facet rail and resource-explorer header"
 
 for width in wide compact; do
     snapshot="$MAKEPAD_HAL_SNAPSHOTS/collection-summary-$width.txt"
