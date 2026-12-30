@@ -642,15 +642,37 @@ fn direct_price_preserves_representable_scaled_limit() -> Result<(), Box<dyn Err
     let at = PriceInstant::parse("2026-02-01T00:00:00Z")?;
     let query = direct_query(&region, DatabaseEngine::MySql, Deployment::Instance, at);
     let priced = price_managed_db(&index, query)?;
-    ensure_eq!(priced.usage_hours_scaled(), 10_000_000_000, "one-hour usage")?;
-    ensure_eq!(priced.amount().scaled_units(), i128::MAX, "exact maximum amount")?;
     ensure_eq!(
-        price_managed_db(&index, ManagedDbQuery { support_end_seconds: 7200, ..query }).err(),
+        priced.usage_hours_scaled(),
+        10_000_000_000,
+        "one-hour usage"
+    )?;
+    ensure_eq!(
+        priced.amount().scaled_units(),
+        i128::MAX,
+        "exact maximum amount"
+    )?;
+    ensure_eq!(
+        price_managed_db(
+            &index,
+            ManagedDbQuery {
+                support_end_seconds: 7200,
+                ..query
+            }
+        )
+        .err(),
         Some(ManagedDbPriceError::Arithmetic),
         "true overflow"
     )?;
     ensure_eq!(
-        price_managed_db(&index, ManagedDbQuery { support_end_seconds: 1800, ..query }).err(),
+        price_managed_db(
+            &index,
+            ManagedDbQuery {
+                support_end_seconds: 1800,
+                ..query
+            }
+        )
+        .err(),
         Some(ManagedDbPriceError::Arithmetic),
         "half-maximum is inexact"
     )?;
