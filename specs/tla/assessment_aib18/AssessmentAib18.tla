@@ -45,7 +45,7 @@ AdverseRows == <<Row("i-shared", "exclusive-tag", 25),
                   Row("i-owned", "shared-tag", 10),
                   Row("i-unknown", "partial-owner", 4)>>
 EdgeRows == <<Row("i-none", "none", 10),
-               Row("", "unknown", 7),
+               Row("", "none", 7),
                Row("i-empty", "", -2),
                Row("i-zero", "shared-tag", 0)>>
 
@@ -78,6 +78,7 @@ ValidRow(row) ==
     /\ row.resource_id \in Resources
     /\ row.evidence \in Evidences
     /\ row.amount \in Amounts
+    /\ (row.resource_id = "" => row.evidence = "none")
 
 ValidInput(rows) ==
     /\ Len(rows) <= MaxRows
@@ -169,11 +170,11 @@ EdgeWitness ==
     /\ Len(published) = 1
     /\ published[1].unknown_total = UnverifiedEvidenceTotal(EdgeRows)
     /\ published[1].classified[1] = "unallocated"
-    /\ published[1].classified[2] = "unknown"
+    /\ published[1].classified[2] = "unallocated"
     /\ published[1].classified[3] = "unknown"
     /\ published[1].classified[4] = "shared"
-    /\ published[1].unallocated_total = 10
-    /\ published[1].unknown_total = 5
+    /\ published[1].unallocated_total = 17
+    /\ published[1].unknown_total = -2
     /\ published[1].shared_total = 0
     /\ published[1].exclusive_total = 0
     /\ published[1].reconciled_net = 15
