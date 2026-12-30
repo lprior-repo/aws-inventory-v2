@@ -299,6 +299,19 @@ impl TagsPanel {
     }
 }
 
+// Keep the empty-value chip distinct from real values without changing ordinary labels.
+fn tag_value_text(value: &str) -> std::borrow::Cow<'_, str> {
+    if value == "No value"
+        || value.starts_with('"')
+        || value.trim() != value
+        || value.chars().any(char::is_control)
+    {
+        std::borrow::Cow::Owned(format!("{value:?}"))
+    } else {
+        std::borrow::Cow::Borrowed(value)
+    }
+}
+
 fn number(value: usize) -> String {
     grouped(u64::try_from(value).unwrap_or(u64::MAX))
 }
@@ -319,7 +332,7 @@ impl Widget for TagsPanel {
                 item.label(cx, ids!(tag_name)).set_text(cx, &entry.name);
                 let value = item.label(cx, ids!(tag_value));
                 value.set_visible(cx, !entry.value.is_empty());
-                value.set_text(cx, &entry.value);
+                value.set_text(cx, &tag_value_text(&entry.value));
                 item.widget(cx, ids!(tag_blank))
                     .set_visible(cx, entry.value.is_empty());
                 item.label(cx, ids!(tag_count))
