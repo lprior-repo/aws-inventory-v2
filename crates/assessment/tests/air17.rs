@@ -82,6 +82,7 @@ fn make_view<'a>(
     findings: &'a [Finding; 2],
     scopes: &'a [ScopeKey; 2],
     source: &'a [u8],
+    include_history: bool,
 ) -> Result<AssessmentView<'a>, Box<dyn Error>> {
     let coverage = keys
         .iter()
@@ -94,7 +95,7 @@ fn make_view<'a>(
     let finding_refs = findings.each_ref();
     let links = keys.iter().map(|key| (key, source)).collect::<Vec<_>>();
     let mut builder = ViewBuilder::new();
-    builder.add_section(SectionInput {
+    let section = |observed_at_ms| SectionInput {
         id: "inventory",
         status: SectionStatus::Partial,
         findings: &finding_refs,
@@ -111,8 +112,12 @@ fn make_view<'a>(
         scope_outcomes: &outcomes,
         source_links: &links,
         scope_explanations: &[],
-        observed_at_ms: 11,
-    })?;
+        observed_at_ms,
+    };
+    builder.add_section(section(11))?;
+    if include_history {
+        builder.replace_section(section(12))?;
+    }
     Ok(builder.finish())
 }
 
@@ -140,7 +145,7 @@ fn with_fixture(
         ResourceMetadata::new(&keys[0], Some(&ec2), Some(active)),
         ResourceMetadata::new(&keys[1], Some(&s3), Some(retired)),
     ];
-    let view = make_view(&keys, &findings, &scopes, source)?;
+    let view = make_view(&keys, &findings, &scopes, source, false)?;
     callback(&view, &metadata)
 }
 
@@ -435,6 +440,55 @@ fn selected_lifecycle_retains_resource_and_scope_with_unknown_metadata()
         assert!(rendered.has_narrowed_report());
         Ok(())
     })
+}
+
+#[test]
+fn filtered_html_distinguishes_unknown_selected_metadata_from_known_matches()
+-> Result<(), Box<dyn Error>> {
+    with_fixture(|view, metadata| {
+        let [known, unknown] = *metadata;
+        let missing_lifecycle = [
+            known,
+            ResourceMetadata::new(unknown.resource(), unknown.service(), None),
+        ];
+        let selected = ReportFilter::new(None, None, None, Some(LifecycleState::new("active")?))?;
+        let uncertain = render_report_html(view, selected, &missing_lifecycle)?;
+        assert!(uncertain.as_html().contains("data-filter-uncertain=\"true\""));
+        let known = render_report_html(view, selected, metadata)?;
+        assert!(!known.as_html().contains("data-filter-uncertain"));
+        let unfiltered = render_report_html(view, ReportFilter::default(), &missing_lifecycle)?;
+        assert!(!unfiltered.as_html().contains("data-filter-uncertain"));
+        Ok(())
+    })
+}
+
+#[test]
+fn filtered_html_distinguishes_current_and_historical_sections() -> Result<(), Box<dyn Error>> {
+    let keys = [
+        resource("123456789012", "us-east-1", "i-first")?,
+        resource("210987654321", "eu-west-1", "i-second")?,
+    ];
+    let source: &[u8] = b"inventory://air17-history";
+    let findings = [finding(&keys[0], source)?, finding(&keys[1], source)?];
+    let scopes = [
+        scope(&keys[0], "ec2", "DescribeInstances")?,
+        scope(&keys[1], "s3", "DescribeInstances")?,
+    ];
+    let view = make_view(&keys, &findings, &scopes, source, true)?;
+    let projection = project_with_controls(&view, ReportFilter::default(), &[])?;
+    let report = projection.report().ok_or("filtered report missing")?;
+    assert_eq!(report.sections().len(), 1);
+    assert_eq!(report.historical_sections().len(), 1);
+    let rendered = render_report_html(&view, ReportFilter::default(), &[])?;
+    let html = rendered.as_html();
+    let current = html.find("<div data-report-current=\"true\"><h1>Current results</h1>")
+        .ok_or("current results heading missing")?;
+    let historical = html.find("<div data-report-history=\"true\"><h1>Historical results (not current)</h1>")
+        .ok_or("historical results heading missing")?;
+    assert!(current < historical);
+    assert!(html[current..historical].contains("data-section=\"inventory\""));
+    assert!(html[historical..].contains("data-section=\"inventory\""));
+    Ok(())
 }
 
 #[test]
