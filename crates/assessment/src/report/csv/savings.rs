@@ -36,7 +36,7 @@ pub enum SavingsInputError {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::refined_by(byte_len: int))]
-#[cfg_attr(flux, flux::invariant(0 < byte_len && byte_len <= super::MAX_SAVINGS_AMOUNT_BYTES))]
+#[cfg_attr(flux, flux::invariant(0 < byte_len && byte_len <= MAX_SAVINGS_AMOUNT_BYTES))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SavingsAmount<'a> {
     #[cfg_attr(flux, flux::field(&'a str[byte_len]))]
