@@ -333,4 +333,39 @@ mod tests {
             Ok(Some(300))
         );
     }
+
+    #[test]
+    fn assess_preserves_exact_max_and_withholds_overflowing_total() -> Result<(), super::OrphanCostError> {
+        let historical = &["i-123", "i-100", "i-101"];
+        for (first, second, expected) in [
+            (u64::MAX - 1, 1, Some(u64::MAX)),
+            (u64::MAX, 1, None),
+            (1, u64::MAX, None),
+        ] {
+            let rows = [
+                row("i-123", first),
+                row("i-100", second),
+                row("i-101", 0),
+                row("i-789", 100),
+                row("i-456", 200),
+            ];
+            let assessments = assess(&rows, WITNESS_SCOPE, historical, COMPLETE_EVIDENCE)?;
+            assert_eq!(assessments.len(), rows.len());
+            assert_eq!(
+                deleted_cost(&rows, WITNESS_SCOPE, historical, COMPLETE_EVIDENCE)?,
+                expected
+            );
+            for (assessment, classification) in assessments.iter().zip([
+                Classification::Deleted,
+                Classification::Deleted,
+                Classification::Deleted,
+                Classification::Present,
+                Classification::NeverSeen,
+            ]) {
+                assert_eq!(assessment.classification, classification);
+                assert_eq!(assessment.deleted_cost_scaled, expected);
+            }
+        }
+        Ok(())
+    }
 }
