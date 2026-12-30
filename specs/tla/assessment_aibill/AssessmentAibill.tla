@@ -108,6 +108,11 @@ ExpectedIdentityTotal(rows, identity) ==
   + ExpectedIdentityAmount(rows, 11, identity) + ExpectedIdentityAmount(rows, 12, identity)
   + ExpectedIdentityAmount(rows, 13, identity) + ExpectedIdentityAmount(rows, 14, identity)
   + ExpectedIdentityAmount(rows, 15, identity)
+  + ExpectedIdentityAmount(rows, 16, identity) + ExpectedIdentityAmount(rows, 17, identity)
+  + ExpectedIdentityAmount(rows, 18, identity) + ExpectedIdentityAmount(rows, 19, identity)
+  + ExpectedIdentityAmount(rows, 20, identity) + ExpectedIdentityAmount(rows, 21, identity)
+  + ExpectedIdentityAmount(rows, 22, identity) + ExpectedIdentityAmount(rows, 23, identity)
+  + ExpectedIdentityAmount(rows, 24, identity)
 
 ExpectedGroupTotals(rows) ==
   {<<identity, ExpectedIdentityTotal(rows, identity)>> : identity \in ExpectedIdentitySet(rows)}
@@ -176,6 +181,11 @@ APIChargeTotal(rows, currency) ==
   + APIChargeAmount(rows, 11, currency) + APIChargeAmount(rows, 12, currency)
   + APIChargeAmount(rows, 13, currency) + APIChargeAmount(rows, 14, currency)
   + APIChargeAmount(rows, 15, currency)
+  + APIChargeAmount(rows, 16, currency) + APIChargeAmount(rows, 17, currency)
+  + APIChargeAmount(rows, 18, currency) + APIChargeAmount(rows, 19, currency)
+  + APIChargeAmount(rows, 20, currency) + APIChargeAmount(rows, 21, currency)
+  + APIChargeAmount(rows, 22, currency) + APIChargeAmount(rows, 23, currency)
+  + APIChargeAmount(rows, 24, currency)
 ChargeTotal(rows, currency) ==
   ChargeAmount(rows, 1, currency) + ChargeAmount(rows, 2, currency)
   + ChargeAmount(rows, 3, currency) + ChargeAmount(rows, 4, currency)
@@ -185,6 +195,11 @@ ChargeTotal(rows, currency) ==
   + ChargeAmount(rows, 11, currency) + ChargeAmount(rows, 12, currency)
   + ChargeAmount(rows, 13, currency) + ChargeAmount(rows, 14, currency)
   + ChargeAmount(rows, 15, currency)
+  + ChargeAmount(rows, 16, currency) + ChargeAmount(rows, 17, currency)
+  + ChargeAmount(rows, 18, currency) + ChargeAmount(rows, 19, currency)
+  + ChargeAmount(rows, 20, currency) + ChargeAmount(rows, 21, currency)
+  + ChargeAmount(rows, 22, currency) + ChargeAmount(rows, 23, currency)
+  + ChargeAmount(rows, 24, currency)
 CreditTotal(rows, currency) ==
   CreditAmount(rows, 1, currency) + CreditAmount(rows, 2, currency)
   + CreditAmount(rows, 3, currency) + CreditAmount(rows, 4, currency)
@@ -194,6 +209,11 @@ CreditTotal(rows, currency) ==
   + CreditAmount(rows, 11, currency) + CreditAmount(rows, 12, currency)
   + CreditAmount(rows, 13, currency) + CreditAmount(rows, 14, currency)
   + CreditAmount(rows, 15, currency)
+  + CreditAmount(rows, 16, currency) + CreditAmount(rows, 17, currency)
+  + CreditAmount(rows, 18, currency) + CreditAmount(rows, 19, currency)
+  + CreditAmount(rows, 20, currency) + CreditAmount(rows, 21, currency)
+  + CreditAmount(rows, 22, currency) + CreditAmount(rows, 23, currency)
+  + CreditAmount(rows, 24, currency)
 SignedTotal(rows, currency) == ChargeTotal(rows, currency) + CreditTotal(rows, currency)
 ChargeTotals(rows) == [currency \in CurrencyDomain |-> ChargeTotal(rows, currency)]
 CreditTotals(rows) == [currency \in CurrencyDomain |-> CreditTotal(rows, currency)]
@@ -213,6 +233,11 @@ GroupChargeTotal(rows, identity) ==
   + GroupChargeAmount(rows, 11, identity) + GroupChargeAmount(rows, 12, identity)
   + GroupChargeAmount(rows, 13, identity) + GroupChargeAmount(rows, 14, identity)
   + GroupChargeAmount(rows, 15, identity)
+  + GroupChargeAmount(rows, 16, identity) + GroupChargeAmount(rows, 17, identity)
+  + GroupChargeAmount(rows, 18, identity) + GroupChargeAmount(rows, 19, identity)
+  + GroupChargeAmount(rows, 20, identity) + GroupChargeAmount(rows, 21, identity)
+  + GroupChargeAmount(rows, 22, identity) + GroupChargeAmount(rows, 23, identity)
+  + GroupChargeAmount(rows, 24, identity)
 GroupCreditTotal(rows, identity) ==
   GroupCreditAmount(rows, 1, identity) + GroupCreditAmount(rows, 2, identity)
   + GroupCreditAmount(rows, 3, identity) + GroupCreditAmount(rows, 4, identity)
@@ -222,6 +247,11 @@ GroupCreditTotal(rows, identity) ==
   + GroupCreditAmount(rows, 11, identity) + GroupCreditAmount(rows, 12, identity)
   + GroupCreditAmount(rows, 13, identity) + GroupCreditAmount(rows, 14, identity)
   + GroupCreditAmount(rows, 15, identity)
+  + GroupCreditAmount(rows, 16, identity) + GroupCreditAmount(rows, 17, identity)
+  + GroupCreditAmount(rows, 18, identity) + GroupCreditAmount(rows, 19, identity)
+  + GroupCreditAmount(rows, 20, identity) + GroupCreditAmount(rows, 21, identity)
+  + GroupCreditAmount(rows, 22, identity) + GroupCreditAmount(rows, 23, identity)
+  + GroupCreditAmount(rows, 24, identity)
 CheckedModelSum(left, right) ==
   IF left \in MinModelScaledUnits..MaxModelScaledUnits
        /\ right \in MinModelScaledUnits..MaxModelScaledUnits
@@ -813,7 +843,26 @@ AmountArithmeticTotalsMatchRoundedEvidence ==
 ModelArithmeticFits(value) ==
   -MaxModelIntermediateMagnitude <= value
     /\ value <= MaxModelIntermediateMagnitude
+ArithmeticTailRows == [i \in 1..24 |->
+    CASE i = 16 -> OverflowUnit
+      [] i = 17 -> Credit
+      [] i = 18 -> APICall
+      [] i = 24 -> CurrencyVariant
+      [] OTHER -> [Charge EXCEPT !.amount = 0]]
+ArithmeticTailRowsCounted ==
+  /\ ChargeTotal(ArithmeticTailRows, "USD") = 3 * ModelMoneyScale + 1
+  /\ CreditTotal(ArithmeticTailRows, "USD") = -2 * ModelMoneyScale
+  /\ SignedTotal(ArithmeticTailRows, "USD") = ModelMoneyScale + 1
+  /\ APIChargeTotal(ArithmeticTailRows, "USD") = 3 * ModelMoneyScale
+  /\ ChargeTotal(ArithmeticTailRows, "EUR") = ModelMoneyScale
+  /\ SignedTotal(ArithmeticTailRows, "EUR") = ModelMoneyScale
+  /\ GroupChargeTotal(ArithmeticTailRows, FullIdentity(Charge)) = 1
+  /\ GroupCreditTotal(ArithmeticTailRows, FullIdentity(Charge)) = -2 * ModelMoneyScale
+  /\ ExpectedIdentityTotal(ArithmeticTailRows, FullIdentity(Charge)) = 1 - 2 * ModelMoneyScale
+  /\ GroupChargeTotal(ArithmeticTailRows, FullIdentity(APICall)) = 3 * ModelMoneyScale
+
 ScaledArithmeticAbstraction ==
+  /\ ArithmeticTailRowsCounted
   /\ ModelMoneyScale = 1000
   /\ MinModelScaledUnits = -19999
   /\ MaxModelScaledUnits = 19999
