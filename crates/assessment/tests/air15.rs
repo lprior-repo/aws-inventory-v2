@@ -247,9 +247,21 @@ fn unprioritized_html_actions_retain_available_schedule_metadata() -> Result<(),
     let presentation = compose(&fixture)?;
     let controls = controls_for(&fixture)?;
     for (urgency, day, expected) in [
-        (None, Some(31), "Day 31 - Finding 0 - unknown urgency - assess"),
-        (Some(ActionUrgency::High), None, "Unscheduled - Finding 0 - high urgency - assess"),
-        (None, None, "Unscheduled - Finding 0 - unknown urgency - assess"),
+        (
+            None,
+            Some(31),
+            "Day 31 - Finding 0 - unknown urgency - assess",
+        ),
+        (
+            Some(ActionUrgency::High),
+            None,
+            "Unscheduled - Finding 0 - high urgency - assess",
+        ),
+        (
+            None,
+            None,
+            "Unscheduled - Finding 0 - unknown urgency - assess",
+        ),
     ] {
         let schedules = [ActionScheduleInput::new(
             fixture.finding.stable_id(),

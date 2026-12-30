@@ -558,7 +558,9 @@ fn write_action_plan(
             append(writer, " - ")?;
             append(
                 writer,
-                action.urgency().map_or("unknown", crate::report::urgency_label),
+                action
+                    .urgency()
+                    .map_or("unknown", crate::report::urgency_label),
             )?;
             append(writer, " urgency - ")?;
             append(writer, crate::report::action_label(action.next_action()))?;
