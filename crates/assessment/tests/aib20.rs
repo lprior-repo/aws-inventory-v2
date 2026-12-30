@@ -266,6 +266,35 @@ fn check_drift_exact(point: &TrendPoint<'_>, delta: i128, denominator: u128) -> 
 }
 
 #[test]
+fn unrepresentable_drift_retains_observed_period_amounts() -> TestResult {
+    let positive = "10000000000000000000000000000.0000000000";
+    let negative = "-10000000000000000000000000000.0000000000";
+    let rows = [row(1, 1, positive, None)?, row(2, 2, negative, None)?];
+    let periods = [jan()?, feb()?];
+    let trend = aggregate_trend(
+        &ledger(&rows)?,
+        &periods,
+        &SourceCoverage::new(&complete_coverage(None, &periods)),
+    )?;
+    let points = only_series(&trend)?.points();
+    let first = point_at(points, 0, "missing first observed point")?;
+    let second = point_at(points, 1, "missing second observed point")?;
+    let expected = 100_000_000_000_000_000_000_000_000_000_000_000_000_i128;
+    require_eq(&observed_units(first)?, &expected, "first amount retained")?;
+    require_eq(
+        &observed_units(second)?,
+        &-expected,
+        "second amount retained",
+    )?;
+    require_eq(
+        &second.drift(),
+        &Drift::Unavailable(DriftUnavailable::Overflow),
+        "only the unrepresentable delta is unavailable",
+    )?;
+    Ok(())
+}
+
+#[test]
 fn observed_periods_yield_ordered_cost_points() -> TestResult {
     let rows = [
         row(1, 1, "10", None)?,

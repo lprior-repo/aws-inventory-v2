@@ -485,7 +485,7 @@ fn aggregate_period_amount(
     period: BillingPeriod<'_>,
     currency: Currency,
 ) -> Result<Option<i128>, TrendError> {
-    let mut units = Vec::new();
+    let mut first_equal = None;
     while *cursor < end {
         let amount = amounts
             .get(*cursor)
@@ -500,7 +500,9 @@ fn aggregate_period_amount(
                 if amount.amount.currency() != currency {
                     return Err(TrendError::CoverageConflict);
                 }
-                units.push(amount.amount.scaled_units());
+                if first_equal.is_none() {
+                    first_equal = Some(*cursor);
+                }
                 *cursor = cursor
                     .checked_add(1)
                     .ok_or(TrendError::TooManyLedgerTotals)?;
@@ -508,13 +510,17 @@ fn aggregate_period_amount(
             Ordering::Greater => break,
         }
     }
-    if units.is_empty() {
-        Ok(None)
-    } else {
-        crate::finance::account_allocation::exact_signed_sum(units.into_iter())
-            .map(Some)
-            .ok_or(PriceError::Overflow.into())
-    }
+    let Some(first) = first_equal else {
+        return Ok(None);
+    };
+    let selected = amounts
+        .get(first..*cursor)
+        .ok_or(TrendError::TooManyLedgerTotals)?;
+    crate::finance::account_allocation::exact_signed_sum(
+        selected.iter().map(|amount| amount.amount.scaled_units()),
+    )
+    .map(Some)
+    .ok_or(PriceError::Overflow.into())
 }
 
 fn make_point<'a>(
@@ -713,5 +719,57 @@ fn compare_period(left: BillingPeriod<'_>, right: BillingPeriod<'_>) -> Ordering
         code if code < 0 => Ordering::Less,
         code if code > 0 => Ordering::Greater,
         _ => Ordering::Equal,
+    }
+}
+
+#[cfg(all(test, not(inventory_verus), not(flux)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn period_slice_skips_earlier_rows_and_sums_signed_units_exactly()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let jan = BillingPeriod::parse("2026-01")?;
+        let feb = BillingPeriod::parse("2026-02")?;
+        let mar = BillingPeriod::parse("2026-03")?;
+        let before = BillingPeriod::parse("2025-12")?;
+        let scope = TrendScope::new(
+            "123456789012",
+            Some("210987654321"),
+            "us-east-1",
+            "AmazonEC2",
+            "Compute",
+            None,
+            Currency::USD,
+        );
+        let amount = |period, units| TrendAmount {
+            scope,
+            period,
+            amount: Money::new(units, Currency::USD),
+        };
+        let rows = [
+            amount(jan, 77),
+            amount(feb, i128::MIN),
+            amount(feb, -1),
+            amount(feb, i128::MAX),
+            amount(mar, 42),
+        ];
+        let mut cursor = 0;
+        assert_eq!(
+            aggregate_period_amount(&rows, &mut cursor, rows.len(), before, Currency::USD),
+            Ok(None)
+        );
+        assert_eq!(cursor, 0);
+        assert_eq!(
+            aggregate_period_amount(&rows, &mut cursor, rows.len(), feb, Currency::USD),
+            Ok(Some(-2))
+        );
+        assert_eq!(cursor, 4);
+        assert_eq!(
+            aggregate_period_amount(&rows, &mut cursor, rows.len(), mar, Currency::USD),
+            Ok(Some(42))
+        );
+        assert_eq!(cursor, 5);
+        Ok(())
     }
 }
