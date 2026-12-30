@@ -2,7 +2,7 @@
 EXTENDS Naturals, Integers, FiniteSets
 
 CONSTANTS Scenario, Periods
-ASSUME /\ Scenario \in {"happy", "adverse", "boundary", "recovery"}
+ASSUME /\ Scenario \in {"happy", "adverse", "boundary", "recovery", "varied-rate", "missing-rate"}
        /\ Periods = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}
 
 Amounts == {-10, -3, -1, 0, 1, 3, 10, 20}
@@ -21,7 +21,9 @@ StatusResults == {-1, -2, -3}
 InitialStart == 1
 InitialFinish == IF Scenario = "boundary" THEN 1 ELSE 12
 InitialCoverage == [p \in Periods |-> IF p \in 1..12 THEN "complete" ELSE "missing"]
-InitialRates == [p \in Periods |-> IF p \in 1..12 THEN "one" ELSE NoRate]
+InitialRates == [p \in Periods |->
+    IF p = 13 \/ (Scenario = "missing-rate" /\ p = 12) THEN NoRate
+    ELSE IF Scenario = "varied-rate" /\ p \in 1..6 THEN "two" ELSE "one"]
 InitialValues == [p \in Periods |-> IF p \in 1..12 THEN 10 ELSE 0]
 
 Init ==
@@ -177,6 +179,15 @@ RecoveryWitness == Scenario = "recovery" /\ recovered /\ phase = "accepted"
   /\ start = 1
   /\ finish = 12
   /\ result = 120
+RateFixturesCorrect ==
+  /\ (Scenario = "varied-rate" /\ phase = "accepted" => result = 180)
+  /\ (Scenario = "missing-rate" => /\ phase # "accepted"
+       /\ (phase = "rejected" => result = -3))
+ReachedVariedRate == Scenario = "varied-rate" /\ phase = "accepted" /\ result = 180
+ReachedMissingRate == Scenario = "missing-rate" /\ phase = "rejected" /\ result = -3
+NotReachedVariedRate == ~ReachedVariedRate
+NotReachedMissingRate == ~ReachedMissingRate
+
 NotReachedHappy == ~Happy
 NotReachedAdverse == ~Adverse
 NotReachedBoundary == ~Boundary
