@@ -569,6 +569,9 @@ impl ResourceTable {
 
     fn scoped_status(&self) -> String {
         let line = self.data.status_line();
+        if self.data.inventory_error().is_some() {
+            return line;
+        }
         match self.changed.label() {
             Some(label) => {
                 let shown = u64::try_from(self.order.len()).unwrap_or(u64::MAX);
