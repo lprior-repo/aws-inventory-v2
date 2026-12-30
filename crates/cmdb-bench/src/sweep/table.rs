@@ -277,6 +277,38 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn mixed_rate_availability_never_reports_a_partial_sample_range() -> Result<(), String> {
+        let mut missing = fixed_sample(2)?;
+        missing.cold_wall_ms = 0;
+        let table = rows(&[fixed_sample(1)?, missing])?;
+        let find = |name: &str| {
+            table
+                .iter()
+                .find(|row| row.name == name)
+                .map(|row| row.range)
+                .ok_or_else(|| format!("missing row {name}"))
+        };
+        assert_eq!(find("P5.cold_resources_per_second")?, None);
+        assert_eq!(
+            find("P1.cold_wall_ms")?,
+            Some(Range {
+                min: 0,
+                median: 1000,
+                max: 2000,
+            })
+        );
+        assert_eq!(
+            find("P2.warm_wall_ms")?,
+            Some(Range {
+                min: 1000,
+                median: 1500,
+                max: 2000,
+            })
+        );
+        Ok(())
+    }
+
+    #[test]
     fn zero_denominators_render_unavailable_without_losing_other_rows() -> Result<(), String> {
         let sample = fixed_sample(0)?;
         let rows = rows(&[sample])?;
