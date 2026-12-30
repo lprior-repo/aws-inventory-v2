@@ -248,7 +248,8 @@ fn push_map_line(
     vector: Option<PdfVector>,
     line_limit: usize,
 ) -> Result<(), PdfError> {
-    let mut remaining = text.as_str();
+    let normalized = crate::report::pdf::content::pdf_text_bounded(&text, "map line", text.len())?;
+    let mut remaining = normalized.as_str();
     let mut first = true;
     while !remaining.is_empty() {
         let end = remaining
@@ -332,6 +333,16 @@ mod tests {
             evidence: &[],
         })
         .unwrap()
+    }
+
+    #[test]
+    fn map_text_uses_the_report_unicode_escape_convention() -> Result<(), PdfError> {
+        use crate::report::pdf::encode::PdfLine;
+
+        let mut lines = Vec::new();
+        push_map_line(&mut lines, "café".to_owned(), false, None, 48)?;
+        assert_eq!(lines.first().map(PdfLine::text), Some(r"caf\u{E9}"));
+        Ok(())
     }
 
     #[test]

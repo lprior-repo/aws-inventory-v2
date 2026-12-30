@@ -210,11 +210,11 @@ fn label_plate(
     allow_vertical: bool,
     clear: impl Fn(Rect) -> bool,
 ) -> Option<Rect> {
-    let right = canvas.pos.x + canvas.size.x - size.x;
-    let bottom = canvas.pos.y + canvas.size.y - size.y;
-    if right < canvas.pos.x || bottom < canvas.pos.y {
+    if size.x > canvas.size.x || size.y > canvas.size.y {
         return None;
     }
+    let right = canvas.pos.x + (canvas.size.x - size.x);
+    let bottom = canvas.pos.y + (canvas.size.y - size.y);
     let top = (centre.y - size.y * 0.5).clamp(canvas.pos.y, bottom);
     let side = radius + LABEL_GAP - PLATE_PAD;
     let x = (centre.x - size.x * 0.5).clamp(canvas.pos.x, right);
@@ -881,6 +881,28 @@ mod segment_visibility_tests {
         }
         assert!(super::caption_area(canvas, dvec2(79.0, 220.0), size).is_none());
         assert!(super::caption_area(canvas, dvec2(100.0, 220.0), dvec2(321.0, 12.0)).is_none());
+    }
+
+    #[test]
+    fn exact_width_label_fits_at_fractional_canvas_origin() {
+        use makepad_widgets::{Rect, dvec2};
+        let canvas = Rect {
+            pos: dvec2(0.1, 0.0),
+            size: dvec2(100.0, 200.0),
+        };
+        let centre = dvec2(50.1, 100.0);
+        let size = dvec2(100.0, 20.0);
+        assert_eq!(
+            super::label_plate(canvas, centre, 5.0, size, true, |_| true),
+            Some(Rect {
+                pos: dvec2(0.1, 67.0),
+                size,
+            })
+        );
+        assert!(
+            super::label_plate(canvas, centre, 5.0, dvec2(100.01, 20.0), true, |_| true)
+                .is_none()
+        );
     }
 
     #[test]

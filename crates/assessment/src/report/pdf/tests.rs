@@ -119,6 +119,31 @@ fn wrapping_keeps_the_separator_before_a_word_wider_than_a_line() {
 }
 
 #[test]
+fn finding_limit_uses_rank_then_resource_identifier_then_local_id() -> Result<(), PdfError> {
+    let value = serde_json::Value::Null;
+    let finding = |rank: u32, resource_id: &'static str, local_id: u32| super::FindingLine {
+        rank,
+        resource_id,
+        local_id,
+        rule_id: &[],
+        safe_value: &value,
+        coverage: "complete",
+        reason: "example",
+        next_action: "review",
+    };
+    let mut findings = Vec::new();
+    super::retain_key_finding(&mut findings, finding(1, "zeta", 1), 1)?;
+    super::retain_key_finding(&mut findings, finding(1, "alpha", 2), 1)?;
+    super::retain_key_finding(&mut findings, finding(2, "aardvark", 3), 1)?;
+    super::retain_key_finding(&mut findings, finding(1, "alpha", 4), 1)?;
+    assert_eq!(
+        findings.first().map(|row| (row.resource_id, row.local_id)),
+        Some(("alpha", 2))
+    );
+    Ok(())
+}
+
+#[test]
 fn pdf_binary_identifiers_do_not_alias_literal_escape_sequences() -> Result<(), PdfError> {
     let control = [serde_json::json!(0)];
     let literal = [92, 120, 48, 48].map(|byte| serde_json::json!(byte));

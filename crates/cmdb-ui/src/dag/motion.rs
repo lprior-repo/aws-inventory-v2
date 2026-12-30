@@ -127,6 +127,9 @@ impl Camera {
     }
 
     pub fn step(&mut self, view: ViewTransform, rect: Rect, dt: f64) -> ViewTransform {
+        if dt.is_nan() {
+            return view;
+        }
         let dt = dt.clamp(0.0, MAX_STEP);
         if let Some(glide) = self.glide.as_mut() {
             glide.elapsed += dt;
@@ -200,6 +203,9 @@ impl Fade {
     }
 
     pub fn step(&mut self, rate: f64, dt: f64) {
+        if dt.is_nan() {
+            return;
+        }
         self.value += (self.target - self.value) * approach(rate, dt.clamp(0.0, MAX_STEP));
         if (self.target - self.value).abs() < 2e-3 {
             self.value = self.target;
@@ -222,6 +228,9 @@ impl Pulse {
     }
 
     pub fn step(&mut self, dt: f64) -> bool {
+        if dt.is_nan() {
+            return self.progress < 1.0;
+        }
         self.progress += dt.clamp(0.0, MAX_STEP) / PULSE_SECONDS;
         self.progress < 1.0
     }
@@ -245,6 +254,42 @@ mod tests {
             t += 1.0 / 60.0;
         }
         view
+    }
+
+    #[test]
+    fn nan_frame_duration_does_not_mutate_camera_motion() {
+        let start = ViewTransform::default();
+        let mut zoom = Camera::default();
+        zoom.zoom_by(start, 2.0, dvec2(420.0, 310.0));
+        let mut inertia = Camera::default();
+        inertia.fling(dvec2(300.0, 0.0));
+        let mut glide = Camera::default();
+        glide.glide_to(start, ViewTransform { scale: 2.0, ..start });
+        for mut camera in [zoom, inertia, glide] {
+            let before = camera;
+            assert!(camera.is_active());
+            assert_eq!(camera.step(start, rect(), f64::NAN), start);
+            assert_eq!(camera, before);
+            let next = camera.step(start, rect(), 1.0 / 60.0);
+            assert_ne!(next, start);
+        }
+    }
+
+    #[test]
+    fn nan_frame_duration_does_not_advance_fade_or_pulse() {
+        let mut fade = Fade { value: 0.0, target: 1.0 };
+        let before = fade;
+        fade.step(14.0, f64::NAN);
+        assert_eq!(fade, before);
+        fade.step(14.0, 1.0 / 60.0);
+        assert!(fade.value > 0.0);
+
+        let mut pulse = Pulse::start(1);
+        let before = pulse;
+        assert!(pulse.step(f64::NAN));
+        assert_eq!(pulse, before);
+        assert!(pulse.step(1.0 / 60.0));
+        assert!(pulse.progress > 0.0);
     }
 
     #[test]

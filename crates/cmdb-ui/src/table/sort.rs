@@ -57,9 +57,17 @@ pub(crate) fn sorted_order(
     let Some((key, dir)) = sort else {
         return order;
     };
+    let mut kind_label = String::new();
     let keys: Vec<String> = rows
         .iter()
-        .map(|row| sort_text(row, key).to_lowercase())
+        .map(|row| {
+            if key == SortKey::Kind {
+                cmdb_ui::naming::write_friendly_kind(&row.kind, &mut kind_label);
+                kind_label.to_lowercase()
+            } else {
+                sort_text(row, key).to_lowercase()
+            }
+        })
         .collect();
     let text = |index: usize| keys.get(index).map_or("", String::as_str);
     order.sort_by(|&a, &b| match dir {
@@ -111,6 +119,27 @@ mod tests {
             Some((SortKey::Name, SortDir::Asc)),
         );
         assert_eq!(ascending, vec![1, 3, 0, 2]);
+    }
+
+    #[test]
+    fn kind_sort_uses_visible_labels_and_preserves_equal_row_order() {
+        let rows = [
+            "AWS::ApiOnly::ServiceQuotas",
+            "AWS::S3::Bucket",
+            "AWS::S3::Bucket",
+        ]
+        .map(|kind| Row {
+            kind: kind.to_owned(),
+            ..Row::default()
+        });
+        assert_eq!(
+            sorted_order(&rows, vec![0, 1, 2], Some((SortKey::Kind, SortDir::Asc))),
+            vec![1, 2, 0]
+        );
+        assert_eq!(
+            sorted_order(&rows, vec![0, 1, 2], Some((SortKey::Kind, SortDir::Desc))),
+            vec![0, 1, 2]
+        );
     }
 
     #[test]
