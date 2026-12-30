@@ -258,9 +258,16 @@ fn validate_periods(periods: &[BillingPeriod<'_>]) -> Result<(), TrendError> {
 }
 
 fn validate_period(period: BillingPeriod<'_>) -> Result<(), TrendError> {
-    match BillingPeriod::parse(period.as_str()) {
-        Ok(parsed) if parsed == period => Ok(()),
-        _ => Err(TrendError::InvalidPeriod),
+    let label = period.as_str();
+    let canonical = if label.is_empty() {
+        (1..=9999).contains(&period.year()) && (1..=12).contains(&period.month())
+    } else {
+        BillingPeriod::parse(label) == Ok(period)
+    };
+    if canonical {
+        Ok(())
+    } else {
+        Err(TrendError::InvalidPeriod)
     }
 }
 

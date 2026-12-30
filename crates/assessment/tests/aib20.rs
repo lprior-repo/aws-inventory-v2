@@ -762,12 +762,18 @@ fn caller_trend_periods_require_canonical_month_identity() -> TestResult {
     invalid_month.month = 13;
     let mut invalid_year = canonical;
     invalid_year.year = 0;
+    let mut unlabeled_invalid_month = invalid_month;
+    unlabeled_invalid_month.raw = "";
+    let mut unlabeled_invalid_year = invalid_year;
+    unlabeled_invalid_year.raw = "";
     for invalid in [
         raw_mismatch,
         year_mismatch,
         month_mismatch,
         invalid_month,
         invalid_year,
+        unlabeled_invalid_month,
+        unlabeled_invalid_year,
     ] {
         let evidence = complete_coverage(None, &[invalid]);
         require_error(
@@ -797,5 +803,22 @@ fn caller_trend_periods_require_canonical_month_identity() -> TestResult {
         &observed_units(point)?,
         &scaled(10)?,
         "canonical cost retained",
+    )
+}
+
+#[test]
+fn unlabeled_requested_months_are_accepted_when_the_month_is_valid() -> TestResult {
+    let rows = [row(1, 1, "10", None)?];
+    let bill = ledger(&rows)?;
+    let canonical = jan()?;
+    let mut unlabeled = canonical;
+    unlabeled.raw = "";
+    let coverage = complete_coverage(None, &[canonical]);
+    let trend = aggregate_trend(&bill, &[unlabeled], &SourceCoverage::new(&coverage))?;
+    let point = point_at(only_series(&trend)?.points(), 0, "expected one point")?;
+    require_eq(
+        &observed_units(point)?,
+        &scaled(10)?,
+        "January cost retained",
     )
 }
