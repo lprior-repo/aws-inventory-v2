@@ -870,7 +870,7 @@ impl ResourceTable {
                 list,
                 &self.scoped_status(),
                 self.data.is_loading(),
-                self.inventory_error().is_some(),
+                self.data.empty_inventory_unavailable(),
                 table_height,
             );
         } else {

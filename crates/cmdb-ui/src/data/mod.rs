@@ -491,6 +491,12 @@ impl Data {
         }
     }
 
+    pub fn empty_inventory_unavailable(&self) -> bool {
+        self.inventory_error().is_some()
+            || self.counts.is_none()
+            || (!self.more_pending && self.estate_error.is_some() && self.estate.nodes.is_empty())
+    }
+
     pub fn set_graph(&mut self, graph: Graph, error: Option<String>) {
         self.graph = graph;
         self.graph_error = error;
