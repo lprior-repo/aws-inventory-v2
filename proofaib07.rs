@@ -12,11 +12,21 @@ use production_decision::AttributionCoverageState;
 #[flux::sig(fn(observed_lines: usize, unresolved_lines: usize) -> AttributionCoverageState[
     if observed_lines == 0 { 0 } else if unresolved_lines > 0 { 1 } else { 2 }
 ])]
-fn flux_coverage_state(
+fn flux_coverage_state(observed_lines: usize, unresolved_lines: usize) -> AttributionCoverageState {
+    production_decision::coverage_state(observed_lines, unresolved_lines)
+}
+
+#[cfg(flux)]
+#[flux::sig(fn(graph_complete: bool, observed_lines: usize, unresolved_lines: usize)
+    -> AttributionCoverageState[
+        if observed_lines == 0 { 0 } else if graph_complete && unresolved_lines == 0 { 2 } else { 1 }
+    ])]
+fn flux_graph_aware_coverage_state(
+    graph_complete: bool,
     observed_lines: usize,
     unresolved_lines: usize,
 ) -> AttributionCoverageState {
-    production_decision::coverage_state(observed_lines, unresolved_lines)
+    production_decision::attribution_state_for(graph_complete, observed_lines, unresolved_lines)
 }
 
 #[cfg(inventory_verus)]
@@ -34,6 +44,21 @@ verus! {
             observed > 0 && unresolved == 0 ==> state == AttributionCoverageState::Complete,
     {
         production_decision::coverage_state(observed, unresolved)
+    }
+
+    fn graph_aware_coverage_state_matches_the_boundary(
+        graph_complete: bool,
+        observed: usize,
+        unresolved: usize,
+    ) -> (state: AttributionCoverageState)
+        ensures
+            observed == 0 ==> state == AttributionCoverageState::Unknown,
+            observed > 0 && (!graph_complete || unresolved > 0)
+                ==> state == AttributionCoverageState::Partial,
+            graph_complete && observed > 0 && unresolved == 0
+                ==> state == AttributionCoverageState::Complete,
+    {
+        production_decision::attribution_state_for(graph_complete, observed, unresolved)
     }
 
     fn amount_conservation_matches_checked_runtime_decision(
