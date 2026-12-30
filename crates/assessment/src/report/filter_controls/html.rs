@@ -53,7 +53,9 @@ fn write_section(
 ) -> Result<(), FilterControlsHtmlError> {
     append(html, "<section data-section=\"")?;
     append_escaped(html, section.id())?;
-    append(html, "\"><ul data-resources>")?;
+    append(html, "\"><h2>")?;
+    append_escaped(html, section.id())?;
+    append(html, "</h2><ul data-resources>")?;
     for item in section.resource_coverage() {
         let resource = item.resource();
         append(html, "<li data-resource-account=\"")?;
@@ -64,7 +66,15 @@ fn write_section(
         append_escaped(html, resource.kind.as_str())?;
         append(html, "\" data-resource-id=\"")?;
         append_escaped(html, resource.id.as_str())?;
-        append(html, "\"></li>")?;
+        append(html, "\">")?;
+        append_escaped(html, resource.kind.as_str())?;
+        append(html, " · ")?;
+        append_escaped(html, resource.id.as_str())?;
+        append(html, " (")?;
+        append_escaped(html, resource.account.as_str())?;
+        append(html, " / ")?;
+        append_escaped(html, resource.region.as_str())?;
+        append(html, ")</li>")?;
     }
     append(html, "</ul><ul data-scopes>")?;
     for item in section.scope_outcomes() {
@@ -83,7 +93,22 @@ fn write_section(
             append(html, "\" data-scope-parent-id=\"")?;
             append_escaped(html, parent.id.as_str())?;
         }
-        append(html, "\"></li>")?;
+        append(html, "\">")?;
+        append_escaped(html, scope.service().as_str())?;
+        append(html, " · ")?;
+        append_escaped(html, scope.operation().as_str())?;
+        append(html, " (")?;
+        append_escaped(html, scope.account().as_str())?;
+        append(html, " / ")?;
+        append_escaped(html, scope.region().as_str())?;
+        append(html, ")")?;
+        if let Some(parent) = scope.parent() {
+            append(html, " · ")?;
+            append_escaped(html, parent.kind.as_str())?;
+            append(html, " ")?;
+            append_escaped(html, parent.id.as_str())?;
+        }
+        append(html, "</li>")?;
     }
     append(html, "</ul></section>")
 }
