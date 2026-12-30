@@ -547,6 +547,20 @@ fn write_action_plan(
             )?;
             write_day(writer, u64::from(local_id))?;
             append(writer, "\">")?;
+            if let Some(day) = action.day() {
+                append(writer, "Day ")?;
+                write_day(writer, u64::from(day))?;
+            } else {
+                append(writer, "Unscheduled")?;
+            }
+            append(writer, " - Finding ")?;
+            write_day(writer, u64::from(local_id))?;
+            append(writer, " - ")?;
+            append(
+                writer,
+                action.urgency().map_or("unknown", crate::report::urgency_label),
+            )?;
+            append(writer, " urgency - ")?;
             append(writer, crate::report::action_label(action.next_action()))?;
             append(writer, "</p>")?;
             rendered_entries = rendered_entries
