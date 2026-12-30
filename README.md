@@ -127,9 +127,9 @@ moon run aws-inventory:test-fleet-e2e      # Ignored fleet integration cases wit
 
 Both test tasks require PostgreSQL 18+ binaries on `PATH` and a non-root
 user. They use the loopback fixture rather than a live database or AWS
-account. Moon result caching is disabled for all tasks: generated
-catalogs, fixture credentials, test logs, and build artifacts aren't
-published to a Moon cache. Cargo can still reuse its normal local artifacts.
+account. Moon result caching is disabled by default; `fmt`, `check`, and
+`clippy` explicitly enable it. The catalog bootstrap and both fixture test
+tasks are not cached. Cargo can still reuse its normal local artifacts.
 
 ## Run
 
