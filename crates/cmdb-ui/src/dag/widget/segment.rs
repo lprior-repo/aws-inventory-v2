@@ -50,7 +50,7 @@ pub(crate) fn clip_segment(rect: Rect, a: DVec2, b: DVec2, inset: f64) -> Option
     let top = rect.pos.y + inset;
     let right = rect.pos.x + rect.size.x - inset;
     let bottom = rect.pos.y + rect.size.y - inset;
-    if right <= left || bottom <= top {
+    if right < left || bottom < top {
         return None;
     }
     if a.x.min(b.x) >= left
@@ -100,6 +100,29 @@ pub(crate) fn clip_segment(rect: Rect, a: DVec2, b: DVec2, inset: f64) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stroke_exactly_fitting_one_viewport_axis_remains_visible() {
+        let vertical = Rect {
+            pos: dvec2(0.0, 0.0),
+            size: dvec2(2.0, 10.0),
+        };
+        let horizontal = Rect {
+            pos: dvec2(0.0, 0.0),
+            size: dvec2(10.0, 2.0),
+        };
+        let a = dvec2(1.0, 2.0);
+        let b = dvec2(1.0, 8.0);
+        assert_eq!(clip_segment(vertical, a, b, 1.0), Some((a, b)));
+        let c = dvec2(2.0, 1.0);
+        let d = dvec2(8.0, 1.0);
+        assert_eq!(clip_segment(horizontal, c, d, 1.0), Some((c, d)));
+        let narrow = Rect {
+            size: dvec2(1.5, 10.0),
+            ..vertical
+        };
+        assert_eq!(clip_segment(narrow, a, b, 1.0), None);
+    }
 
     #[test]
     fn clip_preserves_inside_rejects_outside_and_keeps_viewport_crossings() {
