@@ -607,6 +607,7 @@ impl App {
         if self.view_mode == ViewMode::Overview && totals.is_some_and(|t| t.unclassified == 0) {
             self.ensure_summary_class(cx);
         }
+        self.sync_inventory_panels(cx);
         if crate::data::deployed_only() {
             if self.view_mode == ViewMode::Overview {
                 self.sync_overview_isolated(cx);
