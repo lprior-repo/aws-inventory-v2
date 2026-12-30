@@ -563,6 +563,16 @@ fn finance_publisher_replaces_complete_result_with_immediate_adverse_result()
             ),
         )?;
 
+        let mut missing_resource: Value = serde_json::from_str(&published_success_json)?;
+        *missing_resource
+            .get_mut("finance_attribution")
+            .and_then(|value| value.get_mut("keys"))
+            .and_then(Value::as_array_mut)
+            .and_then(|keys| keys.first_mut())
+            .and_then(|key| key.get_mut("resource_id"))
+            .ok_or("matched resource ID missing")? = Value::Null;
+        assert!(decode_assessment_json(&serde_json::to_string(&missing_resource)?).is_err());
+
         let first = complete
             .first()
             .copied()
