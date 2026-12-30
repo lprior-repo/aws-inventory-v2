@@ -366,9 +366,13 @@ fn hierarchy_resource_name_cannot_create_a_kind_subtitle() {
         ..Graph::default()
     };
     let hierarchy = builder::from_data_graph(&source);
-    let label = hierarchy.index_of("key-bucket").and_then(|i| hierarchy.node(i));
+    let label = hierarchy
+        .index_of("key-bucket")
+        .and_then(|i| hierarchy.node(i));
     assert_eq!(label.map(|node| node.label()), Some("alpha beta gamma"));
     let relationships = builder::from_relationship_graph(&source);
-    let label = relationships.index_of("key-bucket").and_then(|i| relationships.node(i));
+    let label = relationships
+        .index_of("key-bucket")
+        .and_then(|i| relationships.node(i));
     assert!(label.is_some_and(|node| node.label().starts_with("alpha beta gamma\n")));
 }
