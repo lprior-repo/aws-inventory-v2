@@ -181,6 +181,37 @@ fn controls_derive_canonical_dimensions_from_view_and_metadata() -> Result<(), B
 }
 
 #[test]
+fn valid_filter_combination_without_rows_has_visible_empty_state() -> Result<(), Box<dyn Error>> {
+    with_fixture(|view, metadata| {
+        let filter = ReportFilter::new(Some("123456789012"), Some("eu-west-1"), None, None)?;
+        let projection = project_with_controls(view, filter, metadata)?;
+        assert_eq!(
+            projection.controls().account(),
+            SelectionState::Selected("123456789012")
+        );
+        assert_eq!(
+            projection.controls().region(),
+            SelectionState::Selected("eu-west-1")
+        );
+        let report = projection.report().ok_or("filtered report missing")?;
+        assert!(report
+            .sections()
+            .iter()
+            .chain(report.historical_sections())
+            .all(|section| {
+                section.resource_coverage().is_empty() && section.scope_outcomes().is_empty()
+            }));
+        let rendered = render_report_html(view, filter, metadata)?;
+        let html = rendered.as_html();
+        assert!(html.contains(
+            "<p data-filter-result=\"empty\">No resource or scope rows to display.</p>"
+        ));
+        assert!(!html.contains("data-filter-result=\"unavailable\""));
+        Ok(())
+    })
+}
+
+#[test]
 fn accepted_filter_controls_reach_the_html_report() -> Result<(), Box<dyn Error>> {
     with_fixture(|view, metadata| {
         let filter = ReportFilter::new(
@@ -211,6 +242,7 @@ fn accepted_filter_controls_reach_the_html_report() -> Result<(), Box<dyn Error>
             .as_html()
             .to_owned();
         println!("AIR17_HTML_BEGIN\n{html}\nAIR17_HTML_END");
+        assert!(!html.contains("data-filter-result=\"empty\""));
         assert!(html.contains("<h2>inventory</h2>"));
         assert!(html.contains(
             ">AWS::EC2::Instance · i-first (123456789012 / us-east-1)</li>"
@@ -534,6 +566,7 @@ fn empty_view_is_explicitly_unfiltered_with_empty_options() -> Result<(), Box<dy
     assert!(html.contains("data-filter=\"lifecycle\" data-selection-state=\"unfiltered\""));
     assert!(html.contains("<form method=\"get\" data-report-filter-controls>"));
     assert!(html.contains("<button type=\"submit\">Apply filters</button>"));
+    assert!(html.contains("data-filter-result=\"empty\""));
     Ok(())
 }
 
