@@ -74,3 +74,13 @@ fn the_full_directory_includes_pairs_that_do_not_fit_in_the_overview() {
     assert_eq!(d.entry(0).unwrap().value, "name-1299");
     assert_eq!(d.entry(1299).unwrap().value, "name-0000");
 }
+
+#[test]
+fn literal_values_remain_distinct_from_empty_value_chip() {
+    assert_eq!(tag_value_text(""), "");
+    assert_eq!(tag_value_text("staging"), "staging");
+    assert_eq!(tag_value_text("No value"), r#""No value""#);
+    assert_eq!(tag_value_text(r#""No value""#), r#""\"No value\"""#);
+    assert_eq!(tag_value_text(" "), r#"" ""#);
+    assert_eq!(tag_value_text("a\nb"), r#""a\nb""#);
+}
