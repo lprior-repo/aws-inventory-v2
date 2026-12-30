@@ -48,6 +48,11 @@ impl<'a> ObservationWindow<'a> {
     }
 
     pub fn months(self) -> Option<u8> {
+        if BillingPeriod::parse(self.start.as_str()).ok() != Some(self.start)
+            || BillingPeriod::parse(self.end.as_str()).ok() != Some(self.end)
+        {
+            return None;
+        }
         decision::window_months(
             self.start.year(),
             self.start.month(),
