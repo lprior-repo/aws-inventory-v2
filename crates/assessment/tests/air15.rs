@@ -801,6 +801,65 @@ fn oversized_field_is_rejected_without_stale_partial_output() -> Result<(), Box<
 }
 
 #[test]
+fn resource_table_distinguishes_observed_and_unconfirmed_rows() -> Result<(), Box<dyn Error>> {
+    let seen = resource("seen")?;
+    let unseen = resource("unseen")?;
+    let coverage = [
+        ResourceCoverageEvidence::new(&seen, Eligibility::Eligible, true, EVIDENCE),
+        ResourceCoverageEvidence::new(&unseen, Eligibility::Eligible, false, EVIDENCE),
+    ];
+    let links = [(&seen, EVIDENCE), (&unseen, EVIDENCE)];
+    let mut builder = ViewBuilder::new();
+    builder.add_section(SectionInput {
+        id: "inventory",
+        status: SectionStatus::Partial,
+        findings: &[],
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 2,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: &coverage,
+        expected_scopes: ScopeDenominator::Unknown,
+        scope_outcomes: &[],
+        source_links: &links,
+        scope_explanations: &[],
+        observed_at_ms: 15,
+    })?;
+    let view = builder.finish();
+    let metadata = [
+        ResourceMetadata::new(&seen, None, None),
+        ResourceMetadata::new(&unseen, None, None),
+    ];
+    let presentation = compose_report(
+        &view,
+        &Template::parse(&["inventory"])?,
+        ReportFilter::default(),
+        &metadata,
+        &RedactionPolicy::new(&[], &[], &[]),
+    )?;
+    let controls = project_with_controls(&view, ReportFilter::default(), &metadata)?
+        .into_parts()
+        .0;
+    let actions = ActionPlanReport::from_view(&view, &[])?;
+    let document = render_standalone_html(
+        &view,
+        &presentation,
+        &actions,
+        &controls,
+        &Branding::default(),
+    )?;
+    check!(document.contains("<td>seen</td><td>Eligible</td><td>Observed</td>"));
+    check!(document.contains(
+        "<td>unseen</td><td>Eligible</td><td>Not observed (deployment not confirmed)</td>"
+    ));
+    Ok(())
+}
+
+#[test]
 fn report_byte_limit_rejects_output_without_stale_partial_result() -> Result<(), Box<dyn Error>> {
     let rows = inventory_assessment::evidence::view::MAX_RESOURCE_COVERAGE;
     let resources = (0..rows)

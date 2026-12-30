@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use crate::evidence::fact::StableId;
+use crate::evidence::fact::{Eligibility, StableId};
 use crate::evidence::view::AssessmentView;
 use crate::report::action_plan::ActionPlanReport;
 use crate::report::branding::Branding;
@@ -306,7 +306,7 @@ fn write_section(
     append_field(writer, section.id().name())?;
     append(
         writer,
-        "\"><thead><tr><th>Account</th><th>Region</th><th>Kind</th><th>Resource</th></tr></thead><tbody>",
+        "\"><thead><tr><th>Account</th><th>Region</th><th>Kind</th><th>Resource</th><th>Eligibility</th><th>Observation</th></tr></thead><tbody>",
     )?;
     for row in section.resources() {
         let value = section
@@ -326,6 +326,24 @@ fn write_section(
         append_field(writer, json_str(value, "kind", "resource.kind")?)?;
         append(writer, "</td><td>")?;
         append_field(writer, json_str(value, "id", "resource.id")?)?;
+        append(writer, "</td><td>")?;
+        append(
+            writer,
+            match row.eligibility() {
+                Eligibility::Eligible => "Eligible",
+                Eligibility::DefaultResource => "Default resource",
+                Eligibility::Unknown => "Unknown",
+            },
+        )?;
+        append(writer, "</td><td>")?;
+        append(
+            writer,
+            if row.observed() {
+                "Observed"
+            } else {
+                "Not observed (deployment not confirmed)"
+            },
+        )?;
         append(writer, "</td></tr>")?;
     }
     append(writer, "</tbody></table>")?;
