@@ -82,12 +82,20 @@ fn production_classify_assigned(line: &owner_allocation::Line) -> (assigned: boo
     matches!(owner_allocation::classify(line), owner_allocation::Disposition::Assigned)
 }
 
-fn production_aggregation_sums_same_bucket(a: i64, b: i64) -> (total: Option<i64>)
+fn production_aggregation_sums_same_bucket(total: i128, amount: i64) -> (next: Option<i128>)
     ensures
-        total.is_some() == (i64::MIN as int <= a as int + b as int <= i64::MAX as int),
-        total.is_some() ==> total.unwrap() as int == a as int + b as int,
+        next.is_some() == (i128::MIN as int <= total as int + amount as int <= i128::MAX as int),
+        next.is_some() ==> next.unwrap() as int == total as int + amount as int,
 {
-    decision::checked_add_cents(a, b)
+    decision::checked_add_wide_cents(total, amount)
+}
+
+fn production_aggregation_narrows_final_bucket(total: i128) -> (result: Option<i64>)
+    ensures
+        result.is_some() == (i64::MIN as int <= total as int <= i64::MAX as int),
+        result.is_some() ==> result.unwrap() as int == total as int,
+{
+    decision::narrow_cents(total)
 }
 
 }
