@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use super::finance::{FinanceAttributionKey, FinanceAttributionReport, FinanceAttributionSource};
 use super::json::{JsonError, Rows};
+use crate::finance::account_allocation::exact_signed_sum;
 use crate::finance::annualized_cost::{
     Annualization, AnnualizationUnavailable, FX_SCALE, ObservationWindow, SeriesAnnualization,
     SeriesUnavailable, recompute_annualized_units,
@@ -476,9 +477,7 @@ struct ExpectedTotal {
     observed_lines: usize,
     matched_lines: usize,
     unresolved_lines: usize,
-    observed: i128,
-    matched: i128,
-    unresolved: i128,
+    amounts: Vec<[i128; 3]>,
 }
 
 fn validate_totals(
@@ -487,6 +486,9 @@ fn validate_totals(
     counts: (usize, usize, usize),
     graph_coverage: Option<&str>,
 ) -> Result<(), JsonError> {
+    if keys.len() > crate::finance::bill::MAX_BILL_LINES {
+        return Err(JsonError::InvalidField("finance_attribution.totals"));
+    }
     let mut expected = BTreeMap::new();
     for key in keys {
         let key = key
@@ -504,18 +506,16 @@ fn validate_totals(
             total.unresolved_lines,
             bounded_count(key, "unresolved_lines")?,
         )?;
-        total.observed = total
-            .observed
-            .checked_add(signed_amount(key, "observed_scaled_units")?)
-            .ok_or(JsonError::InvalidField("finance_attribution.totals"))?;
-        total.matched = total
-            .matched
-            .checked_add(signed_amount(key, "matched_scaled_units")?)
-            .ok_or(JsonError::InvalidField("finance_attribution.totals"))?;
-        total.unresolved = total
-            .unresolved
-            .checked_add(signed_amount(key, "unresolved_scaled_units")?)
-            .ok_or(JsonError::InvalidField("finance_attribution.totals"))?;
+        let amounts = [
+            signed_amount(key, "observed_scaled_units")?,
+            signed_amount(key, "matched_scaled_units")?,
+            signed_amount(key, "unresolved_scaled_units")?,
+        ];
+        total
+            .amounts
+            .try_reserve(1)
+            .map_err(|_| JsonError::Allocation)?;
+        total.amounts.push(amounts);
     }
     if totals.len() != expected.len() {
         return Err(JsonError::InvalidField("finance_attribution.totals"));
@@ -529,6 +529,20 @@ fn validate_totals(
         let expected = expected
             .remove(currency)
             .ok_or(JsonError::InvalidField("finance_attribution.totals"))?;
+        let overflow = JsonError::InvalidField("finance_attribution.totals");
+        let expected_amounts = (
+            exact_signed_sum(expected.amounts.iter().map(|[observed, _, _]| *observed))
+                .ok_or(JsonError::InvalidField("finance_attribution.totals"))?,
+            exact_signed_sum(expected.amounts.iter().map(|[_, matched, _]| *matched))
+                .ok_or(JsonError::InvalidField("finance_attribution.totals"))?,
+            exact_signed_sum(
+                expected
+                    .amounts
+                    .iter()
+                    .map(|[_, _, unresolved]| *unresolved),
+            )
+            .ok_or(overflow)?,
+        );
         let observed = bounded_count(total, "observed_lines")?;
         let matched = bounded_count(total, "matched_lines")?;
         let unresolved = bounded_count(total, "unresolved_lines")?;
@@ -542,8 +556,7 @@ fn validate_totals(
                 expected.matched_lines,
                 expected.unresolved_lines,
             )
-            || (observed_amount, matched_amount, unresolved_amount)
-                != (expected.observed, expected.matched, expected.unresolved)
+            || (observed_amount, matched_amount, unresolved_amount) != expected_amounts
             || matched_amount.checked_add(unresolved_amount) != Some(observed_amount)
             || matched.checked_add(unresolved) != Some(observed)
             || !state_matches_counts(state, observed, unresolved, graph_coverage)
@@ -558,6 +571,48 @@ fn validate_totals(
         return Err(JsonError::InvalidField("finance_attribution.totals"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod currency_total_tests {
+    use super::{Value, attribution_state_for, coverage_state, json, validate_totals};
+
+    fn unresolved(currency: &str, amount: i128, count: usize) -> Value {
+        json!({
+            "currency": currency,
+            "state": coverage_state(attribution_state_for(true, count, count)),
+            "observed_lines": count,
+            "matched_lines": 0,
+            "unresolved_lines": count,
+            "observed_scaled_units": amount.to_string(),
+            "matched_scaled_units": "0",
+            "unresolved_scaled_units": amount.to_string(),
+        })
+    }
+
+    #[test]
+    fn currency_validation_is_independent_of_signed_prefix_order() {
+        let max = i128::MAX;
+        for amounts in [
+            [max, 1, -max],
+            [max, -max, 1],
+            [1, max, -max],
+            [1, -max, max],
+            [-max, max, 1],
+            [-max, 1, max],
+        ] {
+            let mut keys: Vec<_> = amounts.map(|value| unresolved("USD", value, 1)).into();
+            keys.push(unresolved("EUR", 7, 1));
+            let totals = [unresolved("USD", 1, 3), unresolved("EUR", 7, 1)];
+            assert!(validate_totals(&totals, &keys, (4, 0, 4), Some("complete")).is_ok());
+            let wrong = [unresolved("USD", 2, 3), unresolved("EUR", 7, 1)];
+            assert!(validate_totals(&wrong, &keys, (4, 0, 4), Some("complete")).is_err());
+            assert!(validate_totals(&totals, &keys, (3, 0, 3), Some("complete")).is_err());
+        }
+        let keys = [unresolved("USD", max, 1), unresolved("USD", 1, 1)];
+        let totals = [unresolved("USD", max, 2)];
+        assert!(validate_totals(&totals, &keys, (2, 0, 2), Some("complete")).is_err());
+    }
 }
 
 fn compute_total_json(total: &super::finance::FinanceComputeTotal) -> Value {
