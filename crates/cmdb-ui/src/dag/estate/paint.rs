@@ -53,7 +53,10 @@ fn visible_world(map: &EstateMap) -> [f32; 4] {
 
 #[allow(clippy::arithmetic_side_effects)]
 fn inside(bounds: [f32; 4], point: [f32; 2], margin: f32) -> bool {
-    point[0] >= bounds[0] - margin
+    margin.is_finite()
+        && point.into_iter().all(f32::is_finite)
+        && bounds.into_iter().all(f32::is_finite)
+        && point[0] >= bounds[0] - margin
         && point[0] <= bounds[2] + margin
         && point[1] >= bounds[1] - margin
         && point[1] <= bounds[3] + margin
@@ -61,7 +64,12 @@ fn inside(bounds: [f32; 4], point: [f32; 2], margin: f32) -> bool {
 
 #[allow(clippy::arithmetic_side_effects)]
 fn segment_visible(bounds: [f32; 4], a: [f32; 2], b: [f32; 2]) -> bool {
-    if inside(bounds, a, 0.0) || inside(bounds, b, 0.0) {
+    if !bounds.into_iter().chain(a).chain(b).all(f32::is_finite) {
+        return false;
+    }
+    let contains =
+        |[x, y]: [f32; 2]| x >= bounds[0] && x <= bounds[2] && y >= bounds[1] && y <= bounds[3];
+    if contains(a) || contains(b) {
         return true;
     }
     if a[0].max(b[0]) < bounds[0]
@@ -71,9 +79,12 @@ fn segment_visible(bounds: [f32; 4], a: [f32; 2], b: [f32; 2]) -> bool {
     {
         return false;
     }
+    // Finite coordinates at opposite extremes can overflow an f32 difference.
+    let [a, b] = [a, b].map(|point| point.map(f64::from));
+    let bounds = bounds.map(f64::from);
     let delta = [b[0] - a[0], b[1] - a[1]];
-    let mut enter = 0.0_f32;
-    let mut leave = 1.0_f32;
+    let mut enter = 0.0_f64;
+    let mut leave = 1.0_f64;
     for (p, q) in [
         (-delta[0], a[0] - bounds[0]),
         (delta[0], bounds[2] - a[0]),
@@ -182,13 +193,35 @@ fn label_clear(placed: &[Rect], area: Rect, skip: &Range<usize>) -> bool {
         .all(|seen| !overlaps(*seen, area))
 }
 
-fn caption_area(canvas: Rect, anchor: DVec2, size: DVec2) -> Option<Rect> {
-    if !canvas.contains(anchor) || size.x > canvas.size.x || size.y > canvas.size.y {
+fn finite_point(point: DVec2) -> bool {
+    point.x.is_finite() && point.y.is_finite()
+}
+
+fn valid_canvas(canvas: Rect) -> bool {
+    finite_point(canvas.pos)
+        && finite_point(canvas.pos + canvas.size)
+        && canvas.size.x > 0.0
+        && canvas.size.y > 0.0
+}
+
+fn label_limit(canvas: Rect, anchor: DVec2, size: DVec2) -> Option<DVec2> {
+    if !valid_canvas(canvas)
+        || !finite_point(anchor)
+        || !(size.x > 0.0 && size.x <= canvas.size.x && size.y > 0.0 && size.y <= canvas.size.y)
+    {
         return None;
     }
-    let available = dvec2(canvas.size.x - size.x, canvas.size.y - size.y);
-    let left = (anchor.x - size.x * 0.5).clamp(canvas.pos.x, canvas.pos.x + available.x);
-    let top = anchor.y.min(canvas.pos.y + available.y);
+    // Subtract sizes before adding the origin so an exact fit never inverts the bounds.
+    Some(canvas.pos + (canvas.size - size))
+}
+
+fn caption_area(canvas: Rect, anchor: DVec2, size: DVec2) -> Option<Rect> {
+    let limit = label_limit(canvas, anchor, size)?;
+    if !canvas.contains(anchor) {
+        return None;
+    }
+    let left = (anchor.x - size.x * 0.5).clamp(canvas.pos.x, limit.x);
+    let top = anchor.y.min(limit.y);
     Some(Rect {
         pos: dvec2(left, top),
         size,
@@ -210,11 +243,11 @@ fn label_plate(
     allow_vertical: bool,
     clear: impl Fn(Rect) -> bool,
 ) -> Option<Rect> {
-    if size.x > canvas.size.x || size.y > canvas.size.y {
+    if !radius.is_finite() || radius < 0.0 {
         return None;
     }
-    let right = canvas.pos.x + (canvas.size.x - size.x);
-    let bottom = canvas.pos.y + (canvas.size.y - size.y);
+    let limit = label_limit(canvas, centre, size)?;
+    let (right, bottom) = (limit.x, limit.y);
     let top = (centre.y - size.y * 0.5).clamp(canvas.pos.y, bottom);
     let side = radius + LABEL_GAP - PLATE_PAD;
     let x = (centre.x - size.x * 0.5).clamp(canvas.pos.x, right);
@@ -264,6 +297,14 @@ struct Featured {
 impl EstateMap {
     pub(super) fn paint(&mut self, cx: &mut Cx2d) {
         self.label_hits.clear();
+        if !valid_canvas(self.rect)
+            || !valid_canvas(self.map_rect)
+            || !finite_point(self.view.offset)
+            || !self.view.scale.is_finite()
+            || self.view.scale <= 0.0
+        {
+            return;
+        }
         self.paint_background(cx);
         let moving = self.camera.is_active()
             || self
@@ -881,6 +922,59 @@ mod segment_visibility_tests {
         }
         assert!(super::caption_area(canvas, dvec2(79.0, 220.0), size).is_none());
         assert!(super::caption_area(canvas, dvec2(100.0, 220.0), dvec2(321.0, 12.0)).is_none());
+    }
+
+    #[test]
+    fn nonfinite_positions_and_bounds_cannot_leave_a_visible_edge() {
+        let bounds = [0.0, 0.0, 100.0, 100.0];
+        let centre = [50.0, 50.0];
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            for point in [[bad, 10.0], [10.0, bad]] {
+                assert!(!segment_visible(bounds, centre, point));
+                assert!(!segment_visible(bounds, point, centre));
+                assert!(!super::inside(bounds, point, 1.0));
+            }
+            for i in 0..4 {
+                let mut invalid = bounds;
+                invalid[i] = bad;
+                assert!(!segment_visible(invalid, centre, [90.0, 90.0]));
+                assert!(!super::inside(invalid, centre, 1.0));
+            }
+            assert!(!super::inside(bounds, centre, bad));
+        }
+        assert!(segment_visible(bounds, [f32::MIN, 50.0], [f32::MAX, 50.0]));
+    }
+
+    #[test]
+    fn invalid_label_geometry_is_discarded_before_clamping_or_collision_checks() {
+        use makepad_widgets::{Rect, dvec2};
+        let canvas = Rect {
+            pos: dvec2(0.0, 0.0),
+            size: dvec2(300.0, 200.0),
+        };
+        let anchor = dvec2(100.0, 100.0);
+        let size = dvec2(60.0, 20.0);
+        let rejected = |rect, point, size| {
+            assert!(super::caption_area(rect, point, size).is_none());
+            assert!(super::label_plate(rect, point, 3.0, size, true, |_| true).is_none());
+        };
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            for xy in [dvec2(bad, 10.0), dvec2(10.0, bad)] {
+                rejected(Rect { pos: xy, ..canvas }, anchor, size);
+                rejected(Rect { size: xy, ..canvas }, anchor, size);
+                rejected(canvas, xy, size);
+                rejected(canvas, anchor, xy);
+            }
+            assert!(super::label_plate(canvas, anchor, bad, size, true, |_| true).is_none());
+        }
+        rejected(
+            Rect {
+                pos: dvec2(f64::MAX, 0.0),
+                size: dvec2(f64::MAX, 200.0),
+            },
+            anchor,
+            size,
+        );
     }
 
     #[test]

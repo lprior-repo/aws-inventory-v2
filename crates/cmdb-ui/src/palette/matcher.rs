@@ -201,6 +201,35 @@ mod tests {
     }
 
     #[test]
+    fn shared_resource_labels_use_visible_kinds_and_skip_missing_fields() {
+        let mut first = row("", "common-id");
+        first.region = "eu-west-1".into();
+        first.kind = "AWS::EC2::SecurityGroup".into();
+        let mut second = row("Admin", "common-id");
+        second.account = "111".into();
+        second.kind = "AWS::ApiOnly::IAMPolicyVersion".into();
+        let mut third = row("   ", "common-id");
+        third.kind = " ".into();
+        let captions: Vec<_> = palette_matches("common-id", &[first, second, third])
+            .iter()
+            .map(PaletteItem::label)
+            .collect();
+        assert_eq!(
+            captions,
+            [
+                "eu-west-1  ·  EC2 · Security group  ·  common-id",
+                "111  ·  IAM policy version  ·  Admin  ·  common-id",
+                "common-id",
+            ]
+        );
+        let items = palette_matches("standalone", &[row("standalone", "")]);
+        assert_eq!(
+            items.first().map(PaletteItem::label).as_deref(),
+            Some("standalone")
+        );
+    }
+
+    #[test]
     fn shared_resource_scope_precedes_a_name_that_would_fill_the_palette() {
         let mut first = row(&"long-name".repeat(20), "shared");
         first.account = "111111111111".into();

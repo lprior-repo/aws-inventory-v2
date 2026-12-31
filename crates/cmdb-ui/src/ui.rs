@@ -218,7 +218,6 @@ script_mod! {
                                         ontology_swatch := RoundedView{width: 12 height: 12 visible: false draw_bg.border_radius: 3.0 draw_bg.color: mod.tokens.surface_hover}
                                         ontology_kind_title := Label{
                                             width: Fill height: Fit
-                                            text_overflow: Ellipsis
                                             draw_text.color: mod.tokens.text
                                             draw_text.text_style: theme.font_bold{font_size: 12}
                                         }
@@ -233,6 +232,8 @@ script_mod! {
                                         ontology_back := ViewTab{visible: false text: "Back"}
                                         ontology_toggle_members := ViewTab{visible: false text: "Resources"}
                                         ontology_show_inventory := ViewTab{visible: false text: "Show in Inventory"}
+                                        ontology_show_metadata := ViewTab{visible: false text: "Show Metadata"}
+                                        ontology_show_unknown := ViewTab{visible: false text: "Show Unclassified"}
                                         ontology_center_kind := ViewTab{visible: false text: "Focus here"}
                                     }
                                     ontology_types_pager := View{

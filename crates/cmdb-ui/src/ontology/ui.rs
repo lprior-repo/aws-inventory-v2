@@ -1,7 +1,8 @@
 use crate::dag::graph::{DagGraph, NodeKind};
 use crate::data::Row;
 use crate::ontology::model::{
-    KindNode, KindRelation, MAX_EDGES_SCANNED, OntologyModel, RelationSample,
+    InventoryDetails, KindDetails, KindNode, KindRelation, MAX_EDGES_SCANNED, OntologyModel,
+    RelationSample,
 };
 use crate::table::badge_colour;
 use cmdb_ui::explore::source_words;
@@ -73,6 +74,7 @@ pub(crate) struct OntologyScreen {
     pub refresh_pending: bool,
     pub loading: bool,
     pub model: Option<std::sync::Arc<OntologyModel>>,
+    pub details: InventoryDetails,
     pub samples: Vec<RelationSample>,
     pub error: Option<String>,
     pub selection: Selection,
@@ -164,7 +166,7 @@ pub(crate) struct SchemaGraph {
     pub undrawn_relations: usize,
 }
 
-pub(crate) fn schema_graph(model: &OntologyModel) -> SchemaGraph {
+pub(crate) fn schema_graph(model: &OntologyModel, details: &InventoryDetails) -> SchemaGraph {
     let mut graph = DagGraph::default();
     graph.set_grid_layout(true);
     graph.set_quiet_edges(true);
@@ -180,7 +182,7 @@ pub(crate) fn schema_graph(model: &OntologyModel) -> SchemaGraph {
         graph.add_node_styled(
             NodeKind::Other,
             node.kind.as_str(),
-            node_label(node),
+            node_label(node, details.get(&node.kind).copied().unwrap_or_default()),
             accent,
         );
     }
@@ -231,7 +233,7 @@ pub(crate) fn centered_schema(
             .map(|index| index.linked(&center.kind, &node.kind))
             .filter(|members| !members.is_empty() && members.len() < node.resources)
             .map_or_else(
-                || node_label(node),
+                || node_label(node, KindDetails::default()),
                 |members| {
                     format!(
                         "{}
@@ -304,13 +306,26 @@ pub(crate) fn link_caption(relation: &str) -> String {
     }
 }
 
-fn node_label(node: &KindNode) -> String {
-    format!(
-        "{}\n{} {}",
-        friendly_kind(&node.kind),
-        count(node.resources),
-        kind_member_noun(&node.kind, node.resources)
-    )
+fn node_label(node: &KindNode, details: KindDetails) -> String {
+    let caption = if node.resources > 0 {
+        let mut text = member_count(node);
+        if details.metadata > 0 {
+            text.push_str(" · Metadata: ");
+            text.push_str(&count(details.metadata));
+        }
+        text
+    } else if details.metadata > 0 {
+        format!("Metadata · {}", count(details.metadata))
+    } else if details.unclassified > 0 {
+        format!("Unclassified · {}", count(details.unclassified))
+    } else if details.unreadable > 0 {
+        format!("Unreadable · {}", count(details.unreadable))
+    } else if details.hidden > 0 {
+        "Hidden by name filter".to_owned()
+    } else {
+        "Relationship only".to_owned()
+    };
+    format!("{}\n{caption}", friendly_kind(&node.kind))
 }
 
 pub(crate) fn relation_label(relation: &KindRelation) -> String {
@@ -343,13 +358,46 @@ pub(crate) fn relations_of(model: &OntologyModel, kind: &str) -> Vec<usize> {
         .collect()
 }
 
-pub(crate) fn kind_title(node: &KindNode) -> String {
+fn member_count(node: &KindNode) -> String {
     format!(
-        "{} · {} {}",
-        friendly_kind(&node.kind),
+        "{} {}",
         count(node.resources),
         kind_member_noun(&node.kind, node.resources)
     )
+}
+
+pub(crate) fn kind_title(node: &KindNode, details: KindDetails) -> String {
+    let mut title = friendly_kind(&node.kind);
+    if node.resources > 0 {
+        title.push_str(" · ");
+        title.push_str(&member_count(node));
+    } else if details == KindDetails::default() {
+        title.push_str(" · Relationship only");
+    }
+    for (total, one, many) in [
+        (details.metadata, "metadata record", "metadata records"),
+        (
+            details.unclassified,
+            "unclassified item",
+            "unclassified items",
+        ),
+        (
+            details.unreadable,
+            "unreadable record",
+            "unreadable records",
+        ),
+        (
+            details.hidden,
+            "hidden by name filter",
+            "hidden by name filter",
+        ),
+    ] {
+        if total > 0 {
+            title.push('\n');
+            title.push_str(&cmdb_ui::naming::items(total, one, many));
+        }
+    }
+    title
 }
 
 fn kind_member_noun(kind: &str, total: usize) -> &'static str {
@@ -527,7 +575,7 @@ mod tests {
     }
 
     fn graph_of(model: &OntologyModel) -> DagGraph {
-        schema_graph(model).graph
+        schema_graph(model, &InventoryDetails::new()).graph
     }
 
     fn model(edges: &[(&str, &str, &str, &str)], counts: &[(&str, usize)]) -> OntologyModel {
@@ -617,7 +665,10 @@ mod tests {
             service: "EC2".to_owned(),
             resources: 1,
         };
-        assert_eq!(kind_title(&node), "EC2 · Subnet · 1 resource");
+        assert_eq!(
+            kind_title(&node, KindDetails::default()),
+            "EC2 · Subnet · 1 resource"
+        );
     }
 
     #[test]
@@ -627,7 +678,10 @@ mod tests {
             service: "Tags".to_owned(),
             resources: 1,
         };
-        assert_eq!(kind_title(&node), "Tag · Project=demo · 1 member");
+        assert_eq!(
+            kind_title(&node, KindDetails::default()),
+            "Tag · Project=demo · 1 member"
+        );
     }
 
     #[test]
@@ -693,6 +747,99 @@ mod tests {
         let graph = graph_of(&model(&[], &[("AWS::EC2::Subnet", 1234)]));
         let label = graph.nodes().first().map(|node| node.label().to_owned());
         assert_eq!(label.as_deref(), Some("EC2 · Subnet\n1,234 resources"));
+    }
+
+    #[test]
+    fn account_counts_use_classified_records_not_relationships_or_sample_sizes() {
+        use crate::data::RecordClass;
+        use crate::ontology::model::inventory_by_kind;
+        use inventory_assessment::evidence::estate::{
+            EstateDisposition::*, EstateReason, EstateRecord,
+        };
+
+        let lambda = "AWS::Lambda::Function";
+        let version = "AWS::Lambda::Version";
+        let iam = "AWS::ApiOnly::IAMPolicyVersion";
+        let kms = "AWS::ApiOnly::KMSKeyPolicy";
+        let key = "AWS::KMS::Key";
+        let records: Vec<_> = [
+            (lambda, Deployed, 1),
+            (version, Excluded, 2_560),
+            (iam, Excluded, 22),
+            (kms, Excluded, 14),
+            (key, Deployed, 8),
+            (key, Excluded, 6),
+            ("Unknown", Unknown, 1),
+            ("Unreadable", Unreadable, 2),
+            ("NotConnected", Excluded, 3),
+        ]
+        .into_iter()
+        .flat_map(|(kind, disposition, total)| {
+            (0..total).map(move |id| EstateRecord {
+                account: "111111111111".into(),
+                region: "us-east-1".into(),
+                kind: kind.to_owned(),
+                id: format!("awsi-bench-{disposition:?}-{id}"),
+                disposition,
+                reason: EstateReason::RuleExcluded,
+                evidence: Default::default(),
+            })
+        })
+        .collect();
+        let (counts, details) = inventory_by_kind(&records, RecordClass::All);
+        let edges = [
+            version,
+            version,
+            iam,
+            kms,
+            key,
+            "Unknown",
+            "Unreadable",
+            "External",
+        ]
+        .into_iter()
+        .map(|kind| (kind.into(), "USES".into(), lambda.into(), "catalog".into()));
+        let model = fold_ontology(edges, &counts, MAX_EDGES_SCANNED);
+        let schema = schema_graph(&model, &details);
+        let caption = |kind: &str| {
+            schema
+                .graph
+                .index_of(kind)
+                .and_then(|i| schema.graph.node(i))
+                .and_then(|node| node.label().split_once('\n'))
+                .map(|(_, count)| count)
+        };
+        assert_eq!(caption(lambda), Some("1 resource"));
+        assert_eq!(caption(version), Some("Metadata · 2,560"));
+        assert_eq!(caption(iam), Some("Metadata · 22"));
+        assert_eq!(caption(kms), Some("Metadata · 14"));
+        assert_eq!(caption(key), Some("8 resources · Metadata: 6"));
+        assert_eq!(caption("External"), Some("Relationship only"));
+        assert_eq!(caption("Unknown"), Some("Unclassified · 1"));
+        assert_eq!(caption("Unreadable"), Some("Unreadable · 2"));
+        assert_eq!(caption("NotConnected"), None);
+        assert_eq!(schema.graph.edges().len(), 7);
+
+        let (visible, details) = inventory_by_kind(&records, RecordClass::WithoutBenchmarks);
+        assert!(visible.is_empty());
+        let filtered = fold_ontology(
+            [(
+                version.into(),
+                "VERSION_OF".into(),
+                lambda.into(),
+                "catalog".into(),
+            )]
+            .into_iter(),
+            &visible,
+            MAX_EDGES_SCANNED,
+        );
+        let graph = schema_graph(&filtered, &details).graph;
+        assert!(
+            graph
+                .index_of(lambda)
+                .and_then(|i| graph.node(i))
+                .is_some_and(|node| node.label().ends_with("\nHidden by name filter"))
+        );
     }
 
     #[test]
@@ -989,7 +1136,7 @@ mod tests {
             .iter()
             .map(|(from, relation, to, count)| (*from, relation.as_str(), *to, *count))
             .collect();
-        let schema = schema_graph(&relation_model(&owned));
+        let schema = schema_graph(&relation_model(&owned), &InventoryDetails::new());
         assert_eq!(schema.graph.edges().len(), 4_000);
         assert_eq!(schema.relation_of_edge.len(), 4_000);
         assert_eq!(schema.undrawn_relations, 1);

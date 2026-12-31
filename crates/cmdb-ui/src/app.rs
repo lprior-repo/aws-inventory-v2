@@ -230,7 +230,10 @@ impl App {
             self.view_mode = mode;
             if mode == ViewMode::Table {
                 self.restore_inventory_selection(cx);
-            } else if matches!(mode, ViewMode::Tags | ViewMode::Overview) {
+            } else if matches!(
+                mode,
+                ViewMode::Tags | ViewMode::Overview | ViewMode::Ontology
+            ) {
                 self.ensure_summary_class(cx);
             }
             self.sync_view(cx);
@@ -254,7 +257,7 @@ impl App {
             };
             let class = table.record_class();
             let needs_resources = match self.view_mode {
-                ViewMode::Tags => !class.is_deployment_scope(),
+                ViewMode::Tags | ViewMode::Ontology => !class.is_deployment_scope(),
                 ViewMode::Overview => {
                     class == RecordClass::All
                         || (class == RecordClass::Unknown
@@ -608,12 +611,16 @@ impl App {
             self.ensure_summary_class(cx);
         }
         self.sync_inventory_panels(cx);
-        if crate::data::deployed_only() {
-            if self.view_mode == ViewMode::Overview {
-                self.sync_overview_isolated(cx);
-            }
-            if self.ontology.requested {
+        if crate::data::deployed_only() && self.view_mode == ViewMode::Overview {
+            self.sync_overview_isolated(cx);
+        }
+        if self.ontology.requested {
+            if crate::data::deployed_only() || self.view_mode == ViewMode::Ontology {
                 self.start_ontology_pass(cx);
+            } else {
+                // A new classification replaces the one behind the cached type map.
+                self.ontology.requested = false;
+                self.ontology.refresh_pending = false;
             }
         }
         if self.view_mode == ViewMode::Estate {

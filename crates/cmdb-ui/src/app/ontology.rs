@@ -3,8 +3,8 @@ mod paging;
 use super::*;
 use crate::dag::graph::DagGraph;
 use crate::dag::widget::{DagEdgeAction, DagOpenAction, DagSelectAction, DagView};
-use crate::data::Row;
-use crate::ontology::model::{OntologyModel, RelationSample};
+use crate::data::{RecordClass, Row};
+use crate::ontology::model::{OntologyModel, RelationSample, inventory_by_kind};
 use crate::ontology::ui::{ACCOUNT_SCOPE, KindPanel, ReturnPoint, SchemaGraph, centered_schema};
 use crate::ontology::ui::{
     ExploreDecision, NOT_LOADED_NOTE, PANEL_ROWS, RELATION_ROWS, Selection, count, ellipsize,
@@ -16,7 +16,6 @@ use crate::table::badge_colour;
 use inventory_relationships::neighborhood::{IAM_ROLE, View as KindView};
 use inventory_relationships::tags::TagQuery;
 use paging::{MEMBERS, TYPES};
-use std::collections::BTreeMap;
 
 macro_rules! paths {
     ($($id:ident),* $(,)?) => {
@@ -264,10 +263,39 @@ impl App {
             self.apply_ontology_event(cx, model, Vec::new(), error);
             return;
         }
-        let counts = self.ontology_kind_counts(cx);
         self.ontology.requested = true;
+        self.ontology.refresh_pending = false;
         self.ontology.loading = true;
         self.ontology.error = None;
+        let widget = self.table(cx);
+        let Some(table) = widget.borrow::<ResourceTable>() else {
+            return;
+        };
+        if let Some(error) = table.inventory_error().or_else(|| {
+            table
+                .estate_error()
+                .filter(|_| table.estate().records.is_empty())
+        }) {
+            let error = error.to_owned();
+            drop(table);
+            self.ontology.loading = false;
+            self.ontology.model = None;
+            self.ontology.error = Some(format!("Inventory unavailable · {error}"));
+            self.sync_ontology(cx);
+            return;
+        }
+        if !table.estate_loaded() || !table.can_drill() {
+            drop(table);
+            self.ontology.refresh_pending = true;
+            self.sync_ontology(cx);
+            return;
+        }
+        let (counts, details) = inventory_by_kind(&table.estate().records, table.record_class());
+        drop(table);
+        if self.ontology.details != details {
+            self.ontology.model = None;
+            self.ontology.details = details;
+        }
         let started = match self.worker.as_ref() {
             Some(worker) => worker.ontology(counts),
             None => Err(String::from("The database is not connected yet")),
@@ -344,11 +372,11 @@ impl App {
             return SchemaGraph::default();
         };
         let Some(center) = self.kind_center() else {
-            return schema_graph(model);
+            return schema_graph(model, &self.ontology.details);
         };
         let widget = self.table(cx);
         let Some(table) = widget.borrow::<ResourceTable>() else {
-            return schema_graph(model);
+            return schema_graph(model, &self.ontology.details);
         };
         let accounts = table
             .estate()
@@ -536,7 +564,23 @@ impl App {
                 .widget(cx, ids!(ontology_member_search))
                 .set_visible(cx, false);
         }
+        for id in [
+            ids!(ontology_show_inventory),
+            ids!(ontology_show_metadata),
+            ids!(ontology_show_unknown),
+        ] {
+            self.ui.widget(cx, id).set_visible(cx, false);
+        }
         let Some(model) = self.ontology.model.clone() else {
+            self.ui
+                .label(cx, ids!(ontology_kind_title))
+                .set_text(cx, "");
+            self.ui
+                .label(cx, ids!(ontology_relation_title))
+                .set_text(cx, "");
+            self.ui
+                .widget(cx, ids!(ontology_swatch))
+                .set_visible(cx, false);
             self.set_ontology_summary(cx, None);
             self.set_ontology_relations(cx, None, &[]);
             self.set_ontology_rows(cx, &[], Vec::new(), Vec::new());
@@ -555,15 +599,14 @@ impl App {
                 cx,
                 if self.tag_mode {
                     "Select a tag to see its deployed resources."
-                } else {
+                } else if crate::data::deployed_only() {
                     "Choose a relationship to see both endpoints."
+                } else {
+                    "Select a type to see what’s connected. Metadata describes resources, not separate deployments."
                 },
             );
             self.ui
                 .widget(cx, ids!(ontology_swatch))
-                .set_visible(cx, false);
-            self.ui
-                .widget(cx, ids!(ontology_show_inventory))
                 .set_visible(cx, false);
             self.set_ontology_summary(cx, Some(&model));
             self.set_ontology_relations(cx, None, &[]);
@@ -572,6 +615,14 @@ impl App {
         };
         self.set_ontology_summary(cx, None);
         let node = model.kinds.iter().find(|node| node.kind == kind);
+        let details = self
+            .ontology
+            .details
+            .get(&kind)
+            .copied()
+            .unwrap_or_default();
+        let resources = node.map_or(0, |node| node.resources);
+        let primary = details.inventory_class(resources);
         let linked = self.linked_center(&kind).and_then(|center| {
             let (_, directory) = self.ontology.directory.as_ref()?;
             Some(directory.linked(center, &kind).len())
@@ -583,7 +634,7 @@ impl App {
                 count(members),
                 count(node.resources)
             ),
-            _ => node.map_or_else(|| kind.clone(), kind_title),
+            _ => node.map_or_else(|| kind.clone(), |node| kind_title(node, details)),
         };
         self.ui
             .label(cx, ids!(ontology_kind_title))
@@ -595,18 +646,29 @@ impl App {
         let mut swatch = self.ui.view(cx, ids!(ontology_swatch));
         script_apply_eval!(cx, swatch, {draw_bg +: {color: #(colour)}});
         swatch.redraw(cx);
-        self.ui
-            .widget(cx, ids!(ontology_show_inventory))
-            .set_visible(cx, true);
         let chosen_relation = selected_relation(&model, &self.ontology.selection);
-        let inventory_label = if !self.tag_mode && (linked.is_some() || chosen_relation.is_some()) {
-            "All of this kind in Inventory"
-        } else {
-            "Show in Inventory"
+        let inventory = self.ui.button(cx, ids!(ontology_show_inventory));
+        inventory.set_visible(cx, primary.is_some());
+        let inventory_label = match primary {
+            Some(RecordClass::Excluded) => "Show Metadata",
+            Some(RecordClass::Unknown) => "Show Unclassified",
+            _ if !self.tag_mode && (linked.is_some() || chosen_relation.is_some()) => {
+                "All of this kind in Inventory"
+            }
+            _ if details.metadata > 0 || details.unclassified > 0 => "Show Resources",
+            _ => "Show in Inventory",
         };
+        inventory.set_text(cx, inventory_label);
         self.ui
-            .button(cx, ids!(ontology_show_inventory))
-            .set_text(cx, inventory_label);
+            .widget(cx, ids!(ontology_show_metadata))
+            .set_visible(
+                cx,
+                details.metadata > 0 && primary != Some(RecordClass::Excluded),
+            );
+        self.ui.widget(cx, ids!(ontology_show_unknown)).set_visible(
+            cx,
+            details.unclassified > 0 && primary != Some(RecordClass::Unknown),
+        );
         match chosen_relation {
             Some(relation) => {
                 self.set_ontology_relations(cx, None, &[]);
@@ -661,6 +723,16 @@ impl App {
                 }
                 let description = if members {
                     "Choose a resource to explore its connections."
+                } else if details.metadata > 0 {
+                    "Metadata includes versions, settings and defaults. These aren’t separate deployed resources."
+                } else if details.unclassified > 0 {
+                    "CMDB couldn’t tell whether these items are Resources or Metadata."
+                } else if resources == 0 && details.unreadable > 0 {
+                    "These records couldn’t be read. Their resource count is unknown."
+                } else if resources == 0 && details.hidden > 0 {
+                    "The name filter hides these resources. Their connections are still shown."
+                } else if resources == 0 {
+                    "This type appears in a relationship, but has no matching record in this inventory."
                 } else if related.is_empty() {
                     "No relationships observed in this scope."
                 } else if self.tag_mode {
@@ -672,6 +744,10 @@ impl App {
                     .label(cx, ids!(ontology_relation_title))
                     .set_text(cx, description);
                 if self.deployed_ontology_rows(cx, &kind, None) {
+                    return;
+                }
+                if resources == 0 {
+                    self.set_ontology_rows(cx, &[], Vec::new(), Vec::new());
                     return;
                 }
                 let (resources, total) = self.ontology_resources(cx, &kind);
@@ -1019,6 +1095,25 @@ impl App {
             .clicked(actions)
         {
             self.show_ontology_kind_in_inventory(cx);
+            return;
+        }
+        for (button, class) in [
+            (ids!(ontology_show_metadata), RecordClass::Excluded),
+            (ids!(ontology_show_unknown), RecordClass::Unknown),
+        ] {
+            if self.ui.button(cx, button).clicked(actions)
+                && let Some(kind) = self.ontology.selection.kind.clone()
+            {
+                self.open_inventory_filter(
+                    cx,
+                    Filter {
+                        kind: Some(kind),
+                        class,
+                        ..Default::default()
+                    },
+                );
+                return;
+            }
         }
         for (slot, (button, name)) in TOP_BUTTON.iter().zip(TOP_NAME).enumerate() {
             if self.ui.button(cx, button).clicked(actions)
@@ -1339,28 +1434,37 @@ impl App {
             self.open_tag(cx, tag);
             return;
         }
+        let Some(node) = self
+            .ontology
+            .model
+            .as_ref()
+            .and_then(|model| model.kinds.iter().find(|node| node.kind == kind))
+        else {
+            return;
+        };
+        let details = self
+            .ontology
+            .details
+            .get(&kind)
+            .copied()
+            .unwrap_or_default();
+        let Some(mut class) = details.inventory_class(node.resources) else {
+            self.select_ontology_kind(cx, Some(kind));
+            return;
+        };
+        if class == RecordClass::Deployed && self.filter(cx).class == RecordClass::WithoutBenchmarks
+        {
+            class = RecordClass::WithoutBenchmarks;
+        }
         let mut filter = Filter {
-            class: self.filter(cx).class,
+            class,
+            kind: Some(kind),
             ..Default::default()
         };
         if self.tag_mode {
             filter.query = format!("tag:{}", self.tag_query.trim());
         }
-        filter.kind = Some(kind);
         self.open_inventory_filter(cx, filter);
-    }
-
-    fn ontology_kind_counts(&self, cx: &mut Cx) -> Vec<(String, usize)> {
-        let table = self.table(cx);
-        let Some(table) = table.borrow::<ResourceTable>() else {
-            return Vec::new();
-        };
-        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-        for row in table.estate().nodes.iter() {
-            let total = counts.entry(row.kind.clone()).or_insert(0);
-            *total = total.saturating_add(1);
-        }
-        counts.into_iter().collect()
     }
 }
 

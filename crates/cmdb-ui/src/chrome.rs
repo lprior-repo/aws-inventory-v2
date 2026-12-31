@@ -324,13 +324,7 @@ fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
             if class != crate::data::RecordClass::Unknown {
                 control.set_visible(cx, !restricted || class.is_deployment_scope());
             }
-            if class == crate::data::RecordClass::Deployed
-                && state.filter.class.is_deployment_scope()
-            {
-                control.set_text(cx, "✓ Resources");
-            } else {
-                control.set_text(cx, &label);
-            }
+            control.set_text(cx, &label);
         }
     }
     ui.label(cx, ids!(detail_heading)).set_text(
@@ -341,17 +335,8 @@ fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
             "RECORD"
         },
     );
-    ui.label(cx, ids!(overview_class)).set_text(
-        cx,
-        match state.filter.class {
-            crate::data::RecordClass::Deployed | crate::data::RecordClass::WithoutBenchmarks => {
-                "RESOURCES"
-            }
-            crate::data::RecordClass::Excluded => "METADATA",
-            crate::data::RecordClass::Unknown => "UNCLASSIFIED",
-            crate::data::RecordClass::All => "ALL",
-        },
-    );
+    ui.label(cx, ids!(overview_class))
+        .set_text(cx, &state.filter.class.label().to_ascii_uppercase());
     let reset = ui.widget(cx, ids!(all_button));
     reset.set_text(
         cx,

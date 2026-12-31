@@ -277,7 +277,8 @@ impl DagView {
             let (start, end, _, bend) = self.routed_anchors(index, from, to);
             let over_nodes_ok = grid && self.selection.is_some();
             let spot = placements(label.anchor).iter().find_map(|&t| {
-                let centre = self.inside_viewport(curve_point(start, end, bend, t), width, height);
+                let centre =
+                    self.inside_viewport(curve_point(start, end, bend, t), width, height)?;
                 let screen = ScreenBox::centred(centre, width, height);
                 let free = (over_nodes_ok || !self.crowds_node(screen))
                     && !chips
@@ -297,13 +298,13 @@ impl DagView {
         self.relation_chips = chips;
     }
 
-    fn inside_viewport(&self, centre: DVec2, width: f64, height: f64) -> DVec2 {
+    fn inside_viewport(&self, centre: DVec2, width: f64, height: f64) -> Option<DVec2> {
         let inset_x = width * 0.5 + VIEWPORT_PADDING;
         let inset_y = height * 0.5 + VIEWPORT_PADDING;
-        dvec2(
-            clamp_viewport_axis(centre.x, self.rect.pos.x, self.rect.size.x, inset_x),
-            clamp_viewport_axis(centre.y, self.rect.pos.y, self.rect.size.y, inset_y),
-        )
+        Some(dvec2(
+            clamp_viewport_axis(centre.x, self.rect.pos.x, self.rect.size.x, inset_x)?,
+            clamp_viewport_axis(centre.y, self.rect.pos.y, self.rect.size.y, inset_y)?,
+        ))
     }
 
     fn crowds_node(&self, chip: ScreenBox) -> bool {
@@ -329,10 +330,14 @@ impl DagView {
     }
 }
 
-fn clamp_viewport_axis(value: f64, origin: f64, size: f64, inset: f64) -> f64 {
+fn clamp_viewport_axis(value: f64, origin: f64, size: f64, inset: f64) -> Option<f64> {
     let lower = origin + inset;
-    let upper = (origin + size - inset).max(lower);
-    value.clamp(lower, upper)
+    let upper = origin + size - inset;
+    if !value.is_finite() || !lower.is_finite() || !upper.is_finite() {
+        return None;
+    }
+    // Exact-fit labels can round the right endpoint just below the left.
+    Some(value.clamp(lower, upper.max(lower)))
 }
 
 fn chip_caption<'a>(label: &'a EdgeLabel, graph: &DagGraph, detailed_cards: bool) -> &'a str {
@@ -403,11 +408,22 @@ mod tests {
 
     #[test]
     fn exact_fit_with_fractional_origin_has_a_valid_clamp_interval() {
-        assert_eq!(clamp_viewport_axis(200.0, 0.1, 108.0, 54.0), 54.1);
-        assert_eq!(clamp_viewport_axis(-10.0, 0.1, 108.0, 54.0), 54.1);
-        assert_eq!(clamp_viewport_axis(100.0, 10.0, 150.0, 20.0), 100.0);
-        assert_eq!(clamp_viewport_axis(-10.0, 10.0, 150.0, 20.0), 30.0);
-        assert_eq!(clamp_viewport_axis(300.0, 10.0, 150.0, 20.0), 140.0);
+        assert_eq!(clamp_viewport_axis(200.0, 0.1, 108.0, 54.0), Some(54.1));
+        assert_eq!(clamp_viewport_axis(-10.0, 0.1, 108.0, 54.0), Some(54.1));
+        assert_eq!(clamp_viewport_axis(100.0, 10.0, 150.0, 20.0), Some(100.0));
+        assert_eq!(clamp_viewport_axis(-10.0, 10.0, 150.0, 20.0), Some(30.0));
+        assert_eq!(clamp_viewport_axis(300.0, 10.0, 150.0, 20.0), Some(140.0));
+    }
+
+    #[test]
+    fn nonfinite_chip_positions_and_clamp_bounds_are_not_painted() {
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(clamp_viewport_axis(bad, 1.0, 150.0, 20.0), None);
+            assert_eq!(clamp_viewport_axis(50.0, bad, 150.0, 20.0), None);
+            assert_eq!(clamp_viewport_axis(50.0, 1.0, bad, 20.0), None);
+            assert_eq!(clamp_viewport_axis(50.0, 1.0, 150.0, bad), None);
+        }
+        assert_eq!(clamp_viewport_axis(50.0, f64::MAX, f64::MAX, 1.0), None);
     }
 
     #[test]

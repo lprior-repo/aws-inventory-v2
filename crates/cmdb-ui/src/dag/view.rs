@@ -15,6 +15,15 @@ pub const LABEL_FIT_SCALE: f32 = 0.7;
 pub const LARGE_LABEL_FIT_SCALE: f32 = 0.6;
 pub const GRID_FIT_MAX_SCALE: f32 = 1.25;
 
+fn bounded_min_scale(floor: f32) -> f32 {
+    // Explicit Fit passes zero to let the entire neighborhood fit below MIN_SCALE.
+    if floor.is_finite() && floor >= 0.0 {
+        floor.min(MAX_SCALE)
+    } else {
+        MIN_SCALE
+    }
+}
+
 fn bounded_max_scale(max_scale: f32) -> f32 {
     if max_scale.is_nan() {
         MAX_SCALE
@@ -81,7 +90,7 @@ impl ViewTransform {
         let Some(fit) = Self::fit_scale(rect, width, height) else {
             return Self::default();
         };
-        let scale = f64::from(fit.clamp(min_scale.min(MAX_SCALE), MAX_SCALE));
+        let scale = f64::from(fit.clamp(bounded_min_scale(min_scale), MAX_SCALE));
         let content = dvec2(f64::from(width) * scale, f64::from(height) * scale);
         let inset = f64::from(FIT_MARGIN);
         Self {
@@ -162,6 +171,7 @@ impl ViewTransform {
 
     pub fn frame_floored(rect: Rect, bounds: [f32; 4], max_scale: f32, floor: f32) -> Self {
         let framed = Self::frame(rect, bounds, max_scale);
+        let floor = bounded_min_scale(floor);
         if framed.scale >= floor || bounds[2] <= 0.0 || bounds[3] <= 0.0 {
             return framed;
         }
@@ -207,7 +217,7 @@ impl ViewTransform {
     }
 
     pub fn zoomed_within(self, factor: f32, anchor: DVec2, rect: Rect, min_scale: f32) -> Self {
-        let scale = (self.scale * factor).clamp(min_scale.min(MAX_SCALE), MAX_SCALE);
+        let scale = (self.scale * factor).clamp(bounded_min_scale(min_scale), MAX_SCALE);
         self.zoom_to(scale, anchor, rect)
     }
 
@@ -347,6 +357,31 @@ mod tests {
                 ViewTransform::frame(screen(), bounds, expected)
             );
         }
+    }
+
+    #[test]
+    fn invalid_zoom_floors_keep_framing_and_pointer_coordinates_finite() {
+        let bounds = [25.0, 40.0, 20_000.0, 2_000.0];
+        let anchor = dvec2(120.0, 180.0);
+        let start = at(10.0, 20.0);
+        for floor in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1.0] {
+            assert_eq!(
+                ViewTransform::fit_within(screen(), bounds[2], bounds[3], floor),
+                ViewTransform::fit(screen(), bounds[2], bounds[3])
+            );
+            assert_eq!(
+                start.zoomed_within(0.1, anchor, screen(), floor),
+                start.zoomed(0.1, anchor, screen())
+            );
+            assert_eq!(
+                ViewTransform::frame_floored(screen(), bounds, 1.6, floor),
+                ViewTransform::frame(screen(), bounds, 1.6)
+            );
+        }
+        assert_eq!(
+            ViewTransform::frame_floored(screen(), bounds, 1.6, f32::MAX).scale,
+            super::MAX_SCALE
+        );
     }
 
     #[test]

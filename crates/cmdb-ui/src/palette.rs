@@ -111,8 +111,30 @@ impl PaletteItem {
                 kind,
                 shared_id,
                 ..
-            } if *shared_id => format!("{account} {region}  ·  {kind}  ·  {name}  ·  {id}"),
-            PaletteItem::Resource { name, id, .. } => format!("{name}  ·  {id}"),
+            } => {
+                let mut label = String::new();
+                let mut friendly = String::new();
+                if *shared_id {
+                    label.push_str(account.trim());
+                    let region = region.trim();
+                    if !region.is_empty() {
+                        if !label.is_empty() {
+                            label.push(' ');
+                        }
+                        label.push_str(region);
+                    }
+                    cmdb_ui::naming::write_friendly_kind(kind.trim(), &mut friendly);
+                }
+                for part in [friendly.trim(), name.trim(), id.trim()] {
+                    if !part.is_empty() {
+                        if !label.is_empty() {
+                            label.push_str("  ·  ");
+                        }
+                        label.push_str(part);
+                    }
+                }
+                label
+            }
         }
     }
 }

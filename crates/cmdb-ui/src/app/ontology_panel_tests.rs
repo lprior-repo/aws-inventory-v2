@@ -68,6 +68,101 @@ fn action(app: &mut App, cx: &mut Cx, path: &[LiveId]) {
 }
 
 #[test]
+fn versions_drill_into_metadata_and_references_keep_their_links_without_a_dead_end() -> TestResult {
+    use crate::data::RecordClass;
+    use crate::ontology::model::{KindDetails, fold_ontology};
+
+    let (mut cx, mut app) = app()?;
+    let version = "AWS::Lambda::Version";
+    let external = "AWS::Example::External";
+    let model = fold_ontology(
+        [version, external].into_iter().map(|kind| {
+            (
+                kind.into(),
+                "REFERENCES".into(),
+                LAMBDA.into(),
+                "model".into(),
+            )
+        }),
+        &[(LAMBDA.into(), 1)],
+        10,
+    );
+    app.view_mode = ViewMode::Ontology;
+    app.sync_view(&mut cx);
+    app.ontology.details.insert(
+        version.into(),
+        KindDetails {
+            metadata: 3,
+            ..KindDetails::default()
+        },
+    );
+    app.ontology.selection.kind = Some(version.into());
+    app.apply_ontology_event(&mut cx, model, Vec::new(), None);
+    let title = label(&app, &mut cx, ids!(ontology_kind_title));
+    assert!(title.contains("3 metadata records") && !title.contains("0 resources"));
+    assert!(app.ontology.targets.is_empty());
+    assert!(app.ui.widget(&mut cx, ids!(ontology_relations)).visible());
+    queued(&mut app, |app| {
+        app.open_ontology_kind(&mut cx, external.into());
+        assert_eq!(app.view_mode, ViewMode::Ontology);
+        let title = label(app, &mut cx, ids!(ontology_kind_title));
+        assert!(title.contains("Relationship only") && !title.contains("0 resources"));
+        assert!(
+            !app.ui
+                .widget(&mut cx, ids!(ontology_show_inventory))
+                .visible()
+        );
+        action(app, &mut cx, ids!(ontology_relation_row_0));
+        assert!(app.ontology.selection.relation.is_some());
+        app.open_ontology_kind(&mut cx, version.into());
+        assert_eq!(app.view_mode, ViewMode::Table);
+        let filter = app.filter(&mut cx);
+        assert_eq!(filter.class, RecordClass::Excluded);
+        assert_eq!(filter.kind.as_deref(), Some(version));
+        Ok(())
+    })
+}
+
+#[test]
+fn mixed_kind_drills_into_each_class_without_combining_the_totals() -> TestResult {
+    use crate::data::RecordClass;
+    use crate::ontology::model::{KindDetails, fold_ontology};
+
+    for (button, expected) in [
+        (ids!(ontology_show_inventory), RecordClass::Deployed),
+        (ids!(ontology_show_metadata), RecordClass::Excluded),
+        (ids!(ontology_show_unknown), RecordClass::Unknown),
+    ] {
+        let (mut cx, mut app) = app()?;
+        let kind = "AWS::KMS::Key";
+        app.view_mode = ViewMode::Ontology;
+        app.sync_view(&mut cx);
+        app.ontology.details.insert(
+            kind.into(),
+            KindDetails {
+                metadata: 6,
+                unclassified: 1,
+                ..KindDetails::default()
+            },
+        );
+        app.ontology.selection.kind = Some(kind.into());
+        let model = fold_ontology(std::iter::empty(), &[(kind.into(), 8)], 10);
+        app.apply_ontology_event(&mut cx, model, Vec::new(), None);
+        let title = label(&app, &mut cx, ids!(ontology_kind_title));
+        assert!(title.contains("8 resources") && title.contains("6 metadata records"));
+        assert!(title.contains("1 unclassified item"));
+        queued(&mut app, |app| {
+            action(app, &mut cx, button);
+            let filter = app.filter(&mut cx);
+            assert_eq!(filter.class, expected);
+            assert_eq!(filter.kind.as_deref(), Some(kind));
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+#[test]
 fn last_pair_has_distinct_menu_targets_for_identical_display_names() -> TestResult {
     for (path, expected, region, kind) in [
         (ids!(ontology_explore_2), "function-22", "us-east-1", LAMBDA),

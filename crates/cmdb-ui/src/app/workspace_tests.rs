@@ -1367,6 +1367,36 @@ fn overview_counts_deployments_not_versions_or_filtered_graph_nodes() -> TestRes
 }
 
 #[test]
+fn overview_badge_and_checked_control_follow_the_name_filter() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    load(&mut app, &mut cx, vec![row("example")]);
+    click(&mut app, &mut cx, ids!(overview_tab));
+    click(&mut app, &mut cx, ids!(overview_name_toggle));
+    click(&mut app, &mut cx, ids!(overview_normal));
+    assert_eq!(
+        label(&app, &mut cx, ids!(overview_class)),
+        "HIDE AWSI-BENCH-"
+    );
+    assert_eq!(
+        app.ui.button(&mut cx, ids!(overview_normal)).text(),
+        "✓ Hide awsi-bench-"
+    );
+    assert_eq!(
+        app.ui.button(&mut cx, ids!(overview_deployed)).text(),
+        "Resources"
+    );
+    click(&mut app, &mut cx, ids!(overview_normal));
+    assert_eq!(label(&app, &mut cx, ids!(overview_class)), "RESOURCES");
+    assert_eq!(
+        app.ui.button(&mut cx, ids!(overview_deployed)).text(),
+        "✓ Resources"
+    );
+    click(&mut app, &mut cx, ids!(overview_excluded));
+    assert_eq!(label(&app, &mut cx, ids!(overview_class)), "METADATA");
+    Ok(())
+}
+
+#[test]
 fn overview_leaves_an_empty_unclassified_category_without_losing_the_search() -> TestResult {
     use crate::data::RecordClass;
     for already_loaded in [true, false] {

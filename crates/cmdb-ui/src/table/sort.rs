@@ -61,12 +61,17 @@ pub(crate) fn sorted_order(
     let keys: Vec<String> = rows
         .iter()
         .map(|row| {
-            if key == SortKey::Kind {
-                cmdb_ui::naming::write_friendly_kind(&row.kind, &mut kind_label);
-                kind_label.to_lowercase()
-            } else {
-                sort_text(row, key).to_lowercase()
-            }
+            let text: &str = match key {
+                SortKey::Name => cmdb_ui::naming::short_name(&row.name, &row.id),
+                SortKey::Id => &row.id,
+                SortKey::Kind => {
+                    cmdb_ui::naming::write_friendly_kind(&row.kind, &mut kind_label);
+                    &kind_label
+                }
+                SortKey::Region => &row.region,
+                SortKey::Account => &row.account,
+            };
+            text.to_lowercase()
         })
         .collect();
     let text = |index: usize| keys.get(index).map_or("", String::as_str);
@@ -75,16 +80,6 @@ pub(crate) fn sorted_order(
         SortDir::Desc => text(b).cmp(text(a)),
     });
     order
-}
-
-fn sort_text(row: &Row, key: SortKey) -> &str {
-    match key {
-        SortKey::Name => cmdb_ui::naming::short_name(&row.name, &row.id),
-        SortKey::Id => &row.id,
-        SortKey::Kind => &row.kind,
-        SortKey::Region => &row.region,
-        SortKey::Account => &row.account,
-    }
 }
 
 #[cfg(test)]
