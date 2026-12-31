@@ -203,9 +203,6 @@ async fn history(
     cancel: CancellationToken,
     connection: &ReadConnectionArgs,
 ) -> Result<Value, String> {
-    if parse::has_as_of_ms(&arguments) {
-        return render::unavailable_as_of();
-    }
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|error| error.to_string())?;

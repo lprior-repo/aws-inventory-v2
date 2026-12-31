@@ -181,6 +181,7 @@ fn read_trace<'a>(catalog: &'a RuntimeCatalog<'_>, path: &Path) -> Result<TraceM
     let mut input = BufReader::new(super::open_regular(path)?);
     let mut line = String::new();
     let mut remaining = input.get_ref().metadata()?.len();
+    ensure!(remaining <= 1 << 30, "trace exceeds 1 GiB");
     while remaining != 0 {
         line.clear();
         let size = (&mut input)

@@ -77,7 +77,7 @@ impl Listener {
         let next = create_instance(&self.name, &self.owner, false)?;
         let connected = std::mem::replace(&mut *slot, next);
         drop(slot);
-        if pipe_client_user_sid(&connected)? != self.sid {
+        if pipe_client_user_sid(&connected).map_err(|_| Error::Unauthorized)? != self.sid {
             return Err(Error::Unauthorized);
         }
         Ok(connected)

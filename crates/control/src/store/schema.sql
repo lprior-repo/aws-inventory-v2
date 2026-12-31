@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS inventory.fleet_control_jobs (
     submitted_ms bigint NOT NULL DEFAULT (extract(epoch FROM clock_timestamp())*1000)::bigint,
     started_ms bigint,
     finished_ms bigint,
-    error_code text CHECK (octet_length(error_code) <= 64),
+    error_code text CHECK (octet_length(error_code) BETWEEN 1 AND 64),
     report bytea,
     report_hash bytea CHECK (octet_length(report_hash) = 32),
     report_bytes integer NOT NULL DEFAULT 0 CHECK (report_bytes BETWEEN 0 AND 134217728),
@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS inventory.fleet_control_jobs (
     UNIQUE(service,idempotency_key),
     CHECK ((owner IS NULL) = (owner_epoch IS NULL)),
     CHECK ((state = 1) = (owner IS NOT NULL)),
+    CHECK (finished_ms >= started_ms),
     CHECK ((state >= 2) = (finished_ms IS NOT NULL)),
     CHECK ((report IS NULL AND report_hash IS NULL AND report_bytes=0)
         OR (report IS NOT NULL AND report_hash IS NOT NULL AND report_bytes=octet_length(report))),

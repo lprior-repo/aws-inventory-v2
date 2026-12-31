@@ -116,7 +116,7 @@ impl AccountOutcome {
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
-pub struct FleetTotals {
+pub struct FleetCounters {
     pub accounts_complete: u64,
     pub accounts_partial: u64,
     pub accounts_failed: u64,
@@ -136,12 +136,25 @@ pub struct FleetTotals {
     pub api_attempts: u64,
     pub api_retries: u64,
     pub api_throttles: u64,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(transparent)]
+pub struct FleetTotals {
+    counts: FleetCounters,
     #[serde(skip)]
     plan: Option<[u8; 32]>,
     #[serde(skip)]
     recorded: Vec<u64>,
     #[serde(skip)]
     reported: usize,
+}
+
+impl std::ops::Deref for FleetTotals {
+    type Target = FleetCounters;
+    fn deref(&self) -> &Self::Target {
+        &self.counts
+    }
 }
 
 impl FleetTotals {
@@ -159,7 +172,6 @@ impl FleetTotals {
             return Err(Error::PlanMismatch);
         }
 
-        self.plan.get_or_insert(outcome.plan);
         let ordinal = outcome.target.ordinal();
         let word = usize::try_from(ordinal / 64).map_err(|_| Error::Overflow("result bitset"))?;
         let mask = 1_u64
@@ -173,9 +185,9 @@ impl FleetTotals {
             return Err(Error::DuplicateResult);
         }
 
-        let mut next = self.counters();
+        let mut next = self.counts.clone();
         next.accumulate(&outcome.report)?;
-        next.reported = self
+        let reported = self
             .reported
             .checked_add(1)
             .ok_or(Error::Overflow("reported accounts"))?;
@@ -192,40 +204,14 @@ impl FleetTotals {
             .get_mut(word)
             .ok_or(Error::Overflow("result bitset"))?;
         *value |= mask;
-        next.recorded = std::mem::take(&mut self.recorded);
-        *self = next;
+        self.plan = Some(outcome.plan);
+        self.reported = reported;
+        self.counts = next;
         Ok(())
     }
 
     pub fn reported_accounts(&self) -> usize {
         self.reported
-    }
-
-    fn counters(&self) -> Self {
-        Self {
-            accounts_complete: self.accounts_complete,
-            accounts_partial: self.accounts_partial,
-            accounts_failed: self.accounts_failed,
-            accounts_cancelled: self.accounts_cancelled,
-            accounts_timed_out: self.accounts_timed_out,
-            accounts_busy: self.accounts_busy,
-            accounts_contract_mismatch: self.accounts_contract_mismatch,
-            accounts_counts_incomplete: self.accounts_counts_incomplete,
-            rows: self.rows,
-            resource_writes: self.resource_writes,
-            pages: self.pages,
-            scopes_complete: self.scopes_complete,
-            scopes_incomplete: self.scopes_incomplete,
-            incomplete_scopes: self.incomplete_scopes,
-            scopes_incomplete_unclassified: self.scopes_incomplete_unclassified,
-            work_remaining: self.work_remaining,
-            api_attempts: self.api_attempts,
-            api_retries: self.api_retries,
-            api_throttles: self.api_throttles,
-            plan: self.plan,
-            recorded: Vec::new(),
-            reported: 0,
-        }
     }
 
     pub fn is_complete(&self, expected: usize) -> bool {
@@ -235,7 +221,9 @@ impl FleetTotals {
             && self.scopes_incomplete == 0
             && self.work_remaining == 0
     }
+}
 
+impl FleetCounters {
     fn accumulate(&mut self, report: &AccountReport) -> Result<()> {
         let counter = match report.outcome {
             Outcome::Complete => &mut self.accounts_complete,
@@ -469,7 +457,7 @@ targets = [
             .first()
             .ok_or_else(|| Error::Setting("missing test target"))?;
         let mut totals = FleetTotals::default();
-        totals.incomplete_scopes.partial = u64::MAX;
+        totals.counts.incomplete_scopes.partial = u64::MAX;
         let before = totals.clone();
         let outcome = AccountOutcome::new(
             &plan,

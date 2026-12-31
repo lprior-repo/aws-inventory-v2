@@ -155,3 +155,14 @@ fn given_wide_characters_when_rendering_then_separators_align_by_display_width()
         Some("k    | v\n---- | -\n日本 | a\nab   | b\n")
     );
 }
+
+#[test]
+fn reject_mismatched_row_widths() {
+    for row in [vec![], vec![SqlValue::Null, SqlValue::Null]] {
+        let result = SqlResult {
+            columns: vec!["value".into()],
+            rows: vec![row],
+        };
+        assert!(render(&result, 1024).is_err());
+    }
+}

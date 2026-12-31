@@ -150,7 +150,7 @@ impl Listener {
             #[cfg(unix)]
             Self::Unix { listener, uid, .. } => {
                 let (stream, _) = listener.accept().await?;
-                if stream.peer_cred()?.uid() != *uid {
+                if stream.peer_cred().map_err(|_| Error::Unauthorized)?.uid() != *uid {
                     return Err(Error::Unauthorized);
                 }
                 Ok(Stream::Unix(stream))

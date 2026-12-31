@@ -214,6 +214,8 @@ struct ExportRoot {
     fd: std::os::fd::OwnedFd,
     #[cfg(not(unix))]
     path: std::path::PathBuf,
+    #[cfg(windows)]
+    handles: Vec<std::sync::Arc<std::fs::File>>,
 }
 
 impl ExportRoot {
@@ -233,7 +235,9 @@ impl ExportRoot {
         {
             reject_link(path)?;
             Ok(Self {
-                path: path.to_owned(),
+                #[cfg(windows)]
+                handles: vec![std::sync::Arc::new(open_windows(path, true)?)],
+                path: path.canonicalize()?,
             })
         }
     }
@@ -246,6 +250,8 @@ impl ExportRoot {
         #[cfg(not(unix))]
         let mut dir = Self {
             path: self.path.clone(),
+            #[cfg(windows)]
+            handles: self.handles.clone(),
         };
         for component in path.components() {
             let std::path::Component::Normal(name) = component else {
@@ -265,6 +271,9 @@ impl ExportRoot {
             {
                 dir.path.push(name);
                 reject_link(&dir.path)?;
+                #[cfg(windows)]
+                dir.handles
+                    .push(std::sync::Arc::new(open_windows(&dir.path, true)?));
             }
         }
         Ok(dir)
@@ -320,13 +329,39 @@ impl ExportRoot {
         let file = {
             let target = dir.path.join(name);
             reject_link(&target)?;
-            std::fs::File::open(target)?
+            #[cfg(windows)]
+            let file = open_windows(&target, false)?;
+            #[cfg(not(windows))]
+            let file = std::fs::File::open(target)?;
+            file
         };
         if !file.metadata()?.is_file() {
             return Err(std::io::ErrorKind::InvalidInput.into());
         }
         Ok(file)
     }
+}
+
+#[cfg(windows)]
+fn open_windows(path: &Path, directory: bool) -> std::io::Result<std::fs::File> {
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    const BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    let mut options = std::fs::File::options();
+    options.read(true).share_mode(1);
+    if directory {
+        options
+            .access_mode(0x80)
+            .custom_flags(OPEN_REPARSE_POINT | BACKUP_SEMANTICS);
+    } else {
+        options.custom_flags(OPEN_REPARSE_POINT);
+    }
+    let file = options.open(path)?;
+    let meta = file.metadata()?;
+    if meta.file_attributes() & 0x400 != 0 || meta.is_dir() != directory {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    Ok(file)
 }
 
 #[cfg(not(unix))]
