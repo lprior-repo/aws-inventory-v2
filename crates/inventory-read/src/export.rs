@@ -85,6 +85,28 @@ pub struct ExportSummary {
     pub catalog_digest: String,
 }
 
+impl ExportSummary {
+    fn from_observed(
+        options: ExportOptions,
+        rows: u64,
+        bytes: u64,
+        sha256: String,
+        contract: String,
+        catalog_digest: String,
+    ) -> Self {
+        Self {
+            rows,
+            bytes,
+            sha256,
+            mode: options.mode,
+            projection: options.projection,
+            resumed: options.resume,
+            contract,
+            catalog_digest,
+        }
+    }
+}
+
 impl Reader {
     pub async fn export(
         &self,

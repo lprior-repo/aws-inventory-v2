@@ -26,6 +26,58 @@ const LIVE_ROWS: [(&str, usize); 16] = [
     ("p-large", 280_000),
 ];
 
+#[test]
+fn summary_preserves_observed_counts_and_export_metadata() -> TestResult {
+    for (mode, projection, resume, rows, bytes, mode_label, projection_label) in [
+        (
+            ExportMode::Snapshot,
+            ExportProjection::Headers,
+            false,
+            0,
+            97,
+            "snapshot",
+            "headers",
+        ),
+        (
+            ExportMode::Live,
+            ExportProjection::Records,
+            true,
+            7,
+            4096,
+            "live",
+            "records",
+        ),
+    ] {
+        let summary = ExportSummary::from_observed(
+            ExportOptions {
+                mode,
+                projection,
+                resume,
+                ..ExportOptions::default()
+            },
+            rows,
+            bytes,
+            "hash".to_owned(),
+            "contract".to_owned(),
+            "catalog".to_owned(),
+        );
+        assert_eq!(
+            serde_json::to_value(summary)?,
+            serde_json::json!({
+                "rows": rows,
+                "bytes": bytes,
+                "sha256": "hash",
+                "mode": mode_label,
+                "projection": projection_label,
+                "resumed": resume,
+                "contract": "contract",
+                "catalog_digest": "catalog",
+            })
+        );
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn writer_bounds_cbor_items_and_hashes_exact_published_bytes() -> TestResult {
     let directory = tempfile::tempdir()?;
