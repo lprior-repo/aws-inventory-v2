@@ -92,8 +92,21 @@ pub(super) fn install_input(
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?
         .as_nanos();
-    let staged = format!(".catalog-input-{}-{nonce}.tmp", std::process::id());
-    mkdirat(dir, staged.as_str(), Mode::RWXU)?;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let mut retries = 16_usize;
+    let staged = loop {
+        let sequence = NEXT.fetch_add(1, Ordering::Relaxed);
+        let name = format!(
+            ".catalog-input-{}-{nonce}-{sequence}.tmp",
+            std::process::id()
+        );
+        match mkdirat(dir, name.as_str(), Mode::RWXU) {
+            Ok(()) => break name,
+            Err(Errno::EXIST) if retries > 0 => retries = retries.saturating_sub(1),
+            Err(error) => return Err(error.into()),
+        }
+    };
     let install = openat(dir, staged.as_str(), DIR_FLAGS, Mode::empty())
         .map_err(Box::<dyn Error>::from)
         .and_then(|staging| write_staged_input(&staging, dir, name, write));

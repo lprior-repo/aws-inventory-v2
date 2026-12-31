@@ -58,7 +58,10 @@ fn assert_deterministic_witnesses() {
     boundary.push_str(&"0".repeat(255 - boundary.len()));
     boundary.push('Z');
     let accepted = parse_fuzz_expiry(&boundary, true).expect("256-byte expiry");
-    assert_eq!(accepted.expiry(), CertificateExpiryValue::Known(expected_start));
+    assert_eq!(
+        accepted.expiry(),
+        CertificateExpiryValue::Known(expected_start)
+    );
     boundary.insert(255, '0');
     assert!(parse_fuzz_expiry(&boundary, true).is_none());
 
@@ -142,7 +145,10 @@ fn assert_deterministic_witnesses() {
     assert_calendar_projection(&absent_empty, &event);
     assert_eq!(parse_fuzz_expiry("", true), None);
     let mut payload = *b"\x002031-04-05T12:00:00Z2031-04-05T12:00:00Z2031-04-06T12:00:00Z";
-    assert_eq!(exercise_input(&payload), Some(CertificateExpiryValue::Unknown));
+    assert_eq!(
+        exercise_input(&payload),
+        Some(CertificateExpiryValue::Unknown)
+    );
     payload[0] = 1;
     assert_eq!(
         exercise_input(&payload),
@@ -155,11 +161,9 @@ fn assert_deterministic_witnesses() {
 fn assert_empty_expiry_presence_distinction(event: &ScheduledChange) {
     let prefix_timestamp = "2031-04-05T12:00:00Z";
     let prefix = certificate_evidence("prefix", Some(prefix_timestamp.into()));
-    let mut absent = parse_certificate_expiries(vec![
-        prefix,
-        certificate_evidence("missing", None),
-    ])
-    .expect("missing expiry remains representable in a collected batch");
+    let mut absent =
+        parse_certificate_expiries(vec![prefix, certificate_evidence("missing", None)])
+            .expect("missing expiry remains representable in a collected batch");
     assert_eq!(absent.len(), 2);
     let missing = absent.pop().expect("missing expiry record is retained");
     let retained_prefix = absent.pop().expect("valid prefix record is retained");
@@ -181,11 +185,9 @@ fn assert_empty_expiry_presence_distinction(event: &ScheduledChange) {
         })
     );
 
-    let mut recovered = parse_certificate_expiries(vec![certificate_evidence(
-        "recovered-missing",
-        None,
-    )])
-    .expect("a failed collection does not affect later absence");
+    let mut recovered =
+        parse_certificate_expiries(vec![certificate_evidence("recovered-missing", None)])
+            .expect("a failed collection does not affect later absence");
     let recovered_missing = recovered.pop().expect("recovered record is retained");
     assert_eq!(recovered_missing.expiry(), CertificateExpiryValue::Unknown);
     assert_calendar_projection(&recovered_missing, event);

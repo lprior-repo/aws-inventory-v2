@@ -67,7 +67,7 @@ def check(repo, jar, verus, rustc, java):
             shutil.copyfile(cfg, scratch / cfg.name)
         (scratch / "extracted.inc").write_bytes(source[start:end])
         check_tlc(jar, java, scratch)
-        run([rustc, "--edition=2024", "native.rs", "-o", "native"], scratch)
+        run([rustc, "--edition=2024", "-Dwarnings", "native.rs", "-o", "native"], scratch)
         print(run([str(scratch / "native")], scratch, expected="72 scripted combinations passed"), end="", flush=True)
         print(run([str(verus), "adapter_verus.rs"], scratch, env=env, expected="4 verified, 0 errors"), end="", flush=True)
         print(run([sys.executable, "negative.py", str(verus), rustc], scratch,

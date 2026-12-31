@@ -71,7 +71,9 @@ else
     done
     ((runs <= 100)) || fail "--runs must be in 1..=100"
     [[ -f "$collector" && -x "$collector" ]] || fail "collector must be an executable file"
+    [[ ! -L ${work_input%/} ]] || fail "work directory must not be a symlink"
     mkdir -p -- "$work_input"
+    [[ ! -L ${work_input%/} && -O $work_input ]] || fail "work directory must be owned by this user"
     work="$(realpath -- "$work_input")"
     [[ "$work" != / && "$work" != "$repo_root" ]] || fail "work path must be a dedicated empty directory"
     [[ -z "$(find "$work" -mindepth 1 -maxdepth 1 -print -quit)" ]] || fail "work directory must be empty"

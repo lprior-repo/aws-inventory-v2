@@ -121,13 +121,18 @@ pub(super) fn assert_pulumi_export(data: &[u8], root: Option<&Value>, export: &P
         );
         assert!(urns.insert(urn));
         assert_eq!(export.by_urn(urn), Some(resource));
-        let mut parts = urn.strip_prefix("urn:pulumi:").expect("invalid Pulumi URN").splitn(3, "::");
+        let mut parts = urn
+            .strip_prefix("urn:pulumi:")
+            .expect("invalid Pulumi URN")
+            .splitn(3, "::");
         let stack = parts.next();
         let project = parts.next();
         let (Some(stack), Some(project)) = (stack, project) else {
             panic!("accepted Pulumi resource has no stack identity in its URN");
         };
-        let identity = export.stack().expect("live Pulumi resource has no stack identity");
+        let identity = export
+            .stack()
+            .expect("live Pulumi resource has no stack identity");
         assert_eq!(identity.as_str().split_once("::"), Some((stack, project)));
     }
     assert!(projected.next().is_none());
@@ -153,7 +158,10 @@ pub(super) fn seed() {
     let accepted = parse_pulumi_export(VALID_EXPORT).expect("valid Pulumi export was rejected");
     let root = serde_json::from_slice::<Value>(VALID_EXPORT).expect("valid fixture JSON");
     assert_pulumi_export(VALID_EXPORT, Some(&root), &accepted);
-    assert_eq!(accepted.stack().map(|stack| stack.as_str()), Some("dev::proj"));
+    assert_eq!(
+        accepted.stack().map(|stack| stack.as_str()),
+        Some("dev::proj")
+    );
     assert_eq!(accepted.resources().len(), 3);
     let provider = accepted
         .by_urn("urn:pulumi:dev::proj::pulumi:providers:aws::default")
@@ -176,11 +184,16 @@ pub(super) fn seed() {
         .expect("resource without an exported ID was not published");
     assert_eq!(without_id.id(), None);
     assert!(without_id.provider().is_none());
-    assert!(accepted.declarations().map(|resource| resource.urn().key()).eq([
-        "urn:pulumi:dev::proj::pulumi:providers:aws::default",
-        bucket_urn,
-        "urn:pulumi:dev::proj::aws:s3/bucket:Bucket::without-id"
-    ]));
+    assert!(
+        accepted
+            .declarations()
+            .map(|resource| resource.urn().key())
+            .eq([
+                "urn:pulumi:dev::proj::pulumi:providers:aws::default",
+                bucket_urn,
+                "urn:pulumi:dev::proj::aws:s3/bucket:Bucket::without-id"
+            ])
+    );
 
     let empty = parse_pulumi_export(EMPTY_EXPORT).expect("empty Pulumi export was rejected");
     assert!(empty.resources().is_empty());
@@ -210,7 +223,8 @@ pub(super) fn seed() {
         br#"{"version":3,"deployment":{"resources":[],"metadata":{"n":1e400,}}}"#.as_slice(),
         br#"{"version":3,"deployment":{"resources":[],"metadata":{"n":01e400}}}"#.as_slice(),
         br#"{"version":3,"deployment":{"resources":[],"metadata":{"n":1e+}}}"#.as_slice(),
-        br#"{"version":3,"deployment":{"resources":[],"metadata":{"n":1e400,"s":"\x"}}}"#.as_slice(),
+        br#"{"version":3,"deployment":{"resources":[],"metadata":{"n":1e400,"s":"\x"}}}"#
+            .as_slice(),
     ] {
         assert!(json_with_bounded_numbers(malformed).is_err());
         assert!(parse_pulumi_export(malformed).is_err());

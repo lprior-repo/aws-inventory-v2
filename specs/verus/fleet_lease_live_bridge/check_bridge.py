@@ -101,11 +101,10 @@ def main():
         raise ValueError("unexpected pinned Verus binary")
     if hashlib.sha256(verifier.with_name("rust_verify").read_bytes()).hexdigest() != RUST_VERIFY_SHA:
         raise ValueError("unexpected pinned rust_verify binary")
-    verifier_env = dict(os.environ, RUSTUP_HOME=os.environ["VERUS_RUSTUP_HOME"],
-                        RUSTUP_TOOLCHAIN="1.100.1")
+    verifier_env = pins.verus_env(verifier)
     version = checked([str(verifier), "--version"], env=verifier_env)
     if (version.returncode != 0 or "Version: 0.2026.12.06.d8ac11a" not in version.stdout
-            or "1.100.1-x86_64-unknown-linux-gnu" not in version.stdout):
+            or "Toolchain: 1.100.1-" not in version.stdout):
         raise ValueError("unexpected Verus/toolchain version")
     original_model = source(opts.repo, f"{MODEL}/FleetLease.tla")
     config = source(opts.repo, f"{MODEL}/FleetLease.cfg")

@@ -65,7 +65,8 @@ def main():
                 actual=receipts(native)
                 expected=receipts(log)
                 require(len(actual)==len(set(actual))==len(expected)==len(set(expected))==116
-                     and set(actual)==set(expected) and "348 states generated, 232 distinct states found" in log,
+                     and set(actual)==set(expected) and "Model checking completed. No error has been found." in log
+                     and "348 states generated, 232 distinct states found, 0 states left on queue." in log,
                      "native/TLC receipt or coverage mismatch")
         print("116 exact native/TLC/Verus receipts; 232 distinct states; both ambiguity-loss controls rejected.")
 

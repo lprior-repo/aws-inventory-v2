@@ -372,16 +372,13 @@ fn assert_raw_extensions_match(left: &AssessmentJson, right: &AssessmentJson) {
     );
     for (key, raw) in left.raw_extensions() {
         let Some(roundtrip_raw) = right.raw_extension(key) else {
-            assert!(false, "roundtrip extension is missing");
-            return;
+            panic!("roundtrip extension is missing");
         };
         let Ok(left_value) = serde_json::from_str::<Value>(raw.get()) else {
-            assert!(false, "source raw extension must remain valid JSON");
-            return;
+            panic!("source raw extension must remain valid JSON");
         };
         let Ok(right_value) = serde_json::from_str::<Value>(roundtrip_raw.get()) else {
-            assert!(false, "roundtrip raw extension must remain valid JSON");
-            return;
+            panic!("roundtrip raw extension must remain valid JSON");
         };
         assert_eq!(left_value, right_value);
     }
@@ -1198,12 +1195,10 @@ fn exercise(input: &[u8]) {
     };
     assert_decoded_report(&report);
     let Ok(canonical) = report.clone().into_json_string() else {
-        assert!(false, "decoded report must serialize");
-        return;
+        panic!("decoded report must serialize");
     };
     let Ok(roundtrip) = decode(&canonical) else {
-        assert!(false, "serialized decoded report must decode");
-        return;
+        panic!("serialized decoded report must decode");
     };
     assert_decoded_report(&roundtrip);
     assert_reports_match(&report, &roundtrip);
@@ -1211,17 +1206,14 @@ fn exercise(input: &[u8]) {
     let published = publication.republish(text);
     assert_eq!(published.ok(), Some(&report));
     let Some(publication_wire) = publication.published_json() else {
-        assert!(false, "successful publication must expose canonical JSON");
-        return;
+        panic!("successful publication must expose canonical JSON");
     };
     assert_eq!(publication_wire, canonical);
     let Ok(publication_roundtrip) = decode(publication_wire) else {
-        assert!(false, "published canonical report must decode");
-        return;
+        panic!("published canonical report must decode");
     };
     let Some(published) = publication.published() else {
-        assert!(false, "successful publication must retain decoded report");
-        return;
+        panic!("successful publication must retain decoded report");
     };
     assert_reports_match(published, &publication_roundtrip);
     assert!(publication.republish("{").is_err());

@@ -386,11 +386,19 @@ mod oracles {
         assert_eq!(capture.state().serial(), 7);
         assert_eq!(capture.state().lineage(), "mutation-oracle");
         assert_eq!(capture.state().resources().len(), 2);
-        assert_eq!(capture.state().resources()[0].id().map(String::as_str), Some("current"));
-        assert_eq!(capture.state().resources()[0].deposed(), None);
-        assert_eq!(capture.state().resources()[1].id().map(String::as_str), Some("old"));
         assert_eq!(
-            capture.state().resources()[1].deposed().map(|key| key.as_str()),
+            capture.state().resources()[0].id().map(String::as_str),
+            Some("current")
+        );
+        assert_eq!(capture.state().resources()[0].deposed(), None);
+        assert_eq!(
+            capture.state().resources()[1].id().map(String::as_str),
+            Some("old")
+        );
+        assert_eq!(
+            capture.state().resources()[1]
+                .deposed()
+                .map(|key| key.as_str()),
             Some("zzzzzzzz")
         );
         assert_eq!(

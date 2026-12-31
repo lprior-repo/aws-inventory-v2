@@ -52,20 +52,20 @@ with tempfile.TemporaryDirectory(prefix="harness-finish-") as directory:
     java = ["java", "-Xmx192m", "-cp", str(jar), "tlc2.TLC", "-workers", "1"]
     positive = run(java + ["-metadir", "normal", "-config", "normal.cfg", "FinishReceipt"], cwd)
     require("27 states generated, 18 distinct states found" in positive, positive)
-    tuples = re.findall(r'<<"?\s*"?finish-receipt",\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)"\s*>>', positive)
+    tuples = re.findall(r'<<\s*"finish-receipt",\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)"\s*>>', positive)
     model = {"|".join(row) for row in tuples}
     require(len(tuples) == len(model) == 9, positive)
     negative = run(java + ["-metadir", "dropped", "-config", "dropped.cfg", "FinishReceipt"], cwd, want=12)
     require("Invariant Exact is violated" in negative, negative)
     body = source[source.index("fn finish_result<T>"):source.index("\nfn schedule<T>")]
     (cwd / "finish_result.rs").write_text(body)
-    run(["rustc", "--edition=2024", "native.rs", "-o", "native"], cwd)
+    run(["rustc", "--edition=2024", "-Dwarnings", "native.rs", "-o", "native"], cwd)
     require(rows(run([str(cwd / "native")], cwd)) == model, "native/TLC discrepancy")
     mutant = changed(body, '''(Err(error), Err(cleanup)) => Err(HarnessError::invalid(format!(
             "{error}; cleanup failed: {cleanup}",
         ))),''', "(Err(error), Err(_)) => Err(error),")
     (cwd / "finish_result.rs").write_text(mutant)
-    run(["rustc", "--edition=2024", "native.rs", "-o", "native"], cwd)
+    run(["rustc", "--edition=2024", "-Dwarnings", "native.rs", "-o", "native"], cwd)
     mutated = rows(run([str(cwd / "native")], cwd))
     require(len(mutated - model) == 4 and "io|io|io|operation" in mutated, mutated)
     output = run([str(verus), "--compile", "-o", "verified", "verifier.rs"], cwd, env=env)
@@ -73,6 +73,6 @@ with tempfile.TemporaryDirectory(prefix="harness-finish-") as directory:
     require(rows(run([str(cwd / "verified")], cwd)) == model, "compiled Verus/TLC discrepancy")
     (cwd / "mutant.rs").write_text(changed((HERE / "verifier.rs").read_text(), "(1, 3)\n", "(result, 1)\n"))
     failed = run([str(verus), "mutant.rs"], cwd, want=1, env=env)
-    require("postcondition not satisfied" in failed, failed)
+    require("postcondition not satisfied" in failed and re.search(r"\b\d+ verified, 1 errors\b", failed), failed)
     print("9 exact result-kind/display receipts: native, TLC (27 states / 18 distinct), compiled Verus.")
     print("Dropped cleanup error rejected by all three independent checks.")

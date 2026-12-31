@@ -140,7 +140,8 @@ def main():
         (cwd / "RecoveryBridge.cfg").write_text("INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n")
         tlc = run(["java", "-Xmx192m", "-cp", required["TLA2TOOLS_JAR"], "tlc2.TLC",
                    "-workers", "1", "-config", "RecoveryBridge.cfg", "RecoveryBridge.tla"], cwd)
-        require("Model checking completed. No error has been found." in tlc, tlc)
+        require("Model checking completed. No error has been found." in tlc
+                and "2 states generated, 2 distinct states found, 0 states left on queue." in tlc, tlc)
         expected = decode(tlc, r'^<<\s*"recovery",\s*(TRUE|FALSE),\s*(\d+),\s*(\d+),\s*"(\w+)",\s*"(\w+)",\s*"(\w+)"\s*>>$')
         require(native(cwd, SOURCE, boundary=True) == expected, "Rust and TLC recovery tables differ")
         verify(cwd, SOURCE, True, proof, flux)

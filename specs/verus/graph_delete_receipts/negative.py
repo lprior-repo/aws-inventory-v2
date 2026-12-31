@@ -29,7 +29,10 @@ for name, old, new in native:
         tmp = Path(tmp)
         copyfile('native.rs', tmp/'native.rs')
         (tmp/'extracted.inc').write_text(mutate(Path('extracted.inc').read_text(), old, new))
-        subprocess.run([sys.argv[2], '--edition=2024', 'native.rs', '-o', 'native'], cwd=tmp, check=True, timeout=60)
+        compiler = subprocess.run([sys.argv[2], '--edition=2024', '-Dwarnings', 'native.rs', '-o', 'native'],
+                                  cwd=tmp, capture_output=True, text=True, timeout=60)
+        if compiler.returncode:
+            raise SystemExit(f'{name} native compilation failed: {compiler.stdout}{compiler.stderr}')
         r=subprocess.run(['./native'], cwd=tmp, capture_output=True, text=True, timeout=30)
         if r.returncode != 101 or 'assertion `left == right` failed' not in r.stderr:
             raise SystemExit(f'{name} native negative control failed {r.stderr}')

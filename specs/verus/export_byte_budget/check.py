@@ -2,6 +2,7 @@
 from hashlib import sha256
 import json
 import os
+import re
 from pathlib import Path
 import sys
 
@@ -91,7 +92,8 @@ def main():
             mutant.write_text(original.replace(old, new, 1))
             v = run([*verus, str(mutant)], work, venv, 1)
             f = run([*flux, str(mutant), "-o", "mutant.rlib"], work, fenv, 1)
-            if "postcondition not satisfied" not in v or "a postcondition cannot be proved" not in f:
+            if ("postcondition not satisfied" not in v or not re.search(r"\b0 verified, 1 errors\b", v)
+                    or "a postcondition cannot be proved" not in f):
                 raise RuntimeError(v + f)
             print(f"{name}: both verifiers rejected the mutation")
 

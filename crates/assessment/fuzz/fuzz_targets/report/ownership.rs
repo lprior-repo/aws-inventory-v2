@@ -5,11 +5,11 @@ use inventory_assessment::evidence::view::{
     AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
     SectionStatus, ViewBuilder,
 };
-use inventory_assessment::report::csv::field::append_field;
 use inventory_assessment::report::csv::field::FieldError;
+use inventory_assessment::report::csv::field::append_field;
 use inventory_assessment::report::csv::ownership::{
-    MAX_OWNERSHIP_CSV_BYTES, MAX_OWNERSHIP_OWNER_BYTES, OWNERSHIP_CSV_HEADER,
-    OwnershipAssignment, OwnershipCsvError, PrivateExportAuthorization, PrivateExportSelection,
+    MAX_OWNERSHIP_CSV_BYTES, MAX_OWNERSHIP_OWNER_BYTES, OWNERSHIP_CSV_HEADER, OwnershipAssignment,
+    OwnershipCsvError, PrivateExportAuthorization, PrivateExportSelection,
     prepare_private_ownership_export,
 };
 use inventory_assessment::report::delivery::bounds::{BoundsError, OutputLimits, PreparedReport};
@@ -57,13 +57,7 @@ fn prepare_complete_output(
     limits: OutputLimits,
 ) -> Option<PreparedReport> {
     let complete = fixture_view(key, SectionStatus::Complete)?;
-    prepare_private_ownership_export(
-        &complete,
-        &[assignment],
-        authorization(),
-        limits,
-    )
-    .ok()
+    prepare_private_ownership_export(&complete, &[assignment], authorization(), limits).ok()
 }
 
 fn authorization() -> PrivateExportAuthorization {
@@ -94,34 +88,22 @@ fn exercise_adverse_recovery(
     complete_report: &PreparedReport,
     limits: OutputLimits,
 ) {
-    let Some(adverse) = fixture_view(key, SectionStatus::Unavailable) else {
-        return;
-    };
-    let Ok(adverse_report) = prepare_private_ownership_export(
-        &adverse,
-        &[assignment],
-        authorization(),
-        limits,
-    ) else {
-        return;
-    };
-    let Some(adverse_bytes) = adverse_report.file(0) else {
-        return;
-    };
+    let adverse = fixture_view(key, SectionStatus::Unavailable)
+        .expect("valid bounded ownership fixture requires adverse");
+    let adverse_report =
+        prepare_private_ownership_export(&adverse, &[assignment], authorization(), limits)
+            .expect("valid bounded ownership fixture requires adverse_report");
+    let adverse_bytes = adverse_report
+        .file(0)
+        .expect("valid bounded ownership fixture requires adverse_bytes");
     let expected = format!("{OWNERSHIP_CSV_HEADER}i-0abc1234,,{expected_status},unavailable\r\n");
     assert_eq!(adverse_bytes, expected.as_bytes());
 
-    let Some(recovered) = fixture_view(key, SectionStatus::Complete) else {
-        return;
-    };
-    let Ok(recovered_report) = prepare_private_ownership_export(
-        &recovered,
-        &[assignment],
-        authorization(),
-        limits,
-    ) else {
-        return;
-    };
+    let recovered = fixture_view(key, SectionStatus::Complete)
+        .expect("valid bounded ownership fixture requires recovered");
+    let recovered_report =
+        prepare_private_ownership_export(&recovered, &[assignment], authorization(), limits)
+            .expect("valid bounded ownership fixture requires recovered_report");
     assert_eq!(recovered_report.file(0), complete_report.file(0));
 }
 
@@ -148,32 +130,29 @@ pub(super) fn exercise_owner_input(input: &[u8]) {
                 return;
             }
             Err(error) => {
-                assert!(false, "unexpected owner validation failure: {error:?}");
-                return;
+                panic!("unexpected owner validation failure: {error:?}");
             }
         }
     };
-    let Some(complete_report) = prepare_complete_output(&key, assignment, limits) else {
-        return;
-    };
+    let complete_report = prepare_complete_output(&key, assignment, limits)
+        .expect("valid bounded ownership fixture requires complete_report");
     let status = if resolved { "unverified" } else { "unresolved" };
     if resolved {
-        let Some(complete_bytes) = complete_report.file(0) else {
-            return;
-        };
+        let complete_bytes = complete_report
+            .file(0)
+            .expect("valid bounded ownership fixture requires complete_bytes");
         assert_complete_csv(complete_bytes, &owner);
     } else {
-        let Some(complete_bytes) = complete_report.file(0) else {
-            return;
-        };
+        let complete_bytes = complete_report
+            .file(0)
+            .expect("valid bounded ownership fixture requires complete_bytes");
         let expected = format!("{OWNERSHIP_CSV_HEADER}i-0abc1234,,unresolved,complete\r\n");
         assert_eq!(complete_bytes, expected.as_bytes());
     }
     exercise_adverse_recovery(&key, assignment, status, &complete_report, limits);
 
-    let Some(complete) = fixture_view(&key, SectionStatus::Complete) else {
-        return;
-    };
+    let complete = fixture_view(&key, SectionStatus::Complete)
+        .expect("valid bounded ownership fixture requires complete");
     let rejected = prepare_private_ownership_export(
         &complete,
         &[assignment],
@@ -182,9 +161,11 @@ pub(super) fn exercise_owner_input(input: &[u8]) {
     );
     assert!(matches!(
         rejected,
-        Err(inventory_assessment::report::csv::ownership::OwnershipDeliveryError::Bounds(
-            BoundsError::ByteLimitExceeded { .. }
-        )),
+        Err(
+            inventory_assessment::report::csv::ownership::OwnershipDeliveryError::Bounds(
+                BoundsError::ByteLimitExceeded { .. }
+            )
+        ),
     ));
 }
 

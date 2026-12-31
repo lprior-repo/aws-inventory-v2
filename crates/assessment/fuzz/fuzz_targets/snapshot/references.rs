@@ -4,7 +4,7 @@ use inventory_assessment::snapshot::{
         CodecError, Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
         ReferenceSection,
     },
-    s06::{self, RecordOutcome},
+    s06::RecordOutcome,
 };
 use inventory_core::{
     catalog::runtime::RelationTargetMode,
@@ -78,10 +78,7 @@ pub(super) fn reference_replay(data: &[u8]) -> Result<(), Box<dyn std::error::Er
         EndpointEvidence::new(&source_observation, &[]),
         EndpointEvidence::new(&target_observation, &[]),
     ];
-    let changed_entries = [
-        entries[0],
-        EndpointEvidence::new(&changed_observation, &[]),
-    ];
+    let changed_entries = [entries[0], EndpointEvidence::new(&changed_observation, &[])];
     let target = Reference::new(
         ACCOUNT,
         REGION,
@@ -91,14 +88,8 @@ pub(super) fn reference_replay(data: &[u8]) -> Result<(), Box<dyn std::error::Er
         expected,
         &[KIND],
     )?;
-    let outcome = ReferenceOutcome::resolved(
-        from,
-        "links",
-        EdgeSource::Model,
-        target,
-        to,
-        &EVIDENCE_KEYS,
-    )?;
+    let outcome =
+        ReferenceOutcome::resolved(from, "links", EdgeSource::Model, target, to, &EVIDENCE_KEYS)?;
     let outcome_wire = outcome.encode_to_vec()?;
     let section = ReferenceSection::new(vec![outcome])?;
     let (directory, file) = reference_snapshot(&entries, &section)?;
@@ -181,10 +172,7 @@ fn reject_mutated_projection(
     Ok(())
 }
 
-fn observed(
-    endpoint: Endpoint<'_>,
-    text: &str,
-) -> Result<Observation, Box<dyn std::error::Error>> {
+fn observed(endpoint: Endpoint<'_>, text: &str) -> Result<Observation, Box<dyn std::error::Error>> {
     Ok(Observation::new(
         endpoint.resource_key()?,
         scalar_record(ValueRef::Text(text))?,
