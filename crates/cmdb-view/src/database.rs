@@ -55,9 +55,11 @@ impl Database {
         query: impl AsyncFnOnce(&mut pg::Snapshot) -> Result<T, StoreError>,
     ) -> Result<T, ViewError> {
         let mut snapshot = self.inner.snapshot().await?;
-        let result = query(&mut snapshot).await?;
-        snapshot.finish().await?;
-        Ok(result)
+        let result = query(&mut snapshot).await;
+        let finish = snapshot.finish().await;
+        let value = result?;
+        finish?;
+        Ok(value)
     }
 }
 

@@ -137,7 +137,7 @@ pub(super) fn title_lines(
     for (row, line) in lines.iter_mut().take(limit).enumerate() {
         let final_row = row.saturating_add(1) >= limit;
         let fit = measure(text, final_row);
-        if fit.fit == LabelFit::Whole || final_row {
+        if matches!(fit.fit, LabelFit::Whole | LabelFit::Hidden) || final_row {
             if fit.fit != LabelFit::Hidden {
                 *line = Some((text, fit));
             }

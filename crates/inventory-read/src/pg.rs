@@ -129,8 +129,7 @@ impl Database {
         let mut snapshot = self.begin_read_snapshot().await?;
         let supported = sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS(SELECT 1 FROM inventory.metadata
-                           WHERE key='schema_version' AND value=$1),
-                    EXISTS(SELECT 1 FROM inventory.resources)",
+                           WHERE key='schema_version' AND value=$1)",
         )
         .bind(b"14".as_slice())
         .fetch_one(&mut *snapshot.tx)

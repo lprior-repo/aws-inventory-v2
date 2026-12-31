@@ -86,9 +86,9 @@ impl<'a> Search<'a> {
             if self.goal == Goal::Directed(next) && branch > 0 {
                 return (vec![step], false);
             }
-            if groups.insert(relation) {
+            if first.len() < branch && groups.insert(relation) {
                 first.push(step);
-            } else {
+            } else if rest.len() < branch {
                 rest.push(step);
             }
         }

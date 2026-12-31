@@ -1,6 +1,8 @@
 CREATE FUNCTION pg_temp.cbor_text(s text) RETURNS bytea LANGUAGE sql IMMUTABLE AS $$
 SELECT CASE WHEN octet_length(s) < 24 THEN decode(to_hex(96 + octet_length(s)), 'hex')
-            ELSE decode('78' || lpad(to_hex(octet_length(s)), 2, '0'), 'hex') END
+            WHEN octet_length(s) < 256 THEN decode('78' || lpad(to_hex(octet_length(s)), 2, '0'), 'hex')
+            WHEN octet_length(s) < 65536 THEN decode('79' || lpad(to_hex(octet_length(s)), 4, '0'), 'hex')
+            ELSE decode('7a' || lpad(to_hex(octet_length(s)), 8, '0'), 'hex') END
        || convert_to(s, 'UTF8')
 $$;
 

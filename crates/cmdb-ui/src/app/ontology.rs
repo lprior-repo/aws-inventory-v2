@@ -280,6 +280,10 @@ impl App {
             drop(table);
             self.ontology.loading = false;
             self.ontology.model = None;
+            self.ontology.details.clear();
+            self.ontology.directory = None;
+            self.ontology.samples.clear();
+            self.ontology.prune_selection();
             self.ontology.error = Some(format!("Inventory unavailable · {error}"));
             self.sync_ontology(cx);
             return;
@@ -340,8 +344,10 @@ impl App {
             Some(error) => {
                 self.ontology.error = Some(error);
                 self.ontology.model = None;
+                self.ontology.details.clear();
                 self.ontology.directory = None;
                 self.ontology.samples.clear();
+                self.ontology.prune_selection();
             }
             None => {
                 self.ontology.error = None;
@@ -629,11 +635,14 @@ impl App {
             Some(directory.linked(center, &kind).len())
         });
         let title = match (node, linked) {
-            (Some(node), Some(members)) => format!(
-                "{} · {} of {} linked",
-                friendly_kind(&kind),
-                count(members),
-                count(node.resources)
+            (Some(node), Some(members)) => crate::ontology::ui::with_counts(
+                format!(
+                    "{} · {} of {} linked",
+                    friendly_kind(&kind),
+                    count(members),
+                    count(node.resources)
+                ),
+                details,
             ),
             _ => node.map_or_else(|| kind.clone(), |node| kind_title(node, details)),
         };
@@ -724,9 +733,11 @@ impl App {
                 }
                 let description = if members {
                     "Choose a resource to explore its connections."
-                } else if details.metadata > 0 {
+                } else if resources > 0 && (details.metadata > 0 || details.unclassified > 0) {
+                    "The deployed resource count excludes metadata and unclassified items."
+                } else if resources == 0 && details.metadata > 0 {
                     "Metadata includes versions, settings and defaults. These aren’t separate deployed resources."
-                } else if details.unclassified > 0 {
+                } else if resources == 0 && details.unclassified > 0 {
                     "CMDB couldn’t tell whether these items are Resources or Metadata."
                 } else if resources == 0 && details.unreadable > 0 {
                     "These records couldn’t be read. Their resource count is unknown."

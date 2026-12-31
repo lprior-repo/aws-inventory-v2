@@ -375,9 +375,7 @@ fn validate_report_counts(
         sum.checked_add(count).ok_or(StoreError::StoredRow)
     })?;
     let listed = u64::try_from(listed_scopes).map_err(|_| StoreError::StoredRow)?;
-    if known_outcomes != total_scopes
-        || matching_scopes > total_scopes
-        || listed > matching_scopes
+    if known_outcomes != total_scopes || matching_scopes > total_scopes || listed > matching_scopes
     {
         return Err(StoreError::StoredRow);
     }
