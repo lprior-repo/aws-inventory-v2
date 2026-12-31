@@ -1,6 +1,7 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+use crate::finance::account_allocation::exact_signed_sum;
 use crate::finance::bill::BillKey;
 use crate::prices::p01::decision::checked_sum;
 use crate::prices::p01::{Currency, Money, PriceError};
@@ -148,70 +149,69 @@ pub(super) fn include_line(
     })
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => requires
-    key_totals_conserve(key),
-    ensures currency_totals_conserve(result, graph_complete),
-))]
-fn first_currency_total(
-    key: BillKeyCoverage<'_>,
-    graph_complete: bool,
-) -> AttributionCoverageTotals {
-    AttributionCoverageTotals {
-        state: attribution_state_for(
-            graph_complete,
-            key.evidence.observed_lines,
-            key.evidence.unresolved_lines,
-        ),
-        evidence: key.evidence,
-        currency: key.observed.currency(),
-        observed: key.observed,
-        matched: key.matched,
-        unresolved: key.unresolved,
-    }
+#[cfg_attr(inventory_verus, verifier::external_body)]
+fn exact_currency_amounts(
+    keys: &[BillKeyCoverage<'_>],
+    currency: Currency,
+) -> Result<(i128, i128, i128), AttributionCoverageError> {
+    let exact = |amount: fn(&BillKeyCoverage<'_>) -> Money| {
+        exact_signed_sum(
+            keys.iter()
+                .filter(|key| key.observed.currency() == currency)
+                .map(|key| amount(key).scaled_units()),
+        )
+        .ok_or(AttributionCoverageError::Amount(PriceError::Overflow))
+    };
+    Ok((
+        exact(|key| key.observed)?,
+        exact(|key| key.matched)?,
+        exact(|key| key.unresolved)?,
+    ))
+}
+
+#[cfg_attr(inventory_verus, verifier::external_body)]
+fn currency_evidence(
+    keys: &[BillKeyCoverage<'_>],
+    currency: Currency,
+) -> Result<AttributionCoverageEvidence, AttributionCoverageError> {
+    keys.iter()
+        .filter(|key| key.observed.currency() == currency)
+        .try_fold(AttributionCoverageEvidence::default(), |total, key| {
+            Some(AttributionCoverageEvidence {
+                observed_lines: total
+                    .observed_lines
+                    .checked_add(key.evidence.observed_lines)?,
+                matched_lines: total
+                    .matched_lines
+                    .checked_add(key.evidence.matched_lines)?,
+                unresolved_lines: total
+                    .unresolved_lines
+                    .checked_add(key.evidence.unresolved_lines)?,
+            })
+        })
+        .ok_or(AttributionCoverageError::InconsistentReport)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => requires
-    currency_totals_conserve(total, graph_complete),
-    key_totals_conserve(key),
-    total.currency == key.observed.currency(),
-    ensures result.is_ok() ==> currency_totals_conserve(result->Ok_0, graph_complete),
-    ensures result.is_ok() ==> result->Ok_0.observed.scaled_units() as int
-        == total.observed.scaled_units() as int + key.observed.scaled_units() as int,
-    ensures result.is_ok() ==> result->Ok_0.matched.scaled_units() as int
-        == total.matched.scaled_units() as int + key.matched.scaled_units() as int,
-    ensures result.is_ok() ==> result->Ok_0.unresolved.scaled_units() as int
-        == total.unresolved.scaled_units() as int + key.unresolved.scaled_units() as int,
-    ensures result.is_ok() ==> result->Ok_0.evidence.observed_lines
-        == total.evidence.observed_lines + key.evidence.observed_lines,
-    ensures result.is_ok() ==> result->Ok_0.evidence.matched_lines
-        == total.evidence.matched_lines + key.evidence.matched_lines,
-    ensures result.is_ok() ==> result->Ok_0.evidence.unresolved_lines
-        == total.evidence.unresolved_lines + key.evidence.unresolved_lines,
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_ok() ==> currency_totals_conserve(result->Ok_0, graph_complete),
 ))]
-fn include_currency_total(
-    total: AttributionCoverageTotals,
-    key: BillKeyCoverage<'_>,
+fn currency_total(
+    keys: &[BillKeyCoverage<'_>],
+    currency: Currency,
     graph_complete: bool,
 ) -> Result<AttributionCoverageTotals, AttributionCoverageError> {
-    let evidence = AttributionCoverageEvidence {
-        observed_lines: total
-            .evidence
-            .observed_lines
-            .checked_add(key.evidence.observed_lines)
-            .ok_or(AttributionCoverageError::InconsistentReport)?,
-        matched_lines: total
-            .evidence
-            .matched_lines
-            .checked_add(key.evidence.matched_lines)
-            .ok_or(AttributionCoverageError::InconsistentReport)?,
-        unresolved_lines: total
-            .evidence
-            .unresolved_lines
-            .checked_add(key.evidence.unresolved_lines)
-            .ok_or(AttributionCoverageError::InconsistentReport)?,
-    };
+    let evidence = currency_evidence(keys, currency)?;
+    let (observed, matched, unresolved) = exact_currency_amounts(keys, currency)?;
+    if !amount_totals_conserve(matched, unresolved, observed)
+        || !line_counts_conserve(
+            evidence.matched_lines,
+            evidence.unresolved_lines,
+            evidence.observed_lines,
+        )
+    {
+        return Err(AttributionCoverageError::InconsistentReport);
+    }
     Ok(AttributionCoverageTotals {
         state: attribution_state_for(
             graph_complete,
@@ -219,10 +219,10 @@ fn include_currency_total(
             evidence.unresolved_lines,
         ),
         evidence,
-        currency: total.currency,
-        observed: sum(total.observed, key.observed)?,
-        matched: sum(total.matched, key.matched)?,
-        unresolved: sum(total.unresolved, key.unresolved)?,
+        currency,
+        observed: Money::new(observed, currency),
+        matched: Money::new(matched, currency),
+        unresolved: Money::new(unresolved, currency),
     })
 }
 
@@ -263,19 +263,12 @@ pub(super) fn aggregate_totals(
                 .checked_add(1)
                 .ok_or(AttributionCoverageError::InconsistentReport)?;
         }
-        if total_index < totals.len() {
-            let total = *totals
-                .get(total_index)
-                .ok_or(AttributionCoverageError::InconsistentReport)?;
-            let updated = include_currency_total(total, key, graph_complete)?;
-            *totals
-                .get_mut(total_index)
-                .ok_or(AttributionCoverageError::InconsistentReport)? = updated;
-        } else {
+        if total_index == totals.len() {
+            let total = currency_total(keys, currency, graph_complete)?;
             totals
                 .try_reserve(1)
                 .map_err(|_| AttributionCoverageError::AllocationFailure)?;
-            totals.push(first_currency_total(key, graph_complete));
+            totals.push(total);
         }
         key_index = key_index
             .checked_add(1)

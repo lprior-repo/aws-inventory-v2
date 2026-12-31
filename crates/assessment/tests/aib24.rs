@@ -989,6 +989,28 @@ fn finance_compute_report_preserves_signed_net_across_compute_keys() -> Result<(
         let report = FinanceAttributionReport::from_compute_spend(&spend)?;
         require_eq(report.observed_lines(), 3, "observed lines retained")?;
         require_eq(report.unresolved_lines(), 3, "unresolved lines retained")?;
+
+        let mut builder = ViewBuilder::new();
+        builder.publish_compute_finance_attribution(&spend)?;
+        let decoded = decode_assessment_json(&encode_assessment_json(&builder.finish())?)?;
+        let published = decoded
+            .compute_finance_attribution()
+            .ok_or("signed compute attribution missing")?;
+        let total = json_pointer(published, &["totals"])?
+            .as_array()
+            .and_then(|totals| totals.first())
+            .ok_or("signed compute total missing")?;
+        require_eq(json_str(total, &["state"])?, "partial", "unresolved state")?;
+        require_eq(
+            json_str(total, &["observed_scaled_units"])?,
+            "1",
+            "published observed net",
+        )?;
+        require_eq(
+            json_str(total, &["unresolved_scaled_units"])?,
+            "1",
+            "published unresolved net",
+        )?;
     }
     Ok(())
 }

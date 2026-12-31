@@ -188,7 +188,8 @@ AssessCommitmentCharge(call) ==
         evidence == Assessment(component,
                                row.amount_scaled,
                                row.currency,
-                               UtilizationEvidence(call.utilization_metadata))
+                               IF component = "Unclassified" THEN NoUtilization
+                               ELSE UtilizationEvidence(call.utilization_metadata))
     IN IF ~ValidReservationEvidence(row)
        THEN Rejected("InvalidReservationArn", evidence, row.row_number, row.line_item_type)
        ELSE IF component = "Unclassified"
