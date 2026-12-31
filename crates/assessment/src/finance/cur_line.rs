@@ -11,6 +11,7 @@ pub const MAX_AMOUNT_BYTES: usize = 128;
 #[cfg_attr(inventory_verus, verus_verify)]
 pub const MAX_IDENTITY_BYTES: usize = 4096;
 
+pub(crate) use decision::month_valid;
 pub use decision::{MAX_CUR_BATCH_ROWS, RawCurLine};
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -249,6 +250,12 @@ impl<'a> CurLine<'a> {
     }
 }
 
+pub(super) enum PeriodLabel {
+    Required,
+    // Report-generated trend months have numeric coordinates but no borrowed label.
+    Optional,
+}
+
 impl<'a> BillingPeriod<'a> {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
@@ -267,6 +274,13 @@ impl<'a> BillingPeriod<'a> {
             year,
             month,
         })
+    }
+
+    pub(super) fn is_canonical(self, label: PeriodLabel) -> bool {
+        if self.raw.is_empty() && matches!(label, PeriodLabel::Optional) {
+            return month_valid(self.year, self.month);
+        }
+        decision::period_parts(self.raw.as_bytes()) == Some((self.year, self.month))
     }
 
     pub const fn as_str(&self) -> &'a str {

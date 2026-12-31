@@ -3,7 +3,9 @@ mod decision;
 pub(crate) mod encode;
 mod structure;
 
-use content::{pdf_resource_id, pdf_text, push_line, push_wrapped, push_wrapped_prefixed};
+use content::{
+    pdf_resource_id, pdf_text, push_composed, push_line, push_wrapped, push_wrapped_normalized,
+};
 use encode::{encode_document, paginate};
 use std::fmt::Write as FmtWrite;
 use std::path::Path;
@@ -266,7 +268,7 @@ fn append_appendix(lines: &mut Vec<String>, appendix: &ReportAppendix) -> Result
         push_line(lines, "")?;
         push_line(lines, heading)?;
         for line in body {
-            if line.trim().is_empty() {
+            if line.trim_matches(' ').is_empty() {
                 push_line(lines, "")?;
             } else {
                 push_wrapped(lines, line)?;
@@ -497,7 +499,7 @@ fn push_field(
     field: &'static str,
 ) -> Result<(), PdfError> {
     let value = pdf_text(value, field)?;
-    push_wrapped_prefixed(lines, label, &value)
+    push_wrapped_normalized(lines, &value, label)
 }
 
 fn append_coverage(
@@ -619,7 +621,7 @@ fn append_resource_rows(
             })?;
         bounded_input(id, "resource.id")?;
         let evidence = evidence_availability(value)?;
-        push_wrapped(
+        push_composed(
             lines,
             &format!(
                 "  Resource {}: eligible {:?}; observed {}; evidence {evidence}",
@@ -644,7 +646,7 @@ fn append_resource_rows(
             })?;
         bounded_input(id, "resource.id")?;
         let evidence = evidence_availability(value)?;
-        push_wrapped(
+        push_composed(
             lines,
             &format!(
                 "  Evidence link for resource {}: evidence {evidence}",
@@ -739,8 +741,9 @@ fn append_scope_explanation(
         .ok_or(PdfError::MalformedField {
             field: "scope_explanation.explanation",
         })?;
+    let outcome = pdf_text(outcome, "scope_explanation.outcome")?;
     let text = safe_byte_text(explanation, "scope_explanation.explanation")?;
-    push_wrapped(lines, &format!("  Scope explanation ({outcome}): {text}"))
+    push_composed(lines, &format!("  Scope explanation ({outcome}): {text}"))
 }
 
 fn safe_byte_text(values: &[serde_json::Value], field: &'static str) -> Result<String, PdfError> {
@@ -946,7 +949,7 @@ fn append_finding(lines: &mut Vec<String>, finding: &FindingLine<'_>) -> Result<
     let reason = pdf_text(finding.reason, "finding.reason")?;
     let next = pdf_text(finding.next_action, "next_action")?;
     let evidence = evidence_availability(finding.safe_value)?;
-    push_wrapped(
+    push_composed(
         lines,
         &format!(
             "Finding {} (rank {}) for resource {}: rule {}; coverage {}; reason {}; next action {}; evidence {}",

@@ -12,6 +12,7 @@ use crate::finance::annualized_cost::{
 use crate::finance::attribution_coverage::{AttributionCoverageState, attribution_state_for};
 use crate::finance::bill::{BillCalculationStatus, BillEvidenceQualification};
 use crate::finance::cost_trend::TrendScope;
+use crate::finance::cur_line::{month_from_ordinal, month_ordinal, month_valid};
 use crate::finance::gpu_sagemaker_spend::{
     ComputeProduct, classify_codes, compute_service_code, gpu_usage_product_code,
     known_compute_service_code,
@@ -203,32 +204,37 @@ fn validate_keys(
     Ok(counts)
 }
 
+fn valid_usage_account(object: &Map<String, Value>) -> bool {
+    match object.get("usage_account") {
+        Some(Value::Null) => true,
+        Some(Value::String(account)) => !account.is_empty(),
+        _ => false,
+    }
+}
+
+fn period_parts(
+    object: &Map<String, Value>,
+    year_field: &str,
+    month_field: &str,
+) -> Option<(u16, u8)> {
+    let year = u16::try_from(object.get(year_field)?.as_u64()?).ok()?;
+    let month = u8::try_from(object.get(month_field)?.as_u64()?).ok()?;
+    month_valid(year, month).then_some((year, month))
+}
+
 fn validate_key(key: &Map<String, Value>, graph_coverage: Option<&str>) -> Result<(), JsonError> {
     for field in ["payer_account", "region", "service", "usage"] {
         required_string(key, field)?;
     }
-    if !matches!(
-        key.get("usage_account"),
-        Some(Value::Null | Value::String(_))
-    ) {
+    if !valid_usage_account(key) {
         return Err(JsonError::InvalidField("finance_attribution.usage_account"));
     }
-    let year = key
-        .get("period_year")
-        .and_then(Value::as_u64)
-        .and_then(|year| u16::try_from(year).ok());
-    let month = key
-        .get("period_month")
-        .and_then(Value::as_u64)
-        .and_then(|month| u8::try_from(month).ok())
-        .filter(|month| (1..=12).contains(month));
     let currency = required_string(key, "currency")?;
     let resource = key
         .get("resource_id")
         .ok_or(JsonError::InvalidField("finance_attribution.resource_id"))?;
     let state = required_string(key, "state")?;
-    if year.is_none_or(|year| year == 0)
-        || month.is_none()
+    if period_parts(key, "period_year", "period_month").is_none()
         || currency.len() != 3
         || !currency.bytes().all(|byte| byte.is_ascii_uppercase())
         || !(resource.is_null() || resource.is_string())
@@ -921,12 +927,15 @@ fn validate_scope(scope: &Map<String, Value>) -> Result<(), JsonError> {
     for field in ["payer_account", "region", "service", "usage"] {
         required_string(scope, field)?;
     }
-    for field in ["usage_account", "resource_id"] {
-        if !matches!(scope.get(field), Some(Value::Null | Value::String(_))) {
-            return Err(JsonError::InvalidField(
-                "finance_attribution.annualization.scope",
-            ));
-        }
+    if !valid_usage_account(scope)
+        || !matches!(
+            scope.get("resource_id"),
+            Some(Value::Null | Value::String(_))
+        )
+    {
+        return Err(JsonError::InvalidField(
+            "finance_attribution.annualization.scope",
+        ));
     }
     if !matches!(required_string(scope, "currency")?, "USD" | "EUR") {
         return Err(JsonError::InvalidField(
@@ -986,45 +995,22 @@ fn validate_observed_window(
     keys: &[Value],
 ) -> Result<([(i128, i128); 12], i128), JsonError> {
     let mut periods = [(0, FX_SCALE); 12];
-    let (start_year, start_month) = window_period(window, "start_year", "start_month")?;
-    let (end_year, end_month) = window_period(window, "end_year", "end_month")?;
     let window_error = || JsonError::InvalidField("finance_attribution.annualization.window");
-    let start = start_year
-        .checked_mul(12)
-        .and_then(|value| {
-            start_month
-                .checked_sub(1)
-                .and_then(|month| value.checked_add(month))
-        })
-        .ok_or_else(window_error)?;
-    let end = end_year
-        .checked_mul(12)
-        .and_then(|value| {
-            end_month
-                .checked_sub(1)
-                .and_then(|month| value.checked_add(month))
-        })
-        .ok_or_else(window_error)?;
-    if end < start
-        || end.checked_sub(start).and_then(|span| span.checked_add(1)) != Some(u32::from(months))
-    {
+    let ordinal = |year_field: &str, month_field: &str| {
+        period_parts(window, year_field, month_field)
+            .and_then(|(year, month)| month_ordinal(year, month))
+            .ok_or_else(window_error)
+    };
+    let start = ordinal("start_year", "start_month")?;
+    let end = ordinal("end_year", "end_month")?;
+    if end.checked_sub(start).and_then(|span| span.checked_add(1)) != Some(u32::from(months)) {
         return Err(window_error());
     }
-    for offset in 0..u32::from(months) {
-        let period = start.checked_add(offset).ok_or_else(window_error)?;
-        let year = period.checked_div(12).ok_or_else(window_error)?;
-        let month = period
-            .checked_rem(12)
-            .and_then(|remainder| remainder.checked_add(1))
-            .ok_or_else(window_error)?;
-        let slot =
-            periods
-                .get_mut(usize::try_from(offset).map_err(|_| {
-                    JsonError::InvalidField("finance_attribution.annualization.window")
-                })?)
-                .ok_or(JsonError::InvalidField(
-                    "finance_attribution.annualization.window",
-                ))?;
+    let observed_periods = periods
+        .get_mut(..usize::from(months))
+        .ok_or_else(window_error)?;
+    for (slot, period) in observed_periods.iter_mut().zip(start..=end) {
+        let (year, month) = month_from_ordinal(period).ok_or_else(window_error)?;
         let mut matched: Option<&Map<String, Value>> = None;
         for key in keys {
             let Some(object) = key.as_object() else {
@@ -1058,9 +1044,6 @@ fn validate_observed_window(
         let observed = signed_amount(key, "observed_scaled_units")?;
         *slot = (observed, FX_SCALE);
     }
-    let observed_periods = periods
-        .get(..usize::from(months))
-        .ok_or_else(window_error)?;
     let observed_total = exact_signed_sum(observed_periods.iter().map(|(amount, _)| *amount))
         .ok_or(JsonError::InvalidField(
             "finance_attribution.annualization.amount",
@@ -1070,11 +1053,10 @@ fn validate_observed_window(
 
 #[cfg(test)]
 mod observed_window_tests {
-    use super::{JsonError, Value, json, validate_observed_window};
+    use super::{JsonError, Map, Value, json, validate_observed_window};
 
-    #[test]
-    fn observed_months_use_the_exact_signed_net() -> Result<(), JsonError> {
-        let scope = json!({
+    fn scope() -> Value {
+        json!({
             "payer_account": "123456789012",
             "usage_account": "123456789012",
             "region": "us-east-1",
@@ -1082,7 +1064,62 @@ mod observed_window_tests {
             "usage": "Usage",
             "resource_id": "resource",
             "currency": "USD",
-        });
+        })
+    }
+
+    fn observed_key(scope: &Map<String, Value>, year: u64, month: u8, amount: i128) -> Value {
+        let mut key = scope.clone();
+        key.insert("period_year".into(), json!(year));
+        key.insert("period_month".into(), json!(month));
+        key.insert("state".into(), json!("complete"));
+        key.insert("observed_scaled_units".into(), json!(amount.to_string()));
+        Value::Object(key)
+    }
+
+    #[test]
+    fn observed_window_rejects_noncanonical_years_even_with_matching_keys() -> Result<(), JsonError>
+    {
+        let scope = scope();
+        let scope = scope.as_object().ok_or(JsonError::InvalidField("scope"))?;
+        for ((start_year, start_month), (end_year, end_month), valid) in [
+            ((0, 1), (0, 2), false),
+            ((0, 12), (1, 1), false),
+            ((1, 1), (1, 2), true),
+            ((9998, 12), (9999, 1), true),
+            ((9999, 11), (9999, 12), true),
+            ((9999, 12), (10000, 1), false),
+            ((10000, 1), (10000, 2), false),
+            ((u64::from(u32::MAX), 12), (u64::MAX, 1), false),
+        ] {
+            let window = json!({
+                "start_year": start_year, "start_month": start_month,
+                "end_year": end_year, "end_month": end_month,
+            });
+            let window = window
+                .as_object()
+                .ok_or(JsonError::InvalidField("window"))?;
+            let keys = [
+                observed_key(scope, start_year, start_month, 1),
+                observed_key(scope, end_year, end_month, 1),
+            ];
+            let result = validate_observed_window(window, 2, scope, &keys);
+            if valid {
+                assert_eq!(result?.1, 2);
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(JsonError::InvalidField(
+                        "finance_attribution.annualization.window"
+                    ))
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn observed_months_use_the_exact_signed_net() -> Result<(), JsonError> {
+        let scope = scope();
         let scope = scope.as_object().ok_or(JsonError::InvalidField("scope"))?;
         let window = json!({
             "start_year": 2026, "start_month": 1,
@@ -1091,14 +1128,7 @@ mod observed_window_tests {
         let window = window
             .as_object()
             .ok_or(JsonError::InvalidField("window"))?;
-        let key = |month: u8, amount: i128| {
-            let mut value = scope.clone();
-            value.insert("period_year".into(), json!(2026));
-            value.insert("period_month".into(), json!(month));
-            value.insert("state".into(), json!("complete"));
-            value.insert("observed_scaled_units".into(), json!(amount.to_string()));
-            Value::Object(value)
-        };
+        let key = |month, amount| observed_key(scope, 2026, month, amount);
         let max = i128::MAX;
         let keys = [key(1, max), key(2, 1), key(3, -max)];
         let (_, net) = validate_observed_window(window, 3, scope, &keys)?;
@@ -1109,29 +1139,6 @@ mod observed_window_tests {
         assert!(validate_observed_window(window, 3, scope, &missing).is_err());
         Ok(())
     }
-}
-
-fn window_period(
-    window: &Map<String, Value>,
-    year_field: &'static str,
-    month_field: &'static str,
-) -> Result<(u32, u32), JsonError> {
-    let year = window
-        .get(year_field)
-        .and_then(Value::as_u64)
-        .and_then(|year| u32::try_from(year).ok())
-        .ok_or(JsonError::InvalidField(
-            "finance_attribution.annualization.window",
-        ))?;
-    let month = window
-        .get(month_field)
-        .and_then(Value::as_u64)
-        .and_then(|month| u32::try_from(month).ok())
-        .filter(|month| (1..=12).contains(month))
-        .ok_or(JsonError::InvalidField(
-            "finance_attribution.annualization.window",
-        ))?;
-    Ok((year, month))
 }
 
 fn key_scope_matches(key: &Value, scope: &Map<String, Value>) -> bool {
@@ -1151,13 +1158,12 @@ fn key_scope_matches(key: &Value, scope: &Map<String, Value>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        FinanceAttributionKey, JsonError, Value, attribution_state_for, key_json, validate_key,
+        FinanceAttributionKey, JsonError, Value, attribution_state_for, json, key_json,
+        validate_key, validate_scope,
     };
 
-    #[test]
-    fn optional_usage_account_round_trips_without_accepting_invalid_fields() -> Result<(), JsonError>
-    {
-        let mut key = FinanceAttributionKey {
+    fn attribution_key() -> FinanceAttributionKey<'static> {
+        FinanceAttributionKey {
             payer_account: "123456789012",
             usage_account: None,
             region: "us-east-1",
@@ -1175,26 +1181,58 @@ mod tests {
             observed: 1,
             matched: 0,
             unresolved: 1,
-        };
-        let encoded = key_json(&key);
-        let mut object = encoded
-            .as_object()
-            .cloned()
+        }
+    }
+
+    #[test]
+    fn attribution_keys_require_canonical_years_and_months() -> Result<(), JsonError> {
+        let mut encoded = key_json(&attribution_key());
+        let object = encoded
+            .as_object_mut()
+            .ok_or(JsonError::InvalidField("finance_attribution.key"))?;
+        for (year, month, valid) in [
+            (1_u64, 1, true),
+            (9999, 12, true),
+            (0, 12, false),
+            (10000, 1, false),
+            (u64::MAX, 1, false),
+            (2026, 0, false),
+            (2026, 13, false),
+        ] {
+            object.insert("period_year".into(), json!(year));
+            object.insert("period_month".into(), json!(month));
+            assert_eq!(validate_key(object, Some("complete")).is_ok(), valid);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn optional_usage_account_round_trips_without_accepting_invalid_fields() -> Result<(), JsonError>
+    {
+        let mut key = attribution_key();
+        let mut encoded = key_json(&key);
+        let object = encoded
+            .as_object_mut()
             .ok_or(JsonError::InvalidField("finance_attribution.key"))?;
         assert_eq!(object.get("usage_account"), Some(&Value::Null));
-        assert!(validate_key(&object, Some("complete")).is_ok());
+        validate_key(object, Some("complete"))?;
+        validate_scope(object)?;
         object.remove("usage_account");
-        assert!(validate_key(&object, Some("complete")).is_err());
-        object.insert("usage_account".into(), Value::Bool(false));
-        assert!(validate_key(&object, Some("complete")).is_err());
+        assert!(validate_key(object, Some("complete")).is_err());
+        assert!(validate_scope(object).is_err());
+        for invalid in [Value::Bool(false), json!("")] {
+            object.insert("usage_account".into(), invalid);
+            assert!(validate_key(object, Some("complete")).is_err());
+            assert!(validate_scope(object).is_err());
+        }
 
         key.usage_account = Some("123456789012");
         let encoded = key_json(&key);
-        assert!(
-            encoded
-                .as_object()
-                .is_some_and(|object| { validate_key(object, Some("complete")).is_ok() })
-        );
+        let object = encoded
+            .as_object()
+            .ok_or(JsonError::InvalidField("finance_attribution.key"))?;
+        validate_key(object, Some("complete"))?;
+        validate_scope(object)?;
         Ok(())
     }
 }

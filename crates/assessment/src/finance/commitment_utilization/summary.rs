@@ -1,6 +1,5 @@
 use super::{
-    CommitmentComponent, CommitmentUtilization, CommitmentUtilizationOutcome,
-    PartialCommitmentUtilization, UnknownUtilizationReason, UtilizationWindow,
+    CommitmentComponent, CommitmentUtilizationOutcome, UnknownUtilizationReason, UtilizationWindow,
     assess_commitment_utilization,
 };
 use crate::finance::account_allocation::exact_signed_sum;
@@ -60,6 +59,11 @@ record! {
 #[derive(Default)]
 struct PendingSignedTotals {
     commitment: Vec<Money>,
+    complete_committed: Vec<Money>,
+    complete_utilized: Vec<Money>,
+    complete_unused: Vec<Money>,
+    partial_observed_committed: Vec<Money>,
+    partial_observed_utilized: Vec<Money>,
     unavailable: Vec<Money>,
     unknown: Vec<PendingUnknownTotal>,
 }
@@ -127,8 +131,14 @@ impl CommitmentUtilizationSummary {
         pending: &mut PendingSignedTotals,
     ) -> Result<(), CommitmentUtilizationSummaryError> {
         match outcome {
-            CommitmentUtilizationOutcome::Complete(value) => self.record_complete(value),
-            CommitmentUtilizationOutcome::Partial(value) => self.record_partial(value),
+            CommitmentUtilizationOutcome::Complete(value) => {
+                self.record_complete(value.committed(), value.utilized(), value.unused(), pending)
+            }
+            CommitmentUtilizationOutcome::Partial(value) => self.record_partial(
+                value.observed_committed(),
+                value.observed_utilized(),
+                pending,
+            ),
             CommitmentUtilizationOutcome::Unknown(reason) => {
                 self.record_unknown(reason, charge, pending)
             }
@@ -137,27 +147,38 @@ impl CommitmentUtilizationSummary {
 
     fn record_complete(
         &mut self,
-        value: CommitmentUtilization<'_>,
+        committed: Money,
+        utilized: Money,
+        unused: Money,
+        pending: &mut PendingSignedTotals,
     ) -> Result<(), CommitmentUtilizationSummaryError> {
         increment(&mut self.complete_count)?;
-        add_total(&mut self.complete_committed, value.committed())?;
-        add_total(&mut self.complete_utilized, value.utilized())?;
-        add_total(&mut self.complete_unused, value.unused())
+        push_signed(&mut pending.complete_committed, committed)?;
+        push_signed(&mut pending.complete_utilized, utilized)?;
+        push_signed(&mut pending.complete_unused, unused)
     }
 
     fn record_partial(
         &mut self,
-        value: PartialCommitmentUtilization<'_>,
+        observed_committed: Money,
+        observed_utilized: Money,
+        pending: &mut PendingSignedTotals,
     ) -> Result<(), CommitmentUtilizationSummaryError> {
         increment(&mut self.partial_count)?;
-        add_total(
-            &mut self.partial_observed_committed,
-            value.observed_committed(),
-        )?;
-        add_total(
-            &mut self.partial_observed_utilized,
-            value.observed_utilized(),
-        )
+        push_signed(&mut pending.partial_observed_committed, observed_committed)?;
+        push_signed(&mut pending.partial_observed_utilized, observed_utilized)
+    }
+
+    fn finish_utilization(
+        &mut self,
+        pending: &PendingSignedTotals,
+    ) -> Result<(), CommitmentUtilizationSummaryError> {
+        self.complete_committed = finish_signed(&pending.complete_committed)?;
+        self.complete_utilized = finish_signed(&pending.complete_utilized)?;
+        self.complete_unused = finish_signed(&pending.complete_unused)?;
+        self.partial_observed_committed = finish_signed(&pending.partial_observed_committed)?;
+        self.partial_observed_utilized = finish_signed(&pending.partial_observed_utilized)?;
+        Ok(())
     }
 
     fn record_unknown(
@@ -230,6 +251,7 @@ pub fn summarize_commitment_utilization(
         }
     }
     summary.total_commitment_charge = finish_signed(&pending.commitment)?;
+    summary.finish_utilization(&pending)?;
     summary.unavailable_charges = finish_signed(&pending.unavailable)?;
     summary
         .unknown_totals
@@ -253,13 +275,94 @@ fn increment(value: &mut usize) -> Result<(), CommitmentUtilizationSummaryError>
     Ok(())
 }
 
-fn add_total(
-    total: &mut Option<Money>,
-    value: Money,
-) -> Result<(), CommitmentUtilizationSummaryError> {
-    *total = Some(match *total {
-        Some(current) => current.checked_add(value)?,
-        None => value,
-    });
-    Ok(())
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::prices::p01::Currency;
+
+    fn usd(units: i128) -> Money {
+        Money::new(units, Currency::USD)
+    }
+
+    // Exercise signed aggregation independently of window eligibility rules.
+    fn aggregate(
+        column: usize,
+        values: &[Money],
+    ) -> Result<[Option<Money>; 5], CommitmentUtilizationSummaryError> {
+        let mut summary = CommitmentUtilizationSummary::default();
+        let mut pending = PendingSignedTotals::default();
+        for &value in values {
+            let mut row = [usd(0); 5];
+            row[column] = value;
+            let [
+                committed,
+                utilized,
+                unused,
+                observed_committed,
+                observed_utilized,
+            ] = row;
+            summary.record_complete(committed, utilized, unused, &mut pending)?;
+            summary.record_partial(observed_committed, observed_utilized, &mut pending)?;
+        }
+        summary.finish_utilization(&pending)?;
+        assert_eq!(summary.complete_count, values.len());
+        assert_eq!(summary.partial_count, values.len());
+        Ok([
+            summary.complete_committed,
+            summary.complete_utilized,
+            summary.complete_unused,
+            summary.partial_observed_committed,
+            summary.partial_observed_utilized,
+        ])
+    }
+
+    #[test]
+    fn utilization_totals_cancel_in_any_order() {
+        for column in 0..5 {
+            for (limit, step) in [(i128::MAX, 1), (i128::MIN, -1)] {
+                let mut expected = [Some(usd(0)); 5];
+                expected[column] = Some(usd(limit));
+                for order in [
+                    [limit, step, -step],
+                    [limit, -step, step],
+                    [step, -step, limit],
+                ] {
+                    assert_eq!(aggregate(column, &order.map(usd)), Ok(expected));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn utilization_totals_reject_overflow_and_currency_mismatch() {
+        for column in 0..5 {
+            for (limit, step) in [(i128::MAX, 1), (i128::MIN, -1)] {
+                assert_eq!(
+                    aggregate(column, &[usd(limit), usd(step)]),
+                    Err(PriceError::Overflow.into())
+                );
+            }
+            assert_eq!(
+                aggregate(column, &[usd(1), Money::new(-1, Currency::EUR)]),
+                Err(PriceError::CurrencyMismatch.into())
+            );
+        }
+    }
+
+    #[test]
+    fn missing_utilization_totals_are_not_zero() {
+        assert_eq!(aggregate(0, &[]), Ok([None; 5]));
+        let mut pending = PendingSignedTotals::default();
+        let mut summary = CommitmentUtilizationSummary::default();
+        summary
+            .record_partial(usd(0), usd(0), &mut pending)
+            .unwrap();
+        summary.finish_utilization(&pending).unwrap();
+        assert_eq!(summary.complete_committed, None);
+        assert_eq!(summary.complete_utilized, None);
+        assert_eq!(summary.complete_unused, None);
+        assert_eq!(summary.partial_observed_committed, Some(usd(0)));
+        assert_eq!(summary.partial_observed_utilized, Some(usd(0)));
+        assert_eq!(summary.complete_ratio(), None);
+    }
 }

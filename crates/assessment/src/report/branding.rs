@@ -17,6 +17,11 @@ fn append_report_field(output: &mut String, label: &str, value: Option<&str>) {
                 '\n' => output.push_str("\\n"),
                 '\r' => output.push_str("\\r"),
                 '\t' => output.push_str("\\t"),
+                character
+                    if character.is_control() || matches!(character, '\u{2028}' | '\u{2029}') =>
+                {
+                    output.extend(character.escape_unicode());
+                }
                 character => output.push(character),
             }
         }
@@ -253,12 +258,41 @@ impl<'a> BrandingRenderInput<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::Branding;
+    use super::{Branding, ContactDetails};
+
+    #[test]
+    fn branding_fields_preserve_visible_text_without_injecting_lines() {
+        let contact = ContactDetails::new(Some("A\u{2028}B\u{2029}C"), None, None, None);
+        let branding = Branding::new(
+            true,
+            Some("Café \"A\" & 'B'\\HQ\t東京"),
+            None,
+            Some(contact),
+        );
+        assert_eq!(
+            branding.render_report("Audit\0\x1b", "Results\x7f\u{80}\u{85}\u{9f}"),
+            concat!(
+                r"Report: Audit\u{0}\u{1b}",
+                "\n",
+                r"Summary: Results\u{7f}\u{80}\u{85}\u{9f}",
+                "\n",
+                r#"Organization: Café "A" & 'B'\\HQ\t東京"#,
+                "\n",
+                r"Contact name: A\u{2028}B\u{2029}C",
+            )
+        );
+    }
 
     #[test]
     fn literal_escape_sequences_are_distinct_from_control_characters() {
         let branding = Branding::default();
-        for (control, literal) in [("\n", r"\n"), ("\r", r"\r"), ("\t", r"\t")] {
+        for (control, literal) in [
+            ("\n", r"\n"),
+            ("\r", r"\r"),
+            ("\t", r"\t"),
+            ("\0", r"\u{0}"),
+            ("\u{2028}", r"\u{2028}"),
+        ] {
             let actual = branding.render_report("Demo", control);
             let escaped = branding.render_report("Demo", literal);
             assert_eq!(actual, format!("Report: Demo\nSummary: {literal}"));

@@ -1,7 +1,7 @@
 use crate::finance::cost_trend::{
     CostTrend, PeriodCoverage, PointValue, TrendPoint, TrendScope, TrendSeries,
 };
-use crate::finance::cur_line::{BillingPeriod, month_from_ordinal, month_ordinal};
+use crate::finance::cur_line::{BillingPeriod, PeriodLabel, month_from_ordinal, month_ordinal};
 use crate::prices::p01::{Currency, DecimalScaled, Money, PriceError};
 use std::ops::{AddAssign, Mul, Neg};
 use thiserror::Error;
@@ -48,8 +48,8 @@ impl<'a> ObservationWindow<'a> {
     }
 
     pub fn months(self) -> Option<u8> {
-        if BillingPeriod::parse(self.start.as_str()).ok() != Some(self.start)
-            || BillingPeriod::parse(self.end.as_str()).ok() != Some(self.end)
+        if !self.start.is_canonical(PeriodLabel::Required)
+            || !self.end.is_canonical(PeriodLabel::Required)
         {
             return None;
         }
@@ -104,7 +104,10 @@ impl<'a> RegionalFxRate<'a> {
         if region.is_empty() || region.len() > MAX_FX_REGION_BYTES {
             return Err(FxRateError::InvalidRegion);
         }
-        if compare_period(effective_start, effective_end).is_gt() {
+        if !effective_start.is_canonical(PeriodLabel::Required)
+            || !effective_end.is_canonical(PeriodLabel::Required)
+            || compare_period(effective_start, effective_end).is_gt()
+        {
             return Err(FxRateError::InvalidInterval);
         }
         let rate = DecimalScaled::parse(exact_decimal)?;
@@ -411,7 +414,10 @@ fn collect_window<'a>(
             .ok_or(SeriesUnavailable::IncompleteWindow)?;
         let (year, month) =
             period_at(window.start(), offset).ok_or(SeriesUnavailable::IncompleteWindow)?;
-        let period_matches = point.period().year() == year && point.period().month() == month;
+        let period = point.period();
+        let period_matches = period.year() == year
+            && period.month() == month
+            && period.is_canonical(PeriodLabel::Optional);
         let has_value = matches!(point.value(), PointValue::Observed(_));
         if !decision::accept_month(
             point.coverage() == PeriodCoverage::Complete,
@@ -435,7 +441,7 @@ fn collect_window<'a>(
         }
         destination = Some(rate.destination);
         periods.push(AnnualizedPeriod {
-            period: point.period(),
+            period,
             observed: amount,
             fx_rate_scaled_units: rate.factor,
             destination: rate.destination,
@@ -637,4 +643,79 @@ fn classify_unavailability<'a>(
 
 fn compare_period(left: BillingPeriod<'_>, right: BillingPeriod<'_>) -> std::cmp::Ordering {
     (left.year(), left.month()).cmp(&(right.year(), right.month()))
+}
+
+#[cfg(all(test, not(inventory_verus), not(flux)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_and_fx_intervals_require_canonical_endpoints()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let jan = BillingPeriod::parse("2026-01")?;
+        for invalid in [
+            BillingPeriod { raw: "", ..jan },
+            BillingPeriod {
+                raw: "2026-1",
+                ..jan
+            },
+            BillingPeriod {
+                raw: "2026-02",
+                ..jan
+            },
+            BillingPeriod { year: 2025, ..jan },
+            BillingPeriod {
+                year: 0,
+                raw: "0000-01",
+                ..jan
+            },
+            BillingPeriod {
+                year: 10_000,
+                raw: "10000-01",
+                ..jan
+            },
+            BillingPeriod {
+                month: 0,
+                raw: "2026-00",
+                ..jan
+            },
+            BillingPeriod {
+                month: 13,
+                raw: "2026-13",
+                ..jan
+            },
+        ] {
+            for (start, end) in [(invalid, jan), (jan, invalid)] {
+                assert_eq!(ObservationWindow::new(start, end).months(), None);
+                assert_eq!(
+                    RegionalFxRate::new(
+                        "us-east-1",
+                        Currency::USD,
+                        Currency::EUR,
+                        start,
+                        end,
+                        "1",
+                        [0; 32]
+                    ),
+                    Err(FxRateError::InvalidInterval),
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn canonical_windows_include_both_endpoints_across_year_boundaries()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let first = BillingPeriod::parse("0001-01")?;
+        let dec = BillingPeriod::parse("9998-12")?;
+        let jan = BillingPeriod::parse("9999-01")?;
+        let last = BillingPeriod::parse("9999-12")?;
+        assert_eq!(ObservationWindow::new(first, first).months(), Some(1));
+        assert_eq!(ObservationWindow::new(dec, jan).months(), Some(2));
+        assert_eq!(period_at(dec, 1), Some((9999, 1)));
+        assert_eq!(ObservationWindow::new(jan, last).months(), Some(12));
+        assert_eq!(ObservationWindow::new(dec, last).months(), None);
+        Ok(())
+    }
 }

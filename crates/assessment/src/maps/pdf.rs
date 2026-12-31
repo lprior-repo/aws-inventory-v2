@@ -6,6 +6,7 @@ use super::layout::{LayoutError, layout_graph};
 use crate::maps::svg::identity::node_identity_id;
 use crate::report::pdf::{
     PdfError as EncoderError,
+    content::{pdf_text_bounded, split_normalized},
     encode::{PdfVector, StyledPdfLine, encode_document_with_page_size},
 };
 use std::fmt::Write as FmtWrite;
@@ -253,23 +254,27 @@ fn push_map_line(
     vector: Option<PdfVector>,
     line_limit: usize,
 ) -> Result<(), PdfError> {
-    let normalized = crate::report::pdf::content::pdf_text_bounded(&text, "map line", text.len())?;
+    let normalized = if text
+        .bytes()
+        .all(|byte| byte == b' ' || (byte.is_ascii_graphic() && byte != b'\\'))
+    {
+        text
+    } else {
+        pdf_text_bounded(&text, "map line", text.len())?
+    };
     let mut remaining = normalized.as_str();
     let mut first = true;
     while !remaining.is_empty() {
-        let end = remaining
-            .char_indices()
-            .nth(MAX_MAP_TEXT_CHARS)
-            .map_or(remaining.len(), |(offset, _)| offset);
         if lines.len() >= line_limit {
             return Err(PdfError::PageLimitExceeded {
                 actual: lines.len().checked_add(1).ok_or(PdfError::SizeOverflow)?,
                 limit: line_limit,
             });
         }
-        let chunk = remaining.get(..end).ok_or(PdfError::SceneLimitExceeded)?;
+        let (chunk, rest) =
+            split_normalized(remaining, MAX_MAP_TEXT_CHARS, |token| Some(token.len()))?;
         let mut part = String::new();
-        part.try_reserve_exact(end)?;
+        part.try_reserve_exact(chunk.len())?;
         part.push_str(chunk);
         let position = map_text_position(lines.len())?;
         let styled = if evidence {
@@ -288,7 +293,7 @@ fn push_map_line(
         } else {
             styled
         });
-        remaining = remaining.get(end..).ok_or(PdfError::SceneLimitExceeded)?;
+        remaining = rest;
         first = false;
     }
     Ok(())
@@ -347,6 +352,57 @@ mod tests {
         let mut lines = Vec::new();
         push_map_line(&mut lines, "café".to_owned(), false, None, 48)?;
         assert_eq!(lines.first().map(PdfLine::text), Some(r"caf\u{E9}"));
+        Ok(())
+    }
+
+    #[test]
+    fn map_wrap_keeps_display_escapes_whole_and_counts_continuations() -> Result<(), PdfError> {
+        use crate::report::pdf::encode::PdfLine;
+
+        let first = "x".repeat(MAX_MAP_TEXT_CHARS - 1);
+        for (raw, token) in [
+            ("\\", r"\\"),
+            ("\r", r"\u{000D}"),
+            ("é", r"\u{E9}"),
+            ("Ж", r"\u{416}"),
+            ("東", r"\u{6771}"),
+            ("\u{10000}", r"\u{10000}"),
+            ("\u{10ffff}", r"\u{10FFFF}"),
+        ] {
+            let mut lines = Vec::new();
+            push_map_line(&mut lines, format!("{first}{raw}end"), false, None, 2)?;
+            assert_eq!(lines.first().map(PdfLine::text), Some(first.as_str()));
+            assert_eq!(
+                lines.last().map(PdfLine::text),
+                Some(format!("{token}end").as_str())
+            );
+            assert!(
+                lines
+                    .iter()
+                    .all(|line| line.text().len() <= MAX_MAP_TEXT_CHARS)
+            );
+        }
+        let mut lines = Vec::new();
+        let text = format!("{first}é{}", "x".repeat(67));
+        assert!(matches!(
+            push_map_line(&mut lines, text, false, None, 2),
+            Err(PdfError::PageLimitExceeded {
+                actual: 3,
+                limit: 2
+            })
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn map_extraction_distinguishes_unicode_and_literal_escapes()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut lines = Vec::new();
+        push_map_line(&mut lines, "é\\u{E9}\t\\u{0009}".to_owned(), false, None, 1)?;
+        let bytes =
+            encode_document_with_page_size(&[lines.as_slice()], MAX_MAP_PDF_BYTES, (842, 595))?;
+        let text = pdf_extract::extract_text_from_mem(&bytes)?;
+        assert!(text.contains(r"\u{E9}\\u{E9}\u{0009}\\u{0009}"));
         Ok(())
     }
 

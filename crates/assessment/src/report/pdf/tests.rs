@@ -48,6 +48,81 @@ fn pdf_text_marks_control_and_non_ascii_characters_explicitly() {
 }
 
 #[test]
+fn ordinary_pdf_text_keeps_literals_distinct_from_generated_escapes()
+-> Result<(), Box<dyn std::error::Error>> {
+    let raw = "é\\u{E9}\n\\u{000A}";
+    let expected = r"\u{E9}\\u{E9}\u{000A}\\u{000A}";
+    assert_eq!(pdf_text(raw, "field")?, expected);
+    let mut lines = Vec::new();
+    super::push_field(&mut lines, "Contact: ", raw, "contact")?;
+    super::push_line(&mut lines, raw)?;
+    let long = "W".repeat(54);
+    super::push_line(&mut lines, &format!("{long}{raw}"))?;
+    assert_eq!(
+        lines,
+        [
+            format!("Contact: {expected}"),
+            expected.to_owned(),
+            long,
+            expected.to_owned()
+        ]
+    );
+    let pdf = encode_document(&[lines.as_slice()], MAX_PDF_BYTES)?;
+    let extracted = pdf_extract::extract_text_from_mem(&pdf)?;
+    assert_eq!(extracted.matches(expected).count(), 3);
+    Ok(())
+}
+
+#[test]
+fn appendix_keeps_controls_distinct_from_blank_lines() -> Result<(), PdfError> {
+    let mut appendix = super::ReportAppendix::default();
+    appendix.push_section(
+        "A\\B",
+        vec!["  ".to_owned(), "\t\n".to_owned(), r"\u{0009}".to_owned()],
+    );
+    let mut lines = Vec::new();
+    super::append_appendix(&mut lines, &appendix)?;
+    assert_eq!(lines, ["", r"A\\B", "", r"\u{0009}\u{000A}", r"\\u{0009}"]);
+    Ok(())
+}
+
+#[test]
+fn finding_and_scope_rows_normalize_each_kind_of_field_once() -> Result<(), PdfError> {
+    let mut lines = Vec::new();
+    let value = serde_json::json!({"evidence_source": [1]});
+    super::append_finding(
+        &mut lines,
+        &super::FindingLine {
+            rank: 1,
+            resource_id: "i \\é",
+            local_id: 2,
+            rule_id: &[serde_json::json!(0), serde_json::json!(92)],
+            safe_value: &value,
+            coverage: "a\tb",
+            reason: r"\u{0009}",
+            next_action: "é\\",
+        },
+    )?;
+    let text = lines.join(" ");
+    assert!(text.contains(r"i\u{0020}\u{005C}\u{E9}:"));
+    assert!(text.contains(r"\x00\x5C;"));
+    assert!(text.contains(r"a\u{0009}b;"));
+    assert!(text.contains(r"\\u{0009};"));
+    assert!(text.contains(r"\u{E9}\\;"));
+
+    lines.clear();
+    super::append_scope_explanation(
+        &mut lines,
+        &serde_json::json!({
+            "outcome": "x\\\n",
+            "explanation": [0, 92, 255]
+        }),
+    )?;
+    assert_eq!(lines, [r"Scope explanation (x\\\u{000A}): \x00\x5C\xFF"]);
+    Ok(())
+}
+
+#[test]
 fn pdf_pages_and_encoded_bytes_fail_closed_at_their_limits() {
     let lines = (0..49)
         .map(|index| format!("line {index}"))
@@ -160,15 +235,20 @@ fn pdf_binary_identifiers_do_not_alias_literal_escape_sequences() -> Result<(), 
 
 #[test]
 fn pdf_resource_ids_remain_distinct_after_normalization_and_wrapping() -> Result<(), PdfError> {
-    use super::content::{pdf_resource_id, push_wrapped};
+    use super::content::{pdf_resource_id, push_composed};
 
     let rendered = |value: &str| -> Result<Vec<String>, PdfError> {
         let mut lines = Vec::new();
-        push_wrapped(&mut lines, &format!("Resource {}", pdf_resource_id(value)?))?;
+        push_composed(&mut lines, &format!("Resource {}", pdf_resource_id(value)?))?;
         Ok(lines)
     };
     assert_ne!(rendered("東京")?, rendered(r"\u{6771}\u{4EAC}")?);
     assert_ne!(rendered("a  b")?, rendered("a b")?);
+    assert_ne!(rendered("a\nb")?, rendered(r"a\u{000A}b")?);
+    assert_ne!(rendered("a b")?, rendered(r"a\u{0020}b")?);
+    assert_ne!(rendered(r"a\b")?, rendered(r"a\u{005C}b")?);
+    assert_ne!(rendered(" a")?, rendered("a ")?);
+    assert_eq!(rendered(" \\\t")?, [r"Resource \u{0020}\u{005C}\u{0009}"]);
     assert_eq!(pdf_resource_id("i-example-123")?, "i-example-123");
     assert_eq!(pdf_resource_id(r"a\b")?, r"a\u{005C}b");
     assert_eq!(pdf_resource_id("a b")?, r"a\u{0020}b");

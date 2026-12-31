@@ -173,83 +173,51 @@ impl<'key> FinanceAttributionReport<'key> {
         if coverage.observed_lines() == 0 || spend.line_count() != coverage.observed_lines() {
             return Err(inconsistent_source());
         }
-        let mut keys: Vec<FinanceAttributionKey<'line>> = reserved(spend.totals().len())?;
-        let mut files: Vec<(usize, FinanceSourceFile)> = Vec::new();
-        let mut compute_totals = reserved(spend.totals().len())?;
+        let complete_graph = coverage.graph_coverage() == SnapshotCoverage::Complete;
+        let mut keys = reserved(spend.totals().len())?;
+        let mut files = Vec::new();
+        // ComputeServiceTotals already owns one fallibly allocated source bucket
+        // per normalized key and product. Finalize it before combining currencies.
         for total in spend.totals() {
-            let mut source_total = FinanceComputeTotal {
-                currency: total.key().currency().code(),
-                state: AttributionCoverageState::Unknown,
-                observed_lines: 0,
-                matched_lines: 0,
-                unresolved_lines: 0,
-                observed: 0,
-                matched: 0,
-                unresolved: 0,
-            };
+            let currency = total.key().currency().code();
             for source in total.sources() {
                 if matches!(source.attribution(), ComputeSpendAttribution::NotProvided)
-                    || source.amount().currency().code() != source_total.currency
+                    || source.amount().currency().code() != currency
                 {
                     return Err(inconsistent_source());
                 }
-                source_total.observed_lines = checked_report_count(source_total.observed_lines, 1)?;
-                if compute_source_is_matched(source, total.product()) {
-                    source_total.matched_lines =
-                        checked_report_count(source_total.matched_lines, 1)?;
-                } else {
-                    source_total.unresolved_lines =
-                        checked_report_count(source_total.unresolved_lines, 1)?;
-                }
                 append_compute_source_file(&mut files, source)?;
             }
-            let (observed, matched, unresolved) =
-                exact_compute_source_amounts(total.sources().iter().map(|source| {
+            let source_total = exact_compute_source_amounts(
+                total.sources(),
+                currency,
+                complete_graph,
+                |source| {
                     (
                         source.amount().scaled_units(),
                         compute_source_is_matched(source, total.product()),
                     )
-                }))?;
-            if observed != total.spend().scaled_units()
-                || total.spend().currency().code() != source_total.currency
+                },
+            )?;
+            if source_total.observed != total.spend().scaled_units()
+                || total.spend().currency().code() != currency
             {
                 return Err(inconsistent_source());
             }
-            source_total.observed = observed;
-            source_total.matched = matched;
-            source_total.unresolved = unresolved;
-            source_total.state = attribution_state_for(
-                coverage.graph_coverage() == SnapshotCoverage::Complete,
-                source_total.observed_lines,
-                source_total.unresolved_lines,
-            );
             keys.push(FinanceAttributionKey::from_compute_total(
                 total.key(),
                 total.product(),
                 source_total,
             ));
-            compute_totals.push(source_total);
         }
-        compute_totals.sort_unstable_by_key(|total| total.currency);
-        let mut merged_compute_totals = reserved(compute_totals.len())?;
-        for group in compute_totals.chunk_by(|left, right| left.currency == right.currency) {
-            merged_compute_totals.push(merge_compute_currency(
-                group,
-                coverage.graph_coverage() == SnapshotCoverage::Complete,
-            )?);
-        }
+        let compute_totals = compute_currency_totals(&keys, complete_graph)?;
         let mut observed_lines = 0usize;
         let mut matched_lines = 0usize;
         let mut unresolved_lines = 0usize;
-        for key in &mut keys {
-            observed_lines = checked_report_count(observed_lines, key.observed_lines)?;
-            matched_lines = checked_report_count(matched_lines, key.matched_lines)?;
-            unresolved_lines = checked_report_count(unresolved_lines, key.unresolved_lines)?;
-            key.state = attribution_state_for(
-                coverage.graph_coverage() == SnapshotCoverage::Complete,
-                key.observed_lines,
-                key.unresolved_lines,
-            );
+        for total in &compute_totals {
+            observed_lines = checked_report_count(observed_lines, total.observed_lines)?;
+            matched_lines = checked_report_count(matched_lines, total.matched_lines)?;
+            unresolved_lines = checked_report_count(unresolved_lines, total.unresolved_lines)?;
         }
         if observed_lines != coverage.observed_lines()
             || matched_lines != coverage.matched_lines()
@@ -270,11 +238,7 @@ impl<'key> FinanceAttributionReport<'key> {
         }
         let mut source_files = reserved(files.len())?;
         source_files.extend(files.into_iter().map(|(_, file)| file));
-        let state = attribution_state_for(
-            coverage.graph_coverage() == SnapshotCoverage::Complete,
-            observed_lines,
-            unresolved_lines,
-        );
+        let state = attribution_state_for(complete_graph, observed_lines, unresolved_lines);
         Ok(FinanceAttributionReport {
             state,
             observed_lines,
@@ -282,7 +246,7 @@ impl<'key> FinanceAttributionReport<'key> {
             unresolved_lines,
             keys,
             totals: Vec::new(),
-            compute_totals: merged_compute_totals,
+            compute_totals,
             source: FinanceAttributionSource::Reconciled {
                 status: coverage.source_status(),
                 qualification: coverage.source_qualification(),
@@ -291,10 +255,7 @@ impl<'key> FinanceAttributionReport<'key> {
                 files: source_files,
             },
             graph_coverage: Some(coverage.graph_coverage()),
-            complete_attribution: Some(
-                state == AttributionCoverageState::Complete
-                    && coverage.graph_coverage() == SnapshotCoverage::Complete,
-            ),
+            complete_attribution: Some(state == AttributionCoverageState::Complete),
             annualization: None,
         })
     }
@@ -467,54 +428,71 @@ fn compute_source_is_matched(source: &ComputeSpendSource<'_>, product: ComputePr
         && matches!(source.attribution(), ComputeSpendAttribution::Matched(_))
 }
 
-fn exact_compute_source_amounts(
-    sources: impl ExactSizeIterator<Item = (i128, bool)> + Clone,
-) -> Result<(i128, i128, i128), FinanceAttributionReportError> {
+fn exact_compute_source_amounts<T>(
+    sources: &[T],
+    currency: [u8; 3],
+    complete_graph: bool,
+    classify: impl Fn(&T) -> (i128, bool),
+) -> Result<FinanceComputeTotal, FinanceAttributionReportError> {
     if sources.len() > crate::finance::cur_line::MAX_CUR_BATCH_ROWS {
         return Err(inconsistent_source());
     }
-    let observed =
-        exact_signed_sum(sources.clone().map(|(amount, _)| amount)).ok_or_else(amount_overflow)?;
-    let matched = exact_signed_sum(
+    let matched_lines = sources.iter().filter(|source| classify(source).1).count();
+    let unresolved_lines = sources
+        .len()
+        .checked_sub(matched_lines)
+        .ok_or_else(inconsistent_source)?;
+    let partition = |matched| {
         sources
-            .clone()
-            .filter_map(|(amount, matched)| matched.then_some(amount)),
+            .iter()
+            .map(&classify)
+            .filter_map(move |(amount, is_match)| (is_match == matched).then_some(amount))
+    };
+    exact_compute_total(
+        currency,
+        complete_graph,
+        matched_lines,
+        unresolved_lines,
+        partition(true),
+        partition(false),
     )
-    .ok_or_else(amount_overflow)?;
-    let unresolved =
-        exact_signed_sum(sources.filter_map(|(amount, matched)| (!matched).then_some(amount)))
-            .ok_or_else(amount_overflow)?;
-    Ok((observed, matched, unresolved))
 }
 
-#[cfg(test)]
-mod compute_source_tests {
-    use super::{amount_overflow, exact_compute_source_amounts};
-
-    #[test]
-    fn compute_source_partitions_use_final_signed_sums() {
-        let max = i128::MAX;
-        assert_eq!(
-            exact_compute_source_amounts([(max, false), (1, false), (-max, false)].into_iter()),
-            Ok((1, 0, 1)),
-        );
-        assert_eq!(
-            exact_compute_source_amounts([(max, true), (1, true), (-max, true)].into_iter()),
-            Ok((1, 1, 0)),
-        );
-        assert_eq!(
-            exact_compute_source_amounts([(max, false), (1, false), (-max, true)].into_iter()),
-            Err(amount_overflow()),
-        );
-        assert_eq!(
-            exact_compute_source_amounts([(max, true), (1, true), (-max, false)].into_iter()),
-            Err(amount_overflow()),
-        );
-        assert_eq!(
-            exact_compute_source_amounts([(max, true), (1, false)].into_iter()),
-            Err(amount_overflow()),
-        );
-    }
+fn exact_compute_total(
+    currency: [u8; 3],
+    complete_graph: bool,
+    matched_lines: usize,
+    unresolved_lines: usize,
+    matched: impl Iterator<Item = i128>,
+    unresolved: impl Iterator<Item = i128>,
+) -> Result<FinanceComputeTotal, FinanceAttributionReportError> {
+    let observed_lines = checked_report_count(matched_lines, unresolved_lines)?;
+    let matched = if matched_lines == 0 {
+        0
+    } else {
+        exact_signed_sum(matched).ok_or_else(amount_overflow)?
+    };
+    let unresolved = if unresolved_lines == 0 {
+        0
+    } else {
+        exact_signed_sum(unresolved).ok_or_else(amount_overflow)?
+    };
+    // Each partition must fit on its own, even when their net is representable.
+    let observed = match (matched_lines, unresolved_lines) {
+        (0, _) => unresolved,
+        (_, 0) => matched,
+        _ => exact_signed_sum([matched, unresolved].into_iter()).ok_or_else(amount_overflow)?,
+    };
+    Ok(FinanceComputeTotal {
+        currency,
+        state: attribution_state_for(complete_graph, observed_lines, unresolved_lines),
+        observed_lines,
+        matched_lines,
+        unresolved_lines,
+        observed,
+        matched,
+        unresolved,
+    })
 }
 
 fn report_source<'source, 'rows, 'line>(
@@ -609,36 +587,46 @@ fn append_compute_source_file(
     Ok(())
 }
 
+fn compute_currency_totals(
+    keys: &[FinanceAttributionKey<'_>],
+    complete_graph: bool,
+) -> Result<Vec<FinanceComputeTotal>, FinanceAttributionReportError> {
+    // Sort borrowed keys, not the report's ordered keys or copies of their amounts.
+    let mut pending: Vec<&FinanceAttributionKey<'_>> = reserved(keys.len())?;
+    pending.extend(keys);
+    pending.sort_unstable_by_key(|key| key.currency);
+    let mut totals = Vec::new();
+    for group in pending.chunk_by(|left, right| left.currency == right.currency) {
+        totals
+            .try_reserve(1)
+            .map_err(|_| report_error(FinanceAttributionReportErrorKind::Allocation))?;
+        totals.push(merge_compute_currency(group, complete_graph)?);
+    }
+    Ok(totals)
+}
+
 fn merge_compute_currency(
-    group: &[FinanceComputeTotal],
+    group: &[&FinanceAttributionKey<'_>],
     complete_graph: bool,
 ) -> Result<FinanceComputeTotal, FinanceAttributionReportError> {
     let first = group.first().ok_or_else(inconsistent_source)?;
     if group.len() > crate::finance::cur_line::MAX_CUR_BATCH_ROWS {
         return Err(inconsistent_source());
     }
-    let observed_lines = group.iter().try_fold(0, |sum, total| {
-        checked_report_count(sum, total.observed_lines)
-    })?;
-    let matched_lines = group.iter().try_fold(0, |sum, total| {
-        checked_report_count(sum, total.matched_lines)
-    })?;
-    let unresolved_lines = group.iter().try_fold(0, |sum, total| {
-        checked_report_count(sum, total.unresolved_lines)
-    })?;
-    Ok(FinanceComputeTotal {
-        currency: first.currency,
-        state: attribution_state_for(complete_graph, observed_lines, unresolved_lines),
-        observed_lines,
+    let mut matched_lines = 0;
+    let mut unresolved_lines = 0;
+    for key in group {
+        matched_lines = checked_report_count(matched_lines, key.matched_lines)?;
+        unresolved_lines = checked_report_count(unresolved_lines, key.unresolved_lines)?;
+    }
+    exact_compute_total(
+        first.currency,
+        complete_graph,
         matched_lines,
         unresolved_lines,
-        observed: exact_signed_sum(group.iter().map(|total| total.observed))
-            .ok_or_else(amount_overflow)?,
-        matched: exact_signed_sum(group.iter().map(|total| total.matched))
-            .ok_or_else(amount_overflow)?,
-        unresolved: exact_signed_sum(group.iter().map(|total| total.unresolved))
-            .ok_or_else(amount_overflow)?,
-    })
+        group.iter().map(|key| key.matched),
+        group.iter().map(|key| key.unresolved),
+    )
 }
 
 fn reserved<T>(capacity: usize) -> Result<Vec<T>, FinanceAttributionReportError> {
@@ -665,53 +653,305 @@ fn report_error(kind: FinanceAttributionReportErrorKind) -> FinanceAttributionRe
 }
 
 #[cfg(test)]
-mod tests {
+mod compute_source_tests {
     use super::{
-        AttributionCoverageState, FinanceAttributionReportError, FinanceComputeTotal,
+        AttributionCoverageState, ComputeProduct, FinanceAttributionKey, FinanceAttributionReport,
+        FinanceAttributionReportError, FinanceAttributionSource, FinanceComputeTotal,
+        SnapshotCoverage, amount_overflow, compute_currency_totals, exact_compute_source_amounts,
         merge_compute_currency,
     };
+    use crate::finance::cur2_adapter::Cur2ExportRow;
+    use crate::finance::gpu_sagemaker_spend::aggregate_reconciled_gpu_sagemaker;
+    use crate::maps::graph::{CanonicalGraph, SnapshotEvidence};
+    use inventory_core::catalog::runtime::RuntimeCatalog;
+    use std::error::Error;
 
-    fn total(amount: i128) -> FinanceComputeTotal {
-        FinanceComputeTotal {
+    fn source_total(
+        rows: &[(i128, bool)],
+        complete_graph: bool,
+    ) -> Result<FinanceComputeTotal, FinanceAttributionReportError> {
+        exact_compute_source_amounts(rows, *b"USD", complete_graph, |row| *row)
+    }
+
+    fn key((amount, matched): (i128, bool)) -> FinanceAttributionKey<'static> {
+        FinanceAttributionKey {
+            payer_account: "123456789012",
+            usage_account: None,
+            region: "us-east-1",
+            service: "AmazonEC2",
+            usage: "BoxUsage:p3.2xlarge",
+            product: Some(ComputeProduct::Ec2Gpu),
+            period_year: 2026,
+            period_month: 1,
             currency: *b"USD",
-            state: AttributionCoverageState::Unknown,
+            resource_id: None,
+            state: if matched {
+                AttributionCoverageState::Complete
+            } else {
+                AttributionCoverageState::Partial
+            },
             observed_lines: 1,
-            matched_lines: 0,
-            unresolved_lines: 1,
+            matched_lines: usize::from(matched),
+            unresolved_lines: usize::from(!matched),
             observed: amount,
-            matched: 0,
-            unresolved: amount,
+            matched: if matched { amount } else { 0 },
+            unresolved: if matched { 0 } else { amount },
+        }
+    }
+
+    fn permutations([a, b, c]: [i128; 3]) -> [[i128; 3]; 6] {
+        [
+            [a, b, c],
+            [a, c, b],
+            [b, a, c],
+            [b, c, a],
+            [c, a, b],
+            [c, b, a],
+        ]
+    }
+
+    #[test]
+    fn compute_source_partitions_use_final_signed_sums() -> Result<(), FinanceAttributionReportError>
+    {
+        for (amounts, net) in [
+            ([i128::MAX, 1, -i128::MAX], 1),
+            ([i128::MAX, 1, -1], i128::MAX),
+            ([i128::MIN, -1, 1], i128::MIN),
+        ] {
+            for order in permutations(amounts) {
+                for matched in [false, true] {
+                    let rows = order.map(|amount| (amount, matched));
+                    let total = source_total(&rows, true)?;
+                    assert_eq!(
+                        (total.observed, total.matched, total.unresolved),
+                        if matched {
+                            (net, net, 0)
+                        } else {
+                            (net, 0, net)
+                        }
+                    );
+                    assert_eq!(
+                        (
+                            total.observed_lines,
+                            total.matched_lines,
+                            total.unresolved_lines
+                        ),
+                        if matched { (3, 3, 0) } else { (3, 0, 3) }
+                    );
+                    assert_eq!(
+                        total.state,
+                        if matched {
+                            AttributionCoverageState::Complete
+                        } else {
+                            AttributionCoverageState::Partial
+                        }
+                    );
+                    let keys = rows.map(key);
+                    assert_eq!(merge_compute_currency(&keys.each_ref(), true)?, total);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn mixed_partitions_keep_counts_and_cancellation_separate()
+    -> Result<(), FinanceAttributionReportError> {
+        let mixed = source_total(&[(i128::MIN, true), (-1, false), (1, true)], true)?;
+        assert_eq!(
+            (mixed.observed, mixed.matched, mixed.unresolved),
+            (i128::MIN, i128::MIN + 1, -1)
+        );
+        for [a, b, c] in permutations([i128::MIN, -1, 1]) {
+            for [x, y, z] in permutations([i128::MAX, 1, -1]) {
+                let rows = [
+                    (a, true),
+                    (x, false),
+                    (b, true),
+                    (y, false),
+                    (c, true),
+                    (z, false),
+                ];
+                let total = source_total(&rows, true)?;
+                assert_eq!(
+                    (total.observed, total.matched, total.unresolved),
+                    (-1, i128::MIN, i128::MAX)
+                );
+                assert_eq!(
+                    (
+                        total.observed_lines,
+                        total.matched_lines,
+                        total.unresolved_lines
+                    ),
+                    (6, 3, 3)
+                );
+                assert_eq!(total.state, AttributionCoverageState::Partial);
+                let keys = rows.map(key);
+                assert_eq!(merge_compute_currency(&keys.each_ref(), true)?, total);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn final_overflow_is_rejected_at_each_key_and_currency_boundary() {
+        for (limit, step, offset) in [(i128::MAX, 1, -1), (i128::MIN, -1, 1)] {
+            for matched in [false, true] {
+                // The opposite partition may bring the net back in range, but
+                // cannot repair an out-of-range matched or unresolved amount.
+                let partition = [(limit, matched), (step, matched), (offset, !matched)];
+                let observed = [(limit, matched), (step, !matched)];
+                assert_eq!(source_total(&partition, true), Err(amount_overflow()));
+                assert_eq!(source_total(&observed, true), Err(amount_overflow()));
+                assert_eq!(
+                    merge_compute_currency(&partition.map(key).each_ref(), true),
+                    Err(amount_overflow())
+                );
+                assert_eq!(
+                    merge_compute_currency(&observed.map(key).each_ref(), true),
+                    Err(amount_overflow())
+                );
+            }
         }
     }
 
     #[test]
-    fn compute_currency_total_is_independent_of_signed_prefix_order()
+    fn partial_graph_never_promotes_fully_matched_keys_or_currencies()
     -> Result<(), FinanceAttributionReportError> {
-        let max = i128::MAX;
-        for amounts in [
-            [max, 1, -max],
-            [max, -max, 1],
-            [1, max, -max],
-            [1, -max, max],
-            [-max, max, 1],
-            [-max, 1, max],
-        ] {
-            let group = amounts.map(total);
-            let merged = merge_compute_currency(&group, true)?;
-            assert_eq!(
-                (merged.observed, merged.matched, merged.unresolved),
-                (1, 0, 1)
-            );
-            assert_eq!(
-                (
-                    merged.observed_lines,
-                    merged.matched_lines,
-                    merged.unresolved_lines
-                ),
-                (3, 0, 3)
-            );
-        }
-        assert!(merge_compute_currency(&[total(max), total(1)], true).is_err());
+        let total = source_total(&[(i128::MIN, true), (-1, true), (1, true)], false)?;
+        assert_eq!(total.state, AttributionCoverageState::Partial);
+        assert_eq!(
+            (total.matched, total.matched_lines, total.unresolved_lines),
+            (i128::MIN, 3, 0)
+        );
+        let mut eur = key((1, true));
+        eur.currency = *b"EUR";
+        let keys = [key((i128::MIN, true)), eur, key((-1, true)), key((1, true))];
+        let totals = compute_currency_totals(&keys, false)?;
+        let [eur, usd] = totals.as_slice() else {
+            return Err(super::inconsistent_source());
+        };
+        assert_eq!(
+            (eur.currency, eur.matched, eur.state),
+            (*b"EUR", 1, AttributionCoverageState::Partial)
+        );
+        assert_eq!(*usd, total);
+        Ok(())
+    }
+
+    #[test]
+    fn compute_report_preserves_alias_sources_and_incomplete_links() -> Result<(), Box<dyn Error>> {
+        let catalog =
+            RuntimeCatalog::from_bytes(include_bytes!("../../../../catalog/aws-api.catalog"))?;
+        let graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
+            coverage: SnapshotCoverage::Partial,
+            nodes: &[],
+            edges: &[],
+            evidence: &[],
+        })?;
+        let index = graph.neighborhood_index(&[])?;
+        let row = |row_number, service, amount| Cur2ExportRow {
+            bedrock_model: None,
+            row_number,
+            line_item_type: Some("Usage"),
+            reservation_arn: None,
+            bill_billing_period_start_date: Some("2026-01-01T00:00:00Z"),
+            payer_account: Some("123456789012"),
+            usage_account: Some("123456789012"),
+            region: Some("us-east-1"),
+            service: Some(service),
+            usage: Some("BoxUsage:p3.2xlarge"),
+            usage_start: Some("2026-01-05T12:30:00Z"),
+            usage_end: Some("2026-01-05T13:30:00Z"),
+            usage_amount: Some("1"),
+            amount: Some(amount),
+            currency: Some("USD"),
+            resource_id: Some("i-0123456789abcdef0"),
+        };
+        let rows = [
+            row(
+                1,
+                "Amazon Elastic Compute Cloud",
+                "-17014118346046923173168730371.5884105728",
+            ),
+            row(2, "Amazon Elastic Compute Cloud - Compute", "-0.0000000001"),
+            row(3, "AmazonEC2", "0.0000000001"),
+        ];
+        let spend =
+            aggregate_reconciled_gpu_sagemaker("compute-alias", &rows, &catalog, &graph, &index)?;
+        let report = FinanceAttributionReport::from_compute_spend(&spend)?;
+        assert_eq!(report.graph_coverage(), Some(SnapshotCoverage::Partial));
+        assert_eq!(report.complete_attribution(), Some(false));
+        assert_eq!(report.state(), AttributionCoverageState::Partial);
+        assert_eq!(
+            (
+                report.observed_lines(),
+                report.matched_lines(),
+                report.unresolved_lines()
+            ),
+            (3, 0, 3)
+        );
+        let [key] = report.keys() else {
+            return Err("expected one normalized compute key".into());
+        };
+        assert_eq!(
+            (key.product, key.service, key.currency),
+            (Some(ComputeProduct::Ec2Gpu), "AmazonEC2", *b"USD")
+        );
+        assert_eq!(
+            (key.observed, key.matched, key.unresolved),
+            (i128::MIN, 0, i128::MIN)
+        );
+        assert_eq!(key.state, AttributionCoverageState::Partial);
+        assert_eq!(
+            (key.observed_lines, key.matched_lines, key.unresolved_lines),
+            (3, 0, 3)
+        );
+        let [total] = report.compute_totals.as_slice() else {
+            return Err("expected one compute currency".into());
+        };
+        assert_eq!(
+            (total.observed, total.matched, total.unresolved),
+            (i128::MIN, 0, i128::MIN)
+        );
+        let FinanceAttributionSource::Reconciled {
+            files,
+            graph_coverage,
+            ..
+        } = report.source()
+        else {
+            return Err("missing reconciliation".into());
+        };
+        assert_eq!(*graph_coverage, SnapshotCoverage::Partial);
+        let [file] = files.as_slice() else {
+            return Err("expected one source file".into());
+        };
+        assert_eq!(file.source_rows, [1, 2, 3]);
+        let source = spend
+            .totals()
+            .first()
+            .and_then(|total| total.sources().first())
+            .ok_or("missing source")?;
+        assert_eq!(Some(file.checksum), source.source_checksum());
+
+        let mut second_key = row(2, "AmazonEC2", "-0.0000000001");
+        second_key.usage = Some("BoxUsage:p3.8xlarge");
+        let overflow_rows = [
+            row(1, "AmazonEC2", "-17014118346046923173168730371.5884105728"),
+            second_key,
+        ];
+        let spend = aggregate_reconciled_gpu_sagemaker(
+            "compute-currency",
+            &overflow_rows,
+            &catalog,
+            &graph,
+            &index,
+        )?;
+        assert_eq!(spend.totals().len(), 2);
+        assert_eq!(
+            FinanceAttributionReport::from_compute_spend(&spend),
+            Err(amount_overflow())
+        );
         Ok(())
     }
 }

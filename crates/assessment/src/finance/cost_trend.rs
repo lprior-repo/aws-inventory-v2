@@ -1,5 +1,5 @@
-use crate::finance::bill::BillReconciliation;
-use crate::finance::cur_line::{BillingPeriod, next_month};
+use crate::finance::bill::{BillReconciliation, BillTotal};
+use crate::finance::cur_line::{BillingPeriod, PeriodLabel, next_month};
 use crate::prices::p01::{Currency, Money, PriceError};
 use std::cmp::Ordering;
 use thiserror::Error;
@@ -196,6 +196,25 @@ struct TrendAmount<'a> {
     amount: Money,
 }
 
+impl<'a> From<&BillTotal<'a>> for TrendAmount<'a> {
+    fn from(total: &BillTotal<'a>) -> Self {
+        let key = total.key();
+        Self {
+            scope: TrendScope {
+                payer_account: key.payer_account(),
+                usage_account: key.usage_account(),
+                region: key.region(),
+                service: key.service(),
+                usage: key.usage(),
+                resource_id: key.resource_id(),
+                currency: key.currency(),
+            },
+            period: key.period(),
+            amount: total.net(),
+        }
+    }
+}
+
 impl Ord for TrendAmount<'_> {
     fn cmp(&self, other: &Self) -> Ordering {
         self.scope
@@ -217,7 +236,10 @@ pub fn aggregate_trend<'a>(
     source_coverage: &SourceCoverage<'_, 'a>,
 ) -> Result<CostTrend<'a>, TrendError> {
     validate_periods(requested_periods)?;
-    let mut amounts = collect_amounts(ledger, requested_periods)?;
+    let mut amounts = collect_amounts(
+        ledger.totals().iter().map(TrendAmount::from),
+        requested_periods,
+    )?;
     amounts.sort_unstable();
     let mut evidence = collect_coverage(requested_periods, source_coverage)?;
     evidence.sort_unstable_by(compare_coverage);
@@ -258,13 +280,7 @@ fn validate_periods(periods: &[BillingPeriod<'_>]) -> Result<(), TrendError> {
 }
 
 fn validate_period(period: BillingPeriod<'_>) -> Result<(), TrendError> {
-    let label = period.as_str();
-    let canonical = if label.is_empty() {
-        (1..=9999).contains(&period.year()) && (1..=12).contains(&period.month())
-    } else {
-        BillingPeriod::parse(label) == Ok(period)
-    };
-    if canonical {
+    if period.is_canonical(PeriodLabel::Optional) {
         Ok(())
     } else {
         Err(TrendError::InvalidPeriod)
@@ -363,32 +379,20 @@ fn build_coverage<'a>(
 }
 
 fn collect_amounts<'a>(
-    ledger: &BillReconciliation<'_, 'a>,
+    totals: impl ExactSizeIterator<Item = TrendAmount<'a>>,
     periods: &[BillingPeriod<'a>],
 ) -> Result<Vec<TrendAmount<'a>>, TrendError> {
-    if ledger.totals().len() > crate::finance::bill::MAX_BILL_LINES {
+    if totals.len() > crate::finance::bill::MAX_BILL_LINES {
         return Err(TrendError::TooManyLedgerTotals);
     }
-    let mut result = crate::try_vec_exact(ledger.totals().len(), TrendError::AllocationFailure)?;
-    for total in ledger.totals() {
-        let key = total.key();
-        let period = key.period();
-        if period_index(periods, period).is_none() {
-            continue;
+    let mut result = crate::try_vec_exact(totals.len(), TrendError::AllocationFailure)?;
+    for total in totals {
+        if !total.period.is_canonical(PeriodLabel::Required) {
+            return Err(TrendError::InvalidPeriod);
         }
-        result.push(TrendAmount {
-            scope: TrendScope {
-                payer_account: key.payer_account(),
-                usage_account: key.usage_account(),
-                region: key.region(),
-                service: key.service(),
-                usage: key.usage(),
-                resource_id: key.resource_id(),
-                currency: key.currency(),
-            },
-            period,
-            amount: total.net(),
-        });
+        if period_index(periods, total.period).is_some() {
+            result.push(total);
+        }
     }
     Ok(result)
 }
@@ -726,14 +730,8 @@ fn compare_period(left: BillingPeriod<'_>, right: BillingPeriod<'_>) -> Ordering
 mod tests {
     use super::*;
 
-    #[test]
-    fn period_slice_skips_earlier_rows_and_sums_signed_units_exactly()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let jan = BillingPeriod::parse("2026-01")?;
-        let feb = BillingPeriod::parse("2026-02")?;
-        let mar = BillingPeriod::parse("2026-03")?;
-        let before = BillingPeriod::parse("2025-12")?;
-        let scope = TrendScope::new(
+    fn scope() -> TrendScope<'static> {
+        TrendScope::new(
             "123456789012",
             Some("210987654321"),
             "us-east-1",
@@ -741,7 +739,158 @@ mod tests {
             "Compute",
             None,
             Currency::USD,
+        )
+    }
+
+    #[test]
+    fn collect_amounts_validates_ledger_periods_before_window_filtering()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dec = BillingPeriod::parse("2025-12")?;
+        let jan = BillingPeriod::parse("2026-01")?;
+        let amount = |period| TrendAmount {
+            scope: scope(),
+            period,
+            amount: Money::new(7, Currency::USD),
+        };
+        for invalid in [
+            BillingPeriod {
+                raw: "2026-02",
+                ..jan
+            },
+            BillingPeriod { raw: "", ..jan },
+            BillingPeriod {
+                raw: "2025-1",
+                ..dec
+            },
+            BillingPeriod {
+                raw: "2026-01",
+                ..dec
+            },
+            BillingPeriod { year: 0, ..dec },
+            BillingPeriod { month: 13, ..dec },
+        ] {
+            let totals = [amount(jan), amount(invalid)];
+            assert_eq!(
+                collect_amounts(totals.into_iter(), &[jan]),
+                Err(TrendError::InvalidPeriod),
+                "{invalid:?}",
+            );
+        }
+        let totals = [amount(dec), amount(jan)];
+        assert_eq!(collect_amounts(totals.into_iter(), &[jan])?, [amount(jan)]);
+        Ok(())
+    }
+
+    #[test]
+    fn trend_months_allow_only_valid_numeric_coordinates_or_matching_labels()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let jan = BillingPeriod::parse("2026-01")?;
+        let numeric = BillingPeriod { raw: "", ..jan };
+        validate_periods(&[numeric])?;
+        for invalid in [
+            BillingPeriod { year: 0, ..numeric },
+            BillingPeriod {
+                year: 10_000,
+                ..numeric
+            },
+            BillingPeriod {
+                month: 0,
+                ..numeric
+            },
+            BillingPeriod {
+                month: 13,
+                ..numeric
+            },
+            BillingPeriod {
+                raw: "2026/01",
+                ..jan
+            },
+            BillingPeriod {
+                raw: "2025-01",
+                ..jan
+            },
+        ] {
+            assert_eq!(validate_periods(&[invalid]), Err(TrendError::InvalidPeriod));
+            let evidence = [CoverageEvidence::new(
+                scope(),
+                invalid,
+                CoverageStatus::Complete,
+            )];
+            assert_eq!(
+                validate_coverage(&evidence, &[]),
+                Err(TrendError::InvalidPeriod)
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn annualization_accepts_numeric_trend_months_but_rejects_inconsistent_coverage()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use crate::finance::annualized_cost::{
+            Annualization, AnnualizationUnavailable, FxRate, ObservationWindow,
+            SeriesAnnualization, SeriesUnavailable,
+        };
+
+        let jan = BillingPeriod::parse("2026-01")?;
+        let numeric = BillingPeriod { raw: "", ..jan };
+        let mislabeled = BillingPeriod {
+            raw: "2026-02",
+            ..jan
+        };
+        let scope = scope();
+        let trend = |period, status| -> Result<CostTrend<'static>, TrendError> {
+            let amounts = [TrendAmount {
+                scope,
+                period: jan,
+                amount: Money::new(7, Currency::USD),
+            }];
+            let coverage = vec![TrendPeriodCoverage {
+                scope,
+                period,
+                status,
+            }];
+            let series = build_series(&amounts, &[period], &coverage, &[scope], 1)?;
+            Ok(CostTrend { coverage, series })
+        };
+        let window = ObservationWindow::new(jan, jan);
+        let fx = FxRate::not_required();
+        let complete = trend(numeric, PeriodCoverage::Complete)?;
+        assert!(matches!(
+            complete.annualize(&window, &fx),
+            Annualization::Series(series) if matches!(
+                series.as_slice(),
+                [SeriesAnnualization::Estimate(estimate)]
+                    if estimate.annualized() == Money::new(84, Currency::USD)
+            )
+        ));
+        assert_eq!(
+            complete.annualize(&ObservationWindow::new(jan, mislabeled), &fx),
+            Annualization::Unavailable(AnnualizationUnavailable::InvalidWindow),
         );
+        for invalid in [
+            trend(mislabeled, PeriodCoverage::Complete)?,
+            trend(numeric, PeriodCoverage::Partial)?,
+        ] {
+            assert_eq!(
+                invalid.annualize(&window, &fx),
+                Annualization::Series(vec![SeriesAnnualization::Unavailable {
+                    scope,
+                    reason: SeriesUnavailable::IncompleteWindow,
+                }]),
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn period_slice_skips_earlier_rows_and_sums_signed_units_exactly()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let jan = BillingPeriod::parse("2026-01")?;
+        let feb = BillingPeriod::parse("2026-02")?;
+        let mar = BillingPeriod::parse("2026-03")?;
+        let before = BillingPeriod::parse("2025-12")?;
+        let scope = scope();
         let amount = |period, units| TrendAmount {
             scope,
             period,
