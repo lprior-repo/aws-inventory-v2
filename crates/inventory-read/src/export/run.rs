@@ -300,16 +300,14 @@ async fn collect(
     }
     state.writer.synchronize().await?;
     check_cancel(cancel)?;
-    Ok(ExportSummary {
-        rows: state.writer.rows,
-        bytes: state.writer.bytes,
-        sha256: state.writer.sha256(),
-        mode: options.mode,
-        projection: options.projection,
-        resumed: options.resume,
-        contract: state.contract,
-        catalog_digest: state.catalog_digest,
-    })
+    Ok(ExportSummary::from_observed(
+        options,
+        state.writer.rows,
+        state.writer.bytes,
+        state.writer.sha256(),
+        state.contract,
+        state.catalog_digest,
+    ))
 }
 
 async fn checkpoint(

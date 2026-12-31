@@ -237,10 +237,93 @@ pub(crate) async fn native_page(
         .as_ref()
         .map(|key| Cursor::new(query, &contract, nonce, key))
         .transpose()?;
-    Ok(HeaderPage {
-        rows: page.rows.into_iter().map(ResourceHeader::from).collect(),
+    Ok(header_page(page.rows, next, page.retained_bytes, contract))
+}
+
+fn header_page(
+    rows: Vec<NativeHeader>,
+    next: Option<Cursor>,
+    retained_bytes: usize,
+    contract: String,
+) -> HeaderPage {
+    HeaderPage {
+        rows: rows.into_iter().map(ResourceHeader::from).collect(),
         next,
-        retained_bytes: page.retained_bytes,
+        retained_bytes,
         contract,
-    })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn materialized_page_preserves_order_and_fields() -> Result<(), Box<dyn std::error::Error>> {
+        let first = crate::model::resource_key([
+            "000000000001",
+            "us-east-1",
+            "AWS::EC2::Instance",
+            "fixture-z",
+        ])?;
+        let second = crate::model::resource_key([
+            "000000000001",
+            "us-east-1",
+            "AWS::EC2::Instance",
+            "fixture-a",
+        ])?;
+        let page = header_page(
+            vec![
+                NativeHeader {
+                    key: first.clone(),
+                    name: Some("fixture".to_owned()),
+                    content_hash: ContentHash::from_bytes([1; 32]),
+                    first_seen_ms: 10,
+                    last_changed_ms: 15,
+                },
+                NativeHeader {
+                    key: second.clone(),
+                    name: None,
+                    content_hash: ContentHash::from_bytes([2; 32]),
+                    first_seen_ms: 20,
+                    last_changed_ms: 25,
+                },
+            ],
+            None,
+            123,
+            "fixture-contract".to_owned(),
+        );
+        assert_eq!(
+            page.rows,
+            vec![
+                ResourceHeader {
+                    key: first,
+                    name: Some("fixture".to_owned()),
+                    content_hash: ContentHash::from_bytes([1; 32]),
+                    first_seen_ms: 10,
+                    last_changed_ms: 15,
+                },
+                ResourceHeader {
+                    key: second,
+                    name: None,
+                    content_hash: ContentHash::from_bytes([2; 32]),
+                    first_seen_ms: 20,
+                    last_changed_ms: 25,
+                },
+            ],
+        );
+        assert_eq!(page.next, None);
+        assert_eq!(page.retained_bytes, 123);
+        assert_eq!(page.contract, "fixture-contract");
+        Ok(())
+    }
+
+    #[test]
+    fn empty_materialized_header_page_keeps_metadata() {
+        let page = header_page(Vec::new(), None, 0, "empty-contract".to_owned());
+        assert!(page.rows.is_empty());
+        assert_eq!(page.next, None);
+        assert_eq!(page.retained_bytes, 0);
+        assert_eq!(page.contract, "empty-contract");
+    }
 }
