@@ -31,9 +31,9 @@ fn check_rounding(shortest: &str, text: &str) {
     if let (Some(exact), Some(rounded), Some(unit)) =
         (scaled(shortest, scale), scaled(text, scale), unit)
     {
-        let error = (exact - rounded).abs();
-        assert!(2 * error <= unit, "{shortest} -> {text}");
-        if 2 * error == unit {
+        let error = exact.abs_diff(rounded);
+        assert!(error <= unit.unsigned_abs() / 2, "{shortest} -> {text}");
+        if error.checked_mul(2) == Some(unit.unsigned_abs()) {
             assert_eq!((rounded / unit) % 2, 0, "tie to even: {shortest} -> {text}");
         }
     }

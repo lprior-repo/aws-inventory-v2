@@ -50,7 +50,8 @@ pub async fn run(request: &Request) -> Result<String, Refusal> {
     let report = cost_report(&export, &request.period, stored.as_ref())?;
     Ok(match request.format {
         Format::Json => report::render_json(&report),
-        Format::Csv => report::render_csv(&report),
+        Format::Csv => report::render_csv(&report)
+            .map_err(|_| refuse(Reason::Overflow, "cost CSV field exceeds output budget"))?,
     })
 }
 
@@ -82,21 +83,21 @@ pub fn cost_report(
 }
 
 pub fn read_export(cur_dir: &Path, period: &str) -> Result<Export, Refusal> {
-    let bytes = read_manifest(cur_dir, period)?;
+    let root = ExportRoot::open(cur_dir).map_err(|e| refuse(Reason::NoManifest, e.to_string()))?;
+    let bytes = read_manifest(&root, cur_dir, period)?;
     let plan = manifest::plan_manifest(&bytes, period)?;
     let mut assembly = budget::ExportAssembly::from_plan(&plan);
     for file_id in plan.parts {
-        let path = cur_dir.join(&file_id);
-        let file = open_no_follow(&path).map_err(|error| {
+        let file = root.file(Path::new(&file_id)).map_err(|error| {
             budget::part_open_refusal(&file_id, error.kind(), &error.to_string())
         })?;
-        let rows = read_part_with_budget(file, &file_id, period, assembly.budget_mut())?;
+        let rows = read_part(file, &file_id, period, assembly.budget_mut())?;
         assembly.push_part(file_id, rows);
     }
     Ok(assembly.finish())
 }
 
-fn read_manifest(cur_dir: &Path, period: &str) -> Result<Vec<u8>, Refusal> {
+fn read_manifest(root: &ExportRoot, cur_dir: &Path, period: &str) -> Result<Vec<u8>, Refusal> {
     let directory = cur_dir.join(manifest::metadata_dir(period));
     let no_manifest = |why: String| {
         refuse(
@@ -104,27 +105,20 @@ fn read_manifest(cur_dir: &Path, period: &str) -> Result<Vec<u8>, Refusal> {
             format!("{}: {why}", directory.display()),
         )
     };
-    let entries = std::fs::read_dir(&directory).map_err(|error| no_manifest(error.to_string()))?;
-    let mut names = Vec::new();
-    for entry in entries {
-        let entry = entry.map_err(|error| no_manifest(error.to_string()))?;
-        let name = entry.file_name();
-        if !manifest::is_manifest_name(&name) {
-            continue;
-        }
-        if entry
-            .file_type()
-            .is_ok_and(|kind| !kind.is_file() && !kind.is_symlink())
-        {
-            continue;
-        }
-        names.push(name);
-    }
+    let relative = manifest::metadata_dir(period);
+    let metadata = root
+        .directory(Path::new(&relative))
+        .map_err(|e| no_manifest(e.to_string()))?;
+    let mut names = metadata
+        .manifests()
+        .map_err(|e| no_manifest(e.to_string()))?;
     names.sort();
     let name = manifest::select_candidates(names.into_iter(), period)?;
     let path = directory.join(&name);
     let bad = |why: String| refuse(Reason::BadManifest, format!("{}: {why}", path.display()));
-    let file = open_no_follow(&path).map_err(|error| bad(error.to_string()))?;
+    let file = metadata
+        .file(Path::new(&name))
+        .map_err(|error| bad(error.to_string()))?;
     let mut bytes = Vec::new();
     file.take(manifest::manifest_read_limit())
         .read_to_end(&mut bytes)
@@ -134,18 +128,6 @@ fn read_manifest(cur_dir: &Path, period: &str) -> Result<Vec<u8>, Refusal> {
 }
 
 pub fn read_part<R: ChunkReader + 'static>(
-    source: R,
-    file_id: &str,
-    period: &str,
-    count: &mut usize,
-) -> Result<Vec<OwnedRow>, Refusal> {
-    let mut budget = budget::ExportBudget::from_count(*count);
-    let rows = read_part_with_budget(source, file_id, period, &mut budget)?;
-    *count = budget.rows_read();
-    Ok(rows)
-}
-
-fn read_part_with_budget<R: ChunkReader + 'static>(
     source: R,
     file_id: &str,
     period: &str,
@@ -227,20 +209,154 @@ async fn read_stored_keys(
     result
 }
 
-fn open_no_follow(path: &Path) -> std::io::Result<std::fs::File> {
-    let mut options = std::fs::File::options();
-    options.read(true);
+struct ExportRoot {
     #[cfg(unix)]
+    fd: std::os::fd::OwnedFd,
+    #[cfg(not(unix))]
+    path: std::path::PathBuf,
+}
+
+impl ExportRoot {
+    fn open(path: &Path) -> std::io::Result<Self> {
+        #[cfg(unix)]
+        {
+            use rustix::fs::{Mode, OFlags, open};
+            Ok(Self {
+                fd: open(
+                    path,
+                    OFlags::DIRECTORY | OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW,
+                    Mode::empty(),
+                )?,
+            })
+        }
+        #[cfg(not(unix))]
+        {
+            reject_link(path)?;
+            Ok(Self {
+                path: path.to_owned(),
+            })
+        }
+    }
+
+    fn directory(&self, path: &Path) -> std::io::Result<Self> {
+        #[cfg(unix)]
+        let mut dir = Self {
+            fd: self.fd.try_clone()?,
+        };
+        #[cfg(not(unix))]
+        let mut dir = Self {
+            path: self.path.clone(),
+        };
+        for component in path.components() {
+            let std::path::Component::Normal(name) = component else {
+                return Err(std::io::ErrorKind::InvalidInput.into());
+            };
+            #[cfg(unix)]
+            {
+                use rustix::fs::{Mode, OFlags, openat};
+                dir.fd = openat(
+                    &dir.fd,
+                    name,
+                    OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC | OFlags::NOFOLLOW,
+                    Mode::empty(),
+                )?;
+            }
+            #[cfg(not(unix))]
+            {
+                dir.path.push(name);
+                reject_link(&dir.path)?;
+            }
+        }
+        Ok(dir)
+    }
+
+    fn manifests(&self) -> std::io::Result<Vec<std::ffi::OsString>> {
+        let mut names = Vec::new();
+        #[cfg(unix)]
+        let entries = rustix::fs::Dir::read_from(&self.fd)?.map(|entry| {
+            use std::os::unix::ffi::OsStrExt;
+            let entry = entry?;
+            let name = std::ffi::OsStr::from_bytes(entry.file_name().to_bytes());
+            Ok::<_, std::io::Error>((
+                name.to_owned(),
+                entry.file_type() == rustix::fs::FileType::Directory,
+            ))
+        });
+        #[cfg(not(unix))]
+        let entries = std::fs::read_dir(&self.path)?.map(|entry| {
+            let entry = entry?;
+            Ok::<_, std::io::Error>((entry.file_name(), entry.file_type()?.is_dir()))
+        });
+        for entry in entries {
+            let (name, is_dir) = entry?;
+            if !is_dir && manifest::is_manifest_name(&name) {
+                names.push(name);
+                if names.len() == 2 {
+                    break;
+                }
+            }
+        }
+        Ok(names)
+    }
+
+    fn file(&self, path: &Path) -> std::io::Result<std::fs::File> {
+        let dir = self.directory(path.parent().ok_or(std::io::ErrorKind::InvalidInput)?)?;
+        let name = path.file_name().ok_or(std::io::ErrorKind::InvalidInput)?;
+        #[cfg(unix)]
+        let file = {
+            use rustix::fs::{Mode, OFlags, openat};
+            std::fs::File::from(openat(
+                &dir.fd,
+                name,
+                OFlags::RDONLY
+                    | OFlags::NOFOLLOW
+                    | OFlags::CLOEXEC
+                    | OFlags::NONBLOCK
+                    | OFlags::NOCTTY,
+                Mode::empty(),
+            )?)
+        };
+        #[cfg(not(unix))]
+        let file = {
+            let target = dir.path.join(name);
+            reject_link(&target)?;
+            std::fs::File::open(target)?
+        };
+        if !file.metadata()?.is_file() {
+            return Err(std::io::ErrorKind::InvalidInput.into());
+        }
+        Ok(file)
+    }
+}
+
+#[cfg(not(unix))]
+fn reject_link(path: &Path) -> std::io::Result<()> {
+    let metadata = std::fs::symlink_metadata(path)?;
+    #[cfg(windows)]
     {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_NOFOLLOW);
+        use std::os::windows::fs::MetadataExt;
+        if metadata.file_attributes() & 0x400 != 0 {
+            return Err(std::io::ErrorKind::InvalidInput.into());
+        }
     }
-    let file = options.open(path)?;
-    if !file.metadata()?.is_file() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "not a regular file",
-        ));
+    if metadata.is_symlink() {
+        return Err(std::io::ErrorKind::InvalidInput.into());
     }
-    Ok(file)
+    Ok(())
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn confined_exports_reject_redirected_directories_and_files() -> std::io::Result<()> {
+    use std::os::unix::fs::symlink;
+    let root = tempfile::tempdir()?;
+    let outside = tempfile::tempdir()?;
+    std::fs::write(outside.path().join("part"), b"data")?;
+    symlink(outside.path(), root.path().join("data"))?;
+    symlink(outside.path().join("part"), root.path().join("part"))?;
+    let export = ExportRoot::open(root.path())?;
+    assert!(export.file(Path::new("data/part")).is_err());
+    assert!(export.file(Path::new("part")).is_err());
+    assert!(export.directory(Path::new("..")).is_err());
+    Ok(())
 }

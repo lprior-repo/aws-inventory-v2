@@ -34,6 +34,7 @@ fn run_in_memory(
     truncate_incoming: bool,
 ) -> Result<(PathSearch, Option<(usize, bool)>), String> {
     let mut search = PathSearch::new(key(from)?, key(to)?, max_rows)?;
+    let mut first = true;
     while let Some(frontier) = search.take_frontier() {
         let mut expansion = FrontierExpansion::new();
         for batch in frontier.chunks(FRONTIER_BATCH) {
@@ -46,7 +47,7 @@ fn run_in_memory(
                         .filter(|candidate| &candidate.from == current)
                         .cloned()
                         .collect::<Vec<_>>();
-                    (rows, truncate_outgoing)
+                    (rows, first && truncate_outgoing)
                 })
                 .collect::<Vec<_>>();
             let incoming = nodes
@@ -67,10 +68,12 @@ fn run_in_memory(
             };
             for (slot, index) in batch.iter().enumerate() {
                 if let Some(found) = search.expand_slot(*index, slot, &pages, &mut expansion)? {
-                    return Ok((search, Some((found, expansion.incomplete))));
+                    let limited = search.is_incomplete() || expansion.incomplete;
+                    return Ok((search, Some((found, limited))));
                 }
             }
         }
+        first = false;
         search.advance_frontier(expansion);
     }
     Ok((search, None))
@@ -164,6 +167,14 @@ fn path_search_enforces_max_rows_budget() -> anyhow::Result<()> {
     anyhow::ensure!(search.exhausted_status() == "incomplete");
     anyhow::ensure!(search.steps().len() <= 2);
     anyhow::ensure!(search.edges().len() <= 1);
+    Ok(())
+}
+
+#[test]
+fn earlier_truncation_survives_a_later_match() -> Result<(), String> {
+    let graph = [edge("n0", "n1", "r"), edge("n1", "n2", "r")];
+    let (_, found) = run_in_memory("n0", "n2", &graph, 64, true, false)?;
+    assert!(matches!(found, Some((_, true))));
     Ok(())
 }
 

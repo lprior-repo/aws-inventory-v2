@@ -320,6 +320,7 @@ dependencies = [
  "parquet",
  "proptest",
  "rcgen",
+ "rustix",
  "rustls-pki-types",
  "self_cell",
  "serde",

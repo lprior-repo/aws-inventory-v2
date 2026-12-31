@@ -24,7 +24,6 @@ use inventory_assessment::{
     },
     snapshot::SnapshotIdentity,
 };
-use inventory_fleet_core::Partition;
 use pipeline::{AssemblyInputs, RenderedOutput, Run, publication_refusal};
 #[cfg(test)]
 use std::path::Path;
@@ -38,7 +37,7 @@ fn now_ms() -> anyhow::Result<i64> {
 
 pub(super) async fn run(options: ReportArgs) -> anyhow::Result<(String, ExitCode)> {
     let cancel = CancellationToken::new();
-    let published = interruptible(&cancel, report(&options)).await?;
+    let published = interruptible(&cancel, report(&options, &cancel)).await?;
     match published {
         Ok(path) => Ok((pipeline::format_published(&path), ExitCode::SUCCESS)),
         Err(_) if cancel.is_cancelled() => anyhow::bail!(INTERRUPTED),
@@ -59,7 +58,7 @@ macro_rules! refuse_on {
     };
 }
 
-async fn report(options: &ReportArgs) -> Run<std::path::PathBuf> {
+async fn report(options: &ReportArgs, cancel: &CancellationToken) -> Run<std::path::PathBuf> {
     let parsed = refuse_on!(pipeline::parse_request(options)?);
     let catalog_bytes = catalog::read_catalog(&options.catalog)?;
     let runtime = refuse_on!(pipeline::prepare_catalog(
@@ -94,10 +93,12 @@ async fn report(options: &ReportArgs) -> Run<std::path::PathBuf> {
             refuse_on!(source::read_database(&url, &runtime, &plans, account, now_ms).await?)
         }
         SourceArg::History(dir, as_of) => {
-            let identity = SnapshotIdentity::for_catalog(Partition::Aws, &runtime);
-            let cancel = CancellationToken::new();
+            let identity = SnapshotIdentity::for_catalog(
+                crate::cli::parse_partition(&options.partition)?,
+                &runtime,
+            );
             refuse_on!(source::read_history(
-                dir, as_of, &identity, &runtime, &plans, account, &cancel
+                dir, as_of, &identity, &runtime, &plans, account, cancel
             ))
         }
     };
@@ -117,13 +118,12 @@ async fn report(options: &ReportArgs) -> Run<std::path::PathBuf> {
                 records: &source.records,
                 account,
             };
-            let cancel = CancellationToken::new();
             Some(refuse_on!(
                 queries::answer_all(
                     &inputs,
                     &parsed.request.queries,
                     QueryBudget::default(),
-                    &cancel,
+                    cancel,
                 )
                 .await?
             ))

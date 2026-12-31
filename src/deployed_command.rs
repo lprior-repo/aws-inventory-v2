@@ -21,7 +21,8 @@ pub fn run(input: &Path, catalog_path: &Path, output: impl Write) -> Result<Coun
 }
 
 fn open_export(input: &Path) -> Result<BufReader<File>> {
-    let file = File::open(input).with_context(|| format!("opening {}", input.display()))?;
+    let file = crate::catalog::open_regular(input)
+        .with_context(|| format!("opening {}", input.display()))?;
     Ok(BufReader::new(file))
 }
 
@@ -32,8 +33,12 @@ fn write_verified_export(
     observed: &Observed,
     digest: &str,
 ) -> Result<Counts> {
+    const MAX_STAGED_BYTES: u64 = 1 << 30;
     let mut spool = tempfile::tempfile().context("opening deployed export staging file")?;
-    let mut staged = BoundedSpool::new(BufWriter::new(&mut spool), SpoolBudget::unlimited());
+    let mut staged = BoundedSpool::new(
+        BufWriter::new(&mut spool),
+        SpoolBudget::new(MAX_STAGED_BYTES),
+    );
     let counts = pure::select(input, &mut staged, catalog, observed, digest)?;
     staged.flush()?;
     let (writer, budget) = staged.into_inner();

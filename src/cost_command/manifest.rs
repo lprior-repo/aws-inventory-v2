@@ -138,21 +138,23 @@ pub fn plan_manifest(bytes: &[u8], period: &str) -> Result<ManifestPlan, Refusal
         let uri = file
             .as_str()
             .ok_or_else(|| refuse(Reason::BadManifest, "a dataFiles entry is not a string"))?;
-        let part = local_part(uri, period)?;
-        if !seen.insert(part.clone()) {
+        let part = part_path(uri, period)?;
+        if !seen.insert(part) {
             return Err(refuse(
                 Reason::DuplicatePart,
                 format!("the manifest lists {part} more than once"),
             ));
         }
-        parts.push(part);
+        if files.len() <= MAX_BILL_FILES {
+            parts.push(part.to_owned());
+        }
     }
-    if parts.len() > MAX_BILL_FILES {
+    if files.len() > MAX_BILL_FILES {
         return Err(refuse(
             Reason::TooManyParts,
             format!(
                 "the manifest lists {} parts; at most {MAX_BILL_FILES} are read",
-                parts.len()
+                files.len()
             ),
         ));
     }
@@ -175,6 +177,10 @@ pub fn plan_manifest(bytes: &[u8], period: &str) -> Result<ManifestPlan, Refusal
 /// The URI must be a `.parquet` file and contain `/data/BILLING_PERIOD=P/`
 /// exactly once; every path component after it must be a plain name.
 pub fn local_part(uri: &str, period: &str) -> Result<String, Refusal> {
+    part_path(uri, period).map(str::to_owned)
+}
+
+fn part_path<'a>(uri: &'a str, period: &str) -> Result<&'a str, Refusal> {
     const MARKER: &str = "/data/BILLING_PERIOD=";
     if !uri.ends_with(".parquet") {
         return Err(refuse(
@@ -208,7 +214,8 @@ pub fn local_part(uri: &str, period: &str) -> Result<String, Refusal> {
             "has an empty, '.', '..' or control-character path component",
         ));
     }
-    Ok(format!("data/BILLING_PERIOD={period}/{rest}"))
+    uri.get(start.saturating_add(1)..)
+        .ok_or_else(|| bad("is not a data file URI"))
 }
 
 fn plain_component(component: &str) -> bool {

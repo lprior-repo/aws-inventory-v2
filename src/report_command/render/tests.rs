@@ -344,7 +344,7 @@ fn csv_bundle_holds_every_file_in_order() -> TestResult {
         )
     );
     assert!(text(3)?.contains("Describe1,unobserved,\"no complete stored root outcome"));
-    assert_eq!(text(4)?, cost::render_csv(&cost));
+    assert_eq!(text(4)?, cost::render_csv(&cost)?);
     assert_eq!(
         text(5)?,
         format!(
@@ -728,6 +728,7 @@ fn pdf_keeps_repeated_spaces_of_an_id() -> TestResult {
     let view = build_view(&report, source_link(report.identity))?;
     let bytes = render_pdf(&view, &report)?.map_err(|refusal| refusal.to_string())?;
     let text = String::from_utf8_lossy(&bytes);
-    assert!(text.contains(r"a \\u{0020}b"), "the id lost a space");
+    assert!(text.contains(r"a \\\\u{0020}b"), "the id lost a space");
+    assert_ne!(pdf_value("a  b"), pdf_value(r"a \u{0020}b"));
     Ok(())
 }

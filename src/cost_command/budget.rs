@@ -149,7 +149,9 @@ impl ExportAssembly {
 
     pub fn with_budget(part_capacity: usize, claimed_rows: usize, budget: ExportBudget) -> Self {
         Self {
-            parts: Vec::with_capacity(part_capacity),
+            parts: Vec::with_capacity(
+                part_capacity.min(inventory_assessment::finance::bill::MAX_BILL_FILES),
+            ),
             claimed_rows,
             budget,
         }
@@ -176,7 +178,7 @@ impl ExportAssembly {
 }
 
 pub fn owned_row_bytes(row: &super::projection::OwnedRow) -> u64 {
-    const OVERHEAD: u64 = 64;
+    let overhead = u64::try_from(size_of::<OwnedRow>()).unwrap_or(u64::MAX);
     let text = [
         row.line_item_type.as_deref(),
         row.reservation_arn.as_deref(),
@@ -196,7 +198,7 @@ pub fn owned_row_bytes(row: &super::projection::OwnedRow) -> u64 {
     .into_iter()
     .map(|field| field.map_or(0_u64, |text| u64::try_from(text.len()).unwrap_or(u64::MAX)))
     .fold(0_u64, |total, bytes| total.saturating_add(bytes));
-    text.saturating_add(OVERHEAD)
+    text.saturating_add(overhead)
 }
 
 pub fn part_open_refusal(file_id: &str, kind: ErrorKind, detail: &str) -> Refusal {

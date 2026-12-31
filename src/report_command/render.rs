@@ -557,7 +557,7 @@ fn own_files(
         ),
     ];
     if let Some(cost) = report.cost {
-        files.push(("cost.csv", cost::render_csv(cost).into_bytes()));
+        files.push(("cost.csv", cost::render_csv(cost)?.into_bytes()));
     }
     if let Some(entries) = report.queries {
         files.push((
@@ -608,16 +608,12 @@ pub(crate) fn prepare(
     }
 }
 
-fn pdf_value(value: &str) -> String {
-    pdf_value_with_literal_marker(value, false)
-}
-
-fn pdf_value_with_literal_marker(value: &str, mark_backslash: bool) -> String {
+pub(super) fn pdf_value(value: &str) -> String {
     let mut text = String::with_capacity(value.len());
     let mut characters = value.chars().peekable();
     let mut after_space = true;
     while let Some(character) = characters.next() {
-        if mark_backslash && character == '\\' {
+        if character == '\\' {
             text.push_str("\\u{005C}");
         } else if character == ' ' && (after_space || characters.peek().is_none()) {
             text.push_str("\\u{0020}");
@@ -694,6 +690,7 @@ fn cost_lines(cost: &cost::Report) -> Vec<String> {
         "Basis: validated CUR 2.0 rows read from the export manifest; the source is not authenticated, totals are per currency with no conversion, and candidate matches are not attested attribution.".to_owned(),
     ];
     for (currency, totals) in &cost.currencies {
+        let currency = pdf_value(currency);
         lines.push(String::new());
         lines.push(format!(
             "{currency}: total {} over {} lines ({} rounded)",
@@ -703,6 +700,7 @@ fn cost_lines(cost: &cost::Report) -> Vec<String> {
         ));
         for (label, map) in [("account", &totals.accounts), ("region", &totals.regions)] {
             for (key, sum) in map {
+                let key = pdf_value(key);
                 lines.push(format!(
                     "  {label} {key}: {} ({} lines)",
                     cost::money_text(sum.units),
@@ -711,6 +709,7 @@ fn cost_lines(cost: &cost::Report) -> Vec<String> {
             }
         }
         for (key, sum) in &totals.categories {
+            let key = pdf_value(key);
             lines.push(format!(
                 "  category {key}: {} ({} lines)",
                 cost::money_text(sum.units),
@@ -756,14 +755,7 @@ fn query_lines(entries: &[QueryEntry]) -> Vec<String> {
                         "  {}",
                         row.0
                             .iter()
-                            .enumerate()
-                            .map(|(index, value)| {
-                                let mark_backslash = answer
-                                    .columns
-                                    .get(index)
-                                    .is_some_and(|column| column.name == "state");
-                                pdf_value_with_literal_marker(&scalar_text(value), mark_backslash)
-                            })
+                            .map(|value| pdf_value(&scalar_text(value)))
                             .collect::<Vec<_>>()
                             .join(", ")
                     ));

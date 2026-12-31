@@ -30,11 +30,22 @@ pub(super) async fn run(options: ServeArgs) -> Result<ExitCode> {
     let interval = parse_interval(&options.interval)?;
     let sweep_config = sweep_config(&options);
     sweep_config.validate_transport_overrides()?;
-    let catalog_bytes = read_catalog(&options.catalog)?;
-    let (store, catalog) = open_store(&options.database, &catalog_bytes).await?;
-    let result = serve_store(&options, interval, sweep_config, &catalog, &store).await;
-    store.close().await;
-    result
+    let shutdown = Shutdown::new();
+    let watcher = shutdown::watch(&shutdown)?;
+    let result = async {
+        let catalog_bytes = read_catalog(&options.catalog)?;
+        let (store, catalog) = tokio::select! {
+            biased;
+            () = shutdown.requested() => return Ok(ExitCode::from(130)),
+            opened = open_store(options.database.as_str(), &catalog_bytes) => opened?,
+        };
+        let result =
+            serve_store(&options, interval, sweep_config, &catalog, &store, shutdown).await;
+        store.close().await;
+        result
+    }
+    .await;
+    crate::command_output::settle(result, watcher.finish("joining serve signal watcher").await)
 }
 
 async fn serve_store(
@@ -43,8 +54,13 @@ async fn serve_store(
     sweep_config: SweepConfig,
     catalog: &CompleteCatalog<'_>,
     store: &PgStore,
+    shutdown: Shutdown,
 ) -> Result<ExitCode> {
-    let profiles = load_profiles(options).await?;
+    let profiles = tokio::select! {
+        biased;
+        () = shutdown.requested() => return Ok(ExitCode::from(130)),
+        loaded = load_profiles(options) => loaded?,
+    };
     if profiles.is_empty() {
         anyhow::bail!("at least one AWS profile is required; pass --profile NAME");
     }
@@ -55,8 +71,6 @@ async fn serve_store(
         "starting cadence scheduler"
     );
 
-    let shutdown = Shutdown::new();
-    let watcher = shutdown::watch(&shutdown)?;
     let env = ServeEnv {
         catalog,
         store,
@@ -66,9 +80,8 @@ async fn serve_store(
     };
 
     let result = serve(&env, interval, env.profiles.len()).await;
-    let joined = watcher.finish("joining serve signal watcher").await;
     let result = result.map_err(|error| anyhow::anyhow!("cadence scheduler failed: {error}"));
-    match crate::command_output::settle(result, joined) {
+    match result {
         Ok(report) => {
             info!(
                 passes = report.passes,
@@ -283,12 +296,20 @@ impl Environment for ServeEnv<'_, '_> {
 
     async fn wait_for_owner(&self, deferred: &[usize]) -> Option<usize> {
         let mut pending = Vec::with_capacity(deferred.len());
+        let mut indices = Vec::with_capacity(deferred.len());
         for &index in deferred {
-            let profile = self.profiles.get(index)?;
-            pending.push(profile.blocked.lock().await.clone()?);
+            if let Some(profile) = self.profiles.get(index)
+                && let Some(blocked) = profile.blocked.lock().await.clone()
+            {
+                pending.push(blocked);
+                indices.push(index);
+            }
+        }
+        if pending.is_empty() {
+            return None;
         }
         match self.store.wait_for_manifest(&pending).await {
-            Ok(index) => deferred.get(index?).copied(),
+            Ok(index) => indices.get(index?).copied(),
             Err(error) => {
                 tracing::warn!(%error, "manifest notifications unavailable until the next pass");
                 None
@@ -352,6 +373,7 @@ impl ServeEnv<'_, '_> {
                 return RunOutcome::Failed;
             }
         };
+        *profile.blocked.lock().await = None;
         info!(profile = profile.name, resume, "starting sweep");
         let config = SweepConfig {
             resume,

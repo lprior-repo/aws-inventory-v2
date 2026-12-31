@@ -61,7 +61,7 @@ pub(super) fn validate_required_args(options: &SqlArgs) -> anyhow::Result<Requir
 }
 
 pub(super) fn prepare_local_query(options: &SqlArgs) -> anyhow::Result<LocalQueryPlan<'_>> {
-    let partition = Partition::Aws;
+    let partition = crate::cli::parse_partition(&options.partition)?;
     let budget = build_budget(options.limit)?;
     Ok(LocalQueryPlan {
         catalog_path: catalog_path(options),
@@ -131,14 +131,14 @@ where
         if !is_snapshot_path(&path) {
             continue;
         }
+        ensure!(
+            paths.len() < MAX_HISTORY_SNAPSHOTS,
+            "caller-selected local history exceeds its snapshot count bound"
+        );
         paths
             .try_reserve(1)
             .map_err(|_| anyhow::anyhow!("local history allocation failed"))?;
         paths.push(path);
-        ensure!(
-            paths.len() <= MAX_HISTORY_SNAPSHOTS,
-            "caller-selected local history exceeds its snapshot count bound"
-        );
     }
     paths.sort_unstable();
     Ok(paths)

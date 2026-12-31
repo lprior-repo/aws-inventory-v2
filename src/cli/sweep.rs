@@ -9,7 +9,7 @@ pub struct SweepArgs {
         hide_env_values = true,
         help = "PostgreSQL inventory writer URL"
     )]
-    pub database: String,
+    pub database: super::SecretUrl,
     #[arg(
         long,
         default_value_t = 32,
@@ -53,6 +53,7 @@ pub struct SweepArgs {
     #[arg(
         long,
         env = "INVENTORY_SWEEP_IDLE_TIMEOUT_MS",
+        value_parser = clap::value_parser!(u64).range(1..=90_000),
         help = "Idle lifetime for pooled connections in milliseconds (1 to 90000; default: 90000)"
     )]
     pub idle_timeout_ms: Option<u64>,
@@ -62,8 +63,8 @@ pub struct SweepArgs {
         help = "Optional idle connection limit per endpoint (default unlimited)"
     )]
     pub pool_idle_per_host: Option<usize>,
-    #[arg(long)]
-    pub graph_url: Option<String>,
+    #[arg(long, env = "INVENTORY_SWEEP_GRAPH_URL", hide_env_values = true)]
+    pub graph_url: Option<super::SecretUrl>,
     #[arg(long, default_value = "aws_inventory")]
     pub graph_name: String,
     #[arg(long, default_value_t = inventory_core::DEFAULT_MAX_PAGES)]

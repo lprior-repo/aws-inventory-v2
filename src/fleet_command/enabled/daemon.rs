@@ -7,6 +7,7 @@ pub(crate) async fn daemon(options: FleetDaemonArgs) -> Result<ExitCode> {
         matches!(options.run.resume, FleetResume::IfPresent),
         "warm daemon requires --resume if-present"
     );
+    let signal = crate::signal_watcher::shutdown_watch()?;
     let plan = read_plan(&options.run.input.plan, &Host::probe())?;
     let shard = Shard::new(options.run.input.shard_index, options.run.input.shard_count)?;
     let bytes = read_catalog(&options.run.input.catalog)?;
@@ -19,14 +20,26 @@ pub(crate) async fn daemon(options: FleetDaemonArgs) -> Result<ExitCode> {
     let value = std::env::var(&options.run.database_env)
         .with_context(|| format!("set {} to the PostgreSQL URL", options.run.database_env))?;
     let url = DatabaseUrl::parse(&value)?;
-    let store = Arc::new(super::open_store(&url, &full_catalog, &options.run, &plan).await?);
+    let store = Arc::new(super::open_store(&url, &full_catalog, &options.run).await?);
     let grace =
         std::time::Duration::from_secs(u64::from(plan.budget().spec().shutdown_grace_seconds));
-    let result = serve(&plan, catalog, &store, shard, &value, options).await;
+    let abort = CancellationToken::new();
+    let watcher = crate::signal_watcher::SignalWatcher::spawn(
+        &abort,
+        signal,
+        |error| tracing::warn!(%error, "daemon signal watcher failed"),
+    );
+    let result = async {
+        super::validate_store_catalog(&store, &full_catalog, &options.run, &abort).await?;
+        serve(&plan, catalog, &store, shard, &value, options, &abort).await
+    }
+    .await;
     let closed = super::close_store(store, grace).await;
-    let code = result?;
-    closed?;
-    Ok(code)
+    let result = crate::command_output::settle(result, closed);
+    crate::command_output::settle(
+        result,
+        watcher.finish("joining daemon signal watcher").await,
+    )
 }
 
 async fn serve(
@@ -36,8 +49,8 @@ async fn serve(
     shard: Shard,
     url: &str,
     options: FleetDaemonArgs,
+    abort: &CancellationToken,
 ) -> Result<ExitCode> {
-    store.validate_runtime_catalog(catalog).await?;
     let endpoint = super::super::control::endpoint(&options.endpoint)?;
     let name = ServiceName::parse(&options.service_name)?;
     let spec: OptionsSpec = match options.control_options {
@@ -64,12 +77,6 @@ async fn serve(
         }
     };
     let handle = writer.as_ref().map(Writer::handle);
-    let abort = CancellationToken::new();
-    let watcher = crate::signal_watcher::SignalWatcher::spawn(
-        &abort,
-        crate::signal_watcher::shutdown_signal(),
-        |error| tracing::warn!(%error, "daemon signal watcher failed"),
-    );
     let result = inventory_fleet::service::run(
         plan,
         catalog,
@@ -94,7 +101,6 @@ async fn serve(
         std::time::Duration::from_secs(u64::from(plan.budget().spec().shutdown_grace_seconds)),
     )
     .await;
-    watcher.finish("joining daemon signal watcher").await?;
     let mut summary = result?;
     summary.writer = drained?;
     crate::command_output::write_report(&summary)?;

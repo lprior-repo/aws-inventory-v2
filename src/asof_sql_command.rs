@@ -68,7 +68,17 @@ pub(super) fn selected_snapshot_paths(directory: &Path) -> anyhow::Result<Vec<Pa
             directory.display()
         )
     })?;
-    plan::select_snapshot_paths(entries.map(|entry| entry.map(|item| item.path())))
+    plan::select_snapshot_paths(entries.filter_map(|entry| {
+        let entry = match entry {
+            Ok(e) => e,
+            Err(e) => return Some(Err(e)),
+        };
+        match entry.file_type() {
+            Ok(kind) if kind.is_file() => Some(Ok(entry.path())),
+            Ok(_) => None,
+            Err(e) => Some(Err(e)),
+        }
+    }))
 }
 
 pub(super) fn build_history(

@@ -339,8 +339,9 @@ async fn collect(
     } else {
         let writer = Writer::start(Arc::clone(store), WriterOptions::standalone())?;
         let result = prepared.run_deferred_projection(&writer.handle()).await;
-        let drained = writer.drain(Duration::from_secs(30)).await?;
+        let drained = writer.drain(Duration::from_secs(30)).await;
         let summary = result?;
+        let drained = drained?;
         ensure!(
             drained.ambiguous_pages == 0
                 && drained.ambiguous_finishes == 0
@@ -455,7 +456,7 @@ fn probe_postgres(
     options: &SweepArgs,
     cli_started: std::time::Instant,
 ) -> Result<Input<PgStoreProbe>> {
-    let url = DatabaseUrl::parse(&options.database)?;
+    let url = DatabaseUrl::parse(options.database.as_str())?;
     let config = write_sweep_config_from_env(options.database_max_connections)?;
     let resume = options.resume;
     Ok(start_input(async move {

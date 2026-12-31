@@ -204,7 +204,13 @@ pub(crate) fn admitted_scopes<'a>(
     let axis = |pick: fn(&ScopeTuple<'a>) -> &'a str| {
         folded.keys().map(pick).collect::<BTreeSet<_>>().len()
     };
-    let per_scope = axis(|tuple| tuple.2).checked_mul(axis(|tuple| tuple.3));
+    let per_scope = Some(
+        folded
+            .keys()
+            .map(|tuple| (tuple.2, tuple.3))
+            .collect::<BTreeSet<_>>()
+            .len(),
+    );
     let mut scopes: BTreeMap<(&str, &str), (usize, bool)> = BTreeMap::new();
     for (tuple, outcome) in folded {
         let entry = scopes.entry((tuple.0, tuple.1)).or_insert((0, true));

@@ -105,7 +105,12 @@ pub(super) fn account_ids(bytes: &[u8]) -> Result<Vec<String>> {
             page.accounts
                 .into_iter()
                 .filter(|account| {
-                    account.state.as_deref().or(account.status.as_deref()) == Some("ACTIVE")
+                    account
+                        .state
+                        .as_deref()
+                        .filter(|s| !s.is_empty())
+                        .or(account.status.as_deref())
+                        == Some("ACTIVE")
                 })
                 .map(|account| account.id)
                 .collect()

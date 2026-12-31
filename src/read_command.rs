@@ -111,7 +111,7 @@ fn load_query(options: &ReadSourceArgs) -> Result<QuerySpec> {
     match query::resolve_query_source(options)? {
         query::QuerySource::File(path) => {
             let mut bytes = Vec::new();
-            std::fs::File::open(path)?
+            crate::catalog::open_regular(path)?
                 .take(query::QUERY_FILE_READ_LIMIT)
                 .read_to_end(&mut bytes)?;
             query::parse_query_file_bytes(&bytes)

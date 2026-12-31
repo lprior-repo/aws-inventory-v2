@@ -2,7 +2,6 @@ use crate::{asof_sql_command, catalog, cli::SnapshotArgs};
 use anyhow::{Context, Result};
 use inventory_assessment::snapshot::SnapshotIdentity;
 use inventory_core::catalog::runtime::RuntimeCatalog;
-use inventory_fleet_core::Partition;
 use inventory_read::{
     model::{MAX_PAGE_LIMIT, PageRequest, ResourceFilter},
     pg::{Database, RecordRef, ScopeOutcomeFilter, Snapshot},
@@ -23,7 +22,8 @@ pub(super) async fn run(options: SnapshotArgs) -> Result<(String, ExitCode)> {
 async fn publish(options: SnapshotArgs) -> Result<(String, ExitCode)> {
     let catalog_bytes = catalog::read_catalog(&options.catalog)?;
     let runtime = RuntimeCatalog::from_bytes(&catalog_bytes)?;
-    let identity = SnapshotIdentity::for_catalog(Partition::Aws, &runtime);
+    let identity =
+        SnapshotIdentity::for_catalog(crate::cli::parse_partition(&options.partition)?, &runtime);
     let url = std::env::var(&options.database_env)
         .with_context(|| format!("set {} to a PostgreSQL reader URL", options.database_env))?;
     let started_ms = now_ms()?;
@@ -116,8 +116,7 @@ async fn read(url: &str) -> Result<Result<Read, Refusal>> {
     let read = read_snapshot(&mut snapshot).await;
     let finish = snapshot.finish().await;
     database.close().await;
-    finish?;
-    read
+    crate::command_output::settle(read, finish.map_err(Into::into))
 }
 
 async fn read_snapshot(snapshot: &mut Snapshot) -> Result<Result<Read, Refusal>> {

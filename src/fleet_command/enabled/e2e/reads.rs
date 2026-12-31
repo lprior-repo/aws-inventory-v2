@@ -18,7 +18,8 @@ pub(super) async fn analyze(prepared: &Prepared, cancel: &CancellationToken) -> 
             prepared.reader.acquire_timeout,
             PgConnection::connect(&prepared.database_url),
         )
-        .await??)
+        .await?
+        .map_err(|_| anyhow::anyhow!("PostgreSQL statistics connection failed"))?)
     })
     .await?;
     let deadline = prepared

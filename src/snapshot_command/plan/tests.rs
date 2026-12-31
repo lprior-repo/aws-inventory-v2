@@ -338,6 +338,22 @@ fn coverage_is_complete_only_when_every_key_is() {
 }
 
 #[test]
+fn unrelated_services_do_not_require_each_others_operations() {
+    let ec2 = scope(
+        ACCOUNT,
+        "us-east-1",
+        "DescribeInstances",
+        ScopeOutcome::Complete,
+    );
+    let mut s3 = scope(ACCOUNT, "us-east-1", "ListBuckets", ScopeOutcome::Complete);
+    s3.service = "s3".to_owned();
+    let scopes = [ec2, s3];
+    let (admitted, completion) = admitted_scopes(&fold_coverage(&scopes));
+    assert_eq!(completion, SweepCompletion::Complete);
+    assert_eq!(admitted.len(), 1);
+}
+
+#[test]
 fn tags_and_completion_need_the_full_product() {
     use ScopeOutcome::{Complete, Failed};
     let full = [

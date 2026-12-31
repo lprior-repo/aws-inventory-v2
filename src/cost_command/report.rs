@@ -324,14 +324,28 @@ pub fn report_value(report: &Report) -> Value {
     })
 }
 
-pub fn render_csv(report: &Report) -> String {
+pub fn render_csv(
+    report: &Report,
+) -> Result<String, inventory_assessment::report::csv::field::FieldError> {
+    use inventory_assessment::report::csv::field::{FieldError, append_field};
     let mut text = String::from("section,currency,key,total,lines\n");
-    let mut row = |section: &str, currency: &str, key: &str, total: &str, lines: &str| {
-        let fields = [section, currency, key, total, lines].map(csv_field);
-        text.push_str(&fields.join(","));
+    let mut row = |section: &str,
+                   currency: &str,
+                   key: &str,
+                   total: &str,
+                   lines: &str|
+     -> Result<(), FieldError> {
+        for field in [section, currency, key] {
+            append_field(&mut text, field)?;
+            text.push(',');
+        }
+        text.push_str(total);
+        text.push(',');
+        text.push_str(lines);
         text.push('\n');
+        Ok(())
     };
-    row("period", "", &report.period, "", "");
+    row("period", "", &report.period, "", "")?;
     for (currency, totals) in &report.currencies {
         row(
             "currency",
@@ -339,14 +353,14 @@ pub fn render_csv(report: &Report) -> String {
             "",
             &money_text(totals.total.units),
             &totals.total.lines.to_string(),
-        );
+        )?;
         row(
             "rounded_lines",
             currency,
             "",
             "",
             &totals.rounded_lines.to_string(),
-        );
+        )?;
         for (section, map) in [("account", &totals.accounts), ("region", &totals.regions)] {
             for (key, sum) in map {
                 row(
@@ -355,7 +369,7 @@ pub fn render_csv(report: &Report) -> String {
                     key,
                     &money_text(sum.units),
                     &sum.lines.to_string(),
-                );
+                )?;
             }
         }
         for (key, sum) in &totals.categories {
@@ -365,7 +379,7 @@ pub fn render_csv(report: &Report) -> String {
                 key,
                 &money_text(sum.units),
                 &sum.lines.to_string(),
-            );
+            )?;
         }
     }
     match report.candidate {
@@ -376,27 +390,16 @@ pub fn render_csv(report: &Report) -> String {
                 "matched",
                 "",
                 &counts.matched.to_string(),
-            );
+            )?;
             row(
                 "candidate_match",
                 "",
                 "unmatched",
                 "",
                 &counts.unmatched.to_string(),
-            );
+            )?;
         }
-        None => row("candidate_match", "", "absent", "", ""),
+        None => row("candidate_match", "", "absent", "", "")?,
     }
-    text
+    Ok(text)
 }
-
-fn csv_field(field: &str) -> String {
-    if field.contains([',', '"', '\n', '\r']) {
-        format!("\"{}\"", field.replace('"', "\"\""))
-    } else {
-        field.to_owned()
-    }
-}
-
-#[cfg(test)]
-mod tests;

@@ -14,7 +14,7 @@ pub(super) async fn run(options: SweepArgs) -> Result<std::process::ExitCode> {
         eprintln!("invalid sweep arguments: {error}");
         return Ok(std::process::ExitCode::from(2));
     }
-    if let Some(endpoint) = &options.graph_url
+    if let Some(endpoint) = options.graph_url.as_ref().map(|url| url.as_str())
         && let Err(error) = FalkorDb::connect(endpoint, &options.graph_name)
     {
         eprintln!("invalid sweep arguments: {error}");
@@ -35,10 +35,13 @@ async fn finish(
     }
     let projection_attempted = options.graph_url.is_some();
     let mut graph_failed = false;
-    if let Some(endpoint) = &options.graph_url
+    if let Some(endpoint) = options.graph_url.as_ref().map(|url| url.as_str())
         && let Err(error) =
             drain_projection(store, endpoint, &options.graph_name, Some(100_000), cancel).await
     {
+        if cancel.is_cancelled() {
+            return Err(error);
+        }
         eprintln!("graph projection failed: {error:#}");
         graph_failed = true;
     }
