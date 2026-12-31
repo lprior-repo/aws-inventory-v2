@@ -2,6 +2,11 @@
 import hashlib
 import os
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import pinned_inputs as pins
+
 import re
 import shutil
 import subprocess
@@ -28,8 +33,8 @@ def exact(path, digest):
     check(hashlib.sha256(path.read_bytes()).hexdigest() == digest, f"source/tool drift: {path}")
 
 
-def run(argv, cwd, expected=0):
-    result = subprocess.run(argv, cwd=cwd, text=True, stdout=subprocess.PIPE,
+def run(argv, cwd, expected=0, env=None):
+    result = subprocess.run(argv, cwd=cwd, env=env, text=True, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, timeout=150, check=False)
     check(result.returncode == expected, f"{argv} -> {result.returncode}\n{result.stdout}")
     return result.stdout
@@ -61,9 +66,10 @@ def verify():
     tlc = Path(os.environ["TLA2TOOLS_JAR"]).resolve()
     verus = str(Path(os.environ["VERUS_BIN"]).resolve())
     exact(tlc, TLC_HASH)
+    venv = pins.verus_env(verus)
     native_toolchain = run(["rustc", "--version"], ROOT)
     check(native_toolchain.startswith("rustc 1.100.0 "), "native Rust pin mismatch")
-    verus_toolchain = run([verus, "--version"], ROOT)
+    verus_toolchain = run([verus, "--version"], ROOT, env=venv)
     check("Version: 0.2026.12.06.d8ac11a" in verus_toolchain
           and "Toolchain: 1.100.1-x86_64-unknown-linux-gnu" in verus_toolchain,
           "Verus release or Rust pin mismatch")
@@ -123,7 +129,7 @@ def verify():
               "native/model guard-off receipt mismatch")
         source=(HERE/"receipt.rs").read_text()
         (work/"receipt.rs").write_text(source)
-        proof=run([verus,"--compile","-o","receipt","receipt.rs"],work)
+        proof=run([verus,"--compile","-o","receipt","receipt.rs"],work,env=venv)
         check("2 verified, 0 errors" in proof,"missing Verus positive obligations")
         executable = run([str(work/"receipt")], work).splitlines()
         check(len(executable)==2 and native_result(executable[0])==positive
@@ -133,7 +139,7 @@ def verify():
         check(source.count(old)==1,"Verus mutation must match exactly once")
         (work/"receipt_no_guard.rs").write_text(
             source.replace(old,"let cancelled_prior_ordered_join = false;"))
-        failed=run([verus,"receipt_no_guard.rs"],work,1)
+        failed=run([verus,"receipt_no_guard.rs"],work,1,env=venv)
         check("postcondition not satisfied" in failed and "1 verified, 1 errors" in failed,
               "wrong Verus mutation rejection")
         print("native/TLC/Verus receipts true,false,true and false,true,true; Verus projection 2/0")

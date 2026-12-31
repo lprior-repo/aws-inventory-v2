@@ -88,9 +88,17 @@ db=sweep
 createdb "$db"
 export INVENTORY_SWEEP_DATABASE="postgresql://inventory@localhost/$db?host=$D/socket&sslmode=disable"
 nstat -az >"$out/nstat-before.txt"
-iface=$(ip route get 1.1.1.1 | sed -n 's/.* dev \([^ ]*\).*/\1/p')
-tx0=$(cat "/sys/class/net/$iface/statistics/tx_bytes")
-rx0=$(cat "/sys/class/net/$iface/statistics/rx_bytes")
+iface=$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="dev"){print $(i+1); exit}}' || true)
+read_counter() {
+  local value
+  if [[ -n $iface ]] && value=$(cat "/sys/class/net/$iface/statistics/$1_bytes" 2>/dev/null) && [[ $value =~ ^[0-9]+$ ]]; then
+    echo "$value"
+  else
+    echo NA
+  fi
+}
+tx0=$(read_counter tx)
+rx0=$(read_counter rx)
 t0=$EPOCHREALTIME
 (
   test "$(awk '/^0::/ {sub(/^0::/, ""); print; exit}' /proc/self/cgroup)" = "$cg"
@@ -102,7 +110,7 @@ cli=$!
     if ! n=$(psql -XqAt -d "$db" -c "select count(*) from inventory.resources" 2>/dev/null) || [[ ! $n =~ ^[0-9]+$ ]]; then
       n=NA
     fi
-    echo "$EPOCHREALTIME $n $(cat "/sys/class/net/$iface/statistics/tx_bytes")"
+    echo "$EPOCHREALTIME $n $(read_counter tx)"
     sleep 0.2
   done
 ) >"$out/samples.txt" &
@@ -115,8 +123,8 @@ touch "$out/finished"
 wait "$sampler" || echo "sampling interrupted" >&2
 unset sampler
 nstat -az >"$out/nstat-after.txt"
-tx1=$(cat "/sys/class/net/$iface/statistics/tx_bytes")
-rx1=$(cat "/sys/class/net/$iface/statistics/rx_bytes")
+tx1=$(read_counter tx)
+rx1=$(read_counter rx)
 cpu=$(awk '$1 == "usage_usec" { printf "%.1f", $2 / 1e6 }' "$cgfs/cpu.stat")
 if ! final=$(psql -XqAt -d "$db" -c "select count(*) from inventory.resources"); then
   cat "$out/time.txt" >&2 || true
@@ -152,8 +160,10 @@ shutdown
   echo "$versions"
   echo "$settled"
   awk -v t0="$t0" -v final="$final" -f "$ROOT/scripts/bench-cold-summary.awk" "$out/samples.txt"
-  awk -v t0="$t0" 'NR > 1 { s = int($1 - t0); tx[s] += $3 - p } { p = $3 } END { printf "tx_MB_by_second:"; if (NR < 2) printf " NA"; else for (i = 0; i <= s; i++) printf " %.1f", tx[i] / 1e6; print "" }' "$out/samples.txt"
-  awk -v a="$tx0" -v b="$tx1" -v c="$rx0" -v d="$rx1" 'BEGIN { printf "wire_tx_MB=%.1f wire_rx_MB=%.1f\n", (b - a) / 1e6, (d - c) / 1e6 }'
+  awk -v t0="$t0" -f "$ROOT/scripts/bench-cold-wire.awk" "$out/samples.txt"
+  awk -v a="$tx0" -v b="$tx1" -v c="$rx0" -v d="$rx1" '
+    function delta(x,y) {return x=="NA" || y=="NA" || y<x ? "NA" : sprintf("%.1f",(y-x)/1e6)}
+    BEGIN { printf "wire_tx_MB=%s wire_rx_MB=%s\n", delta(a,b), delta(c,d) }'
   for k in TcpActiveOpens TcpRetransSegs TcpOutSegs TcpExtTCPTimeouts TcpExtTCPSynRetrans; do
     awk -v k="$k" 'FNR == NR { if ($1 == k) a = $2; next } $1 == k { printf "%s=%d ", k, $2 - a }' "$out/nstat-before.txt" "$out/nstat-after.txt"
   done

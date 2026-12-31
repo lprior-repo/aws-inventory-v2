@@ -3,19 +3,24 @@ import argparse
 import hashlib
 import os
 from pathlib import Path
+
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import pinned_inputs as pins
+
 import shutil
 import subprocess
-import sys
 import tempfile
 
 BASE = Path(__file__).resolve().parent
 RUNNER = Path("crates/engine/src/inventory/projection/runner.rs")
-RUNNER_BLOB = "6d717236ad6543e2e51563872afdc239a5f982e1"
+RUNNER_SHA256 = "c125a2a0115d922bce1a1aa78b2a27da38b316e5f2b6f2e6cc7409e1bfa52f4b"
 TLC_SHA256 = "28db9aefb82351b746c3d87cfab58a9c82ae704ebcc9ee7544b79e68462d6f1b"
 
 
-def run(args, cwd, *, code=0, expected="", timeout=60):
-    result = subprocess.run(args, cwd=cwd, text=True, capture_output=True, timeout=timeout)
+def run(args, cwd, *, code=0, expected="", timeout=60, env=None):
+    result = subprocess.run(args, cwd=cwd, env=env, text=True, capture_output=True, timeout=timeout)
     if result.returncode != code or expected not in result.stdout:
         raise SystemExit(
             f"{args}: exit {result.returncode}, expected {code} and {expected!r}\n"
@@ -45,14 +50,17 @@ def check_tlc(jar, java, scratch):
 
 
 def check(repo, jar, verus, rustc, java):
+    pins.native_pin(rustc)
+    env = pins.verus_env(verus)
     source = (repo / RUNNER).read_bytes()
-    actual = hashlib.sha1(b"blob " + str(len(source)).encode() + b"\0" + source).hexdigest()
-    if actual != RUNNER_BLOB:
-        raise SystemExit(f"{RUNNER}: Git blob {actual}; expected {RUNNER_BLOB}. Review source drift before rebinding.")
+    actual = hashlib.sha256(source).hexdigest()
+    if actual != RUNNER_SHA256:
+        raise SystemExit(f"{RUNNER}: SHA-256 {actual}; expected {RUNNER_SHA256}. Review source drift before rebinding.")
     start = source.index(b"async fn deliver_entry<")
     end = source.index(b"async fn deliver_incident_edges<", start)
     with tempfile.TemporaryDirectory(prefix="projection-delete-check-") as temporary:
         scratch = Path(temporary)
+        shutil.copyfile(pins.__file__, scratch / "pinned_inputs.py")
         for name in ["native.rs", "adapter_verus.rs", "negative.py", "ProjectionDelete.tla"]:
             shutil.copyfile(BASE / name, scratch / name)
         for cfg in BASE.glob("*.cfg"):
@@ -61,7 +69,7 @@ def check(repo, jar, verus, rustc, java):
         check_tlc(jar, java, scratch)
         run([rustc, "--edition=2024", "native.rs", "-o", "native"], scratch)
         print(run([str(scratch / "native")], scratch, expected="72 scripted combinations passed"), end="", flush=True)
-        print(run([str(verus), "adapter_verus.rs"], scratch, expected="4 verified, 0 errors"), end="", flush=True)
+        print(run([str(verus), "adapter_verus.rs"], scratch, env=env, expected="4 verified, 0 errors"), end="", flush=True)
         print(run([sys.executable, "negative.py", str(verus), rustc], scratch,
                   expected="Verus tombstone-opens: inductive postcondition rejected"), end="", flush=True)
 

@@ -5,6 +5,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import pinned_inputs as pins
+
 import re
 import subprocess
 import tempfile
@@ -119,6 +124,7 @@ def main():
     print(f"bound: now=0..{max_t}, dbUntil=0..{max_until}, {workload_size} input pairs")
     cases = (("source", None), ("fence-equal-mutant", "fence"), ("claim-equal-mutant", "claim"))
     rustc = os.environ.get("RUSTC", "rustc")
+    pins.native_pin(rustc)
     with tempfile.TemporaryDirectory(prefix="fleet-live-bridge-") as directory:
         root = Path(directory)
         for case, mutant in cases:

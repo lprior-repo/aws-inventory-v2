@@ -76,7 +76,7 @@ fn sid_string(sid: *mut c_void) -> io::Result<String> {
     let _memory = LocalMemory(wide.cast());
     let mut len = 0;
     while unsafe { *wide.add(len) } != 0 {
-        len += 1;
+        len = len.checked_add(1).ok_or(io::ErrorKind::InvalidData)?;
     }
     let units = unsafe { std::slice::from_raw_parts(wide, len) };
     Ok(String::from_utf16_lossy(units))
@@ -188,12 +188,13 @@ impl OwnerOnly {
         Ok(Self { descriptor })
     }
 
-    fn attributes(&self) -> SECURITY_ATTRIBUTES {
-        SECURITY_ATTRIBUTES {
-            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+    fn attributes(&self) -> io::Result<SECURITY_ATTRIBUTES> {
+        Ok(SECURITY_ATTRIBUTES {
+            nLength: u32::try_from(size_of::<SECURITY_ATTRIBUTES>())
+                .map_err(|_| io::ErrorKind::InvalidData)?,
             lpSecurityDescriptor: self.descriptor,
             bInheritHandle: 0,
-        }
+        })
     }
 }
 
@@ -211,18 +212,15 @@ pub fn owner_only_pipe_server(
     name: &OsStr,
     owner: &OwnerOnly,
 ) -> io::Result<NamedPipeServer> {
-    let mut attributes = owner.attributes();
+    let mut attributes = owner.attributes()?;
     unsafe {
-        options.create_with_security_attributes_raw(
-            name,
-            (&mut attributes as *mut SECURITY_ATTRIBUTES).cast(),
-        )
+        options.create_with_security_attributes_raw(name, ptr::from_mut(&mut attributes).cast())
     }
 }
 
 pub fn create_owner_only_file(path: &Path, owner: &OwnerOnly) -> io::Result<File> {
     let wide = wide_path(path)?;
-    let attributes = owner.attributes();
+    let attributes = owner.attributes()?;
     let handle = unsafe {
         CreateFileW(
             wide.as_ptr(),
@@ -254,7 +252,9 @@ pub fn is_owner_only(file: &File, sid: &str) -> io::Result<bool> {
         )
     };
     if status != ERROR_SUCCESS {
-        return Err(io::Error::from_raw_os_error(status as i32));
+        return Err(io::Error::from_raw_os_error(i32::from_ne_bytes(
+            status.to_ne_bytes(),
+        )));
     }
     let _memory = LocalMemory(descriptor);
     if owner.is_null() || dacl.is_null() || sid_string(owner)? != sid {

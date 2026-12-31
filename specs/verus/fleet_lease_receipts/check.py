@@ -5,6 +5,11 @@ from itertools import product
 import os
 import json
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import pinned_inputs as pins
+
 import re
 import shutil
 import subprocess
@@ -94,8 +99,8 @@ def production():
     """
 
 
-def run(cwd, cmd, expected=0):
-    result = subprocess.run(cmd, cwd=cwd, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+def run(cwd, cmd, expected=0, env=None):
+    result = subprocess.run(cmd, cwd=cwd, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             timeout=90, check=False)
     require(result.returncode == expected, f"{cmd[0]} exited {result.returncode}; expected {expected}\n{result.stdout}")
     return result.stdout
@@ -132,15 +137,17 @@ def native(cwd, src):
 def verify(cwd, executable, src, variant=False):
     (cwd / "lease_verus.rs").write_text(src)
     if variant:
-        log = run(cwd, [executable, "lease_verus.rs"], 1)
+        log = run(cwd, [executable, "lease_verus.rs"], 1, env=pins.verus_env(executable))
         require("postcondition not satisfied" in log and "0 verified, 1 errors" in log, log)
         return
-    log = run(cwd, [executable, "--compile", "lease_verus.rs"])
+    log = run(cwd, [executable, "--compile", "lease_verus.rs"], env=pins.verus_env(executable))
     require("1 verified, 0 errors" in log, log)
     return run(cwd, [str(cwd / "lease_verus")])
 
 
 def main():
+    pins.native_pin()
+    pins.check_jar(os.environ["TLA2TOOLS_JAR"])
     rust = production()
     verus = (HERE / "lease_verus.rs").read_text()
     jar, verifier = (str(Path(os.environ[name]).resolve()) for name in ("TLA2TOOLS_JAR", "VERUS_BIN"))
@@ -151,7 +158,8 @@ def main():
         for name in ("native.rs", MODULE + ".tla", "good.cfg", *(fault + ".cfg" for fault in MUTANTS)):
             shutil.copyfile(HERE / name, cwd / name)
         entry = cwd / "native.rs"
-        path = json.dumps(str(FLEET / "lease_expiry.rs"), ensure_ascii=False)
+        (cwd / "lease_expiry.rs").write_bytes(pins.verified_bytes(FLEET / "lease_expiry.rs", "3b0d91ae73d66186249111c46f650643a9fd4458ec2f0d35d9c02f92f29f8640"))
+        path = json.dumps(str(cwd / "lease_expiry.rs"), ensure_ascii=False)
         entry.write_text(
             f'#[path = {path}]\nmod lease_expiry;\nuse lease_expiry::lease_is_live;\n' + entry.read_text())
         n = native(cwd, rust)

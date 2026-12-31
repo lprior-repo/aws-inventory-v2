@@ -15,7 +15,8 @@ cleanup() {
     rm -rf -- "$work"
 }
 trap cleanup EXIT
-trap 'exit 130' INT TERM
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 : >"$work/start.log"
 env -i PATH=/usr/bin:/bin HOME="$work" EMULATOR_TELEMETRY=off \

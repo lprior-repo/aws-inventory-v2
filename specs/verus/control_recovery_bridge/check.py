@@ -7,6 +7,11 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import pinned_inputs as pins
+
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -100,6 +105,7 @@ def verify(cwd, path, succeeds, proof, flux):
 
 
 def main():
+    pins.native_pin()
     caller = CALLER.read_text()
     require(caller.count("classify_recovery(cancelled, attempt, self.options.spec().max_attempts)") == 1,
             "production recovery call moved")
@@ -126,7 +132,7 @@ def main():
     fenv = dict(os.environ, FLUX_SYSROOT=str(sysroot),
                RUSTUP_HOME=os.environ["FLUX_RUSTUP_HOME"], RUSTUP_TOOLCHAIN="nightly-2026-11-23")
     proof, flux = (required["VERUS_BIN"], venv), (str(sysroot / "bin/flux"), fenv)
-    original = SOURCE.read_text()
+    original = pins.verified_bytes(SOURCE, "22f6075d100f9cbf087949e1c7cb7a011bc73d87d8b3a7f28282cd54a13f8bcc").decode()
     with tempfile.TemporaryDirectory(prefix="control-recovery-") as tmp:
         cwd = Path(tmp)
         shutil.copy(ROOT / "specs/tla/control_job_lifecycle/ControlJobLifecycle.tla", cwd)

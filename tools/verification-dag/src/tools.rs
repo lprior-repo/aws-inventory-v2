@@ -107,6 +107,21 @@ impl Tools {
                 digest_file(&crate::review::pinned_ssh_keygen(pins)?)?,
             ),
         ]);
+        let verifier = self
+            .verus_rustup
+            .join("toolchains/1.100.1-x86_64-unknown-linux-gnu");
+        tools.insert(
+            "verus-rust/bin/rustc".into(),
+            digest_file(&verifier.join("bin/rustc"))?,
+        );
+        for pattern in ["librustc_driver-*.so", "libLLVM-*.so", "libLLVM.so.*"] {
+            let (name, hash) = sysroot_file_digest(&verifier, pattern)?;
+            tools.insert(format!("verus-rust/lib/{name}"), hash);
+        }
+        tools.insert(
+            "verus-rust/target-libs".into(),
+            target_libs_digest(&verifier.join(FLUX_TARGET_LIB))?,
+        );
         for pattern in ["librustc_driver-*.so", "libLLVM-*.so"] {
             let (name, hash) = sysroot_file_digest(native_sysroot, pattern)?;
             tools.insert(format!("native/lib/{name}"), hash);
@@ -133,6 +148,10 @@ impl Tools {
             tools.insert(format!("verus/{name}"), digest_file(&bundle.join(name))?);
         }
         tools.insert("verus/verus".into(), digest_file(&self.verus)?);
+        ensure!(
+            tools.keys().all(|key| pins.contains_key(key)),
+            "unpinned tool discovered"
+        );
         for (tool, expected) in pins {
             if self.flux.is_none()
                 && (matches!(tool.as_str(), "fixpoint" | "z3") || tool.starts_with("flux/"))

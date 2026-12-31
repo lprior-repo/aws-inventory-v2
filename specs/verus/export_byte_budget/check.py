@@ -3,6 +3,11 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import pinned_inputs as pins
+
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -51,6 +56,7 @@ fn main() {
 
 
 def main():
+    pins.native_pin()
     caller = SOURCE.with_name("writer.rs").read_text()
     if caller.count("!super::byte_budget::chunk_fits(self.bytes.len(), bytes.len(), self.limit)") != 1:
         raise ValueError("actual Writer call moved")
@@ -66,7 +72,7 @@ def main():
                RUSTUP_HOME=os.environ["FLUX_RUSTUP_HOME"], RUSTUP_TOOLCHAIN="nightly-2026-11-23")
     verus = [str(verus_bin), "--edition=2024", "--crate-type=lib", "--cfg", "inventory_verus"]
     flux = [str(sysroot / "bin/flux"), "--edition=2024", "--crate-type=lib", "-Adead_code"]
-    original = SOURCE.read_text()
+    original = pins.verified_bytes(SOURCE, "2b5d4adeeb08245f6a3584e1fc93d870fd6cbefdc4e180fe769ceea34dac589f").decode()
     with TemporaryDirectory(prefix="export-byte-budget-") as tmp:
         work = Path(tmp)
         native(work)

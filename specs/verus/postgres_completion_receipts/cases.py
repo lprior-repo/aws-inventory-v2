@@ -5,13 +5,18 @@ import itertools
 import os
 import re
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import pinned_inputs as pins
+
 repo = Path(os.environ['INVENTORY_SOURCE_ROOT'])
 base = repo / 'crates/engine/src/inventory/postgres'
 mark = (base / 'completion/success.rs').read_bytes()
 if hashlib.sha256(mark).hexdigest() != 'b6f61a46eda1f8cdeed81f5821c2858d942edd649698eb545998866e7e8b9c48':
     raise SystemExit('unexpected MARK source hash')
 sql = re.search(rb'const MARK: &str = "([^"]+)";',mark)[1].decode()
-decl = (base/'schema/shared.rs').read_text()
+decl = pins.verified_bytes(base / "schema/shared.rs", "433e6690877f255185dc19825b74901a840163358b2bd170ea9d1ef0dbece52b").decode()
 wanted = ('sweeps','work_queue','scope_outcomes')
 ddl = [re.search(r'"(CREATE TABLE inventory\.'+name+r'\([^"\n]+)"',decl)[1] for name in wanted]
 work = {'absent':0,'unclaimed':1,'current':2,'mismatch':3}

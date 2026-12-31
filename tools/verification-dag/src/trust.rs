@@ -1,5 +1,5 @@
 use anyhow::{Result, anyhow, ensure};
-use proc_macro2::{Delimiter, TokenStream, TokenTree};
+use proc_macro2::{TokenStream, TokenTree};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -66,9 +66,17 @@ fn visit(file: &str, tokens: TokenStream, hits: &mut BTreeSet<Marker>) {
 
 fn classify<'a>(name: &'a str, next: Option<&TokenTree>) -> Option<&'a str> {
     match name {
-        "assume" | "admit" if matches!(next, Some(TokenTree::Group(arg)) if arg.delimiter() == Delimiter::Parenthesis) => {
-            Some(name)
-        }
+        "include" if matches!(next, Some(TokenTree::Punct(p)) if p.as_char() == '!') => Some(name),
+        "assume"
+        | "admit"
+        | "unsafe"
+        | "extern"
+        | "should_fail"
+        | "verify"
+        | "opts"
+        | "exec_allows_no_decreases_clause"
+        | "external_code"
+        | "allow" => Some(name),
         "cfg" if matches!(next, Some(TokenTree::Group(arg)) if includes_verus_only(arg.stream())) => {
             Some("cfg_verus_only")
         }
@@ -146,6 +154,23 @@ pub fn reconcile<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn trust_decisions_include_aliases_macros_and_opt_outs() -> Result<()> {
+        let mut hits = BTreeSet::new();
+        let source = r#"use v::assume as a; admit!(); unsafe extern "C" {} include!("file"); #[flux::opts(verify = "off")] fn f() {}"#;
+        visit(
+            "test.rs",
+            source.parse().map_err(|e| anyhow!("{e}"))?,
+            &mut hits,
+        );
+        assert_eq!(
+            hits.iter().map(|m| m.kind.as_str()).collect::<Vec<_>>(),
+            [
+                "assume", "admit", "unsafe", "extern", "include", "opts", "verify"
+            ]
+        );
+        Ok(())
+    }
     #[test]
     fn finds_nested_multiline_trust_and_ignores_comments_literals() -> Result<()> {
         let text = r#"// assume(foo)

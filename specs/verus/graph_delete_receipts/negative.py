@@ -19,7 +19,11 @@ def mutate(text, old, new):
 
 if len(sys.argv) != 3:
     raise SystemExit("usage: negative.py VERUS RUSTC")
+if not Path(__file__).with_name("pinned_inputs.py").is_file():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import pinned_inputs as pins
 exe = Path(sys.argv[1]).resolve()
+env = pins.verus_env(exe)
 for name, old, new in native:
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -34,7 +38,7 @@ for name, old, new in verus:
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         (tmp/'adapter_verus.rs').write_text(mutate(Path('adapter_verus.rs').read_text(), old, new))
-        r=subprocess.run([str(exe), 'adapter_verus.rs'], cwd=tmp, capture_output=True, text=True, timeout=30)
+        r=subprocess.run([str(exe), 'adapter_verus.rs'], cwd=tmp, env=env, capture_output=True, text=True, timeout=30)
         if r.returncode != 1 or 'postcondition not satisfied' not in r.stderr:
             raise SystemExit(f'{name} Verus negative control failed {r.stderr} {r.stdout}')
         print(f'Verus {name}: inductive postcondition rejected')
