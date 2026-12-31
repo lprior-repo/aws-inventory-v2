@@ -19,7 +19,7 @@ pub(crate) async fn daemon(options: FleetDaemonArgs) -> Result<ExitCode> {
     let value = std::env::var(&options.run.database_env)
         .with_context(|| format!("set {} to the PostgreSQL URL", options.run.database_env))?;
     let url = DatabaseUrl::parse(&value)?;
-    let store = Arc::new(super::open_store(&url, &full_catalog, &options.run, &plan).await?);
+    let store = Arc::new(super::open_store(&url, &full_catalog, &options.run).await?);
     let grace =
         std::time::Duration::from_secs(u64::from(plan.budget().spec().shutdown_grace_seconds));
     let result = serve(&plan, catalog, &store, shard, &value, options).await;
