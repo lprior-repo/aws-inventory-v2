@@ -96,8 +96,10 @@ t0=$EPOCHREALTIME
 cli=$!
 (
   while [[ ! -e "$out/finished" ]]; do
-    n=$(psql -XqAt -d "$db" -c "select count(*) from inventory.resources" 2>/dev/null || true)
-    echo "$EPOCHREALTIME ${n:-0} $(cat "/sys/class/net/$iface/statistics/tx_bytes")"
+    if ! n=$(psql -XqAt -d "$db" -c "select count(*) from inventory.resources" 2>/dev/null) || [[ ! $n =~ ^[0-9]+$ ]]; then
+      n=NA
+    fi
+    echo "$EPOCHREALTIME $n $(cat "/sys/class/net/$iface/statistics/tx_bytes")"
     sleep 0.2
   done
 ) >"$out/samples.txt" &
