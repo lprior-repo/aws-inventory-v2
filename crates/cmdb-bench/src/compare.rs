@@ -159,7 +159,9 @@ fn direction(name: &str) -> Worse {
         | "P4.cold_sdk_request_errors"
         | "proxy.throttle_ppm_after_30s"
         | "proxy.ms_to_90_percent_of_limit" => Worse::Higher,
-        "P9.cold_writer_rows_per_second" | "proxy.steady_requests_per_second" => Worse::Lower,
+        "P9.cold_writer_rows_per_second"
+        | "proxy.peak_admissions_10s"
+        | "proxy.steady_requests_per_second" => Worse::Lower,
         _ => match name.split('.').next() {
             Some("P1" | "P2" | "P3" | "P6" | "P7" | "P8" | "P10") => Worse::Higher,
             Some("P5") => Worse::Lower,

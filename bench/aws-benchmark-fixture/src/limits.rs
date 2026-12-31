@@ -15,6 +15,8 @@ pub(crate) enum CallError {
     Stopped,
     #[error("request deadline is out of range")]
     Deadline,
+    #[error("DynamoDB tag pagination did not terminate")]
+    Pagination,
     #[error("refusing to touch {arn}: missing matching {owner} tag")]
     Foreign { arn: String, owner: &'static str },
     #[error("{arn} is already present; rerun apply to reconcile")]

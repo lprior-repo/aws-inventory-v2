@@ -11,6 +11,14 @@ use std::collections::BTreeMap;
 
 pub(super) const REGION: &str = "us-east-1";
 
+pub(super) fn workload_scope(index: usize, same_account: bool) -> BenchResult<ScopeKey> {
+    if same_account {
+        scope_in_one_sweep(index)
+    } else {
+        scope(index)
+    }
+}
+
 pub(super) fn scope(shard: usize) -> BenchResult<ScopeKey> {
     let account = shard.checked_add(1).ok_or("account overflow")?;
     Ok(ScopeKey::new(

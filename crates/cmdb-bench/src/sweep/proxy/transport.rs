@@ -66,12 +66,15 @@ pub(super) async fn serve<N: Network>(
     let incoming = stream::try_unfold(
         (listener, cancel.clone()),
         |(listener, cancel)| async move {
-            tokio::select! {
-                biased;
-                () = cancel.cancelled() => Ok(None),
-                accepted = N::accept(&listener) => {
-                    let socket = accepted.map_err(text)?;
-                    Ok::<_, String>(Some((socket, (listener, cancel))))
+            loop {
+                tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => return Ok(None),
+                    accepted = N::accept(&listener) => match accepted {
+                        Err(error) if matches!(error.kind(),std::io::ErrorKind::ConnectionAborted | std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::Interrupted | std::io::ErrorKind::WouldBlock) => tokio::time::sleep(Duration::from_millis(10)).await,
+                        Err(error) => return Err(text(error)),
+                        Ok(socket) => return Ok(Some((socket,(listener,cancel)))),
+                    }
                 }
             }
         },

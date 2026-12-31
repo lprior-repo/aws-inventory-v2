@@ -13,14 +13,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "CARGO_CFG_TARGET_FEATURE",
     ] {
         println!("cargo:rerun-if-env-changed={name}");
-        let value = std::env::var(name).unwrap_or_default();
+        let value = std::env::var(name)
+            .unwrap_or_default()
+            .replace(['\r', '\n'], "; ");
         println!("cargo:rustc-env=CMDB_BENCH_{name}={value}");
     }
     let mut overrides: Vec<_> = std::env::vars_os()
         .filter_map(|(name, value)| {
             let name = name.to_str()?;
-            name.starts_with("CARGO_PROFILE_")
-                .then(|| (name.to_owned(), value.to_string_lossy().into_owned()))
+            (name.starts_with("CARGO_PROFILE_") && !name.contains(char::is_control)).then(|| {
+                (
+                    name.to_owned(),
+                    value.to_string_lossy().replace(['\r', '\n'], "; "),
+                )
+            })
         })
         .collect();
     overrides.sort();
@@ -33,6 +39,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .collect::<Vec<_>>()
         .join("; ");
     println!("cargo:rustc-env=CMDB_BENCH_PROFILE_OVERRIDES={overrides}");
+    println!("cargo:rerun-if-env-changed=RUSTC");
     let compiler = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     let version = std::process::Command::new(compiler)
         .arg("-Vv")
@@ -40,7 +47,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .ok()
         .filter(|output| output.status.success())
         .and_then(|output| String::from_utf8(output.stdout).ok())
-        .map(|text| text.replace('\n', "; "))
+        .map(|text| text.replace(['\r', '\n'], "; "))
         .unwrap_or_else(|| "unavailable".into());
     println!("cargo:rustc-env=CMDB_BENCH_RUSTC={version}");
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
