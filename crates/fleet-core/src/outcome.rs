@@ -229,7 +229,8 @@ impl FleetTotals {
     }
 
     pub fn is_complete(&self, expected: usize) -> bool {
-        self.reported == expected
+        expected > 0
+            && self.reported == expected
             && self.accounts_complete == u64::try_from(expected).unwrap_or(u64::MAX)
             && self.scopes_incomplete == 0
             && self.work_remaining == 0

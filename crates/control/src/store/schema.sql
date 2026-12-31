@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS inventory.fleet_control_jobs (
     state smallint NOT NULL CHECK (state BETWEEN 0 AND 5),
     attempt smallint NOT NULL DEFAULT 0 CHECK (attempt BETWEEN 0 AND 10),
     owner text,
-    owner_epoch bigint,
+    owner_epoch bigint CHECK (owner_epoch >= 0),
     cancellation_requested boolean NOT NULL DEFAULT false,
     submitted_ms bigint NOT NULL DEFAULT (extract(epoch FROM clock_timestamp())*1000)::bigint,
     started_ms bigint,
@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS inventory.fleet_control_jobs (
     report_format smallint NOT NULL DEFAULT 1,
     UNIQUE(service,id),
     UNIQUE(service,idempotency_key),
-    CHECK ((state = 1) = (owner IS NOT NULL AND owner_epoch IS NOT NULL)),
+    CHECK ((owner IS NULL) = (owner_epoch IS NULL)),
+    CHECK ((state = 1) = (owner IS NOT NULL)),
     CHECK ((state >= 2) = (finished_ms IS NOT NULL)),
     CHECK ((report IS NULL AND report_hash IS NULL AND report_bytes=0)
         OR (report IS NOT NULL AND report_hash IS NOT NULL AND report_bytes=octet_length(report))),

@@ -44,9 +44,17 @@ fn parse_options(value: &str) -> Result<PgConnectOptions, StoreError> {
     let override_address = url
         .query_pairs()
         .filter(|(key, _)| key == "hostaddr")
-        .filter_map(|(_, value)| value.parse::<IpAddr>().ok())
-        .last()
-        .or_else(|| std::env::var("PGHOSTADDR").ok()?.parse().ok());
+        .try_fold(None, |_, (_, value)| {
+            value.parse::<IpAddr>().map(Some).map_err(|_| INVALID)
+        })?;
+    let override_address = match override_address {
+        Some(address) => Some(address),
+        None => std::env::var("PGHOSTADDR")
+            .ok()
+            .filter(|v| !v.is_empty())
+            .map(|v| v.parse::<IpAddr>().map_err(|_| INVALID))
+            .transpose()?,
+    };
     validate_transport(&options, override_address)?;
     Ok(options)
 }
@@ -60,7 +68,7 @@ fn validate_transport(
         || host.starts_with('/')
         || matches!(
             options.get_ssl_mode(),
-            PgSslMode::Require | PgSslMode::VerifyCa | PgSslMode::VerifyFull
+            PgSslMode::VerifyCa | PgSslMode::VerifyFull
         )
     {
         return Ok(());
@@ -69,7 +77,7 @@ fn validate_transport(
         return Ok(());
     }
     Err(StoreError::Invalid(
-        "remote PostgreSQL connections require TLS (use sslmode=verify-full)",
+        "remote PostgreSQL connections require certificate verification (use sslmode=verify-full)",
     ))
 }
 
@@ -88,6 +96,8 @@ mod tests {
     #[test]
     fn remote_connections_require_tls_but_local_transports_can_use_plaintext() {
         for url in [
+            "postgres://db.example/inventory?sslmode=require",
+            "postgres://localhost/inventory?hostaddr=invalid",
             "postgres://db.example/inventory?sslmode=disable",
             "postgres://db.example/inventory?sslmode=prefer",
             "postgres://localhost/inventory?host=db.example&sslmode=allow",
@@ -101,7 +111,7 @@ mod tests {
             "postgres://localhost/inventory?sslmode=disable&hostaddr=127.0.0.1",
             "postgres://[::1]/inventory?sslmode=disable&hostaddr=::1",
             "postgres://localhost/inventory?host=/tmp&sslmode=disable",
-            "postgres://db.example/inventory?sslmode=require",
+            "postgres://db.example/inventory?sslmode=verify-ca",
             "postgres://db.example/inventory?sslmode=verify-full",
         ] {
             assert!(DatabaseUrl::parse(url).is_ok());

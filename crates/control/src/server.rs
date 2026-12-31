@@ -88,6 +88,7 @@ impl Server {
                             });
                         }
                         Err(Error::Unauthorized)=>{},
+                        Err(Error::Io(e)) if matches!(e.kind(), std::io::ErrorKind::ConnectionAborted | std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::Interrupted) => {},
                         Err(error)=>{failure=Some(error);break;}
                     }
                 }
@@ -113,6 +114,9 @@ async fn stream_report(
     header: ReportHeader,
     legacy: Option<&[u8]>,
 ) -> Result<()> {
+    if header.bytes == 0 {
+        return Err(Error::ReportUnavailable);
+    }
     protocol::write_json(
         stream,
         &Response::Report {

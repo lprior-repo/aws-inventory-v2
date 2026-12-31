@@ -136,7 +136,7 @@ impl ControlStore {
         let schema_initialized = async {
 
             let installed: bool = sqlx::query_scalar(
-                "SELECT to_regclass('inventory.fleet_control_event_service') IS NOT NULL",
+                "SELECT to_regclass('inventory.fleet_control_services') IS NOT NULL AND to_regclass('inventory.fleet_control_jobs') IS NOT NULL AND to_regclass('inventory.fleet_control_events') IS NOT NULL AND to_regclass('inventory.fleet_control_event_service') IS NOT NULL",
             )
             .fetch_one(&mut *lock_connection)
             .await?;

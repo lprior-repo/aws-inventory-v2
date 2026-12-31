@@ -117,7 +117,13 @@ impl Client {
                 Response::Error { code } => return Err(Error::Remote(code)),
                 _ => return Err(Error::Protocol("report header")),
             };
-            if bytes == 0 || bytes > self.options.maximum_report_bytes || hash.len() != 64 {
+            if bytes == 0
+                || bytes > self.options.maximum_report_bytes
+                || hash.len() != 64
+                || !hash
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            {
                 return Err(Error::ReportLimit);
             }
             receive_report(&mut stream, writer, bytes, &hash, deadline).await?;

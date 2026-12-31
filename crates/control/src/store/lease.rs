@@ -53,6 +53,9 @@ impl ControlStore {
     }
 
     pub async fn release(&self, lease: &Lease) -> Result<()> {
+        if lease.name != self.name {
+            return Err(Error::LeaseLost);
+        }
         let changed = sqlx::query("UPDATE inventory.fleet_control_services SET owner=NULL,lease_until=NULL,accepting=false WHERE name=$1 AND owner=$2 AND epoch=$3")
             .bind(self.name.as_str()).bind(lease.owner.as_str()).bind(lease.epoch).execute(&self.pool).await?;
         if changed.rows_affected() != 1 {
@@ -99,7 +102,7 @@ impl ControlStore {
             RecoveryDecision::Exhausted => JobState::Failed,
             RecoveryDecision::Requeue => JobState::Queued,
         };
-        sqlx::query("UPDATE inventory.fleet_control_jobs SET state=$3,owner=NULL,owner_epoch=NULL,error_code=$4,finished_ms=CASE WHEN $3>=2 THEN (extract(epoch FROM clock_timestamp())*1000)::bigint ELSE NULL END WHERE service=$1 AND id=$2")
+        sqlx::query("UPDATE inventory.fleet_control_jobs SET state=$3,owner=NULL,owner_epoch=NULL,error_code=$4,started_ms=CASE WHEN $3=0 THEN NULL ELSE started_ms END,finished_ms=CASE WHEN $3>=2 THEN (extract(epoch FROM clock_timestamp())*1000)::bigint ELSE NULL END WHERE service=$1 AND id=$2")
             .bind(self.name.as_str()).bind(&id).bind(state.code()).bind(Some(code)).execute(&mut **tx).await?;
         self.event(tx, &id, kind, attempt).await
     }

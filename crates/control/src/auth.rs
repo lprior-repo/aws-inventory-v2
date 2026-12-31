@@ -65,9 +65,22 @@ impl AuthToken {
         if !before.is_file() {
             return Err(Error::Invalid("control token must be a regular file"));
         }
-        let file = std::fs::File::open(path)?;
+        use rustix::fs::{Mode, OFlags, open};
+        let file = std::fs::File::from(
+            open(
+                path,
+                OFlags::RDONLY
+                    | OFlags::NOFOLLOW
+                    | OFlags::NONBLOCK
+                    | OFlags::NOCTTY
+                    | OFlags::CLOEXEC,
+                Mode::empty(),
+            )
+            .map_err(std::io::Error::from)?,
+        );
         let metadata = file.metadata()?;
-        if metadata.dev() != before.dev()
+        if metadata.uid() != rustix::process::geteuid().as_raw()
+            || metadata.dev() != before.dev()
             || metadata.ino() != before.ino()
             || metadata.mode() & 0o077 != 0
             || !metadata.is_file()

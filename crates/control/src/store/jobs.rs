@@ -269,7 +269,7 @@ impl ControlStore {
     }
 
     pub async fn cancellation_requested(&self, claim: &Claim) -> Result<bool> {
-        let value: Option<bool> = sqlx::query_scalar("SELECT cancellation_requested FROM inventory.fleet_control_jobs WHERE service=$1 AND id=$2 AND state=1 AND owner=$3 AND owner_epoch=$4 AND attempt=$5")
+        let value: Option<bool> = sqlx::query_scalar("SELECT j.cancellation_requested FROM inventory.fleet_control_jobs j JOIN inventory.fleet_control_services s ON s.name=j.service AND s.owner=j.owner AND s.epoch=j.owner_epoch AND s.lease_until>clock_timestamp() WHERE j.service=$1 AND j.id=$2 AND j.state=1 AND j.owner=$3 AND j.owner_epoch=$4 AND j.attempt=$5")
             .bind(self.name.as_str()).bind(claim.job.id.as_str()).bind(claim.owner.as_str()).bind(claim.epoch).bind(i16::from(claim.job.attempt)).fetch_optional(&self.pool).await?;
         value.ok_or(Error::LeaseLost)
     }

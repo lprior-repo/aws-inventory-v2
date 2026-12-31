@@ -69,6 +69,9 @@ impl Endpoint {
             #[cfg(unix)]
             Inner::Unix(path) => {
                 let mut stream = tokio::net::UnixStream::connect(path).await?;
+                if stream.peer_cred()?.uid() != rustix::process::geteuid().as_raw() {
+                    return Err(Error::Unauthorized);
+                }
                 stream.write_all(&[crate::PROTOCOL_VERSION_BYTE]).await?;
                 let mut version = [0_u8; 1];
                 stream.read_exact(&mut version).await?;
