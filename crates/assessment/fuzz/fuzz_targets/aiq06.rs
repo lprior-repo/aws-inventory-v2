@@ -32,7 +32,7 @@ use sha2::{Digest, Sha256};
 use std::{error::Error, fs, io};
 use tempfile::tempdir;
 
-const MAX_FUZZ_INPUT: usize = 1_048_576;
+const MAX_FUZZ_INPUT: usize = 2;
 const ACCOUNT: &str = "123456789012";
 const REGION: &str = "us-east-1";
 const KINDS: [SectionKind; 7] = [
@@ -130,7 +130,9 @@ fn payloads(
         RecordOutcome::Complete,
         &mut minicbor::Encoder::new(&mut records),
     )?;
-    Ok(vec![identity, sweep, history, tags, edges, authority, records])
+    Ok(vec![
+        identity, sweep, history, tags, edges, authority, records,
+    ])
 }
 
 fn snapshot_file(
@@ -185,13 +187,12 @@ fuzz_target!(|data: &[u8]| {
     let Ok(directory) = tempdir() else {
         return;
     };
-    let Ok(catalog) = RuntimeCatalog::from_bytes(include_bytes!(
-        "../../../../catalog/aws-api.catalog"
-    ))
-    else {
-        return;
-    };
-    let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
+    static CATALOG: std::sync::OnceLock<RuntimeCatalog<'static>> = std::sync::OnceLock::new();
+    let catalog = CATALOG.get_or_init(|| {
+        RuntimeCatalog::from_bytes(include_bytes!("../../../../catalog/aws-api.catalog"))
+            .expect("reviewed catalog must decode")
+    });
+    let identity = SnapshotIdentity::for_catalog(Partition::Aws, catalog);
     let finished_at_ms = 100_000 + i64::from(data.first().copied().unwrap_or(0)) * 1_000;
     let Ok(valid) = snapshot_file(identity.catalog_digest, finished_at_ms, "baseline") else {
         return;

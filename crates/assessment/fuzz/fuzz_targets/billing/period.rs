@@ -29,12 +29,12 @@ fn period_text(year: u16, month: u8) -> [u8; 7] {
 
 fn assert_row(raw: &RawCurLine<'_>, expected_period: (u16, u8)) {
     let line = parse_cur_line(raw).expect("generated CUR row must be valid");
+    assert_eq!(line.usage_account(), raw.usage_account);
     let period = line.billing_period();
     assert_eq!((period.year(), period.month()), expected_period);
     for (actual, expected) in [
         (line.period(), raw.period),
         (line.payer_account(), raw.payer_account),
-        (line.usage_account(), raw.usage_account),
         (line.region(), raw.region),
         (line.service(), raw.service),
         (line.usage(), raw.usage),
@@ -76,7 +76,10 @@ fn check_period_neighbor(raw: RawCurLine<'_>, (year, month): (u16, u8), choice: 
 fn replace_identity<'a>(raw: &mut RawCurLine<'a>, slot: u8, value: &'a str) -> CurField {
     let (target, field) = match slot % 5 {
         0 => (&mut raw.payer_account, CurField::PayerAccount),
-        1 => (&mut raw.usage_account, CurField::UsageAccount),
+        1 => {
+            raw.usage_account = Some(value);
+            return CurField::UsageAccount;
+        }
         2 => (&mut raw.region, CurField::Region),
         3 => (&mut raw.service, CurField::Service),
         _ => (&mut raw.usage, CurField::Usage),
@@ -125,7 +128,7 @@ pub(super) fn check(input: &str) {
     let choose = |bit, first, second| if identities & bit == 0 { first } else { second };
     let raw = RawCurLine {
         payer_account: choose(1, "111122223333", "777788889999"),
-        usage_account: choose(2, "444455556666", "222233334444"),
+        usage_account: Some(choose(2, "444455556666", "222233334444")),
         region: choose(4, "eu-west-1", "eu-central-2"),
         service: choose(8, " Service é ", "New Service 雲"),
         usage: choose(16, "BoxUsage", "DataTransfer 雲"),

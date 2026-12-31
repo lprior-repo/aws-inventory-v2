@@ -273,6 +273,9 @@ fn push_map_line(
         }
         let (chunk, rest) =
             split_normalized(remaining, MAX_MAP_TEXT_CHARS, |token| Some(token.len()))?;
+        if chunk.is_empty() {
+            return Err(EncoderError::InvalidDocument.into());
+        }
         let mut part = String::new();
         part.try_reserve_exact(chunk.len())?;
         part.push_str(chunk);

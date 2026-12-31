@@ -183,6 +183,9 @@ fn push_long_word(
         .ok_or(PdfError::TooManyBytes)?;
     while !word.is_empty() {
         let (part, rest) = split_normalized(word, available, line_width)?;
+        if part.is_empty() && current.is_empty() {
+            return Err(PdfError::InvalidDocument);
+        }
         current.try_reserve(part.len())?;
         current.push_str(part);
         if !rest.is_empty() {
@@ -320,6 +323,15 @@ mod tests {
         LINE_WIDTH_UNITS, PdfError, line_fits, line_width, pdf_character_bytes, push_composed,
         push_wrapped,
     };
+
+    #[test]
+    fn oversized_escape_cannot_stall_wrapping() {
+        let token = format!("\\u{{{}}}", "0".repeat(128));
+        assert!(matches!(
+            super::push_long_word(&mut Vec::new(), &mut String::new(), &token),
+            Err(super::PdfError::InvalidDocument)
+        ));
+    }
 
     #[test]
     fn escaped_literals_and_generated_tokens_wrap_as_units() -> Result<(), PdfError> {
