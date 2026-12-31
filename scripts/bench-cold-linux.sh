@@ -146,15 +146,7 @@ shutdown
   echo "rows_final=$final rows_after_restart=$after"
   echo "$versions"
   echo "$settled"
-  awk -v t0="$t0" -v final="$final" '
-    { t = $1 - t0; n = $2
-      if (t <= 12) at12 = n
-      if (!h && n >= final * 0.5) h = t
-      if (!n9 && n >= final * 0.9) n9 = t
-      if (!n99 && n >= final * 0.99) n99 = t
-      if (!all && n >= final) all = t
-      if (n > 0 && !first) first = t }
-    END { printf "first_row_s=%.1f rows_at_12s=%d p50_s=%.1f p90_s=%.1f p99_s=%.1f all_rows_s=%.1f\n", first, at12, h, n9, n99, all }' "$out/samples.txt"
+  awk -v t0="$t0" -v final="$final" -f "$ROOT/scripts/bench-cold-summary.awk" "$out/samples.txt"
   awk -v t0="$t0" 'NR > 1 { s = int($1 - t0); tx[s] += $3 - p } { p = $3 } END { printf "tx_MB_by_second:"; for (i = 0; i <= s; i++) printf " %.1f", tx[i] / 1e6; print "" }' "$out/samples.txt"
   awk -v a="$tx0" -v b="$tx1" -v c="$rx0" -v d="$rx1" 'BEGIN { printf "wire_tx_MB=%.1f wire_rx_MB=%.1f\n", (b - a) / 1e6, (d - c) / 1e6 }'
   for k in TcpActiveOpens TcpRetransSegs TcpOutSegs TcpExtTCPTimeouts TcpExtTCPSynRetrans; do
