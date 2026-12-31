@@ -209,6 +209,7 @@ pub(crate) fn centered_schema(
     center: &KindNode,
     accounts: &std::collections::BTreeSet<&str>,
     directory: Option<&inventory_relationships::topology::Directory>,
+    details: &InventoryDetails,
 ) -> SchemaGraph {
     let neighborhood = Neighborhood::of(model, center);
     let mut graph = DagGraph::default();
@@ -233,7 +234,7 @@ pub(crate) fn centered_schema(
             .map(|index| index.linked(&center.kind, &node.kind))
             .filter(|members| !members.is_empty() && members.len() < node.resources)
             .map_or_else(
-                || node_label(node, KindDetails::default()),
+                || node_label(node, details.get(&node.kind).copied().unwrap_or_default()),
                 |members| {
                     format!(
                         "{}
@@ -750,7 +751,8 @@ mod tests {
     }
 
     #[test]
-    fn account_counts_use_classified_records_not_relationships_or_sample_sizes() {
+    fn account_counts_use_classified_records_not_relationships_or_sample_sizes()
+    -> Result<(), &'static str> {
         use crate::data::RecordClass;
         use crate::ontology::model::inventory_by_kind;
         use inventory_assessment::evidence::estate::{
@@ -820,6 +822,37 @@ mod tests {
         assert_eq!(caption("NotConnected"), None);
         assert_eq!(schema.graph.edges().len(), 7);
 
+        let center = model
+            .kinds
+            .iter()
+            .find(|node| node.kind == lambda)
+            .ok_or("missing center in recorded fixture")?;
+        let centered = centered_schema(
+            &model,
+            center,
+            &std::collections::BTreeSet::new(),
+            None,
+            &details,
+        );
+        for kind in [
+            lambda,
+            version,
+            iam,
+            kms,
+            key,
+            "External",
+            "Unknown",
+            "Unreadable",
+        ] {
+            let centered_caption = centered
+                .graph
+                .index_of(kind)
+                .and_then(|i| centered.graph.node(i))
+                .and_then(|node| node.label().split_once('\n'))
+                .map(|(_, count)| count);
+            assert_eq!(centered_caption, caption(kind), "{kind}");
+        }
+
         let (visible, details) = inventory_by_kind(&records, RecordClass::WithoutBenchmarks);
         assert!(visible.is_empty());
         let filtered = fold_ontology(
@@ -840,6 +873,26 @@ mod tests {
                 .and_then(|i| graph.node(i))
                 .is_some_and(|node| node.label().ends_with("\nHidden by name filter"))
         );
+        let center = filtered
+            .kinds
+            .iter()
+            .find(|node| node.kind == lambda)
+            .ok_or("missing center in filtered fixture")?;
+        let centered = centered_schema(
+            &filtered,
+            center,
+            &std::collections::BTreeSet::new(),
+            None,
+            &details,
+        );
+        assert!(
+            centered
+                .graph
+                .index_of(lambda)
+                .and_then(|i| centered.graph.node(i))
+                .is_some_and(|node| node.label().ends_with("\nHidden by name filter"))
+        );
+        Ok(())
     }
 
     #[test]
