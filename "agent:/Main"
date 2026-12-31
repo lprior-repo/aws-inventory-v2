@@ -1,1 +1,0 @@
-Fixed: the stray `#[cfg(test)] mod tests {` at wbackup05.rs:566 is removed; `priced_recommendation`, `priced_from_evidence` and `MAX_PRICED_MINOR_UNITS` are now top-level, outside the test module. The real test module remains a single `#[cfg(test)] mod tests` at :624 with all prior tests intact; boundary tests stay in crates/assessment/tests/wbackup05_boundary.rs. No builds run.
