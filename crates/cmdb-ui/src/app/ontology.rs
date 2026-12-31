@@ -393,6 +393,7 @@ impl App {
                 .directory
                 .as_ref()
                 .map(|(_, directory)| directory),
+            &self.ontology.details,
         )
     }
 
