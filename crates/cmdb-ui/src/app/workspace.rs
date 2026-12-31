@@ -1079,6 +1079,7 @@ impl App {
         }
     }
 
+    #[allow(clippy::as_conversions)]
     fn estate_service_explanation(&self, cx: &mut Cx, index: usize) -> Option<String> {
         let canvas = self.ui.widget(cx, ids!(estate_canvas));
         let map = canvas.borrow::<EstateMap>()?;

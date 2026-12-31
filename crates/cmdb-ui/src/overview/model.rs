@@ -22,6 +22,7 @@ pub(crate) struct DeploymentTotals {
 }
 
 impl DeploymentTotals {
+    #[allow(clippy::arithmetic_side_effects)]
     pub fn from_estate(estate: &crate::data::Estate, errored: bool) -> Option<Self> {
         use crate::data::RecordClass;
         use inventory_assessment::evidence::estate::EstateDisposition;

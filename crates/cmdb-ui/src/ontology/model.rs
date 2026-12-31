@@ -39,6 +39,7 @@ pub(crate) type InventoryDetails = BTreeMap<String, KindDetails>;
 
 // Seed the graph with deployed types. Other types enter through actual links;
 // neither the number of edges nor the sample of endpoints is a record count.
+#[allow(clippy::arithmetic_side_effects)]
 pub(crate) fn inventory_by_kind(
     records: &[EstateRecord],
     class: RecordClass,
