@@ -194,6 +194,25 @@ fn wrapping_keeps_the_separator_before_a_word_wider_than_a_line() {
 }
 
 #[test]
+fn wrapping_does_not_flush_a_whitespace_only_line_between_long_words() -> Result<(), PdfError> {
+    let input = format!("{} {} {}", "x".repeat(204), "x".repeat(101), "x".repeat(103));
+    let mut lines = Vec::new();
+    super::content::push_wrapped(&mut lines, &input)?;
+    assert_eq!(lines.len(), 5);
+    assert_eq!(lines.concat(), input);
+    assert!(lines.iter().all(|line| !line.trim_ascii().is_empty()));
+    // The fixture uses only x (500 units) and spaces (278 units).
+    assert!(lines.iter().all(|line| {
+        let width: usize = line
+            .bytes()
+            .map(|byte| if byte == b' ' { 278 } else { 500 })
+            .sum();
+        width <= super::content::LINE_WIDTH_UNITS
+    }));
+    Ok(())
+}
+
+#[test]
 fn finding_limit_uses_rank_then_resource_identifier_then_local_id() -> Result<(), PdfError> {
     let value = serde_json::Value::Null;
     let finding = |rank: u32, resource_id: &'static str, local_id: u32| super::FindingLine {
