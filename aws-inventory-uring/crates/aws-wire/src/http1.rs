@@ -892,6 +892,9 @@ impl Http1Decoder {
 
     pub fn feed(&mut self, bytes: &[u8]) -> Result<DecodeProgress, Http1Error> {
         let prev_len = self.read_buf.len();
+        if prev_len.saturating_add(bytes.len()) > MAX_BODY.saturating_add(MAX_HEAD) {
+            return Err(Http1Error::BodyTooLarge);
+        }
         if !bytes.is_empty() {
             try_reserve(&mut self.read_buf, bytes.len())?;
             self.read_buf.extend_from_slice(bytes);
@@ -945,6 +948,9 @@ impl Http1Decoder {
                     let used = self.chunk_decoder.feed(slice, &mut self.chunk_buf)?;
                     self.chunk_cursor = self.chunk_cursor.saturating_add(used);
                 }
+                let consumed = self.chunk_cursor.saturating_sub(prev_len).min(bytes.len());
+                self.read_buf.drain(..self.chunk_cursor);
+                self.chunk_cursor = 0;
                 if !self.chunk_decoder.is_done() {
                     return Ok(DecodeProgress::NeedMore);
                 }
@@ -955,7 +961,6 @@ impl Http1Decoder {
                 } else {
                     self.body_loc = BodyLocation::Chunked;
                 }
-                let consumed = self.chunk_cursor.saturating_sub(prev_len).min(bytes.len());
                 Ok(DecodeProgress::Complete { consumed })
             }
             BodyFraming::CloseDelimited => {
@@ -1072,6 +1077,23 @@ pub fn decode_response_once(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn chunk_framing_is_released_between_feeds() {
+        let mut decoder = super::Http1Decoder::new();
+        decoder
+            .feed(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+            .unwrap();
+        for _ in 0..256 {
+            decoder.feed(b"1;tag=example\r\nx\r\n").unwrap();
+            assert!(decoder.read_buf.is_empty());
+        }
+        assert!(matches!(
+            decoder.feed(b"0\r\n\r\nnext").unwrap(),
+            super::DecodeProgress::Complete { consumed: 5 }
+        ));
+        assert_eq!(decoder.body(), &[b'x'; 256]);
+    }
+
     use super::*;
     use flate2::{Compression, write::GzEncoder};
     use std::io::Write;

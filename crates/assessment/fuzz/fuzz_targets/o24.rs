@@ -45,10 +45,16 @@ fuzz_target!(|data: &[u8]| {
     if data.len() > 512 {
         return;
     }
-    assert_milestone_contract(data);
-    assert_enrollment_contract(data);
-    assert_tier_contract(data);
-    assert_report_codec(data);
+    let Some((&mode, input)) = data.split_first() else {
+        return;
+    };
+    match mode % 5 {
+        0 => assert_milestone_contract(input),
+        1 => assert_enrollment_contract(input),
+        2 => assert_tier_contract(input),
+        3 => assert_pricing_contract(input),
+        _ => assert_report_codec(input),
+    }
 });
 
 fn assert_milestone_contract(data: &[u8]) {
@@ -96,7 +102,6 @@ fn assert_tier_contract(data: &[u8]) {
     if data.len() > 256 {
         return;
     }
-    assert_pricing_contract(data);
     let Ok(text) = core::str::from_utf8(data) else {
         return;
     };
@@ -139,6 +144,15 @@ fn assert_tier_contract(data: &[u8]) {
 }
 
 fn assert_pricing_contract(data: &[u8]) {
+    let Ok(quantity_text) = core::str::from_utf8(data) else {
+        return;
+    };
+    let Ok(quantity_scaled) = DecimalScaled::parse(quantity_text) else {
+        return;
+    };
+    let Ok(quantity) = UsageQuantity::new(Unit::VcpuHours, quantity_scaled) else {
+        return;
+    };
     let Some((resource, engine, version)) = deployment() else {
         return;
     };
@@ -148,7 +162,8 @@ fn assert_pricing_contract(data: &[u8]) {
     let Ok(region) = Region::parse(REGION) else {
         return;
     };
-    let Ok(index_bytes) = serde_json::to_vec(&serde_json::json!({
+    static OFFER: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    let index_bytes = OFFER.get_or_init(|| serde_json::to_vec(&serde_json::json!({
         "formatVersion": "v1.0",
         "publicationDate": "2026-12-17T23:09:13Z",
         "products": {
@@ -167,11 +182,9 @@ fn assert_pricing_contract(data: &[u8]) {
                 "pricePerUnit":{"USD":"0.2000000000"}
             }}
         }}}}
-    })) else {
-        return;
-    };
+    })).expect("fixed offer"));
     let Ok(index) =
-        inventory_assessment::prices::p02::ingest_offer_file(Partition::Aws, region, &index_bytes)
+        inventory_assessment::prices::p02::ingest_offer_file(Partition::Aws, region, index_bytes)
     else {
         return;
     };
@@ -230,15 +243,6 @@ fn assert_pricing_contract(data: &[u8]) {
         return;
     };
     let Ok(usage_window) = SupportUsageWindow::new(usage_start, usage_end) else {
-        return;
-    };
-    let Ok(quantity_text) = core::str::from_utf8(data) else {
-        return;
-    };
-    let Ok(quantity_scaled) = DecimalScaled::parse(quantity_text) else {
-        return;
-    };
-    let Ok(quantity) = UsageQuantity::new(Unit::VcpuHours, quantity_scaled) else {
         return;
     };
     let Ok(segment) = SupportUsageSegment::new(
@@ -315,6 +319,18 @@ fn assert_report_codec(data: &[u8]) {
     if data.len() > 64 {
         return;
     }
+    let Ok(quantity_text) = core::str::from_utf8(data) else {
+        return;
+    };
+    let Ok(quantity_scaled) = DecimalScaled::parse(quantity_text) else {
+        return;
+    };
+    let Ok(quantity) = UsageQuantity::new(Unit::VcpuHours, quantity_scaled) else {
+        return;
+    };
+    if quantity.amount().scaled_units() == 0 {
+        return;
+    }
     let Some((resource, engine, version)) = deployment() else {
         return;
     };
@@ -324,11 +340,10 @@ fn assert_report_codec(data: &[u8]) {
     let Ok(region) = Region::parse(REGION) else {
         return;
     };
-    let Ok(index_bytes) = codec_offer_bytes() else {
-        return;
-    };
+    static OFFER: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    let index_bytes = OFFER.get_or_init(|| codec_offer_bytes().expect("fixed offer"));
     let Ok(index) =
-        inventory_assessment::prices::p02::ingest_offer_file(Partition::Aws, region, &index_bytes)
+        inventory_assessment::prices::p02::ingest_offer_file(Partition::Aws, region, index_bytes)
     else {
         return;
     };
@@ -344,18 +359,6 @@ fn assert_report_codec(data: &[u8]) {
     let Ok(end) = PriceInstant::parse("2027-01-01T01:00:00Z") else {
         return;
     };
-    let Ok(quantity_text) = core::str::from_utf8(data) else {
-        return;
-    };
-    let Ok(quantity_scaled) = DecimalScaled::parse(quantity_text) else {
-        return;
-    };
-    let Ok(quantity) = UsageQuantity::new(Unit::VcpuHours, quantity_scaled) else {
-        return;
-    };
-    if quantity.amount().scaled_units() == 0 {
-        return;
-    }
     let Ok(segment) =
         SupportUsageSegment::new(&deployment, start, end, quantity, year_three, "fuzz:usage")
     else {
