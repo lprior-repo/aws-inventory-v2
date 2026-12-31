@@ -211,6 +211,7 @@ pub struct CredentialProvider {
     static_creds: Option<Arc<Credentials>>,
     config: CredentialProviderConfig,
     cache: RwLock<Option<CachedCredentials>>,
+    refresh: std::sync::Mutex<()>,
 }
 
 impl Default for CredentialProvider {
@@ -228,6 +229,7 @@ impl CredentialProvider {
         Self {
             static_creds: None,
             config,
+            refresh: std::sync::Mutex::new(()),
             cache: RwLock::new(None),
         }
     }
@@ -240,6 +242,7 @@ impl CredentialProvider {
         Self {
             static_creds: Some(creds),
             config: CredentialProviderConfig::default(),
+            refresh: std::sync::Mutex::new(()),
             cache: RwLock::new(Some(cached)),
         }
     }
@@ -253,6 +256,17 @@ impl CredentialProvider {
     }
 
     pub fn get_arc(&self) -> Result<Arc<Credentials>, CredsError> {
+        if let Some(cached) = self.fresh()? {
+            return Ok(cached);
+        }
+        let _refresh = self.refresh.lock().map_err(|_| CredsError::LockPoisoned)?;
+        match self.fresh()? {
+            Some(cached) => Ok(cached),
+            None => self.refresh_locked(),
+        }
+    }
+
+    fn fresh(&self) -> Result<Option<Arc<Credentials>>, CredsError> {
         let now = SystemTime::now();
         {
             let guard = self.cache.read().map_err(|_| CredsError::LockPoisoned)?;
@@ -261,11 +275,11 @@ impl CredentialProvider {
                     .credentials
                     .needs_refresh_at(now, self.config.refresh_margin)
                 {
-                    return Ok(Arc::clone(&cached.credentials));
+                    return Ok(Some(Arc::clone(&cached.credentials)));
                 }
             }
         }
-        self.force_refresh_arc()
+        Ok(None)
     }
 
     pub fn get(&self) -> Result<Credentials, CredsError> {
@@ -273,6 +287,11 @@ impl CredentialProvider {
     }
 
     pub fn force_refresh_arc(&self) -> Result<Arc<Credentials>, CredsError> {
+        let _refresh = self.refresh.lock().map_err(|_| CredsError::LockPoisoned)?;
+        self.refresh_locked()
+    }
+
+    fn refresh_locked(&self) -> Result<Arc<Credentials>, CredsError> {
         let (credentials, source) = if let Some(creds) = &self.static_creds {
             (Arc::clone(creds), CredentialSource::Static)
         } else {
@@ -486,10 +505,7 @@ impl CredentialProvider {
         let base = base.trim_end_matches('/');
 
         let token = fetch_imds_token(base, self.config.http_timeout)?;
-        let mut auth_headers: Vec<(&str, &str)> = Vec::new();
-        if let Some(ref t) = token {
-            auth_headers.push(("X-aws-ec2-metadata-token", t.as_str()));
-        }
+        let auth_headers = [("X-aws-ec2-metadata-token", token.as_str())];
 
         let roles_url = format!("{base}/latest/meta-data/iam/security-credentials/");
         let roles_resp = http_request(
@@ -538,7 +554,7 @@ impl CredentialProvider {
     }
 }
 
-fn fetch_imds_token(base: &str, timeout: Duration) -> Result<Option<String>, CredsError> {
+fn fetch_imds_token(base: &str, timeout: Duration) -> Result<String, CredsError> {
     let ttl_str = IMDS_TOKEN_TTL_SECS.to_string();
     let token_url = format!("{base}/latest/api/token");
     let token_resp = http_request(
@@ -555,9 +571,8 @@ fn fetch_imds_token(base: &str, timeout: Duration) -> Result<Option<String>, Cre
             if t.is_empty() {
                 return Err(CredsError::Http("empty IMDSv2 token response".to_owned()));
             }
-            Ok(Some(t))
+            Ok(t)
         }
-        403..=405 => Ok(None),
         code => Err(CredsError::Http(format!(
             "IMDSv2 token request returned HTTP {code}"
         ))),

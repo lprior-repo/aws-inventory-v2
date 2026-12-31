@@ -83,9 +83,17 @@ pub(super) struct Overlapped {
     flags: u32,
 }
 
+pub(super) struct PendingIo(*mut Overlapped);
+
+impl Drop for PendingIo {
+    fn drop(&mut self) {
+        unsafe { drop(Box::from_raw(self.0)) }
+    }
+}
+
 impl Overlapped {
-    fn boxed(op_id: OpId, sock: usize) -> Box<Self> {
-        Box::new(Self {
+    fn boxed(op_id: OpId, sock: usize) -> PendingIo {
+        PendingIo(Box::into_raw(Box::new(Self {
             ov: unsafe { mem::zeroed() },
             op_id: op_id.0,
             sock,
@@ -94,7 +102,7 @@ impl Overlapped {
                 buf: ptr::null_mut(),
             },
             flags: 0,
-        })
+        })))
     }
 }
 
@@ -206,7 +214,7 @@ impl UringReactor {
         op_id: OpId,
         state: OpState,
         callback: Option<CompletionCallback>,
-        ov: Box<Overlapped>,
+        ov: PendingIo,
         succeeded: bool,
     ) {
         let failed = immediate_failure(succeeded);
@@ -256,8 +264,8 @@ impl UringReactor {
             return Err(IoError::Os(io::Error::other("ConnectEx is unavailable")));
         };
         let addr_box = Box::new(sock_addr);
-        let mut ov = Overlapped::boxed(op_id, sock_raw);
-        let ov_ptr: *mut Overlapped = ptr::from_mut(&mut *ov);
+        let ov = Overlapped::boxed(op_id, sock_raw);
+        let ov_ptr: *mut Overlapped = ov.0;
         self.conns.insert(
             conn_id,
             ConnEntry {
@@ -316,8 +324,8 @@ impl UringReactor {
 
         let op_id = self.alloc_op_id();
         self.submitted_total = self.submitted_total.saturating_add(1);
-        let mut ov = Overlapped::boxed(op_id, sock);
-        let p: *mut Overlapped = ptr::from_mut(&mut *ov);
+        let ov = Overlapped::boxed(op_id, sock);
+        let p: *mut Overlapped = ov.0;
         let rc = unsafe {
             (*p).wsabuf = WSABUF { len, buf: data };
             WSARecv(
@@ -350,8 +358,8 @@ impl UringReactor {
 
         let op_id = self.alloc_op_id();
         self.submitted_total = self.submitted_total.saturating_add(1);
-        let mut ov = Overlapped::boxed(op_id, sock);
-        let p: *mut Overlapped = ptr::from_mut(&mut *ov);
+        let ov = Overlapped::boxed(op_id, sock);
+        let p: *mut Overlapped = ov.0;
         let rc = unsafe {
             (*p).wsabuf = WSABUF { len, buf: data };
             WSASend(
@@ -453,10 +461,10 @@ impl UringReactor {
             }
             return 0;
         }
-        let Some(ov) = op.ov.as_deref() else {
+        let Some(ov) = op.ov.as_ref() else {
             return -(ERROR_NOT_FOUND as i32);
         };
-        let ok = unsafe { CancelIoEx(ov.sock as HANDLE, ptr::from_ref(&ov.ov)) };
+        let ok = unsafe { CancelIoEx((*ov.0).sock as HANDLE, ov.0.cast()) };
         if ok != 0 {
             0
         } else {
@@ -594,7 +602,9 @@ impl UringReactor {
             let _ = self.cancel_target(id);
         }
 
-        let deadline = Instant::now() + limit;
+        let Some(deadline) = Instant::now().checked_add(limit) else {
+            return false;
+        };
         loop {
             for (op_id, _) in mem::take(&mut self.raw_cqes) {
                 self.ops.remove(&OpId(op_id));

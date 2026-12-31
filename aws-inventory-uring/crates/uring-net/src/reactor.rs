@@ -370,7 +370,7 @@ struct InFlightOp {
     state: OpState,
     callback: Option<CompletionCallback>,
     #[cfg(windows)]
-    ov: Option<Box<iocp::Overlapped>>,
+    ov: Option<iocp::PendingIo>,
 }
 
 pub struct UringReactor {
@@ -919,7 +919,7 @@ impl UringReactor {
     #[cfg(target_os = "linux")]
     pub fn submit_and_wait(&mut self, want: usize) -> Result<usize, IoError> {
         let n = self.ring.submit_and_wait(want)?;
-        self.pending_sqes = 0;
+        self.pending_sqes = self.pending_sqes.saturating_sub(n);
         self.sq_flushes = self.sq_flushes.saturating_add(1);
         Ok(n)
     }

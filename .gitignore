@@ -1,4 +1,5 @@
 /target/
+/aws-inventory-uring/target/
 /crates/assessment/target/
 target/tla/
 *.db

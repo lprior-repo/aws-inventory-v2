@@ -190,7 +190,10 @@ impl DriverShared {
     #[cfg(unix)]
     fn wake(&self) -> io::Result<()> {
         let mut wake = self.wake_tx.lock().unwrap_or_else(PoisonError::into_inner);
-        wake.write_all(&[1])
+        match wake.write_all(&[1]) {
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(()),
+            result => result,
+        }
     }
 
     #[cfg(windows)]
@@ -216,6 +219,8 @@ impl UringDriver {
         let (cmd_tx, cmd_rx) = channel::<Command>();
         #[cfg(unix)]
         let (wake_tx, wake_rx) = UnixStream::pair()?;
+        #[cfg(unix)]
+        wake_tx.set_nonblocking(true)?;
         #[cfg(unix)]
         let wake_fd: OwnedStream = wake_rx.into();
         let counters = Arc::new(Counters {
@@ -806,6 +811,11 @@ impl DriverState {
             return;
         };
         match result {
+            Ok(()) if reply.sender.is_closed() => {
+                if let Err(err) = self.reactor.submit_close(conn) {
+                    self.fatal = Some(io_error_kind(&err));
+                }
+            }
             Ok(()) => {
                 let peer_addr = self
                     .reactor
