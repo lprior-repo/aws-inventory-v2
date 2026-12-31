@@ -156,7 +156,9 @@ pub(super) fn push_wrapped_normalized(
 // For a single full-width word, only a leading space preserves concatenation.
 fn make_separator_room(lines: &mut Vec<String>, current: &mut String) -> Result<(), PdfError> {
     let mut next = String::new();
-    if let Some((_, last)) = current.rsplit_once(' ') {
+    if let Some((before, last)) = current.rsplit_once(' ')
+        && !before.trim_ascii().is_empty()
+    {
         next.try_reserve_exact(last.len())?;
         next.push_str(last);
         current.truncate(
