@@ -25,11 +25,23 @@ pub fn run(
     let mut output = tempfile::tempfile()?;
     let mut command = Command::new(program);
     command.env_clear();
-    for key in ["PATH", "HOME", "CARGO_HOME", "RUSTUP_HOME"] {
+    let search = std::env::var_os("PATH").context("missing PATH")?;
+    let absolute = std::env::split_paths(&search)
+        .filter(|path| path.is_absolute())
+        .collect::<Vec<_>>();
+    ensure!(
+        !absolute.is_empty(),
+        "PATH contains no absolute directories"
+    );
+    command.env("PATH", std::env::join_paths(absolute)?);
+    for key in ["HOME", "CARGO_HOME", "RUSTUP_HOME"] {
         if let Some(value) = std::env::var_os(key) {
             command.env(key, value);
         }
     }
+    let until = Instant::now()
+        .checked_add(Duration::from_secs(timeout_secs))
+        .context("timeout overflow")?;
     let mut child = command
         .args(args)
         .current_dir(cwd)
@@ -42,7 +54,6 @@ pub fn run(
         .process_group(0)
         .spawn()
         .with_context(|| format!("starting {program:?}"))?;
-    let until = Instant::now() + Duration::from_secs(timeout_secs);
     #[cfg(target_os = "linux")]
     let completion = {
         use rustix::process::{Pid, PidfdFlags, pidfd_open};

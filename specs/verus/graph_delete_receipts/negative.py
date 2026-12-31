@@ -13,9 +13,12 @@ verus = [
     ('tombstone-opens', 'opened: false, finished: false, applied: false', 'opened: tombstone, finished: false, applied: false'),
 ]
 def mutate(text, old, new):
-    assert text.count(old) == 1
+    if text.count(old) != 1:
+        raise SystemExit("mutation must have exactly one target")
     return text.replace(old, new)
 
+if len(sys.argv) != 3:
+    raise SystemExit("usage: negative.py VERUS RUSTC")
 exe = Path(sys.argv[1]).resolve()
 for name, old, new in native:
     with tempfile.TemporaryDirectory() as tmp:
@@ -24,12 +27,14 @@ for name, old, new in native:
         (tmp/'extracted.inc').write_text(mutate(Path('extracted.inc').read_text(), old, new))
         subprocess.run([sys.argv[2], '--edition=2024', 'native.rs', '-o', 'native'], cwd=tmp, check=True, timeout=60)
         r=subprocess.run(['./native'], cwd=tmp, capture_output=True, text=True, timeout=30)
-        assert r.returncode==101 and 'assertion `left == right` failed' in r.stderr, r.stderr
+        if r.returncode != 101 or 'assertion `left == right` failed' not in r.stderr:
+            raise SystemExit(f'{name} native negative control failed {r.stderr}')
         print(f'native {name}: trace oracle rejected')
 for name, old, new in verus:
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         (tmp/'adapter_verus.rs').write_text(mutate(Path('adapter_verus.rs').read_text(), old, new))
         r=subprocess.run([str(exe), 'adapter_verus.rs'], cwd=tmp, capture_output=True, text=True, timeout=30)
-        assert r.returncode==1 and 'postcondition not satisfied' in r.stderr, (r.stderr,r.stdout)
+        if r.returncode != 1 or 'postcondition not satisfied' not in r.stderr:
+            raise SystemExit(f'{name} Verus negative control failed {r.stderr} {r.stdout}')
         print(f'Verus {name}: inductive postcondition rejected')

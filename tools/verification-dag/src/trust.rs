@@ -100,7 +100,10 @@ fn classify<'a>(name: &'a str, next: Option<&TokenTree>) -> Option<&'a str> {
 
 fn includes_verus_only(tokens: TokenStream) -> bool {
     tokens.into_iter().any(|token| match token {
-        TokenTree::Ident(name) => name == "verus_only" || name == "verus_keep_ghost",
+        TokenTree::Ident(name) => matches!(
+            name.to_string().trim_start_matches("r#"),
+            "verus_only" | "verus_keep_ghost"
+        ),
         TokenTree::Group(group) => includes_verus_only(group.stream()),
         _ => false,
     })

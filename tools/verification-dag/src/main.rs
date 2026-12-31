@@ -179,7 +179,7 @@ impl RunContext<'_> {
         }
         let (closure, changed, ledger) = policy.scan(snapshot, &generated, inputs, only)?;
         let mut setup = String::new();
-        let tools = Tools::discover(snapshot, &mut setup, have_tsv)?;
+        let tools = Tools::discover(snapshot, &mut setup, have_tsv, &policy.tool_pins)?;
         let fingerprints = tools.attest(&policy.tool_pins)?;
         let mut artifacts = BTreeMap::new();
         artifact(out, &mut artifacts, "tools.log", setup.as_bytes())?;

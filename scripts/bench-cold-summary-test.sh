@@ -21,4 +21,5 @@ check 10 $'111 0 9\n113 10 12\n' 'first_row_s=13.0 rows_at_12s=0 p50_s=13.0 p90_
 check 10 $'110 7 8\n111 NA 9\n113 10 12\n' 'first_row_s=10.0 rows_at_12s=7 p50_s=10.0 p90_s=13.0 p99_s=13.0 all_rows_s=13.0'
 check 10 $'111 NA 9\n112 10 12\n' 'first_row_s=12.0 rows_at_12s=10 p50_s=12.0 p90_s=12.0 p99_s=12.0 all_rows_s=12.0'
 check 10 $'101 invalid 1\n102 -3 2\n103 1.2 3\n' 'first_row_s=NA rows_at_12s=NA p50_s=NA p90_s=NA p99_s=NA all_rows_s=NA'
-printf '10 benchmark summary regression cases passed\n'
+check 10 $'110 7 8\n111 0\nbad 0 1\n\n' 'first_row_s=10.0 rows_at_12s=7 p50_s=10.0 p90_s=NA p99_s=NA all_rows_s=NA'
+printf '11 benchmark summary regression cases passed\n'

@@ -39,8 +39,17 @@ pub struct Tools {
 }
 
 impl Tools {
-    pub fn discover(work: &Path, log: &mut String, have_tsv: bool) -> Result<Self> {
+    pub fn discover(
+        work: &Path,
+        log: &mut String,
+        have_tsv: bool,
+        pins: &BTreeMap<String, String>,
+    ) -> Result<Self> {
         let rustup = executable("rustup")?;
+        ensure!(
+            pins.get("rustup") == Some(&digest_file(&rustup)?),
+            "tool pin mismatch: rustup"
+        );
         let mut native = |toolchain: &str, tool: &str| -> Result<PathBuf> {
             let out = command::run(
                 log,

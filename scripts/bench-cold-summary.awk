@@ -2,7 +2,7 @@
 function seconds(value, seen) {
     return seen ? sprintf("%.1f", value) : "NA"
 }
-$2 !~ /^[0-9]+$/ { next }
+NF != 3 || $1 !~ /^[0-9]+(\.[0-9]+)?$/ || $2 !~ /^[0-9]+$/ { next }
 {
     t = $1 - t0
     n = $2 + 0

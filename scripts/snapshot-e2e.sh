@@ -16,6 +16,8 @@ cleanup() {
     rm -rf -- "$work"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 fail() {
     printf 'snapshot e2e: %s\n' "$*" >&2
@@ -26,7 +28,8 @@ psql -q -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $database"
 psql -q -d "$database" -v ON_ERROR_STOP=1 -v items=1201 -v dense_map=off -f "$fixture/fixture.sql" >/dev/null
 psql -q -d "$database" -v ON_ERROR_STOP=1 -f "$fixture/topology.sql" >/dev/null
 python3 -c 'import sys; print("\\\\x" + open(sys.argv[1], "rb").read().hex())' "$catalog" >"$work/catalog.hex"
-psql -q -d "$database" -v ON_ERROR_STOP=1 >/dev/null <<SQL
+{
+cat <<'SQL'
 ALTER TABLE inventory.tag_observations
   ADD COLUMN dedicated_scope bytea, ADD COLUMN observation_scope bytea,
   ADD COLUMN observation_sweep text NOT NULL DEFAULT '', ADD COLUMN inline_sweep text NOT NULL DEFAULT '',
@@ -37,13 +40,27 @@ ALTER TABLE inventory.tag_observations
   ADD COLUMN dedicated_observed_at bigint CHECK(dedicated_observed_at>=0),
   ADD COLUMN dedicated_last_complete_at bigint CHECK(dedicated_last_complete_at>=0);
 CREATE TEMP TABLE reviewed(value bytea);
-\copy reviewed FROM '$work/catalog.hex'
+COPY reviewed FROM STDIN;
+SQL
+cat "$work/catalog.hex"
+printf '%s\n' '\.'
+cat <<'SQL'
 UPDATE inventory.metadata SET value=(SELECT value FROM reviewed) WHERE key='reviewed_catalog';
 UPDATE inventory.metadata SET value=sha256((SELECT value FROM reviewed)) WHERE key='catalog_digest';
 SQL
+} | psql -q -d "$database" -v ON_ERROR_STOP=1 >/dev/null
 
-export SNAPSHOT_E2E_URL="postgres://${PGUSER:-postgres}@${PGHOST:-localhost}:${PGPORT:-5432}/$database"
-case ${PGHOST:-} in /*) export SNAPSHOT_E2E_URL="postgres://${PGUSER:-postgres}@localhost:${PGPORT:-5432}/$database?host=$PGHOST" ;; esac
+SNAPSHOT_E2E_URL=$(python3 - "$database" "${PGUSER:-postgres}" "${PGHOST:-localhost}" "${PGPORT:-5432}" <<'PYURL'
+import sys
+from urllib.parse import quote, urlencode
+database, user, host, port = sys.argv[1:]
+if not port.isdecimal() or not 1 <= int(port) <= 65535:
+    raise SystemExit("invalid PostgreSQL port")
+query = urlencode({"host": host, "port": port})
+print(f"postgres://{quote(user, safe='')}@localhost/{database}?{query}")
+PYURL
+)
+export SNAPSHOT_E2E_URL
 
 run() {
     local status=0
