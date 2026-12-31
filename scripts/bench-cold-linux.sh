@@ -114,7 +114,7 @@ tx1=$(cat "/sys/class/net/$iface/statistics/tx_bytes")
 rx1=$(cat "/sys/class/net/$iface/statistics/rx_bytes")
 cpu=$(awk '$1 == "usage_usec" { printf "%.1f", $2 / 1e6 }' "$cgfs/cpu.stat")
 if ! final=$(psql -XqAt -d "$db" -c "select count(*) from inventory.resources"); then
-  cat "$out/time.txt" >&2
+  cat "$out/time.txt" >&2 || true
   if ((rc != 0)); then exit "$rc"; fi
   exit 1
 fi
