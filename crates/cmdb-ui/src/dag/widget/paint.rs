@@ -798,8 +798,14 @@ impl DagView {
                     .clamp(2.0 / 3.0, 1.0);
             }
         }
-        let lines = text_fit::title_lines(title, limit, |text| {
-            text_fit::measure(&self.draw_text, cx, text, text_width)
+        let lines = text_fit::title_lines(title, limit, |text, reserve_ellipsis| {
+            text_fit::measure_with_ellipsis(
+                &self.draw_text,
+                cx,
+                text,
+                text_width,
+                reserve_ellipsis,
+            )
         });
         #[cfg(test)]
         if lines
