@@ -277,6 +277,9 @@ impl AmountBucket {
     }
 
     fn totals<'rows>(mut self) -> Result<Vec<Money>, FinancialProjectionError<'rows>> {
+        if self.amounts.len() <= 1 {
+            return Ok(self.amounts);
+        }
         self.amounts
             .sort_unstable_by_key(|amount| amount.currency().code());
         let mut totals = Vec::new();

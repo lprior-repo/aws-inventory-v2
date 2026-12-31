@@ -501,10 +501,16 @@ fn exact_tiers_allow_touching_bounds_but_reject_overlap() -> Result<(), Box<dyn 
 }
 
 #[test]
-fn fractional_tier_bounds_preserve_the_smallest_exact_tick() -> Result<(), Box<dyn std::error::Error>> {
+fn fractional_tier_bounds_preserve_the_smallest_exact_tick()
+-> Result<(), Box<dyn std::error::Error>> {
     let region = Region::parse("us-east-1")?;
     let date = "2026-01-01";
-    let touching = offer(("0", "0.0000000001"), ("0.0000000001", "Inf"), date, "0.104")?;
+    let touching = offer(
+        ("0", "0.0000000001"),
+        ("0.0000000001", "Inf"),
+        date,
+        "0.104",
+    )?;
     let index = ingest_offer_file(Partition::Aws, region.clone(), &touching)?;
     let product = index
         .sku("S", &[("regionCode", "us-east-1")])
@@ -520,7 +526,12 @@ fn fractional_tier_bounds_preserve_the_smallest_exact_tick() -> Result<(), Box<d
         ingest_offer_file(Partition::Aws, region.clone(), &overlap),
         Err(OfferListError::InvalidRange)
     );
-    let alias = offer(("0.1", "0.2"), ("0.1000000000", "0.2000000000"), date, "0.104")?;
+    let alias = offer(
+        ("0.1", "0.2"),
+        ("0.1000000000", "0.2000000000"),
+        date,
+        "0.104",
+    )?;
     assert_eq!(
         ingest_offer_file(Partition::Aws, region, &alias),
         Err(OfferListError::DuplicateRate)

@@ -634,7 +634,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn caller_charges_require_consistent_billing_periods() -> Result<(), Box<dyn std::error::Error>> {
+    fn caller_charges_require_consistent_billing_periods() -> Result<(), Box<dyn std::error::Error>>
+    {
         let period = BillingPeriod::parse("2026-01")?;
         let amount = Money::new(1, Currency::USD);
         let region = RegionEvidence::Global;

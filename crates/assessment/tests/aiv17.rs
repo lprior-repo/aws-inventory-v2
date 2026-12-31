@@ -89,7 +89,9 @@ fn html_map_node_captions_preserve_distinct_spaces() -> Result<(), Box<dyn Error
     )?;
     for raw in ["a b", "a  b"] {
         expect(
-            html.contains(&format!("<code>{ACCOUNT} / {REGION} / {KIND} / {raw}</code>")),
+            html.contains(&format!(
+                "<code>{ACCOUNT} / {REGION} / {KIND} / {raw}</code>"
+            )),
             "original resource label remains visible",
         )?;
         expect(

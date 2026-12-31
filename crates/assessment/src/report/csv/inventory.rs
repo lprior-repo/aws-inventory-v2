@@ -245,7 +245,10 @@ mod tests {
             (None, Some(true), "unknown"),
             (Some("future_eligibility"), Some(true), "unknown"),
         ] {
-            assert_eq!(super::resource_coverage_text(eligibility, observed), expected);
+            assert_eq!(
+                super::resource_coverage_text(eligibility, observed),
+                expected
+            );
         }
     }
 

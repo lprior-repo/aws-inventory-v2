@@ -2118,7 +2118,8 @@ fn validate_resource_denominators(
     let population_not_collected = resources.is_empty()
         && resource_denominator_counts(coverage, "eligible_resources")?.is_none()
         && resource_denominator_counts(coverage, "default_resources")?.is_none()
-        && scope_denominator_count(coverage, "expected_scopes")?.is_some_and(|expected| expected > 0)
+        && scope_denominator_count(coverage, "expected_scopes")?
+            .is_some_and(|expected| expected > 0)
         && scopes
             .iter()
             .any(|scope| scope.get("outcome").and_then(Value::as_str) == Some("unobserved"));

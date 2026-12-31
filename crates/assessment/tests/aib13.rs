@@ -1263,8 +1263,18 @@ fn attributed_partition_overflow_rejects_a_representable_scope_net()
         })
     };
     for (endpoint, offset) in [(i128::MAX, 1_i128), (i128::MIN, -1_i128)] {
-        let first = charge("row-endpoint", Some("123456789012"), endpoint, ChargeCategory::Usage)?;
-        let second = charge("row-extra", Some("210987654321"), offset, ChargeCategory::Usage)?;
+        let first = charge(
+            "row-endpoint",
+            Some("123456789012"),
+            endpoint,
+            ChargeCategory::Usage,
+        )?;
+        let second = charge(
+            "row-extra",
+            Some("210987654321"),
+            offset,
+            ChargeCategory::Usage,
+        )?;
         let cancel = charge("row-unallocated", None, -offset, ChargeCategory::Credit)?;
         assert_eq!(
             allocate_account_charges(&[first, second, cancel]),
@@ -1272,7 +1282,10 @@ fn attributed_partition_overflow_rejects_a_representable_scope_net()
         );
         let valid = allocate_account_charges(&[first, cancel])?;
         let scope = valid.scopes().first().ok_or("expected scope")?;
-        assert_eq!(Some(scope.source_total().scaled_units()), endpoint.checked_sub(offset));
+        assert_eq!(
+            Some(scope.source_total().scaled_units()),
+            endpoint.checked_sub(offset)
+        );
         assert_eq!(scope.attributed_total().scaled_units(), endpoint);
         assert_eq!(scope.unallocated_total().scaled_units(), -offset);
     }

@@ -1,9 +1,9 @@
+use super::flux_core::removable_units;
 use super::{
     CheckId, Disposition, GP3_INCLUDED_THROUGHPUT_MBPS, Gp3VolumeEvidence, Guidance,
     NoFindingReason, NotAssessedReason, ProtectionState, QuoteSource, UtilizationObservation,
     VolumeId, VolumeType, classify, evaluate_webs03,
 };
-use super::flux_core::removable_units;
 
 #[kani::proof]
 #[kani::unwind(8)]

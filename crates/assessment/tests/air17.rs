@@ -194,18 +194,22 @@ fn valid_filter_combination_without_rows_has_visible_empty_state() -> Result<(),
             SelectionState::Selected("eu-west-1")
         );
         let report = projection.report().ok_or("filtered report missing")?;
-        assert!(report
-            .sections()
-            .iter()
-            .chain(report.historical_sections())
-            .all(|section| {
-                section.resource_coverage().is_empty() && section.scope_outcomes().is_empty()
-            }));
+        assert!(
+            report
+                .sections()
+                .iter()
+                .chain(report.historical_sections())
+                .all(|section| {
+                    section.resource_coverage().is_empty() && section.scope_outcomes().is_empty()
+                })
+        );
         let rendered = render_report_html(view, filter, metadata)?;
         let html = rendered.as_html();
-        assert!(html.contains(
-            "<p data-filter-result=\"empty\">No resource or scope rows to display.</p>"
-        ));
+        assert!(
+            html.contains(
+                "<p data-filter-result=\"empty\">No resource or scope rows to display.</p>"
+            )
+        );
         assert!(!html.contains("data-filter-result=\"unavailable\""));
         Ok(())
     })
@@ -253,9 +257,7 @@ fn matching_lifecycle_does_not_imply_resource_observation() -> Result<(), Box<dy
     assert_eq!(projected_resource_count(&projection)?, 2);
     let rendered = render_report_html(&view, filter, &metadata)?;
     let html = rendered.as_html();
-    assert!(html.contains(
-        "i-seen (123456789012 / us-east-1) · Eligible · Observed</li>"
-    ));
+    assert!(html.contains("i-seen (123456789012 / us-east-1) · Eligible · Observed</li>"));
     assert!(html.contains(
         "i-unseen (123456789012 / us-east-1) · Eligible · Not observed (deployment not confirmed)</li>"
     ));
@@ -294,7 +296,6 @@ fn accepted_filter_controls_reach_the_html_report() -> Result<(), Box<dyn Error>
         let html = render_report_html(view, filter, metadata)?
             .as_html()
             .to_owned();
-        println!("AIR17_HTML_BEGIN\n{html}\nAIR17_HTML_END");
         assert!(!html.contains("data-filter-result=\"empty\""));
         assert!(html.contains("<h2>inventory</h2>"));
         assert!(html.contains(
@@ -397,7 +398,7 @@ fn lifecycle_filter_independently_selects_rendered_resources() -> Result<(), Box
             .to_owned();
         assert!(html.contains("<option value=\"retired\" selected>retired</option>"));
         assert!(html.contains(
-            ">s3 · DescribeInstances (210987654321 / eu-west-1) · AWS::EC2::Instance i-second</li>"
+            ">s3 · DescribeInstances (210987654321 / eu-west-1) · AWS::EC2::Instance i-second · Complete</li>"
         ));
         assert!(html.contains("data-resource-account=\"210987654321\""));
         assert!(!html.contains("data-resource-account=\"123456789012\""));
@@ -682,8 +683,14 @@ fn filtered_html_distinguishes_all_supplied_scope_outcomes() -> Result<(), Box<d
             id: "inventory",
             status: SectionStatus::Partial,
             findings: &[],
-            eligible_resources: ResourceDenominator::Known { eligible: 0, observed: 0 },
-            default_resources: ResourceDenominator::Known { eligible: 0, observed: 0 },
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
             resource_coverage: &[],
             expected_scopes: ScopeDenominator::Known { expected: 1 },
             scope_outcomes: &outcomes,

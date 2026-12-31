@@ -178,9 +178,14 @@ fn svg_identity_labels_preserve_distinct_whitespace() -> Result<(), Box<dyn std:
     let parsed = collect_xml(&svg)?;
     for raw in ["a b", "a  b"] {
         assert!(parsed.texts.iter().any(|value| value.ends_with(raw)));
-        assert!(parsed.element_attributes.values().any(|attributes|
-            attributes.get("class").is_some_and(|class| class.starts_with("node "))
-                && attributes.get("data-resource-id").is_some_and(|id| id == raw)));
+        assert!(parsed.element_attributes.values().any(|attributes| {
+            attributes
+                .get("class")
+                .is_some_and(|class| class.starts_with("node "))
+                && attributes
+                    .get("data-resource-id")
+                    .is_some_and(|id| id == raw)
+        }));
     }
     Ok(())
 }

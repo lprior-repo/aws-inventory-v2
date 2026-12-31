@@ -336,7 +336,7 @@ mod tests {
     }
 
     #[test]
-    fn assess_preserves_exact_max_and_withholds_overflowing_total() -> Result<(), super::OrphanCostError> {
+    fn assess_preserves_exact_max_and_withholds_overflowing_total() -> Result<(), OrphanCostError> {
         let historical = &["i-123", "i-100", "i-101"];
         for (first, second, expected) in [
             (u64::MAX - 1, 1, Some(u64::MAX)),
