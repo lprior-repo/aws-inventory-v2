@@ -65,8 +65,11 @@ pub(crate) fn files(directory: &Path) -> Result<Vec<PathBuf>, SeedError> {
         .into_iter()
         .map(|entry| entry.path())
         .filter(|path| {
-            path.extension()
-                .is_some_and(|extension| extension == "toml")
+            path.symlink_metadata()
+                .is_ok_and(|metadata| metadata.is_file())
+                && path
+                    .extension()
+                    .is_some_and(|extension| extension == "toml")
         })
         .collect();
     paths.sort();
@@ -99,9 +102,8 @@ pub(crate) fn read_bounded(path: &Path, maximum: u64) -> Result<Vec<u8>, SeedErr
         .checked_add(1)
         .ok_or(SeedError::Invalid("seed read limit overflow"))?;
     let mut bytes = Vec::new();
-    std::fs::File::open(path)?
-        .take(limit)
-        .read_to_end(&mut bytes)?;
+    let file = crate::files::regular_input(path)?;
+    file.take(limit).read_to_end(&mut bytes)?;
     if u64::try_from(bytes.len()).map_err(|_| SeedError::Invalid("seed file size overflow"))?
         > maximum
     {
@@ -117,12 +119,22 @@ pub(crate) fn read_scenario(path: &Path) -> Result<crate::inventory_seed::SeedSc
     file::load(text)
 }
 
-pub(super) fn write_rows(path: &Path, mut rows: Vec<String>) -> Result<(), SeedError> {
+pub(super) fn stage_rows(
+    path: &Path,
+    mut rows: Vec<String>,
+) -> Result<tempfile::NamedTempFile, SeedError> {
     rows.sort();
-    let mut file = std::io::BufWriter::new(std::fs::File::create(path)?);
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut staged = tempfile::NamedTempFile::new_in(parent)?;
+    let mut file = std::io::BufWriter::new(&mut staged);
     rows.iter().try_for_each(|row| writeln!(file, "{row}"))?;
     file.flush()?;
-    Ok(())
+    drop(file);
+    staged.as_file().sync_all()?;
+    Ok(staged)
 }
 
 #[cfg(test)]

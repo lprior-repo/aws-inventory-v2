@@ -198,7 +198,7 @@ async fn execute_with_snapshot(
     .await;
     let result = finish_stop(result, stack.finish_async(), signal.as_mut()).await;
     let result = merge_interrupt(result, signal.now_or_never().map(stop_error));
-    write_outcome(&args.work, result, &failures)
+    write_outcome(&args.work, result, &failures).await
 }
 
 struct StopSignals {
@@ -524,11 +524,12 @@ mod tests;
 #[cfg(test)]
 mod snapshot_tests;
 
-pub(crate) fn write_outcome(
+pub(crate) async fn write_outcome(
     work: &Path,
     result: Result<Value, HarnessError>,
     failures: &CleanupFailures,
 ) -> Result<Value, HarnessError> {
+    failures.wait_for_cleanup().await;
     let failures = failures.failures();
     let cleanup = match failures.first() {
         Some(first) => Err(HarnessError::invalid(format!(

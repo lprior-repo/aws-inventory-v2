@@ -52,6 +52,7 @@ async fn sample_signal_fixture() -> TestResult {
         std::ops::ControlFlow::Continue(result) => result,
     };
     let error = write_outcome(&root, result, &failures)
+        .await
         .err()
         .ok_or("expected cancellation")?;
     assert_eq!(error.to_string(), "head-to-head run interrupted");

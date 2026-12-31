@@ -50,17 +50,33 @@ async fn create_topic(
 async fn listed_identifiers(
     client: &aws_sdk_cloudcontrol::Client,
 ) -> Result<Vec<String>, HarnessError> {
-    let listed = client
-        .list_resources()
-        .type_name("AWS::SNS::Topic")
-        .send()
-        .await
-        .map_err(sdk)?;
-    Ok(listed
-        .resource_descriptions()
-        .iter()
-        .filter_map(|description| description.identifier().map(str::to_owned))
-        .collect())
+    let mut token = None;
+    let mut seen = std::collections::BTreeSet::new();
+    let mut identifiers = Vec::new();
+    for _ in 0..1_000 {
+        let listed = client
+            .list_resources()
+            .type_name("AWS::SNS::Topic")
+            .set_next_token(token)
+            .send()
+            .await
+            .map_err(sdk)?;
+        for item in listed.resource_descriptions() {
+            let id = item
+                .identifier()
+                .filter(|id| !id.is_empty())
+                .ok_or_else(|| HarnessError::invalid("missing topic identifier"))?;
+            identifiers.push(id.to_owned());
+        }
+        let Some(next) = listed.next_token().filter(|s| !s.is_empty()) else {
+            return Ok(identifiers);
+        };
+        if !seen.insert(next.to_owned()) {
+            return Err(HarnessError::invalid("repeated topic page token"));
+        }
+        token = Some(next.to_owned());
+    }
+    Err(HarnessError::invalid("topic page limit exceeded"))
 }
 
 fn topic_report(

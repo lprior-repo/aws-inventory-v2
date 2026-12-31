@@ -49,10 +49,25 @@ pub fn median(values: &[f64]) -> Option<f64> {
 }
 
 pub fn common_kinds(samples: &[Sample], names: &[String]) -> BTreeSet<String> {
+    let mut runs = BTreeMap::<_, BTreeSet<_>>::new();
+    for sample in samples {
+        if !runs.entry(&sample.tool).or_default().insert(sample.run)
+            || matches!(
+                sample.outcome,
+                Outcome::Success {
+                    left_processes: true,
+                    ..
+                }
+            )
+        {
+            return BTreeSet::new();
+        }
+    }
     if names.is_empty()
+        || runs.len() != names.len()
         || names
             .iter()
-            .any(|name| !samples.iter().any(|sample| &sample.tool == name))
+            .any(|name| runs.get(name) != runs.values().next())
         || samples
             .iter()
             .any(|sample| matches!(sample.outcome, Outcome::Failed { .. }))
@@ -226,8 +241,10 @@ fn sample_value(sample: &Sample, common: &BTreeSet<String>, failure: Option<&str
 }
 
 pub fn write(path: &std::path::Path, report: &Value) -> Result<(), HarnessError> {
-    std::fs::write(path, serde_json::to_vec_pretty(report)?)?;
-    Ok(())
+    crate::files::publish_file(path, |file| {
+        serde_json::to_writer_pretty(file, report)?;
+        Ok(())
+    })
 }
 fn counts_agree(samples: &[Sample], common: &BTreeSet<String>) -> Option<bool> {
     if common.is_empty() {

@@ -71,6 +71,7 @@ async fn given_unreachable_admin_when_drop_fails_then_run_report_names_database_
         })),
         &failures,
     )
+    .await
     .err()
     .ok_or("expected a failed run")?;
     let expected_error = format!("database {expected_name} cleanup failed: {reason}");
@@ -158,6 +159,7 @@ async fn given_pre_create_failure_when_creating_owned_database_then_returns_erro
             if error.kind() == std::io::ErrorKind::ConnectionRefused
     ));
     assert_eq!(removals.load(Ordering::SeqCst), 0);
+    failures.wait_for_cleanup().await;
     assert!(failures.failures().is_empty());
     Ok(())
 }
@@ -192,7 +194,11 @@ async fn given_lost_create_reply_when_backend_exits_then_run_reports_database_wi
     assert_eq!(removals.load(Ordering::SeqCst), 0);
 
     let root = tempfile::tempdir()?;
-    assert!(crate::head_to_head::write_outcome(root.path(), Err(error), &failures).is_err());
+    assert!(
+        crate::head_to_head::write_outcome(root.path(), Err(error), &failures)
+            .await
+            .is_err()
+    );
     let report: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(root.path().join("report.json"))?)?;
     let reported = report
@@ -236,6 +242,7 @@ async fn given_lost_create_reply_when_backend_exit_is_unconfirmed_then_cleanup_i
             if error.kind() == std::io::ErrorKind::ConnectionReset
     ));
     assert_eq!(removals.load(Ordering::SeqCst), 0);
+    failures.wait_for_cleanup().await;
     let recorded = failures.failures();
     assert_eq!(recorded.len(), 1);
     assert_eq!(

@@ -4,7 +4,7 @@ use std::process::Command;
 use serde_json::{Value, json};
 
 use crate::HarnessError;
-use crate::provenance::file_sha256;
+use sha2::{Digest, Sha256};
 
 #[cfg(target_os = "linux")]
 pub mod graph;
@@ -51,10 +51,19 @@ pub fn install(root: &Path, destination: &Path) -> Result<Value, HarnessError> {
     let metadata = Metadata::read(&root.join("crates/harness/assets/upstream.toml"), platform)?;
     let destination = ensure_destination(destination)?;
     let source = checkout(&metadata, &destination)?;
-    let package = download(&metadata, &destination)?;
-    signature::verify_signature(&metadata, &destination, &package)?;
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    let stage = builder.tempdir_in(&destination)?;
+    let package = download(&metadata, stage.path())?;
+    signature::verify_signature(&metadata, stage.path(), &package)?;
+    let staged = stage.path().join("unpacked");
+    extract(&package, &staged)?;
     let unpacked = destination.join("unpacked");
-    extract(&package, &unpacked)?;
+    std::fs::rename(&staged, &unpacked)?;
     let binary = unpacked.join("opt/aws-emulator/bin/aws-emulator");
     run(&[path_text(&binary)?, "--version".to_owned()])?;
     Ok(json!({
@@ -68,6 +77,7 @@ fn clone_source(metadata: &Metadata, source: &Path) -> Result<(), HarnessError> 
     run(&[
         "git".to_owned(),
         "clone".to_owned(),
+        "--".to_owned(),
         metadata.repository.clone(),
         path_text(source)?,
     ])?;
@@ -83,8 +93,11 @@ fn clone_source(metadata: &Metadata, source: &Path) -> Result<(), HarnessError> 
 
 fn checkout(metadata: &Metadata, destination: &Path) -> Result<PathBuf, HarnessError> {
     let source = destination.join("aws-emulator");
-    if !source.exists() {
-        clone_source(metadata, &source)?;
+    match source.symlink_metadata() {
+        Ok(meta) if meta.is_dir() => {}
+        Ok(_) => return Err(HarnessError::invalid("source must be a directory")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => clone_source(metadata, &source)?,
+        Err(e) => return Err(e.into()),
     }
     let actual = output(&["git", "-C", &path_text(&source)?, "rev-parse", "HEAD"])?;
     let shallow = output(&[
@@ -104,8 +117,8 @@ fn checkout(metadata: &Metadata, destination: &Path) -> Result<PathBuf, HarnessE
 
 fn download(metadata: &Metadata, destination: &Path) -> Result<PathBuf, HarnessError> {
     let package = destination.join(metadata.package_file);
-    fetch(&metadata.package_url, &package)?;
-    if file_sha256(&package)? != metadata.package_sha256 {
+    let digest = fetch(&metadata.package_url, &package, 1 << 30)?;
+    if digest != metadata.package_sha256 {
         return Err(HarnessError::invalid(
             "AWS Emulator package checksum mismatch",
         ));
@@ -113,10 +126,12 @@ fn download(metadata: &Metadata, destination: &Path) -> Result<PathBuf, HarnessE
     fetch(
         &format!("{}.sig", metadata.package_url),
         &metadata.signature_file(destination),
+        1 << 20,
     )?;
     fetch(
         &metadata.signing_key_url,
         &destination.join("aws-publishing.asc"),
+        1 << 20,
     )?;
     Ok(package)
 }
@@ -131,15 +146,16 @@ fn extract_dpkg(package: &Path, destination: &Path) -> Result<(), HarnessError> 
 }
 
 fn tar_payload(package: &Path, payload: &Path) -> Result<(), HarnessError> {
-    let extracted = Command::new("bsdtar")
+    let output = std::fs::File::create_new(payload)?;
+    let status = Command::new("bsdtar")
         .args(["-xOf", &path_text(package)?, "data.tar.xz"])
-        .output()?;
-    if !extracted.status.success() {
+        .stdout(output)
+        .status()?;
+    if !status.success() {
         return Err(HarnessError::invalid(
             "bsdtar could not read the package payload",
         ));
     }
-    std::fs::write(payload, extracted.stdout)?;
     Ok(())
 }
 
@@ -160,6 +176,8 @@ fn extract(package: &Path, destination: &Path) -> Result<(), HarnessError> {
     tar_payload(package, &payload)?;
     let extracted = run(&[
         "bsdtar".to_owned(),
+        "--no-same-owner".to_owned(),
+        "--no-same-permissions".to_owned(),
         "-xf".to_owned(),
         path_text(&payload)?,
         "-C".to_owned(),
@@ -173,7 +191,7 @@ fn extract(package: &Path, destination: &Path) -> Result<(), HarnessError> {
     extracted
 }
 
-fn curl_command(path: &Path, url: &str) -> Command {
+fn curl_command(url: &str, limit: u64) -> Command {
     let mut command = Command::new("curl");
     command
         .args([
@@ -189,16 +207,18 @@ fn curl_command(path: &Path, url: &str) -> Command {
             "--show-error",
             "--max-time",
             "300",
-            "--output",
+            "--max-filesize",
         ])
-        .arg(path)
+        .arg(limit.to_string())
         .arg("--url")
         .arg(url);
     command
 }
 
-fn fetch(url: &str, path: &Path) -> Result<(), HarnessError> {
-    let mut command = curl_command(path, url);
+fn fetch(url: &str, path: &Path, limit: u64) -> Result<String, HarnessError> {
+    use std::io::{Read, Write};
+    let mut file = std::fs::File::create_new(path)?;
+    let mut command = curl_command(url, limit);
 
     for name in [
         "SSL_CERT_FILE",
@@ -208,16 +228,53 @@ fn fetch(url: &str, path: &Path) -> Result<(), HarnessError> {
     ] {
         command.env_remove(name);
     }
-    let status = command.status()?;
-    if !status.success() {
-        return Err(HarnessError::invalid("curl failed"));
+    let mut child = command.stdout(std::process::Stdio::piped()).spawn()?;
+    let result = (|| -> Result<String, HarnessError> {
+        let mut input = child
+            .stdout
+            .take()
+            .ok_or_else(|| HarnessError::invalid("missing download pipe"))?
+            .take(limit.saturating_add(1));
+        let mut digest = Sha256::new();
+        let mut buffer = [0_u8; 16384];
+        loop {
+            let count = input.read(&mut buffer)?;
+            if count == 0 {
+                break;
+            }
+            if input.limit() == 0 {
+                return Err(HarnessError::invalid("download exceeds byte limit"));
+            }
+            let block = buffer
+                .get(..count)
+                .ok_or_else(|| HarnessError::invalid("download size"))?;
+            file.write_all(block)?;
+            digest.update(block);
+        }
+        file.sync_all()?;
+        Ok(hex::encode(digest.finalize()))
+    })();
+    if result.is_err() {
+        let _stopped = child.kill();
     }
-    Ok(())
+    let status = child.wait()?;
+    let hash = result?;
+    if !status.success() {
+        return Err(HarnessError::invalid(format!("curl failed with {status}")));
+    }
+    Ok(hash)
 }
 
 fn which(program: &str) -> bool {
     std::env::var_os("PATH")
-        .map(|paths| std::env::split_paths(&paths).any(|dir| dir.join(program).is_file()))
+        .map(|paths| {
+            std::env::split_paths(&paths).any(|dir| {
+                use std::os::unix::fs::PermissionsExt;
+                dir.join(program)
+                    .metadata()
+                    .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+            })
+        })
         .unwrap_or(false)
 }
 

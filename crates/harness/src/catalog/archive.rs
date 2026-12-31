@@ -46,10 +46,14 @@ pub fn load(root: &Path) -> Result<Archive, HarnessError> {
     let mut entries = BTreeMap::new();
     let mut all_count = 0_usize;
     let mut eligible_count = 0_usize;
+    let mut remaining = 256_usize * 1024 * 1024;
     for index in 0..archive.len() {
-        let Some((name, entry)) = read_member(&mut archive, index)? else {
+        let Some((name, entry)) = read_member(&mut archive, index, remaining)? else {
             continue;
         };
+        remaining = remaining
+            .checked_sub(entry.raw.len())
+            .ok_or_else(|| HarnessError::invalid("schema archive exceeds 256 MiB"))?;
         all_count = all_count.saturating_add(1);
         if eligible(&entry.schema) {
             eligible_count = eligible_count.saturating_add(1);
@@ -66,7 +70,13 @@ pub fn load(root: &Path) -> Result<Archive, HarnessError> {
 }
 
 fn open_archive(path: &Path) -> Result<ZipArchive<Cursor<Vec<u8>>>, HarnessError> {
-    let raw = std::fs::read(path)?;
+    let mut raw = Vec::new();
+    std::fs::File::open(path)?
+        .take(67_108_865)
+        .read_to_end(&mut raw)?;
+    if raw.len() > 67_108_864 {
+        return Err(HarnessError::invalid("compressed archive exceeds 64 MiB"));
+    }
     if sha256_hex(&raw) != ARCHIVE_SHA256 {
         return Err(HarnessError::invalid("upstream archive checksum mismatch"));
     }
@@ -77,6 +87,7 @@ fn open_archive(path: &Path) -> Result<ZipArchive<Cursor<Vec<u8>>>, HarnessError
 fn read_member(
     archive: &mut ZipArchive<Cursor<Vec<u8>>>,
     index: usize,
+    remaining: usize,
 ) -> Result<Option<(String, Entry)>, HarnessError> {
     let member = archive
         .by_index(index)
@@ -90,7 +101,14 @@ fn read_member(
     }
     let mut bytes = Vec::new();
     const MAX_MEMBER: usize = 16 * 1024 * 1024;
-    member.take(16_777_217).read_to_end(&mut bytes)?;
+    let limit = u64::try_from(remaining.min(MAX_MEMBER))
+        .map_err(|_| HarnessError::invalid("archive limit"))?;
+    member
+        .take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > remaining {
+        return Err(HarnessError::invalid("schema archive exceeds 256 MiB"));
+    }
     if bytes.len() > MAX_MEMBER {
         return Err(HarnessError::invalid(
             "schema archive member exceeds 16 MiB",

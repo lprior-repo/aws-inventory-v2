@@ -195,6 +195,15 @@ fn curl(url: &str, output: UnixStream) -> Command {
     let program = "curl";
     #[cfg(test)]
     let program = super::archive::download_program(program);
+    let allowed = "=https";
+    #[cfg(test)]
+    let allowed = if url.starts_with("file://") {
+        "=file"
+    } else if url.starts_with("http://127.0.0.1:") {
+        "=http"
+    } else {
+        allowed
+    };
     let mut command = Command::new(program);
     command
         .process_group(0)
@@ -203,7 +212,7 @@ fn curl(url: &str, output: UnixStream) -> Command {
             "--fail",
             "--location",
             "--proto",
-            "=https",
+            allowed,
             "--proto-redir",
             "=https",
             "--silent",

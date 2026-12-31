@@ -178,13 +178,19 @@ fn append(output: &mut String, text: &str) -> Result<(), SeedError> {
 
 pub(super) fn caller_identity(account: &str, arn: &str) -> Result<(AccountId, String), SeedError> {
     let account = AccountId::parse(account)?;
-    let mut parts = arn.split(':');
+    let mut parts = arn.splitn(6, ':');
     let prefix = parts.next();
     let partition = parts
         .next()
         .ok_or(SeedError::Invalid("caller ARN partition is missing"))?;
-    let arn_account = parts.nth(2);
+    let service = parts.next();
+    let region = parts.next();
+    let arn_account = parts.next();
+    let resource = parts.next();
     if prefix != Some("arn")
+        || !matches!(service, Some("iam" | "sts"))
+        || region != Some("")
+        || resource.is_none_or(str::is_empty)
         || arn_account != Some(account.as_str())
         || partition.is_empty()
         || !partition

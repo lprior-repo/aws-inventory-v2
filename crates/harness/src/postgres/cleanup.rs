@@ -6,10 +6,27 @@ pub struct CleanupFailure {
     pub reason: String,
 }
 
-#[derive(Clone, Default)]
-pub struct CleanupFailures(Arc<Mutex<Vec<CleanupFailure>>>);
+#[derive(Clone)]
+pub struct CleanupFailures(
+    Arc<Mutex<Vec<CleanupFailure>>>,
+    tokio::sync::watch::Sender<()>,
+);
+
+impl Default for CleanupFailures {
+    fn default() -> Self {
+        Self(Arc::default(), tokio::sync::watch::Sender::new(()))
+    }
+}
 
 impl CleanupFailures {
+    pub(crate) fn track(&self) -> tokio::sync::watch::Receiver<()> {
+        self.1.subscribe()
+    }
+
+    pub async fn wait_for_cleanup(&self) {
+        self.1.closed().await;
+    }
+
     pub fn failures(&self) -> Vec<CleanupFailure> {
         self.lock().clone()
     }

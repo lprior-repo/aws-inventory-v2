@@ -109,17 +109,25 @@ pub(crate) async fn fixed<R: AsyncRead + Unpin>(
     reader: &mut BufReader<R>,
     size: usize,
 ) -> Result<Vec<u8>, ProxyError> {
+    let mut bytes = Vec::new();
+    append_fixed(reader, size, &mut bytes).await?;
+    Ok(bytes)
+}
+
+async fn append_fixed<R: AsyncRead + Unpin>(
+    reader: &mut BufReader<R>,
+    size: usize,
+    bytes: &mut Vec<u8>,
+) -> Result<(), ProxyError> {
     if size > MAX_BODY_BYTES {
         return Err(ProxyError::Limit("body"));
     }
-    let mut bytes = Vec::new();
-    super::reserve(&mut bytes, size.min(8192))?;
+    super::reserve(bytes, size.min(8192))?;
     let limit = u64::try_from(size).map_err(|_| ProxyError::Allocation)?;
-    deadline(reader.take(limit).read_to_end(&mut bytes)).await?;
-    if bytes.len() != size {
+    if deadline(reader.take(limit).read_to_end(bytes)).await? != size {
         return Err(ProxyError::Io(std::io::ErrorKind::UnexpectedEof.into()));
     }
-    Ok(bytes)
+    Ok(())
 }
 
 pub(crate) async fn request<R: AsyncRead + Unpin>(
@@ -221,14 +229,9 @@ async fn finish_request<R: AsyncRead + Unpin>(
     mut bytes: Vec<u8>,
     metadata: Metadata,
 ) -> RequestResult<Option<Request>> {
-    let body = match fixed(reader, metadata.size).await {
-        Ok(body) => body,
-        Err(error) => return Err(metadata.reject(error)),
-    };
-    if let Err(error) = super::reserve(&mut bytes, body.len()) {
+    if let Err(error) = append_fixed(reader, metadata.size, &mut bytes).await {
         return Err(metadata.reject(error));
     }
-    bytes.extend_from_slice(&body);
     Ok(Some(Request {
         bytes,
         scope: metadata.scope,

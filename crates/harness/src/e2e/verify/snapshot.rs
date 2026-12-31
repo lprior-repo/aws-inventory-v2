@@ -9,13 +9,16 @@ pub async fn capture_baseline(database: &str, artifact: &Path) -> Result<Baselin
     let closed = connection.close().await.map_err(HarnessError::from);
     let keys = result?;
     closed?;
-    let mut output = std::io::BufWriter::new(std::fs::File::create(artifact)?);
-    keys.iter().try_for_each(|(kind, identities)| {
-        identities.iter().try_for_each(|(account, region, id)| {
-            writeln!(output, "resource\t{kind}\t{account}\t{region}\t{id}")
-        })
+    crate::files::publish_file(artifact, |file| {
+        let mut output = std::io::BufWriter::new(file);
+        keys.iter().try_for_each(|(kind, identities)| {
+            identities.iter().try_for_each(|(account, region, id)| {
+                writeln!(output, "resource\t{kind}\t{account}\t{region}\t{id}")
+            })
+        })?;
+        output.flush()?;
+        Ok(())
     })?;
-    output.flush()?;
     Ok(Baseline(keys))
 }
 

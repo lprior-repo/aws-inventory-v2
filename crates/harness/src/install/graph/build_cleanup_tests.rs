@@ -94,7 +94,8 @@ fn given_stale_observation_when_quarantine_moves_replacement_then_replacement_is
 }
 
 #[test]
-fn given_quarantined_replacement_when_name_refilled_then_latest_arrival_is_dropped() -> TestResult {
+fn given_quarantined_replacement_when_name_refilled_then_both_foreign_files_survive() -> TestResult
+{
     let directory = tempfile::tempdir()?;
     fs::write(directory.path().join("original"), b"original")?;
     let root = rustix::fs::open(
@@ -114,9 +115,13 @@ fn given_quarantined_replacement_when_name_refilled_then_latest_arrival_is_dropp
         rustix::fs::RenameFlags::NOREPLACE,
     )?;
     fs::write(directory.path().join("original"), b"late")?;
-    super::cleanup_quarantined(root.as_fd(), c"original", quarantine, observed)?;
-    assert_eq!(fs::read(directory.path().join("original"))?, b"foreign");
-    assert_eq!(fs::read_dir(directory.path())?.count(), 1);
+    assert!(super::cleanup_quarantined(root.as_fd(), c"original", quarantine, observed).is_err());
+    assert_eq!(fs::read(directory.path().join("original"))?, b"late");
+    assert_eq!(
+        fs::read(directory.path().join(".graph-cleanup-race"))?,
+        b"foreign"
+    );
+    assert_eq!(fs::read_dir(directory.path())?.count(), 2);
     Ok(())
 }
 

@@ -50,11 +50,31 @@ pub(super) async fn run(program: &str, args: &[String]) -> Result<ExitCode, Harn
     let data = root.path().join("data");
     let password = uuid::Uuid::new_v4().simple().to_string();
     initialize(root.path(), &data, &password, statements).await?;
-    let port = match requested_port {
-        Some(port) => port,
-        None => TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?
-            .local_addr()?
-            .port(),
+    let mut attempts = 0_u8;
+    let (port, start) = loop {
+        let port = match requested_port {
+            Some(port) => port,
+            None => TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?
+                .local_addr()?
+                .port(),
+        };
+        let log = root.path().join(format!("postgres-{attempts}.log"));
+        let start = checked(pg_ctl(&data).env("LC_ALL", "C").arg("-l").arg(&log).args([
+            "-o",
+            &format!("-p {port} -c max_locks_per_transaction=1024"),
+            "start",
+        ]))
+        .await;
+        if requested_port.is_some()
+            || start.is_ok()
+            || attempts >= 3
+            || data.join("postmaster.pid").try_exists()?
+            || !std::fs::read_to_string(&log)
+                .is_ok_and(|text| text.contains("Address already in use"))
+        {
+            break (port, start);
+        }
+        attempts = attempts.saturating_add(1);
     };
     let mut url = url::Url::parse(&format!("postgres://inventory@127.0.0.1:{port}/postgres"))
         .map_err(|error| HarnessError::invalid(error.to_string()))?;
@@ -69,17 +89,6 @@ pub(super) async fn run(program: &str, args: &[String]) -> Result<ExitCode, Harn
         .append_pair("sslmode", "verify-full")
         .append_pair("sslrootcert", ca);
 
-    let start = checked(
-        pg_ctl(&data)
-            .arg("-l")
-            .arg(root.path().join("postgres.log"))
-            .args([
-                "-o",
-                &format!("-p {port} -c max_locks_per_transaction=1024"),
-                "start",
-            ]),
-    )
-    .await;
     let result = async {
         start?;
         tokio::select! {
@@ -235,10 +244,13 @@ async fn checked(command: &mut Command) -> Result<(), HarnessError> {
         .get_program()
         .to_string_lossy()
         .into_owned();
-    let output = command
-        .output()
-        .await
-        .map_err(|error| HarnessError::invalid(format!("{program}: {error}")))?;
+    let output = tokio::time::timeout(
+        std::time::Duration::from_secs(60),
+        command.kill_on_drop(true).output(),
+    )
+    .await
+    .map_err(|_| HarnessError::invalid(format!("{program} timed out")))?
+    .map_err(|error| HarnessError::invalid(format!("{program}: {error}")))?;
     if !output.status.success() {
         return Err(HarnessError::invalid(format!(
             "{program}: {}\n{}",

@@ -546,7 +546,7 @@ async fn given_failed_reset_when_executing_external_stages_then_collection_is_no
 }
 
 #[tokio::test]
-async fn given_tool_leaves_background_writer_when_reported_then_cleanup_is_flagged_and_timed()
+async fn given_tool_leaves_background_writer_then_run_time_is_recorded_but_not_compared()
 -> TestResult {
     tokio::time::timeout(Duration::from_secs(35), async {
         let root = tempfile::tempdir()?;
@@ -568,7 +568,8 @@ async fn given_tool_leaves_background_writer_when_reported_then_cleanup_is_flagg
         assert_eq!(report.pointer("/tools/0/runs/0/left_processes_running"), Some(&serde_json::json!(true)));
         assert_eq!(report.pointer("/tools/0/runs/0/process_cleanup"), Some(&serde_json::json!("left processes running after exit; killed")));
         assert_eq!(report.pointer("/tools/0/runs/0/wall_seconds"), Some(&serde_json::json!(seconds)));
-        assert_eq!(report.pointer("/tools/0/comparison_timing/median_seconds"), Some(&serde_json::json!(seconds)));
+        assert_eq!(report.get("comparison_ready"), Some(&serde_json::json!(false)));
+        assert_eq!(report.pointer("/tools/0/comparison_timing"), Some(&serde_json::Value::Null));
         let pid = std::fs::read_to_string(root.path().join("writer.pid"))?.trim().parse()?;
         assert!(descendant_stopped(pid).await?, "background writer remained alive");
         Ok::<(), Box<dyn std::error::Error>>(())

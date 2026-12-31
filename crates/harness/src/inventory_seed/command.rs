@@ -31,12 +31,16 @@ async fn execute(arguments: &[String]) -> Result<(), SeedError> {
 }
 
 pub async fn execute_with(args: &SeedRunArgs, credentials: &Credentials) -> Result<(), SeedError> {
+    args::validate_paths(args)?;
     let config = super::SeedConfig::new(&args.endpoint, &args.ca_bundle, &args.region)?;
     let bytes = directory::read_bounded(&args.catalog, 67_108_864)?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let (oracle, matrix) = directory::run(args, &catalog, &config, credentials).await?;
-    directory::write_rows(&args.oracle, oracle)?;
-    directory::write_rows(&args.matrix, matrix)?;
+    let oracle = directory::stage_rows(&args.oracle, oracle)?;
+    let matrix = directory::stage_rows(&args.matrix, matrix)?;
+    args::validate_paths(args)?;
+    oracle.persist(&args.oracle).map_err(|e| e.error)?;
+    matrix.persist(&args.matrix).map_err(|e| e.error)?;
     Ok(())
 }
 

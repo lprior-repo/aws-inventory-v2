@@ -7,7 +7,6 @@ pub(in crate::inventory_seed) struct PreparedResource {
 }
 
 pub(super) fn resource(
-    catalog: Catalog<'_>,
     operation: SeedOperation<'_>,
     step: &SeedStep,
 ) -> Result<Option<PreparedResource>, SeedError> {
@@ -16,7 +15,7 @@ pub(super) fn resource(
         .map(|source| {
             Ok(PreparedResource {
                 kind: Kind::parse(&step.kind)?,
-                identity: prepare(catalog, operation, source)?,
+                identity: prepare(operation, source)?,
                 scope: step.scope,
                 expected_identity: step.expected_identity.clone(),
             })
@@ -44,7 +43,6 @@ pub(in crate::inventory_seed) struct Continuation {
 }
 
 pub(super) fn prepare(
-    catalog: Catalog<'_>,
     operation: SeedOperation<'_>,
     source: &super::super::SeedIdentity,
 ) -> Result<PreparedIdentity, SeedError> {
@@ -63,7 +61,7 @@ pub(super) fn prepare(
                 list,
                 member: output::text_path(operation.service, element, member)?,
                 count: *count,
-                token: continuation(catalog, operation, target)?,
+                token: continuation(operation, target)?,
             })
         }
         super::super::SeedIdentity::Request {
@@ -74,7 +72,6 @@ pub(super) fn prepare(
 }
 
 fn continuation(
-    catalog: Catalog<'_>,
     operation: SeedOperation<'_>,
     target: Target,
 ) -> Result<Option<Continuation>, SeedError> {
@@ -89,15 +86,11 @@ fn continuation(
             path: output::output_path(operation.service, target, &path)?,
         }));
     }
-    reject_unmodeled_token(catalog, operation.service, target)?;
+    reject_unmodeled_token(operation.service, target)?;
     Ok(None)
 }
 
-fn reject_unmodeled_token(
-    catalog: Catalog<'_>,
-    service: Service<'_>,
-    target: Target,
-) -> Result<(), SeedError> {
+fn reject_unmodeled_token(service: Service<'_>, target: Target) -> Result<(), SeedError> {
     let Target::Shape(index) = target else {
         return Ok(());
     };
@@ -108,19 +101,17 @@ fn reject_unmodeled_token(
         .members()?
         .map(|member| member?.name())
         .collect::<Result<std::collections::BTreeSet<_>, _>>()?;
-    for service in catalog.services()? {
-        for operation in service?.operations()? {
-            let token = operation?
-                .paginator()?
-                .and_then(|paginator| paginator.output_token);
-            if let Some(member) = token
-                .and_then(|path| path.rsplit('.').next())
-                .filter(|name| members.contains(name))
-            {
-                return Err(SeedError::ResponseListUnmodeledToken {
-                    member: member.to_owned(),
-                });
-            }
+    for operation in service.operations()? {
+        let token = operation?
+            .paginator()?
+            .and_then(|paginator| paginator.output_token);
+        if let Some(member) = token
+            .and_then(|path| path.rsplit('.').next())
+            .filter(|name| members.contains(name))
+        {
+            return Err(SeedError::ResponseListUnmodeledToken {
+                member: member.to_owned(),
+            });
         }
     }
     Ok(())

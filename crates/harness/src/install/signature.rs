@@ -70,10 +70,12 @@ fn check_fingerprint(
         &["--with-colons", "--show-keys", public_keys],
     )?)?;
     let mut records = listed.lines().filter(|line| line.starts_with("pub:"));
-    let valid = records
-        .next()
-        .is_some_and(|line| !matches!(line.split(':').nth(1), None | Some("r" | "e" | "d" | "i")))
-        && records.next().is_none();
+    let valid = records.next().is_some_and(|line| {
+        matches!(
+            line.split(':').nth(1),
+            Some("u" | "f" | "-" | "q" | "n" | "m" | "o" | "")
+        )
+    }) && records.next().is_none();
     let primary = listed
         .lines()
         .skip_while(|line| !line.starts_with("pub:"))

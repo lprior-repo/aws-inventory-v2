@@ -84,7 +84,7 @@ impl<N: Network> Owner<N> {
                             | std::io::ErrorKind::ConnectionReset
                             | std::io::ErrorKind::Interrupted
                             | std::io::ErrorKind::WouldBlock
-                    ) =>
+                    ) || descriptor_limit(&error) =>
                 {
                     tokio::time::sleep(std::time::Duration::from_millis(10)).await;
                 }
@@ -142,11 +142,24 @@ impl<N: Network> Owner<N> {
         }
     }
     fn refuse(&mut self, policy: ResumePolicy) {
+        let policy = match (&self.intake, policy) {
+            (ListenerState::Refusing(ResumePolicy::Manual), _) => ResumePolicy::Manual,
+            (ListenerState::Refusing(ResumePolicy::Until(old)), ResumePolicy::Until(new)) => {
+                ResumePolicy::Until((*old).max(new))
+            }
+            (_, policy) => policy,
+        };
         self.intake = ListenerState::Refusing(policy);
     }
     async fn rebind(&mut self) -> Result<(), ProxyError> {
         if matches!(self.intake, ListenerState::Refusing(_)) {
-            let listener = N::bind(self.address).await?;
+            let listener = match N::bind(self.address).await {
+                Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => {
+                    self.intake = ListenerState::Refusing(ResumePolicy::Manual);
+                    return Err(ProxyError::Io(error));
+                }
+                result => result?,
+            };
             self.intake = ListenerState::Accepting(listener);
         }
         Ok(())
@@ -231,4 +244,14 @@ mod tests {
             Some("injected listener failure".into())
         );
     }
+}
+
+#[cfg(unix)]
+fn descriptor_limit(error: &std::io::Error) -> bool {
+    matches!(error.raw_os_error(), Some(libc::EMFILE | libc::ENFILE))
+}
+
+#[cfg(not(unix))]
+fn descriptor_limit(_: &std::io::Error) -> bool {
+    false
 }

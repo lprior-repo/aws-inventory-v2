@@ -121,7 +121,7 @@ async fn relay<N: Network>(
     let mut tcp = timeout(Duration::from_secs(10), N::connect(upstream))
         .await
         .map_err(std::io::Error::other)??;
-    match tokio::io::copy_bidirectional(&mut tls, &mut tcp).await {
+    match copy_active(&mut tls, &mut tcp).await {
         Ok(_) => {}
         Err(error)
             if matches!(
@@ -134,6 +134,70 @@ async fn relay<N: Network>(
     }
     Ok(())
 }
+async fn copy_active<A, B>(left: &mut A, right: &mut B) -> io::Result<()>
+where
+    A: AsyncRead + AsyncWrite + Unpin,
+    B: AsyncRead + AsyncWrite + Unpin,
+{
+    let activity = tokio::sync::Notify::new();
+    let (lr, lw) = tokio::io::split(left);
+    let (rr, rw) = tokio::io::split(right);
+    let relay = async { tokio::try_join!(forward(lr, rw, &activity), forward(rr, lw, &activity)) };
+    tokio::pin!(relay);
+    loop {
+        tokio::select! {
+            result = &mut relay => return result.map(|_| ()),
+            () = activity.notified() => {},
+            () = tokio::time::sleep(Duration::from_secs(60)) => return Err(io::ErrorKind::TimedOut.into()),
+        }
+    }
+}
+
+async fn forward(
+    mut reader: impl AsyncRead + Unpin,
+    mut writer: impl AsyncWrite + Unpin,
+    activity: &tokio::sync::Notify,
+) -> io::Result<()> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut buffer = vec![0; 8192];
+    loop {
+        let len = reader.read(&mut buffer).await?;
+        if len == 0 {
+            return writer.shutdown().await;
+        }
+        writer
+            .write_all(buffer.get(..len).ok_or(io::ErrorKind::InvalidData)?)
+            .await?;
+        writer.flush().await?;
+        activity.notify_one();
+    }
+}
+
 fn text(error: impl std::fmt::Display) -> String {
     error.to_string()
+}
+
+#[cfg(test)]
+#[tokio::test(start_paused = true)]
+async fn relay_extends_deadline_on_progress_then_expires() -> io::Result<()> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (mut source, mut left) = tokio::io::duplex(16);
+    let (mut right, mut sink) = tokio::io::duplex(16);
+    let start = tokio::time::Instant::now();
+    let clients = async {
+        for byte in [1, 2] {
+            tokio::time::sleep(Duration::from_secs(45)).await;
+            source.write_u8(byte).await?;
+            assert_eq!(sink.read_u8().await?, byte);
+        }
+        Ok::<_, io::Error>(())
+    };
+    let (result, transferred) = tokio::join!(copy_active(&mut left, &mut right), clients);
+    transferred?;
+    assert_eq!(
+        result.err().map(|error| error.kind()),
+        Some(io::ErrorKind::TimedOut)
+    );
+    assert!(start.elapsed() >= Duration::from_secs(150));
+    Ok(())
 }

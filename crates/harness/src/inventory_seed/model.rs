@@ -91,7 +91,7 @@ impl<'a> SeedModels<'a> {
         let steps = scenario
             .steps()
             .iter()
-            .map(|step| prepare_step(catalog, &operations, step))
+            .map(|step| prepare_step(&operations, step))
             .collect::<Result<Vec<_>, _>>()?;
         let relationships = scenario
             .relationships()
@@ -117,14 +117,13 @@ fn caller_path(caller: SeedOperation<'_>, field: &str) -> Result<Vec<Selector>, 
 }
 
 fn prepare_step<'a>(
-    catalog: Catalog<'a>,
     operations: &[SeedOperation<'a>],
     step: &SeedStep,
 ) -> Result<PreparedStep<'a>, SeedError> {
     let operation = *operations
         .get(usize::from(step.id.0))
         .ok_or(SeedError::Invalid("seed prepared operation is missing"))?;
-    let resource = identity::resource(catalog, operation, step)?;
+    let resource = identity::resource(operation, step)?;
     let (inputs, checks) = step_parts(operations, operation, step)?;
     Ok(PreparedStep {
         id: step.id,

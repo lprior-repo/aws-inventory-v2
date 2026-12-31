@@ -259,6 +259,7 @@ async fn given_signal_after_final_cleanup_poll_when_published_then_report_is_not
     assert!(matches!(result, Err(HarnessError::Invalid(_))));
     let work = tempfile::tempdir()?;
     let error = write_outcome(work.path(), result, &CleanupFailures::default())
+        .await
         .err()
         .ok_or("expected an interrupted publication")?;
     assert_eq!(error.to_string(), "head-to-head run interrupted");
@@ -564,4 +565,20 @@ fn given_empty_seed_oracle_when_comparing_then_run_is_refused() -> TestResult {
         "seed oracle contains no resources; nothing verified"
     );
     Ok(())
+}
+
+#[test]
+fn different_run_indices_prevent_timing_comparison() {
+    let samples = [
+        success("ours", 0, 1.0, &[("AWS::S3::Bucket", 2)]),
+        success("other", 1, 2.0, &[("AWS::S3::Bucket", 2)]),
+    ];
+    let result = build(
+        &["ours".into(), "other".into()],
+        &samples,
+        json!({}),
+        json!({}),
+        json!({}),
+    );
+    assert_eq!(result.get("comparison_ready"), Some(&json!(false)));
 }

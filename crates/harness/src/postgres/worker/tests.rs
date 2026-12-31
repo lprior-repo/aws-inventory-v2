@@ -173,6 +173,7 @@ async fn given_acknowledged_create_when_connection_close_fails_then_database_is_
     )?;
     assert!(matches!(ready.await?, Err(HarnessError::Invalid(_))));
     drop(worker);
+    failures.wait_for_cleanup().await;
     assert_eq!(attempts.load(Ordering::SeqCst), 1);
     assert!(failures.failures().is_empty());
     Ok(())
@@ -311,6 +312,7 @@ async fn given_duplicate_create_when_owner_is_dropped_then_existing_database_is_
         "CREATE DATABASE failed (SQLSTATE 42P04): database already exists"
     );
     drop(worker);
+    failures.wait_for_cleanup().await;
     assert_eq!(attempts.load(Ordering::SeqCst), 0);
     assert_eq!(failures.failures().len(), 0);
     Ok(())

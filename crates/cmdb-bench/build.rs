@@ -29,6 +29,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             })
         })
         .collect();
+    for profile in ["DEV", "TEST", "BENCH", "RELEASE", "FAST"] {
+        for key in [
+            "OPT_LEVEL",
+            "DEBUG",
+            "SPLIT_DEBUGINFO",
+            "STRIP",
+            "DEBUG_ASSERTIONS",
+            "OVERFLOW_CHECKS",
+            "LTO",
+            "PANIC",
+            "INCREMENTAL",
+            "CODEGEN_UNITS",
+            "RPATH",
+        ] {
+            println!("cargo:rerun-if-env-changed=CARGO_PROFILE_{profile}_{key}");
+        }
+    }
     overrides.sort();
     for (name, _) in &overrides {
         println!("cargo:rerun-if-env-changed={name}");

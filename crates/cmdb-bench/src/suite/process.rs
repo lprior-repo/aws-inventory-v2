@@ -506,6 +506,18 @@ fn redact(reason: &str, admin: Option<&str>) -> String {
     let mut text = reason
         .replace(admin, "[redacted PostgreSQL URL]")
         .replace(url.as_str(), "[redacted PostgreSQL URL]");
+    if let Some(authority) = url.as_str().split_once("://").map(|(_, value)| value)
+        && let Some((userinfo, _)) = authority
+            .split(['/', '?', '#'])
+            .next()
+            .and_then(|host| host.rsplit_once('@'))
+        && !userinfo.is_empty()
+    {
+        let decoded = percent_encoding::percent_decode_str(userinfo).decode_utf8_lossy();
+        for value in [userinfo, decoded.as_ref()] {
+            text = text.replace(&format!("{value}@"), "[redacted]@");
+        }
+    }
     if let Some(password) = url.password().filter(|value| !value.is_empty()) {
         let decoded = percent_encoding::percent_decode_str(password).decode_utf8_lossy();
         text = text
@@ -537,4 +549,5 @@ fn database_errors_hide_decoded_passwords() {
     let url = "postgres://worker:test%21secret@localhost/db";
     let text = redact("worker:test!secret@localhost test%21secret", Some(url));
     assert!(!text.contains("secret"));
+    assert!(!text.contains("worker"));
 }
