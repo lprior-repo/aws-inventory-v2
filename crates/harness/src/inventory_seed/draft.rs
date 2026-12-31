@@ -662,7 +662,7 @@ fn write_step(text: &mut String, step: Table, reason: Option<&str>) -> Result<()
         return Ok(());
     };
     text.push_str("# Disabled: ");
-    text.push_str(reason);
+    text.push_str(&reason.replace(char::is_control, " "));
     text.push('\n');
     for line in encoded.lines() {
         text.push('#');

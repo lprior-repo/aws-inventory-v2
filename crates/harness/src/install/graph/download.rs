@@ -202,6 +202,10 @@ fn curl(url: &str, output: UnixStream) -> Command {
         .args([
             "--fail",
             "--location",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
             "--silent",
             "--show-error",
             "--globoff",

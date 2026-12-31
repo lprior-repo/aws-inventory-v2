@@ -157,9 +157,7 @@ impl OwnedDirectory {
     }
 
     fn remove(self, mode: Removal) -> Result<(), HarnessError> {
-        if let Err(error) = self.verify() {
-            return complete(Err(error), self.clear(mode));
-        }
+        self.verify()?;
         let quarantine = Self::private(self.parent.try_clone()?)?;
         let result = self.claim_and_remove(&quarantine, mode);
         complete(result, quarantine.remove_private_empty())

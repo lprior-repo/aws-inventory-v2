@@ -315,15 +315,10 @@ async fn run_collector(binary: &Path, context: &Context<'_>) -> Result<Run, Harn
 }
 
 fn collector_failure(error: HarnessError, directory: &Path) -> HarnessError {
-    match verify::read_text(&directory.join("collect.stderr")) {
-        Ok(detail) if !detail.trim().is_empty() => {
-            HarnessError::invalid(format!("{error}; collector stderr: {}", detail.trim(),))
-        }
-        Ok(_) => error,
-        Err(detail) => {
-            HarnessError::invalid(format!("{error}; collector stderr unavailable: {detail}",))
-        }
-    }
+    HarnessError::invalid(format!(
+        "{error}; see {}",
+        directory.join("collect.stderr").display()
+    ))
 }
 
 fn reported_calls(summary: &str) -> Option<u64> {
@@ -629,11 +624,24 @@ fn command_variables(
 }
 
 fn expand(value: &str, variables: &BTreeMap<String, String>) -> String {
-    variables
-        .iter()
-        .fold(value.to_owned(), |value, (key, replacement)| {
-            value.replace(&format!("${{{key}}}"), replacement)
-        })
+    let mut result = String::with_capacity(value.len());
+    let mut rest = value;
+    while let Some((literal, after)) = rest.split_once("${") {
+        let Some((key, tail)) = after.split_once('}') else {
+            break;
+        };
+        result.push_str(literal);
+        if let Some(replacement) = variables.get(key) {
+            result.push_str(replacement);
+        } else {
+            result.push_str("${");
+            result.push_str(key);
+            result.push('}');
+        }
+        rest = tail;
+    }
+    result.push_str(rest);
+    result
 }
 
 #[cfg(test)]

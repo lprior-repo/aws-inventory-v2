@@ -16,7 +16,12 @@ pub(super) fn redacted_paths(write_only: &[String], sensitive: &[String]) -> BTr
     let mut redacted: BTreeSet<String> = BTreeSet::new();
     for value in write_only.iter().chain(sensitive.iter()) {
         if value.matches('/').count() == 1 {
-            redacted.insert(value.trim_start_matches('/').to_string());
+            redacted.insert(
+                value
+                    .trim_start_matches('/')
+                    .replace("~1", "/")
+                    .replace("~0", "~"),
+            );
         }
     }
     redacted

@@ -6,14 +6,15 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 #[test]
 fn given_unlistable_type_when_reported_then_no_difference_is_counted() -> TestResult {
     assert_eq!(
-        not_listable("AWS::Example::Thing"),
+        not_listable("AWS::Example::Thing", false),
         Report {
             text: "AWS::Example::Thing\tnot listable\n".into(),
             unexplained_seeded: 0,
             not_comparable_seeded: 0,
         }
     );
-    assert!(not_listable("AWS::Example::Thing").passed());
+    assert!(not_listable("AWS::Example::Thing", false).passed());
+    assert!(!not_listable("AWS::Example::Thing", true).passed());
     Ok(())
 }
 

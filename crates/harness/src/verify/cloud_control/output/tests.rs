@@ -97,14 +97,12 @@ fn given_output_in_seed_directory_when_validated_then_it_is_refused() -> TestRes
 
 #[cfg(unix)]
 #[tokio::test]
-async fn given_report_when_created_then_mode_follows_normal_file_creation() -> TestResult {
+async fn given_report_when_created_then_mode_is_owner_only() -> TestResult {
     use std::os::unix::fs::PermissionsExt;
     let work = tempfile::tempdir()?;
     let args = args(work.path())?;
-    let control = work.path().join("control");
-    std::fs::write(&control, "control")?;
     write(&args, report()).await?;
-    let expected = std::fs::metadata(control)?.permissions().mode() & 0o777;
+    let expected = 0o600;
     assert_eq!(
         std::fs::metadata(&args.report)?.permissions().mode() & 0o777,
         expected

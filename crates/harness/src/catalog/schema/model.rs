@@ -4,22 +4,38 @@ use crate::HarnessError;
 use crate::catalog::schema::target;
 
 pub fn empty_model_valid(schema: &Value) -> Result<bool, HarnessError> {
-    empty_valid(schema, schema)
+    empty_valid(schema, schema, 0, &mut 16384)
 }
 
-fn empty_valid(node: &Value, root: &Value) -> Result<bool, HarnessError> {
+fn empty_valid(
+    node: &Value,
+    root: &Value,
+    depth: usize,
+    remaining: &mut usize,
+) -> Result<bool, HarnessError> {
+    if depth >= 32 || *remaining == 0 {
+        return Err(HarnessError::invalid(
+            "list model exceeds schema traversal budget",
+        ));
+    }
+    *remaining = remaining.saturating_sub(1);
+    let depth = depth.saturating_add(1);
+
     match node {
         Value::Bool(value) => return Ok(*value),
         Value::Object(_) => {}
         _ => return Ok(true),
     }
     if let Some(reference) = node.get("$ref").and_then(Value::as_str) {
-        return resolve(reference, root).and_then(|resolved| empty_valid(resolved, root));
+        return resolve(reference, root)
+            .and_then(|resolved| empty_valid(resolved, root, depth, remaining));
     }
     if !type_allows_empty(node) || !scalar_allows_empty(node) {
         return Ok(false);
     }
-    if !combinators_allow_empty(node, root)? || !conditional_allows_empty(node, root)? {
+    if !combinators_allow_empty(node, root, depth, remaining)?
+        || !conditional_allows_empty(node, root, depth, remaining)?
+    {
         return Ok(false);
     }
     Ok(true)
@@ -80,65 +96,104 @@ fn required_allows_empty(node: &Value) -> bool {
     }
 }
 
-fn combinators_allow_empty(node: &Value, root: &Value) -> Result<bool, HarnessError> {
-    if !all_of_valid(node, root)? || !any_of_valid(node, root)? || !one_of_valid(node, root)? {
+fn combinators_allow_empty(
+    node: &Value,
+    root: &Value,
+    depth: usize,
+    remaining: &mut usize,
+) -> Result<bool, HarnessError> {
+    if !all_of_valid(node, root, depth, remaining)?
+        || !any_of_valid(node, root, depth, remaining)?
+        || !one_of_valid(node, root, depth, remaining)?
+    {
         return Ok(false);
     }
     if let Some(negated) = node.get("not")
-        && empty_valid(negated, root)?
+        && empty_valid(negated, root, depth, remaining)?
     {
         return Ok(false);
     }
     Ok(true)
 }
 
-fn all_of_valid(node: &Value, root: &Value) -> Result<bool, HarnessError> {
+fn all_of_valid(
+    node: &Value,
+    root: &Value,
+    depth: usize,
+    remaining: &mut usize,
+) -> Result<bool, HarnessError> {
     let Some(branches) = node.get("allOf").and_then(Value::as_array) else {
         return Ok(true);
     };
     for branch in branches {
-        if !empty_valid(branch, root)? {
+        if !empty_valid(branch, root, depth, remaining)? {
             return Ok(false);
         }
     }
     Ok(true)
 }
 
-fn any_of_valid(node: &Value, root: &Value) -> Result<bool, HarnessError> {
+fn any_of_valid(
+    node: &Value,
+    root: &Value,
+    depth: usize,
+    remaining: &mut usize,
+) -> Result<bool, HarnessError> {
     let Some(branches) = node.get("anyOf").and_then(Value::as_array) else {
         return Ok(true);
     };
     let mut matched = false;
     for branch in branches {
-        matched = matched || empty_valid(branch, root)?;
+        matched = matched || empty_valid(branch, root, depth, remaining)?;
     }
     Ok(matched)
 }
 
-fn one_of_valid(node: &Value, root: &Value) -> Result<bool, HarnessError> {
+fn one_of_valid(
+    node: &Value,
+    root: &Value,
+    depth: usize,
+    remaining: &mut usize,
+) -> Result<bool, HarnessError> {
     let Some(branches) = node.get("oneOf").and_then(Value::as_array) else {
         return Ok(true);
     };
     let mut matched = 0_usize;
     for branch in branches {
-        if empty_valid(branch, root)? {
+        if empty_valid(branch, root, depth, remaining)? {
             matched = matched.saturating_add(1);
         }
     }
     Ok(matched == 1)
 }
 
-fn conditional_allows_empty(node: &Value, root: &Value) -> Result<bool, HarnessError> {
+fn conditional_allows_empty(
+    node: &Value,
+    root: &Value,
+    depth: usize,
+    remaining: &mut usize,
+) -> Result<bool, HarnessError> {
     let Some(condition) = node.get("if") else {
         return Ok(true);
     };
-    let selected = if empty_valid(condition, root)? {
+    let selected = if empty_valid(condition, root, depth, remaining)? {
         node.get("then")
     } else {
         node.get("else")
     };
     match selected {
-        Some(branch) => empty_valid(branch, root),
+        Some(branch) => empty_valid(branch, root, depth, remaining),
         None => Ok(true),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recursive_empty_model_is_rejected() {
+        let schema = serde_json::json!({"$ref":"#/definitions/loop","definitions":{"loop":{"$ref":"#/definitions/loop"}}});
+        assert!(empty_model_valid(&schema).is_err());
     }
 }

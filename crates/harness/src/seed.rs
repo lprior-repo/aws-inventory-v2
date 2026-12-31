@@ -31,7 +31,7 @@ async fn create_topic(
     let created = client
         .create_resource()
         .type_name("AWS::SNS::Topic")
-        .desired_state(format!(r#"{{"TopicName":"{name}"}}"#))
+        .desired_state(serde_json::json!({"TopicName":name}).to_string())
         .send()
         .await
         .map_err(sdk)?;

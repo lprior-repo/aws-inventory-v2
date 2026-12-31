@@ -69,18 +69,10 @@ fn stage(path: &Path, text: &str) -> Result<tempfile::NamedTempFile, HarnessErro
     let mut temporary = temporary_file(parent)?;
     temporary.write_all(text.as_bytes())?;
     temporary.flush()?;
+    temporary.as_file().sync_all()?;
     Ok(temporary)
 }
 
-#[cfg(unix)]
-fn temporary_file(parent: &Path) -> std::io::Result<tempfile::NamedTempFile> {
-    use std::os::unix::fs::PermissionsExt;
-    tempfile::Builder::new()
-        .permissions(std::fs::Permissions::from_mode(0o666))
-        .tempfile_in(parent)
-}
-
-#[cfg(not(unix))]
 fn temporary_file(parent: &Path) -> std::io::Result<tempfile::NamedTempFile> {
     tempfile::Builder::new().tempfile_in(parent)
 }

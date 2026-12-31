@@ -9,7 +9,7 @@ use crate::HarnessError;
 use crate::catalog::json::Json;
 use crate::catalog::toml_doc;
 use crate::catalog::{ADDITIONS, ARCHIVE, ARCHIVE_SHA256};
-use crate::provenance::file_sha256;
+use crate::provenance::sha256_hex;
 
 pub(super) fn name() -> &'static str {
     ARCHIVE.rsplit('/').next().unwrap_or(ARCHIVE)
@@ -54,7 +54,9 @@ pub fn load(root: &Path) -> Result<Archive, HarnessError> {
         if eligible(&entry.schema) {
             eligible_count = eligible_count.saturating_add(1);
         }
-        entries.insert(name, entry);
+        if entries.insert(name, entry).is_some() {
+            return Err(HarnessError::invalid("duplicate schema type name"));
+        }
     }
     Ok(Archive {
         entries,
@@ -64,10 +66,10 @@ pub fn load(root: &Path) -> Result<Archive, HarnessError> {
 }
 
 fn open_archive(path: &Path) -> Result<ZipArchive<Cursor<Vec<u8>>>, HarnessError> {
-    if file_sha256(path)? != ARCHIVE_SHA256 {
+    let raw = std::fs::read(path)?;
+    if sha256_hex(&raw) != ARCHIVE_SHA256 {
         return Err(HarnessError::invalid("upstream archive checksum mismatch"));
     }
-    let raw = std::fs::read(path)?;
     ZipArchive::new(Cursor::new(raw))
         .map_err(|error| HarnessError::invalid(format!("schema archive: {error}")))
 }
@@ -76,7 +78,7 @@ fn read_member(
     archive: &mut ZipArchive<Cursor<Vec<u8>>>,
     index: usize,
 ) -> Result<Option<(String, Entry)>, HarnessError> {
-    let mut member = archive
+    let member = archive
         .by_index(index)
         .map_err(|error| HarnessError::invalid(format!("schema archive: {error}")))?;
     let file = member
@@ -87,7 +89,13 @@ fn read_member(
         return Ok(None);
     }
     let mut bytes = Vec::new();
-    member.read_to_end(&mut bytes)?;
+    const MAX_MEMBER: usize = 16 * 1024 * 1024;
+    member.take(16_777_217).read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_MEMBER {
+        return Err(HarnessError::invalid(
+            "schema archive member exceeds 16 MiB",
+        ));
+    }
     let schema: Value = serde_json::from_slice(&bytes)?;
     let name = schema_name(&schema, &file)?;
     let entry = Entry {

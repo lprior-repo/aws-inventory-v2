@@ -77,6 +77,17 @@ impl<N: Network> Owner<N> {
                 Event::Cancel | Event::Command(None) => return Ok(()),
                 Event::Joined(Some(result)) => self.report.record(result),
                 Event::Joined(None) => return Err(ProxyError::Stopped),
+                Event::Accepted(Err(ProxyError::Io(error)))
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::ConnectionAborted
+                            | std::io::ErrorKind::ConnectionReset
+                            | std::io::ErrorKind::Interrupted
+                            | std::io::ErrorKind::WouldBlock
+                    ) =>
+                {
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
                 Event::Accepted(result) => self.spawn(result?)?,
                 Event::Command(Some(command)) => self.command(command).await,
                 Event::Resume => {

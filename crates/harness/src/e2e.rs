@@ -72,7 +72,7 @@ impl Session for Run {
 
     async fn finish(self, interrupted: bool) -> Result<(), HarnessError> {
         if self.args.keep && !interrupted {
-            println!("database {}", self.database.url());
+            println!("database retained (connection URL omitted)");
             println!("emulator {}", self.stack.emulator().endpoint());
             let signal = tokio::signal::ctrl_c().await.map_err(HarnessError::from);
             let children = self.stack.finish_async().await;

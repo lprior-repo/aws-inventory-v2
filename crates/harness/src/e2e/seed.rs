@@ -33,7 +33,17 @@ pub(super) fn selected_recipes(args: &RunArgs) -> Result<Vec<String>, SeedError>
         .iter()
         .map(|selector| service_name(selector))
         .map(|service| {
-            if !args.seeds.join(format!("{service}.toml")).is_file() {
+            if service.is_empty()
+                || service.len() > 64
+                || !service
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            {
+                return Err(SeedError::Invalid("invalid seed service"));
+            }
+            if !std::fs::symlink_metadata(args.seeds.join(format!("{service}.toml")))
+                .is_ok_and(|m| m.is_file())
+            {
                 return Err(SeedError::Invalid("requested seed service has no file"));
             }
             Ok(service)

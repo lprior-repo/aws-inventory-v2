@@ -177,6 +177,12 @@ fn curl_command(path: &Path, url: &str) -> Command {
     let mut command = Command::new("curl");
     command
         .args([
+            "-q",
+            "--globoff",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
             "--fail",
             "--location",
             "--silent",
@@ -186,6 +192,7 @@ fn curl_command(path: &Path, url: &str) -> Command {
             "--output",
         ])
         .arg(path)
+        .arg("--url")
         .arg(url);
     command
 }

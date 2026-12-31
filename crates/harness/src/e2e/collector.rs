@@ -99,7 +99,7 @@ fn configure_request(stack: &Stack, command: &mut Command, endpoint: &str) {
     command.args(["--profile", "default", "--region", "us-east-1"]);
     command.args(["--endpoint", endpoint]);
     command.arg("--ca-bundle").arg(stack.emulator().ca_bundle());
-    command.args(["--graph-url", stack.graph().url()]);
+    command.env("INVENTORY_SWEEP_GRAPH_URL", stack.graph().url());
     command.args(["--graph-name", "aws_inventory_e2e"]);
     command.args(["--max-pages", "100000"]);
 }
