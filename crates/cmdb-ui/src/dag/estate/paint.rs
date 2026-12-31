@@ -199,7 +199,10 @@ fn finite_point(point: DVec2) -> bool {
 
 fn valid_canvas(canvas: Rect) -> bool {
     finite_point(canvas.pos)
-        && finite_point(canvas.pos + canvas.size)
+        && finite_point(DVec2 {
+            x: canvas.pos.x + canvas.size.x,
+            y: canvas.pos.y + canvas.size.y,
+        })
         && canvas.size.x > 0.0
         && canvas.size.y > 0.0
 }
@@ -212,7 +215,10 @@ fn label_limit(canvas: Rect, anchor: DVec2, size: DVec2) -> Option<DVec2> {
         return None;
     }
     // Subtract sizes before adding the origin so an exact fit never inverts the bounds.
-    Some(canvas.pos + (canvas.size - size))
+    Some(DVec2 {
+        x: canvas.pos.x + (canvas.size.x - size.x),
+        y: canvas.pos.y + (canvas.size.y - size.y),
+    })
 }
 
 fn caption_area(canvas: Rect, anchor: DVec2, size: DVec2) -> Option<Rect> {
