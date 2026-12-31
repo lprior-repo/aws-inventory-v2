@@ -609,11 +609,17 @@ pub(crate) fn prepare(
 }
 
 fn pdf_value(value: &str) -> String {
+    pdf_value_with_literal_marker(value, false)
+}
+
+fn pdf_value_with_literal_marker(value: &str, mark_backslash: bool) -> String {
     let mut text = String::with_capacity(value.len());
     let mut characters = value.chars().peekable();
     let mut after_space = true;
     while let Some(character) = characters.next() {
-        if character == ' ' && (after_space || characters.peek().is_none()) {
+        if mark_backslash && character == '\\' {
+            text.push_str("\\u{005C}");
+        } else if character == ' ' && (after_space || characters.peek().is_none()) {
             text.push_str("\\u{0020}");
         } else {
             text.push(character);
@@ -750,7 +756,14 @@ fn query_lines(entries: &[QueryEntry]) -> Vec<String> {
                         "  {}",
                         row.0
                             .iter()
-                            .map(|value| pdf_value(&scalar_text(value)))
+                            .enumerate()
+                            .map(|(index, value)| {
+                                let mark_backslash = answer
+                                    .columns
+                                    .get(index)
+                                    .is_some_and(|column| column.name == "state");
+                                pdf_value_with_literal_marker(&scalar_text(value), mark_backslash)
+                            })
                             .collect::<Vec<_>>()
                             .join(", ")
                     ));

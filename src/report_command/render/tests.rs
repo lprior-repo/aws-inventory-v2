@@ -649,6 +649,54 @@ fn pdf_values_mark_every_space_the_wrapping_would_drop() {
 }
 
 #[test]
+fn pdf_state_values_distinguish_literal_space_marker_from_spaces() -> TestResult {
+    let states = [" A", r"\u{0020}A", "a  b", r"a \u{0020}b", "a b"];
+    let mut answer = answer(
+        states
+            .into_iter()
+            .map(|state| {
+                vec![
+                    Scalar::Text(Arc::from(A)),
+                    Scalar::Text(Arc::from("us-east-1")),
+                    Scalar::Text(Arc::from(state)),
+                    Scalar::Integer(1),
+                ]
+            })
+            .collect(),
+    )?;
+    answer.columns = vec![
+        ColumnSchema::new("account_id", ScalarType::Text, false),
+        ColumnSchema::new("region", ScalarType::Text, false),
+        ColumnSchema::new("state", ScalarType::Text, true),
+        ColumnSchema::new("resource_count", ScalarType::Integer, false),
+    ];
+    let entries = [QueryEntry {
+        target: QueryTarget {
+            id: 13,
+            subject: Subject::Instances,
+            question: Question::ByState,
+        },
+        name: "ailib01.by_state".to_owned(),
+        outcome: Outcome::Answered(answer),
+    }];
+    let lines = query_lines(&entries);
+    assert_eq!(
+        lines.get(1..),
+        Some(
+            [
+                r"  111111111111, us-east-1, \u{0020}A, 1".to_owned(),
+                r"  111111111111, us-east-1, \u{005C}u{0020}A, 1".to_owned(),
+                r"  111111111111, us-east-1, a \u{0020}b, 1".to_owned(),
+                r"  111111111111, us-east-1, a \u{005C}u{0020}b, 1".to_owned(),
+                "  111111111111, us-east-1, a b, 1".to_owned(),
+            ]
+            .as_slice()
+        )
+    );
+    Ok(())
+}
+
+#[test]
 fn a_csv_field_over_its_bound_refuses_the_bundle() -> TestResult {
     let keys = keys(1)?;
     let selected = selected(&keys, &[Disposition::Deployed]);
