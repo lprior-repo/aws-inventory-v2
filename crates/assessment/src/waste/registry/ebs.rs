@@ -60,21 +60,21 @@ impl<'a> Fields<'a> {
         let volume = item_shape(volumes, volumes.resource_emissions().primary())?;
         let images = catalog.lookup("ec2", "DescribeImages")?;
         let image = item_shape(images, images.resource_emissions().primary())?;
-        let mappings = member(service, image, "BlockDeviceMappings")?;
+        let mappings = member(&service, image, "BlockDeviceMappings")?;
         let Target::Shape(list) = mappings.target else {
             return None;
         };
         let mapping = service.shape(list).ok()??.element().ok()??;
-        let ebs = member(service, mapping, "Ebs")?;
+        let ebs = member(&service, mapping, "Ebs")?;
         Some(Self {
-            snapshot_id: member(service, item, "SnapshotId")?.id,
-            snapshot_created: member(service, item, "StartTime")?.id,
+            snapshot_id: member(&service, item, "SnapshotId")?.id,
+            snapshot_created: member(&service, item, "StartTime")?.id,
             snapshot_tags: emission.tags()?,
-            volume_snapshot: member(service, volume, "SnapshotId")?.id,
+            volume_snapshot: member(&service, volume, "SnapshotId")?.id,
             image: ImageFields {
                 mappings: mappings.id,
                 ebs: ebs.id,
-                snapshot: member(service, ebs.target, "SnapshotId")?.id,
+                snapshot: member(&service, ebs.target, "SnapshotId")?.id,
             },
         })
     }

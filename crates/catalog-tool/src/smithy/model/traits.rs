@@ -58,7 +58,23 @@ pub(super) fn validate_shape(shape: &super::Shape) -> Result<(), String> {
             validate_traits(&key.traits)?;
             validate_traits(&value.traits)
         }
-        _ => Ok(()),
+        super::ShapeKind::Service
+        | super::ShapeKind::Operation { .. }
+        | super::ShapeKind::Resource { .. }
+        | super::ShapeKind::Blob
+        | super::ShapeKind::Boolean
+        | super::ShapeKind::String
+        | super::ShapeKind::Byte
+        | super::ShapeKind::Short
+        | super::ShapeKind::Integer
+        | super::ShapeKind::Long
+        | super::ShapeKind::Float
+        | super::ShapeKind::Double
+        | super::ShapeKind::BigInteger
+        | super::ShapeKind::BigDecimal
+        | super::ShapeKind::Timestamp
+        | super::ShapeKind::Document
+        | super::ShapeKind::Other => Ok(()),
     }
 }
 

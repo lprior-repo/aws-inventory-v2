@@ -217,13 +217,11 @@ pub(in crate::execution) fn plan_enumerations<'catalog>(
         )?;
         prepare(plan, start, &mut planned.work)?;
         append_priority_candidates(
-            plan,
-            start,
+            (plan, start),
             &planned.work,
             input.consumers,
             input.standalone,
-            input.cooling,
-            &mut planned.priorities,
+            (input.cooling, &mut planned.priorities),
         )?;
     }
     Ok(planned)
@@ -326,13 +324,14 @@ fn append_branch(
 }
 
 fn append_priority_candidates(
-    plan: &CallablePlan<'_>,
-    start: usize,
+    (plan, start): (&CallablePlan<'_>, usize),
     work: &[WorkSpec],
     index: &page::consumer_index::ConsumerIndex<'_, '_>,
     standalone: bool,
-    cooling: &std::collections::HashSet<String>,
-    priorities: &mut Vec<PriorityCandidate>,
+    (cooling, priorities): (
+        &std::collections::HashSet<String>,
+        &mut Vec<PriorityCandidate>,
+    ),
 ) -> Result<(), SweepError> {
     priorities.try_reserve(work.len().saturating_sub(start))?;
     for (ordinal, root) in work.iter().enumerate().skip(start) {

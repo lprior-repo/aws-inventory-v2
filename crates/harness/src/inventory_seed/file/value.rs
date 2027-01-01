@@ -83,7 +83,9 @@ fn visit<'a>(
             tasks.extend(items.iter().rev().map(Task::Visit));
             return Ok(());
         }
-        toml::Value::Table(items) => visit_table(items, tasks, values, bindings, position, index)?,
+        toml::Value::Table(items) => {
+            visit_table(items, tasks, values, bindings, (position, index))?
+        }
         matched_value => values.push(scalar(matched_value, index)?),
     }
     Ok(())
@@ -94,8 +96,7 @@ fn visit_table<'a>(
     tasks: &mut Vec<Task<'a>>,
     values: &mut Vec<SeedInputValue>,
     bindings: &Bindings<'_>,
-    position: usize,
-    index: u16,
+    (position, index): (usize, u16),
 ) -> Result<(), SeedError> {
     if items.contains_key("from") || items.contains_key("path") {
         keys(items, &["from", "path"])?;

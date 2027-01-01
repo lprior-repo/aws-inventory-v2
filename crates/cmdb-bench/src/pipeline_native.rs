@@ -31,13 +31,11 @@ impl Target {
             return Err("graph requires an explicit loopback redis://host:port endpoint and fresh cmdb_bench_ name".into());
         }
         let info = redis::Client::open(self.endpoint.as_str())?;
-        match info.get_connection_info().addr() {
-            redis::ConnectionAddr::Tcp(host, _)
-                if matches!(host.as_str(), "127.0.0.1" | "localhost" | "::1") =>
-            {
-                Ok(())
-            }
-            _ => Err("benchmark graph endpoint must resolve from a loopback-only authority".into()),
+        if matches!(info.get_connection_info().addr(), redis::ConnectionAddr::Tcp(host, _) if matches!(host.as_str(), "127.0.0.1" | "localhost" | "::1"))
+        {
+            Ok(())
+        } else {
+            Err("benchmark graph endpoint must resolve from a loopback-only authority".into())
         }
     }
 }

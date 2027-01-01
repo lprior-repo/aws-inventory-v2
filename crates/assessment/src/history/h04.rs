@@ -222,8 +222,7 @@ pub fn compare_relationship_revisions(
     };
     if let Err(reason) = compare_removals(
         &context,
-        &prepared.base_edges,
-        &prepared.head_edges,
+        (&prepared.base_edges, &prepared.head_edges),
         &prepared.head_unresolved,
         &mut changes,
         &mut evidence_units,
@@ -232,8 +231,7 @@ pub fn compare_relationship_revisions(
     }
     if let Err(reason) = compare_additions(
         &context,
-        &prepared.base_edges,
-        &prepared.head_edges,
+        (&prepared.base_edges, &prepared.head_edges),
         &prepared.base_unresolved,
         &mut changes,
         &mut evidence_units,
@@ -678,8 +676,7 @@ fn revision_evidence(
 
 fn compare_removals(
     context: &ComparisonContext<'_, '_, '_, '_, '_, '_>,
-    base_edges: &EdgeIndex<'_>,
-    head_edges: &EdgeIndex<'_>,
+    (base_edges, head_edges): (&EdgeIndex<'_>, &EdgeIndex<'_>),
     head_unresolved: &UnresolvedIndex<'_>,
     changes: &mut Vec<RelationshipChange>,
     evidence_units: &mut usize,
@@ -755,8 +752,7 @@ fn removal_result(
 
 fn compare_additions(
     context: &ComparisonContext<'_, '_, '_, '_, '_, '_>,
-    base_edges: &EdgeIndex<'_>,
-    head_edges: &EdgeIndex<'_>,
+    (base_edges, head_edges): (&EdgeIndex<'_>, &EdgeIndex<'_>),
     base_unresolved: &UnresolvedIndex<'_>,
     changes: &mut Vec<RelationshipChange>,
     evidence_units: &mut usize,

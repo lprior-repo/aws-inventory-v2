@@ -453,7 +453,21 @@ impl From<crate::evidence::fact::FactError> for FactBuildError {
     fn from(error: crate::evidence::fact::FactError) -> Self {
         match error {
             crate::evidence::fact::FactError::EnvelopeInconsistent { .. } => Self::Envelope,
-            _ => Self::Field,
+            crate::evidence::fact::FactError::EmptyField { .. }
+            | crate::evidence::fact::FactError::FieldTooLong { .. }
+            | crate::evidence::fact::FactError::InvalidObservationTime
+            | crate::evidence::fact::FactError::ConfidenceOutOfRange { .. }
+            | crate::evidence::fact::FactError::BasisCodeConflict { .. }
+            | crate::evidence::fact::FactError::ConflictingReview { .. }
+            | crate::evidence::fact::FactError::LogFull { .. }
+            | crate::evidence::fact::FactError::ProvenanceFull { .. }
+            | crate::evidence::fact::FactError::InvalidReplayFull { .. }
+            | crate::evidence::fact::FactError::AllocationFailed
+            | crate::evidence::fact::FactError::AggregateObservation
+            | crate::evidence::fact::FactError::RevokedObservation
+            | crate::evidence::fact::FactError::UnverifiedKnownZero
+            | crate::evidence::fact::FactError::OutputTooSmall { .. }
+            | crate::evidence::fact::FactError::ConflictingObservation { .. } => Self::Field,
         }
     }
 }

@@ -719,12 +719,16 @@ fn compare_targets(left: &CalendarTarget<'_>, right: &CalendarTarget<'_>) -> Ord
                 resource: right_resource,
             },
         ) => compare_retirement_targets(
-            left_service.as_str(),
-            left_version.as_str(),
-            left_resource.map(|value| value.as_str()),
-            right_service.as_str(),
-            right_version.as_str(),
-            right_resource.map(|value| value.as_str()),
+            (
+                left_service.as_str(),
+                left_version.as_str(),
+                left_resource.map(|value| value.as_str()),
+            ),
+            (
+                right_service.as_str(),
+                right_version.as_str(),
+                right_resource.map(|value| value.as_str()),
+            ),
         ),
         (
             CalendarTarget::UndatedRetirement {
@@ -738,12 +742,8 @@ fn compare_targets(left: &CalendarTarget<'_>, right: &CalendarTarget<'_>) -> Ord
                 resource: right_resource,
             },
         ) => compare_retirement_targets(
-            left_service,
-            left_version,
-            *left_resource,
-            right_service,
-            right_version,
-            *right_resource,
+            (left_service, left_version, *left_resource),
+            (right_service, right_version, *right_resource),
         ),
         (
             CalendarTarget::UnknownLifecycle(unknown_lifecycle_left),
@@ -777,12 +777,8 @@ fn compare_rds_targets(
 }
 
 fn compare_retirement_targets(
-    left_service: &str,
-    left_version: &str,
-    left_resource: Option<&str>,
-    right_service: &str,
-    right_version: &str,
-    right_resource: Option<&str>,
+    (left_service, left_version, left_resource): (&str, &str, Option<&str>),
+    (right_service, right_version, right_resource): (&str, &str, Option<&str>),
 ) -> Ordering {
     left_service
         .cmp(right_service)

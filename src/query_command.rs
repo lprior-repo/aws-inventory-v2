@@ -162,19 +162,27 @@ type Read = (
     )>,
 );
 
+fn sql_error_category(sql: &sqlx::Error) -> &'static str {
+    if let sqlx::Error::Tls(_) = sql {
+        "tls"
+    } else if let sqlx::Error::PoolTimedOut = sql {
+        "timeout"
+    } else if let sqlx::Error::Io(_) = sql {
+        "io"
+    } else if let sqlx::Error::Database(db) = sql
+        && db.code().is_some_and(|code| code.starts_with("28"))
+    {
+        "authentication"
+    } else {
+        "postgres"
+    }
+}
+
 fn warn_database(stage: &str, error: &inventory_read::native::NativeReadError) {
     use inventory_read::native::NativeReadError;
     let category = match error {
         NativeReadError::Sql(sql) | NativeReadError::View(inventory_read::StoreError::Sql(sql)) => {
-            match sql {
-                sqlx::Error::Tls(_) => "tls",
-                sqlx::Error::PoolTimedOut => "timeout",
-                sqlx::Error::Io(_) => "io",
-                sqlx::Error::Database(db) if db.code().is_some_and(|c| c.starts_with("28")) => {
-                    "authentication"
-                }
-                _ => "postgres",
-            }
+            sql_error_category(sql)
         }
         NativeReadError::Options
         | NativeReadError::Backend

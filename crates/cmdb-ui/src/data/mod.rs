@@ -366,7 +366,7 @@ impl Data {
         } else {
             match std::mem::take(&mut self.wanted) {
                 Wanted::None => previous.map_or(Wanted::None, |row| Wanted::Key(row.key)),
-                pending => pending,
+                pending @ (Wanted::Exact | Wanted::Key(_)) => pending,
             }
         };
         self.settle_selection();

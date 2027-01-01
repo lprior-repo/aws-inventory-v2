@@ -70,7 +70,7 @@ impl GraphServer {
                 "FalkorDB exited with {status:?}; see redis.log"
             )))),
             Ok(None)
-                if module_list(self.address, &self.auth)
+                if module_list(&self.address, &self.auth)
                     .is_ok_and(|reply| reply.contains("$5\r\ngraph\r\n")) =>
             {
                 Some(Ok(()))
@@ -115,8 +115,8 @@ fn spawn(
     .map_err(HarnessError::from)
 }
 
-fn module_list(address: SocketAddr, auth: &str) -> Result<String, HarnessError> {
-    let mut stream = TcpStream::connect_timeout(&address, IO_TIMEOUT)?;
+fn module_list(address: &SocketAddr, auth: &str) -> Result<String, HarnessError> {
+    let mut stream = TcpStream::connect_timeout(address, IO_TIMEOUT)?;
     stream.set_read_timeout(Some(IO_TIMEOUT))?;
     stream.set_write_timeout(Some(IO_TIMEOUT))?;
     stream.write_all(auth.as_bytes())?;

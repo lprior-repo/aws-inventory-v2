@@ -11,7 +11,7 @@ impl DagView {
         let pan_zoom = (state.pan * 5.0).min(1.0);
         let scale =
             fit + (f64::from(MAX_SCALE) - fit) * state.zoom + (fit.max(1.0) - fit) * pan_zoom;
-        let (x, y) = self.harness_center(state);
+        let (x, y) = self.harness_center(&state);
         self.view = ViewTransform {
             scale: f32_of(scale),
             offset: dvec2(
@@ -29,7 +29,7 @@ impl DagView {
             .min(f64::from(MAX_SCALE))
     }
 
-    fn harness_center(&self, state: PathState) -> (f64, f64) {
+    fn harness_center(&self, state: &PathState) -> (f64, f64) {
         let center = (
             f64::from(self.dag.width()) * 0.5,
             f64::from(self.dag.height()) * 0.5,

@@ -30,7 +30,7 @@ pub async fn run(
     options: RunnerOptions,
     abort: CancellationToken,
 ) -> Result<ServiceSummary> {
-    let result = run_open(plan, catalog, store, &control, endpoint, options, abort).await;
+    let result = run_open((plan, catalog), store, (&control, endpoint), options, abort).await;
     let closed = monitor::bounded(&control, async {
         control.close().await;
         Ok(())
@@ -44,11 +44,9 @@ pub async fn run(
 }
 
 async fn run_open(
-    plan: &FleetPlan,
-    catalog: &RuntimeCatalog<'_>,
+    (plan, catalog): (&FleetPlan, &RuntimeCatalog<'_>),
     store: &PgStore,
-    control: &ControlStore,
-    endpoint: &Endpoint,
+    (control, endpoint): (&ControlStore, &Endpoint),
     options: RunnerOptions,
     abort: CancellationToken,
 ) -> Result<ServiceSummary> {

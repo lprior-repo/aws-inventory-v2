@@ -217,12 +217,13 @@ pub fn owned_row_bytes(row: &super::projection::OwnedRow) -> u64 {
 
 #[must_use]
 pub fn part_open_refusal(file_id: &str, kind: ErrorKind, detail: &str) -> Refusal {
-    match kind {
-        ErrorKind::NotFound => refuse(
+    if kind == ErrorKind::NotFound {
+        refuse(
             Reason::PartMissing,
             format!("{file_id} is listed in the manifest but missing"),
-        ),
-        _ => refuse(Reason::UnreadablePart, format!("{file_id}: {detail}")),
+        )
+    } else {
+        refuse(Reason::UnreadablePart, format!("{file_id}: {detail}"))
     }
 }
 

@@ -965,7 +965,9 @@ fn attach_suppressed(
             cycle,
             evidence,
         }),
-        other => Ok(other),
+        other @ (InheritanceOutcome::Unowned { .. }
+        | InheritanceOutcome::Unknown { .. }
+        | InheritanceOutcome::NotAssigned { .. }) => Ok(other),
     }
 }
 

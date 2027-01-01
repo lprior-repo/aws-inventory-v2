@@ -311,7 +311,9 @@ impl<'graph, 'data> ApplicationView<'graph, 'data> {
         self.graph.nodes().iter().filter_map(move |resource| {
             self.status_for(resource).and_then(|status| match status {
                 ApplicationResourceStatus::Grouped(_) => None,
-                other => Some((*resource, other)),
+                other @ (ApplicationResourceStatus::OutsideApplicationGroups
+                | ApplicationResourceStatus::Indeterminate
+                | ApplicationResourceStatus::NotObserved) => Some((*resource, other)),
             })
         })
     }

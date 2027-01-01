@@ -55,7 +55,12 @@ fn visit<'a>(
                     .map(|(_, visit_value)| Task::Visit(visit_value)),
             );
         }
-        matched_value => values.push(scalar(state, matched_value)?),
+        matched_value @ (PreparedInputValue::Text(_)
+        | PreparedInputValue::Boolean(_)
+        | PreparedInputValue::Integer(_)
+        | PreparedInputValue::PreviousOutput { .. }
+        | PreparedInputValue::Literal(_)
+        | PreparedInputValue::Template(_)) => values.push(scalar(state, matched_value)?),
     }
     Ok(())
 }

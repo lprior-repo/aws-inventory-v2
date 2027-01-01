@@ -91,7 +91,7 @@ pub(super) fn resolve(
             operation,
             source: inner_source,
             path,
-        } => ancestor_value(context, row, service, operation, *inner_source, path),
+        } => ancestor_value(context, row, (service, operation), *inner_source, path),
         BindingSource::Operation {
             service,
             operation,
@@ -142,8 +142,7 @@ fn operation_value(
     ancestor_value(
         context,
         row,
-        service,
-        operation,
+        (service, operation),
         ContextSource::SelectedItem,
         path,
     )
@@ -233,8 +232,7 @@ fn stage_value(
 fn ancestor_value(
     context: &BindingContext<'_, '_>,
     row: &BindingRow<'_>,
-    service: &str,
-    operation: &str,
+    (service, operation): (&str, &str),
     source: ContextSource,
     path: &[FieldId],
 ) -> Result<(bool, Option<Value>), SweepError> {

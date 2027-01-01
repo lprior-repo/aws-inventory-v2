@@ -918,7 +918,9 @@ fn assess_one(check: CheckId, ev: BackupEvidence, threshold: i128, lookback: i12
             scope_id: Some(scope),
             reason,
         },
-        other => Finding::Match {
+        other @ (Classification::Priced { .. }
+        | Classification::BelowThreshold { .. }
+        | Classification::Excluded(_)) => Finding::Match {
             check_id: check.as_str(),
             resource_key_digest: ev.resource_key_digest,
             recovery_point_id: point,

@@ -332,7 +332,7 @@ async fn run_phase(
     let revision_before = oracle::revision(workload.database.dsn()).await?;
     let started = Instant::now();
     let totals = stream::iter(0..workload.pages)
-        .then(|page| run_round(workload, catalog, store, &sweeps, phase, page))
+        .then(|page| run_round(workload, catalog, store, &sweeps, (phase, page)))
         .try_fold(Totals::default(), |mut total, round| async move {
             round
                 .into_iter()
@@ -390,8 +390,7 @@ async fn run_round(
     catalog: &RuntimeCatalog<'_>,
     store: &PgStore,
     sweeps: &[SweepId],
-    phase: Phase,
-    page: usize,
+    (phase, page): (Phase, usize),
 ) -> BenchResult<Vec<PageResult>> {
     let leases = stream::iter(sweeps)
         .then(|sweep| async move {

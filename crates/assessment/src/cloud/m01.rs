@@ -278,7 +278,7 @@ impl Ord for CloudResourceKeyKind {
                 (Self::Gcp(left), Self::Gcp(right)) => left.cmp(right),
                 _ => Ordering::Equal,
             },
-            ordering => ordering,
+            ordering @ (Ordering::Less | Ordering::Greater) => ordering,
         }
     }
 }

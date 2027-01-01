@@ -124,7 +124,12 @@ impl<'a> MatchWalk<'a> {
             | FixedValue::List(_)
             | FixedValue::Structure(_)
             | FixedValue::Map(_) => return Err(()),
-            scalar => self.scalar(member, shape.value, kind, scalar)?,
+            FixedValue::String(_)
+            | FixedValue::Integer(_)
+            | FixedValue::Boolean(_)
+            | FixedValue::Float(_)
+            | FixedValue::Bytes(_)
+            | FixedValue::Timestamp(_) => self.scalar(member, shape.value, kind, value)?,
         }
         if self.pending.len().saturating_add(self.nodes) > MAX_NODES {
             return Err(());
@@ -173,7 +178,16 @@ impl<'a> MatchWalk<'a> {
                 }
             }
             FixedValue::Timestamp(_) if kind == "timestamp" => (),
-            _ => return Err(()),
+            FixedValue::String(_)
+            | FixedValue::Integer(_)
+            | FixedValue::Boolean(_)
+            | FixedValue::Float(_)
+            | FixedValue::Bytes(_)
+            | FixedValue::Timestamp(_)
+            | FixedValue::Strings(_)
+            | FixedValue::List(_)
+            | FixedValue::Structure(_)
+            | FixedValue::Map(_) => return Err(()),
         }
         Ok(())
     }

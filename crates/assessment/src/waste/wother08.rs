@@ -344,7 +344,9 @@ pub fn overlay(
             None => Classification::Finding,
             Some(reason) => Classification::NotAssessed(reason),
         },
-        other => other,
+        other @ (Classification::Retained
+        | Classification::NotAssessed(_)
+        | Classification::NotEligible) => other,
     }
 }
 

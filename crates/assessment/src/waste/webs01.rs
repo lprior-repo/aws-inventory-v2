@@ -215,7 +215,7 @@ impl ResolvedRates {
         use crate::prices::p01::{Currency, Unit};
 
         fn usd_micros(
-            rate: crate::prices::p01::Rate,
+            rate: &crate::prices::p01::Rate,
             unit: Unit,
         ) -> Result<i128, RateResolutionError> {
             if rate.unit() != unit {
@@ -231,10 +231,10 @@ impl ResolvedRates {
 
         Ok(Self {
             storage_usd_micros_per_gib_month: storage
-                .map(|rate| usd_micros(rate, Unit::GBMonth))
+                .map(|rate| usd_micros(&rate, Unit::GBMonth))
                 .transpose()?,
             iops_usd_micros_per_unit_month: iops
-                .map(|rate| usd_micros(rate, Unit::MonthlyIOPS))
+                .map(|rate| usd_micros(&rate, Unit::MonthlyIOPS))
                 .transpose()?,
         })
     }

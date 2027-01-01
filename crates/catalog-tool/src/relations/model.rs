@@ -53,36 +53,30 @@ pub(super) fn build<'a, 'b>(
             && let Some(identity) = &plan.identity
         {
             insert(
-                &mut endpoints,
-                &row.kind,
+                (&mut endpoints, &row.kind),
                 &service,
                 output,
                 plan.items.as_ref(),
-                identity,
-                plan.scope,
+                (identity, plan.scope),
             )?;
         }
         insert_additional(
-            &mut endpoints,
-            kinds,
+            (&mut endpoints, kinds),
             plan,
             service,
             output,
-            &row.service,
-            &row.operation,
+            (&row.service, &row.operation),
         )
     })?;
     Ok(endpoints)
 }
 
 fn insert_additional<'a, 'b>(
-    endpoints: &mut Endpoints<'a, 'b>,
-    kinds: &'b KindMap,
+    (endpoints, kinds): (&mut Endpoints<'a, 'b>, &'b KindMap),
     plan: &'b OperationOverlay,
     service: Service<'a>,
     output: Target,
-    service_name: &str,
-    operation: &str,
+    (service_name, operation): (&str, &str),
 ) -> Result<(), Error> {
     kinds
         .additional_emissions()
@@ -95,13 +89,11 @@ fn insert_additional<'a, 'b>(
                 .find(|emission| emission.key == extra.emitter_key)
                 .ok_or(Error::Invalid("additional emission missing"))?;
             insert(
-                endpoints,
-                &extra.kind,
+                (endpoints, &extra.kind),
                 &service,
                 output,
                 Some(&emission.items),
-                &emission.identity,
-                plan.scope,
+                (&emission.identity, plan.scope),
             )
         })
 }
@@ -122,13 +114,11 @@ pub(super) fn output(service: Service<'_>, operation: &str) -> Result<Target, Er
 }
 
 fn insert<'a, 'b>(
-    endpoints: &mut Endpoints<'a, 'b>,
-    kind: &'b str,
+    (endpoints, kind): (&mut Endpoints<'a, 'b>, &'b str),
     service: &Service<'a>,
     output: Target,
     items: Option<&ItemSelector>,
-    identity: &'b Identity,
-    scope: Option<Scope>,
+    (identity, scope): (&'b Identity, Option<Scope>),
 ) -> Result<(), Error> {
     let item = selection::target(*service, output, items)?;
     endpoints.entry(kind).or_default().push(Endpoint {

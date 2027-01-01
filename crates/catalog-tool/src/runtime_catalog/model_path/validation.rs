@@ -73,11 +73,12 @@ fn validate_bootstrap(
             opt_in_status_path,
         }) => validate_region_paths(
             context,
-            service_name,
-            operation_name,
-            regions_path,
-            region_name_path,
-            opt_in_status_path.as_deref(),
+            (service_name, operation_name),
+            (
+                regions_path,
+                region_name_path,
+                opt_in_status_path.as_deref(),
+            ),
         ),
         Some(crate::kind_map::BootstrapPurpose::Enumeration) | None => Ok(()),
     }
@@ -85,11 +86,8 @@ fn validate_bootstrap(
 
 fn validate_region_paths(
     context: &ValidationContext<'_, '_>,
-    service_name: &str,
-    operation_name: &str,
-    regions_path: &str,
-    name_path: &str,
-    opt_in_path: Option<&str>,
+    (service_name, operation_name): (&str, &str),
+    (regions_path, name_path, opt_in_path): (&str, &str, Option<&str>),
 ) -> Result<(), RuntimeCatalogCompileError> {
     let (service, operation) = operation_for(context, service_name, operation_name)?;
     let item = super::list_element(

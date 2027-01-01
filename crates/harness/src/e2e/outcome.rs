@@ -31,7 +31,12 @@ impl CollectorExit {
         match self {
             Self::Complete => completed(summary, false, true),
             Self::CompletedWithOutcomes => completed(summary, true, true),
-            other => Err(HarnessError::invalid(format!(
+            other @ (Self::Fatal
+            | Self::DrainPending
+            | Self::WorkRemaining
+            | Self::GraphPending
+            | Self::Unknown(_)
+            | Self::Terminated) => Err(HarnessError::invalid(format!(
                 "collector exit {other:?}; see stage log"
             ))),
         }
@@ -46,7 +51,12 @@ pub fn accept_database(code: Option<i32>, summary: &str) -> Result<(), HarnessEr
     match CollectorExit::parse(code) {
         CollectorExit::Complete => completed(summary, false, false),
         CollectorExit::CompletedWithOutcomes => completed(summary, true, false),
-        other => Err(HarnessError::invalid(format!(
+        other @ (CollectorExit::Fatal
+        | CollectorExit::DrainPending
+        | CollectorExit::WorkRemaining
+        | CollectorExit::GraphPending
+        | CollectorExit::Unknown(_)
+        | CollectorExit::Terminated) => Err(HarnessError::invalid(format!(
             "collector exit {other:?}; see stage log"
         ))),
     }

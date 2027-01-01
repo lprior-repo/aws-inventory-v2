@@ -244,7 +244,7 @@ fn push_unique_endpoint<'data>(
 }
 fn push_unique_impact<'data>(
     impacts: &mut Vec<RetirementImpact<'data>>,
-    impact: RetirementImpact<'data>,
+    impact: &RetirementImpact<'data>,
 ) -> Result<(), RetirementImpactError> {
     if impacts.iter().any(|existing| {
         existing.endpoint == impact.endpoint
@@ -253,7 +253,7 @@ fn push_unique_impact<'data>(
     }) {
         return Ok(());
     }
-    push_bounded(impacts, impact)
+    push_bounded(impacts, *impact)
 }
 
 #[derive(Clone, Copy)]
@@ -348,7 +348,7 @@ fn record_impact<'data>(
     };
     push_unique_impact(
         impacts,
-        RetirementImpact {
+        &RetirementImpact {
             endpoint,
             relationship,
             endpoint_role: mapping.endpoint,
@@ -375,7 +375,7 @@ fn append_ambiguous_candidates<'data>(
         {
             push_unique_impact(
                 output,
-                RetirementImpact {
+                &RetirementImpact {
                     endpoint,
                     relationship,
                     endpoint_role: mapping.endpoint,
@@ -623,7 +623,7 @@ fn build_report<'data>(
     let (status, absence_asserted) = decision::retirement_impact_decision(coverage, counts);
     if identity_ambiguity {
         for impact in impacts.drain(..) {
-            push_unique_impact(&mut ambiguous, impact)?;
+            push_unique_impact(&mut ambiguous, &impact)?;
         }
     }
     Ok(RetirementImpactReport {

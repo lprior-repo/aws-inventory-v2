@@ -31,7 +31,17 @@ fn price_instant_ms(instant: PriceInstant) -> Option<i64> {
 fn rejection(error: crate::prices::p01::PriceError) -> PriceRejection {
     match error {
         crate::prices::p01::PriceError::UnitMismatch => PriceRejection::InvalidUnit,
-        _ => PriceRejection::InvalidPrice,
+        crate::prices::p01::PriceError::InvalidDecimal
+        | crate::prices::p01::PriceError::TooPrecise
+        | crate::prices::p01::PriceError::DecimalTooLong
+        | crate::prices::p01::PriceError::Overflow
+        | crate::prices::p01::PriceError::InvalidCurrency
+        | crate::prices::p01::PriceError::CurrencyMismatch
+        | crate::prices::p01::PriceError::NegativeQuantity
+        | crate::prices::p01::PriceError::InexactAmount
+        | crate::prices::p01::PriceError::InvalidDate
+        | crate::prices::p01::PriceError::InvalidTiers
+        | crate::prices::p01::PriceError::RateDateMismatch => PriceRejection::InvalidPrice,
     }
 }
 

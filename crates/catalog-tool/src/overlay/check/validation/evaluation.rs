@@ -232,7 +232,9 @@ fn modeled_items(state: &State<'_, '_, '_>) -> Option<ItemSelector> {
         Pagination::Modeled {
             items: Some(path), ..
         } => ItemSelector::parse(path).ok(),
-        _ => None,
+        Pagination::Modeled { items: None, .. }
+        | Pagination::Unpaginated
+        | Pagination::NeedsOverlay(_) => None,
     }
 }
 

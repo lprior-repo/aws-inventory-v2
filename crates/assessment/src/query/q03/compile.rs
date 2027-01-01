@@ -965,7 +965,19 @@ fn source_from_factor(
                 alias: inner_alias,
             })
         }
-        _ => Err(QueryReject::UnsupportedAstNode),
+        ast::TableFactor::Table { .. }
+        | ast::TableFactor::Derived { .. }
+        | ast::TableFactor::TableFunction { .. }
+        | ast::TableFactor::Function { .. }
+        | ast::TableFactor::UNNEST { .. }
+        | ast::TableFactor::JsonTable { .. }
+        | ast::TableFactor::OpenJsonTable { .. }
+        | ast::TableFactor::NestedJoin { .. }
+        | ast::TableFactor::Pivot { .. }
+        | ast::TableFactor::Unpivot { .. }
+        | ast::TableFactor::MatchRecognize { .. }
+        | ast::TableFactor::XmlTable { .. }
+        | ast::TableFactor::SemanticView { .. } => Err(QueryReject::UnsupportedAstNode),
     }
 }
 
@@ -1000,7 +1012,24 @@ fn join_info(operator: &ast::JoinOperator) -> Result<(JoinKind, Option<ast::Expr
             Ok((JoinKind::Left, Some(expr.clone())))
         }
         ast::JoinOperator::CrossJoin(ast::JoinConstraint::None) => Ok((JoinKind::Cross, None)),
-        _ => Err(QueryReject::UnsupportedAstNode),
+        ast::JoinOperator::Join(_)
+        | ast::JoinOperator::Inner(_)
+        | ast::JoinOperator::Left(_)
+        | ast::JoinOperator::LeftOuter(_)
+        | ast::JoinOperator::Right(_)
+        | ast::JoinOperator::RightOuter(_)
+        | ast::JoinOperator::FullOuter(_)
+        | ast::JoinOperator::CrossJoin(_)
+        | ast::JoinOperator::Semi(_)
+        | ast::JoinOperator::LeftSemi(_)
+        | ast::JoinOperator::RightSemi(_)
+        | ast::JoinOperator::Anti(_)
+        | ast::JoinOperator::LeftAnti(_)
+        | ast::JoinOperator::RightAnti(_)
+        | ast::JoinOperator::CrossApply
+        | ast::JoinOperator::OuterApply
+        | ast::JoinOperator::AsOf { .. }
+        | ast::JoinOperator::StraightJoin(_) => Err(QueryReject::UnsupportedAstNode),
     }
 }
 
@@ -1102,18 +1131,21 @@ fn projection_item(
 }
 
 fn default_output_name(expr: &ast::Expr) -> String {
-    match expr {
-        ast::Expr::Identifier(identifier) => identifier.value.clone(),
-        ast::Expr::CompoundIdentifier(parts) => parts
+    if let ast::Expr::Identifier(identifier) = expr {
+        identifier.value.clone()
+    } else if let ast::Expr::CompoundIdentifier(parts) = expr {
+        parts
             .last()
-            .map_or_else(|| "column".to_owned(), |part| part.value.clone()),
-        ast::Expr::Function(function) => function
+            .map_or_else(|| "column".to_owned(), |part| part.value.clone())
+    } else if let ast::Expr::Function(function) = expr {
+        function
             .name
             .0
             .last()
             .and_then(ast::ObjectNamePart::as_ident)
-            .map_or_else(|| "value".to_owned(), |part| part.value.clone()),
-        _ => "value".to_owned(),
+            .map_or_else(|| "value".to_owned(), |part| part.value.clone())
+    } else {
+        "value".to_owned()
     }
 }
 
@@ -1139,30 +1171,31 @@ fn order_target(
     refs: &[(String, RelationSchema)],
     schema: &SnapshotSchema,
 ) -> Result<ExprPlan, QueryReject> {
-    match expr {
-        ast::Expr::Value(ast::ValueWithSpan {
-            value: ast::Value::Number(number, _),
-            ..
-        }) => number
+    if let ast::Expr::Value(ast::ValueWithSpan {
+        value: ast::Value::Number(number, _),
+        ..
+    }) = expr
+    {
+        number
             .parse::<usize>()
             .ok()
             .and_then(|position| position.checked_sub(1))
             .and_then(|index| projection.get(index))
             .map(|item| item.expression.clone())
-            .ok_or(QueryReject::InvalidProjection),
-        ast::Expr::Identifier(name) => {
-            let mut named = projection
-                .iter()
-                .filter(|item| item.output.name.eq_ignore_ascii_case(&name.value));
-            match named.next() {
-                Some(first) if named.all(|item| item.expression == first.expression) => {
-                    Ok(first.expression.clone())
-                }
-                Some(_) => Err(QueryReject::UnknownIdentifier),
-                None => compile_expr(expr, refs, schema),
+            .ok_or(QueryReject::InvalidProjection)
+    } else if let ast::Expr::Identifier(name) = expr {
+        let mut named = projection
+            .iter()
+            .filter(|item| item.output.name.eq_ignore_ascii_case(&name.value));
+        match named.next() {
+            Some(first) if named.all(|item| item.expression == first.expression) => {
+                Ok(first.expression.clone())
             }
+            Some(_) => Err(QueryReject::UnknownIdentifier),
+            None => compile_expr(expr, refs, schema),
         }
-        _ => compile_expr(expr, refs, schema),
+    } else {
+        compile_expr(expr, refs, schema)
     }
 }
 
@@ -1257,21 +1290,23 @@ fn compile_unary_operator(op: &ast::UnaryOperator) -> Result<UnaryKind, QueryRej
 }
 
 fn compile_binary_operator(op: &ast::BinaryOperator) -> Result<BinaryKind, QueryReject> {
-    Ok(match op {
-        ast::BinaryOperator::And => BinaryKind::And,
-        ast::BinaryOperator::Or => BinaryKind::Or,
-        ast::BinaryOperator::Eq => BinaryKind::Eq,
-        ast::BinaryOperator::NotEq => BinaryKind::NotEq,
-        ast::BinaryOperator::Lt => BinaryKind::Lt,
-        ast::BinaryOperator::LtEq => BinaryKind::LtEq,
-        ast::BinaryOperator::Gt => BinaryKind::Gt,
-        ast::BinaryOperator::GtEq => BinaryKind::GtEq,
-        ast::BinaryOperator::Plus => BinaryKind::Add,
-        ast::BinaryOperator::Minus => BinaryKind::Subtract,
-        ast::BinaryOperator::Multiply => BinaryKind::Multiply,
-        ast::BinaryOperator::Divide => BinaryKind::Divide,
-        _ => return Err(QueryReject::UnsupportedAstNode),
-    })
+    [
+        (ast::BinaryOperator::And, BinaryKind::And),
+        (ast::BinaryOperator::Or, BinaryKind::Or),
+        (ast::BinaryOperator::Eq, BinaryKind::Eq),
+        (ast::BinaryOperator::NotEq, BinaryKind::NotEq),
+        (ast::BinaryOperator::Lt, BinaryKind::Lt),
+        (ast::BinaryOperator::LtEq, BinaryKind::LtEq),
+        (ast::BinaryOperator::Gt, BinaryKind::Gt),
+        (ast::BinaryOperator::GtEq, BinaryKind::GtEq),
+        (ast::BinaryOperator::Plus, BinaryKind::Add),
+        (ast::BinaryOperator::Minus, BinaryKind::Subtract),
+        (ast::BinaryOperator::Multiply, BinaryKind::Multiply),
+        (ast::BinaryOperator::Divide, BinaryKind::Divide),
+    ]
+    .into_iter()
+    .find_map(|(candidate, kind)| (op == &candidate).then_some(kind))
+    .ok_or(QueryReject::UnsupportedAstNode)
 }
 
 fn compile_expr(
@@ -1279,47 +1314,57 @@ fn compile_expr(
     refs: &[(String, RelationSchema)],
     schema: &SnapshotSchema,
 ) -> Result<ExprPlan, QueryReject> {
-    match expr {
-        ast::Expr::Identifier(identifier) => resolve_column(None, &identifier.value, refs),
-        ast::Expr::CompoundIdentifier(parts) if parts.len() == 2 => resolve_column(
+    if let ast::Expr::Identifier(identifier) = expr {
+        resolve_column(None, &identifier.value, refs)
+    } else if let ast::Expr::CompoundIdentifier(parts) = expr
+        && parts.len() == 2
+    {
+        resolve_column(
             parts.first().map(|part| part.value.as_str()),
             parts.get(1).map_or("", |part| part.value.as_str()),
             refs,
-        ),
-        ast::Expr::Value(ast::ValueWithSpan {
-            value: ast::Value::Placeholder(slot),
-            ..
-        }) => compile_parameter(slot),
-        ast::Expr::Value(value) => compile_literal(&value.value),
-        ast::Expr::Nested(inner) => compile_expr(inner, refs, schema),
-        ast::Expr::UnaryOp {
-            op,
-            expr: matched_expr,
-        } => {
-            let operator = compile_unary_operator(op)?;
-            Ok(ExprPlan::Unary {
-                operator,
-                expression: Box::new(compile_expr(matched_expr, refs, schema)?),
-            })
-        }
-        ast::Expr::BinaryOp { left, op, right } => {
-            let operator = compile_binary_operator(op)?;
-            Ok(ExprPlan::Binary {
-                operator,
-                left: Box::new(compile_expr(left, refs, schema)?),
-                right: Box::new(compile_expr(right, refs, schema)?),
-            })
-        }
-        ast::Expr::IsNull(target) => Ok(ExprPlan::IsNull {
+        )
+    } else if let ast::Expr::Value(ast::ValueWithSpan {
+        value: ast::Value::Placeholder(slot),
+        ..
+    }) = expr
+    {
+        compile_parameter(slot)
+    } else if let ast::Expr::Value(value) = expr {
+        compile_literal(&value.value)
+    } else if let ast::Expr::Nested(inner) = expr {
+        compile_expr(inner, refs, schema)
+    } else if let ast::Expr::UnaryOp {
+        op,
+        expr: matched_expr,
+    } = expr
+    {
+        let operator = compile_unary_operator(op)?;
+        Ok(ExprPlan::Unary {
+            operator,
+            expression: Box::new(compile_expr(matched_expr, refs, schema)?),
+        })
+    } else if let ast::Expr::BinaryOp { left, op, right } = expr {
+        let operator = compile_binary_operator(op)?;
+        Ok(ExprPlan::Binary {
+            operator,
+            left: Box::new(compile_expr(left, refs, schema)?),
+            right: Box::new(compile_expr(right, refs, schema)?),
+        })
+    } else if let ast::Expr::IsNull(target) = expr {
+        Ok(ExprPlan::IsNull {
             expression: Box::new(compile_expr(target, refs, schema)?),
             negated: false,
-        }),
-        ast::Expr::IsNotNull(target) => Ok(ExprPlan::IsNull {
+        })
+    } else if let ast::Expr::IsNotNull(target) = expr {
+        Ok(ExprPlan::IsNull {
             expression: Box::new(compile_expr(target, refs, schema)?),
             negated: true,
-        }),
-        ast::Expr::Function(function) => compile_aggregate(function, refs, schema),
-        _ => Err(QueryReject::UnsupportedAstNode),
+        })
+    } else if let ast::Expr::Function(function) = expr {
+        compile_aggregate(function, refs, schema)
+    } else {
+        Err(QueryReject::UnsupportedAstNode)
     }
 }
 
@@ -1398,7 +1443,25 @@ fn compile_literal(value: &ast::Value) -> Result<ExprPlan, QueryReject> {
         ast::Value::SingleQuotedString(single_quoted_string_value) => {
             Scalar::Text(single_quoted_string_value.as_str().into())
         }
-        _ => return Err(QueryReject::UnsupportedAstNode),
+        ast::Value::DollarQuotedString(_)
+        | ast::Value::TripleSingleQuotedString(_)
+        | ast::Value::TripleDoubleQuotedString(_)
+        | ast::Value::EscapedStringLiteral(_)
+        | ast::Value::UnicodeStringLiteral(_)
+        | ast::Value::SingleQuotedByteStringLiteral(_)
+        | ast::Value::DoubleQuotedByteStringLiteral(_)
+        | ast::Value::TripleSingleQuotedByteStringLiteral(_)
+        | ast::Value::TripleDoubleQuotedByteStringLiteral(_)
+        | ast::Value::SingleQuotedRawStringLiteral(_)
+        | ast::Value::DoubleQuotedRawStringLiteral(_)
+        | ast::Value::TripleSingleQuotedRawStringLiteral(_)
+        | ast::Value::TripleDoubleQuotedRawStringLiteral(_)
+        | ast::Value::NationalStringLiteral(_)
+        | ast::Value::QuoteDelimitedStringLiteral(_)
+        | ast::Value::NationalQuoteDelimitedStringLiteral(_)
+        | ast::Value::HexStringLiteral(_)
+        | ast::Value::DoubleQuotedString(_)
+        | ast::Value::Placeholder(_) => return Err(QueryReject::UnsupportedAstNode),
     };
     Ok(ExprPlan::Literal(scalar))
 }

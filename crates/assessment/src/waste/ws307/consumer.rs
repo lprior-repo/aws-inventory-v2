@@ -65,11 +65,11 @@ pub fn assess(check: CheckId, evidence: Evidence<'_>, _observed_at_ms: u64) -> A
         (
             CheckId::EmptyInventoryDestination,
             Evidence::InventoryDestination(inventory_destination_evidence),
-        ) => assess_inventory_destination(inventory_destination_evidence),
+        ) => assess_inventory_destination(&inventory_destination_evidence),
         (
             CheckId::UnconsumedAnalyticsExports,
             Evidence::AnalyticsExport(analytics_export_evidence),
-        ) => assess_analytics_exports(analytics_export_evidence),
+        ) => assess_analytics_exports(&analytics_export_evidence),
         _ => Classification::NotEligible,
     };
     Assessment {
@@ -87,7 +87,7 @@ pub fn assess(check: CheckId, evidence: Evidence<'_>, _observed_at_ms: u64) -> A
     }
 }
 
-fn assess_inventory_destination(evidence: InventoryDestinationEvidence<'_>) -> Classification {
+fn assess_inventory_destination(evidence: &InventoryDestinationEvidence<'_>) -> Classification {
     let retention = match evidence.retention {
         RetentionStatus::Unknown => None,
         RetentionStatus::Active => Some(false),
@@ -114,7 +114,7 @@ fn assess_inventory_destination(evidence: InventoryDestinationEvidence<'_>) -> C
                 Classification::NoFinding(NoFindingReason::PredicateFalse)
             }
         }
-        None => Classification::NotAssessed(inventory_not_assessed_reason(&evidence)),
+        None => Classification::NotAssessed(inventory_not_assessed_reason(evidence)),
     }
 }
 
@@ -137,7 +137,7 @@ fn inventory_not_assessed_reason(evidence: &InventoryDestinationEvidence<'_>) ->
     }
 }
 
-fn assess_analytics_exports(evidence: AnalyticsExportEvidence<'_>) -> Classification {
+fn assess_analytics_exports(evidence: &AnalyticsExportEvidence<'_>) -> Classification {
     let retention = match evidence.retention {
         RetentionStatus::Unknown => None,
         RetentionStatus::Active => Some(false),
@@ -164,7 +164,7 @@ fn assess_analytics_exports(evidence: AnalyticsExportEvidence<'_>) -> Classifica
                 Classification::NoFinding(NoFindingReason::PredicateFalse)
             }
         }
-        None => Classification::NotAssessed(analytics_not_assessed_reason(&evidence)),
+        None => Classification::NotAssessed(analytics_not_assessed_reason(evidence)),
     }
 }
 

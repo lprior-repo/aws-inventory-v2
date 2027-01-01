@@ -209,10 +209,8 @@ fn price_reservations<'rates, 'reservations, 'input, 'sku>(
         let (start, end, capacity, next_position) = merged_interval(&ordered, position, first)?;
         total = append_charge(
             &mut charges,
-            &pricing,
-            first.resource_id,
-            start,
-            end,
+            (&pricing, first.resource_id),
+            (start, end),
             capacity,
             &total,
         )?;
@@ -320,10 +318,11 @@ struct ChargePricing<'slice, 'rates, 'reservations, 'input, 'sku> {
 
 fn append_charge<'slice, 'rates, 'reservations, 'input, 'sku>(
     charges: &mut Vec<CapacityCharge<'rates, 'input>>,
-    pricing: &ChargePricing<'slice, 'rates, 'reservations, 'input, 'sku>,
-    resource_id: &'input str,
-    starts_at_seconds: i64,
-    ends_at_seconds: i64,
+    (pricing, resource_id): (
+        &ChargePricing<'slice, 'rates, 'reservations, 'input, 'sku>,
+        &'input str,
+    ),
+    (starts_at_seconds, ends_at_seconds): (i64, i64),
     capacity: DecimalScaled,
     total: &Money,
 ) -> Result<Money, CapacityPriceError> {

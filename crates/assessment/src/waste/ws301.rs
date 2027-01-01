@@ -1164,7 +1164,7 @@ pub fn assess<'a>(
 #[cfg(not(inventory_verus))]
 fn inspect_price_contract(
     offer: &crate::prices::p02::SkuOffer,
-    context: S3PriceContext<'_>,
+    context: &S3PriceContext<'_>,
     at: PriceInstant,
 ) -> Result<(bool, bool, bool), NotAssessedReason> {
     let mut matching_contract = false;
@@ -1302,21 +1302,17 @@ fn price_in_period(at: PriceInstant, period: &str) -> bool {
 }
 
 #[cfg(not(inventory_verus))]
-fn resolve_s3_price<'a>(
-    context: S3PriceContext<'a>,
-    current_period: &str,
-) -> Result<ResolvedS3Price<'a>, NotAssessedReason> {
+fn validate_s3_price_context(context: &S3PriceContext<'_>) -> Result<(), NotAssessedReason> {
+    let source_date = context.index.source_date();
+    let requested_date = context.at.date();
     if context.index.partition() != Partition::Aws
         || context.index.region() != context.region
-        || (
-            context.index.source_date().year(),
-            context.index.source_date().month(),
-            context.index.source_date().day(),
-        ) > (
-            context.at.date().year(),
-            context.at.date().month(),
-            context.at.date().day(),
-        )
+        || (source_date.year(), source_date.month(), source_date.day())
+            > (
+                requested_date.year(),
+                requested_date.month(),
+                requested_date.day(),
+            )
         || context.at.second_of_day() >= 86_400
         || context.region.as_str().is_empty()
         || context.sku.is_empty()
@@ -1372,6 +1368,11 @@ fn resolve_s3_price<'a>(
     if !valid_s3_price_dimensions(context.region.as_str(), context.dimensions) {
         return Err(NotAssessedReason::InvalidPriceContext);
     }
+    Ok(())
+}
+
+#[cfg(not(inventory_verus))]
+fn validate_s3_offer(context: &S3PriceContext<'_>) -> Result<(), NotAssessedReason> {
     if context.index.sku(context.sku, context.dimensions).is_none() {
         return Err(
             if context
@@ -1429,63 +1430,59 @@ fn resolve_s3_price<'a>(
     if !has_covered_rate {
         return Err(NotAssessedReason::UnpricedEffectiveDate);
     }
-    let candidate = [RateCandidate {
-        sku: context.sku,
-        dimension_code: context.dimension_code,
-    }];
-    let query = ItemRateQuery {
-        partition: Partition::Aws,
-        region: context.region,
-        service_code: "AmazonS3",
-        dimensions: context.dimensions,
-        candidates: &candidate,
-        term_attributes: context.term_attributes,
-        applicable_to: context.applicable_to,
-        term_type: context.term_type,
-        currency: Currency::USD,
-        at,
-        tier: context.tier,
-    };
-    let quantity = UsageQuantity::new(Unit::GBMonth, DecimalScaled::from_scaled(10_000_000_000))
-        .map_err(|_| NotAssessedReason::PriceCalculation)?;
-    let quote =
-        price_item_quantity(context.index, query, quantity).map_err(|error| match error {
-            ItemPricingError::Selection(ItemRateError::Unpriced(UnpricedReason::SkuAbsent)) => {
-                NotAssessedReason::UnpricedSku
-            }
-            ItemPricingError::Selection(ItemRateError::Unpriced(
-                UnpricedReason::UnknownDimension | UnpricedReason::UnmatchedDimensions,
-            )) => NotAssessedReason::UnpricedDimension,
-            ItemPricingError::Selection(ItemRateError::Unpriced(UnpricedReason::TermAbsent)) => {
-                NotAssessedReason::UnpricedTerm
-            }
-            ItemPricingError::Selection(ItemRateError::Unpriced(
-                UnpricedReason::CurrencyAbsent,
-            )) => NotAssessedReason::UnpricedCurrency,
-            ItemPricingError::Selection(ItemRateError::Unpriced(
-                UnpricedReason::EffectiveDateAbsent,
-            )) => NotAssessedReason::UnpricedEffectiveDate,
-            ItemPricingError::Selection(ItemRateError::Unpriced(UnpricedReason::TierAbsent)) => {
-                NotAssessedReason::UnpricedTier
-            }
-            ItemPricingError::Selection(ItemRateError::Unpriced(
-                UnpricedReason::AmbiguousSku
-                | UnpricedReason::AmbiguousDimension
-                | UnpricedReason::AmbiguousRate,
-            )) => NotAssessedReason::AmbiguousPrice,
-            ItemPricingError::Selection(
-                ItemRateError::PartitionMismatch
-                | ItemRateError::RegionAbsent
-                | ItemRateError::TooManyCandidates,
-            ) => NotAssessedReason::InvalidPriceContext,
-            ItemPricingError::Selection(ItemRateError::UnitMismatch) => {
-                NotAssessedReason::IncompatiblePriceUnit
-            }
-            ItemPricingError::Selection(_) => NotAssessedReason::InvalidPriceContext,
-            ItemPricingError::ProgressiveTierTotalRequired => NotAssessedReason::UnpricedTier,
-            ItemPricingError::UnsupportedRate => NotAssessedReason::UnsupportedRate,
-            _ => NotAssessedReason::PriceCalculation,
-        })?;
+    Ok(())
+}
+
+#[cfg(not(inventory_verus))]
+fn s3_pricing_failure(error: ItemPricingError) -> NotAssessedReason {
+    match error {
+        ItemPricingError::Selection(ItemRateError::Unpriced(UnpricedReason::SkuAbsent)) => {
+            NotAssessedReason::UnpricedSku
+        }
+        ItemPricingError::Selection(ItemRateError::Unpriced(
+            UnpricedReason::UnknownDimension | UnpricedReason::UnmatchedDimensions,
+        )) => NotAssessedReason::UnpricedDimension,
+        ItemPricingError::Selection(ItemRateError::Unpriced(UnpricedReason::TermAbsent)) => {
+            NotAssessedReason::UnpricedTerm
+        }
+        ItemPricingError::Selection(ItemRateError::Unpriced(UnpricedReason::CurrencyAbsent)) => {
+            NotAssessedReason::UnpricedCurrency
+        }
+        ItemPricingError::Selection(ItemRateError::Unpriced(
+            UnpricedReason::EffectiveDateAbsent,
+        )) => NotAssessedReason::UnpricedEffectiveDate,
+        ItemPricingError::Selection(ItemRateError::Unpriced(UnpricedReason::TierAbsent)) => {
+            NotAssessedReason::UnpricedTier
+        }
+        ItemPricingError::Selection(ItemRateError::Unpriced(
+            UnpricedReason::AmbiguousSku
+            | UnpricedReason::AmbiguousDimension
+            | UnpricedReason::AmbiguousRate,
+        )) => NotAssessedReason::AmbiguousPrice,
+        ItemPricingError::Selection(
+            ItemRateError::PartitionMismatch
+            | ItemRateError::RegionAbsent
+            | ItemRateError::TooManyCandidates,
+        ) => NotAssessedReason::InvalidPriceContext,
+        ItemPricingError::Selection(ItemRateError::UnitMismatch) => {
+            NotAssessedReason::IncompatiblePriceUnit
+        }
+        ItemPricingError::Selection(_) => NotAssessedReason::InvalidPriceContext,
+        ItemPricingError::ProgressiveTierTotalRequired => NotAssessedReason::UnpricedTier,
+        ItemPricingError::UnsupportedRate => NotAssessedReason::UnsupportedRate,
+        ItemPricingError::Tiered(_) | ItemPricingError::Calculation(_) => {
+            NotAssessedReason::PriceCalculation
+        }
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn validate_s3_selection(
+    context: &S3PriceContext<'_>,
+    current_period: &str,
+    quote: &crate::prices::quote::PricedItemRate<'_, '_>,
+) -> Result<(), NotAssessedReason> {
+    let at = context.at;
     let selected = quote.selected();
     let selected_rate = selected.rate();
     if selected.candidate().sku != context.sku
@@ -1516,7 +1513,18 @@ fn resolve_s3_price<'a>(
     if !price_in_period(context.at, current_period) {
         return Err(NotAssessedReason::InvalidPriceContext);
     }
-    let rate_facts = ResolvedRateFacts {
+    Ok(())
+}
+
+#[cfg(not(inventory_verus))]
+fn s3_rate_facts(
+    context: &S3PriceContext<'_>,
+    quote: &crate::prices::quote::PricedItemRate<'_, '_>,
+) -> ResolvedRateFacts {
+    let at = context.at;
+    let selected = quote.selected();
+    let selected_rate = selected.rate();
+    ResolvedRateFacts {
         aws_partition: context.index.partition() == Partition::Aws,
         matching_region: context.index.region() == context.region,
         source_not_future: (
@@ -1539,7 +1547,39 @@ fn resolve_s3_price<'a>(
         effective_at_observation: selected_rate.effective_interval().contains_instant(at),
         gb_month_unit: selected_rate.unit() == "GB-Mo",
         base_tier: context.tier == 0,
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn resolve_s3_price<'a>(
+    context: S3PriceContext<'a>,
+    current_period: &str,
+) -> Result<ResolvedS3Price<'a>, NotAssessedReason> {
+    validate_s3_price_context(&context)?;
+    validate_s3_offer(&context)?;
+    let at = context.at;
+    let candidate = [RateCandidate {
+        sku: context.sku,
+        dimension_code: context.dimension_code,
+    }];
+    let query = ItemRateQuery {
+        partition: Partition::Aws,
+        region: context.region,
+        service_code: "AmazonS3",
+        dimensions: context.dimensions,
+        candidates: &candidate,
+        term_attributes: context.term_attributes,
+        applicable_to: context.applicable_to,
+        term_type: context.term_type,
+        currency: Currency::USD,
+        at,
+        tier: context.tier,
     };
+    let quantity = UsageQuantity::new(Unit::GBMonth, DecimalScaled::from_scaled(10_000_000_000))
+        .map_err(|_| NotAssessedReason::PriceCalculation)?;
+    let quote = price_item_quantity(context.index, query, quantity).map_err(s3_pricing_failure)?;
+    validate_s3_selection(&context, current_period, &quote)?;
+    let rate_facts = s3_rate_facts(&context, &quote);
     if !resolved_rate_admitted(rate_facts) {
         return Err(NotAssessedReason::InvalidPriceContext);
     }

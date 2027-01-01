@@ -146,9 +146,7 @@ pub fn evidence_from_daily_series<'a>(
     let source = provenance_for_daily_series(
         provenance,
         resource,
-        window.period,
-        window.window_start_ms,
-        window.observed_at_ms,
+        (window.period, window.window_start_ms, window.observed_at_ms),
         confidence_permille,
         cleanup_blocked,
     )?;
@@ -277,9 +275,7 @@ fn observation_context(
 fn provenance_for_daily_series<'a>(
     provenance: &'a SeriesProvenance,
     resource: inventory_core::inventory::ResourceKey,
-    period: u64,
-    window_start_ms: u64,
-    observed_at_ms: u64,
+    (period, window_start_ms, observed_at_ms): (u64, u64, u64),
     confidence_permille: u16,
     cleanup_blocked: bool,
 ) -> Result<super::projection::ObservationProvenance<'a>, ObservationError> {

@@ -78,7 +78,27 @@ fn classification(error: &SweepError) -> (&'static str, Option<&'static str>) {
         },
         SweepError::Api(ApiError::Prerequisite(_)) => ("prerequisite", None),
         SweepError::Absent(_) => ("absent", None),
-        _ => ("unknown", None),
+        SweepError::Api(
+            ApiError::UnsupportedType(_)
+            | ApiError::Cancelled
+            | ApiError::Exhausted(_)
+            | ApiError::InvalidConfig(_)
+            | ApiError::RetryAfterRejected(_),
+        )
+        | SweepError::InvalidConfig(_)
+        | SweepError::InvalidIdleTimeout { .. }
+        | SweepError::InvalidPoolIdlePerHost { .. }
+        | SweepError::Inventory(_)
+        | SweepError::Record(_)
+        | SweepError::Build(_)
+        | SweepError::Allocation(_)
+        | SweepError::Catalog(_)
+        | SweepError::Model(_)
+        | SweepError::Store(_)
+        | SweepError::Operation(_)
+        | SweepError::WorkerStart(_)
+        | SweepError::WorkerPanicked
+        | SweepError::ShutdownIncomplete { .. } => ("unknown", None),
     }
 }
 

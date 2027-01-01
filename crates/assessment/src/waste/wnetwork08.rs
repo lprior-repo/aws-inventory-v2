@@ -51,13 +51,13 @@ pub struct NetworkingObservation<'a> {
 
 fn networking_price(
     price: &NetworkingFixedPrice<'_>,
-    observed_bytes: Option<i128>,
+    observed_bytes: &Option<i128>,
 ) -> Option<NetworkPricing> {
     const DECIMAL_SCALE: i128 = 10_000_000_000;
     let VariableTraffic::Bytes { quantity, priced } = price.variable() else {
         return None;
     };
-    let scaled_observed = observed_bytes?.checked_mul(DECIMAL_SCALE)?;
+    let scaled_observed = (*observed_bytes)?.checked_mul(DECIMAL_SCALE)?;
     if quantity.unit() != PriceUnit::Bytes
         || priced.unit() != PriceUnit::Bytes
         || priced.amount().currency() != PriceCurrency::USD
@@ -90,7 +90,7 @@ fn proven_price(
         return None;
     }
     let price = resolve_networking_price(index, resolved_input).ok()?;
-    networking_price(&price, observation.evidence.cross_zone_nat_bytes)
+    networking_price(&price, &observation.evidence.cross_zone_nat_bytes)
 }
 
 fn assessment_time_matches(observation: &NetworkingObservation<'_>) -> bool {
@@ -99,8 +99,8 @@ fn assessment_time_matches(observation: &NetworkingObservation<'_>) -> bool {
 }
 
 fn assess_observation(
-    observation: NetworkingObservation<'_>,
-    price: Option<NetworkPricing>,
+    observation: &NetworkingObservation<'_>,
+    price: &Option<NetworkPricing>,
 ) -> Assessment {
     let resource_is_nat = observation.resource.kind.as_str() == "AWS::EC2::NatGateway";
     if observation.evidence.kind.is_none() {
@@ -112,13 +112,13 @@ fn assess_observation(
     if !core::resource_kind_matches(resource_is_nat, observation.evidence.kind) {
         return Assessment::NoMatch;
     }
-    if !assessment_time_matches(&observation) {
+    if !assessment_time_matches(observation) {
         return Assessment::NotAssessed {
             subject: observation.evidence.subject,
             reason: NotAssessedReason::InvalidInterval,
         };
     }
-    core::assess(POLICY, observation.evidence, price)
+    core::assess(POLICY, observation.evidence, *price)
 }
 
 fn instant_unix_millis(at: PriceInstant) -> Option<i128> {
@@ -165,7 +165,7 @@ pub fn assess_networking(
     } else {
         None
     };
-    assess_observation(observation, proven)
+    assess_observation(&observation, &proven)
 }
 
 fn canonicalize<'a>(

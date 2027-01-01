@@ -345,129 +345,72 @@ fn result(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(ev)))]
 #[must_use]
 pub fn classify(ev: S3Evidence) -> CheckResult {
+    use Disposition::{NoFinding, NotAssessed};
+    use NoFindingReason::{NoObservedFee, NotEligible, PredicateFalse};
+    use NotAssessedReason::{
+        IncompleteEvidence, InvalidCurCharge, InvalidObservation, MissingCreatedAt,
+        MissingCurCharge, MissingDeletedAt, MissingStorageClass, OutsideLookback,
+    };
+    let no_claim = EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity);
     if !ev.complete_evidence {
-        return result(
-            ev,
-            None,
-            Disposition::NotAssessed(NotAssessedReason::IncompleteEvidence),
-            EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
-        );
+        return result(ev, None, NotAssessed(IncompleteEvidence), no_claim);
     }
-    let created = match ev.created_at_epoch_day {
-        Observed::Known(value) => value,
-        Observed::Missing | Observed::Partial => {
-            return result(
-                ev,
-                None,
-                Disposition::NotAssessed(NotAssessedReason::MissingCreatedAt),
-                EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
-            );
-        }
+    let Observed::Known(created) = ev.created_at_epoch_day else {
+        return result(ev, None, NotAssessed(MissingCreatedAt), no_claim);
     };
-    let deleted = match ev.deleted_at_epoch_day {
-        Observed::Known(value) => value,
-        Observed::Missing | Observed::Partial => {
-            return result(
-                ev,
-                None,
-                Disposition::NotAssessed(NotAssessedReason::MissingDeletedAt),
-                EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
-            );
-        }
+    let Observed::Known(deleted) = ev.deleted_at_epoch_day else {
+        return result(ev, None, NotAssessed(MissingDeletedAt), no_claim);
     };
-    let storage_class = match ev.storage_class {
-        Observed::Known(value) => value,
-        Observed::Missing | Observed::Partial => {
-            return result(
-                ev,
-                None,
-                Disposition::NotAssessed(NotAssessedReason::MissingStorageClass),
-                EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
-            );
-        }
+    let Observed::Known(storage_class) = ev.storage_class else {
+        return result(ev, None, NotAssessed(MissingStorageClass), no_claim);
     };
     if created > deleted || deleted > ev.observed_at_epoch_day {
-        return result(
-            ev,
-            None,
-            Disposition::NotAssessed(NotAssessedReason::InvalidObservation),
-            EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
-        );
+        return result(ev, None, NotAssessed(InvalidObservation), no_claim);
     }
     let Some(days_since_delete) = ev.observed_at_epoch_day.checked_sub(deleted) else {
-        return result(
-            ev,
-            None,
-            Disposition::NotAssessed(NotAssessedReason::InvalidObservation),
-            EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
-        );
+        return result(ev, None, NotAssessed(InvalidObservation), no_claim);
     };
     if days_since_delete > EARLY_DELETION_LOOKBACK_DAYS {
-        return result(
-            ev,
-            None,
-            Disposition::NotAssessed(NotAssessedReason::OutsideLookback),
-            EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
-        );
+        return result(ev, None, NotAssessed(OutsideLookback), no_claim);
     }
     let Some(age) = deleted.checked_sub(created) else {
-        return result(
-            ev,
-            None,
-            Disposition::NotAssessed(NotAssessedReason::InvalidObservation),
-            EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
-        );
+        return result(ev, None, NotAssessed(InvalidObservation), no_claim);
     };
     let minimum = minimum_age_days(storage_class);
-    match storage_class {
-        StorageClass::Standard => result(
+    let age_days = Some(age);
+    if let StorageClass::Standard = storage_class {
+        return result(ev, age_days, NoFinding(NotEligible), no_claim);
+    }
+    match ev.cur_charge_minor {
+        Observed::Missing | Observed::Partial => {
+            result(ev, age_days, NotAssessed(MissingCurCharge), no_claim)
+        }
+        Observed::Known(charge) if charge < 0 => {
+            result(ev, age_days, NotAssessed(InvalidCurCharge), no_claim)
+        }
+        Observed::Known(_) if age >= minimum => result(
             ev,
-            Some(age),
-            Disposition::NoFinding(NoFindingReason::NotEligible),
-            EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
+            age_days,
+            NoFinding(PredicateFalse {
+                observed: PredicateObserved::AgeDays(age),
+                threshold_or_counterexample: PredicateObserved::MinimumAgeDays(minimum),
+            }),
+            no_claim,
         ),
-        _ => match ev.cur_charge_minor {
-            Observed::Missing | Observed::Partial => result(
-                ev,
-                Some(age),
-                Disposition::NotAssessed(NotAssessedReason::MissingCurCharge),
-                EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
-            ),
-            Observed::Known(charge) if charge < 0 => result(
-                ev,
-                Some(age),
-                Disposition::NotAssessed(NotAssessedReason::InvalidCurCharge),
-                EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
-            ),
-            Observed::Known(_) if age >= minimum => result(
-                ev,
-                Some(age),
-                Disposition::NoFinding(NoFindingReason::PredicateFalse {
-                    observed: PredicateObserved::AgeDays(age),
-                    threshold_or_counterexample: PredicateObserved::MinimumAgeDays(minimum),
-                }),
-                EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
-            ),
-            Observed::Known(0) => result(
-                ev,
-                Some(age),
-                Disposition::NoFinding(NoFindingReason::NoObservedFee),
-                EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
-            ),
-            Observed::Known(charge) => result(
-                ev,
-                Some(age),
-                Disposition::Finding {
-                    class: FindingClass::Waste,
-                    reason: FindingReason::EarlyDeletionFee,
-                },
-                EconomicEffect::IncurredCost {
-                    observed_charge_minor: charge,
-                    currency: CURRENCY,
-                    period: BILLING_PERIOD,
-                },
-            ),
-        },
+        Observed::Known(0) => result(ev, age_days, NoFinding(NoObservedFee), no_claim),
+        Observed::Known(charge) => result(
+            ev,
+            age_days,
+            Disposition::Finding {
+                class: FindingClass::Waste,
+                reason: FindingReason::EarlyDeletionFee,
+            },
+            EconomicEffect::IncurredCost {
+                observed_charge_minor: charge,
+                currency: CURRENCY,
+                period: BILLING_PERIOD,
+            },
+        ),
     }
 }
 

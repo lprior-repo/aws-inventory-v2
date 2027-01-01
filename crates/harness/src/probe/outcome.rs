@@ -51,14 +51,18 @@ fn sampled(plan: &CallablePlan<'_>, items: u64, errors: &[SweepError]) -> Outcom
 
 pub(super) fn failed(plan: &CallablePlan<'_>, error: &SweepError) -> Outcome {
     match detail(plan, error) {
-        Ok(detail) => match error {
-            SweepError::Absent(_) => Outcome::EmptyReason(detail),
-            SweepError::Api(ApiError::UnsupportedType(_)) => Outcome::Unsupported(detail),
-            _ => Outcome::Failed {
-                class: class(error),
-                detail,
-            },
-        },
+        Ok(detail) => {
+            if matches!(error, SweepError::Absent(_)) {
+                Outcome::EmptyReason(detail)
+            } else if matches!(error, SweepError::Api(ApiError::UnsupportedType(_))) {
+                Outcome::Unsupported(detail)
+            } else {
+                Outcome::Failed {
+                    class: class(error),
+                    detail,
+                }
+            }
+        }
         Err(failed_error) => Outcome::Failed {
             class: "format",
             detail: failed_error.to_string(),
@@ -130,6 +134,18 @@ fn class(error: &SweepError) -> &'static str {
         SweepError::Api(ApiError::UnsupportedType(_)) => "protocol",
         SweepError::Api(_) => "api",
         SweepError::Store(_) => "store",
+        SweepError::InvalidConfig(_)
+        | SweepError::InvalidIdleTimeout { .. }
+        | SweepError::InvalidPoolIdlePerHost { .. }
+        | SweepError::Inventory(_)
+        | SweepError::Allocation(_)
+        | SweepError::Catalog(_)
+        | SweepError::Model(_)
+        | SweepError::Absent(_)
+        | SweepError::Operation(_)
+        | SweepError::WorkerStart(_)
+        | SweepError::WorkerPanicked
+        | SweepError::ShutdownIncomplete { .. } => "plan",
         _ => "plan",
     }
 }

@@ -220,7 +220,11 @@ fn identity_bindings<'a>(
     let paths = match identity? {
         Identity::Arn(path) => std::slice::from_ref(path),
         Identity::Key(paths) if !paths.is_empty() && paths.len() <= 8 => paths.as_slice(),
-        _ => return None,
+        Identity::Key(_)
+        | Identity::Template(_)
+        | Identity::Choice(_)
+        | Identity::CorrelatedKey(_)
+        | Identity::MapArn { .. } => return None,
     };
     let names = paths
         .iter()

@@ -66,7 +66,7 @@ fn resolve_structure<'a>(
     check_structure(model, spec, target)?;
     memo.insert(target, VisitState::Active);
     let mut resolved = BTreeMap::new();
-    resolve_mixins(model, *spec, target, depth, memo, &mut resolved)?;
+    resolve_mixins(model, spec, target, depth, memo, &mut resolved)?;
     model.members(target, &mut |name, required| {
         merge_member(&mut resolved, name, required)
     });
@@ -110,7 +110,7 @@ fn merge_if_complete<'a>(
 
 fn resolve_mixins<'a>(
     model: &'a impl InputModel,
-    spec: InputSpec<'a>,
+    spec: &InputSpec<'a>,
     target: &'a str,
     depth: usize,
     memo: &mut Memo<'a>,
@@ -120,10 +120,10 @@ fn resolve_mixins<'a>(
     model.mixins(target, &mut |mixin| mixins.push(mixin));
     let next_depth = depth
         .checked_add(1)
-        .ok_or_else(|| input_error(&spec, target, InputFailure::DepthLimit))?;
+        .ok_or_else(|| input_error(spec, target, InputFailure::DepthLimit))?;
     mixins
         .into_iter()
-        .try_for_each(|mixin| resolve_structure(model, &spec, mixin, next_depth, memo, output))
+        .try_for_each(|mixin| resolve_structure(model, spec, mixin, next_depth, memo, output))
 }
 
 fn check_depth(spec: &InputSpec<'_>, target: &str, depth: usize) -> Result<(), InputError> {

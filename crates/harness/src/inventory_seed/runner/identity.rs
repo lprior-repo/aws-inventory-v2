@@ -88,7 +88,7 @@ fn selected_id(
     root: &ValueRef<'_>,
     path: &[crate::inventory_seed::model::Selector],
 ) -> Result<ResourceId, SeedError> {
-    match select_value(*root, path)? {
+    match select_value(root, path)? {
         ValueRef::Text(text) => Ok(ResourceId::parse(text)?),
         ValueRef::Null
         | ValueRef::Bool(_)

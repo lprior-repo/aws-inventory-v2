@@ -86,7 +86,9 @@ fn selected_path<'a>(
                 .ok_or("kind: operation absent")?;
             match crate::plans::pagination(model, id, &Vocabulary::default())? {
                 Pagination::Modeled { items, .. } => Ok(items),
-                _ => Err("kind: no selected item".into()),
+                Pagination::Unpaginated | Pagination::NeedsOverlay(_) => {
+                    Err("kind: no selected item".into())
+                }
             }
         }
     }

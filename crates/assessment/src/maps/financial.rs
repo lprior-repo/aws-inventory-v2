@@ -448,7 +448,16 @@ fn amount_fault(error: &BillError<'_>) -> Option<(usize, AmountInput)> {
             row_number,
             source: CurParseError::InvalidAmount(_),
         } => Some((*row_number, AmountInput::Invalid)),
-        _ => None,
+        Cur2AdapterError::TooManyRows
+        | Cur2AdapterError::AllocationFailure
+        | Cur2AdapterError::InvalidRequiredField { .. }
+        | Cur2AdapterError::InvalidValue { .. }
+        | Cur2AdapterError::InvalidUsageAmount { .. }
+        | Cur2AdapterError::InvalidAccount { .. }
+        | Cur2AdapterError::InvalidReservation { .. }
+        | Cur2AdapterError::ResourceMismatch { .. }
+        | Cur2AdapterError::InvalidProductModel { .. }
+        | Cur2AdapterError::Normalization { .. } => None,
     }
 }
 

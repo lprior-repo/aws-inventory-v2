@@ -45,7 +45,18 @@ fn consumes(consumer: &CallableOperation, service: &str, child: &str) -> bool {
                 binding: matched_binding,
                 ..
             } => matched_binding.as_ref(),
-            matched_binding => matched_binding,
+            Binding::Context { .. }
+            | Binding::FromBranch { .. }
+            | Binding::ContextFromBranch { .. }
+            | Binding::From { .. }
+            | Binding::FromArn { .. }
+            | Binding::FromUrl { .. }
+            | Binding::FromService { .. }
+            | Binding::FromAny(_)
+            | Binding::Account
+            | Binding::AccountList
+            | Binding::Region
+            | Binding::RegionList => binding,
         };
         match source {
             Binding::FromService {
@@ -67,7 +78,11 @@ fn consumes(consumer: &CallableOperation, service: &str, child: &str) -> bool {
             | Binding::ContextFromBranch { operation, .. } => {
                 consumer.service() == service && operation.as_str() == child
             }
-            _ => false,
+            Binding::Transformed { .. }
+            | Binding::Account
+            | Binding::AccountList
+            | Binding::Region
+            | Binding::RegionList => false,
         }
     })
 }

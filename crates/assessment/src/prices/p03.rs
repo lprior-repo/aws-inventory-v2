@@ -154,8 +154,7 @@ fn collect_tiers<'a>(
             &first,
             first_metadata,
             metadata_positions.as_ref(),
-            unit,
-            usage_unit,
+            (unit, usage_unit),
         )?);
     }
     Ok((first.source(), first_rate.amount(), unit, tiers))
@@ -202,8 +201,7 @@ fn collect_tier<'a>(
     first: &ResolvedRate<'a>,
     first_metadata: Option<RateMetadata<'a>>,
     metadata_positions: Option<&HashMap<*const IndexedRate, Option<usize>>>,
-    expected_unit: Unit,
-    usage_unit: Unit,
+    (expected_unit, usage_unit): (Unit, Unit),
 ) -> Result<Tier<'a>, TieredPriceError> {
     let rate = resolved.rate();
     validate_rate_identity(resolved, first)?;

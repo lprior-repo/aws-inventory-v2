@@ -49,7 +49,7 @@ impl DagLayout {
     pub(in crate::dag) fn grid_for_canvas(graph: &DagGraph, rect: Rect) -> Self {
         let nodes = graph.nodes().len().min(MAX_LAYOUT_NODES);
         if let Some(center) = graph.kind_center().filter(|&index| index < nodes) {
-            return Self::centered_kinds(graph, nodes, center, rect);
+            return Self::centered_kinds(graph, nodes, center, &rect);
         }
         let Some((normal, fit)) = Grid::best(nodes, rect, GRID_NODE_H, GRID_V_GAP) else {
             return Self::grid(graph);
@@ -77,7 +77,7 @@ impl DagLayout {
         )
     }
 
-    fn centered_kinds(graph: &DagGraph, nodes: usize, center: usize, rect: Rect) -> Self {
+    fn centered_kinds(graph: &DagGraph, nodes: usize, center: usize, rect: &Rect) -> Self {
         let neighbors: Vec<_> = (0..nodes).filter(|index| *index != center).collect();
         let (left, right) = neighbors.split_at(neighbors.len().div_ceil(2));
         let mut groups = Vec::with_capacity(3);

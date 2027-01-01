@@ -66,7 +66,7 @@ fn destination(
         .iter()
         .map(|part| {
             let (selector, next) = match part {
-                SeedValuePart::Field(name) => output::select_target(service, target, name)?,
+                SeedValuePart::Field(name) => output::select_target(&service, target, name)?,
                 SeedValuePart::Index(index) => list_target(&service, target, *index)?,
             };
             target = next;

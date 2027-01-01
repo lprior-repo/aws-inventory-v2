@@ -108,19 +108,18 @@ fn terminal_target(
     target: Target,
     traversal: Traversal,
 ) -> Result<(Target, Traversal), Error> {
-    Ok(match target {
-        Target::Shape(index) => {
-            let terminal = service.shape(index)?.ok_or(CatalogError::Reference)?;
-            if terminal.kind()? == "list" {
-                (
-                    terminal.element()?.ok_or(CatalogError::Reference)?,
-                    Traversal::List,
-                )
-            } else {
-                (target, traversal)
-            }
+    Ok(if let Target::Shape(index) = target {
+        let terminal = service.shape(index)?.ok_or(CatalogError::Reference)?;
+        if terminal.kind()? == "list" {
+            (
+                terminal.element()?.ok_or(CatalogError::Reference)?,
+                Traversal::List,
+            )
+        } else {
+            (target, traversal)
         }
-        _ => (target, traversal),
+    } else {
+        (target, traversal)
     })
 }
 
@@ -149,13 +148,13 @@ fn decode(segment: &str) -> Result<Cow<'_, str>, Error> {
 }
 
 fn shape(service: Service<'_>, target: Target) -> Result<Shape<'_>, Error> {
-    match target {
-        Target::Shape(index) => service
-            .shape(index)?
-            .ok_or(CatalogError::Reference)
-            .map_err(Error::from),
-        _ => Err(Error::Invalid),
-    }
+    let Target::Shape(index) = target else {
+        return Err(Error::Invalid);
+    };
+    service
+        .shape(index)?
+        .ok_or(CatalogError::Reference)
+        .map_err(Error::from)
 }
 
 fn member(
@@ -165,7 +164,7 @@ fn member(
 ) -> Result<(Target, Traversal), Error> {
     let initial = shape(service, target).map_err(|error| match error {
         Error::Invalid => Error::Segment(segment.to_owned()),
-        other => other,
+        other @ (Error::Segment(_) | Error::Terminal | Error::Catalog(_)) => other,
     })?;
     let (container, traversal) = match initial.kind()? {
         "list" => (

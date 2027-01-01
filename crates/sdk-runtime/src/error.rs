@@ -395,43 +395,38 @@ where
         mapped.kind = SdkErrorKind::Transient;
         mapped.retry_after = retry_after_from_headers(&mapped.headers, SystemTime::now());
     }
-    match error {
-        SdkError::TimeoutError(_) => mapped.kind = SdkErrorKind::Timeout,
-        SdkError::ConstructionFailure(_) => {
-            if let Some(kind) = error.source().and_then(credential_failure_kind) {
-                mapped.kind = kind;
-            }
+    if let SdkError::TimeoutError(_) = error {
+        mapped.kind = SdkErrorKind::Timeout;
+    } else if let SdkError::ConstructionFailure(_) = error {
+        if let Some(kind) = error.source().and_then(credential_failure_kind) {
+            mapped.kind = kind;
         }
-        SdkError::DispatchFailure(failure) => {
-            mapped.kind = dispatch_failure_kind(failure);
-            mapped.retry_after = match mapped.kind {
-                SdkErrorKind::Timeout => failure
-                    .as_connector_error()
-                    .and_then(|connector| connector.source())
-                    .and_then(crate::transport::origin_retry_delay)
-                    .map(|delay| {
-                        let limit =
-                            Duration::from_millis(inventory_engine::limiter::MAX_RETRY_AFTER_MS);
-                        RetryAfter::Delay(delay.min(limit))
-                    })
-                    .or_else(|| retry_after_from_headers(&mapped.headers, SystemTime::now())),
-                SdkErrorKind::Transient => {
-                    retry_after_from_headers(&mapped.headers, SystemTime::now())
-                }
-                SdkErrorKind::Throttled
-                | SdkErrorKind::Denied
-                | SdkErrorKind::UnsupportedType
-                | SdkErrorKind::EndpointAbsent
-                | SdkErrorKind::Permanent
-                | SdkErrorKind::Cancelled
-                | SdkErrorKind::Exhausted
-                | SdkErrorKind::RetryExhausted(_)
-                | SdkErrorKind::Prerequisite
-                | SdkErrorKind::InvalidConfig
-                | SdkErrorKind::RetryAfterRejected => None,
-            };
-        }
-        _ => {}
+    } else if let SdkError::DispatchFailure(failure) = error {
+        mapped.kind = dispatch_failure_kind(failure);
+        mapped.retry_after = match mapped.kind {
+            SdkErrorKind::Timeout => failure
+                .as_connector_error()
+                .and_then(|connector| connector.source())
+                .and_then(crate::transport::origin_retry_delay)
+                .map(|delay| {
+                    let limit =
+                        Duration::from_millis(inventory_engine::limiter::MAX_RETRY_AFTER_MS);
+                    RetryAfter::Delay(delay.min(limit))
+                })
+                .or_else(|| retry_after_from_headers(&mapped.headers, SystemTime::now())),
+            SdkErrorKind::Transient => retry_after_from_headers(&mapped.headers, SystemTime::now()),
+            SdkErrorKind::Throttled
+            | SdkErrorKind::Denied
+            | SdkErrorKind::UnsupportedType
+            | SdkErrorKind::EndpointAbsent
+            | SdkErrorKind::Permanent
+            | SdkErrorKind::Cancelled
+            | SdkErrorKind::Exhausted
+            | SdkErrorKind::RetryExhausted(_)
+            | SdkErrorKind::Prerequisite
+            | SdkErrorKind::InvalidConfig
+            | SdkErrorKind::RetryAfterRejected => None,
+        };
     }
 }
 
@@ -439,13 +434,14 @@ fn sdk_error_detail<E>(error: &SdkError<E, HttpResponse>) -> Option<String>
 where
     E: Display + Error + 'static,
 {
-    match error {
+    matches!(
+        error,
         SdkError::DispatchFailure(_)
-        | SdkError::TimeoutError(_)
-        | SdkError::ResponseError(_)
-        | SdkError::ConstructionFailure(_) => Some(DisplayErrorContext(error).to_string()),
-        _ => None,
-    }
+            | SdkError::TimeoutError(_)
+            | SdkError::ResponseError(_)
+            | SdkError::ConstructionFailure(_)
+    )
+    .then(|| DisplayErrorContext(error).to_string())
 }
 
 fn dispatch_failure_kind(

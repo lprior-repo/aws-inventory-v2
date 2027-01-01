@@ -280,7 +280,7 @@ fn invalid(key: &str, value: &str) -> NameError {
     }
 }
 
-fn binding_parents(binding: &Binding) -> Result<impl Iterator<Item = Stage<'_>>, NameError> {
+fn validated_source(binding: &Binding) -> Result<&Binding, NameError> {
     let inner_binding = match binding {
         Binding::Transformed {
             binding: inner_binding_2,
@@ -320,8 +320,24 @@ fn binding_parents(binding: &Binding) -> Result<impl Iterator<Item = Stage<'_>>,
             }
             inner_binding_2.as_ref()
         }
-        matched_binding => matched_binding,
+        Binding::Context { .. }
+        | Binding::FromBranch { .. }
+        | Binding::ContextFromBranch { .. }
+        | Binding::From { .. }
+        | Binding::FromArn { .. }
+        | Binding::FromUrl { .. }
+        | Binding::FromService { .. }
+        | Binding::FromAny(_)
+        | Binding::Account
+        | Binding::AccountList
+        | Binding::Region
+        | Binding::RegionList => binding,
     };
+    Ok(inner_binding)
+}
+
+fn binding_parents(binding: &Binding) -> Result<impl Iterator<Item = Stage<'_>>, NameError> {
+    let inner_binding = validated_source(binding)?;
     let (parent, alternatives) = match inner_binding {
         Binding::From { operation, .. }
         | Binding::FromArn { operation, .. }

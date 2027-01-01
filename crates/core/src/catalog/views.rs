@@ -220,8 +220,7 @@ fn validate_shapes<'a>(
     let end = scan_shapes(
         count,
         shapes.header_len()?,
-        encoded,
-        offsets,
+        (encoded, offsets),
         (field_names, field_offsets),
         &validate,
     )?;
@@ -230,8 +229,7 @@ fn validate_shapes<'a>(
 fn scan_shapes<'a>(
     count: usize,
     header: usize,
-    encoded: &'a [u8],
-    offsets: &[u8],
+    (encoded, offsets): (&'a [u8], &[u8]),
     field_registry: (&'a [u8], &'a [u8]),
     validate: &impl Fn(MapRef<'a>, usize, &'a [u8], &'a [u8]) -> Result<(), CatalogError>,
 ) -> Result<usize, CatalogError> {

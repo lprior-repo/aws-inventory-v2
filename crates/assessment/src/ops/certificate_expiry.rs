@@ -661,7 +661,11 @@ fn parse_certificate_expiries_with_reservations(
         let expiry = parse_certificate_expiry_with_reservation(row, &mut reserve_identity)
             .map_err(|source| match source {
                 CertificateEvidenceError::Allocation => CertificateBatchError::Allocation,
-                matched_source => CertificateBatchError::Invalid {
+                matched_source @ (CertificateEvidenceError::EmptyIdentity
+                | CertificateEvidenceError::IdentityTooLong
+                | CertificateEvidenceError::EmptySource
+                | CertificateEvidenceError::SourceTooLong
+                | CertificateEvidenceError::InvalidTimestamp) => CertificateBatchError::Invalid {
                     index,
                     source: matched_source,
                 },

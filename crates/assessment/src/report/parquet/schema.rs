@@ -643,7 +643,7 @@ fn scope_total(value: ScopeDenominator) -> Option<u32> {
 fn known_eligibility(value: Eligibility) -> Option<Eligibility> {
     match value {
         Eligibility::Unknown => None,
-        known => Some(known),
+        known @ (Eligibility::Eligible | Eligibility::DefaultResource) => Some(known),
     }
 }
 

@@ -109,7 +109,7 @@ impl<'a> ServiceIndex<'a> {
                     .ok_or(inventory_core::catalog::CatalogError::Reference)?;
                 insert_service(&mut services, service.name()?, service)?;
                 insert_service(&mut services, namespace_key, service)?;
-                index_service_fields(&mut fields, service)?;
+                index_service_fields(&mut fields, &service)?;
                 if let Some(entries) = index_operations(service) {
                     operations.insert(shape_id, entries);
                 }
@@ -173,7 +173,7 @@ fn insert_service<'a>(
 }
 fn index_service_fields<'a>(
     fields: &mut BTreeMap<&'a str, FieldId>,
-    service: inventory_core::catalog::Service<'a>,
+    service: &inventory_core::catalog::Service<'a>,
 ) -> Result<(), inventory_core::catalog::CatalogError> {
     service.shapes()?.try_for_each(|shape| {
         shape?.members()?.try_for_each(|member| {

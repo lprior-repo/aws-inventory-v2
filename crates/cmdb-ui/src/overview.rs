@@ -659,10 +659,16 @@ pub(crate) fn tag_label(tag: &inventory_read::model::TagFilter) -> String {
 
 fn scope_label(filter: &crate::data::Filter, initial_class: crate::data::RecordClass) -> String {
     let mut parts = Vec::new();
-    match filter.class {
-        class if class == initial_class => {}
-        crate::data::RecordClass::WithoutBenchmarks => parts.push("awsi-bench- hidden".to_owned()),
-        class => parts.push(class.label().to_owned()),
+    if filter.class != initial_class {
+        use crate::data::RecordClass;
+        let label = match filter.class {
+            RecordClass::WithoutBenchmarks => "awsi-bench- hidden",
+            RecordClass::All
+            | RecordClass::Deployed
+            | RecordClass::Excluded
+            | RecordClass::Unknown => filter.class.label(),
+        };
+        parts.push(String::from(label));
     }
     if let Some(account) = &filter.account {
         parts.push(account.clone());

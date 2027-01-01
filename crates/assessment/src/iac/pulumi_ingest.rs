@@ -216,23 +216,23 @@ pub fn ingest_pulumi_export<'artifact, 'source, 'inventory>(
                 Ok(import) => publish_import(import),
                 Err(error) => failed_import(
                     classify_delivery(supplied, read_succeeded, false, false),
-                    error,
+                    &error,
                 ),
             }
         }
         None => failed_import(
             classify_delivery(supplied, read_succeeded, false, false),
-            PulumiIngestError::ReadFailed,
+            &PulumiIngestError::ReadFailed,
         ),
     }
 }
 
 fn failed_import<'artifact, 'source, 'inventory>(
     decision: decision::DeliveryDecision,
-    error: PulumiIngestError,
+    error: &PulumiIngestError,
 ) -> PulumiImportOutcome<'artifact, 'source, 'inventory> {
     match decision {
-        decision::DeliveryDecision::Failed => PulumiImportOutcome::Failed(error),
+        decision::DeliveryDecision::Failed => PulumiImportOutcome::Failed(*error),
         decision::DeliveryDecision::Unobserved => PulumiImportOutcome::Unobserved,
         decision::DeliveryDecision::Partial | decision::DeliveryDecision::Complete => {
             PulumiImportOutcome::Failed(PulumiIngestError::ProjectionMismatch)

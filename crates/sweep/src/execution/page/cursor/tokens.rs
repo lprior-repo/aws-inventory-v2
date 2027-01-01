@@ -80,7 +80,7 @@ fn response_value(
                 TokenSelection::LastListItem => last_item::select(response, path)?,
             };
             value
-                .map(|item_value| typed(item_value, token.value_type))
+                .map(|item_value| typed(&item_value, token.value_type))
                 .transpose()
                 .map(Option::flatten)
         }
@@ -94,10 +94,10 @@ fn response_value(
 }
 
 pub(super) fn typed(
-    value: ValueRef<'_>,
+    value: &ValueRef<'_>,
     token_type: TokenType,
 ) -> Result<Option<Value>, SweepError> {
-    match (token_type, value) {
+    match (token_type, *value) {
         (_, ValueRef::Null) => Ok(None),
         (TokenType::String, ValueRef::Text("")) => Ok(None),
         (TokenType::String, ValueRef::Text(_))

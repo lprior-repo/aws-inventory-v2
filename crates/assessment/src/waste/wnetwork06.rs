@@ -75,8 +75,8 @@ fn production_price(id: PolicyId, evidence: &NetworkEvidence, price: &NetworkPri
     }
 }
 
-fn public_assessment(core: &CoreAssessment, price: Option<NetworkPrice>) -> Assessment {
-    let priced = match (core.amount_minor, core.evidence, core.provenance, price) {
+fn public_assessment(core: &CoreAssessment, price: &Option<NetworkPrice>) -> Assessment {
+    let priced = match (core.amount_minor, core.evidence, core.provenance, *price) {
         (Some(amount), Some(evidence), Some(provenance), Some(present_price)) => {
             Some(PricedComponent {
                 subject: evidence.subject,
@@ -124,9 +124,9 @@ pub fn assess(observation: &NetworkObservation) -> Assessment {
         let keep_checked =
             hourly_quote_applies(observation.policy_id) || checked.decision == Decision::Unknown;
         let core = if keep_checked { checked } else { preliminary };
-        return public_assessment(&core, observation.price);
+        return public_assessment(&core, &observation.price);
     }
-    public_assessment(&preliminary, observation.price)
+    public_assessment(&preliminary, &observation.price)
 }
 
 #[cfg(test)]
@@ -191,7 +191,7 @@ pub fn assess_many(observations: &[NetworkObservation]) -> Vec<Assessment> {
                         observation.evidence.subject,
                         UnknownReason::ConflictingEvidence,
                     ),
-                    None,
+                    &None,
                 )
             } else {
                 assess(&observation)

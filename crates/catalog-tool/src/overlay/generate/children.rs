@@ -74,7 +74,7 @@ fn pass(
             {
                 return Ok(changed);
             }
-            let result = child_entry(model, operation, scope, vocabulary, deny, parents);
+            let result = child_entry((model, operation), scope, vocabulary, deny, parents);
             let callable = result.is_ok();
             *entry = match result {
                 Ok(resolved_entry) => resolved_entry,
@@ -85,8 +85,7 @@ fn pass(
 }
 
 fn child_entry(
-    model: &Model<'_>,
-    operation: &str,
+    (model, operation): (&Model<'_>, &str),
     scope: Option<Scope>,
     vocabulary: &Vocabulary,
     deny: &DenyList<'_>,

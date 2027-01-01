@@ -281,17 +281,16 @@ impl App {
     pub(super) fn handle_palette_key(&mut self, cx: &mut Cx, key: KeyCode) {
         let text = self.ui.text_input(cx, ids!(palette_input)).text();
         self.sync_palette_query(cx, &text);
-        match key {
-            KeyCode::Escape => self.close_command_palette(cx),
-            KeyCode::ArrowDown => self.step_palette_cursor(cx, true),
-            KeyCode::ArrowUp => self.step_palette_cursor(cx, false),
-            KeyCode::Backspace => self.backspace_palette_query(cx),
-            KeyCode::ReturnKey | KeyCode::NumpadEnter => {
-                if let Some(item) = self.palette_items.get(self.palette_cursor).cloned() {
-                    self.run_palette_item(cx, item);
-                }
-            }
-            _ => {}
+        if matches!(key, KeyCode::Escape) {
+            self.close_command_palette(cx);
+        } else if matches!(key, KeyCode::ArrowDown | KeyCode::ArrowUp) {
+            self.step_palette_cursor(cx, matches!(key, KeyCode::ArrowDown));
+        } else if matches!(key, KeyCode::Backspace) {
+            self.backspace_palette_query(cx);
+        } else if matches!(key, KeyCode::ReturnKey | KeyCode::NumpadEnter)
+            && let Some(item) = self.palette_items.get(self.palette_cursor).cloned()
+        {
+            self.run_palette_item(cx, item);
         }
     }
 

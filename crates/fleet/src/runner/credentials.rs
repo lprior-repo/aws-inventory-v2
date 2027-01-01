@@ -218,24 +218,37 @@ impl ProvideCredentials for TargetCredentials {
 
 fn source_failure(error: &CredentialError) -> RunFailure {
     tracing::warn!(%error, "source credentials could not be configured");
-    RunFailure::failed(match error {
-        CredentialError::InvalidProfile => "source_credentials_profile",
-        CredentialError::InvalidRegion | CredentialError::UnresolvedRegion => {
-            "source_credentials_region"
-        }
-        CredentialError::MissingProvider => "source_credentials_provider",
-        CredentialError::Timeout => "source_credentials_timeout",
-        _ => "source_credentials_configuration",
-    })
+    if matches!(error, CredentialError::InvalidProfile) {
+        return RunFailure::failed("source_credentials_profile");
+    }
+    if matches!(
+        error,
+        CredentialError::InvalidRegion | CredentialError::UnresolvedRegion
+    ) {
+        return RunFailure::failed("source_credentials_region");
+    }
+    if matches!(error, CredentialError::MissingProvider) {
+        return RunFailure::failed("source_credentials_provider");
+    }
+    if matches!(error, CredentialError::Timeout) {
+        return RunFailure::failed("source_credentials_timeout");
+    }
+    RunFailure::failed("source_credentials_configuration")
 }
 
 fn role_failure(error: &CredentialError) -> RunFailure {
     tracing::warn!(%error, "role credentials could not be configured");
-    RunFailure::failed(match error {
-        CredentialError::InvalidRoleOptions => "role_options",
-        CredentialError::InvalidRegion | CredentialError::UnresolvedRegion => "role_region",
-        CredentialError::MissingProvider => "role_source_provider",
-        _ => "role_configuration",
+    RunFailure::failed(if matches!(error, CredentialError::InvalidRoleOptions) {
+        "role_options"
+    } else if matches!(
+        error,
+        CredentialError::InvalidRegion | CredentialError::UnresolvedRegion
+    ) {
+        "role_region"
+    } else if matches!(error, CredentialError::MissingProvider) {
+        "role_source_provider"
+    } else {
+        "role_configuration"
     })
 }
 

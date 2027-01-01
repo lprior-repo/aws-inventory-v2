@@ -606,7 +606,14 @@ fn unpriced_reason(reason: QuoteUnpricedReason) -> UnpricedReason {
         QuoteUnpricedReason::AmbiguousSku
         | QuoteUnpricedReason::AmbiguousDimension
         | QuoteUnpricedReason::AmbiguousRate => UnpricedReason::AmbiguousRate,
-        _ => UnpricedReason::RateUnavailable,
+        QuoteUnpricedReason::SkuAbsent
+        | QuoteUnpricedReason::UnknownDimension
+        | QuoteUnpricedReason::TermAbsent
+        | QuoteUnpricedReason::CurrencyAbsent
+        | QuoteUnpricedReason::EffectiveDateAbsent
+        | QuoteUnpricedReason::TierAbsent
+        | QuoteUnpricedReason::NoMatchingRate
+        | QuoteUnpricedReason::UnmatchedDimensions => UnpricedReason::RateUnavailable,
     }
 }
 
@@ -718,7 +725,7 @@ pub fn consume(
     );
     let (inner_amount, inner_provenance) = match assessment.decision {
         Decision::Priced { .. } | Decision::BelowThreshold { .. } => (amount, provenance),
-        _ => (None, None),
+        Decision::Unpriced(_) | Decision::NoMatch | Decision::Unknown(_) => (None, None),
     };
     Ok(ConsumerAssessment {
         subject: resource.clone(),

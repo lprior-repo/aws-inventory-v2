@@ -238,7 +238,21 @@ fn price_selected_tiers<'index>(
             TieredPriceError::NoApplicableTier if skipped_foreign_unit => {
                 TieredPriceError::UnitMismatch
             }
-            other => other,
+            other @ (TieredPriceError::Unpriced
+            | TieredPriceError::TooManyTiers
+            | TieredPriceError::MixedSources
+            | TieredPriceError::MixedOffers
+            | TieredPriceError::MixedRateIdentities
+            | TieredPriceError::MixedTermTypes
+            | TieredPriceError::MixedRateMetadata
+            | TieredPriceError::MixedEffectiveIntervals
+            | TieredPriceError::MixedCurrencies
+            | TieredPriceError::UnitMismatch
+            | TieredPriceError::InvalidTierRange
+            | TieredPriceError::DiscontinuousTiers
+            | TieredPriceError::NoApplicableTier
+            | TieredPriceError::AllocationFailed
+            | TieredPriceError::Price(_)) => other,
         })
         .map_err(ItemPricingError::from)
 }

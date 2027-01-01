@@ -46,7 +46,11 @@ pub(super) fn sdk_rows(
         .enable_all()
         .build()?;
     runtime.block_on(invoke_rows(
-        service, date, protocol, operation, companions, body,
+        service,
+        date,
+        protocol,
+        &(operation, companions),
+        body,
     ))
 }
 
@@ -55,8 +59,7 @@ async fn stored(case: &Case) -> TestResult<Stored> {
         case.service,
         case.date,
         case.protocol,
-        case.operation,
-        case.companions,
+        &(case.operation, case.companions),
         &case.body,
     )
     .await
@@ -66,8 +69,7 @@ async fn invoke_rows(
     service: &str,
     date: &str,
     protocol: RuntimeProtocol,
-    operation: &str,
-    companions: &[&str],
+    &(operation, companions): &(&str, &[&str]),
     body: &Json,
 ) -> TestResult<Stored> {
     let mut operations = vec![operation];

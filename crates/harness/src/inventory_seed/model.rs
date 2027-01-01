@@ -85,8 +85,8 @@ impl<'a> SeedModels<'a> {
     pub fn load(runtime: &RuntimeCatalog<'a>, scenario: &SeedScenario) -> Result<Self, SeedError> {
         let catalog = runtime.catalog();
         let caller = locate(catalog, "sts", "GetCallerIdentity")?;
-        let caller_account = caller_path(caller, "Account")?;
-        let caller_arn = caller_path(caller, "Arn")?;
+        let caller_account = caller_path(&caller, "Account")?;
+        let caller_arn = caller_path(&caller, "Arn")?;
         let operations = operation::prepare(catalog, scenario)?;
         let steps = scenario
             .steps()
@@ -108,7 +108,7 @@ impl<'a> SeedModels<'a> {
     }
 }
 
-fn caller_path(caller: SeedOperation<'_>, field: &str) -> Result<Vec<Selector>, SeedError> {
+fn caller_path(caller: &SeedOperation<'_>, field: &str) -> Result<Vec<Selector>, SeedError> {
     output_path(
         caller.service,
         caller.operation.output()?,

@@ -125,7 +125,7 @@ fn inferred_item_path<'a>(
         .and_then(|id| plans::pagination(model, id, vocabulary).ok())
         .and_then(|pagination| match pagination {
             Pagination::Modeled { items, .. } => items,
-            _ => None,
+            Pagination::Unpaginated | Pagination::NeedsOverlay(_) => None,
         })
 }
 

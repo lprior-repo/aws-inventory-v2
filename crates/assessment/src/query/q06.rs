@@ -75,8 +75,7 @@ pub async fn execute_as_of(
     options: AsOfQueryOptions<'_>,
 ) -> Result<AsOfQueryResult, AsOfQueryError> {
     let prepared = match prepare_selected(
-        history,
-        expected,
+        (history, expected),
         local_timestamp_ms,
         catalog,
         scope,
@@ -103,8 +102,7 @@ pub async fn execute_sql_as_of(
     options: SqlAsOfQueryOptions<'_>,
 ) -> Result<AsOfQueryResult, AsOfQueryError> {
     let prepared = match prepare_selected(
-        history,
-        expected,
+        (history, expected),
         local_timestamp_ms,
         catalog,
         scope,
@@ -128,8 +126,7 @@ pub async fn execute_sql_as_of(
 }
 
 fn prepare_selected(
-    history: &HistoryIndex,
-    expected: &SnapshotIdentity<'_>,
+    (history, expected): (&HistoryIndex, &SnapshotIdentity<'_>),
     local_timestamp_ms: i64,
     catalog: &RuntimeCatalog<'_>,
     scope: q01::Scope<'_>,

@@ -225,7 +225,15 @@ fn source_binding_valid_for_string(context: &InputContext<'_, '_>, binding: &Bin
             source,
             path,
         } => context_binding_valid(context, operation, source, path, &string_shape),
-        _ => false,
+        Binding::FromBranch { .. }
+        | Binding::ContextFromBranch { .. }
+        | Binding::FromUrl { .. }
+        | Binding::FromAny(_)
+        | Binding::Transformed { .. }
+        | Binding::Account
+        | Binding::AccountList
+        | Binding::Region
+        | Binding::RegionList => false,
     }
 }
 fn report_binding_path(context: &mut InputContext<'_, '_>, value: &str) {
@@ -278,7 +286,18 @@ fn binding_valid(
             binding: inner_binding_2,
             transform: crate::overlay::BindingTransform::FilterList(filter_name),
         } => return transformed_filter_list_valid(context, filter_name, target, inner_binding_2),
-        matched_binding => matched_binding,
+        Binding::Context { .. }
+        | Binding::FromBranch { .. }
+        | Binding::ContextFromBranch { .. }
+        | Binding::From { .. }
+        | Binding::FromArn { .. }
+        | Binding::FromUrl { .. }
+        | Binding::FromService { .. }
+        | Binding::FromAny(_)
+        | Binding::Account
+        | Binding::AccountList
+        | Binding::Region
+        | Binding::RegionList => binding,
     };
     match inner_binding {
         Binding::Account | Binding::Region => account_region_valid(target),

@@ -282,14 +282,18 @@ fn match_scoped_identity<'declaration, 'inventory, 'data>(
     else {
         return unresolved(declaration, PulumiUnresolvedReason::UnsupportedResourceType);
     };
-    match_scoped_candidate(declaration, id, service, kind_name, scope, graph, inventory)
+    match_scoped_candidate(
+        declaration,
+        (id, service, kind_name),
+        scope,
+        graph,
+        inventory,
+    )
 }
 
 fn match_scoped_candidate<'declaration, 'inventory, 'data>(
     declaration: &'declaration PulumiResource,
-    id: &str,
-    service: &str,
-    kind_name: &str,
+    (id, service, kind_name): (&str, &str, &str),
     scope: &PulumiProviderScope<'data>,
     graph: &CanonicalGraph<'inventory>,
     inventory: &InventoryLookup<'inventory>,

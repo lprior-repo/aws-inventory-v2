@@ -387,20 +387,20 @@ impl SectionDirectory {
     ) -> Result<(VerifiedSection<'file>, VerifiedSection<'file>), DirectoryError> {
         let first_verified = self.verify(first, file)?;
         let second_verified = self.verify(second, file)?;
-        join_adjacent(first_verified, second_verified)
+        join_adjacent(&first_verified, &second_verified)
     }
 }
 
 fn join_adjacent<'file>(
-    first_verified: VerifiedSection<'file>,
-    second_verified: VerifiedSection<'file>,
+    first_verified: &VerifiedSection<'file>,
+    second_verified: &VerifiedSection<'file>,
 ) -> Result<(VerifiedSection<'file>, VerifiedSection<'file>), DirectoryError> {
     let end = decision::range_end(first_verified.frame.offset, first_verified.frame.length)
         .ok_or(DirectoryError::ArithmeticOverflow)?;
     if !decision::adjacent(end, second_verified.frame.offset) {
         return Err(DirectoryError::NotAdjacent);
     }
-    Ok((first_verified, second_verified))
+    Ok((*first_verified, *second_verified))
 }
 
 #[cfg(kani)]

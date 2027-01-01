@@ -66,23 +66,26 @@ impl Reachability {
     }
 
     pub fn contains(&self, target: Target) -> bool {
-        match target {
-            Target::Shape(index) => self.resources.contains_key(&index),
-            _ => false,
+        if let Target::Shape(index) = target {
+            self.resources.contains_key(&index)
+        } else {
+            false
         }
     }
 
     pub fn direct(&self, target: Target) -> &[model::Declaration] {
-        match target {
-            Target::Shape(index) => self.direct.get(&index).map_or(&[], Vec::as_slice),
-            _ => &[],
+        if let Target::Shape(index) = target {
+            self.direct.get(&index).map_or(&[], Vec::as_slice)
+        } else {
+            &[]
         }
     }
 
     pub fn resources(&self, target: Target) -> impl Iterator<Item = &str> {
-        let resources = match target {
-            Target::Shape(index) => self.resources.get(&index),
-            _ => None,
+        let resources = if let Target::Shape(index) = target {
+            self.resources.get(&index)
+        } else {
+            None
         };
         resources.into_iter().flatten().map(String::as_str)
     }

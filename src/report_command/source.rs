@@ -61,7 +61,13 @@ fn native_refusal(error: NativeReadError) -> Read<Source> {
         NativeReadError::Sql(_) | NativeReadError::View(inventory_read::StoreError::Sql(_)) => {
             Ok(Err(database_unavailable()))
         }
-        other => Err(other.into()),
+        NativeReadError::Options
+        | NativeReadError::Backend
+        | NativeReadError::Filter
+        | NativeReadError::PageBudget
+        | NativeReadError::ResourceBudget
+        | NativeReadError::Contract
+        | NativeReadError::View(_) => Err(error.into()),
     }
 }
 
@@ -296,11 +302,13 @@ fn read_snap(
     let mut records = Vec::new();
     let (mut count, mut size) = (0_usize, 0_usize);
     let mut after = None;
-    loop {
+    for _ in 0..=decision::MAX_SOURCE_RECORDS {
         let page = q01::query(snapshot, catalog, scope, after, q01::MAX_PAGE_SIZE, cancel)
             .map_err(|error| match error {
                 q01::RelationError::Query(q01::QueryError::ResourceLimit) => too_large(count),
-                other => history_invalid(other),
+                q01::RelationError::Cancelled | q01::RelationError::Query(_) => {
+                    history_invalid(error)
+                }
             })?;
         for row in page.resources() {
             (count, size) =

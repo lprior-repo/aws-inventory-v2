@@ -169,13 +169,11 @@ fn package_errors(
     callable: bool,
 ) -> Vec<Violation> {
     operation_errors(
-        context.overlay.service(),
-        context.name,
+        (context.overlay.service(), context.name),
         context.class,
         effective,
         violations,
-        callable,
-        context.plan.is_some(),
+        (callable, context.plan.is_some()),
     )
 }
 
@@ -187,13 +185,11 @@ fn package_row(
 }
 
 fn operation_errors(
-    service: &str,
-    operation: &str,
+    (service, operation): (&str, &str),
     class: Class,
     effective: &str,
     mut errors: Vec<Violation>,
-    callable: bool,
-    reviewed: bool,
+    (callable, reviewed): (bool, bool),
 ) -> Vec<Violation> {
     if incomplete_review(class, effective, callable, reviewed) {
         errors.push(super::super::violation(

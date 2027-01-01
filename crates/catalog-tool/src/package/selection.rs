@@ -135,9 +135,7 @@ fn tracked_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBuf
             continue;
         };
         add_checkout_file(
-            root,
-            &canonical_root,
-            relative,
+            (root, &canonical_root, relative),
             &mut paths,
             &mut entries,
             limits,
@@ -152,9 +150,7 @@ fn tracked_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBuf
         .chain(crate::manifest::REVIEWED_INPUTS.lines())
     {
         add_checkout_file(
-            root,
-            &canonical_root,
-            Path::new(generated),
+            (root, &canonical_root, Path::new(generated)),
             &mut paths,
             &mut entries,
             limits,
@@ -279,9 +275,7 @@ fn manifest_sources(root: &Path, limits: &Limits) -> io::Result<Option<Vec<PathB
             ));
         }
         add_checkout_file(
-            root,
-            &canonical_root,
-            relative,
+            (root, &canonical_root, relative),
             &mut paths,
             &mut entries,
             *limits,
@@ -309,9 +303,7 @@ fn invalid_manifest_path() -> io::Error {
 }
 
 fn add_checkout_file(
-    root: &Path,
-    canonical_root: &Path,
-    relative: &Path,
+    (root, canonical_root, relative): (&Path, &Path, &Path),
     paths: &mut Vec<PathBuf>,
     entries: &mut usize,
     limits: Limits,

@@ -32,7 +32,7 @@ impl<'a> Stages<'a> {
         result.roots.try_reserve_exact(count)?;
         result.ranges.try_reserve_exact(plans.len())?;
         for (ordinal, plan) in plans.iter().enumerate() {
-            result.add_plan(PlanId::new(ordinal)?, plan, limits)?;
+            result.add_plan(PlanId::new(ordinal)?, plan, &limits)?;
         }
         Ok(result)
     }
@@ -41,7 +41,7 @@ impl<'a> Stages<'a> {
         &mut self,
         id: PlanId,
         plan: &'a CallablePlan<'_>,
-        limits: ExecutionIndexLimits,
+        limits: &ExecutionIndexLimits,
     ) -> Result<(), ExecutionIndexError> {
         self.add_bootstrap(id, plan.purpose(), limits.max_plans)?;
         let start = self.items.len();

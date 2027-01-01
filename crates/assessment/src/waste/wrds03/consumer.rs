@@ -96,7 +96,7 @@ impl RdsInput {
         if !self.observation_matches_finding(finding) {
             return Err(RdsPricingError::InvalidFinding);
         }
-        self.cost = cost_from_managed_db_price(self.check, &self.binding, price, finding)?;
+        self.cost = cost_from_managed_db_price(self.check, &self.binding, price, &finding)?;
         Ok(self)
     }
 
@@ -240,12 +240,12 @@ fn cost_from_managed_db_price(
     check: CheckId,
     binding: &RdsBinding,
     _price: crate::prices::p07::ManagedDbPrice<'_>,
-    finding: FindingView<'_>,
+    finding: &FindingView<'_>,
 ) -> Result<ComponentCost, RdsPricingError> {
     if check != CheckId::IdleAuroraCluster {
         return Err(RdsPricingError::UnsupportedCheck);
     }
-    if !finding_matches_binding(check, binding, finding) {
+    if !finding_matches_binding(check, binding, *finding) {
         return Err(RdsPricingError::InvalidFinding);
     }
     Err(RdsPricingError::IncompleteClusterPricingScope)

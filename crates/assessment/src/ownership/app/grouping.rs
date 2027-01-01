@@ -163,7 +163,7 @@ fn select_for_input(
     rejected: &mut Vec<ApplicationRejection>,
 ) -> Result<(Option<usize>, Vec<Candidate>), AppError> {
     let rejection_start = rejected.len();
-    let mut candidates = collect_candidates(input, catalog, mappings, stacks, policy, rejected)?;
+    let mut candidates = collect_candidates(input, (catalog, mappings), stacks, policy, rejected)?;
     let catalog_conflict = rejected.iter().skip(rejection_start).any(|rejection| {
         matches!(
             rejection,
@@ -591,8 +591,7 @@ fn collect_input_gaps(
 
 fn collect_candidates(
     input: &ApplicationMembershipInput,
-    catalog: &ServiceCatalogRef,
-    mappings: &[ApprovedMapping],
+    (catalog, mappings): (&ServiceCatalogRef, &[ApprovedMapping]),
     stacks: &[StackRelationship],
     policy: &OwnershipPolicy,
     rejected: &mut Vec<ApplicationRejection>,

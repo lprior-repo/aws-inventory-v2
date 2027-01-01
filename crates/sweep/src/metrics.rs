@@ -145,11 +145,11 @@ type ScopeCalls = [Mutex<Map<ScopeTotals>>; 16];
 const SCOPES_PER_SHARD: usize = 4_096;
 const OTHER_SCOPES: Key<'static> = Key("other", "other", "other");
 
-fn scope_totals<'a>(calls: &'a mut Map<ScopeTotals>, key: Key<'_>) -> &'a mut ScopeTotals {
-    match calls.entry_ref(&key) {
+fn scope_totals<'a>(calls: &'a mut Map<ScopeTotals>, key: &Key<'_>) -> &'a mut ScopeTotals {
+    match calls.entry_ref(key) {
         hashbrown::hash_map::EntryRef::Occupied(entry) => entry.into_mut(),
         hashbrown::hash_map::EntryRef::Vacant(entry) => {
-            entry.insert_with_key(Owned::from(&key), ScopeTotals::default())
+            entry.insert_with_key(Owned::from(key), ScopeTotals::default())
         }
     }
 }
@@ -275,7 +275,7 @@ impl Accumulators {
         phase: PhaseKind,
         elapsed_ns: u64,
     ) {
-        self.update_scope(Key(service, operation, region), |totals| {
+        self.update_scope(&Key(service, operation, region), |totals| {
             let Some(present_totals) = totals.phases.get_mut(phase_index(phase)) else {
                 return;
             };
@@ -288,12 +288,12 @@ impl Accumulators {
         });
     }
 
-    fn update_scope(&self, key: Key<'_>, update: impl FnOnce(&mut ScopeTotals)) {
-        let Some(shard) = self.scope_calls.get(phase_shard(key)) else {
+    fn update_scope(&self, key: &Key<'_>, update: impl FnOnce(&mut ScopeTotals)) {
+        let Some(shard) = self.scope_calls.get(phase_shard(*key)) else {
             return;
         };
         let mut calls = lock(shard);
-        if let Some(totals) = calls.get_mut(&key) {
+        if let Some(totals) = calls.get_mut(key) {
             update(totals);
             return;
         }
@@ -303,7 +303,7 @@ impl Accumulators {
         }
         drop(calls);
         if let Some(present_shard) = self.scope_calls.get(phase_shard(OTHER_SCOPES)) {
-            update(scope_totals(&mut lock(present_shard), OTHER_SCOPES));
+            update(scope_totals(&mut lock(present_shard), &OTHER_SCOPES));
         }
     }
 
@@ -360,7 +360,7 @@ impl Accumulators {
         pages: u64,
         retries: u64,
     ) {
-        self.update_scope(Key(service, operation, region), |totals| {
+        self.update_scope(&Key(service, operation, region), |totals| {
             totals.wall_ns = totals.wall_ns.saturating_add(wall_ns);
             totals.pages = totals.pages.saturating_add(pages);
             totals.retries = totals.retries.saturating_add(retries);

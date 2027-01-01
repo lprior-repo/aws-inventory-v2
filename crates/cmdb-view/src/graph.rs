@@ -133,7 +133,17 @@ fn graph_error(error: GraphError) -> ViewError {
         GraphError::GraphName => ViewError::GraphName,
         GraphError::Limits => ViewError::GraphLimits,
         GraphError::Response | GraphError::InvalidRow => ViewError::GraphResponse,
-        matched_error => ViewError::Backend(matched_error),
+        GraphError::Transport(_)
+        | GraphError::Command(_)
+        | GraphError::OwnershipLost
+        | GraphError::ProjectionNotClaimed
+        | GraphError::AdmissionClosed
+        | GraphError::QueryTooLarge
+        | GraphError::Allocation
+        | GraphError::UnrelatedEdge
+        | GraphError::MissingOwner
+        | GraphError::MissingEndpoint
+        | GraphError::Truncated => ViewError::Backend(error),
     }
 }
 

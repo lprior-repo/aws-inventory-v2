@@ -95,7 +95,7 @@ pub fn assess(observation: &Observation) -> Assessment {
             Ok(item) => (decision_value, Some(item)),
             Err(reason) => (Decision::Unknown(reason), None),
         },
-        decision => (decision, None),
+        decision @ (Decision::NoMatch(_) | Decision::Unknown(_)) => (decision, None),
     };
     Assessment {
         check: observation.check,

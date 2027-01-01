@@ -267,8 +267,7 @@ pub fn finding_for(
         subject_key,
         &source,
         evidence.observed_days,
-        false,
-        false,
+        (false, false),
     )?;
     Ok(Some(unpriced_finding(check, subject_key, source)?))
 }
@@ -278,8 +277,7 @@ fn validate_resource(
     subject_key: &[u8],
     source: &ObservationProvenance<'_>,
     observed_days: u16,
-    allow_missing_scope: bool,
-    allow_partial_interval: bool,
+    (allow_missing_scope, allow_partial_interval): (bool, bool),
 ) -> Result<(), FactBuildError> {
     let resource = &source.resource;
     let kind_matches = check
@@ -428,8 +426,7 @@ pub fn not_assessed_finding(
         subject_key,
         &source,
         evidence.observed_days,
-        is_missing_scope,
-        is_missing_interval,
+        (is_missing_scope, is_missing_interval),
     )?;
     let Some((coverage, reason)) = missing_coverage(classification) else {
         return Ok(None);

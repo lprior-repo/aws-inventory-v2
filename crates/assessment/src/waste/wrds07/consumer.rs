@@ -78,19 +78,19 @@ fn same_finding(left: &FindingView<'_>, right: &FindingView<'_>) -> bool {
         && left.stable_id() == right.stable_id()
 }
 
-fn is_historical(view: &AssessmentView<'_>, finding: FindingView<'_>) -> bool {
+fn is_historical(view: &AssessmentView<'_>, finding: &FindingView<'_>) -> bool {
     view.historical_sections()
         .iter()
         .flat_map(|section| section.findings().iter())
-        .any(|candidate| same_finding(candidate, &finding))
+        .any(|candidate| same_finding(candidate, finding))
 }
 
-fn is_current(view: &AssessmentView<'_>, finding: FindingView<'_>) -> bool {
+fn is_current(view: &AssessmentView<'_>, finding: &FindingView<'_>) -> bool {
     let mut matches = view.sections().iter().flat_map(|section| {
         section
             .findings()
             .iter()
-            .filter(|candidate| same_finding(candidate, &finding))
+            .filter(|candidate| same_finding(candidate, finding))
     });
     matches.next().is_some() && matches.next().is_none() && !is_historical(view, finding)
 }
@@ -100,7 +100,7 @@ fn validate_binding(view: &AssessmentView<'_>, row: &BoundDeployedDb<'_>) -> boo
         return false;
     };
     let finding = row.finding;
-    is_current(view, finding)
+    is_current(view, &finding)
         && finding.resource().kind.as_str() == "AWS::RDS::DBInstance"
         && finding.finding().subject_key() == finding.resource().id.as_str().as_bytes()
         && *finding.resource().digest().as_bytes() == row.deployed.subject

@@ -91,7 +91,10 @@ fn source(
     let paths: &[MemberPath] = match entry.identity.as_ref()? {
         Identity::Arn(path) => std::slice::from_ref(path),
         Identity::Key(paths) => paths,
-        _ => return None,
+        Identity::Template(_)
+        | Identity::Choice(_)
+        | Identity::CorrelatedKey(_)
+        | Identity::MapArn { .. } => return None,
     };
     let path = paths.iter().find(|path| path.as_str() == input)?;
     let Ok(source) = model.resolve_path_from(*selected, path.as_str()) else {

@@ -116,38 +116,39 @@ impl App {
     }
 
     pub(super) fn drill_event(&mut self, cx: &mut Cx, event: &Event) -> bool {
-        match event {
-            Event::MouseDown(m) => return self.begin_drill(cx, m),
-            Event::MouseUp(m) => {
-                if matches!(
-                    self.drill_gesture.state,
-                    State::Down(_, Intent::RetargetMenu)
-                ) && !self.ui.menu_layer(cx, ids!(menus)).is_open()
-                {
-                    // Let the dismissed menu release its grab before opening the next one.
-                    self.ui
-                        .widget(cx, ids!(menus))
-                        .handle_event(cx, event, &mut Scope::empty());
-                    self.finish_drill(cx, m);
-                    return true;
-                }
-                return self.finish_drill(cx, m);
+        if let Event::MouseDown(m) = event {
+            return self.begin_drill(cx, m);
+        }
+        if let Event::MouseUp(m) = event {
+            if matches!(
+                self.drill_gesture.state,
+                State::Down(_, Intent::RetargetMenu)
+            ) && !self.ui.menu_layer(cx, ids!(menus)).is_open()
+            {
+                // Let the dismissed menu release its grab before opening the next one.
+                self.ui
+                    .widget(cx, ids!(menus))
+                    .handle_event(cx, event, &mut Scope::empty());
+                self.finish_drill(cx, m);
+                return true;
             }
-            Event::MouseMove(m) => {
-                if let State::Down(press, _) = &self.drill_gesture.state
-                    && !press.contains(m.window_id, m.abs)
-                {
-                    self.drill_gesture.state = State::Idle;
-                }
-            }
-            Event::Scroll(_)
-            | Event::WindowLostFocus(_)
-            | Event::MouseLeave(_)
-            | Event::KeyDown(_)
-            | Event::Pause => {
+            return self.finish_drill(cx, m);
+        }
+        if let Event::MouseMove(m) = event {
+            if let State::Down(press, _) = &self.drill_gesture.state
+                && !press.contains(m.window_id, m.abs)
+            {
                 self.drill_gesture.state = State::Idle;
             }
-            _ => {}
+        } else if matches!(
+            event,
+            Event::Scroll(_)
+                | Event::WindowLostFocus(_)
+                | Event::MouseLeave(_)
+                | Event::KeyDown(_)
+                | Event::Pause
+        ) {
+            self.drill_gesture.state = State::Idle;
         }
         false
     }

@@ -382,8 +382,7 @@ pub fn compare_covered_fields(
                 let scopes = matching_scopes(subject, &prior.selected_scopes, prior_catalog);
                 changes.extend(compare_subject_fields(
                     subject,
-                    old,
-                    new,
+                    (old, new),
                     &scopes,
                     &candidates,
                     &history.scope_fields_compared,
@@ -447,8 +446,7 @@ fn required_fields_observed(
 
 fn compare_subject_fields(
     subject: &ResourceKey,
-    prior: &Observation,
-    current: &Observation,
+    (prior, current): (&Observation, &Observation),
     scopes: &[&ScopeKey],
     candidates: &BTreeMap<ScopeKey, BTreeSet<FieldId>>,
     comparable: &BTreeMap<ScopeKey, BTreeSet<FieldId>>,

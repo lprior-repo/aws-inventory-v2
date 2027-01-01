@@ -161,14 +161,13 @@ fn check_plan_references(
     callable: &BTreeSet<&str>,
     errors: &mut Vec<Violation>,
 ) {
-    check_skipped_references(service, operation, plan, names, callable, errors);
-    check_plan_bindings(service, operation, plan, names, callable, errors);
-    check_batch_reference(service, operation, plan, names, callable, errors);
+    check_skipped_references((service, operation), plan, names, callable, errors);
+    check_plan_bindings((service, operation), plan, names, callable, errors);
+    check_batch_reference((service, operation), plan, names, callable, errors);
 }
 
 fn check_skipped_references(
-    service: &str,
-    operation: &str,
+    (service, operation): (&str, &str),
     plan: &super::super::super::OperationOverlay,
     names: &BTreeSet<&str>,
     callable: &BTreeSet<&str>,
@@ -188,21 +187,19 @@ fn check_skipped_references(
 }
 
 fn check_plan_bindings(
-    service: &str,
-    operation: &str,
+    (service, operation): (&str, &str),
     plan: &super::super::super::OperationOverlay,
     names: &BTreeSet<&str>,
     callable: &BTreeSet<&str>,
     errors: &mut Vec<Violation>,
 ) {
     crate::overlay::policy::effective_bindings(plan).for_each(|binding| {
-        check_binding_reference(service, operation, binding, names, callable, errors)
+        check_binding_reference((service, operation), binding, names, callable, errors)
     });
 }
 
 fn check_batch_reference(
-    service: &str,
-    operation: &str,
+    (service, operation): (&str, &str),
     plan: &super::super::super::OperationOverlay,
     names: &BTreeSet<&str>,
     callable: &BTreeSet<&str>,
@@ -230,8 +227,7 @@ fn check_handle_references(
 ) {
     for binding in crate::overlay::policy::effective_bindings(&handle.plan) {
         check_binding_reference(
-            service,
-            handle.operation(),
+            (service, handle.operation()),
             binding,
             names,
             callable,
@@ -241,8 +237,7 @@ fn check_handle_references(
 }
 
 fn check_binding_reference(
-    service: &str,
-    operation: &str,
+    (service, operation): (&str, &str),
     binding: &Binding,
     names: &BTreeSet<&str>,
     callable: &BTreeSet<&str>,

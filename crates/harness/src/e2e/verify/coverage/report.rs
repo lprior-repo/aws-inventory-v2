@@ -414,7 +414,7 @@ async fn observations(
             let scope = inventory_engine::inventory::decode_scope_key(&key).map_err(|error| {
                 HarnessError::invalid(format!("observed coverage scope: {error}"))
             })?;
-            observe_identity(expected, evidence, kind, account, region, id, &scope)
+            observe_identity(expected, evidence, kind, (account, region, id), &scope)
         })
 }
 
@@ -422,9 +422,7 @@ fn observe_identity(
     expected: &Keys,
     evidence: &mut Evidence,
     kind: String,
-    account: String,
-    region: String,
-    id: String,
+    (account, region, id): (String, String, String),
     scope: &inventory_core::inventory::ScopeKey,
 ) -> Result<(), HarnessError> {
     let identity = (account, region, id);

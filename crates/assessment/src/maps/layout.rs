@@ -425,7 +425,14 @@ pub fn layout<'a>(input: &SnapshotEvidence<'a>) -> Result<Layout<'a>, LayoutErro
         }
         GraphError::CoverageUnavailable(coverage) => LayoutError::CoverageUnavailable(coverage),
         GraphError::Allocation => LayoutError::Allocation,
-        _ => LayoutError::GraphRejected,
+        GraphError::DuplicateNodeId(_)
+        | GraphError::NodeOrderInvariant
+        | GraphError::DuplicateEvidence(_)
+        | GraphError::EdgeSourceMissing
+        | GraphError::ResolvedTargetMissing
+        | GraphError::InvalidEndpoint
+        | GraphError::EvidenceLimitExceeded { .. }
+        | GraphError::Neighborhood(_) => LayoutError::GraphRejected,
     })?;
     layout_canonical(&graph)
 }

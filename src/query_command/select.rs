@@ -93,7 +93,23 @@ pub(crate) fn selection_message(reason: Reason, selector: &str) -> String {
             Err(error) => format!("query identifier has invalid syntax: {error}"),
             Ok(_) => "query identifier has invalid syntax".to_owned(),
         },
-        other => other.as_str().to_owned(),
+        Reason::DatabaseRequired
+        | Reason::InvalidFilter
+        | Reason::UnsupportedSchema
+        | Reason::DbUnavailable
+        | Reason::CatalogMismatch
+        | Reason::TooManyScopes
+        | Reason::NotSwept
+        | Reason::CoverageIncomplete
+        | Reason::SnapshotExpired
+        | Reason::TooManyRows
+        | Reason::TooLarge
+        | Reason::Timeout
+        | Reason::ResultTooLarge
+        | Reason::Rejected
+        | Reason::Unavailable
+        | Reason::Cancelled
+        | Reason::InvalidStoredData => String::from(reason.as_str()),
     };
     format!("query refused: {}: {detail}", reason.as_str())
 }

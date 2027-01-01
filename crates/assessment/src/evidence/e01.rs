@@ -484,7 +484,11 @@ fn validate_scope_outcome(
     }
     match first.outcome {
         ScopeOutcome::Complete => Ok(()),
-        outcome => Err(AbsenceReason::IncompleteScope(outcome)),
+        outcome @ (ScopeOutcome::Partial
+        | ScopeOutcome::Inaccessible
+        | ScopeOutcome::Unsupported
+        | ScopeOutcome::Failed
+        | ScopeOutcome::Unobserved) => Err(AbsenceReason::IncompleteScope(outcome)),
     }
 }
 

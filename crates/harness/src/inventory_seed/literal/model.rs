@@ -85,7 +85,13 @@ fn visit<'a>(
             );
         }
         Value::Map(items) => map(*service, target, items, (tasks, next))?,
-        matched_value => values.push(matched_value.clone()),
+        matched_value @ (Value::Null
+        | Value::Bool(_)
+        | Value::Int(_)
+        | Value::Float(_)
+        | Value::Text(_)
+        | Value::Bytes(_)
+        | Value::Time(_)) => values.push(matched_value.clone()),
     }
     Ok(())
 }
@@ -120,13 +126,13 @@ fn map_field(service: &Service<'_>, target: Target, key: &Key) -> Result<(Key, T
     let Key::Name(name) = key else {
         return Err(SeedError::Invalid("seed literal requires named map keys"));
     };
-    if members::is_document(*service, target)? {
+    if members::is_document(service, target)? {
         return Ok((key.clone(), target));
     }
     let shape = shape(*service, target)?;
     match shape.kind()? {
         "structure" | "union" => {
-            let member = members::member(*service, target, name)?;
+            let member = members::member(service, target, name)?;
             Ok((Key::Field(member.id), member.target))
         }
         "map" => Ok((

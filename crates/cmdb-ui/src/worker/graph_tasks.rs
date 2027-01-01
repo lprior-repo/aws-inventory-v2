@@ -588,7 +588,9 @@ fn classify_graph_error(error: cmdb_view::ViewError) -> String {
         cmdb_view::ViewError::GraphTimeout => "connection/query timed out".to_owned(),
         cmdb_view::ViewError::GraphName => "invalid graph configuration · graph name".to_owned(),
         cmdb_view::ViewError::GraphResponse => "invalid graph response".to_owned(),
-        other => format!("graph query rejected · {other}"),
+        cmdb_view::ViewError::Store(_) | cmdb_view::ViewError::GraphLimits => {
+            format!("graph query rejected · {error}")
+        }
     }
 }
 

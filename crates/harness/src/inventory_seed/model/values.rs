@@ -85,7 +85,12 @@ impl Compiler<'_, '_> {
                 );
             }
             SeedInputValue::Structure(fields) => self.fields(target, fields, tasks)?,
-            matched_value => values.push(self.scalar(target, matched_value)?),
+            matched_value @ (SeedInputValue::Text(_)
+            | SeedInputValue::Boolean(_)
+            | SeedInputValue::Integer(_)
+            | SeedInputValue::PreviousOutput { .. }
+            | SeedInputValue::Literal(_)
+            | SeedInputValue::Template(_)) => values.push(self.scalar(target, matched_value)?),
         }
         Ok(())
     }
@@ -112,7 +117,9 @@ impl Compiler<'_, '_> {
             SeedInputValue::PreviousOutput { step, path } => {
                 previous_output(self.operations, *step, path)
             }
-            _ => Err(SeedError::Invalid("seed container was not prepared")),
+            SeedInputValue::List(_) | SeedInputValue::Structure(_) => {
+                Err(SeedError::Invalid("seed container was not prepared"))
+            }
         }
     }
 
@@ -157,13 +164,13 @@ impl Compiler<'_, '_> {
     }
 
     fn field(&self, target: Target, name: &str) -> Result<(Key, Target), SeedError> {
-        if members::is_document(self.service, target)? {
+        if members::is_document(&self.service, target)? {
             return Ok((Key::Name(name.to_owned()), target));
         }
         let shape = shape(self.service, target)?;
         match shape.kind()? {
             "structure" | "union" => {
-                let member = members::member(self.service, target, name)?;
+                let member = members::member(&self.service, target, name)?;
                 Ok((Key::Field(member.id), member.target))
             }
             "map" => Ok((

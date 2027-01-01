@@ -42,7 +42,8 @@ pub(super) fn compile(
     ];
     fields.extend(page_size_value(&inputs, descriptor.as_ref())?.map(|value| (3, value)));
     fields.extend(maximum_value(descriptor.as_ref())?.map(|value| (4, value)));
-    fields.extend(truncated_value(overlay, service, &operation, services)?.map(|value| (5, value)));
+    fields
+        .extend(truncated_value(overlay, &service, &operation, services)?.map(|value| (5, value)));
     encode::map(fields)
 }
 
@@ -267,7 +268,7 @@ fn exceeds_modeled(
 
 fn truncated_value(
     overlay: &OperationOverlay,
-    service: Service<'_>,
+    service: &Service<'_>,
     operation: &Operation<'_>,
     services: &super::super::ServiceIndex<'_>,
 ) -> Result<Option<Value>, RuntimeCatalogCompileError> {
@@ -278,8 +279,8 @@ fn truncated_value(
     };
     path.map(|item_path| {
         let (_, member) =
-            model_path::terminal_member(service, operation.output()?, &item_path.to_string())?;
-        if model_path::kind(service, member.target)? != "boolean"
+            model_path::terminal_member(*service, operation.output()?, &item_path.to_string())?;
+        if model_path::kind(*service, member.target)? != "boolean"
             || !matches!(member.wire()?.binding()?, HttpBinding::Document)
         {
             return Err(RuntimeCatalogCompileError::Path {

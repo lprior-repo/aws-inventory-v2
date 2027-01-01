@@ -64,7 +64,7 @@ impl Tags {
             if self.full() {
                 break;
             }
-            self.accept(list_pair(item?, key, value), true);
+            self.accept(list_pair(&item?, key, value), true);
         }
         Ok(())
     }
@@ -141,8 +141,8 @@ fn tag_value<'a>(root: MapRef<'a>, path: &[FieldId]) -> Result<Option<ValueRef<'
     })
 }
 
-fn list_pair(item: ValueRef<'_>, key: FieldId, value: FieldId) -> Result<Tag, SweepError> {
-    let ValueRef::Map(map) = item else {
+fn list_pair(item: &ValueRef<'_>, key: FieldId, value: FieldId) -> Result<Tag, SweepError> {
+    let ValueRef::Map(map) = *item else {
         return Err(SweepError::Operation(
             "modeled tag list contains a non-map pair",
         ));

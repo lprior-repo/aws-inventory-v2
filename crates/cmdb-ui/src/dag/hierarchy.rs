@@ -97,7 +97,7 @@ impl Parent {
         }
     }
 
-    fn same(self, a: Key<'_>, b: Key<'_>) -> bool {
+    fn same(self, a: &Key<'_>, b: &Key<'_>) -> bool {
         a.account == b.account
             && match self {
                 Self::Service => a.region == b.region && a.service == b.service,
@@ -233,11 +233,13 @@ fn parent_groups<'a>(
     parent: Parent,
     groups: &mut Vec<Group>,
 ) -> Result<Vec<Entry<'a>>, LayoutError> {
-    let count = children.chunk_by(|a, b| parent.same(a.key, b.key)).count();
+    let count = children
+        .chunk_by(|a, b| parent.same(&a.key, &b.key))
+        .count();
     let mut parents = buffer(count)?;
     reserve(groups, children.len())?;
     children
-        .chunk_by_mut(|a, b| parent.same(a.key, b.key))
+        .chunk_by_mut(|a, b| parent.same(&a.key, &b.key))
         .try_for_each(|chunk| {
             let [width, height] = pack::rectangles(chunk, PADDING)?;
             let first = chunk.first().ok_or(LayoutError::Capacity)?;

@@ -300,7 +300,8 @@ async fn persist_and_drain(
     drains: Vec<Drain<'_>>,
     mode: TerminalMode,
 ) -> Result<Option<Vec<batching::Outcome>>, StoreError> {
-    let Some(mut outcomes) = persist_batch(store, tx, prepared, plan, pending, mode).await? else {
+    let Some(mut outcomes) = persist_batch((store, tx), prepared, plan, pending, mode).await?
+    else {
         return Ok(None);
     };
     for drain in drains {
@@ -317,8 +318,7 @@ async fn persist_and_drain(
 }
 
 async fn persist_batch(
-    store: &PgStore,
-    tx: &mut Transaction<'_, Postgres>,
+    (store, tx): (&PgStore, &mut Transaction<'_, Postgres>),
     prepared: &batching::Prepared<'_>,
     plan: &mut locking::Plan,
     pending: &mut outbox::Pending,
@@ -370,7 +370,7 @@ async fn persist_batch(
         let defer_queue = empty_terminal
             || (run.len() > 1 && run.iter().all(batching::Input::can_group_terminal));
         for input in run {
-            let Some(outcome) = persist_one(store, tx, input, plan, pending, defer_queue).await?
+            let Some(outcome) = persist_one((store, tx), input, plan, pending, defer_queue).await?
             else {
                 return Ok(None);
             };
@@ -430,8 +430,7 @@ fn groupable_page_batch(inputs: &[batching::Input<'_>], copy_min_rows: usize) ->
 }
 
 async fn persist_one(
-    store: &PgStore,
-    tx: &mut Transaction<'_, Postgres>,
+    (store, tx): (&PgStore, &mut Transaction<'_, Postgres>),
     input: &batching::Input<'_>,
     plan: &mut locking::Plan,
     pending: &mut outbox::Pending,

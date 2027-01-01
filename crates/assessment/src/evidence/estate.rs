@@ -167,7 +167,7 @@ fn required_evidence_family(kind: &str) -> Option<EvidenceFamily> {
 
 fn evidence_complete_for_owned(
     incomplete_evidence: &HashMap<String, HashMap<String, IncompleteEvidence>>,
-    stored: Stored<'_>,
+    stored: &Stored<'_>,
 ) -> bool {
     if stored.kind == "AWS::EC2::VPC" {
         return true;
@@ -463,7 +463,7 @@ impl EstateClassifier {
             classify_row_with_rule(stored, catalog, &self.evidence, self.rule)
         };
         let evidence_complete =
-            self.input_verified && evidence_complete_for_owned(&self.incomplete_evidence, stored);
+            self.input_verified && evidence_complete_for_owned(&self.incomplete_evidence, &stored);
         let evidence = self.evidence.provenance(stored, catalog);
         let inner_row_readable =
             row_readable && MapRef::from_bytes(stored.record).is_ok() && !evidence.unresolved_field;

@@ -60,7 +60,17 @@ pub(super) fn bounded_text(text: &str) -> String {
 pub(super) fn rejection(error: SeedError) -> StepOutcome {
     match error {
         SeedError::Rejected { code, message } => StepOutcome::Rejected { code, message },
-        matched_error => StepOutcome::Rejected {
+        matched_error @ (SeedError::Invalid(_)
+        | SeedError::Message(_)
+        | SeedError::ResponseListCount { .. }
+        | SeedError::ResponseListContinuation { .. }
+        | SeedError::ResponseListUnmodeledToken { .. }
+        | SeedError::Io(_)
+        | SeedError::Catalog(_)
+        | SeedError::RuntimeCatalog(_)
+        | SeedError::Record(_)
+        | SeedError::Inventory(_)
+        | SeedError::SdkSetup(_)) => StepOutcome::Rejected {
             code: "SeedError".into(),
             message: bounded_text(&matched_error.to_string()),
         },

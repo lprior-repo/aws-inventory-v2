@@ -135,7 +135,7 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
             return self.append_parent(relation, output, limit);
         }
         if let Some(value) = self.value(relation.source, &relation.source_path)? {
-            return self.append_value(relation, value, output, limit);
+            return self.append_value(relation, &value, output, limit);
         }
         if relation.source_path.is_empty() {
             return Ok(());
@@ -151,19 +151,19 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
             Some(_) => return Ok(()),
             None => root,
         };
-        let mut append = |value| self.append_value(relation, value, output, limit);
+        let mut append = |value| self.append_value(relation, &value, output, limit);
         visit_nested_path(resolved_root, &relation.source_path, &mut append)
     }
 
     fn append_value(
         &self,
         relation: &RelationshipPlan,
-        value: ValueRef<'_>,
+        value: &ValueRef<'_>,
         output: &mut Vec<UnresolvedReference>,
         limit: usize,
     ) -> Result<(), SweepError> {
-        let ValueRef::List(values) = value else {
-            if let Some(text) = text(value, relation.source)? {
+        let ValueRef::List(values) = *value else {
+            if let Some(text) = text(*value, relation.source)? {
                 self.push(relation, &text, output, limit)?;
             }
             return Ok(());

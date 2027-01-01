@@ -246,7 +246,7 @@ pub fn consume<'a>(observations: &[NetworkObservation<'a>]) -> Vec<Assessment<'a
         })
         .collect();
     published.sort_by(|(left, left_subject), (right, right_subject)| {
-        compare_assessments(left, *left_subject, right, *right_subject)
+        compare_assessments(left, left_subject, right, right_subject)
     });
     published.into_iter().map(|(item, _)| item).collect()
 }
@@ -287,13 +287,13 @@ fn compare_reasons(left: &Assessment<'_>, right: &Assessment<'_>) -> Ordering {
 
 fn compare_assessments<'a>(
     left: &Assessment<'a>,
-    left_subject: IdentityKey<'a>,
+    left_subject: &IdentityKey<'a>,
     right: &Assessment<'a>,
-    right_subject: IdentityKey<'a>,
+    right_subject: &IdentityKey<'a>,
 ) -> Ordering {
     left.id()
         .cmp(&right.id())
-        .then_with(|| left_subject.cmp(&right_subject))
+        .then_with(|| left_subject.cmp(right_subject))
         .then_with(|| variant_rank(left).cmp(&variant_rank(right)))
         .then_with(|| compare_reasons(left, right))
 }

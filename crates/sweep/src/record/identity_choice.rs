@@ -112,7 +112,7 @@ pub(super) fn resource_id(
             choose(row, choice, trusted, (context, request), validation)?
         }
         IdentityPlan::CorrelatedKey(fields) => {
-            fields_text(row, fields, trusted, context, request, validation)?
+            fields_text((row, fields), trusted, context, request, validation)?
         }
         IdentityPlan::Arn(_)
         | IdentityPlan::Template(_)
@@ -206,14 +206,13 @@ fn leaf<'a>(
         IdentityLeafPlan::Template(parts) => Ok(Cow::Owned(template_text(row, parts, trusted)?)),
         IdentityLeafPlan::Key(paths) => key_text(row, paths),
         IdentityLeafPlan::Fields(fields) => {
-            fields_text(row, fields, trusted, context, request, validation)
+            fields_text((row, fields), trusted, context, request, validation)
         }
     }
 }
 
 fn fields_text<'a>(
-    row: &'a dyn RecordRead,
-    fields: &[IdentityFieldPlan],
+    (row, fields): (&'a dyn RecordRead, &[IdentityFieldPlan]),
     trusted: Option<&IdentityContext<'_>>,
     context: Option<&'a DiscoveryContext>,
     request: Option<&'a Record>,

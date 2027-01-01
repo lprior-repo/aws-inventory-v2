@@ -277,8 +277,7 @@ pub(super) fn bind_source_associations<'a, 'preview, 'source>(
     visit_source_declarations(
         &input,
         &artifact,
-        &(repository, revision),
-        provenance,
+        (&(repository, revision), provenance),
         &provenance_index,
         &matcher,
     )?;
@@ -291,8 +290,7 @@ pub(super) fn bind_source_associations<'a, 'preview, 'source>(
 fn visit_source_declarations<'a, 'preview, 'source>(
     input: &DeclaredConfigPreviewInput<'a>,
     artifact: &ArtifactFile<'a>,
-    origin: &(&'a str, &'a str),
-    provenance: &[SourceProvenance<'source>],
+    (origin, provenance): (&(&'a str, &'a str), &[SourceProvenance<'source>]),
     index: &ProvenanceIndex<'source>,
     matcher: &AssociationMatcher<'preview, 'a>,
 ) -> Result<(), ConfigComparisonError> {

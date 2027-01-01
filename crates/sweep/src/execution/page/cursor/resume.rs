@@ -51,7 +51,7 @@ fn request_field(
 ) -> Result<Option<input::InputField>, SweepError> {
     let value = tokens::path_value(current, &token.request_path)?;
     value
-        .map(|item_value| tokens::typed(item_value, token.value_type))
+        .map(|item_value| tokens::typed(&item_value, token.value_type))
         .transpose()
         .map(Option::flatten)
         .map(|item_value| {

@@ -251,7 +251,11 @@ fn identifiers(
                 };
                 let names = match emission.identity() {
                     IdentityPlan::MapArn { key, .. } => vec![(key.clone(), false)],
-                    identity => identity_paths(identity)
+                    identity @ (IdentityPlan::Arn(_)
+                    | IdentityPlan::Template(_)
+                    | IdentityPlan::Key(_)
+                    | IdentityPlan::Choice(_)
+                    | IdentityPlan::CorrelatedKey(_)) => identity_paths(identity)
                         .into_iter()
                         .filter_map(|path| {
                             path.last()

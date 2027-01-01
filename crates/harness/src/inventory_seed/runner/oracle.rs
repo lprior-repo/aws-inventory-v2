@@ -202,14 +202,14 @@ pub(super) fn value_path<'a>(
     root: MapRef<'a>,
     path: &[super::super::model::Selector],
 ) -> Result<ValueRef<'a>, SeedError> {
-    select_value(ValueRef::Map(root), path)
+    select_value(&ValueRef::Map(root), path)
 }
 
 pub(super) fn select_value<'a>(
-    root: ValueRef<'a>,
+    root: &ValueRef<'a>,
     path: &[super::super::model::Selector],
 ) -> Result<ValueRef<'a>, SeedError> {
-    optional_value(root, path)?.ok_or(SeedError::Invalid(
+    optional_value(*root, path)?.ok_or(SeedError::Invalid(
         "modeled output field or element is missing",
     ))
 }

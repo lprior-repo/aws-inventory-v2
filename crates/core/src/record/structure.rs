@@ -181,16 +181,17 @@ fn read_item<'a>(
     } else {
         reachability
     };
-    let frame = match d.datatype()? {
-        Type::Array | Type::ArrayIndef => match d.array()? {
+    let found = d.datatype()?;
+    let frame = if matches!(found, Type::Array | Type::ArrayIndef) {
+        match d.array()? {
             Some(n) => Frame::Items(n, resolved_reachability),
             None => Frame::Array,
-        },
-        Type::Map | Type::MapIndef => map_frame(d.map()?, d.position(), resolved_reachability)?,
-        _ => {
-            d.skip()?;
-            return Ok(());
         }
+    } else if matches!(found, Type::Map | Type::MapIndef) {
+        map_frame(d.map()?, d.position(), resolved_reachability)?
+    } else {
+        d.skip()?;
+        return Ok(());
     };
     frames.push(frame)
 }
@@ -199,18 +200,17 @@ fn read_tags(d: &mut Decoder<'_>) -> Result<bool, RecordError> {
     let mut tagged = false;
 
     for _ in 0..d.input().len() {
-        match d.datatype()? {
-            Type::Tag => {
-                d.tag()?;
-                tagged = true;
-            }
-            Type::Break => {
-                return Err(RecordError::Malformed {
-                    offset: d.position(),
-                });
-            }
-            _ => return Ok(tagged),
+        let found = d.datatype()?;
+        if found == Type::Break {
+            return Err(RecordError::Malformed {
+                offset: d.position(),
+            });
         }
+        if found != Type::Tag {
+            return Ok(tagged);
+        }
+        d.tag()?;
+        tagged = true;
     }
     Err(RecordError::Malformed {
         offset: d.position(),

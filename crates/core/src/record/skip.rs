@@ -54,7 +54,22 @@ fn skip_item(d: &mut Decoder<'_>, pending: u64) -> Result<u64, RecordError> {
             indefinite(d)?;
             0
         }
-        _ => {
+        Type::I8
+        | Type::I16
+        | Type::I32
+        | Type::I64
+        | Type::Int
+        | Type::Bool
+        | Type::Null
+        | Type::Undefined
+        | Type::Simple
+        | Type::F16
+        | Type::F32
+        | Type::F64
+        | Type::BytesIndef
+        | Type::StringIndef
+        | Type::Break
+        | Type::Unknown(_) => {
             d.skip()?;
             0
         }
@@ -69,9 +84,10 @@ fn definite_arity(d: &mut Decoder<'_>, found: Type) -> Result<u64, RecordError> 
     let error = RecordError::Malformed {
         offset: d.position(),
     };
-    match found {
-        Type::Array => d.array()?.ok_or(error),
-        _ => d.map()?.and_then(|n| n.checked_mul(2)).ok_or(error),
+    if found == Type::Array {
+        d.array()?.ok_or(error)
+    } else {
+        d.map()?.and_then(|n| n.checked_mul(2)).ok_or(error)
     }
 }
 
@@ -85,21 +101,26 @@ fn skip_group(d: &mut Decoder<'_>, groups: u64) -> Result<u64, RecordError> {
     let offset = d.position();
     header_or_scalar(d)?;
 
-    match found {
-        Type::ArrayIndef | Type::MapIndef => groups.checked_add(1),
-        Type::Break => groups.checked_sub(1),
-        _ => Some(groups),
+    if matches!(found, Type::ArrayIndef | Type::MapIndef) {
+        groups.checked_add(1)
+    } else if found == Type::Break {
+        groups.checked_sub(1)
+    } else {
+        Some(groups)
     }
     .ok_or(RecordError::Malformed { offset })
 }
 
 fn header_or_scalar(d: &mut Decoder<'_>) -> Result<(), RecordError> {
-    match d.datatype()? {
-        Type::Array | Type::ArrayIndef => d.array().map(|_| ()),
-        Type::Map | Type::MapIndef => d.map().map(|_| ()),
-        Type::Tag => d.tag().map(|_| ()),
-
-        _ => d.skip(),
+    let found = d.datatype()?;
+    if matches!(found, Type::Array | Type::ArrayIndef) {
+        d.array().map(|_| ())
+    } else if matches!(found, Type::Map | Type::MapIndef) {
+        d.map().map(|_| ())
+    } else if found == Type::Tag {
+        d.tag().map(|_| ())
+    } else {
+        d.skip()
     }
     .map_err(Into::into)
 }

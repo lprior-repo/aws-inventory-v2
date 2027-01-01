@@ -59,7 +59,18 @@ impl Model {
                     file: file.to_path_buf(),
                     source,
                 },
-                other => other,
+                other @ (Error::DenyList(_)
+                | Error::Model(_)
+                | Error::ModelSource(_)
+                | Error::Report(_)
+                | Error::Io { .. }
+                | Error::UnmatchedEntry { .. }
+                | Error::InvalidModelPath(_)
+                | Error::InvalidInput { .. }
+                | Error::Limit
+                | Error::CountMismatch
+                | Error::ReportMismatch(_)
+                | Error::Formatting(_)) => other,
             })
     }
     pub fn operations<'a>(

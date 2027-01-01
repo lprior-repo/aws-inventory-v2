@@ -128,12 +128,12 @@ fn request(
     let (input_field, target) = field.parts().iter().try_fold(
         (Vec::new(), operation.operation.input()?),
         |(mut path, target), name| {
-            let found = members::member(operation.service, target, name)?;
+            let found = members::member(&operation.service, target, name)?;
             path.push(found.id);
             Ok::<_, SeedError>((path, found.target))
         },
     )?;
-    output::text_target(operation.service, target)?;
+    output::text_target(&operation.service, target)?;
     Ok(PreparedIdentity::Request {
         input_field,
         template,

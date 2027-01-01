@@ -183,11 +183,9 @@ pub(super) fn render_outcome(
         } => render_rows(
             query,
             "complete",
-            columns,
-            rows,
+            (columns, rows),
             provenance,
-            None,
-            ExitCode::SUCCESS,
+            (None, ExitCode::SUCCESS),
         ),
         q03::QueryOutcome::Truncated {
             columns,
@@ -197,11 +195,9 @@ pub(super) fn render_outcome(
         } => render_rows(
             query,
             "truncated",
-            columns,
-            rows,
+            (columns, rows),
             provenance,
-            Some(format!("{reason:?}")),
-            ExitCode::from(2),
+            (Some(format!("{reason:?}")), ExitCode::from(2)),
         ),
         q03::QueryOutcome::Cancelled => Err(LocalQueryCliError::Cancelled),
         q03::QueryOutcome::Rejected(error) => Err(LocalQueryCliError::Rejected(error)),
@@ -212,11 +208,9 @@ pub(super) fn render_outcome(
 fn render_rows(
     query: &q07::ValidatedNamedQuery<'_>,
     status: &str,
-    columns: Vec<q03::ColumnSchema>,
-    rows: Vec<q03::EvalRow>,
+    (columns, rows): (Vec<q03::ColumnSchema>, Vec<q03::EvalRow>),
     provenance: q03::QueryProvenance,
-    truncation: Option<String>,
-    exit_code: ExitCode,
+    (truncation, exit_code): (Option<String>, ExitCode),
 ) -> CliResult {
     let column_names: Vec<&str> = columns.iter().map(|column| column.name.as_str()).collect();
     let values: Vec<Vec<Value>> = rows

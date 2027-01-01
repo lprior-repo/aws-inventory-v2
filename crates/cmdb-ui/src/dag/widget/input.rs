@@ -19,7 +19,7 @@ pub(super) fn handle_event(view: &mut DagView, cx: &mut Cx, event: &Event) {
     let area = view.draw_bg.area();
     match event.hits_with_capture_overload(cx, area, true) {
         Hit::FingerDown(fe) if fe.is_primary_hit() => {
-            press(view, cx, fe.abs, fe.time, fe.digit_id, &area);
+            press(view, cx, (fe.abs, fe.time, fe.digit_id), &area);
         }
         Hit::FingerMove(fe) => moved(view, cx, fe.abs, fe.time),
         Hit::FingerUp(fe) => release(view, cx, &fe),
@@ -50,7 +50,7 @@ pub(super) fn handle_event(view: &mut DagView, cx: &mut Cx, event: &Event) {
     }
 }
 
-fn press(view: &mut DagView, cx: &mut Cx, abs: DVec2, time: f64, digit: DigitId, area: &Area) {
+fn press(view: &mut DagView, cx: &mut Cx, (abs, time, digit): (DVec2, f64, DigitId), area: &Area) {
     view.camera.stop();
     view.drag = Some(DragState {
         start_abs: abs,

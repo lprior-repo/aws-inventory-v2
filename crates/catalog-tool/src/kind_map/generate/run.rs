@@ -34,7 +34,7 @@ fn publish_output(
             return Err("generated kinds differ; run catalog-tool kinds generate --write".into());
         }
         ReportMode::Print => report::write_stdout(&generated.text)?,
-        _ => {}
+        ReportMode::Check => {}
     }
     report::publish(
         &root.join("catalog/aws-kinds-generated.report"),

@@ -6,7 +6,7 @@ pub(super) fn field_path(
     names: &[&str],
 ) -> Result<Vec<FieldId>, SeedError> {
     names.iter().try_fold(Vec::new(), |mut path, name| {
-        let found = member(service, target, name)?;
+        let found = member(&service, target, name)?;
         target = found.target;
         path.push(found.id);
         Ok(path)
@@ -19,12 +19,12 @@ pub(super) fn path_target(
     path: &FieldPath,
 ) -> Result<Target, SeedError> {
     path.parts().iter().try_fold(target, |item_target, name| {
-        Ok(member(service, item_target, name)?.target)
+        Ok(member(&service, item_target, name)?.target)
     })
 }
 
 pub(in crate::inventory_seed) fn member<'a>(
-    service: Service<'a>,
+    service: &Service<'a>,
     target: Target,
     name: &str,
 ) -> Result<Member<'a>, SeedError> {
@@ -50,7 +50,7 @@ pub(in crate::inventory_seed) fn member<'a>(
 }
 
 pub(in crate::inventory_seed) fn is_document(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
 ) -> Result<bool, SeedError> {
     match target {
@@ -69,7 +69,7 @@ pub(in crate::inventory_seed) fn element(
     service: Service<'_>,
     target: Target,
 ) -> Result<Target, SeedError> {
-    if is_document(service, target)? {
+    if is_document(&service, target)? {
         return Ok(target);
     }
     let Target::Shape(index) = target else {

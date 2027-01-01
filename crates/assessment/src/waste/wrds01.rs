@@ -423,7 +423,7 @@ fn classify_with_eligibility(
             };
             threshold_classification(delta, policy.low_cpu_threshold)
         }
-        other => other,
+        other @ (Classification::NotAssessed(_) | Classification::NotEligible) => other,
     }
 }
 

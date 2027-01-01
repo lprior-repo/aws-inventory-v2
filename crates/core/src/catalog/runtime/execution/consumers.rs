@@ -69,7 +69,7 @@ impl Builder<'_, '_, '_> {
             PlanPurpose::TagEndpoint(endpoint) => endpoint.parents.iter().try_for_each(|parent| {
                 self.add(
                     id,
-                    Producer {
+                    &Producer {
                         service: plan.service_name(),
                         operation: &parent.operation,
                         branch: None,
@@ -98,14 +98,18 @@ impl Builder<'_, '_, '_> {
         }
         for binding in bindings() {
             for producer in producers(dependency(&binding.source)?) {
-                self.add(id, producer)?;
+                self.add(id, &producer)?;
             }
         }
         Ok(())
     }
 
-    fn add(&mut self, consumer: PlanId, producer: Producer<'_>) -> Result<(), ExecutionIndexError> {
-        let plan = self.stages.resolve(self.catalog, producer)?;
+    fn add(
+        &mut self,
+        consumer: PlanId,
+        producer: &Producer<'_>,
+    ) -> Result<(), ExecutionIndexError> {
+        let plan = self.stages.resolve(self.catalog, *producer)?;
         self.reserve_link()?;
         match producer.branch {
             Some(branch) => {

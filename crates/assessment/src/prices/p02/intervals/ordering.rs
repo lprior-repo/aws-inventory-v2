@@ -1305,7 +1305,6 @@ fn sweep(
 ) -> Cutover {
     #[cfg(inventory_verus)]
     let initial_rates: Ghost<Seq<IndexedRate>> = verus_exec_expr!(Ghost(rates@));
-    let mut next = 0usize;
     #[cfg(inventory_verus)]
     proof! {
         empty_summary(group@, slots@, 0, slots.len() as int);
@@ -1321,7 +1320,7 @@ fn sweep(
             indexed ==> dates_exact(group@, rates@, next as int, 0),
         decreases group.len() - next,
     ))]
-    while next < group.len() {
+    for next in 0..group.len() {
         #[cfg(inventory_verus)]
         let before: Ghost<Seq<IndexedRate>> = verus_exec_expr!(Ghost(rates@));
         let result = insert_rate(group, slots, rates, indexed, next);
@@ -1337,10 +1336,9 @@ fn sweep(
                     && #[trigger] same_date_conflict(group@, j, false));
             }
         }
-        match result {
-            Cutover::Done => next = next.saturating_add(1),
-            error => return error,
-        }
+        let Cutover::Done = result else {
+            return result;
+        };
     }
     #[cfg(inventory_verus)]
     proof! {

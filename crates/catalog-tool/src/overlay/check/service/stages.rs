@@ -26,7 +26,18 @@ fn source(binding: &Binding) -> &Binding {
             binding: matched_binding,
             ..
         } => matched_binding,
-        _ => binding,
+        Binding::Context { .. }
+        | Binding::FromBranch { .. }
+        | Binding::ContextFromBranch { .. }
+        | Binding::From { .. }
+        | Binding::FromArn { .. }
+        | Binding::FromUrl { .. }
+        | Binding::FromService { .. }
+        | Binding::FromAny(_)
+        | Binding::Account
+        | Binding::AccountList
+        | Binding::Region
+        | Binding::RegionList => binding,
     }
 }
 
@@ -144,7 +155,12 @@ fn add_parents<'a>(
             operation: next_operation,
             ..
         } => add(plans, next_operation.as_str(), parents),
-        _ => {}
+        Binding::FromService { .. }
+        | Binding::Transformed { .. }
+        | Binding::Account
+        | Binding::AccountList
+        | Binding::Region
+        | Binding::RegionList => {}
     }
 }
 

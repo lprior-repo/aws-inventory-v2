@@ -235,7 +235,7 @@ async fn drive(
     let plan = plan::plan(&workspace, args)?;
     let coverage =
         e2e::verify::Coverage::load(&args.catalog, &plan.seeds, &plan.recipes).map_err(text)?;
-    let baseline = prepare_baseline(args, &plan, stack, work, admin, cancel).await?;
+    let baseline = prepare_baseline(args, (&plan, stack), work, admin, cancel).await?;
     let counts = tokio::select! {
         biased;
         () = cancel.cancelled() => return Err("benchmark cancelled during seed".into()),
@@ -258,8 +258,7 @@ async fn drive(
 
 async fn prepare_baseline(
     args: &SweepArgs,
-    plan: &plan::Plan,
-    stack: &Stack,
+    (plan, stack): (&plan::Plan, &Stack),
     work: &Path,
     admin: &str,
     cancel: &CancellationToken,
@@ -268,7 +267,7 @@ async fn prepare_baseline(
     let outcome = async {
         server::enforce_synchronous_commit(admin, database.name()).await?;
         if uses_regional_emulators(args) {
-            collect_regional_baseline(args, plan, stack, &database, work, cancel).await?;
+            collect_regional_baseline(args, plan, (stack, &database), work, cancel).await?;
         } else {
             let command = collector_command(args, plan, stack, &database, None, None);
             collector::sweep_target(
@@ -291,8 +290,7 @@ async fn prepare_baseline(
 async fn collect_regional_baseline(
     args: &SweepArgs,
     plan: &plan::Plan,
-    stack: &Stack,
-    database: &TestDatabase,
+    (stack, database): (&Stack, &TestDatabase),
     work: &Path,
     cancel: &CancellationToken,
 ) -> Result<(), String> {

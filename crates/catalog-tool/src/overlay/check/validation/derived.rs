@@ -57,7 +57,7 @@ fn expansion<'a>(
                 .and_then(plans::model::target)?;
             Some((plans::model::name(list_id), identifiers))
         }
-        _ => None,
+        plans::Expansion::Modeled { .. } | plans::Expansion::NeedsOverlay(_) => None,
     }
 }
 

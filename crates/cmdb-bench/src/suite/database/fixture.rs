@@ -26,20 +26,30 @@ pub(super) struct FixtureSetup {
     pub validation_ns: u64,
 }
 
+fn write_config(case: &Case) -> SuiteResult<PgWriteConfig> {
+    Ok(match case {
+        Case::Write(write_case) => PgWriteConfig::new(u32::from(write_case.pool))?
+            .with_copy_min_rows(
+                NonZeroUsize::new(usize::from(write_case.copy_min_rows))
+                    .ok_or("zero COPY threshold")?,
+            ),
+        Case::Grouped { .. }
+        | Case::Read(_)
+        | Case::Export(_)
+        | Case::Ready(_)
+        | Case::ReadyCurrent(_)
+        | Case::Retirement(_)
+        | Case::Overlap(_) => PgWriteConfig::default(),
+    })
+}
+
 impl Fixture {
     pub async fn create(
         case: &Case,
         catalog: &RuntimeCatalog<'_>,
         database: &TestDatabase,
     ) -> SuiteResult<Self> {
-        let config = match case {
-            Case::Write(write_case) => PgWriteConfig::new(u32::from(write_case.pool))?
-                .with_copy_min_rows(
-                    NonZeroUsize::new(usize::from(write_case.copy_min_rows))
-                        .ok_or("zero COPY threshold")?,
-                ),
-            _ => PgWriteConfig::default(),
-        };
+        let config = write_config(case)?;
         let url = DatabaseUrl::parse(database.url())?;
         let (store, registry_ns, schema_ns) = if matches!(case, Case::ReadyCurrent(_)) {
             let started = std::time::Instant::now();

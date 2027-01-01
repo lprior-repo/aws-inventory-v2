@@ -1302,7 +1302,10 @@ fn proven_priced_quantity(
 ) -> Result<i128, Classification> {
     match classify_with_rate(check, evidence, Some(1)) {
         Classification::Priced { monthly_savings } => Ok(monthly_savings),
-        other => Err(other),
+        other @ (Classification::HygieneOnly
+        | Classification::BelowThreshold { .. }
+        | Classification::NotEligible
+        | Classification::NotAssessed(_)) => Err(other),
     }
 }
 
@@ -1513,7 +1516,10 @@ impl<'a> SavingsCandidate<'a> {
                 Classification::Priced { .. } => {
                     Classification::NotAssessed(NotAssessedReason::PriceUnavailable)
                 }
-                classification => classification,
+                classification @ (Classification::HygieneOnly
+                | Classification::BelowThreshold { .. }
+                | Classification::NotEligible
+                | Classification::NotAssessed(_)) => classification,
             }
         } else {
             outcome.classification()

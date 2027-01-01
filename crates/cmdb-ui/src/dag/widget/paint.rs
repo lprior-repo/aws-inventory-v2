@@ -62,7 +62,7 @@ fn as_f32(value: f64) -> f32 {
     f32_of(value)
 }
 
-fn grown_rect(geometry: NodeGeometry, by: f64) -> Rect {
+fn grown_rect(geometry: &NodeGeometry, by: f64) -> Rect {
     Rect {
         pos: dvec2(f64::from(geometry.x) - by, f64::from(geometry.y) - by),
         size: dvec2(
@@ -523,7 +523,7 @@ impl DagView {
         let [tr, tg, tb] = rgb(RECENT_RING);
         self.draw_shape(
             cx,
-            grown_rect(geometry, outer),
+            grown_rect(&geometry, outer),
             vec4(tr, tg, tb, 1.0),
             vec4(0.0, 0.0, 0.0, 0.0),
             0.0,
@@ -532,7 +532,7 @@ impl DagView {
         let [cr, cg, cb] = rgb(CANVAS);
         self.draw_shape(
             cx,
-            grown_rect(geometry, RECENT_RING_GAP),
+            grown_rect(&geometry, RECENT_RING_GAP),
             vec4(cr, cg, cb, 1.0),
             vec4(0.0, 0.0, 0.0, 0.0),
             0.0,

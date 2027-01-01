@@ -51,7 +51,19 @@ pub(super) fn resolve_database_source(
 pub(super) fn redact_database_error(error: SqlError) -> anyhow::Error {
     match error {
         SqlError::Database(_) => anyhow::anyhow!("PostgreSQL operation failed"),
-        other => other.into(),
+        SqlError::QueryDenied(_)
+        | SqlError::ResultTooLarge { .. }
+        | SqlError::UnsupportedType { .. }
+        | SqlError::ReaderRequired
+        | SqlError::SettingRequired { .. }
+        | SqlError::InvalidUrl
+        | SqlError::UnsupportedServerVersion
+        | SqlError::InvalidBounds
+        | SqlError::Cancelled
+        | SqlError::Timeout
+        | SqlError::StatementTimeout
+        | SqlError::InvalidValue(_)
+        | SqlError::Allocation => error.into(),
     }
 }
 

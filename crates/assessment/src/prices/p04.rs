@@ -542,7 +542,9 @@ fn map_item_pricing_error(error: ItemPricingError) -> Ec2PriceError {
         ItemPricingError::Calculation(calculation_error) => {
             Ec2PriceError::Tier(TieredPriceError::Price(calculation_error))
         }
-        _ => Ec2PriceError::Unpriced,
+        ItemPricingError::Selection(_)
+        | ItemPricingError::ProgressiveTierTotalRequired
+        | ItemPricingError::UnsupportedRate => Ec2PriceError::Unpriced,
     }
 }
 

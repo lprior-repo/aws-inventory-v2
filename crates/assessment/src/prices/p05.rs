@@ -187,8 +187,7 @@ pub fn price_storage<'a>(
         index,
         query,
         inputs.capacity,
-        inputs.provisioned_iops,
-        inputs.provisioned_throughput,
+        (inputs.provisioned_iops, inputs.provisioned_throughput),
         inputs.inclusions,
     )?;
     validate_component_currencies(&components, query.currency)?;
@@ -293,16 +292,14 @@ fn price_components<'a>(
     index: &'a PriceIndex,
     query: StorageQuery<'_>,
     capacity: UsageQuantity,
-    provisioned_iops: UsageQuantity,
-    provisioned_throughput: UsageQuantity,
+    (provisioned_iops, provisioned_throughput): (UsageQuantity, UsageQuantity),
     inclusions: StorageInclusions<'_>,
 ) -> Result<StorageComponents<'a>, StoragePricingError> {
     let (capacity_interval, capacity_price) = price_component(
         index,
         query,
         query.capacity_sku,
-        query.capacity_dimensions,
-        query.capacity_dimension,
+        (query.capacity_dimensions, query.capacity_dimension),
         capacity,
     )?;
     let excess_iops = decision::excess_units(
@@ -322,8 +319,7 @@ fn price_components<'a>(
         index,
         query,
         query.iops_sku,
-        query.iops_dimensions,
-        query.iops_dimension,
+        (query.iops_dimensions, query.iops_dimension),
         iops_quantity,
     )?;
     let throughput_quantity = UsageQuantity::new(
@@ -335,8 +331,7 @@ fn price_components<'a>(
         index,
         query,
         query.throughput_sku,
-        query.throughput_dimensions,
-        query.throughput_dimension,
+        (query.throughput_dimensions, query.throughput_dimension),
         throughput_quantity,
     )?;
     if capacity_interval != iops_interval || capacity_interval != throughput_interval {
@@ -354,8 +349,7 @@ fn price_component<'a>(
     index: &'a PriceIndex,
     query: StorageQuery<'_>,
     sku: &str,
-    dimensions: &[(&str, &str)],
-    dimension_code: &str,
+    (dimensions, dimension_code): (&[(&str, &str)], &str),
     quantity: UsageQuantity,
 ) -> Result<((PriceInstant, Option<PriceInstant>), TieredPrice<'a>), StoragePricingError> {
     let offer = selected_offer(index, sku, dimensions)?;

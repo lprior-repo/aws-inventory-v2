@@ -280,20 +280,39 @@ impl AccountRunner for PgRunner<'_, '_> {
 }
 
 const fn sweep_failure_code(error: &SweepError) -> &'static str {
-    match error {
-        SweepError::WorkerPanicked => "account_worker_panicked",
-        SweepError::WorkerStart(_) => "account_worker_start_failed",
-        SweepError::ShutdownIncomplete { .. } => "shutdown_deadline_leases_may_remain",
-        SweepError::InvalidConfig(_)
-        | SweepError::InvalidIdleTimeout { .. }
-        | SweepError::InvalidPoolIdlePerHost { .. } => "sweep_configuration",
-        SweepError::Store(StoreError::FleetLeaseLost) => "fleet_lease_lost",
-        SweepError::Store(_) => "sweep_store_failed",
-        SweepError::Api(_) => "sweep_api_failed",
-        SweepError::Catalog(_) | SweepError::Model(_) => "sweep_catalog_failed",
-        SweepError::Record(_) | SweepError::Build(_) => "sweep_record_failed",
-        _ => "sweep_failed",
+    if matches!(error, SweepError::WorkerPanicked) {
+        return "account_worker_panicked";
     }
+    if matches!(error, SweepError::WorkerStart(_)) {
+        return "account_worker_start_failed";
+    }
+    if matches!(error, SweepError::ShutdownIncomplete { .. }) {
+        return "shutdown_deadline_leases_may_remain";
+    }
+    if matches!(
+        error,
+        SweepError::InvalidConfig(_)
+            | SweepError::InvalidIdleTimeout { .. }
+            | SweepError::InvalidPoolIdlePerHost { .. }
+    ) {
+        return "sweep_configuration";
+    }
+    if matches!(error, SweepError::Store(StoreError::FleetLeaseLost)) {
+        return "fleet_lease_lost";
+    }
+    if matches!(error, SweepError::Store(_)) {
+        return "sweep_store_failed";
+    }
+    if matches!(error, SweepError::Api(_)) {
+        return "sweep_api_failed";
+    }
+    if matches!(error, SweepError::Catalog(_) | SweepError::Model(_)) {
+        return "sweep_catalog_failed";
+    }
+    if matches!(error, SweepError::Record(_) | SweepError::Build(_)) {
+        return "sweep_record_failed";
+    }
+    "sweep_failed"
 }
 
 fn recover_poisoned<T>(locked: LockResult<T>) -> T {
@@ -401,16 +420,16 @@ async fn claim_account_run(
 }
 
 fn store_failure(error: StoreError) -> RunFailure {
-    match error {
-        StoreError::FleetLeaseLost => RunFailure::failed("fleet_lease_lost"),
-        StoreError::FleetContractMismatch => RunFailure {
+    if matches!(error, StoreError::FleetLeaseLost) {
+        RunFailure::failed("fleet_lease_lost")
+    } else if matches!(error, StoreError::FleetContractMismatch) {
+        RunFailure {
             outcome: Outcome::ContractMismatch,
             code: "pending_account_contract_changed",
-        },
-        _ => {
-            tracing::warn!(%error, "fleet store operation failed");
-            RunFailure::failed("fleet_store")
         }
+    } else {
+        tracing::warn!(%error, "fleet store operation failed");
+        RunFailure::failed("fleet_store")
     }
 }
 

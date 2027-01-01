@@ -39,7 +39,24 @@ const fn gate(reason: QueryReason) -> Option<Gate> {
     match reason {
         QueryReason::NotSwept => Some(Gate::NotSwept),
         QueryReason::CoverageIncomplete => Some(Gate::CoverageIncomplete),
-        _ => None,
+        QueryReason::UnknownId
+        | QueryReason::UnknownName
+        | QueryReason::InvalidId
+        | QueryReason::DatabaseRequired
+        | QueryReason::InvalidFilter
+        | QueryReason::UnsupportedSchema
+        | QueryReason::DbUnavailable
+        | QueryReason::CatalogMismatch
+        | QueryReason::TooManyScopes
+        | QueryReason::SnapshotExpired
+        | QueryReason::TooManyRows
+        | QueryReason::TooLarge
+        | QueryReason::Timeout
+        | QueryReason::ResultTooLarge
+        | QueryReason::Rejected
+        | QueryReason::Unavailable
+        | QueryReason::Cancelled
+        | QueryReason::InvalidStoredData => None,
     }
 }
 
@@ -144,13 +161,13 @@ async fn entry(
         Ok(resolved_answer) => {
             match decision::query_entry(None, true, Some(RunOutcome::Complete)) {
                 Entry::Answer => Ok(resolved_answer),
-                other => Err(other),
+                other @ (Entry::Withhold(_) | Entry::Refuse(_) | Entry::Fail) => Err(other),
             }
         }
         Err(reason) if !capture_fits(reason) => Err(decision::query_entry(None, false, None)),
         Err(reason) => match decision::query_entry(None, true, Some(run_outcome(reason))) {
             Entry::Fail => anyhow::bail!("Q{}: the library run failed: {reason}", target.id),
-            entry => Err(entry),
+            entry @ (Entry::Answer | Entry::Withhold(_) | Entry::Refuse(_)) => Err(entry),
         },
     })
 }

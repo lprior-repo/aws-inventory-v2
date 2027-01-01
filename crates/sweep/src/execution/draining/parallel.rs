@@ -46,7 +46,13 @@ pub(super) async fn run(
         .await
     } else {
         tokio::task::block_in_place(|| {
-            scoped(context, sweep, budget, exhausted, &owned, &widths, &handle)
+            scoped(
+                context,
+                sweep,
+                (budget, exhausted),
+                (&owned, &widths),
+                &handle,
+            )
         })
     };
     let release = stream::iter(&owned)
@@ -140,10 +146,8 @@ fn widths(max_in_flight: usize, workers: usize) -> Result<Vec<usize>, SweepError
 fn scoped(
     context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
     sweep: &SweepId,
-    budget: SliceBudget,
-    exhausted: &std::sync::atomic::AtomicBool,
-    owned: &[admission::Owned],
-    widths: &[usize],
+    (budget, exhausted): (SliceBudget, &std::sync::atomic::AtomicBool),
+    (owned, widths): (&[admission::Owned], &[usize]),
     handle: &tokio::runtime::Handle,
 ) -> Result<SweepSummary, SweepError> {
     let executor = context.bootstrap.executor;

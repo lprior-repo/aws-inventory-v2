@@ -169,17 +169,21 @@ fn process_models(
     accumulation: &mut Accumulation,
 ) -> Result<(), CheckError> {
     for ((name, value), model) in values.iter().zip(models) {
-        process_model(name, value, model, overlays, deny, vocabulary, accumulation)?;
+        process_model(
+            (name, value),
+            model,
+            (overlays, deny),
+            vocabulary,
+            accumulation,
+        )?;
     }
     Ok(())
 }
 
 fn process_model(
-    service_name: &str,
-    value: &Value,
+    (service_name, value): (&str, &Value),
     model: &Model<'_>,
-    overlays: &[crate::overlay::ServiceOverlay],
-    deny: &DenyList<'_>,
+    (overlays, deny): (&[crate::overlay::ServiceOverlay], &DenyList<'_>),
     vocabulary: &plans::Vocabulary,
     accumulation: &mut Accumulation,
 ) -> Result<(), CheckError> {
@@ -187,9 +191,7 @@ fn process_model(
     let overlay = overlays.iter().find(|item| item.service() == service_name);
     if let Some(present_overlay) = overlay {
         review_service(
-            present_overlay,
-            model,
-            &facts,
+            (present_overlay, model, &facts),
             deny,
             vocabulary,
             accumulation,
@@ -201,9 +203,11 @@ fn process_model(
 }
 
 fn review_service(
-    overlay: &crate::overlay::ServiceOverlay,
-    model: &Model<'_>,
-    facts: &std::collections::BTreeMap<String, Class>,
+    (overlay, model, facts): (
+        &crate::overlay::ServiceOverlay,
+        &Model<'_>,
+        &std::collections::BTreeMap<String, Class>,
+    ),
     deny: &DenyList<'_>,
     vocabulary: &plans::Vocabulary,
     accumulation: &mut Accumulation,

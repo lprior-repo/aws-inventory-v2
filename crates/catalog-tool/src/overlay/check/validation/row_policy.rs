@@ -20,12 +20,10 @@ pub(super) fn validate(
     violations: &mut Vec<Violation>,
 ) {
     let valid = valid_policy(
-        operation,
-        &overlay.row_policy,
+        (operation, &overlay.row_policy),
         overlay,
         model,
-        vocabulary,
-        overlays,
+        (vocabulary, overlays),
         overlay.bind.values().chain(
             overlay
                 .branches
@@ -43,12 +41,10 @@ pub(super) fn validate(
             });
             consistent_parent
                 && valid_policy(
-                    operation,
-                    policy,
+                    (operation, policy),
                     overlay,
                     model,
-                    vocabulary,
-                    overlays,
+                    (vocabulary, overlays),
                     overlay.bind.values().chain(branch.bind.values()),
                 )
         })
@@ -65,12 +61,10 @@ pub(super) fn validate(
 }
 
 fn valid_policy<'a>(
-    operation: &str,
-    policy: &RowPolicy,
+    (operation, policy): (&str, &RowPolicy),
     overlay: &OperationOverlay,
     model: &Model<'_>,
-    vocabulary: &Vocabulary,
-    overlays: &BTreeMap<String, OperationOverlay>,
+    (vocabulary, overlays): (&Vocabulary, &BTreeMap<String, OperationOverlay>),
     mut bindings: impl Iterator<Item = &'a Binding>,
 ) -> bool {
     if policy.owned.is_none() && policy.assertions.is_empty() && policy.child.is_none() {

@@ -231,11 +231,9 @@ fn timestamp_unit(logical: Option<&LogicalType>, converted: ConvertedType) -> Op
             }
         }
         Some(_) => None,
-        None => match converted {
-            ConvertedType::TIMESTAMP_MILLIS => Some(TimeUnit::Millis),
-            ConvertedType::TIMESTAMP_MICROS => Some(TimeUnit::Micros),
-            _ => None,
-        },
+        None if converted == ConvertedType::TIMESTAMP_MILLIS => Some(TimeUnit::Millis),
+        None if converted == ConvertedType::TIMESTAMP_MICROS => Some(TimeUnit::Micros),
+        None => None,
     }
 }
 

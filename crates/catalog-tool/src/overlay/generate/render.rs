@@ -222,7 +222,10 @@ fn identity(
             }
             output.append("]\n")
         }
-        _ => Err(invalid("unsupported generated identity")),
+        Identity::Template(_)
+        | Identity::Choice(_)
+        | Identity::CorrelatedKey(_)
+        | Identity::MapArn { .. } => Err(invalid("unsupported generated identity")),
     }
 }
 
@@ -242,7 +245,9 @@ fn paginator(
             output.line("input", pair.input.as_str())?;
             output.line("output", pair.output.as_str())
         }
-        _ => Err(invalid("unsupported generated paginator")),
+        Paginator::Token(_) | Paginator::Tokens { .. } | Paginator::LastListItem { .. } => {
+            Err(invalid("unsupported generated paginator"))
+        }
     }
 }
 
@@ -263,7 +268,18 @@ fn bindings(output: &mut Output, name: &str, entry: &OperationOverlay) -> Result
             }
             crate::overlay::Binding::Account => output.append("account = true")?,
             crate::overlay::Binding::Region => output.append("region = true")?,
-            _ => return Err(invalid("unsupported generated binding")),
+            crate::overlay::Binding::Context { .. }
+            | crate::overlay::Binding::FromBranch { .. }
+            | crate::overlay::Binding::ContextFromBranch { .. }
+            | crate::overlay::Binding::FromArn { .. }
+            | crate::overlay::Binding::FromUrl { .. }
+            | crate::overlay::Binding::FromService { .. }
+            | crate::overlay::Binding::FromAny(_)
+            | crate::overlay::Binding::Transformed { .. }
+            | crate::overlay::Binding::AccountList
+            | crate::overlay::Binding::RegionList => {
+                return Err(invalid("unsupported generated binding"));
+            }
         }
         output.append(" }\n")
     })

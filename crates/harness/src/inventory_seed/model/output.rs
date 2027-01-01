@@ -12,11 +12,11 @@ pub(in crate::inventory_seed) fn output_path(
     target: Target,
     path: &FieldPath,
 ) -> Result<Vec<Selector>, SeedError> {
-    resolve_path(service, target, path).map(|(item_path, _)| item_path)
+    resolve_path(&service, target, path).map(|(item_path, _)| item_path)
 }
 
 fn resolve_path(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     path: &FieldPath,
 ) -> Result<(Vec<Selector>, Target), SeedError> {
@@ -35,8 +35,8 @@ pub(super) fn text_path(
     target: Target,
     path: &FieldPath,
 ) -> Result<Vec<Selector>, SeedError> {
-    let (resolved_path, resolved_target) = resolve_path(service, target, path)?;
-    text_target(service, resolved_target)?;
+    let (resolved_path, resolved_target) = resolve_path(&service, target, path)?;
+    text_target(&service, resolved_target)?;
     Ok(resolved_path)
 }
 
@@ -45,7 +45,7 @@ pub(super) fn list_path(
     target: Target,
     path: &FieldPath,
 ) -> Result<(Vec<Selector>, Target), SeedError> {
-    let (resolved_path, resolved_target) = resolve_path(service, target, path)?;
+    let (resolved_path, resolved_target) = resolve_path(&service, target, path)?;
     let missing = SeedError::Invalid("seed response identity path must select a modeled list");
     let Target::Shape(index) = resolved_target else {
         return Err(missing);
@@ -59,7 +59,7 @@ pub(super) fn list_path(
     Ok((resolved_path, shape.element()?.ok_or(missing)?))
 }
 
-pub(super) fn text_target(service: Service<'_>, target: Target) -> Result<(), SeedError> {
+pub(super) fn text_target(service: &Service<'_>, target: Target) -> Result<(), SeedError> {
     let kind = match target {
         Target::Prelude(kind) => kind,
         Target::Shape(index) => service
@@ -77,7 +77,7 @@ pub(super) fn text_target(service: Service<'_>, target: Target) -> Result<(), Se
 }
 
 pub(super) fn select_target(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     part: &str,
 ) -> Result<(Selector, Target), SeedError> {

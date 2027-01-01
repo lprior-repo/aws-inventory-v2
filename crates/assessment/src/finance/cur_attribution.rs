@@ -181,8 +181,7 @@ pub fn attribute_reconciliation_with_inventory<'bill, 'line, 'data, 'scope>(
         bill,
         graph,
         index,
-        Some(inventory),
-        &Some(freshness),
+        (Some(inventory), &Some(freshness)),
         &service_kinds,
     )
 }
@@ -197,15 +196,14 @@ pub fn attribute_reconciliation<'bill, 'line, 'data, 'scope>(
         return Err(AttributionError::GraphIndexMismatch);
     }
     let service_kinds = CatalogServiceKindIndex::from_catalog(catalog)?;
-    attribute_with_index(bill, graph, index, None, &None, &service_kinds)
+    attribute_with_index(bill, graph, index, (None, &None), &service_kinds)
 }
 
 fn attribute_with_index<'bill, 'line, 'data, 'scope>(
     bill: &'bill BillReconciliation<'bill, 'line>,
     graph: &CanonicalGraph<'data>,
     index: &NeighborhoodAssessmentIndex<'_, 'data, 'scope>,
-    inventory: Option<&CompleteInventory<'_>>,
-    freshness: &Option<InventoryFreshness>,
+    (inventory, freshness): (Option<&CompleteInventory<'_>>, &Option<InventoryFreshness>),
     service_kinds: &CatalogServiceKindIndex<'_>,
 ) -> Result<AttributionReport<'bill, 'line, 'data>, AttributionError> {
     let mut contributions = crate::try_vec_exact(
@@ -219,8 +217,7 @@ fn attribute_with_index<'bill, 'line, 'data, 'scope>(
             service_kinds,
             graph,
             index,
-            inventory,
-            freshness,
+            (inventory, freshness),
         )?;
         if matches!(attribution, Attribution::Matched(_)) {
             matched_count = matched_count.saturating_add(1);
@@ -246,8 +243,7 @@ fn attribute_one<'data, 'scope>(
     service_kinds: &CatalogServiceKindIndex<'_>,
     graph: &CanonicalGraph<'data>,
     index: &NeighborhoodAssessmentIndex<'_, 'data, 'scope>,
-    inventory: Option<&CompleteInventory<'_>>,
-    freshness: &Option<InventoryFreshness>,
+    (inventory, freshness): (Option<&CompleteInventory<'_>>, &Option<InventoryFreshness>),
 ) -> Result<Attribution<'data>, AttributionError> {
     let identity = normalize_cur_line(contribution.source_line().normalized());
     let key = match identity {

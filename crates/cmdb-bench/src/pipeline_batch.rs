@@ -182,17 +182,15 @@ async fn prepare_pages(
     leases
         .into_iter()
         .enumerate()
-        .map(|(index, lease)| build_page(workload, plan, offset, size, round, index, lease))
+        .map(|(index, lease)| build_page(workload, plan, (offset, size), (round, index), lease))
         .collect::<BenchResult<Vec<_>>>()
 }
 
 fn build_page(
     workload: &BatchWorkload,
     plan: &inventory_core::catalog::runtime::CallablePlan<'_>,
-    offset: usize,
-    size: usize,
-    round: usize,
-    index: usize,
+    (offset, size): (usize, usize),
+    (round, index): (usize, usize),
     lease: inventory_engine::inventory::WorkLease,
 ) -> BenchResult<BatchCommit> {
     let page_index = round

@@ -174,9 +174,11 @@ fn append_candidate(
     }
     match child.purpose() {
         PlanPurpose::Enumeration => {
-            append_enumeration(context, child, row, budget, children, expected)
+            append_enumeration(context, child, row, budget, (children, expected))
         }
-        PlanPurpose::TagEndpoint(_) => append_tags(context, child, row, budget, children, expected),
+        PlanPurpose::TagEndpoint(_) => {
+            append_tags(context, child, row, budget, (children, expected))
+        }
         PlanPurpose::AccountIdentity { .. }
         | PlanPurpose::RegionDiscovery { .. }
         | PlanPurpose::EndpointDiscovery => Ok(()),
@@ -188,8 +190,7 @@ fn append_enumeration(
     child: &CallablePlan<'_>,
     row: &BoundRow<'_>,
     budget: &mut PageContextBudget,
-    children: &mut Vec<WorkSpec>,
-    expected: &mut Vec<ScopeKey>,
+    (children, expected): (&mut Vec<WorkSpec>, &mut Vec<ScopeKey>),
 ) -> Result<(), SweepError> {
     for branch in branches_or_none(child) {
         let expected_scope = enumeration::expected_scope_for_row(
@@ -228,8 +229,7 @@ fn append_tags(
     child: &CallablePlan<'_>,
     row: &BoundRow<'_>,
     budget: &mut PageContextBudget,
-    children: &mut Vec<WorkSpec>,
-    expected: &mut Vec<ScopeKey>,
+    (children, expected): (&mut Vec<WorkSpec>, &mut Vec<ScopeKey>),
 ) -> Result<(), SweepError> {
     if row.observation.is_none() {
         return Ok(());

@@ -457,8 +457,8 @@ impl<'index, 'data, 'scope> EdgeIndex<'index, 'data, 'scope> {
     #[must_use]
     pub fn reference_state(&self, endpoint: Endpoint<'_>) -> ReferenceState {
         merge_endpoint_reference_states(
-            offset_state(&self.forward_offsets, endpoint),
-            offset_state(&self.reverse_offsets, endpoint),
+            offset_state(&self.forward_offsets, &endpoint),
+            offset_state(&self.reverse_offsets, &endpoint),
         )
     }
 
@@ -486,7 +486,7 @@ impl<'index, 'data, 'scope> EdgeIndex<'index, 'data, 'scope> {
         Neighborhood {
             forward,
             reverse: self.reverse(endpoint),
-            reference_state: self.reference_state_for_neighborhood(endpoint, scope),
+            reference_state: self.reference_state_for_neighborhood(&endpoint, scope),
             scope_outcomes: scope.map(|item_scope| item_scope.outcomes),
             scope_source: scope.and_then(|item_scope| item_scope.source),
             authority: scope.and_then(|item_scope| item_scope.authority),
@@ -498,7 +498,7 @@ impl<'index, 'data, 'scope> EdgeIndex<'index, 'data, 'scope> {
 
     fn reference_state_for_neighborhood(
         &self,
-        endpoint: Endpoint<'_>,
+        endpoint: &Endpoint<'_>,
         scope: Option<&IndexedScope<'scope, 'data>>,
     ) -> ReferenceState {
         let forward = offset_state(&self.forward_offsets, endpoint);
@@ -1018,8 +1018,8 @@ fn merge_reference_state(left: ReferenceState, right: ReferenceState) -> Referen
     }
 }
 
-fn offset_state(offsets: &[EndpointOffset<'_>], endpoint: Endpoint<'_>) -> Option<ReferenceState> {
-    let Ok(index) = offsets.binary_search_by(|(key, _, _)| endpoint_order(key, &endpoint)) else {
+fn offset_state(offsets: &[EndpointOffset<'_>], endpoint: &Endpoint<'_>) -> Option<ReferenceState> {
+    let Ok(index) = offsets.binary_search_by(|(key, _, _)| endpoint_order(key, endpoint)) else {
         return None;
     };
     offsets.get(index).map(|(_, _, state)| *state)

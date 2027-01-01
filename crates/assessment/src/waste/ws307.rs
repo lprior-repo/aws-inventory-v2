@@ -135,40 +135,23 @@ pub struct Observation<'a> {
     pub observed_at_ms: u64,
 }
 
-pub fn assess_observation(
-    log: &mut FindingLog,
-    observation: Observation<'_>,
-) -> Result<RecordedAssessment, FactError> {
-    if observation.resource.kind.as_str() != observation.check.policy().eligible_kind {
-        return Ok(RecordedAssessment {
-            check: observation.check,
-            classification: Classification::NotEligible,
-            economic_effect: EconomicEffect::NoEconomicClaim(
-                NoEconomicClaimReason::NoVerifiedOpportunity,
-            ),
-            finding: None,
-        });
-    }
-    let result = match observation.evidence {
+fn assess_evidence(observation: &Observation<'_>) -> DecisionAssessment {
+    let ineligible = DecisionAssessment {
+        classification: Classification::NotEligible,
+        economic_effect: EconomicEffect::NoEconomicClaim(
+            NoEconomicClaimReason::NoVerifiedOpportunity,
+        ),
+    };
+    match observation.evidence {
         Evidence::AnalyticsExport(_)
             if observation.check != CheckId::UnconsumedAnalyticsExports =>
         {
-            DecisionAssessment {
-                classification: Classification::NotEligible,
-                economic_effect: EconomicEffect::NoEconomicClaim(
-                    NoEconomicClaimReason::NoVerifiedOpportunity,
-                ),
-            }
+            ineligible
         }
         Evidence::InventoryDestination(_)
             if observation.check != CheckId::EmptyInventoryDestination =>
         {
-            DecisionAssessment {
-                classification: Classification::NotEligible,
-                economic_effect: EconomicEffect::NoEconomicClaim(
-                    NoEconomicClaimReason::NoVerifiedOpportunity,
-                ),
-            }
+            ineligible
         }
         Evidence::InventoryDestination(evidence)
             if observation.check == CheckId::EmptyInventoryDestination
@@ -194,8 +177,27 @@ pub fn assess_observation(
                 ),
             }
         }
-        evidence => assess(observation.check, evidence, observation.observed_at_ms),
-    };
+        evidence @ (Evidence::InventoryDestination(_) | Evidence::AnalyticsExport(_)) => {
+            assess(observation.check, evidence, observation.observed_at_ms)
+        }
+    }
+}
+
+pub fn assess_observation(
+    log: &mut FindingLog,
+    observation: Observation<'_>,
+) -> Result<RecordedAssessment, FactError> {
+    if observation.resource.kind.as_str() != observation.check.policy().eligible_kind {
+        return Ok(RecordedAssessment {
+            check: observation.check,
+            classification: Classification::NotEligible,
+            economic_effect: EconomicEffect::NoEconomicClaim(
+                NoEconomicClaimReason::NoVerifiedOpportunity,
+            ),
+            finding: None,
+        });
+    }
+    let result = assess_evidence(&observation);
     let (coverage_class, reason_code, amount_basis) = match result.classification {
         Classification::Finding | Classification::NoFinding(_) => (
             CoverageClass::Fresh,

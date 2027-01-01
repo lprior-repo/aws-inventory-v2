@@ -124,7 +124,10 @@ pub(crate) fn encode_monthly_usd(
         .map_err(|_| EncodeError::Amount)?;
     encode_savings_csv(view, safe_report, &recommendations).map_err(|error| match error {
         SavingsProjectionError::OutputTooLarge => EncodeError::TooLarge,
-        matched_error => EncodeError::Projection(matched_error),
+        matched_error @ (SavingsProjectionError::TooManyRecommendations { .. }
+        | SavingsProjectionError::UnboundEvidence
+        | SavingsProjectionError::Field(_)
+        | SavingsProjectionError::Allocation) => EncodeError::Projection(matched_error),
     })
 }
 

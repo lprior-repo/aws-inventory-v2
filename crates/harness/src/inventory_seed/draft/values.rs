@@ -285,9 +285,10 @@ pub(super) fn shape(service: Service<'_>, target: Target) -> Result<Option<Shape
 }
 
 fn prelude(target: Target) -> Result<&'static str, SeedError> {
-    match target {
-        Target::Prelude(kind) => Ok(kind),
-        _ => Err(SeedError::Invalid("draft target is not a prelude")),
+    if let Target::Prelude(kind) = target {
+        Ok(kind)
+    } else {
+        Err(SeedError::Invalid("draft target is not a prelude"))
     }
 }
 

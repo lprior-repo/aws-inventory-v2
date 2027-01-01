@@ -147,15 +147,15 @@ impl FrameHarness {
                 ms,
             });
         }
-        self.record_scene(scene);
+        self.record_scene(&scene);
         self.collect(cx, elapsed);
         if self.elapsed() >= self.config.duration || self.error.is_some() {
             self.finish(cx);
         }
     }
 
-    fn record_scene(&mut self, scene: report::Scene) {
-        self.scene = scene;
+    fn record_scene(&mut self, scene: &report::Scene) {
+        self.scene = *scene;
         self.label_range = Some(
             self.label_range
                 .map_or((scene.labels, scene.labels), |(min, max)| {

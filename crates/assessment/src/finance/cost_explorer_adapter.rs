@@ -468,12 +468,10 @@ fn append_results<'a>(
         )?;
         append_period_points(
             points,
-            response.source_id,
-            period_index,
+            (response.source_id, period_index),
             period,
             result,
-            dimensions,
-            metric,
+            (dimensions, metric),
         )?;
     }
     Ok((estimated, previous_end))
@@ -481,12 +479,10 @@ fn append_results<'a>(
 
 fn append_period_points<'a>(
     points: &mut Vec<CostPoint<'a>>,
-    source_id: &'a str,
-    period_index: usize,
+    (source_id, period_index): (&'a str, usize),
     period: CePeriod,
     result: &CeResultByTime<'a>,
-    dimensions: &'a [CeDimension<'a>],
-    metric: CeMetric,
+    (dimensions, metric): (&'a [CeDimension<'a>], CeMetric),
 ) -> Result<(), CeError<'a>> {
     let mut seen = std::collections::HashSet::new();
     seen.try_reserve(result.groups.len())

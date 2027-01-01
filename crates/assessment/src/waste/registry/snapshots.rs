@@ -21,7 +21,7 @@ pub(super) struct Fields<'a> {
     tags: &'a TagPlan,
 }
 
-pub(super) fn member<'a>(service: Service<'a>, target: Target, name: &str) -> Option<Member<'a>> {
+pub(super) fn member<'a>(service: &Service<'a>, target: Target, name: &str) -> Option<Member<'a>> {
     let Target::Shape(index) = target else {
         return None;
     };
@@ -78,8 +78,8 @@ impl<'a> Fields<'a> {
         let item = item_shape(plan, emission)?;
         Some(Self {
             arn: *arn,
-            snapshot_type: member(service, item, "SnapshotType")?.id,
-            created: member(service, item, "SnapshotCreateTime")?.id,
+            snapshot_type: member(&service, item, "SnapshotType")?.id,
+            created: member(&service, item, "SnapshotCreateTime")?.id,
             tags: emission.tags()?,
         })
     }

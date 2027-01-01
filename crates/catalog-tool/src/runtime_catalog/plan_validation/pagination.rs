@@ -16,7 +16,7 @@ pub(super) fn validate(
             input: request,
             output: response,
             truncated,
-        }) => validate_last_item(service, input, output, request, response, truncated),
+        }) => validate_last_item(service, (input, output), (request, response), truncated),
         Some(Paginator::Tokens { pairs, truncated }) => {
             validate_token_pairs(service, input, output, pairs, truncated.as_ref())
         }
@@ -71,10 +71,8 @@ fn validate_truncated_path(
 
 fn validate_last_item(
     service: Service<'_>,
-    input: Target,
-    output: Target,
-    request: &crate::overlay::MemberPath,
-    response: &crate::overlay::MemberPath,
+    (input, output): (Target, Target),
+    (request, response): (&crate::overlay::MemberPath, &crate::overlay::MemberPath),
     truncated: &crate::overlay::MemberPath,
 ) -> Result<(), RuntimeCatalogCompileError> {
     let request_str = request.as_str();

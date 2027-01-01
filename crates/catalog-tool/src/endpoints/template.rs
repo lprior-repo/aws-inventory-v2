@@ -81,7 +81,11 @@ pub(super) fn expand_value(
             .collect::<Result<Vec<_>, _>>()
             .map(Value::Array),
         Value::Object(o) => expand_properties(o, env, depth, steps),
-        matched_value => Ok(matched_value.clone()),
+        Value::Null => Ok(Value::Null),
+        Value::Bool(flag) => Ok(Value::Bool(*flag)),
+        Value::Number(number) => Ok(Value::Number(
+            std::borrow::Cow::Borrowed(number).into_owned(),
+        )),
     }
 }
 

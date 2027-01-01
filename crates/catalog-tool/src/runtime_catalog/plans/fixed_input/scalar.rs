@@ -26,7 +26,16 @@ pub(super) fn scalar(
         FixedValue::Timestamp(timestamp_value) if kind == "timestamp" => {
             Ok(Value::Time(*timestamp_value))
         }
-        _ => Err(unsupported()),
+        FixedValue::String(_)
+        | FixedValue::Integer(_)
+        | FixedValue::Boolean(_)
+        | FixedValue::Float(_)
+        | FixedValue::Bytes(_)
+        | FixedValue::Timestamp(_)
+        | FixedValue::Strings(_)
+        | FixedValue::List(_)
+        | FixedValue::Structure(_)
+        | FixedValue::Map(_) => Err(unsupported()),
     }
 }
 

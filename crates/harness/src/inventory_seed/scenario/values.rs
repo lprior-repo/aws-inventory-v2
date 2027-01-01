@@ -46,7 +46,12 @@ fn visit<'a>(
         SeedInputValue::List(_) | SeedInputValue::Structure(_) => {
             Err(SeedError::Invalid("seed container exceeds node limit"))
         }
-        matched_value => scalar(matched_value, position),
+        matched_value @ (SeedInputValue::Text(_)
+        | SeedInputValue::Boolean(_)
+        | SeedInputValue::Integer(_)
+        | SeedInputValue::PreviousOutput { .. }
+        | SeedInputValue::Literal(_)
+        | SeedInputValue::Template(_)) => scalar(matched_value, position),
     }
 }
 
@@ -89,6 +94,10 @@ fn scalar(value: &SeedInputValue, position: usize) -> Result<(), SeedError> {
         {
             Err(SeedError::Invalid("seed literal exceeds its length bound"))
         }
-        _ => Ok(()),
+        SeedInputValue::List(_)
+        | SeedInputValue::Structure(_)
+        | SeedInputValue::Text(_)
+        | SeedInputValue::Boolean(_)
+        | SeedInputValue::Integer(_) => Ok(()),
     }
 }
