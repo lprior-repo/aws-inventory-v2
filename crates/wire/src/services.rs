@@ -245,10 +245,19 @@ impl<'catalog> Services<'catalog> {
             .map(|&(name, service)| Slot::new(name, service))
             .collect();
         let mut services = Self::indexed(slots, require_gate);
-        for plan in runtime.plans() {
-            let index = services.service_index(plan.service_name())?;
+        for group in runtime
+            .plans()
+            .chunk_by(|left, right| left.service_name() == right.service_name())
+        {
+            let first = group.first().ok_or(WireError::Capacity)?;
+            let index = services.service_index(first.service_name())?;
             let slot = services.slots.get_mut(index).ok_or(WireError::Capacity)?;
-            slot.gates.push((plan.operation().name()?, Gate::of(plan)));
+            slot.gates
+                .try_reserve_exact(group.len())
+                .map_err(|_| WireError::Capacity)?;
+            for plan in group {
+                slot.gates.push((plan.operation().name()?, Gate::of(plan)));
+            }
         }
         for slot in &mut services.slots {
             slot.gates.sort_unstable_by_key(|(name, _)| *name);
@@ -519,6 +528,28 @@ mod tests {
         same(&*found.names, &["tagSet".to_owned()])?;
         let query = service(RuntimeProtocol::AwsQuery, member("Tags", None, None)?);
         same(&presence(&query)?.protocol, &WireProtocol::QueryXml)
+    }
+
+    #[test]
+    fn indexed_gates_match_every_runtime_plan() -> TestResult {
+        let bytes = std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog"),
+        )?;
+        let runtime = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&bytes)?;
+        let services = crate::Services::from_runtime(&runtime)?;
+        let mut expected = Vec::with_capacity(runtime.plans().len());
+        for plan in runtime.plans() {
+            expected.push((plan.service_name(), plan.operation().name()?));
+        }
+        expected.sort_unstable();
+        let mut actual = Vec::with_capacity(expected.len());
+        for slot in &services.slots {
+            assert!(slot.gates.is_sorted_by_key(|(name, _)| *name));
+            actual.extend(slot.gates.iter().map(|(name, _)| (slot.name, *name)));
+        }
+        actual.sort_unstable();
+        assert_eq!(actual, expected);
+        Ok(())
     }
 
     #[test]
