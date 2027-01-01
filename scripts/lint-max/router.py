@@ -29,7 +29,16 @@ def jobs(name):
     }
 
 
-def audit(name, revision, catalog, target):
+def model_mount(main, revision, tree):
+    relative = '.local/aws-models'
+    models = (main / relative).resolve(strict=True)
+    pin = output('git', 'rev-parse', f'{revision}:{relative}')
+    if output('git', '-C', models, 'rev-parse', 'HEAD') != pin:
+        raise OSError(f'{models} must be checked out at {pin}')
+    return ['--ro-bind', models, tree / relative]
+
+
+def audit(name, revision, main, catalog, target):
     with TemporaryDirectory(dir=target, prefix=f'audit-{name}-') as directory:
         tree = Path(directory) / 'source'
         env = dict(os.environ, CARGO_TARGET_DIR=str(Path(directory) / 'build'))
@@ -37,11 +46,13 @@ def audit(name, revision, catalog, target):
         subprocess.run([*git, 'add', '--quiet', '--detach', tree, revision], cwd=ROOT, check=True)
         try:
             (tree / 'catalog').symlink_to(catalog, target_is_directory=True)
-            sandbox = ['bwrap', '--die-with-parent', '--bind', '/', '/', '--dev', '/dev', '--ro-bind', catalog, catalog, '--']
+            sandbox = ['bwrap', '--die-with-parent', '--bind', '/', '/', '--dev', '/dev', '--ro-bind', catalog, catalog]
+            if name in {'catalog-tool', 'inventory-harness', 'inventory-sweep'}:
+                sandbox.extend(model_mount(main, revision, tree))
             failed = False
             for kind, command in jobs(name).items():
                 print(f'{name} {kind}: {shlex.join(command)}', flush=True)
-                result = subprocess.run([*sandbox, *command], cwd=tree, env=env)
+                result = subprocess.run([*sandbox, '--', *command], cwd=tree, env=env)
                 print(f'{name} {kind}: exit {result.returncode}', flush=True)
                 failed |= result.returncode != 0
             return failed
@@ -74,7 +85,7 @@ def main(argv=None):
         target.mkdir(parents=True, exist_ok=True)
         failed = []
         with ThreadPoolExecutor(max_workers=min(args.jobs, len(names))) as pool:
-            tasks = {name: pool.submit(audit, name, revision, catalog, target) for name in names}
+            tasks = {name: pool.submit(audit, name, revision, common.parent, catalog, target) for name in names}
             for name, task in tasks.items():
                 try:
                     if task.result():

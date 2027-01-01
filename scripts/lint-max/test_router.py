@@ -33,6 +33,19 @@ class RouterTests(unittest.TestCase):
                 router.output('git', '-c', 'user.email=test@example.org', '-c', 'user.name=test',
                               'commit', '--allow-empty', '-qm', 'fixture')
                 (root / 'catalog').mkdir()
+                models = '.local/aws-models'
+                router.output('git', 'clone', '-q', '.', models)
+                pin = router.output('git', 'rev-parse', 'HEAD')
+                router.output('git', 'update-index', '--add', '--cacheinfo', f'160000,{pin},{models}')
+                router.output('git', '-c', 'user.email=test@example.org', '-c', 'user.name=test',
+                              'commit', '-qm', 'pin models')
+                with patch.object(router, 'packages', return_value=['catalog-tool']), patch.object(
+                    router, 'jobs', return_value={'test': ['test', '-d', f'{models}/.git']}
+                ):
+                    self.assertEqual(router.main([]), 0)
+                    with patch.object(router, 'output', side_effect=[pin, 'wrong']):
+                        with self.assertRaises(OSError):
+                            router.model_mount(root, 'HEAD', root)
                 before = router.output('git', 'worktree', 'list', '--porcelain')
                 commands = {
                     'fmt': ['git', 'rev-parse', '--verify', 'HEAD'],
