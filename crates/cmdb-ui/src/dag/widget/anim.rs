@@ -12,6 +12,7 @@ const FOCUS_RATE: f64 = 9.0;
 
 impl DagView {
     pub fn set_reduced_motion(&mut self, cx: &mut Cx, reduced: bool) {
+        let was_reduced = self.reduced_motion;
         self.reduced_motion = reduced;
         if reduced {
             self.camera.stop();
@@ -23,6 +24,9 @@ impl DagView {
             }
             self.next_frame = NextFrame::default();
             self.last_tick = None;
+            self.redraw(cx);
+        } else if was_reduced && self.flow_edges_active() {
+            self.kick(cx);
             self.redraw(cx);
         }
     }
