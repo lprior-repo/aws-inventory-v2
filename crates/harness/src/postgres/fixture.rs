@@ -12,6 +12,30 @@ use tokio::signal::unix::{SignalKind, signal};
 use super::{bounded, database};
 use crate::HarnessError;
 
+fn fixture_options() -> Result<(Option<u16>, bool), HarnessError> {
+    let port = std::env::var_os("INVENTORY_TEST_PG_PORT")
+        .map(|value| {
+            let invalid = || HarnessError::invalid("INVENTORY_TEST_PG_PORT must be 1024–65535");
+            let text = value.to_str().ok_or_else(invalid)?;
+            let port = text.parse::<u16>().map_err(|_| invalid())?;
+            if port < 1024 {
+                return Err(invalid());
+            }
+            Ok(port)
+        })
+        .transpose()?;
+    let statements = match std::env::var("INVENTORY_TEST_PG_STAT_STATEMENTS").as_deref() {
+        Ok("1") => true,
+        Ok("0") | Err(std::env::VarError::NotPresent) => false,
+        _ => {
+            return Err(HarnessError::invalid(
+                "INVENTORY_TEST_PG_STAT_STATEMENTS must be 0 or 1",
+            ));
+        }
+    };
+    Ok((port, statements))
+}
+
 pub(super) async fn run(program: &str, args: &[String]) -> Result<ExitCode, HarnessError> {
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;
@@ -22,27 +46,7 @@ pub(super) async fn run(program: &str, args: &[String]) -> Result<ExitCode, Harn
         }
     };
     tokio::pin!(stopped);
-    let requested_port = match std::env::var("INVENTORY_TEST_PG_PORT") {
-        Err(std::env::VarError::NotPresent) => None,
-        value => Some(
-            value
-                .ok()
-                .and_then(|item_value| item_value.parse::<u16>().ok())
-                .filter(|port| *port >= 1024)
-                .ok_or_else(|| {
-                    HarnessError::invalid("INVENTORY_TEST_PG_PORT must be 1024–65535")
-                })?,
-        ),
-    };
-    let statements = match std::env::var("INVENTORY_TEST_PG_STAT_STATEMENTS").as_deref() {
-        Ok("1") => true,
-        Ok("0") | Err(std::env::VarError::NotPresent) => false,
-        _ => {
-            return Err(HarnessError::invalid(
-                "INVENTORY_TEST_PG_STAT_STATEMENTS must be 0 or 1",
-            ));
-        }
-    };
+    let (requested_port, statements) = fixture_options()?;
     let root = tempfile::Builder::new()
         .prefix("inventory-pg-tls.")
         .permissions(std::fs::Permissions::from_mode(0o700))
@@ -50,36 +54,26 @@ pub(super) async fn run(program: &str, args: &[String]) -> Result<ExitCode, Harn
     let data = root.path().join("data");
     let password = uuid::Uuid::new_v4().simple().to_string();
     initialize(root.path(), &data, &password, statements).await?;
-    let port = match requested_port {
-        Some(port) => port,
-        None => TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?
-            .local_addr()?
-            .port(),
-    };
-    let mut url = url::Url::parse(&format!("postgres://inventory@127.0.0.1:{port}/postgres"))
-        .map_err(|error| HarnessError::invalid(error.to_string()))?;
-    url.set_password(Some(&password))
-        .map_err(|()| HarnessError::invalid("cannot set fixture database password"))?;
-    let ca = root.path().join("ca.pem");
-    let inner_ca = ca
-        .to_str()
-        .ok_or_else(|| HarnessError::invalid("fixture CA path must be UTF-8"))?;
-    url.query_pairs_mut()
-        .append_pair("hostaddr", "127.0.0.1")
-        .append_pair("sslmode", "verify-full")
-        .append_pair("sslrootcert", inner_ca);
-
+    let (mut url, port, ca) = fixture_address(root.path(), &password, requested_port)?;
     let start = checked(
         pg_ctl(&data)
             .arg("-l")
             .arg(root.path().join("postgres.log"))
-            .args([
-                "-o",
-                &format!("-p {port} -c max_locks_per_transaction=1024"),
-                "start",
-            ]),
+            .args(["-o", &server_options(port), "start"]),
     )
     .await;
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .env_remove("PGSERVICE")
+        .env("PGHOST", "127.0.0.1")
+        .env("PGHOSTADDR", "127.0.0.1")
+        .env("PGPORT", port.to_string())
+        .env("PGUSER", "inventory")
+        .env("PGDATABASE", "inventory_test")
+        .env("PGSSLMODE", "verify-full")
+        .env("PGSSLROOTCERT", ca)
+        .env("PGPASSWORD", password);
     let result = async {
         start?;
         tokio::select! {
@@ -87,35 +81,8 @@ pub(super) async fn run(program: &str, args: &[String]) -> Result<ExitCode, Harn
             code = &mut stopped => return Ok(ExitCode::from(code)),
             ready = ready_database(&mut url, statements) => ready?,
         }
-        let mut child = Command::new(program)
-            .args(args)
-            .env_remove("PGSERVICE")
-            .env("PGHOST", "127.0.0.1")
-            .env("PGHOSTADDR", "127.0.0.1")
-            .env("PGPORT", port.to_string())
-            .env("PGUSER", "inventory")
-            .env("PGDATABASE", "inventory_test")
-            .env("PGSSLMODE", "verify-full")
-            .env("PGSSLROOTCERT", inner_ca)
-            .env("PGPASSWORD", password)
-            .env("INVENTORY_POSTGRES_URL", url.as_str())
-            .spawn()?;
-        let code = tokio::select! {
-            biased;
-            code = &mut stopped => {
-                child.kill().await?;
-                code
-            }
-            status = child.wait() => {
-                let resolved_status = status?;
-                resolved_status
-                    .code()
-                    .or_else(|| resolved_status.signal().and_then(|signal| 128_i32.checked_add(signal)))
-                    .and_then(|code| u8::try_from(code).ok())
-                    .unwrap_or(1)
-            }
-        };
-        Ok(ExitCode::from(code))
+        command.env("INVENTORY_POSTGRES_URL", url.as_str());
+        run_child(&mut command, stopped).await
     }
     .await;
     if data.join("postmaster.pid").try_exists()?
@@ -129,6 +96,58 @@ pub(super) async fn run(program: &str, args: &[String]) -> Result<ExitCode, Harn
         return result.and(Err(error));
     }
     result
+}
+
+async fn run_child(
+    command: &mut Command,
+    stopped: impl Future<Output = u8>,
+) -> Result<ExitCode, HarnessError> {
+    let mut child = command.spawn()?;
+    let code = tokio::select! {
+        biased;
+        code = stopped => {
+            child.kill().await?;
+            code
+        }
+        status = child.wait() => {
+            let resolved = status?;
+            let exit = resolved.code().or_else(|| resolved.signal().and_then(|signal| 128_i32.checked_add(signal)));
+            let Some(value) = exit else { return Ok(ExitCode::FAILURE) };
+            u8::try_from(value).map_err(|_| HarnessError::invalid("fixture child exit code out of range"))?
+        }
+    };
+    Ok(ExitCode::from(code))
+}
+
+fn server_options(port: u16) -> String {
+    format!("-p {port} -c max_connections=200 -c max_locks_per_transaction=1024")
+}
+
+fn fixture_address(
+    root: &Path,
+    password: &str,
+    requested_port: Option<u16>,
+) -> Result<(url::Url, u16, std::path::PathBuf), HarnessError> {
+    let port = match requested_port {
+        Some(port) => port,
+        None => TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?
+            .local_addr()?
+            .port(),
+    };
+    let mut url = url::Url::parse(&format!("postgres://inventory@127.0.0.1:{port}/postgres"))
+        .map_err(|error| HarnessError::invalid(error.to_string()))?;
+    url.set_password(Some(password))
+        .map_err(|()| HarnessError::invalid("cannot set fixture database password"))?;
+    let ca = root.join("ca.pem");
+    let inner_ca = ca
+        .to_str()
+        .ok_or_else(|| HarnessError::invalid("fixture CA path must be UTF-8"))?;
+    url.query_pairs_mut()
+        .append_pair("hostaddr", "127.0.0.1")
+        .append_pair("sslmode", "verify-full")
+        .append_pair("sslrootcert", inner_ca);
+
+    Ok((url, port, ca))
 }
 
 async fn ready_database(url: &mut url::Url, statements: bool) -> Result<(), HarnessError> {
@@ -235,10 +254,13 @@ async fn checked(command: &mut Command) -> Result<(), HarnessError> {
         .get_program()
         .to_string_lossy()
         .into_owned();
-    let output = command
-        .output()
-        .await
-        .map_err(|error| HarnessError::invalid(format!("{program}: {error}")))?;
+    let output = tokio::time::timeout(
+        std::time::Duration::from_secs(60),
+        command.kill_on_drop(true).output(),
+    )
+    .await
+    .map_err(|_| HarnessError::invalid(format!("{program} timed out")))?
+    .map_err(|error| HarnessError::invalid(format!("{program}: {error}")))?;
     if !output.status.success() {
         return Err(HarnessError::invalid(format!(
             "{program}: {}\n{}",
@@ -247,4 +269,21 @@ async fn checked(command: &mut Command) -> Result<(), HarnessError> {
         )));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn fixture_uses_the_same_connection_and_lock_limits_as_compose() {
+        let options = super::server_options(5432);
+        let compose = include_str!("../../compose.yaml");
+        for setting in ["max_connections=200", "max_locks_per_transaction=1024"] {
+            assert!(options.split_ascii_whitespace().any(|arg| arg == setting));
+            assert!(
+                compose
+                    .lines()
+                    .any(|line| line.trim().strip_prefix("- ") == Some(setting))
+            );
+        }
+    }
 }
