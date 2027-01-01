@@ -199,7 +199,10 @@ impl ControlStore {
             return Err(Error::LeaseLost);
         }
         let sql = rows::job_sql!(
-            "UPDATE inventory.fleet_control_jobs SET state=CASE WHEN cancellation_requested THEN 4 ELSE $6 END,owner=NULL,owner_epoch=NULL,finished_ms=GREATEST(started_ms,(extract(epoch FROM clock_timestamp())*1000)::bigint),error_code=CASE WHEN cancellation_requested THEN 'cancelled' ELSE $7 END,report=CASE WHEN cancellation_requested THEN NULL ELSE $8 END,report_hash=CASE WHEN cancellation_requested THEN NULL ELSE $9 END,report_bytes=CASE WHEN cancellation_requested THEN 0 ELSE $10 END,report_format=CASE WHEN cancellation_requested THEN 1 ELSE $11 END WHERE service=$1 AND id=$2 AND state=1 AND owner=$3 AND owner_epoch=$4 AND attempt=$5 RETURNING ",
+            "UPDATE inventory.fleet_control_jobs SET state=CASE WHEN cancellation_requested THEN 4 ELSE $6 END,owner=NULL,owner_epoch=NULL,finished_ms=GREATEST(started_ms,(extract(epoch FROM clock_timestamp())*1000)::bigint),error_code=CASE WHEN cancellation_requested THEN 'cancelled' ELSE $7 END,report=CASE WHEN cancellation_requested AND $6<>4 THEN NULL ELSE $8 END,
+            report_hash=CASE WHEN cancellation_requested AND $6<>4 THEN NULL ELSE $9 END,
+            report_bytes=CASE WHEN cancellation_requested AND $6<>4 THEN 0 ELSE $10 END,
+            report_format=CASE WHEN cancellation_requested AND $6<>4 THEN 1 ELSE $11 END WHERE service=$1 AND id=$2 AND state=1 AND owner=$3 AND owner_epoch=$4 AND attempt=$5 RETURNING ",
             ""
         );
         let row = sqlx::query(sql)
