@@ -511,7 +511,7 @@ impl DagView {
                 let emphasized =
                     self.edge_render_emphasized(edge.from, edge.to, chosen, on_path, highlighted);
                 let steps = edge_hit::rendered_steps(
-                    (end - start).length(),
+                    dvec2(end.x - start.x, end.y - start.y).length(),
                     bend,
                     detailed,
                     overview,
