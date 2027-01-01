@@ -77,7 +77,10 @@ impl DagView {
     pub(super) fn flow_changed(&mut self, cx: &mut Cx) {
         let bursting = self.selection.is_some() || self.focused_id().is_some();
         self.burst_age = bursting.then_some(0.0);
-        if change_requests_frame(self.reduced_motion, bursting) {
+        if change_requests_frame(
+            self.reduced_motion,
+            bursting || (self.on_evidence() && self.flow_edges_active()),
+        ) {
             self.kick(cx);
         }
     }
