@@ -18,16 +18,13 @@ pub(super) enum Dependency<'a> {
 }
 
 pub(super) fn dependency(source: &BindingSource) -> Result<Dependency<'_>, ExecutionIndexError> {
-    let leaf = std::iter::successors(Some(source), |present_source| match present_source {
-        BindingSource::Transformed {
-            source: matched_source,
-            ..
-        } => Some(matched_source.as_ref()),
-        _ => None,
-    })
-    .take(MAX_SOURCE_DEPTH)
-    .find(|item_source| !matches!(item_source, BindingSource::Transformed { .. }))
-    .ok_or(ExecutionIndexError::SourceDepth)?;
+    let mut leaf = source;
+    for _ in 1..MAX_SOURCE_DEPTH {
+        let BindingSource::Transformed { source: inner, .. } = leaf else {
+            break;
+        };
+        leaf = inner;
+    }
     match leaf {
         BindingSource::ContextFromBranch {
             service,
@@ -39,12 +36,6 @@ pub(super) fn dependency(source: &BindingSource) -> Result<Dependency<'_>, Execu
             operation,
             branch: Some(branch),
         })),
-        _ => ordinary(leaf),
-    }
-}
-
-fn ordinary(source: &BindingSource) -> Result<Dependency<'_>, ExecutionIndexError> {
-    match source {
         BindingSource::Operation {
             service, operation, ..
         }
@@ -73,9 +64,7 @@ fn ordinary(source: &BindingSource) -> Result<Dependency<'_>, ExecutionIndexErro
         | BindingSource::Region
         | BindingSource::RegionList
         | BindingSource::Fixed(_) => Ok(Dependency::Independent),
-        BindingSource::Transformed { .. } | BindingSource::ContextFromBranch { .. } => {
-            Err(ExecutionIndexError::Inconsistent)
-        }
+        BindingSource::Transformed { .. } => Err(ExecutionIndexError::SourceDepth),
     }
 }
 

@@ -1,4 +1,4 @@
-use super::{PlanPurpose, RuntimeCatalog};
+use super::RuntimeCatalog;
 use crate::inventory::Kind;
 use std::collections::BTreeSet;
 
@@ -9,10 +9,7 @@ pub fn kinds_without_tag_source(catalog: &RuntimeCatalog<'_>) -> Vec<Kind> {
             .resource_emissions()
             .iter()
             .filter(|emission| emission.tags().is_some());
-        let parents = match plan.purpose() {
-            PlanPurpose::TagEndpoint(endpoint) => endpoint.parents.as_ref(),
-            _ => &[],
-        };
+        let parents = plan.purpose().tag_parents();
         let inherited = parents
             .iter()
             .filter_map(|parent| catalog.lookup(plan.service_name(), &parent.operation))

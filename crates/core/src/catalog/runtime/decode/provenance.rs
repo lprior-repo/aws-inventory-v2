@@ -117,9 +117,11 @@ pub(super) fn read(fields: MapRef<'_>) -> Result<CatalogSourceProvenance, Runtim
         return Err(RuntimeCatalogError::Capability);
     }
     let models = models(map_field(fields, 2)?)?;
-    let cfn_sha256 = match field(fields, 5)? {
-        ValueRef::Null => None,
-        value => Some(sha256(value)?),
+    let cfn = field(fields, 5)?;
+    let cfn_sha256 = if matches!(cfn, ValueRef::Null) {
+        None
+    } else {
+        Some(sha256(cfn)?)
     };
     if matches!(models, ModelSourceProvenance::Repository { .. }) && cfn_sha256.is_none() {
         return Err(RuntimeCatalogError::Capability);
@@ -155,12 +157,11 @@ fn models(fields: MapRef<'_>) -> Result<ModelSourceProvenance, RuntimeCatalogErr
 }
 
 fn sha256(value: ValueRef<'_>) -> Result<[u8; 32], RuntimeCatalogError> {
-    match value {
-        ValueRef::Bytes(bytes) => bytes
-            .try_into()
-            .map_err(|_| RuntimeCatalogError::Capability),
-        _ => Err(RuntimeCatalogError::Capability),
-    }
+    value
+        .as_bytes()
+        .ok_or(RuntimeCatalogError::Capability)?
+        .try_into()
+        .map_err(|_| RuntimeCatalogError::Capability)
 }
 
 #[cfg(test)]

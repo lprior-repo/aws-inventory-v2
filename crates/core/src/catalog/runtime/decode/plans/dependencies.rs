@@ -59,7 +59,10 @@ impl CallablePlan<'_> {
                         .any(|part| matches!(part, IdentityPart::Field(_)))
                     && parts.iter().all(|part| match part {
                         IdentityPart::Field(path) => bound(path),
-                        _ => true,
+                        IdentityPart::Literal(_)
+                        | IdentityPart::Partition
+                        | IdentityPart::Account
+                        | IdentityPart::Region => true,
                     })
             }
             _ => false,
@@ -268,15 +271,16 @@ fn own_context<'a>(
     owner: (&str, &str),
     field: &'a IdentityFieldPlan,
 ) -> Option<(ContextSource, &'a [FieldId])> {
-    match field {
-        IdentityFieldPlan::Context {
-            service,
-            operation,
-            source,
-            path,
-        } if (service.as_ref(), operation.as_ref()) == owner => Some((*source, path)),
-        _ => None,
-    }
+    let IdentityFieldPlan::Context {
+        service,
+        operation,
+        source,
+        path,
+    } = field
+    else {
+        return None;
+    };
+    ((service.as_ref(), operation.as_ref()) == owner).then_some((*source, path))
 }
 
 fn echoes_key(detail: &CallablePlan<'_>, parent: &CallablePlan<'_>) -> bool {
@@ -309,6 +313,21 @@ fn echoes(
     })
 }
 
+fn arn_template(parts: &[IdentityPart]) -> bool {
+    matches!(parts.first(), Some(IdentityPart::Literal(prefix)) if prefix.starts_with("arn:"))
+        && parts
+            .iter()
+            .map(|part| match part {
+                IdentityPart::Literal(value) => value.bytes().filter(|byte| *byte == b':').count(),
+                IdentityPart::Field(_)
+                | IdentityPart::Partition
+                | IdentityPart::Account
+                | IdentityPart::Region => 0,
+            })
+            .sum::<usize>()
+            >= 5
+}
+
 fn arn_domains(left: &super::IdentityPlan, right: &super::IdentityPlan) -> bool {
     arn_domain(left)
         && arn_domain(right)
@@ -319,8 +338,13 @@ fn arn_domains(left: &super::IdentityPlan, right: &super::IdentityPlan) -> bool 
 
 fn sentinels(identity: &super::IdentityPlan) -> impl Iterator<Item = &IdentityBranchPlan> {
     let branches: &[IdentityBranchPlan] = match identity {
-        super::IdentityPlan::Choice(IdentityChoicePlan::Discriminated(branches)) => branches,
-        _ => &[],
+        IdentityPlan::Choice(IdentityChoicePlan::Discriminated(branches)) => branches,
+        IdentityPlan::Choice(IdentityChoicePlan::PreferArn { .. })
+        | IdentityPlan::Arn(_)
+        | IdentityPlan::Key(_)
+        | IdentityPlan::Template(_)
+        | IdentityPlan::MapArn { .. }
+        | IdentityPlan::CorrelatedKey(_) => &[],
     };
     branches.iter().filter(|branch| !leaf_arn(&branch.identity))
 }
@@ -328,19 +352,7 @@ fn sentinels(identity: &super::IdentityPlan) -> impl Iterator<Item = &IdentityBr
 fn arn_domain(identity: &super::IdentityPlan) -> bool {
     match identity {
         super::IdentityPlan::Arn(_) => true,
-        super::IdentityPlan::Template(parts) => {
-            matches!(parts.first(), Some(super::IdentityPart::Literal(prefix)) if prefix.starts_with("arn:"))
-                && parts
-                    .iter()
-                    .filter_map(|part| match part {
-                        super::IdentityPart::Literal(value) => {
-                            Some(value.bytes().filter(|byte| *byte == b':').count())
-                        }
-                        _ => None,
-                    })
-                    .sum::<usize>()
-                    >= 5
-        }
+        IdentityPlan::Template(parts) => arn_template(parts),
         super::IdentityPlan::MapArn { .. } => true,
         super::IdentityPlan::Choice(IdentityChoicePlan::PreferArn { fallback, .. }) => {
             leaf_arn(fallback)
@@ -371,19 +383,7 @@ fn arn_sentinel(branch: &IdentityBranchPlan, branches: &[IdentityBranchPlan]) ->
 fn leaf_arn(identity: &IdentityLeafPlan) -> bool {
     match identity {
         IdentityLeafPlan::Arn(_) | IdentityLeafPlan::OwnedArn { .. } => true,
-        IdentityLeafPlan::Template(parts) => {
-            matches!(parts.first(), Some(super::IdentityPart::Literal(prefix)) if prefix.starts_with("arn:"))
-                && parts
-                    .iter()
-                    .filter_map(|part| match part {
-                        super::IdentityPart::Literal(value) => {
-                            Some(value.bytes().filter(|byte| *byte == b':').count())
-                        }
-                        _ => None,
-                    })
-                    .sum::<usize>()
-                    >= 5
-        }
+        IdentityLeafPlan::Template(parts) => arn_template(parts),
         IdentityLeafPlan::Key(_) | IdentityLeafPlan::Fields(_) => false,
     }
 }

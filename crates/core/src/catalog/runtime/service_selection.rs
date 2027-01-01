@@ -196,10 +196,7 @@ fn parents<'a>(plan: &'a CallablePlan<'_>) -> impl Iterator<Item = Name<'a>> {
 }
 
 fn tag_parents<'a>(plan: &'a CallablePlan<'_>) -> impl Iterator<Item = Name<'a>> {
-    let parents = match plan.purpose() {
-        PlanPurpose::TagEndpoint(endpoint) => endpoint.parents.as_ref(),
-        _ => &[],
-    };
+    let parents = plan.purpose().tag_parents();
     parents
         .iter()
         .map(|parent| (plan.service_name(), parent.operation.as_ref()))

@@ -35,30 +35,30 @@ pub(crate) struct EndpointException {
 
 impl EndpointTemplate {
     pub(crate) fn adapt_legacy_policy(&mut self, routing: &RequestRouting) {
-        self.payload_header_policy = match routing {
-            RequestRouting::S3
-            | RequestRouting::S3MultiRegionAccessPoint { .. }
-            | RequestRouting::S3Control
-            | RequestRouting::S3Outposts
-            | RequestRouting::S3ExpressControl => PayloadHeaderPolicy::Sha256,
-            _ if self.signing_name == "s3" => PayloadHeaderPolicy::Sha256,
-            _ => PayloadHeaderPolicy::Omit,
-        };
-        self.path_mode = match routing {
-            RequestRouting::S3 => EndpointPathMode::S3,
+        let route_mode = match routing {
+            RequestRouting::S3 => Some(EndpointPathMode::S3),
             RequestRouting::S3MultiRegionAccessPoint { .. }
             | RequestRouting::S3Control
             | RequestRouting::S3Outposts
-            | RequestRouting::S3ExpressControl => EndpointPathMode::S3Control,
-            _ if self.path_mode == EndpointPathMode::S3 => EndpointPathMode::S3,
-            _ if self.signing_name == "s3" && is_s3_control_endpoint(&self.url) => {
-                EndpointPathMode::S3Control
-            }
-            _ if self.signing_name == "s3" && is_s3_object_endpoint(&self.url) => {
-                EndpointPathMode::S3
-            }
-            _ => self.path_mode,
+            | RequestRouting::S3ExpressControl => Some(EndpointPathMode::S3Control),
+            RequestRouting::Regional
+            | RequestRouting::FixedRegion { .. }
+            | RequestRouting::Discovered { .. } => None,
         };
+        self.payload_header_policy = if route_mode.is_some() || self.signing_name == "s3" {
+            PayloadHeaderPolicy::Sha256
+        } else {
+            PayloadHeaderPolicy::Omit
+        };
+        if let Some(mode) = route_mode {
+            self.path_mode = mode;
+        } else if self.path_mode != EndpointPathMode::S3 && self.signing_name == "s3" {
+            if is_s3_control_endpoint(&self.url) {
+                self.path_mode = EndpointPathMode::S3Control;
+            } else if is_s3_object_endpoint(&self.url) {
+                self.path_mode = EndpointPathMode::S3;
+            }
+        }
     }
 
     pub(crate) fn resolve(

@@ -216,41 +216,33 @@ fn add_parents(
     source: &BindingSource,
     parents: &mut BTreeSet<usize>,
 ) -> Result<(), RuntimeCatalogError> {
-    let inner_source = match source {
-        BindingSource::Transformed {
-            source: matched_source,
-            ..
-        } => matched_source.as_ref(),
-        _ => source,
-    };
-    match inner_source {
-        BindingSource::ContextFromBranch {
-            service,
-            operation,
-            branch,
-            ..
-        } => {
-            let index = keys
-                .get(&(service.as_ref(), operation.as_ref(), Some(branch.as_ref())))
-                .ok_or(RuntimeCatalogError::Capability)?;
+    let inner_source = super::context::base(source);
+    if let BindingSource::ContextFromBranch {
+        service,
+        operation,
+        branch,
+        ..
+    } = inner_source
+    {
+        let index = keys
+            .get(&(service.as_ref(), operation.as_ref(), Some(branch.as_ref())))
+            .ok_or(RuntimeCatalogError::Capability)?;
+        parents.insert(*index);
+        return Ok(());
+    }
+    for (service, operation) in super::context::producers(inner_source) {
+        let mut found = false;
+        for ((candidate_service, candidate_operation, _), index) in
+            keys.range((service, operation, None)..)
+        {
+            if *candidate_service != service || *candidate_operation != operation {
+                break;
+            }
+            found = true;
             parents.insert(*index);
         }
-        _ => {
-            for (service, operation) in super::context::producers(inner_source) {
-                let mut found = false;
-                for ((candidate_service, candidate_operation, _), index) in
-                    keys.range((service, operation, None)..)
-                {
-                    if *candidate_service != service || *candidate_operation != operation {
-                        break;
-                    }
-                    found = true;
-                    parents.insert(*index);
-                }
-                if !found {
-                    return Err(RuntimeCatalogError::Capability);
-                }
-            }
+        if !found {
+            return Err(RuntimeCatalogError::Capability);
         }
     }
     Ok(())

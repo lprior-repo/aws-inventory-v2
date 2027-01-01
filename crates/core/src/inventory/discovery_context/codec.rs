@@ -108,16 +108,11 @@ fn field(map: MapRef<'_>, id: u32) -> Result<ValueRef<'_>, ContextError> {
         .ok_or(ContextError::Invalid)
 }
 fn text(map: MapRef<'_>, id: u32) -> Result<&str, ContextError> {
-    match field(map, id)? {
-        ValueRef::Text(text) => Ok(text),
-        _ => Err(ContextError::Invalid),
-    }
+    field(map, id)?.as_text().ok_or(ContextError::Invalid)
 }
 fn nested(map: MapRef<'_>, id: u32) -> Result<Record, ContextError> {
-    match field(map, id)? {
-        ValueRef::Bytes(bytes) => Record::from_bytes(bytes.to_vec()).map_err(ContextError::from),
-        _ => Err(ContextError::Invalid),
-    }
+    let bytes = field(map, id)?.as_bytes().ok_or(ContextError::Invalid)?;
+    Record::from_bytes(bytes.to_vec()).map_err(ContextError::from)
 }
 fn only(map: MapRef<'_>, ids: &[u32]) -> Result<(), ContextError> {
     map.iter()?.try_for_each(|entry| match entry? {

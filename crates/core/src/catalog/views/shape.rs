@@ -220,10 +220,7 @@ impl<'a> Shape<'a> {
         Ok(optional_list(self.map, key)?
             .into_iter()
             .flatten()
-            .map(move |value| match value? {
-                ValueRef::Text(name) => Ok(name),
-                _ => Err(CatalogError::Field(key)),
-            }))
+            .map(move |value| value?.as_text().ok_or(CatalogError::Field(key))))
     }
     fn reference(self, key: CatalogKey) -> Result<Option<Target>, CatalogError> {
         match self.map.get_field(key.field()?)? {

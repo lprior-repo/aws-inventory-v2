@@ -147,7 +147,7 @@ pub(in crate::catalog::runtime::decode::plans) fn validate_identity(
                 )
             })
         }
-        _ => Err(RuntimeCatalogError::Capability),
+        IdentityPlan::Arn(_) | IdentityPlan::Template(_) | IdentityPlan::Key(_) => Err(RuntimeCatalogError::Capability),
     }
 }
 
@@ -171,7 +171,10 @@ fn leaf(
             IdentityPart::Field(path) => {
                 scalar(parts.service, tags::resolve(parts.service, item, path)?)
             }
-            _ => Ok(()),
+            IdentityPart::Literal(_)
+            | IdentityPart::Partition
+            | IdentityPart::Account
+            | IdentityPart::Region => Ok(()),
         }),
         IdentityLeafPlan::Fields(fields) => fields
             .iter()

@@ -141,39 +141,25 @@ pub(super) fn validate(parts: &super::PlanParts<'_>) -> Result<(), RuntimeCatalo
 }
 
 fn validate_route_service(parts: &super::PlanParts<'_>) -> Result<(), RuntimeCatalogError> {
-    match &parts.routing {
-        RequestRouting::S3 if parts.service_name.as_ref() != "s3" => {
-            return Err(RuntimeCatalogError::Capability);
+    let service = parts.service_name.as_ref();
+    let valid = match &parts.routing {
+        RequestRouting::Regional | RequestRouting::FixedRegion { .. } => true,
+        RequestRouting::S3 => service == "s3",
+        RequestRouting::S3Control | RequestRouting::S3Outposts => service == "s3-control",
+        RequestRouting::S3MultiRegionAccessPoint { .. } => {
+            service == "s3-control" && parts.operation.name()? == "ListMultiRegionAccessPoints"
         }
-        RequestRouting::S3Control if parts.service_name.as_ref() != "s3-control" => {
-            return Err(RuntimeCatalogError::Capability);
+        RequestRouting::S3ExpressControl => matches!(service, "s3" | "s3-control"),
+        RequestRouting::Discovered { operation, .. } => {
+            operation == "DescribeEndpoints"
+                && matches!(service, "timestream-write" | "timestream-query")
         }
-        RequestRouting::S3MultiRegionAccessPoint { .. }
-            if parts.service_name.as_ref() != "s3-control"
-                || parts.operation.name()? != "ListMultiRegionAccessPoints" =>
-        {
-            return Err(RuntimeCatalogError::Capability);
-        }
-        RequestRouting::S3Outposts if parts.service_name.as_ref() != "s3-control" => {
-            return Err(RuntimeCatalogError::Capability);
-        }
-        RequestRouting::S3ExpressControl
-            if !matches!(parts.service_name.as_ref(), "s3" | "s3-control") =>
-        {
-            return Err(RuntimeCatalogError::Capability);
-        }
-        RequestRouting::Discovered { operation, .. }
-            if operation != "DescribeEndpoints"
-                || !matches!(
-                    parts.service_name.as_ref(),
-                    "timestream-write" | "timestream-query"
-                ) =>
-        {
-            return Err(RuntimeCatalogError::Capability);
-        }
-        _ => {}
+    };
+    if valid {
+        Ok(())
+    } else {
+        Err(RuntimeCatalogError::Capability)
     }
-    Ok(())
 }
 
 fn validate_branch_bindings(parts: &super::PlanParts<'_>) -> Result<(), RuntimeCatalogError> {

@@ -142,6 +142,18 @@ pub enum PlanPurpose {
     TagEndpoint(super::TagEndpointPlan),
 }
 
+impl PlanPurpose {
+    pub(super) fn tag_parents(&self) -> &[super::TagEndpointParentPlan] {
+        match self {
+            Self::TagEndpoint(endpoint) => &endpoint.parents,
+            Self::Enumeration
+            | Self::AccountIdentity { .. }
+            | Self::RegionDiscovery { .. }
+            | Self::EndpointDiscovery => &[],
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ItemPlan {
     Root,

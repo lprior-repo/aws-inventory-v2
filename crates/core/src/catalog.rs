@@ -153,28 +153,16 @@ fn value(map: MapRef<'_>, key: CatalogKey) -> Result<ValueRef<'_>, CatalogError>
     map.get_field(key.field()?)?.ok_or(CatalogError::Field(key))
 }
 fn text(map: MapRef<'_>, key: CatalogKey) -> Result<&str, CatalogError> {
-    match value(map, key)? {
-        ValueRef::Text(text) => Ok(text),
-        _ => Err(CatalogError::Field(key)),
-    }
+    value(map, key)?.as_text().ok_or(CatalogError::Field(key))
 }
 fn integer(map: MapRef<'_>, key: CatalogKey) -> Result<i64, CatalogError> {
-    match value(map, key)? {
-        ValueRef::Int(number) => Ok(number),
-        _ => Err(CatalogError::Field(key)),
-    }
+    value(map, key)?.as_int().ok_or(CatalogError::Field(key))
 }
 fn list(map: MapRef<'_>, key: CatalogKey) -> Result<ListRef<'_>, CatalogError> {
-    match value(map, key)? {
-        ValueRef::List(list) => Ok(list),
-        _ => Err(CatalogError::Field(key)),
-    }
+    value(map, key)?.as_list().ok_or(CatalogError::Field(key))
 }
 fn bytes_field(map: MapRef<'_>, key: CatalogKey) -> Result<&[u8], CatalogError> {
-    match value(map, key)? {
-        ValueRef::Bytes(bytes) => Ok(bytes),
-        _ => Err(CatalogError::Field(key)),
-    }
+    value(map, key)?.as_bytes().ok_or(CatalogError::Field(key))
 }
 fn validate_field_registry(names: &[u8], offsets: &[u8]) -> Result<(), CatalogError> {
     if !offsets.len().is_multiple_of(8) {
@@ -209,20 +197,13 @@ fn validate_field_registry(names: &[u8], offsets: &[u8]) -> Result<(), CatalogEr
     Ok(())
 }
 fn bytes_value(value: ValueRef<'_>) -> Result<&[u8], CatalogError> {
-    match value {
-        ValueRef::Bytes(bytes) => Ok(bytes),
-        _ => Err(CatalogError::Field(CatalogKey::Services)),
-    }
+    value
+        .as_bytes()
+        .ok_or(CatalogError::Field(CatalogKey::Services))
 }
 fn map_value(value: ValueRef<'_>) -> Result<MapRef<'_>, CatalogError> {
-    match value {
-        ValueRef::Map(map) => Ok(map),
-        _ => Err(CatalogError::Reference),
-    }
+    value.as_map().ok_or(CatalogError::Reference)
 }
 fn number(value: ValueRef<'_>) -> Result<i64, CatalogError> {
-    match value {
-        ValueRef::Int(number) => Ok(number),
-        _ => Err(CatalogError::Reference),
-    }
+    value.as_int().ok_or(CatalogError::Reference)
 }

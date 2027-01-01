@@ -21,6 +21,12 @@ pub fn scalar_item(root: MapRef<'_>) -> Result<Option<ValueRef<'_>>, RecordError
     }
     match value {
         ValueRef::Map(_) | ValueRef::List(_) => Ok(None),
-        scalar => Ok(Some(scalar)),
+        ValueRef::Null
+        | ValueRef::Bool(_)
+        | ValueRef::Int(_)
+        | ValueRef::Float(_)
+        | ValueRef::Time(_)
+        | ValueRef::Text(_)
+        | ValueRef::Bytes(_) => Ok(Some(value)),
     }
 }

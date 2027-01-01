@@ -275,10 +275,9 @@ fn decode_offset(bytes: &[u8]) -> Result<usize, CatalogError> {
 pub(super) fn texts(
     list: ListRef<'_>,
 ) -> Result<impl Iterator<Item = Result<&str, CatalogError>>, CatalogError> {
-    Ok(list.iter()?.map(|value| match value? {
-        ValueRef::Text(text) => Ok(text),
-        _ => Err(CatalogError::Reference),
-    }))
+    Ok(list
+        .iter()?
+        .map(|value| value?.as_text().ok_or(CatalogError::Reference)))
 }
 
 pub(super) fn optional_text(

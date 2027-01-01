@@ -46,7 +46,9 @@ pub fn summarize(document: Option<&str>) -> Result<Vec<Value>, TrustSummaryError
             .map(summarize_statement)
             .collect::<Result<Vec<_>, _>>()?,
         Value::Object(_) => vec![summarize_statement(statements)?],
-        _ => return Err(TrustSummaryError::Statements),
+        Value::Array(_) | Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {
+            return Err(TrustSummaryError::Statements);
+        }
     };
     check_principal_count(&summaries)?;
     Ok(summaries)

@@ -228,24 +228,15 @@ fn extension_workers_preserve_pinned_catalog_order() -> Result<(), Box<dyn std::
 }
 
 pub(super) fn map(value: ValueRef<'_>) -> Result<MapRef<'_>, RuntimeCatalogError> {
-    match value {
-        ValueRef::Map(map) => Ok(map),
-        _ => Err(RuntimeCatalogError::Capability),
-    }
+    value.as_map().ok_or(RuntimeCatalogError::Capability)
 }
 
 pub(super) fn list_value(value: ValueRef<'_>) -> Result<ListRef<'_>, RuntimeCatalogError> {
-    match value {
-        ValueRef::List(list) => Ok(list),
-        _ => Err(RuntimeCatalogError::Capability),
-    }
+    value.as_list().ok_or(RuntimeCatalogError::Capability)
 }
 
 pub(super) fn integer_value(value: ValueRef<'_>) -> Result<i64, RuntimeCatalogError> {
-    match value {
-        ValueRef::Int(int_value) => Ok(int_value),
-        _ => Err(RuntimeCatalogError::Capability),
-    }
+    value.as_int().ok_or(RuntimeCatalogError::Capability)
 }
 
 pub(super) fn text_value(value: ValueRef<'_>) -> Result<String, RuntimeCatalogError> {

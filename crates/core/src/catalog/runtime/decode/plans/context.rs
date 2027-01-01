@@ -257,25 +257,29 @@ pub(crate) fn producers(source: &BindingSource) -> impl Iterator<Item = (&str, &
         } => Some((service.as_ref(), operation.as_ref())),
         _ => None,
     };
-    let alternatives = match inner_source {
-        BindingSource::Alternatives(alternatives) => alternatives.as_ref(),
-        _ => &[],
-    };
     single.into_iter().chain(
-        alternatives
-            .iter()
+        alternatives(inner_source)
+            .into_iter()
+            .flatten()
             .map(|alternative| (alternative.service.as_ref(), alternative.operation.as_ref())),
     )
 }
 
-fn base(source: &BindingSource) -> &BindingSource {
-    match source {
-        BindingSource::Transformed {
-            source: matched_source,
-            ..
-        } => matched_source,
-        _ => source,
+pub(super) fn base(source: &BindingSource) -> &BindingSource {
+    if let BindingSource::Transformed { source: inner, .. } = source {
+        inner
+    } else {
+        source
     }
+}
+
+fn alternatives(
+    source: &BindingSource,
+) -> Option<&[crate::catalog::runtime::BindingAlternativePlan]> {
+    let BindingSource::Alternatives(values) = source else {
+        return None;
+    };
+    Some(values)
 }
 
 fn target(
@@ -313,13 +317,9 @@ fn require_projection(
 
 fn validate_alternative_sets(child: &CallablePlan<'_>) -> Result<(), RuntimeCatalogError> {
     child.execution_scopes().try_for_each(|branch| {
-        let mut sets =
-            child
-                .effective_bindings(branch)
-                .filter_map(|binding| match base(&binding.source) {
-                    BindingSource::Alternatives(alternatives) => Some(alternatives.as_ref()),
-                    _ => None,
-                });
+        let mut sets = child
+            .effective_bindings(branch)
+            .filter_map(|binding| alternatives(base(&binding.source)));
         let Some(first) = sets.next() else {
             return Ok(());
         };
@@ -404,7 +404,10 @@ fn identity_fields(
         IdentityPlan::Choice(IdentityChoicePlan::Discriminated(branches)) => branches
             .iter()
             .try_for_each(|branch| leaf_fields(&branch.identity, check)),
-        _ => Ok(()),
+        IdentityPlan::Arn(_)
+        | IdentityPlan::Template(_)
+        | IdentityPlan::Key(_)
+        | IdentityPlan::MapArn { .. } => Ok(()),
     }
 }
 
@@ -414,6 +417,9 @@ fn leaf_fields(
 ) -> Result<(), RuntimeCatalogError> {
     match identity {
         IdentityLeafPlan::Fields(fields) => fields.iter().try_for_each(check),
-        _ => Ok(()),
+        IdentityLeafPlan::Arn(_)
+        | IdentityLeafPlan::OwnedArn { .. }
+        | IdentityLeafPlan::Template(_)
+        | IdentityLeafPlan::Key(_) => Ok(()),
     }
 }

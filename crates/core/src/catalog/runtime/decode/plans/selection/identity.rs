@@ -71,7 +71,9 @@ fn leaf(fields: MapRef<'_>) -> Result<IdentityLeafPlan, RuntimeCatalogError> {
             IdentityPlan::Arn(path) => Ok(IdentityLeafPlan::Arn(path)),
             IdentityPlan::Template(parts) => Ok(IdentityLeafPlan::Template(parts)),
             IdentityPlan::Key(paths) => Ok(IdentityLeafPlan::Key(paths)),
-            _ => Err(RuntimeCatalogError::Capability),
+            IdentityPlan::Choice(_)
+            | IdentityPlan::CorrelatedKey(_)
+            | IdentityPlan::MapArn { .. } => Err(RuntimeCatalogError::Capability),
         },
         5 => {
             metadata::only_fields(fields, &[1, 2])?;

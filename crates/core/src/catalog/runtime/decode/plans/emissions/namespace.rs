@@ -21,7 +21,10 @@ pub(super) fn validate(
         IdentityPlan::Choice(IdentityChoicePlan::Discriminated(branches)) => {
             branches.iter().any(|branch| leaf(&branch.identity))
         }
-        _ => false,
+        IdentityPlan::Arn(_)
+        | IdentityPlan::Template(_)
+        | IdentityPlan::Key(_)
+        | IdentityPlan::MapArn { .. } => false,
     };
     if ambiguous {
         Err(RuntimeCatalogError::Capability)

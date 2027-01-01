@@ -200,7 +200,7 @@ pub(super) fn only_fields(
         let (key, _) = entry?;
         match key {
             KeyRef::Field(id) if allowed.contains(&id.value()) => Ok(()),
-            _ => Err(RuntimeCatalogError::Capability),
+            KeyRef::Field(_) | KeyRef::Name(_) => Err(RuntimeCatalogError::Capability),
         }
     })
 }

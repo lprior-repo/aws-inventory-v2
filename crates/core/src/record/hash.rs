@@ -115,7 +115,13 @@ fn validate_selected(value: ValueRef<'_>) -> Result<(), RecordError> {
         ValueRef::Bytes(bytes) if bytes.len() > super::MAX_RECORD_BYTES => {
             return Err(RecordError::SizeLimit);
         }
-        _ => return Ok(()),
+        ValueRef::Null
+        | ValueRef::Bool(_)
+        | ValueRef::Int(_)
+        | ValueRef::Float(_)
+        | ValueRef::Time(_)
+        | ValueRef::Text(_)
+        | ValueRef::Bytes(_) => return Ok(()),
     };
     if bytes.len() > super::MAX_RECORD_BYTES {
         return Err(RecordError::SizeLimit);

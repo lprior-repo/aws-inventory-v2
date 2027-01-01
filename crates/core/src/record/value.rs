@@ -163,6 +163,48 @@ pub enum ValueKind {
     Map,
 }
 
+impl<'a> ValueRef<'a> {
+    pub(crate) fn as_text(self) -> Option<&'a str> {
+        if let Self::Text(value) = self {
+            Some(value)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn as_bytes(self) -> Option<&'a [u8]> {
+        if let Self::Bytes(value) = self {
+            Some(value)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn as_int(self) -> Option<i64> {
+        if let Self::Int(value) = self {
+            Some(value)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn as_map(self) -> Option<MapRef<'a>> {
+        if let Self::Map(value) = self {
+            Some(value)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn as_list(self) -> Option<ListRef<'a>> {
+        if let Self::List(value) = self {
+            Some(value)
+        } else {
+            None
+        }
+    }
+}
+
 impl ValueRef<'_> {
     pub fn to_value(&self) -> Result<Value, RecordError> {
         self.to_value_at_depth(0)

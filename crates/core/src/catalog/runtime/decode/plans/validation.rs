@@ -66,7 +66,10 @@ fn identity(parts: &PlanParts<'_>, item: Target) -> Result<(), RuntimeCatalogErr
         IdentityPlan::Template(template_parts) => {
             template_parts.iter().try_for_each(|part| match part {
                 IdentityPart::Field(path) => scalar(service, tags::resolve(service, item, path)?),
-                _ => Ok(()),
+                IdentityPart::Literal(_)
+                | IdentityPart::Partition
+                | IdentityPart::Account
+                | IdentityPart::Region => Ok(()),
             })
         }
         IdentityPlan::Choice(_) | IdentityPlan::CorrelatedKey(_) | IdentityPlan::MapArn { .. } => {

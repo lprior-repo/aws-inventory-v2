@@ -40,12 +40,13 @@ impl<'a> Operation<'a> {
         let mut any = false;
         for item in items {
             any = true;
-            match item? {
-                ValueRef::Text(value) if value.eq_ignore_ascii_case("gzip") => {
-                    found.get_or_insert(CompressionAlgorithm::Gzip);
-                }
-                _ => return Err(CatalogError::Field(key)),
+            if !item?
+                .as_text()
+                .is_some_and(|value| value.eq_ignore_ascii_case("gzip"))
+            {
+                return Err(CatalogError::Field(key));
             }
+            found.get_or_insert(CompressionAlgorithm::Gzip);
         }
         if !any {
             return Err(CatalogError::Field(key));
