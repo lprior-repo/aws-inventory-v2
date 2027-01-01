@@ -71,6 +71,7 @@ impl ExploreGraph {
         let mut held_room = room;
         for node in rows {
             if let Some(stored) = self.nodes.get_mut(&node.id) {
+                stored.seen_from.insert(root.clone());
                 stored.groups.insert(stack_id.to_owned());
                 consumed = consumed.saturating_add(1);
                 continue;
@@ -280,6 +281,33 @@ mod tests {
         assert_eq!(stack_count(&graph), None, "the stack goes once it is empty");
         let (drawn, _) = crate::explore::canvas::drawn(&graph.visible());
         assert!(drawn.postgres_fallback && drawn.truncated && drawn.tags_truncated);
+    }
+
+    #[test]
+    fn given_shared_page_member_when_other_root_collapses_then_member_survives() {
+        let mut hood = paged_hood(Some(25), 24);
+        hood.nodes.push(node("branch", "Root"));
+        hood.edges.push(link("root", "branch", "uses"));
+        let mut graph = ExploreGraph::default();
+        graph.seed(&hood);
+        unfold_all(&mut graph);
+        graph.merge(&neighbourhood(
+            "branch",
+            vec![node("branch", "Root"), node("svc024", "Svc")],
+            vec![link("branch", "svc024", "uses")],
+        ));
+        graph.visit("branch");
+        assert_eq!(graph.next_page(stack_id()).map(|r| r.offset), Some(24));
+        graph.absorb_page(stack_id(), &page(24, 1));
+        graph.unfold(stack_id());
+        graph.collapse("branch");
+        let visible = graph.visible();
+        assert!(visible.nodes.iter().any(|node| node.id == "svc024"));
+        assert!(
+            visible.edges.iter().any(|edge| {
+                edge.from == "root" && edge.to == "svc024" && edge.relation == "uses"
+            })
+        );
     }
 
     #[test]
