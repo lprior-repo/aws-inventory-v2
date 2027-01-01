@@ -234,6 +234,20 @@ fn recent_ring(scale: f64) -> (f64, f64) {
     (gap, gap + width)
 }
 
+fn dot_visible(
+    bounds: [f32; 4],
+    point: [f32; 2],
+    scale: f64,
+    screen: f64,
+    selected: bool,
+    recent_outer: Option<f64>,
+) -> bool {
+    let outer = screen
+        .max(if selected { screen + 4.0 } else { screen })
+        .max(recent_outer.unwrap_or(screen));
+    inside(bounds, point, f32_of(outer / scale))
+}
+
 #[allow(clippy::arithmetic_side_effects)]
 fn label_plate(
     canvas: Rect,
@@ -477,22 +491,31 @@ impl EstateMap {
                 continue;
             };
             let radius = self.model.layout().radius(node);
-            if !inside(bounds, point, radius) {
+            let screen = (f64::from(radius) * scale).max(minimum);
+            let selected = self.selected == Some(node);
+            let recent = !dense && self.model.recently_changed(node);
+            if !dot_visible(
+                bounds,
+                point,
+                scale,
+                screen,
+                selected,
+                recent.then_some(screen + ring),
+            ) {
                 continue;
             }
             let centre = self.view.to_screen(self.map_rect, point[0], point[1]);
-            let screen = (f64::from(radius) * scale).max(minimum);
             let out_of_scope = scope.is_some_and(|rank| self.model.rank(node) != rank);
             let alpha = if (hovering && !self.is_lit(node)) || out_of_scope {
                 DIM
             } else {
                 0.95
             };
-            if !dense && self.model.recently_changed(node) {
+            if recent {
                 self.circle(cx, centre, screen + ring, color(RECENT_RING, alpha));
                 self.circle(cx, centre, screen + gap, color(BACKGROUND, 1.0));
             }
-            let outer = if self.selected == Some(node) {
+            let outer = if selected {
                 self.circle(cx, centre, screen + 4.0, color(ACCENT, 1.0));
                 self.circle(cx, centre, screen + 2.0, color(BACKGROUND, 1.0));
                 screen + 4.0
@@ -1027,6 +1050,15 @@ mod segment_visibility_tests {
                 placed.push(area);
             }
         }
+    }
+
+    #[test]
+    fn dot_culling_uses_painted_minimum_and_ring_extents() {
+        let bounds = [0.0, 0.0, 100.0, 100.0];
+        assert!(super::dot_visible(bounds, [-7.0, 50.0], 0.15, 2.0, false, None));
+        assert!(super::dot_visible(bounds, [-8.0, 50.0], 1.0, 6.0, true, None));
+        assert!(super::dot_visible(bounds, [-8.0, 50.0], 1.0, 6.0, false, Some(9.5)));
+        assert!(!super::dot_visible(bounds, [-8.0, 50.0], 1.0, 6.0, false, None));
     }
 
     #[test]
