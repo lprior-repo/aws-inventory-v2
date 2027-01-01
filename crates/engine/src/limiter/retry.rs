@@ -613,3 +613,6 @@ pub(super) fn mix(value: u64) -> u64 {
 
 #[cfg(test)]
 mod transitions;
+
+#[cfg(test)]
+mod replay;
