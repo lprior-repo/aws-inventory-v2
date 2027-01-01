@@ -51,14 +51,14 @@ pub(crate) fn inventory_by_kind(
                 if class == RecordClass::WithoutBenchmarks
                     && !class.includes(record.disposition, &record.id)
                 {
-                    details.hidden += 1;
+                    details.hidden = details.hidden.saturating_add(1);
                 } else {
-                    *resources += 1;
+                    *resources = resources.saturating_add(1);
                 }
             }
-            EstateDisposition::Excluded => details.metadata += 1,
-            EstateDisposition::Unknown => details.unclassified += 1,
-            EstateDisposition::Unreadable => details.unreadable += 1,
+            EstateDisposition::Excluded => details.metadata = details.metadata.saturating_add(1),
+            EstateDisposition::Unknown => details.unclassified = details.unclassified.saturating_add(1),
+            EstateDisposition::Unreadable => details.unreadable = details.unreadable.saturating_add(1),
         }
     }
     let mut deployed = Vec::new();
