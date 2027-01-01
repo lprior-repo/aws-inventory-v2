@@ -33,14 +33,18 @@ impl DeploymentTotals {
         for record in estate.records.iter() {
             match record.disposition {
                 EstateDisposition::Deployed => {
-                    totals.deployed += 1;
+                    totals.deployed = totals.deployed.saturating_add(1);
                     if !RecordClass::WithoutBenchmarks.includes(record.disposition, &record.id) {
-                        totals.benchmarks += 1;
+                        totals.benchmarks = totals.benchmarks.saturating_add(1);
                     }
                 }
-                EstateDisposition::Excluded => totals.excluded += 1,
-                EstateDisposition::Unknown => totals.unclassified += 1,
-                EstateDisposition::Unreadable => totals.unreadable += 1,
+                EstateDisposition::Excluded => totals.excluded = totals.excluded.saturating_add(1),
+                EstateDisposition::Unknown => {
+                    totals.unclassified = totals.unclassified.saturating_add(1)
+                }
+                EstateDisposition::Unreadable => {
+                    totals.unreadable = totals.unreadable.saturating_add(1)
+                }
             }
         }
         Some(totals)
