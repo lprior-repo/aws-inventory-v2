@@ -167,9 +167,9 @@ mod tests {
             }
             _ => return Err("expected shutdown report".into()),
         }
-        let report = shutdown_report(false, u8::MAX, 0, statistics);
+        let exhausted = shutdown_report(false, u8::MAX, 0, statistics);
         check_eq!(
-            report.to_string(),
+            exhausted.to_string(),
             "group writer shutdown failed: deadline_exceeded=false, failed_workers=255, unsettled_workers=0"
         );
         Ok(())

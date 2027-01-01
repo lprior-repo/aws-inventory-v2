@@ -222,16 +222,18 @@ mod tests {
         Ok(())
     }
 
+    async fn trickle(sender: &mut tokio::io::DuplexStream) -> crate::Result<()> {
+        for _ in 0..32 {
+            tokio::time::sleep(Duration::from_millis(6)).await;
+            protocol::write(sender, protocol::Kind::Data, b"a").await?;
+        }
+        protocol::write(sender, protocol::Kind::End, b"").await
+    }
+
     #[tokio::test(start_paused = true)]
     async fn trickling_frames_hit_the_total_deadline() {
         let (mut sender, mut receiver) = tokio::io::duplex(1024);
-        let send = async {
-            for _ in 0..32 {
-                tokio::time::sleep(Duration::from_millis(6)).await;
-                protocol::write(&mut sender, protocol::Kind::Data, b"a").await?;
-            }
-            protocol::write(&mut sender, protocol::Kind::End, b"").await
-        };
+        let send = trickle(&mut sender);
         let mut output = Vec::new();
         let (_, received) = tokio::join!(
             send,

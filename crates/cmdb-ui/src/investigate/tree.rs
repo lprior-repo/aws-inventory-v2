@@ -821,10 +821,10 @@ mod tree_tests {
     fn search_matches_displayed_and_encoded_paths() {
         let names = FieldNames::from_names(["apiKeyVersion", "throttleSettings", "burstLimit"]);
         assert!(names.is_some());
-        let Some(names) = names.map(Arc::new) else {
+        let Some(shared_names) = names.map(Arc::new) else {
             return;
         };
-        let record = record(api_gateway_account(), FieldLabels::Resolved(names));
+        let record = record(api_gateway_account(), FieldLabels::Resolved(shared_names));
         for query in ["$.throttleSettings.burstLimit", "$/f:2/f:3"] {
             let rows = record.visible_nodes(query, &BTreeSet::new());
             let labels: Vec<_> = rows.iter().map(|row| row.label.as_str()).collect();
