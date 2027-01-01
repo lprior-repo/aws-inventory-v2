@@ -252,7 +252,7 @@ impl Control {
         self.rate = rate.clamp(MIN_RATE.min(self.rate), MAX_RATE);
     }
 
-    fn saturated(&mut self, delta: Option<TcpCounters>) -> bool {
+    fn saturated(&mut self, delta: Option<&TcpCounters>) -> bool {
         let Some(present_delta) = delta else {
             return false;
         };
@@ -293,7 +293,7 @@ impl Control {
         }
     }
 
-    fn adjust_clear(&mut self, flow: u64, delta: Option<TcpCounters>) {
+    fn adjust_clear(&mut self, flow: u64, delta: Option<&TcpCounters>) {
         if self.startup && self.saturated(delta) {
             let reached = self.peak_rate.max(MIN_RATE.min(self.rate));
             self.goal = share(flow, reached, self.rate);
@@ -339,7 +339,7 @@ impl Control {
                 Verdict::Lossy if recovered => self.cut(now, flow, 7, 8),
                 Verdict::Behind => self.startup = false,
                 Verdict::Clear if recovered && self.limited => {
-                    self.adjust_clear(flow, delta);
+                    self.adjust_clear(flow, delta.as_ref());
                 }
                 Verdict::Stalled | Verdict::Lossy | Verdict::Clear => {}
             }

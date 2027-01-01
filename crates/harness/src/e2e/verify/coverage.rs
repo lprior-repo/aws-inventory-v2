@@ -114,7 +114,7 @@ impl Coverage {
         sweep_contexts: &BTreeSet<(String, String)>,
         enabled_regions: &BTreeSet<String>,
     ) -> Result<BTreeMap<String, BTreeSet<ScopeKey>>, HarnessError> {
-        let operations = self.selected_scope_operations(expected, selection)?;
+        let operations = self.selected_scope_operations(expected, &selection)?;
         let accounts: BTreeSet<_> = sweep_contexts
             .iter()
             .map(|(account, _)| account.as_str())
@@ -142,7 +142,7 @@ impl Coverage {
     fn selected_scope_operations(
         &self,
         expected: &super::Keys,
-        selection: super::coverage_status::Selection<'_>,
+        selection: &super::coverage_status::Selection<'_>,
     ) -> Result<BTreeSet<String>, HarnessError> {
         let expected_operations: BTreeSet<_> = if selection.requested.is_empty() {
             self.scope_plans.keys().cloned().collect()

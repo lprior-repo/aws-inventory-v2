@@ -85,7 +85,7 @@ fn target_path(value: Option<&ValueRef<'_>>) -> Result<Vec<u8>, StoreError> {
         Some(ValueRef::List(path)) => {
             let fields = path
                 .iter()?
-                .map(|value| target_field(value?))
+                .map(|entry| target_field(&entry?))
                 .collect::<Result<Vec<_>, StoreError>>()?;
             Ok(super::super::commit::reference_path(&fields))
         }
@@ -93,8 +93,8 @@ fn target_path(value: Option<&ValueRef<'_>>) -> Result<Vec<u8>, StoreError> {
     }
 }
 
-fn target_field(value: ValueRef<'_>) -> Result<FieldId, StoreError> {
-    let ValueRef::Int(int_value) = value else {
+fn target_field(value: &ValueRef<'_>) -> Result<FieldId, StoreError> {
+    let ValueRef::Int(int_value) = *value else {
         return Err(StoreError::Invalid("facet target path is invalid"));
     };
     let id = u32::try_from(int_value)

@@ -129,7 +129,7 @@ fn resolve_monthly_rate<'a>(
         return None;
     }
     let unit_amount = rate.amount().scaled_units();
-    validate_monthly_charge(index, query, &evidence, unit_amount)?;
+    validate_monthly_charge(index, &query, &evidence, unit_amount)?;
     let start = date_millis(rate.effective_interval().starts_on())?;
     let end = match rate.effective_interval().ends_before() {
         Some(date) => date_millis(date)?.checked_sub(1)?,
@@ -149,7 +149,7 @@ fn resolve_monthly_rate<'a>(
 
 fn validate_monthly_charge(
     index: &PriceIndex,
-    query: ItemRateQuery<'_>,
+    query: &ItemRateQuery<'_>,
     evidence: &BackupEvidence<'_>,
     unit_amount: i128,
 ) -> Option<()> {
@@ -161,7 +161,7 @@ fn validate_monthly_charge(
     let scaled_quantity = stored_gib.checked_mul(10_737_418_240)?;
     let quantity =
         UsageQuantity::new(Unit::GBMonth, DecimalScaled::from_scaled(scaled_quantity)).ok()?;
-    let priced = price_item_tiered_quantity(index, query, quantity).ok()?;
+    let priced = price_item_tiered_quantity(index, *query, quantity).ok()?;
     if !std::ptr::eq(priced.source(), index) || priced.priced().total().currency() != Currency::USD
     {
         return None;

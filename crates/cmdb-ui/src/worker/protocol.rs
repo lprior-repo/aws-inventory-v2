@@ -243,39 +243,39 @@ pub(super) fn current_events(
                     )
                 );
                 match event {
-                    event @ WorkerEvent::ExploreAnswer { .. } => {
+                    WorkerEvent::ExploreAnswer { .. } => {
                         explore.push(event);
                         (status, graph, page, appended, estate, ontology)
                     }
-                    event @ WorkerEvent::GraphStatus { .. } => {
+                    WorkerEvent::GraphStatus { .. } => {
                         (Some(event), graph, page, appended, estate, ontology)
                     }
-                    event @ (WorkerEvent::Graph { .. } | WorkerEvent::HarnessGraph { .. }) => {
+                    WorkerEvent::Graph { .. } | WorkerEvent::HarnessGraph { .. } => {
                         (status, Some(event), page, appended, estate, ontology)
                     }
                     WorkerEvent::Snapshot { .. } if rejected => {
                         (status, graph, page, None, None, ontology)
                     }
-                    event @ (WorkerEvent::PortableRejected { .. }
-                    | WorkerEvent::Snapshot { error: Some(_), .. }) => {
+                    WorkerEvent::PortableRejected { .. }
+                    | WorkerEvent::Snapshot { error: Some(_), .. } => {
                         (status, graph, Some(event), None, None, ontology)
                     }
-                    event @ WorkerEvent::Snapshot { .. } => {
+                    WorkerEvent::Snapshot { .. } => {
                         (status, graph, Some(event), None, estate, ontology)
                     }
                     WorkerEvent::PageMore { .. } if rejected => {
                         (status, graph, page, None, None, ontology)
                     }
-                    event @ WorkerEvent::PageMore { .. } => {
+                    WorkerEvent::PageMore { .. } => {
                         (status, graph, page, Some(event), estate, ontology)
                     }
                     WorkerEvent::Estate { .. } if rejected => {
                         (status, graph, page, appended, None, ontology)
                     }
-                    event @ WorkerEvent::Estate { .. } => {
+                    WorkerEvent::Estate { .. } => {
                         (status, graph, page, appended, Some(event), ontology)
                     }
-                    event @ WorkerEvent::Ontology { .. } => {
+                    WorkerEvent::Ontology { .. } => {
                         (status, graph, page, appended, estate, Some(event))
                     }
                 }

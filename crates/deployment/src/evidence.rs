@@ -317,7 +317,7 @@ impl Evidence {
             Ok(None) => result.missing = true,
             Err(_) => result.unresolved_field = true,
         }
-        let associations = match field(root, "Associations", catalog) {
+        let associations = match field(root, "Associations", &catalog) {
             Ok(Some(ValueRef::List(associations))) => associations,
             Ok(_) => {
                 result.incomplete_resource = true;
@@ -353,7 +353,7 @@ impl Evidence {
         catalog: Catalog<'_>,
         result: &mut EvidenceProvenance,
     ) {
-        let attachments = match field(root, "Attachments", catalog) {
+        let attachments = match field(root, "Attachments", &catalog) {
             Ok(Some(ValueRef::List(attachments))) => attachments,
             Ok(_) => {
                 result.incomplete_resource = true;

@@ -38,7 +38,7 @@ pub(super) fn internet_gateway(
     catalog: Catalog<'_>,
     scope: &Scope,
 ) -> Result<Deployment, ClassifyError> {
-    let Some(ValueRef::List(attachments)) = field(root, "Attachments", catalog)? else {
+    let Some(ValueRef::List(attachments)) = field(root, "Attachments", &catalog)? else {
         return Ok(Deployment::Unclassified);
     };
     let mut deployment = Deployment::Deployed;
@@ -70,7 +70,7 @@ pub(super) fn route_table(
     if deployment != Deployment::Deployed {
         return Ok(deployment);
     }
-    let Some(ValueRef::List(associations)) = field(root, "Associations", catalog)? else {
+    let Some(ValueRef::List(associations)) = field(root, "Associations", &catalog)? else {
         return Ok(Deployment::Unclassified);
     };
     for association in associations.iter()? {

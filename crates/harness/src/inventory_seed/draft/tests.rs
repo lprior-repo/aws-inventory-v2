@@ -188,7 +188,7 @@ fn given_missing_identifier_producer_when_drafted_then_whole_step_is_commented_w
     let child =
         candidate(service, operation(service, "CreateChild")?, &identifiers)?.ok_or("candidate")?;
     let mut text = String::new();
-    append(&mut text, &mut Vec::new(), service, &child, &identifiers)?;
+    append(&mut text, &mut Vec::new(), &service, &child, &identifiers)?;
     assert_eq!(
         disabled_block(
             &text,
@@ -218,8 +218,8 @@ fn given_unique_earlier_producer_when_drafted_then_reference_and_seed_reader_agr
         candidate(service, operation(service, "CreateChild")?, &identifiers)?.ok_or("child")?;
     let mut text = String::from("format = 1\nservice = 'example'\n");
     let mut earlier = Vec::new();
-    append(&mut text, &mut earlier, service, &parent, &identifiers)?;
-    append(&mut text, &mut earlier, service, &child, &identifiers)?;
+    append(&mut text, &mut earlier, &service, &parent, &identifiers)?;
+    append(&mut text, &mut earlier, &service, &child, &identifiers)?;
     let document: Value = toml::from_str(&text)?;
     let next_child = document
         .get("step")
@@ -260,7 +260,7 @@ fn given_sensitive_required_member_when_drafted_then_no_value_is_written() -> Te
     let secret = candidate(service, operation(service, "CreateSecret")?, &identifiers)?
         .ok_or("candidate")?;
     let mut text = String::from("format = 1\nservice = 'example'\n");
-    append(&mut text, &mut Vec::new(), service, &secret, &identifiers)?;
+    append(&mut text, &mut Vec::new(), &service, &secret, &identifiers)?;
     assert_eq!(
         disabled_block(&text, "sensitive member Secret").as_deref(),
         Some(
@@ -512,7 +512,7 @@ fn given_non_create_and_multiple_kinds_when_selected_then_only_preferred_kind_is
     assert!(!append(
         &mut text,
         &mut Vec::new(),
-        service,
+        &service,
         &ambiguous,
         &identifiers
     )?);
@@ -553,7 +553,7 @@ fn given_required_request_identity_and_account_scope_when_drafted_then_reader_pr
     assert!(append(
         &mut text,
         &mut Vec::new(),
-        service,
+        &service,
         &candidate,
         &identifiers
     )?);
@@ -648,7 +648,7 @@ fn given_echoed_output_identifier_when_drafted_then_required_input_uses_earlier_
     assert!(append(
         &mut text,
         &mut earlier,
-        service,
+        &service,
         &candidate,
         &identifiers
     )?);
@@ -697,7 +697,7 @@ fn given_list_request_identity_when_drafted_then_element_path_is_its_own_input()
     assert!(append(
         &mut text,
         &mut Vec::new(),
-        service,
+        &service,
         &candidate,
         &identifiers
     )?);
@@ -758,7 +758,7 @@ fn given_shape_list_and_nested_sensitive_inputs_when_drafted_then_every_step_is_
         assert!(!append(
             &mut text,
             &mut Vec::new(),
-            service,
+            &service,
             &candidate,
             &identifiers,
         )?);

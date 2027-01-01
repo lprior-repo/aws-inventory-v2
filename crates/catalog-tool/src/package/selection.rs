@@ -201,7 +201,7 @@ fn has_git_metadata(root: &Path) -> bool {
     })
 }
 
-fn read_manifest(root: &Path, limits: Limits) -> io::Result<Option<String>> {
+fn read_manifest(root: &Path, limits: &Limits) -> io::Result<Option<String>> {
     let manifest_path = root.join(MANIFEST_NAME);
     let manifest = match File::open(&manifest_path) {
         Ok(file) => {
@@ -242,7 +242,7 @@ fn read_manifest(root: &Path, limits: Limits) -> io::Result<Option<String>> {
 }
 
 fn manifest_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBuf>>> {
-    let Some(manifest) = read_manifest(root, limits)? else {
+    let Some(manifest) = read_manifest(root, &limits)? else {
         return Ok(None);
     };
     let canonical_root = fs::canonicalize(root)?;

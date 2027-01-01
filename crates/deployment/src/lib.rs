@@ -157,14 +157,14 @@ fn decide(
             field: name,
             present,
             absent,
-        } => match field(root, name, catalog)? {
+        } => match field(root, name, &catalog)? {
             None | Some(ValueRef::Null) => absent,
             Some(_) => present,
         },
-        Rule::OrganizationAccount => organization_account(root, catalog, stored)?,
+        Rule::OrganizationAccount => organization_account(root, catalog, &stored)?,
         Rule::LambdaAlias => lambda_alias(root, catalog, stored)?,
         Rule::EngineGroup { engine, name } => engine_group(root, catalog, engine, name)?,
-        Rule::Role => role(root, catalog)?,
+        Rule::Role => role(root, &catalog)?,
         Rule::RolePolicy => evidence::role_policy(root, stored.id, catalog, scope)?,
         Rule::KmsKey => evidence::kms_key(root, catalog, scope)?,
     })
@@ -221,10 +221,10 @@ fn lambda_alias(
     )
 }
 
-fn role(root: MapRef<'_>, catalog: Catalog<'_>) -> Result<Deployment, ClassifyError> {
-    let name = role_name(root, catalog)?;
+fn role(root: MapRef<'_>, catalog: &Catalog<'_>) -> Result<Deployment, ClassifyError> {
+    let name = role_name(root, *catalog)?;
     Ok(
-        match text(root, &["Path"], catalog)?.filter(|path| !path.is_empty()) {
+        match text(root, &["Path"], *catalog)?.filter(|path| !path.is_empty()) {
             Some(path) if evidence::aws_role(name, path) => Deployment::Excluded,
             Some(_) => Deployment::Deployed,
             None => Deployment::Unclassified,
@@ -277,7 +277,7 @@ fn role_name<'a>(root: MapRef<'a>, catalog: Catalog<'_>) -> Result<&'a str, Clas
 fn organization_account(
     root: MapRef<'_>,
     catalog: Catalog<'_>,
-    stored: Stored<'_>,
+    stored: &Stored<'_>,
 ) -> Result<Deployment, ClassifyError> {
     let Some(member) = text(root, &["Id"], catalog)?.filter(|id| AccountId::is_valid(id)) else {
         return Ok(Deployment::Unclassified);
@@ -285,7 +285,7 @@ fn organization_account(
     if !AccountId::is_valid(stored.account) {
         return Ok(Deployment::Unclassified);
     }
-    match field(root, "Arn", catalog)? {
+    match field(root, "Arn", &catalog)? {
         Some(ValueRef::Text(arn))
             if arn == stored.id && organization_partition(arn, member).is_some() => {}
         None if !stored.id.starts_with("arn:")
@@ -348,7 +348,7 @@ fn dhcp_options(
     catalog: Catalog<'_>,
     region: &str,
 ) -> Result<Deployment, ClassifyError> {
-    let Some(ValueRef::List(configurations)) = field(root, "DhcpConfigurations", catalog)? else {
+    let Some(ValueRef::List(configurations)) = field(root, "DhcpConfigurations", &catalog)? else {
         return Ok(Deployment::Unclassified);
     };
     let mut domain_seen = false;
@@ -365,7 +365,7 @@ fn dhcp_options(
         if key != "domain-name" && key != "domain-name-servers" {
             other = true;
         }
-        let Some(ValueRef::List(values)) = field(map_configuration, "Values", catalog)? else {
+        let Some(ValueRef::List(values)) = field(map_configuration, "Values", &catalog)? else {
             return Ok(Deployment::Unclassified);
         };
         for entry in values.iter()? {
@@ -396,7 +396,7 @@ fn dhcp_options(
 }
 
 fn flag(root: MapRef<'_>, name: &str, catalog: Catalog<'_>) -> Result<Option<bool>, ClassifyError> {
-    Ok(match field(root, name, catalog)? {
+    Ok(match field(root, name, &catalog)? {
         Some(ValueRef::Bool(value)) => Some(value),
         _ => None,
     })
@@ -411,12 +411,12 @@ fn text<'a>(
         return Ok(None);
     };
     for parent in parents {
-        let Some(ValueRef::Map(child)) = field(root, parent, catalog)? else {
+        let Some(ValueRef::Map(child)) = field(root, parent, &catalog)? else {
             return Ok(None);
         };
         root = child;
     }
-    Ok(match field(root, name, catalog)? {
+    Ok(match field(root, name, &catalog)? {
         Some(ValueRef::Text(text)) => Some(text),
         _ => None,
     })
@@ -425,7 +425,7 @@ fn text<'a>(
 fn field<'a>(
     root: MapRef<'a>,
     name: &str,
-    catalog: Catalog<'_>,
+    catalog: &Catalog<'_>,
 ) -> Result<Option<ValueRef<'a>>, ClassifyError> {
     root.iter()?
         .find_map(|entry| {

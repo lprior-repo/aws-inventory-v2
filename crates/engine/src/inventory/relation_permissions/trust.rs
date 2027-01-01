@@ -119,7 +119,7 @@ impl TrustRule {
         }
         let mut principals = 0usize;
         for statement in statements.iter()? {
-            if statement_matches(statement?, expected, &mut principals)? {
+            if statement_matches(&statement?, expected, &mut principals)? {
                 return Ok(true);
             }
         }
@@ -167,7 +167,7 @@ impl TrustRule {
 }
 
 fn statement_matches(
-    statement: ValueRef<'_>,
+    statement: &ValueRef<'_>,
     expected: &str,
     principals: &mut usize,
 ) -> Result<bool, StoreError> {

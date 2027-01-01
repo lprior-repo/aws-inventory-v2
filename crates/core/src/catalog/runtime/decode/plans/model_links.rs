@@ -470,11 +470,11 @@ mod tests {
     }
 
     fn field_named(
-        service: Service<'_>,
+        service: &Service<'_>,
         target: Target,
         name: &str,
     ) -> Result<FieldId, Box<dyn Error>> {
-        named_path(service, target, &[name])?
+        named_path(*service, target, &[name])?
             .into_iter()
             .next()
             .ok_or_else(|| RuntimeCatalogError::Capability.into())
@@ -549,7 +549,7 @@ mod tests {
         )?)?);
 
         let item = emitted_item(plan, &kind)?;
-        let scalar = field_named(plan.service(), item, "InstanceId")?;
+        let scalar = field_named(&plan.service(), item, "InstanceId")?;
         assert!(!plan.supports_relationship(&relation_for(
             &catalog,
             &kind,
@@ -558,7 +558,7 @@ mod tests {
         )?)?);
 
         let request = plan.operation().input()?;
-        let scalar_list = field_named(plan.service(), request, "InstanceIds")?;
+        let scalar_list = field_named(&plan.service(), request, "InstanceIds")?;
         assert!(matches!(
             plan.supports_relationship(&relation_for(
                 &catalog,
@@ -578,7 +578,7 @@ mod tests {
             .lookup("ec2", "DescribeInstances")
             .ok_or("missing EC2 DescribeInstances plan")?;
         let request = plan.operation().input()?;
-        let ids = field_named(plan.service(), request, "InstanceIds")?;
+        let ids = field_named(&plan.service(), request, "InstanceIds")?;
         let target = optional_target(plan.service(), request, &[ids])?
             .ok_or(RuntimeCatalogError::Capability)?;
         assert!(relationship_text(plan.service(), target)?);
@@ -589,7 +589,7 @@ mod tests {
             vec![ids],
         )?)?);
         let item = emitted_item(plan, &kind)?;
-        let volume_id = field_named(plan.service(), item, "InstanceId")?;
+        let volume_id = field_named(&plan.service(), item, "InstanceId")?;
         let resolved_target = optional_target(plan.service(), item, &[volume_id])?
             .ok_or(RuntimeCatalogError::Capability)?;
         assert!(relationship_text(plan.service(), resolved_target)?);

@@ -189,7 +189,7 @@ macro_rules! rules {
 }
 
 fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
-    let key = (service, operation, code);
+    let key = &(service, operation, code);
     account_rule(key)
         .or_else(|| service_access_rule(key))
         .or_else(|| setup_rule(key))
@@ -197,8 +197,8 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
         .or_else(|| resource_rule(key))
 }
 
-fn account_rule(key: (&str, &str, &str)) -> Option<(Verdict, Rule)> {
-    rules! { key;
+fn account_rule(key: &(&str, &str, &str)) -> Option<(Verdict, Rule)> {
+    rules! { *key;
         ("account", "GetGovCloudAccountInformation", "ResourceNotFoundException") => Absent, Rule::GovCloud;
         ("account", "GetGovCloudAccountInformation", "GovCloudAccountDoesNotExist") => Absent,
             Rule::ScopedAccount("GovCloud Account ID not found for Standard Account - ", ".");
@@ -235,8 +235,8 @@ fn account_rule(key: (&str, &str, &str)) -> Option<(Verdict, Rule)> {
     }
 }
 
-fn service_access_rule(key: (&str, &str, &str)) -> Option<(Verdict, Rule)> {
-    rules! { key;
+fn service_access_rule(key: &(&str, &str, &str)) -> Option<(Verdict, Rule)> {
+    rules! { *key;
         ("snow-device-management", "ListDevices", "AccessDeniedException") => Absent,
             Rule::Literal("No devices found in this region.");
         ("snow-device-management", "ListTasks", "AccessDeniedException") => Prerequisite,
@@ -294,8 +294,8 @@ fn service_access_rule(key: (&str, &str, &str)) -> Option<(Verdict, Rule)> {
     }
 }
 
-fn setup_rule(key: (&str, &str, &str)) -> Option<(Verdict, Rule)> {
-    rules! { key;
+fn setup_rule(key: &(&str, &str, &str)) -> Option<(Verdict, Rule)> {
+    rules! { *key;
         ("securitylake", "ListSubscribers", "ResourceNotFoundException") => Absent,
             Rule::Literal(SECURITY_LAKE_DISABLED);
         ("elasticache", "DescribeCacheSecurityGroups", "InvalidParameterValue") => Absent,
@@ -342,8 +342,8 @@ fn setup_rule(key: (&str, &str, &str)) -> Option<(Verdict, Rule)> {
     }
 }
 
-fn operation_rule(key: (&str, &str, &str)) -> Option<(Verdict, Rule)> {
-    rules! { key;
+fn operation_rule(key: &(&str, &str, &str)) -> Option<(Verdict, Rule)> {
+    rules! { *key;
         ("guardduty", "ListCustomDetectionRules" | "ListCustomDetectionRuleAssociations",
             "BadRequestException") => Absent, Rule::Literal(
                 "The request is rejected because no detector was found for your account.",
@@ -388,8 +388,8 @@ fn operation_rule(key: (&str, &str, &str)) -> Option<(Verdict, Rule)> {
     }
 }
 
-fn resource_rule(key: (&str, &str, &str)) -> Option<(Verdict, Rule)> {
-    rules! { key;
+fn resource_rule(key: &(&str, &str, &str)) -> Option<(Verdict, Rule)> {
+    rules! { *key;
         ("dynamodb", "DescribeTableReplicaAutoScaling", "ResourceNotFoundException") => Absent,
             Rule::Prefix(GLOBAL_TABLE_NOT_FOUND);
         ("docdb", "DescribeDBClusters", "InvalidParameterValue") => Unsupported,

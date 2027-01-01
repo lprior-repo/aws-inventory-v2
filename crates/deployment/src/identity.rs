@@ -89,7 +89,7 @@ pub(super) fn consistent(
     root: MapRef<'_>,
     catalog: Catalog<'_>,
 ) -> Result<bool, ClassifyError> {
-    let arn = match field(root, "Arn", catalog)? {
+    let arn = match field(root, "Arn", &catalog)? {
         None if !stored.id.starts_with("arn:") => return Ok(true),
         None => stored.id,
         Some(ValueRef::Text(value)) if value == stored.id => value,
@@ -107,7 +107,7 @@ pub(super) fn consistent(
         ("Path", identity.path),
         (identity.name_field, identity.name),
     ] {
-        if let Some(value) = field(root, key, catalog)?
+        if let Some(value) = field(root, key, &catalog)?
             && !matches!(value, ValueRef::Text(actual) if actual == expected)
         {
             return Ok(false);

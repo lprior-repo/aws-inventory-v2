@@ -1016,14 +1016,14 @@ fn report_fields<'data>(
         return Err(Wec206BatchError::UnexpectedPrice);
     }
     let (resource_type, resource_id) =
-        safe_resource_fields(safe_report, finding, observation.check)?;
+        safe_resource_fields(safe_report, &finding, observation.check)?;
     Ok((classification, resource_type, resource_id))
 }
 
 #[cfg(not(inventory_verus))]
 fn safe_resource_fields(
     safe_report: &ShareSafeReport<'_>,
-    finding: FindingView<'_>,
+    finding: &FindingView<'_>,
     check: Wec206Check,
 ) -> Result<(String, String), Wec206BatchError> {
     let safe_finding = safe_report

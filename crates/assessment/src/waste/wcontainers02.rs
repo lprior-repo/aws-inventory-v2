@@ -931,22 +931,22 @@ fn mem_classify(ev: ContainerEvidence) -> Classification {
     ) {
         return Classification::NotAssessed(NotAssessedReason::IncompleteWindow);
     }
-    classify_memory_window(ev, requested, p95, requested_revision)
+    classify_memory_window(&ev, requested, p95, requested_revision)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result =>
     requires
-        memory_inputs_match(ev, requested, p95, requested_revision),
-    ensures result == mem_classification_model(ev)
+        memory_inputs_match(*ev, requested, p95, requested_revision),
+    ensures result == mem_classification_model(*ev)
 ))]
 fn classify_memory_window(
-    ev: ContainerEvidence,
+    ev: &ContainerEvidence,
     requested: i128,
     p95: i128,
     requested_revision: i128,
 ) -> Classification {
-    let family_matches = observed_families_complete(ev);
+    let family_matches = observed_families_complete(*ev);
     if !family_matches {
         #[cfg(inventory_verus)]
         proof! {
@@ -957,7 +957,7 @@ fn classify_memory_window(
                 ev.memory_window_task_definition_family,
             ));
             reveal(mem_classification_model);
-            assert(mem_classification_model(ev)
+            assert(mem_classification_model(*ev)
                 == Classification::NotAssessed(NotAssessedReason::IncompleteWindow));
         }
         return Classification::NotAssessed(NotAssessedReason::IncompleteWindow);
@@ -1001,7 +1001,7 @@ fn classify_memory_window(
                 ev.memory_window_end_day,
             ));
             reveal(mem_classification_model);
-            assert(mem_classification_model(ev)
+            assert(mem_classification_model(*ev)
                 == Classification::NotAssessed(NotAssessedReason::IncompleteWindow));
         }
         return Classification::NotAssessed(NotAssessedReason::IncompleteWindow);
@@ -1013,16 +1013,16 @@ fn classify_memory_window(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result =>
     requires
-        memory_inputs_match(ev, requested, p95, requested_revision),
+        memory_inputs_match(*ev, requested, p95, requested_revision),
         observed_families_match(ev.task_definition_family, ev.active_task_definition_family, ev.metric_task_definition_family, ev.memory_window_task_definition_family),
         ev.memory_window_complete,
         complete_memory_window(ev.memory_window_start_day, ev.memory_window_end_day),
         coverage.0 == complete_memory_coverage(ev.memory_window_sample_count, ev.memory_window_required_sample_count, ev.memory_window_covered_day_count, ev.memory_window_start_day, ev.memory_window_end_day),
         coverage.1 == complete_p95_coverage(ev.p95_sample_count, ev.p95_required_sample_count, ev.p95_covered_day_count, ev.p95_window_start_day, ev.p95_window_end_day),
-    ensures result == mem_classification_model(ev)
+    ensures result == mem_classification_model(*ev)
 ))]
 fn classify_memory_coverage(
-    ev: ContainerEvidence,
+    ev: &ContainerEvidence,
     requested: i128,
     p95: i128,
     requested_revision: i128,
@@ -1047,7 +1047,7 @@ fn classify_memory_coverage(
             assert(ev.memory_window_task_definition_revision == Observed::Known(requested_revision));
             assert(!memory_coverage_complete);
             reveal(mem_classification_model);
-            assert(mem_classification_model(ev)
+            assert(mem_classification_model(*ev)
                 == Classification::NotAssessed(NotAssessedReason::IncompleteWindow));
         }
         return Classification::NotAssessed(NotAssessedReason::IncompleteWindow);
@@ -1070,7 +1070,7 @@ fn classify_memory_coverage(
             assert(ev.memory_window_task_definition_revision == Observed::Known(requested_revision));
             assert(!p95_coverage_complete);
             reveal(mem_classification_model);
-            assert(mem_classification_model(ev)
+            assert(mem_classification_model(*ev)
                 == Classification::NotAssessed(NotAssessedReason::IncompleteWindow));
         }
         return Classification::NotAssessed(NotAssessedReason::IncompleteWindow);
@@ -1081,16 +1081,16 @@ fn classify_memory_coverage(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result =>
     requires
-        memory_inputs_match(ev, requested, p95, requested_revision),
+        memory_inputs_match(*ev, requested, p95, requested_revision),
         observed_families_match(ev.task_definition_family, ev.active_task_definition_family, ev.metric_task_definition_family, ev.memory_window_task_definition_family),
         ev.memory_window_complete,
         complete_memory_window(ev.memory_window_start_day, ev.memory_window_end_day),
         complete_memory_coverage(ev.memory_window_sample_count, ev.memory_window_required_sample_count, ev.memory_window_covered_day_count, ev.memory_window_start_day, ev.memory_window_end_day),
         complete_p95_coverage(ev.p95_sample_count, ev.p95_required_sample_count, ev.p95_covered_day_count, ev.p95_window_start_day, ev.p95_window_end_day),
-    ensures result == mem_classification_model(ev)
+    ensures result == mem_classification_model(*ev)
 ))]
 fn classify_matching_windows(
-    ev: ContainerEvidence,
+    ev: &ContainerEvidence,
     requested: i128,
     p95: i128,
     requested_revision: i128,
@@ -1113,7 +1113,7 @@ fn classify_matching_windows(
             assert(ev.p95_window_start_day != ev.memory_window_start_day
                 || ev.p95_window_end_day != ev.memory_window_end_day);
             reveal(mem_classification_model);
-            assert(mem_classification_model(ev)
+            assert(mem_classification_model(*ev)
                 == Classification::NotAssessed(NotAssessedReason::IncompleteWindow));
         }
         return Classification::NotAssessed(NotAssessedReason::IncompleteWindow);
@@ -1124,17 +1124,17 @@ fn classify_matching_windows(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result =>
     requires
-        memory_inputs_match(ev, requested, p95, _requested_revision),
+        memory_inputs_match(*ev, requested, p95, _requested_revision),
         observed_families_match(ev.task_definition_family, ev.active_task_definition_family, ev.metric_task_definition_family, ev.memory_window_task_definition_family),
         ev.memory_window_complete,
         complete_memory_window(ev.memory_window_start_day, ev.memory_window_end_day),
         complete_memory_coverage(ev.memory_window_sample_count, ev.memory_window_required_sample_count, ev.memory_window_covered_day_count, ev.memory_window_start_day, ev.memory_window_end_day),
         complete_p95_coverage(ev.p95_sample_count, ev.p95_required_sample_count, ev.p95_covered_day_count, ev.p95_window_start_day, ev.p95_window_end_day),
         windows_match(ev.memory_window_start_day, ev.memory_window_end_day, ev.p95_window_start_day, ev.p95_window_end_day),
-    ensures result == mem_classification_model(ev)
+    ensures result == mem_classification_model(*ev)
 ))]
 fn classify_memory_savings(
-    ev: ContainerEvidence,
+    ev: &ContainerEvidence,
     requested: i128,
     p95: i128,
     _requested_revision: i128,
@@ -1171,7 +1171,7 @@ fn classify_memory_savings(
                 assert(ev.memory_window_complete);
                 assert(!flux_core::checked_mul_fits(p95, 4));
                 reveal(mem_classification_model);
-                assert(mem_classification_model(ev)
+                assert(mem_classification_model(*ev)
                     == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow));
             }
             return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
@@ -1194,7 +1194,7 @@ fn classify_memory_savings(
                     proof! {
                         assert(!flux_core::checked_mul_fits(delta, rate));
                         reveal(mem_classification_model);
-                        assert(mem_classification_model(ev)
+                        assert(mem_classification_model(*ev)
                             == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow));
                     }
                     Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)

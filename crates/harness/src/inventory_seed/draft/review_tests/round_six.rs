@@ -413,7 +413,7 @@ fn given_catalog_error_during_synthesis_when_appended_then_error_is_not_a_disabl
     };
     let mut text = String::new();
     let mut earlier = Vec::new();
-    let error = append(&mut text, &mut earlier, service, &candidate, &[])
+    let error = append(&mut text, &mut earlier, &service, &candidate, &[])
         .err()
         .ok_or("expected an error")?;
     assert_eq!(error.to_string(), "invalid catalog field ValueConstraints");

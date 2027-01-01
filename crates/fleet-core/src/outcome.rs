@@ -431,7 +431,7 @@ targets = [
     fn settled_totals(
         plan: &FleetPlan,
         incomplete: u64,
-        details: Option<IncompleteScopes>,
+        details: &Option<IncompleteScopes>,
     ) -> Result<FleetTotals> {
         let mut totals = FleetTotals::new(plan);
         for (index, target) in plan.targets().iter().enumerate() {
@@ -441,7 +441,7 @@ targets = [
                     ..report(target.account(), 0, None)
                 }
             } else {
-                report(target.account(), incomplete, details)
+                report(target.account(), incomplete, *details)
             };
             row.work_remaining = 0;
             totals.record(&AccountOutcome::new(plan, target.id(), row)?)?;
@@ -459,7 +459,7 @@ targets = [
             (3, None, empty, 3),
             (3, Some(reasons), reasons, 0),
         ] {
-            let totals = settled_totals(&plan, incomplete, details)?;
+            let totals = settled_totals(&plan, incomplete, &details)?;
             assert_eq!(totals.reported_accounts(), 2);
             assert_eq!(totals.work_remaining, 0);
             assert_eq!(

@@ -85,7 +85,7 @@ pub fn generate(runtime: &RuntimeCatalog<'_>, service_name: &str) -> Result<Stri
         match candidate(service, operation, &identifiers)? {
             Some(DraftOperation::Ready(candidate)) => {
                 considered = true;
-                append(&mut text, &mut earlier, service, &candidate, &identifiers)?;
+                append(&mut text, &mut earlier, &service, &candidate, &identifiers)?;
             }
             Some(DraftOperation::Disabled {
                 operation: inner_operation,
@@ -617,7 +617,7 @@ fn disabled_table(operation: Operation<'_>, kind: Option<&str>) -> Result<Table,
 fn append(
     text: &mut String,
     earlier: &mut Vec<Produced>,
-    service: Service<'_>,
+    service: &Service<'_>,
     candidate: &Candidate<'_>,
     identifiers: &[Identifier],
 ) -> Result<bool, SeedError> {
@@ -627,7 +627,7 @@ fn append(
         Source::Response => None,
     };
     let synthesis = values::Synthesis {
-        service,
+        service: *service,
         step: &id,
         identifiers,
         earlier,
@@ -654,7 +654,7 @@ fn append(
     write_step(text, step, reason.as_deref())?;
     if enabled {
         earlier.extend(
-            leaves(service, candidate.operation.output()?, false)?
+            leaves(*service, candidate.operation.output()?, false)?
                 .into_iter()
                 .map(|leaf| Produced {
                     step: id.clone(),
