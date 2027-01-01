@@ -173,7 +173,9 @@ fn append_candidate(
             append_enumeration(context, child, row, budget, children, expected)
         }
         PlanPurpose::TagEndpoint(_) => append_tags(context, child, row, budget, children, expected),
-        _ => Ok(()),
+        PlanPurpose::AccountIdentity { .. }
+        | PlanPurpose::RegionDiscovery { .. }
+        | PlanPurpose::EndpointDiscovery => Ok(()),
     }
 }
 

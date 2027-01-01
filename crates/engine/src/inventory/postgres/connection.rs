@@ -4,7 +4,7 @@ use sqlx::{PgPool, postgres::PgPoolOptions};
 
 pub(super) async fn connect(
     url: &DatabaseUrl,
-    config: PgWriteConfig,
+    config: &PgWriteConfig,
 ) -> Result<PgPool, StoreError> {
     let pool = PgPoolOptions::new()
         .max_connections(config.max_connections())

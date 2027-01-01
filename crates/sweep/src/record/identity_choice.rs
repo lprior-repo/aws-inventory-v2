@@ -112,7 +112,10 @@ pub(super) fn resource_id(
         IdentityPlan::CorrelatedKey(fields) => {
             fields_text(row, fields, trusted, context, request, validation)?
         }
-        _ => map_identity(row, identity, trusted, request)?,
+        IdentityPlan::Arn(_)
+        | IdentityPlan::Template(_)
+        | IdentityPlan::Key(_)
+        | IdentityPlan::MapArn { .. } => map_identity(row, identity, trusted, request)?,
     };
     parse_identity(&value)
 }

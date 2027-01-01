@@ -74,13 +74,13 @@ pub(in crate::inventory) fn append(
         };
         let inner_path = path
             .iter()?
-            .map(|item_value| match item_value? {
-                ValueRef::Int(int_value) => {
-                    Ok(FieldId::new(u32::try_from(int_value).map_err(|_| {
-                        StoreError::Invalid("facet map exclusion field exceeds bounds")
-                    })?)?)
-                }
-                _ => Err(StoreError::Invalid("facet map exclusion field is invalid")),
+            .map(|item_value| {
+                let ValueRef::Int(int_value) = item_value? else {
+                    return Err(StoreError::Invalid("facet map exclusion field is invalid"));
+                };
+                Ok(FieldId::new(u32::try_from(int_value).map_err(|_| {
+                    StoreError::Invalid("facet map exclusion field exceeds bounds")
+                })?)?)
             })
             .collect::<Result<Vec<_>, StoreError>>()?;
         let Some(ValueRef::Text(key)) = list_entry.get(1)? else {

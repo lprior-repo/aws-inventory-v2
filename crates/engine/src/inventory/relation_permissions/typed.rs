@@ -99,9 +99,8 @@ fn nested_path_matches(
     allow_text_list: bool,
 ) -> Result<bool, StoreError> {
     nested_value_matches(
-        ValueRef::Map(root),
+        &ValueRef::Map(root),
         path,
-        0,
         expected,
         allow_integer,
         allow_text_list,
@@ -109,38 +108,20 @@ fn nested_path_matches(
 }
 
 fn nested_value_matches(
-    current: ValueRef<'_>,
+    current: &ValueRef<'_>,
     path: &[FieldId],
-    index: usize,
     expected: &str,
     allow_integer: bool,
     allow_text_list: bool,
 ) -> Result<bool, StoreError> {
-    if index == path.len() {
-        return match current {
-            ValueRef::Text(value) => Ok(value == expected),
-            ValueRef::Int(value) if allow_integer => Ok(value.to_string() == expected),
-            ValueRef::List(values) if allow_text_list => text_list_matches(values, expected),
-            ValueRef::List(_) => Ok(false),
-            _ => Ok(false),
-        };
-    }
-    let Some(field) = path.get(index).copied() else {
-        return Ok(false);
-    };
-    let Some(next_index) = index.checked_add(1) else {
-        return Ok(false);
+    let Some((&field, remaining)) = path.split_first() else {
+        return terminal_value_matches(current, expected, allow_integer, allow_text_list);
     };
     match current {
         ValueRef::Map(map) => match map.get_field(field)? {
-            Some(value) => nested_value_matches(
-                value,
-                path,
-                next_index,
-                expected,
-                allow_integer,
-                allow_text_list,
-            ),
+            Some(value) => {
+                nested_value_matches(&value, remaining, expected, allow_integer, allow_text_list)
+            }
             None => Ok(false),
         },
         ValueRef::List(values) => {
@@ -151,15 +132,20 @@ fn nested_value_matches(
                     ValueRef::Null => {}
                     ValueRef::Map(_) => {
                         found |= nested_value_matches(
-                            resolved_member,
+                            &resolved_member,
                             path,
-                            index,
                             expected,
                             allow_integer,
                             allow_text_list,
                         )?;
                     }
-                    _ => {
+                    ValueRef::Bool(_)
+                    | ValueRef::Int(_)
+                    | ValueRef::Float(_)
+                    | ValueRef::Text(_)
+                    | ValueRef::Bytes(_)
+                    | ValueRef::Time(_)
+                    | ValueRef::List(_) => {
                         return Err(StoreError::Invalid(
                             "relationship source list element is not modeled structure",
                         ));
@@ -169,9 +155,35 @@ fn nested_value_matches(
             Ok(found)
         }
         ValueRef::Null => Ok(false),
-        _ => Err(StoreError::Invalid(
+        ValueRef::Bool(_)
+        | ValueRef::Int(_)
+        | ValueRef::Float(_)
+        | ValueRef::Text(_)
+        | ValueRef::Bytes(_)
+        | ValueRef::Time(_) => Err(StoreError::Invalid(
             "relationship source path intermediate is not modeled structure",
         )),
+    }
+}
+
+fn terminal_value_matches(
+    current: &ValueRef<'_>,
+    expected: &str,
+    allow_integer: bool,
+    allow_text_list: bool,
+) -> Result<bool, StoreError> {
+    match current {
+        ValueRef::Text(value) => Ok(*value == expected),
+        ValueRef::Int(value) if allow_integer => Ok(value.to_string() == expected),
+        ValueRef::List(values) if allow_text_list => text_list_matches(*values, expected),
+        ValueRef::Null
+        | ValueRef::Bool(_)
+        | ValueRef::Int(_)
+        | ValueRef::Float(_)
+        | ValueRef::Bytes(_)
+        | ValueRef::Time(_)
+        | ValueRef::List(_)
+        | ValueRef::Map(_) => Ok(false),
     }
 }
 
@@ -184,7 +196,13 @@ fn text_list_matches(
         match member? {
             ValueRef::Null => {}
             ValueRef::Text(value) => found |= !value.is_empty() && value == expected,
-            _ => {
+            ValueRef::Bool(_)
+            | ValueRef::Int(_)
+            | ValueRef::Float(_)
+            | ValueRef::Bytes(_)
+            | ValueRef::Time(_)
+            | ValueRef::List(_)
+            | ValueRef::Map(_) => {
                 return Err(StoreError::Invalid(
                     "relationship source list element is not modeled text",
                 ));

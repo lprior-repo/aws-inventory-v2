@@ -32,9 +32,11 @@ pub(super) fn decode(bytes: &[u8], primary: &Kind) -> Result<Vec<Kind>, StoreErr
     match record.root().get_field(FieldId::new(1)?)? {
         Some(ValueRef::List(list)) if list.count()? <= 64 => list
             .iter()?
-            .map(|value| match value? {
-                ValueRef::Text(text) => Ok(Kind::parse(text)?),
-                _ => Err(StoreError::Invalid("reference candidate kind is not text")),
+            .map(|value| {
+                let ValueRef::Text(text) = value? else {
+                    return Err(StoreError::Invalid("reference candidate kind is not text"));
+                };
+                Ok(Kind::parse(text)?)
             })
             .collect(),
         _ => Err(StoreError::Invalid(

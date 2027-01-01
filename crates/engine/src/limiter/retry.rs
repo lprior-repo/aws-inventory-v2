@@ -570,7 +570,16 @@ pub(super) fn retry_kind(error: &ApiError) -> Option<RetryKind> {
         ApiError::Transient(_) => Some(RetryKind::Transient),
         ApiError::Timeout => Some(RetryKind::Timeout),
         ApiError::RetryAfter { kind, .. } => Some(*kind),
-        _ => None,
+        ApiError::Denied(_)
+        | ApiError::Permanent(_)
+        | ApiError::EndpointAbsent
+        | ApiError::UnsupportedType(_)
+        | ApiError::Cancelled
+        | ApiError::Exhausted(_)
+        | ApiError::RetryExhausted { .. }
+        | ApiError::Prerequisite(_)
+        | ApiError::InvalidConfig(_)
+        | ApiError::RetryAfterRejected(_) => None,
     }
 }
 
@@ -596,7 +605,16 @@ pub(super) fn exhausted(error: ApiError) -> ApiError {
                 bounded_message(&message)
             ),
         ),
-        other => return other,
+        ApiError::Denied(_)
+        | ApiError::Permanent(_)
+        | ApiError::EndpointAbsent
+        | ApiError::UnsupportedType(_)
+        | ApiError::Cancelled
+        | ApiError::Exhausted(_)
+        | ApiError::RetryExhausted { .. }
+        | ApiError::Prerequisite(_)
+        | ApiError::InvalidConfig(_)
+        | ApiError::RetryAfterRejected(_) => return error,
     };
     ApiError::RetryExhausted { kind, message }
 }

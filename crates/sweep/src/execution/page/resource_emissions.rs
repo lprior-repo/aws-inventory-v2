@@ -131,6 +131,9 @@ fn needs_current(identity: &IdentityPlan, plan: &CallablePlan<'_>) -> bool {
         IdentityPlan::Choice(IdentityChoicePlan::Discriminated(branches)) => {
             branches.iter().any(|branch| leaf(&branch.identity))
         }
-        _ => false,
+        IdentityPlan::Arn(_)
+        | IdentityPlan::Template(_)
+        | IdentityPlan::Key(_)
+        | IdentityPlan::MapArn { .. } => false,
     }
 }

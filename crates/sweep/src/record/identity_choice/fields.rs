@@ -29,79 +29,39 @@ impl<'a> Fields<'a, '_, '_> {
     }
 
     pub(super) fn text(&self, field: &IdentityFieldPlan) -> Result<Cow<'a, str>, SweepError> {
-        self.scalar(field)
-            .or_else(|| self.integer(field))
-            .or_else(|| self.string_list(field))
-            .ok_or(SweepError::Operation(
-                "unexpected contextual identity field",
-            ))?
-    }
-
-    fn scalar(&self, field: &IdentityFieldPlan) -> Option<Result<Cow<'a, str>, SweepError>> {
         match field {
-            IdentityFieldPlan::Selected(path) => Some(identity_text(self.row, path)),
-            IdentityFieldPlan::Request(path) => Some(
-                self.request()
-                    .and_then(|record| identity_text(record, path)),
-            ),
+            IdentityFieldPlan::Selected(path) => identity_text(self.row, path),
+            IdentityFieldPlan::Request(path) => identity_text(self.request()?, path),
             IdentityFieldPlan::SelectedArn(path) | IdentityFieldPlan::RequestArn(path) => {
-                Some(self.arn(field, path))
+                self.arn(field, path)
             }
-            IdentityFieldPlan::SelectedDigest(path) => Some(digest(self.row, path).map(Cow::Owned)),
-            IdentityFieldPlan::MapValue { path, key } => Some(map_text(self.row, path, key)),
+            IdentityFieldPlan::SelectedDigest(path) => digest(self.row, path).map(Cow::Owned),
+            IdentityFieldPlan::MapValue { path, key } => map_text(self.row, path, key),
             IdentityFieldPlan::Context {
                 service,
                 operation,
                 source,
                 path,
-            } => Some(self.context_text(service, operation, *source, path)),
-            _ => None,
-        }
-    }
-
-    fn integer(&self, field: &IdentityFieldPlan) -> Option<Result<Cow<'a, str>, SweepError>> {
-        let (record, path, minimum, maximum) = match field {
+            } => self.context_text(service, operation, *source, path),
             IdentityFieldPlan::SelectedInteger {
                 path,
                 minimum,
                 maximum,
-            } => (Ok(self.row), path, *minimum, *maximum),
+            } => typed_operand::integer(self.row, path, *minimum, *maximum),
             IdentityFieldPlan::RequestInteger {
                 path,
                 minimum,
                 maximum,
-            } => (self.request(), path, *minimum, *maximum),
-            _ => return None,
-        };
-        Some(
-            record.and_then(|item_record| {
-                typed_operand::integer(item_record, path, minimum, maximum)
-            }),
-        )
-    }
-
-    fn string_list(&self, field: &IdentityFieldPlan) -> Option<Result<Cow<'a, str>, SweepError>> {
-        let IdentityFieldPlan::SelectedStringList {
-            path,
-            max_items,
-            max_item_bytes,
-        } = field
-        else {
-            return None;
-        };
-        Some(
-            self.validation
-                .selected_operand(path)
-                .and_then(|validation| {
-                    typed_operand::string_list(
-                        self.row,
-                        path,
-                        *max_items,
-                        *max_item_bytes,
-                        &validation,
-                    )
-                }),
-        )
+            } => typed_operand::integer(self.request()?, path, *minimum, *maximum),
+            IdentityFieldPlan::SelectedStringList {
+                path,
+                max_items,
+                max_item_bytes,
+            } => {
+                let validation = self.validation.selected_operand(path)?;
+                typed_operand::string_list(self.row, path, *max_items, *max_item_bytes, &validation)
+            }
+        }
     }
 
     fn request(&self) -> Result<&'a dyn RecordRead, SweepError> {
@@ -156,7 +116,12 @@ fn digest(row: &dyn RecordRead, path: &[FieldId]) -> Result<String, SweepError> 
         ValueRef::Null => true,
         ValueRef::Map(map) => map.count()? == 0,
         ValueRef::List(list) => list.count()? == 0,
-        _ => false,
+        ValueRef::Bool(_)
+        | ValueRef::Int(_)
+        | ValueRef::Float(_)
+        | ValueRef::Text(_)
+        | ValueRef::Bytes(_)
+        | ValueRef::Time(_) => false,
     };
     if empty {
         return Err(SweepError::Operation(

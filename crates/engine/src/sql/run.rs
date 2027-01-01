@@ -90,9 +90,12 @@ async fn execute(
     )
     .await
     .map_err(|_| SqlError::Timeout)??;
-    let result = tokio::time::timeout(plan.watchdog, query_transaction(&mut tx, sql, bounds, plan))
-        .await
-        .map_err(|_| SqlError::Timeout)??;
+    let result = tokio::time::timeout(
+        plan.watchdog,
+        query_transaction(&mut tx, sql, &bounds, plan),
+    )
+    .await
+    .map_err(|_| SqlError::Timeout)??;
     tokio::time::timeout(Duration::from_secs(1), tx.rollback())
         .await
         .map_err(|_| SqlError::Timeout)??;
@@ -103,7 +106,7 @@ async fn execute(
 async fn query_transaction(
     tx: &mut Transaction<'_, Postgres>,
     sql: &str,
-    bounds: Bounds,
+    bounds: &Bounds,
     plan: TransactionPlan<'_>,
 ) -> Result<SqlResult, SqlError> {
     sqlx::query("SELECT set_config('statement_timeout', $1, true)")
@@ -121,14 +124,14 @@ async fn query_transaction(
 async fn fetch(
     connection: &mut PgConnection,
     sql: &str,
-    bounds: Bounds,
+    bounds: &Bounds,
 ) -> Result<SqlResult, SqlError> {
     let converted_sql: Arc<str> = Arc::from(sql);
     let statement = connection
         .prepare(sqlx::AssertSqlSafe(Arc::clone(&converted_sql)).into_sql_str())
         .await
         .map_err(query_error)?;
-    let accumulator = Accumulator::new(bounds, statement.columns().iter().map(Column::name))?;
+    let accumulator = Accumulator::new(*bounds, statement.columns().iter().map(Column::name))?;
     sqlx::query(sqlx::AssertSqlSafe(converted_sql))
         .fetch(connection)
         .map_err(query_error)
@@ -144,12 +147,12 @@ async fn fetch(
 }
 
 fn query_error(error: sqlx::Error) -> SqlError {
-    match &error {
-        sqlx::Error::Database(database) if database.code().as_deref() == Some("57014") => {
-            SqlError::StatementTimeout
-        }
-        _ => SqlError::Database(error),
+    if let sqlx::Error::Database(database) = &error
+        && database.code().as_deref() == Some("57014")
+    {
+        return SqlError::StatementTimeout;
     }
+    SqlError::Database(error)
 }
 
 #[cfg(test)]

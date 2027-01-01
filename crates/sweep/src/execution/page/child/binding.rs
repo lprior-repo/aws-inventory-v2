@@ -23,13 +23,6 @@ pub(crate) fn consumes_current(
             source: matched_source,
             ..
         } => consumes_current(matched_source, parent, branch),
-        _ => producer(source)
-            .is_some_and(|(service, operation)| matches_producer(service, operation, parent)),
-    }
-}
-
-fn producer(source: &BindingSource) -> Option<(&str, &str)> {
-    match source {
         BindingSource::Operation {
             service, operation, ..
         }
@@ -41,8 +34,12 @@ fn producer(source: &BindingSource) -> Option<(&str, &str)> {
         }
         | BindingSource::Context {
             service, operation, ..
-        } => Some((service, operation)),
-        _ => None,
+        } => matches_producer(service, operation, parent),
+        BindingSource::Account
+        | BindingSource::AccountList
+        | BindingSource::Region
+        | BindingSource::RegionList
+        | BindingSource::Fixed(_) => false,
     }
 }
 
@@ -66,40 +63,14 @@ pub(super) fn resolve(
     source: &BindingSource,
 ) -> Result<(bool, Option<Value>), SweepError> {
     match source {
-        BindingSource::Account | BindingSource::AccountList => context
-            .account
-            .map(|account| {
-                let value = Value::Text(account.as_str().to_owned());
-                let inner_value = if matches!(source, BindingSource::AccountList) {
-                    Value::List(vec![value])
-                } else {
-                    value
-                };
-                (false, Some(inner_value))
-            })
-            .ok_or(SweepError::Operation(
-                "child account binding requires caller identity",
-            )),
-        BindingSource::Region => Ok((false, Some(Value::Text(request_region.as_str().to_owned())))),
-        BindingSource::RegionList => Ok((
-            false,
-            Some(Value::List(vec![Value::Text(
-                request_region.as_str().to_owned(),
-            )])),
-        )),
+        BindingSource::Account => Ok((false, Some(account_value(context)?))),
+        BindingSource::AccountList => Ok((false, Some(Value::List(vec![account_value(context)?])))),
+        BindingSource::Region => Ok((false, Some(region_value(request_region)))),
+        BindingSource::RegionList => {
+            Ok((false, Some(Value::List(vec![region_value(request_region)]))))
+        }
         BindingSource::Fixed(value) => Ok((false, Some(crate::input::fixed_input::value(value)?))),
         BindingSource::ParentIdentity { path } => row_value(row.row, path),
-        _ => binding_value(context, request_region, row, source),
-    }
-}
-
-fn binding_value(
-    context: &BindingContext<'_, '_>,
-    request_region: &RegionId,
-    row: &BindingRow<'_>,
-    source: &BindingSource,
-) -> Result<(bool, Option<Value>), SweepError> {
-    match source {
         BindingSource::Alternatives(alternatives) => alternative(context, row, alternatives),
         BindingSource::Transformed {
             source: matched_source,
@@ -109,19 +80,87 @@ fn binding_value(
             service,
             operation,
             branch,
-            source: inner_source,
+            source: origin,
             path,
-        } => stage_value(
-            context,
-            row,
+        } => stage_value(context, row, service, operation, branch, *origin, path),
+        BindingSource::Context {
             service,
             operation,
-            branch,
-            *inner_source,
+            source: inner_source,
             path,
-        ),
-        _ => ancestor_or_operation(context, request_region, row, source),
+        } => ancestor_value(context, row, service, operation, *inner_source, path),
+        BindingSource::Operation {
+            service,
+            operation,
+            path,
+        } => operation_value(context, row, service, operation, path),
+        BindingSource::OperationArn { .. } | BindingSource::OperationUrl { .. }
+            if !consumes_current(source, context.parent_plan, row.branch) =>
+        {
+            Ok((false, None))
+        }
+        BindingSource::OperationArn {
+            path,
+            arn_service,
+            resource_kind,
+            ..
+        } => arn_value(context, row, path, arn_service, *resource_kind),
+        BindingSource::OperationUrl {
+            path,
+            resource_kind,
+            ..
+        } => trusted_url(context, request_region, row, path, *resource_kind),
     }
+}
+
+fn account_value(context: &BindingContext<'_, '_>) -> Result<Value, SweepError> {
+    context
+        .account
+        .map(|account| Value::Text(String::from(account.as_str())))
+        .ok_or(SweepError::Operation(
+            "child account binding requires caller identity",
+        ))
+}
+
+fn region_value(region: &RegionId) -> Value {
+    Value::Text(String::from(region.as_str()))
+}
+
+fn operation_value(
+    context: &BindingContext<'_, '_>,
+    row: &BindingRow<'_>,
+    service: &str,
+    operation: &str,
+    path: &[FieldId],
+) -> Result<(bool, Option<Value>), SweepError> {
+    if matches_producer(service, operation, context.parent_plan) {
+        return row_value(row.row, path);
+    }
+    ancestor_value(
+        context,
+        row,
+        service,
+        operation,
+        ContextSource::SelectedItem,
+        path,
+    )
+}
+
+fn arn_value(
+    context: &BindingContext<'_, '_>,
+    row: &BindingRow<'_>,
+    path: &[FieldId],
+    arn_service: &str,
+    resource_kind: inventory_core::catalog::runtime::ArnResourceKind,
+) -> Result<(bool, Option<Value>), SweepError> {
+    eligibility::value(
+        row.row,
+        path,
+        arn_service,
+        resource_kind,
+        (context.account, row.region),
+    )
+    .map(|value| (true, value))
 }
 
 fn transformed(
@@ -190,23 +229,6 @@ fn stage_value(
     resolved(current, value)
 }
 
-fn ancestor_or_operation(
-    context: &BindingContext<'_, '_>,
-    request_region: &RegionId,
-    row: &BindingRow<'_>,
-    source: &BindingSource,
-) -> Result<(bool, Option<Value>), SweepError> {
-    match source {
-        BindingSource::Context {
-            service,
-            operation,
-            source: inner_source,
-            path,
-        } => ancestor_value(context, row, service, operation, *inner_source, path),
-        _ => operation_value(context, request_region, row, source),
-    }
-}
-
 fn ancestor_value(
     context: &BindingContext<'_, '_>,
     row: &BindingRow<'_>,
@@ -221,62 +243,6 @@ fn ancestor_value(
         .value(service, operation, source, path)
         .map_err(|_| SweepError::Operation("reviewed ancestor binding is invalid"))?;
     resolved(current, value)
-}
-
-fn operation_value(
-    context: &BindingContext<'_, '_>,
-    request_region: &RegionId,
-    row: &BindingRow<'_>,
-    source: &BindingSource,
-) -> Result<(bool, Option<Value>), SweepError> {
-    if consumes_current(source, context.parent_plan, row.branch) {
-        return current_operation(context, request_region, row, source);
-    }
-    match source {
-        BindingSource::Operation {
-            service,
-            operation,
-            path,
-        } => ancestor_value(
-            context,
-            row,
-            service,
-            operation,
-            ContextSource::SelectedItem,
-            path,
-        ),
-        _ => Ok((false, None)),
-    }
-}
-
-fn current_operation(
-    context: &BindingContext<'_, '_>,
-    request_region: &RegionId,
-    row: &BindingRow<'_>,
-    source: &BindingSource,
-) -> Result<(bool, Option<Value>), SweepError> {
-    match source {
-        BindingSource::Operation { path, .. } => row_value(row.row, path),
-        BindingSource::OperationArn {
-            path,
-            arn_service,
-            resource_kind,
-            ..
-        } => eligibility::value(
-            row.row,
-            path,
-            arn_service,
-            *resource_kind,
-            (context.account, row.region),
-        )
-        .map(|value| (true, value)),
-        BindingSource::OperationUrl {
-            path,
-            resource_kind,
-            ..
-        } => trusted_url(context, request_region, row, path, *resource_kind),
-        _ => Ok((false, None)),
-    }
 }
 
 fn trusted_url(
