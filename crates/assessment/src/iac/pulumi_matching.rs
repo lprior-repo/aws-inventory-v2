@@ -324,12 +324,8 @@ fn match_scoped_candidate<'declaration, 'inventory, 'data>(
         )
     });
     let ambiguous = candidate.is_some_and(|inner_candidate| inner_candidate.is_none());
-    let edge = resource.and_then(|inner_resource| {
-        inventory
-            .verified_edges
-            .get(&node_identity(inner_resource))
-            .copied()
-    });
+    let edge = resource
+        .and_then(|inner_resource| inventory.verified_edges.get(&node_identity(inner_resource)));
     let decision = decision::resolve_candidate(
         inventory.scoped_ids.contains(&(account, region, id)),
         exact_identity_matches,
@@ -345,7 +341,7 @@ fn publish_candidate<'declaration, 'inventory>(
     declaration: &'declaration PulumiResource,
     decision: decision::CandidateDecision,
     resource: Option<&'inventory ResourceKey>,
-    edge: Option<EvidenceEdge<'inventory>>,
+    edge: Option<&EvidenceEdge<'inventory>>,
 ) -> PulumiResourceMatch<'declaration, 'inventory> {
     let reason = match decision {
         decision::CandidateDecision::Linked => {
@@ -353,7 +349,7 @@ fn publish_candidate<'declaration, 'inventory>(
                 (Some(present_resource), Some(evidence)) => PulumiResourceMatch::Linked {
                     declaration,
                     inventory_resource: present_resource,
-                    evidence,
+                    evidence: *evidence,
                 },
                 _ => unresolved(declaration, PulumiUnresolvedReason::UnverifiedEvidence),
             };
@@ -456,10 +452,10 @@ fn index_verified_edges<'inventory>(
             continue;
         };
         verified_edges
-            .entry(endpoint_identity(edge.from()))
+            .entry(endpoint_identity(&edge.from()))
             .or_insert(edge);
         verified_edges
-            .entry(endpoint_identity(edge.to()))
+            .entry(endpoint_identity(&edge.to()))
             .or_insert(edge);
     }
 }
@@ -473,7 +469,7 @@ fn node_identity(key: &ResourceKey) -> NodeIdentity<'_> {
     )
 }
 
-fn endpoint_identity(endpoint: Endpoint<'_>) -> NodeIdentity<'_> {
+fn endpoint_identity<'a>(endpoint: &Endpoint<'a>) -> NodeIdentity<'a> {
     (
         endpoint.account(),
         endpoint.region(),

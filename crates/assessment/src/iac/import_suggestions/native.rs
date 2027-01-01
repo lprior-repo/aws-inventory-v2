@@ -687,19 +687,11 @@ fn assess_pulumi_match(
         if present_linked != key {
             return Ok(());
         }
-        let native_id = declaration
-            .id()
-            .filter(|_| id_matches)
-            .ok_or(ImportSuggestionError::InvalidNativeEvidence)?;
+        if !id_matches {
+            return Err(ImportSuggestionError::InvalidNativeEvidence);
+        }
         ownership.offer(DeclarationMatch::Exact);
-        return offer_linked_pulumi(
-            declaration,
-            key,
-            native_id,
-            provider_scopes,
-            previews,
-            target,
-        );
+        return offer_linked_pulumi(declaration, key, provider_scopes, previews, target);
     }
     if !id_matches {
         return Ok(());
@@ -748,7 +740,6 @@ fn unresolved_pulumi_evidence(
 fn offer_linked_pulumi(
     declaration: &crate::iac::pulumi_export::PulumiResource,
     key: &ResourceKey,
-    native_id: &str,
     provider_scopes: &[PulumiProviderScope<'_>],
     previews: &[DeclaredConfigPreview],
     target: &mut TargetScan,
@@ -787,7 +778,7 @@ fn offer_linked_pulumi(
             resource_type: copy_string(declaration.resource_type())?,
             name: copy_string(name)?,
         },
-        copy_string(native_id)?,
+        copy_string(key.id.as_str())?,
     );
     candidate.format_supported = preview_count == 1 && custom_preview;
     target.offer_exact(candidate);
@@ -810,7 +801,7 @@ fn assess_terraform<'a>(
         TerraformCoverage::Complete(capture) => capture.state().resources(),
         TerraformCoverage::Unobserved(_) | TerraformCoverage::Failed(_) => &[],
     };
-    let previews = terraform_previews(format, state)?;
+    let previews = terraform_previews(format, &state)?;
     let index = CfnInventoryIndex::build(graph, scopes)
         .map_err(|_| ImportSuggestionError::InvalidNativeEvidence)?;
     let mut nodes =
@@ -851,7 +842,7 @@ fn assess_terraform<'a>(
 
 fn terraform_previews(
     format: DeclaredConfigSource,
-    state: StateFileEvidence<'_>,
+    state: &StateFileEvidence<'_>,
 ) -> Result<Box<[DeclaredConfigPreview]>, ImportSuggestionError> {
     let bytes = match state {
         StateFileEvidence::Readable(bytes) => Some(bytes),

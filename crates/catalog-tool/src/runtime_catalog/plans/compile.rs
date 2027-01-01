@@ -79,14 +79,16 @@ fn contextual_plan(
     context: &PlanContext<'_, '_>,
 ) -> Result<Value, RuntimeCatalogCompileError> {
     plan(review, callable, context).map_err(|error| {
-        error.with_path_context(|path| RuntimeCatalogCompileError::CapabilityContext {
-            service: callable.service().to_owned(),
-            operation: callable.operation().to_owned(),
-            path: match path {
-                Some(path) => path,
-                None => context_path(callable.plan()),
+        error.with_path_context(
+            |supplied_path| RuntimeCatalogCompileError::CapabilityContext {
+                service: callable.service().to_owned(),
+                operation: callable.operation().to_owned(),
+                path: match supplied_path {
+                    Some(path) => path,
+                    None => context_path(callable.plan()),
+                },
             },
-        })
+        )
     })
 }
 

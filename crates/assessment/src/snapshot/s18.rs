@@ -902,16 +902,16 @@ impl<'a> ReferenceIndex<'a> {
         let mut counts = crate::try_vec_exact(pending, SnapshotError::Allocation)?;
         for result in &self.results {
             if resolution_is_pending(&result.resolution) {
-                counts.push((endpoint_identity(result.reference), 0_usize, None));
+                counts.push((endpoint_identity(&result.reference), 0_usize, None));
             }
         }
         counts.sort_unstable_by_key(|&(identity, _, _)| identity);
         counts.dedup_by_key(|entry| entry.0);
         for candidate in candidates {
             let endpoint = Endpoint::from_key(candidate);
-            let candidate_identity = endpoint_identity(endpoint);
+            let candidate_identity = endpoint_identity(&endpoint);
             let Ok(index) =
-                counts.binary_search_by(|(key, _, _)| compare_identities(*key, candidate_identity))
+                counts.binary_search_by(|(key, _, _)| compare_identities(key, &candidate_identity))
             else {
                 continue;
             };
@@ -926,9 +926,9 @@ impl<'a> ReferenceIndex<'a> {
             if !resolution_is_pending(&result.resolution) {
                 continue;
             }
-            let key = endpoint_identity(result.reference);
+            let key = endpoint_identity(&result.reference);
             let (count, candidate) = match counts
-                .binary_search_by(|(indexed, _, _)| compare_identities(*indexed, key))
+                .binary_search_by(|(indexed, _, _)| compare_identities(indexed, &key))
             {
                 Ok(index) => counts
                     .get(index)
@@ -942,17 +942,17 @@ impl<'a> ReferenceIndex<'a> {
 }
 
 fn compare_identities<'a>(
-    left: identity::IdentityKey<'a>,
-    right: identity::IdentityKey<'a>,
+    left: &identity::IdentityKey<'a>,
+    right: &identity::IdentityKey<'a>,
 ) -> std::cmp::Ordering {
-    if decision::identity_matches(left, right) {
+    if decision::identity_matches(*left, *right) {
         std::cmp::Ordering::Equal
     } else {
-        left.cmp(&right)
+        left.cmp(right)
     }
 }
 
-fn endpoint_identity(endpoint: Endpoint<'_>) -> identity::IdentityKey<'_> {
+fn endpoint_identity<'a>(endpoint: &Endpoint<'a>) -> identity::IdentityKey<'a> {
     let parsed = if (endpoint.kind() == "AWS::Lambda::Function"
         || endpoint.kind() == "aws:lambda:function")
         && endpoint.region() != "global"

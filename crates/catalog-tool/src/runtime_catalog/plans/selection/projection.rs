@@ -143,7 +143,7 @@ fn encode_paths_map(
 
 fn binding_paths(
     paths: &mut Paths,
-    service: &str,
+    producer_service: &str,
     operation: &str,
     consumer_service: &str,
     binding: &Binding,
@@ -166,16 +166,16 @@ fn binding_paths(
             "binding transform nesting",
         ));
     }
-    if source_service == service {
+    if source_service == producer_service {
         operation_paths(paths, operation, inner);
     }
     Ok(())
 }
 
-fn operation_paths(paths: &mut Paths, operation: &str, binding: &Binding) {
+fn operation_paths(paths: &mut Paths, producer_operation: &str, binding: &Binding) {
     let (source, namespace, path) = match binding {
         Binding::FromAny(alternatives) => {
-            from_any_paths(paths, operation, alternatives);
+            from_any_paths(paths, producer_operation, alternatives);
             return;
         }
         Binding::From { operation, path }
@@ -208,7 +208,7 @@ fn operation_paths(paths: &mut Paths, operation: &str, binding: &Binding) {
         | Binding::RegionList
         | Binding::Transformed { .. } => return,
     };
-    if source.as_str() == operation {
+    if source.as_str() == producer_operation {
         insert(paths, namespace, path.as_str());
     }
 }

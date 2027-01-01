@@ -127,8 +127,8 @@ impl App {
 
     fn palette_items_for(&self, cx: &mut Cx, query: &str) -> Vec<PaletteItem> {
         if let Some(facet) = self.palette_facet {
-            let table = self.table(cx);
-            let Some(table) = table.borrow::<ResourceTable>() else {
+            let table_ref = self.table(cx);
+            let Some(table) = table_ref.borrow::<ResourceTable>() else {
                 return Vec::new();
             };
             let options = if self.view_mode == ViewMode::Overview {
@@ -203,8 +203,8 @@ impl App {
         let PaletteItem::Filter { facet, value, .. } = item else {
             return None;
         };
-        let table = self.table(cx);
-        let table = table.borrow::<ResourceTable>()?;
+        let table_ref = self.table(cx);
+        let table = table_ref.borrow::<ResourceTable>()?;
         let filter = table.filter();
         let active = match facet {
             Facet::Kind => filter.kind.is_some(),
