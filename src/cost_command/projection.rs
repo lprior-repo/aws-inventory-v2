@@ -320,6 +320,16 @@ pub fn project_row(
     row_number: usize,
     part: &str,
 ) -> Result<OwnedRow, Refusal> {
+    project_columns(row, &projection.columns, period, row_number, part)
+}
+
+pub(super) fn project_columns(
+    row: &Row,
+    columns: &[Projected],
+    period: &str,
+    row_number: usize,
+    part: &str,
+) -> Result<OwnedRow, Refusal> {
     let mut owned = OwnedRow {
         row_number,
         ..OwnedRow::default()
@@ -327,7 +337,7 @@ pub fn project_row(
     let mut cost = None;
     let mut usage = None;
     let mut values = row.get_column_iter();
-    for column in &projection.columns {
+    for column in columns {
         let (name, field) = values.next().ok_or_else(|| {
             refuse(
                 Reason::UnreadablePart,
@@ -354,7 +364,9 @@ pub fn project_row(
         };
         match (column.kind, field) {
             (_, Field::Null) => {}
-            (Kind::String, Field::Str(text)) => *owned.slot_mut(column.slot) = Some(text.clone()),
+            (Kind::String, Field::Str(text)) => {
+                *owned.slot_mut(column.slot) = Some(String::from(text.as_str()))
+            }
             (Kind::Double, Field::Double(value)) if column.slot == Slot::Amount => {
                 cost = Some(*value)
             }
@@ -378,6 +390,17 @@ pub fn project_row(
         ));
     }
     check_period(owned.period_start.as_deref(), period, part, row_number)?;
+    settle_amounts(&mut owned, cost, usage, part)?;
+    Ok(owned)
+}
+
+fn settle_amounts(
+    owned: &mut OwnedRow,
+    cost: Option<f64>,
+    usage: Option<f64>,
+    part: &str,
+) -> Result<(), Refusal> {
+    let row_number = owned.row_number;
     if let Some(value) = cost {
         let Decimal { text, rounded } = cost_to_decimal(value)
             .map_err(|error| conv_refusal(error, "line_item_unblended_cost", part, row_number))?;
@@ -389,7 +412,7 @@ pub fn project_row(
             .map_err(|error| conv_refusal(error, "line_item_usage_amount", part, row_number))?;
         owned.usage_amount = Some(decimal.text);
     }
-    Ok(owned)
+    Ok(())
 }
 
 fn timestamp(value: i64, unit: TimeUnit, name: &str) -> Result<String, Refusal> {

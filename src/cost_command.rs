@@ -16,7 +16,7 @@ pub mod report;
 pub use budget::{Export, Part};
 
 use parquet::file::reader::{ChunkReader, FileReader, SerializedFileReader};
-use projection::{OwnedRow, plan_projection, project_row};
+use projection::{OwnedRow, plan_projection, project_columns};
 use refusal::{Reason, Refusal, refuse};
 use report::CandidateKey;
 use std::collections::BTreeSet;
@@ -154,7 +154,19 @@ fn read_part_rows<R: ChunkReader + 'static>(
     let unreadable = |why: String| refuse(Reason::UnreadablePart, format!("{file_id}: {why}"));
     let reader =
         SerializedFileReader::new(source).map_err(|error| unreadable(error.to_string()))?;
+    let mut remaining = budget.remaining();
     for group in reader.metadata().row_groups() {
+        let count = usize::try_from(group.num_rows())
+            .map_err(|_| unreadable(format!("invalid row group count: {}", group.num_rows())))?;
+        remaining = remaining.checked_sub(count).ok_or_else(|| {
+            refuse(
+                Reason::TooManyRows,
+                format!(
+                    "{file_id}: row groups exceed the export limit of {} rows",
+                    budget.max_rows()
+                ),
+            )
+        })?;
         let bytes = u64::try_from(group.total_byte_size())
             .map_err(|_| unreadable("a row group reports a negative byte size".to_owned()))?;
         if bytes > budget::MAX_PART_ROW_GROUP_BYTES {
@@ -167,13 +179,13 @@ fn read_part_rows<R: ChunkReader + 'static>(
     let projection = plan_projection(reader.metadata().file_metadata().schema_descr())
         .map_err(|refusal| budget::scope_part_refusal(file_id, refusal))?;
     let rows = reader
-        .get_row_iter(Some(projection.schema.clone()))
+        .get_row_iter(Some(projection.schema))
         .map_err(|error| unreadable(error.to_string()))?;
     let mut owned = Vec::new();
     for row in rows {
         let owned_row = row.map_err(|error| unreadable(error.to_string()))?;
         let number = budget.admit_row(file_id)?;
-        let projected = project_row(&owned_row, &projection, period, number, file_id)?;
+        let projected = project_columns(&owned_row, &projection.columns, period, number, file_id)?;
         budget.retain_row(file_id, &projected)?;
         owned.push(projected);
     }
