@@ -181,10 +181,6 @@ impl RecordBuilder {
                 .entries
                 .sort_unstable_by(|left, right| left.key.cmp(&right.key));
         }
-        let payload = self
-            .buffered
-            .checked_sub(frame.initial_buffered)
-            .ok_or(BuildError::State("buffer accounting"))?;
         let mut root = Vec::new();
         let mut parent = self.frames.last_mut();
         let output = match parent {
@@ -195,13 +191,12 @@ impl RecordBuilder {
         encoding::container(
             output,
             &frame,
-            payload,
             self.max_bytes,
             self.buffer_limit,
             self.buffered,
         )?;
-        if let Some(parent) = parent {
-            self.buffered = parent.attach(frame.parent_key, start, frame.initial_buffered)?;
+        if let Some(outer) = parent {
+            self.buffered = outer.attach(frame.parent_key, start, frame.initial_buffered)?;
         } else {
             self.root = Some(root);
         }

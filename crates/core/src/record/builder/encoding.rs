@@ -71,11 +71,13 @@ pub(super) fn scalar(
 pub(super) fn container(
     output: &mut Vec<u8>,
     frame: &Frame,
-    payload: usize,
     max_bytes: usize,
     aggregate_limit: usize,
     existing: usize,
 ) -> Result<(), BuildError> {
+    let payload = existing
+        .checked_sub(frame.initial_buffered)
+        .ok_or(BuildError::State("buffer accounting"))?;
     let size = payload
         .checked_add(header_size(frame.entries.len()))
         .ok_or(BuildError::Limit("bytes"))?;
