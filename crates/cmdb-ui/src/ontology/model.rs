@@ -57,8 +57,12 @@ pub(crate) fn inventory_by_kind(
                 }
             }
             EstateDisposition::Excluded => details.metadata = details.metadata.saturating_add(1),
-            EstateDisposition::Unknown => details.unclassified = details.unclassified.saturating_add(1),
-            EstateDisposition::Unreadable => details.unreadable = details.unreadable.saturating_add(1),
+            EstateDisposition::Unknown => {
+                details.unclassified = details.unclassified.saturating_add(1)
+            }
+            EstateDisposition::Unreadable => {
+                details.unreadable = details.unreadable.saturating_add(1)
+            }
         }
     }
     let mut deployed = Vec::new();

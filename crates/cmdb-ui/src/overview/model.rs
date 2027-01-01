@@ -39,8 +39,12 @@ impl DeploymentTotals {
                     }
                 }
                 EstateDisposition::Excluded => totals.excluded = totals.excluded.saturating_add(1),
-                EstateDisposition::Unknown => totals.unclassified = totals.unclassified.saturating_add(1),
-                EstateDisposition::Unreadable => totals.unreadable = totals.unreadable.saturating_add(1),
+                EstateDisposition::Unknown => {
+                    totals.unclassified = totals.unclassified.saturating_add(1)
+                }
+                EstateDisposition::Unreadable => {
+                    totals.unreadable = totals.unreadable.saturating_add(1)
+                }
             }
         }
         Some(totals)
