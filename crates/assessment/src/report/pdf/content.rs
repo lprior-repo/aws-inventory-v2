@@ -372,10 +372,10 @@ mod tests {
                 .all(|line| line_fits(line) && !line.starts_with(' '))
         );
 
-        let next_text = format!("{} item", "x".repeat(203));
+        let wrapped_text = format!("{} item", "x".repeat(203));
         lines.clear();
-        push_wrapped(&mut lines, &next_text)?;
-        assert_eq!(lines.concat(), next_text);
+        push_wrapped(&mut lines, &wrapped_text)?;
+        assert_eq!(lines.concat(), wrapped_text);
         assert_eq!(lines.last().map(String::as_str), Some("item"));
         Ok(())
     }

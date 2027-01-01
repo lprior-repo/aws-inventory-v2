@@ -196,12 +196,12 @@ fn zero_miss_completion_may_equal_activation_but_must_precede_observation()
     );
 
     let mut completion_equals_observation = activated_and_completed;
-    let next_member = completion_equals_observation
+    let observed_scope = completion_equals_observation
         .scopes
         .first_mut()
         .and_then(|scope| scope.members.first_mut())
         .ok_or("missing membership evidence")?;
-    next_member.evidence.observed_sweep = "complete-previous";
+    observed_scope.evidence.observed_sweep = "complete-previous";
     assert_eq!(
         completion_equals_observation.encode(),
         Err(AuthorityCodecError::Invalid("invalid scope evidence"))

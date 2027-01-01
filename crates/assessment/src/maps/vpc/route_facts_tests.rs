@@ -254,15 +254,15 @@ fn test_association_state_failures(
         (22, not_associated),
         (24, Value::Bool(false)),
     ])?)?;
-    let next_evidence = RouteAssociationItemEvidence::extract(fields, incomplete.root());
+    let extracted_evidence = RouteAssociationItemEvidence::extract(fields, incomplete.root());
     assert_eq!(
-        next_evidence
+        extracted_evidence
             .subnet_association()
             .map_err(|reason| format!("{reason:?}"))?,
         None
     );
     assert_eq!(
-        next_evidence
+        extracted_evidence
             .main_association()
             .map_err(|reason| format!("{reason:?}"))?,
         None
@@ -343,13 +343,13 @@ fn test_association_state_values(
         ),
         (24, Value::Bool(false)),
     ])?)?;
-    let next_evidence = RouteAssociationItemEvidence::extract(fields, invalid_state_value.root());
+    let route_evidence = RouteAssociationItemEvidence::extract(fields, invalid_state_value.root());
     assert_eq!(
-        next_evidence.association_state,
+        route_evidence.association_state,
         RouteAssociationStateEvidence::InvalidState
     );
     assert_eq!(
-        next_evidence.subnet_association(),
+        route_evidence.subnet_association(),
         Err(RouteFactReason::InvalidAssociationStateValue),
     );
 
@@ -364,13 +364,13 @@ fn test_association_state_values(
         ),
         (24, Value::Bool(false)),
     ])?)?;
-    let next_evidence = RouteAssociationItemEvidence::extract(fields, competing_state.root());
+    let matched_evidence = RouteAssociationItemEvidence::extract(fields, competing_state.root());
     assert_eq!(
-        next_evidence.association_state,
+        matched_evidence.association_state,
         RouteAssociationStateEvidence::Value("associated")
     );
     assert_eq!(
-        next_evidence.subnet_association().unwrap(),
+        matched_evidence.subnet_association().unwrap(),
         Some(SubnetAssociation {
             subnet_id: "subnet-2",
             association_id: None,

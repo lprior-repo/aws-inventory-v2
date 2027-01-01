@@ -76,7 +76,7 @@ pub(in crate::inventory) fn owned(
         let scalar = current
             .get(path)
             .is_some_and(|value| !matches!(value, Value::Map(_)));
-        (scalar || !item_next.is_some_and(|item_next| item_next.starts_with(path)))
+        (scalar || !item_next.is_some_and(|following_path| following_path.starts_with(path)))
             .then_some(path.as_slice())
     }))
 }

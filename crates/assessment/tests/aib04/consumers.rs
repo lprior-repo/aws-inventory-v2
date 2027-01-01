@@ -875,11 +875,11 @@ fn reservation_evidence_must_match_row_service() -> Result<(), Cur2AdapterError>
             observe_cur2_line(recovered_rds).2,
             Money::new(10_000_000_000, Currency::USD)
         );
-        let (next_category, next_identity, next_amount) = observe_cur2_line(recovered_true_up);
-        assert_eq!(next_category, ChargeCategory::Commitment);
-        assert_eq!(next_amount, Money::new(425_000_000_000, Currency::USD));
+        let (line_category, row_identity, ledger_amount) = observe_cur2_line(recovered_true_up);
+        assert_eq!(line_category, ChargeCategory::Commitment);
+        assert_eq!(ledger_amount, Money::new(425_000_000_000, Currency::USD));
         assert_matched_identity(
-            &next_identity,
+            &row_identity,
             "i-0123456789abcdef0",
             "012345678901",
             "eu-west-1",

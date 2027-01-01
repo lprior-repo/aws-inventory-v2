@@ -705,9 +705,9 @@ fn oversized_identity_reservation_failure_is_reported() -> Result<(), Certificat
             reserve_identity_storage(bytes).ok_or(CertificateEvidenceError::Allocation)?;
         let mut identity = String::with_capacity(OVERSIZED);
         identity.push_str("cert");
-        let next_capacity = identity.capacity();
+        let reserved_capacity = identity.capacity();
         assert_eq!(
-            compact_identity(identity, next_capacity, |_| Some(reserved)),
+            compact_identity(identity, reserved_capacity, |_| Some(reserved)),
             Err(CertificateEvidenceError::Allocation),
         );
     }

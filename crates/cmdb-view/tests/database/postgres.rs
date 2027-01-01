@@ -149,26 +149,29 @@ async fn postgres_given_invalid_page_limits_when_reading_then_every_page_api_rej
             .err()
             .ok_or("expected row limit error")?;
         assert_eq!(next_error.to_string(), "page limit must be in 1..=1000");
-        let next_error = db
+        let page_request_error = db
             .edges_page(&pg::root(), EdgePageRequest { limit, after: None })
             .await
             .err()
             .ok_or("expected edge limit error")?;
-        assert_eq!(next_error.to_string(), "page limit must be in 1..=1000");
+        assert_eq!(
+            page_request_error.to_string(),
+            "page limit must be in 1..=1000"
+        );
         let mut snapshot = db.snapshot().await?;
-        let next_error = snapshot
+        let pending_error = snapshot
             .incoming_edges(&pg::root(), limit)
             .await
             .err()
             .ok_or("expected incoming edge limit error")?;
-        assert_eq!(next_error.to_string(), "page limit must be in 1..=1000");
+        assert_eq!(pending_error.to_string(), "page limit must be in 1..=1000");
         snapshot.finish().await?;
-        let next_error = db
+        let finish_error = db
             .scope_freshness(100, limit)
             .await
             .err()
             .ok_or("expected freshness limit error")?;
-        assert_eq!(next_error.to_string(), "page limit must be in 1..=1000");
+        assert_eq!(finish_error.to_string(), "page limit must be in 1..=1000");
     }
     drop(db);
     fixture.finish().await

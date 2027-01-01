@@ -195,7 +195,7 @@ fn nested_maps_with_multibyte_headers_preserve_lookup_iteration_and_following_va
                     entry.and_then(|(key, item_value)| {
                         item_value
                             .to_value()
-                            .map(|item_value| (key.to_key(), item_value))
+                            .map(|mapped_value| (key.to_key(), mapped_value))
                     })
                 })
                 .collect::<Result<BTreeMap<_, _>, _>>()?;
@@ -238,7 +238,7 @@ fn map_and_list_iterators_continue_correctly_after_container_valued_entries() ->
             entry.and_then(|(key, item_value)| {
                 item_value
                     .to_value()
-                    .map(|item_value| (key.to_key(), item_value))
+                    .map(|keyed_value| (key.to_key(), keyed_value))
             })
         })
         .collect::<Result<BTreeMap<_, _>, _>>()?;

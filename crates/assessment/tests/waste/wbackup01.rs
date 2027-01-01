@@ -908,16 +908,16 @@ fn observation_window_must_match_the_provenance_interval() -> Result<(), Box<dyn
 
     let mut ebs = ebs_p_evidence();
     ebs.window_end_epoch_day = Observed::Known(SNAPSHOT_OBSERVED_AT_EPOCH_DAY + 91);
-    let next_result = evaluate_wbackup01(&ebs);
-    fallible_assert_eq!(next_result.id, CheckId::UnreferencedEbsSnapshot);
+    let backup_verdict = evaluate_wbackup01(&ebs);
+    fallible_assert_eq!(backup_verdict.id, CheckId::UnreferencedEbsSnapshot);
     fallible_assert!(matches!(
-        next_result.disposition,
+        backup_verdict.disposition,
         Disposition::NotAssessed(NotAssessedReason::ObservationIntervalMismatch { .. })
     ));
-    fallible_assert_eq!(next_result.evidence.age_days, None);
-    fallible_assert_eq!(next_result.evidence.size_bytes, None);
-    fallible_assert_eq!(next_result.economic_effect, no_verified_opportunity());
-    fallible_assert_eq!(next_result.remediation, None);
+    fallible_assert_eq!(backup_verdict.evidence.age_days, None);
+    fallible_assert_eq!(backup_verdict.evidence.size_bytes, None);
+    fallible_assert_eq!(backup_verdict.economic_effect, no_verified_opportunity());
+    fallible_assert_eq!(backup_verdict.remediation, None);
 
     let finding = ebs_snapshot_finding()?;
     let key = ebs_snapshot_resource_key()?;

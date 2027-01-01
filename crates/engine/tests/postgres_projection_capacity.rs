@@ -232,8 +232,8 @@ async fn missing_malformed_and_detectably_stale_accounting_reconcile_safely() ->
         assert_accounting(store, pool).await?;
 
         store.request_graph_rebuild().await?;
-        let resolved_marker = store.drain_projection(1).await?;
-        let resolved_revision = resolved_marker.first().ok_or("missing rebuild marker")?.revision;
+        let revision_marker = store.drain_projection(1).await?;
+        let bound_revision = revision_marker.first().ok_or("missing rebuild marker")?.revision;
         sqlx::query("UPDATE inventory.metadata SET value=$1 WHERE key='projection_outbox_pending_count'")
             .bind(b"0".as_slice())
             .execute(pool)
@@ -242,7 +242,7 @@ async fn missing_malformed_and_detectably_stale_accounting_reconcile_safely() ->
         assert_accounting(store, pool).await?;
         assert_eq!(
             store
-                .ack_projection(ProjectionAck::full_rebuild(resolved_revision)?)
+                .ack_projection(ProjectionAck::full_rebuild(bound_revision)?)
                 .await?,
             1
         );

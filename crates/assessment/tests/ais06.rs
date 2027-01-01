@@ -489,9 +489,9 @@ fn inherited_retirement_uses_parent_membership_authority_without_child_authority
     unordered_scope_histories.scopes[0]
         .sweeps
         .retain(|sweep| sweep.sweep_id != "shared-timeline-anchor");
-    let resolved_bytes = unordered_scope_histories.encode()?;
+    let snapshot_bytes = unordered_scope_histories.encode()?;
     assert_eq!(
-        AuthoritySnapshot::decode(&resolved_bytes)?,
+        AuthoritySnapshot::decode(&snapshot_bytes)?,
         unordered_scope_histories
     );
     let mut collision = unordered_scope_histories.clone();
@@ -529,8 +529,8 @@ fn inherited_retirement_uses_parent_membership_authority_without_child_authority
         edge_retirement: None,
         parent_identity: None,
     });
-    let resolved_bytes = drained.encode()?;
-    let reopened = AuthoritySnapshot::decode(&resolved_bytes)?;
+    let wire_payload = drained.encode()?;
+    let reopened = AuthoritySnapshot::decode(&wire_payload)?;
     assert!(reopened.scopes[0].members.is_empty());
     assert_eq!(
         reopened.scopes[0].retired_members,
@@ -624,9 +624,9 @@ fn inherited_retirement_uses_parent_membership_authority_without_child_authority
         live_membership.validate(),
         Err(AuthorityCodecError::Invalid("invalid scope evidence"))
     );
-    let resolved_bytes = linked_historical_retirement.encode()?;
+    let authority_bytes = linked_historical_retirement.encode()?;
     assert_eq!(
-        AuthoritySnapshot::decode(&resolved_bytes)?,
+        AuthoritySnapshot::decode(&authority_bytes)?,
         linked_historical_retirement
     );
 

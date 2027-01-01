@@ -825,7 +825,7 @@ fn native_endpoint_enis_and_ipam_association_are_active_counterexamples()
         0,
         end.saturating_sub(LOOKBACK_PLUS_HOUR_MS_I64),
     )?;
-    let next_observation = NetworkObservation::from_inventory(
+    let incoming_observation = NetworkObservation::from_inventory(
         PolicyId::UnassociatedIpamAllocationCost,
         &orphan,
         &snapshot,
@@ -839,12 +839,12 @@ fn native_endpoint_enis_and_ipam_association_are_active_counterexamples()
             active_counterexample: false,
         },
     )?;
-    let Some(quantity) = next_observation.quantity else {
+    let Some(quantity) = incoming_observation.quantity else {
         return Err("validated IPAM quantity is present".into());
     };
     assert_eq!(quantity.value(), 256);
     assert!(matches!(
-        assess(next_observation),
+        assess(incoming_observation),
         Assessment::Match {
             decision: CostDecision::Unpriced { .. },
             ..

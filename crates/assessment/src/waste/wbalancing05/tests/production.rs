@@ -145,7 +145,10 @@ fn production_report_keeps_the_listener_unpriced_and_prices_only_the_lb_componen
     let Item::Assessed(assessed_duplicate_assessment) = duplicate_item else {
         fixture_failure("duplicate footprint must remain an assessed result");
     };
-    assert_eq!(assessed_duplicate_assessment.pricing, U::MissingQuantityEvidence);
+    assert_eq!(
+        assessed_duplicate_assessment.pricing,
+        U::MissingQuantityEvidence
+    );
 }
 
 #[test]
@@ -249,10 +252,10 @@ fn stale_unverified_and_wrong_product_rates_are_typed_and_unpublishable() {
 
     let mut wrong_currency = valid;
     wrong_currency.rate_provenance.as_mut().required().currency = *b"EUR";
-    let Classification::Match(match_assessment) = classify(evidence, Some(wrong_currency)) else {
+    let Classification::Match(currency_verdict) = classify(evidence, Some(wrong_currency)) else {
         fixture_failure("wrong currency should match as unpriced");
     };
-    assert_eq!(match_assessment.pricing, U::CurrencyMismatch);
+    assert_eq!(currency_verdict.pricing, U::CurrencyMismatch);
 
     assert_eq!(
         adapt_with(

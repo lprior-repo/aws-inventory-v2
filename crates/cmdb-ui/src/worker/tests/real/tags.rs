@@ -82,8 +82,8 @@ fn given_committed_scoped_tags_when_real_worker_filters_then_exact_empty_value_a
             region: Some("us-west-2".into()),
             ..Filter::default()
         })?;
-        let (_, resolved_rows, resolved_total) = snapshot(&worker).await?;
-        assert_eq!(resolved_total, 1);
+        let (_, resolved_rows, worker_resolved) = snapshot(&worker).await?;
+        assert_eq!(worker_resolved, 1);
         assert_eq!(
             resolved_rows.first().map(|row| row.region.as_str()),
             Some("us-west-2")

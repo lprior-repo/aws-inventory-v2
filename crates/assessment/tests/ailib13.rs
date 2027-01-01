@@ -799,15 +799,15 @@ async fn complete_detail_unavailable_fifo_is_excluded_then_recovers() -> TestRes
         Some("FALSE"),
         0xA11B_1316,
     )?;
-    let resolved_projection = recovered.project(Subject::Queues)?.into_parts();
+    let recovered_projection = recovered.project(Subject::Queues)?.into_parts();
     expect_projected_state(
-        resolved_projection.tables(),
+        recovered_projection.tables(),
         ARN_B_UNRECOGNIZED,
         &text("standard"),
         true,
     )?;
     expect_by_state_rows(
-        run_pack(&pack, Question::ByState, &resolved_projection, None, None).await?,
+        run_pack(&pack, Question::ByState, &recovered_projection, None, None).await?,
         &[standard_row(ACCOUNT_A, EAST), standard_row(ACCOUNT_B, WEST)],
     )?;
     Ok(())

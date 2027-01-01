@@ -268,12 +268,12 @@ fn recommendation_rejects_rebound_or_unproven_priced_claims() -> Result<(), Box<
         dashboard_evidence(),
         b"cw://stream-wrong-kind",
     ))?;
-    let resolved_view = view_for(&[&wrong_kind])?;
-    let resolved_candidate = wrong_kind.candidate(&resolved_view)?;
+    let candidate_view = view_for(&[&wrong_kind])?;
+    let matched_candidate = wrong_kind.candidate(&candidate_view)?;
     ensure!(
         savings_recommendation(
-            resolved_candidate.check,
-            resolved_candidate.finding,
+            matched_candidate.check,
+            matched_candidate.finding,
             Classification::Priced {
                 monthly_savings: 3_000_000_000,
             },

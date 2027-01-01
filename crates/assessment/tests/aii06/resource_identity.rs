@@ -123,16 +123,16 @@ fn sensitive_direct_and_nested_ids_must_agree_without_leaking_or_stale_recovery(
     let mut malformed_copy = matching.clone();
     malformed_copy["resources"][0]["instances"][0]["id"] = Value::Null;
     malformed_cases.push(malformed_copy);
-    let mut malformed_copy = matching.clone();
-    malformed_copy["resources"][0]["instances"][0]["attributes"] = json!([]);
-    malformed_cases.push(malformed_copy);
-    let mut malformed_copy = matching.clone();
-    malformed_copy["resources"][0]["instances"][0]["sensitive_attributes"] = json!(42);
-    malformed_cases.push(malformed_copy);
-    let mut malformed_copy = matching.clone();
-    malformed_copy["resources"][0]["instances"][0]["sensitive_attributes"] =
+    let mut queued_copy = matching.clone();
+    queued_copy["resources"][0]["instances"][0]["attributes"] = json!([]);
+    malformed_cases.push(queued_copy);
+    let mut malformed_entry = matching.clone();
+    malformed_entry["resources"][0]["instances"][0]["sensitive_attributes"] = json!(42);
+    malformed_cases.push(malformed_entry);
+    let mut malformed_batch = matching.clone();
+    malformed_batch["resources"][0]["instances"][0]["sensitive_attributes"] =
         json!([[{"type": "get_attr", "value": 42}]]);
-    malformed_cases.push(malformed_copy);
+    malformed_cases.push(malformed_batch);
 
     for (index, current_malformed) in malformed_cases.into_iter().enumerate() {
         let malformed_bytes = current_malformed.to_string().into_bytes();

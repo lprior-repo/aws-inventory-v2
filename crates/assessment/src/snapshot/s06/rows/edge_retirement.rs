@@ -1109,8 +1109,8 @@ mod tests {
         resolved_survivor.parent_identity = Some(identity("child"));
         resolved_survivor.evidence.observed_sweep = "later";
         assert_eq!(snapshot.validate(), Err(INVALID));
-        let resolved_survivor = snapshot.retirement_members.last_mut().ok_or(INVALID)?;
-        resolved_survivor.evidence.observed_sweep = "cut";
+        let surviving_member = snapshot.retirement_members.last_mut().ok_or(INVALID)?;
+        surviving_member.evidence.observed_sweep = "cut";
         snapshot.scopes.last_mut().ok_or(INVALID)?.key = FOREIGN;
         assert_eq!(snapshot.validate(), Err(INVALID));
         Ok(())
@@ -1193,17 +1193,17 @@ mod tests {
             .owner_census
             .drain_sweep = "latest";
         assert_eq!(snapshot.validate(), Err(INVALID));
-        let resolved_detached = snapshot.retirement_members.get_mut(1).ok_or(INVALID)?;
-        resolved_detached
+        let detached_member = snapshot.retirement_members.get_mut(1).ok_or(INVALID)?;
+        detached_member
             .edge_retirement
             .as_mut()
             .ok_or(INVALID)?
             .owner_census
             .drain_sweep = "cut";
-        resolved_detached.evidence.completed_sweeps = vec!["cut"];
+        detached_member.evidence.completed_sweeps = vec!["cut"];
         assert_eq!(snapshot.validate(), Err(INVALID));
-        let resolved_detached = snapshot.retirement_members.get_mut(1).ok_or(INVALID)?;
-        resolved_detached.evidence.completed_sweeps = vec!["cut", "latest"];
+        let resolved_snapshot = snapshot.retirement_members.get_mut(1).ok_or(INVALID)?;
+        resolved_snapshot.evidence.completed_sweeps = vec!["cut", "latest"];
         snapshot
             .scopes
             .get_mut(1)

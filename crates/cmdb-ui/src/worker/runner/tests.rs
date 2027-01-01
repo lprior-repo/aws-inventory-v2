@@ -144,12 +144,12 @@ fn given_superseded_refresh_after_admission_when_runner_completes_then_next_expa
                 "the next accepted refresh must publish the estate"
             );
             worker.expand(a)?;
-            let resolved_command = runner.commands.try_recv()?;
-            let next_current = match &resolved_command {
+            let expanded_command = runner.commands.try_recv()?;
+            let next_current = match &expanded_command {
                 Command::Expand { revision, .. } => *revision,
                 _ => return Err("expected real queued expansion".into()),
             };
-            assert!(runner.process(resolved_command, &runtime, &mut state));
+            assert!(runner.process(expanded_command, &runtime, &mut state));
             let output = outputs(&worker)?
                 .pop()
                 .ok_or("real expansion result missing")?;

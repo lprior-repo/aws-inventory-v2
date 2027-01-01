@@ -509,9 +509,9 @@ fn cdk_macro_root_with_empty_resources_is_partial_and_recovers() -> Result<(), B
         path,
         bytes: recovered,
     }];
-    let resolved_report = extract_declarations(manifest, &recovered_files)?;
+    let declaration_report = extract_declarations(manifest, &recovered_files)?;
     assert_report(
-        &resolved_report,
+        &declaration_report,
         Complete,
         &[("App", Ok(1))],
         &[("App", "Events", "AWS::SQS::Queue", None)],
@@ -565,8 +565,8 @@ fn cdk_source_report_retains_healthy_siblings_then_clears_on_stackless_input()
         &[("Db", "New", "AWS::DynamoDB::Table", None)],
     );
 
-    let resolved_report = extract_declarations(stackless, &partial_files)?;
-    assert_report(&resolved_report, Complete, &[], &[]);
+    let recovered_report = extract_declarations(stackless, &partial_files)?;
+    assert_report(&recovered_report, Complete, &[], &[]);
     let recovered = extract_declarations(manifest, &initial_files)?;
     assert_report(
         &recovered,
@@ -774,9 +774,9 @@ fn cdk_source_report_preserves_healthy_stacks_at_aggregate_limit_and_recovers()
         path,
         bytes: br#"{"Resources":{"Events":{"Type":"AWS::SQS::Queue"}}}"#,
     }];
-    let resolved_report = extract_declarations(single.as_bytes(), &after)?;
+    let extracted_report = extract_declarations(single.as_bytes(), &after)?;
     assert_report(
-        &resolved_report,
+        &extracted_report,
         Complete,
         &[(limited, Ok(1))],
         &[(limited, "Events", "AWS::SQS::Queue", None)],

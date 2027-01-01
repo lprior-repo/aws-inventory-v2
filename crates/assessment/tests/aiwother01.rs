@@ -445,30 +445,30 @@ fn metric_scope_identity_statistics_and_units_are_validated() {
         }
     );
 
-    let mut next_input = redshift();
-    next_input.connections.scope_id = "another-cluster".to_owned();
+    let mut pending_input = redshift();
+    pending_input.connections.scope_id = "another-cluster".to_owned();
     assert_eq!(
-        wother01::classify_redshift(&next_input),
+        wother01::classify_redshift(&pending_input),
         Classification::NotAssessed {
             check: CheckId::IdleRedshiftCluster,
             reason: NotAssessedReason::ScopeIdentityMismatch,
         }
     );
 
-    let mut next_input = redshift();
-    next_input.connections.statistic = MetricStatistic::Sum;
+    let mut metric_input = redshift();
+    metric_input.connections.statistic = MetricStatistic::Sum;
     assert_eq!(
-        wother01::classify_redshift(&next_input),
+        wother01::classify_redshift(&metric_input),
         Classification::NotAssessed {
             check: CheckId::IdleRedshiftCluster,
             reason: NotAssessedReason::WrongStatistic,
         }
     );
 
-    let mut next_input = redshift();
-    next_input.connections.unit = MetricUnit::Percent;
+    let mut incoming_sample = redshift();
+    incoming_sample.connections.unit = MetricUnit::Percent;
     assert_eq!(
-        wother01::classify_redshift(&next_input),
+        wother01::classify_redshift(&incoming_sample),
         Classification::NotAssessed {
             check: CheckId::IdleRedshiftCluster,
             reason: NotAssessedReason::WrongUnit,
@@ -503,22 +503,22 @@ fn missing_duplicate_out_of_order_and_out_of_range_samples_are_not_assessed() {
         }
     );
 
-    let mut input_copy = base.clone();
-    input_copy.nodes[0].processed_commands.samples.swap(5, 6);
+    let mut input_clone = base.clone();
+    input_clone.nodes[0].processed_commands.samples.swap(5, 6);
     assert_eq!(
-        wother01::classify_cache(&input_copy),
+        wother01::classify_cache(&input_clone),
         Classification::NotAssessed {
             check: CheckId::IdleElastiCacheCluster,
             reason: NotAssessedReason::OutOfOrderSample,
         }
     );
 
-    let mut input_copy = base.clone();
-    input_copy.nodes[0].processed_commands.samples[0].timestamp_ms = START + 2 * 86_400_000;
-    input_copy.nodes[0].processed_commands.samples[1].timestamp_ms = START + 86_400_000;
-    input_copy.nodes[0].processed_commands.samples[2].timestamp_ms = START + 86_400_000;
+    let mut base_input = base.clone();
+    base_input.nodes[0].processed_commands.samples[0].timestamp_ms = START + 2 * 86_400_000;
+    base_input.nodes[0].processed_commands.samples[1].timestamp_ms = START + 86_400_000;
+    base_input.nodes[0].processed_commands.samples[2].timestamp_ms = START + 86_400_000;
     assert_eq!(
-        wother01::classify_cache(&input_copy),
+        wother01::classify_cache(&base_input),
         Classification::NotAssessed {
             check: CheckId::IdleElastiCacheCluster,
             reason: NotAssessedReason::OutOfOrderSample,

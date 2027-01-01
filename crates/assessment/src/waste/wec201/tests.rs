@@ -272,12 +272,12 @@ fn stopped_requires_duration_strictly_over_24_hours() {
         classify(CheckId::StoppedWithAttachedCharges, &next_evidence, &T),
         Classification::FindingUnpriced
     );
-    let next_evidence = Ec2Evidence {
+    let halt_evidence = Ec2Evidence {
         stopped_duration_hours: Some(-1),
         ..stopped(Some(100), Some(10), None)
     };
     assert_eq!(
-        classify(CheckId::StoppedWithAttachedCharges, &next_evidence, &T),
+        classify(CheckId::StoppedWithAttachedCharges, &halt_evidence, &T),
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
     assert_eq!(

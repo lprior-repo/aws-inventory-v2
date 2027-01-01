@@ -844,10 +844,10 @@ fn detail_links_filter_the_rail_and_leave_other_facets_alone() -> TestResult {
         assert!(app.ui.widget(&mut cx, ids!(useast_mark)).visible());
 
         click(&mut app, &mut cx, ids!(detail_account));
-        let next_filter = app.filter(&mut cx);
-        assert_eq!(next_filter.account.as_deref(), Some("111111111111"));
-        assert_eq!(next_filter.region.as_deref(), Some("eu-west-1"));
-        assert_eq!(next_filter.kind.as_deref(), Some("AWS::S3::Bucket"));
+        let selected_filter = app.filter(&mut cx);
+        assert_eq!(selected_filter.account.as_deref(), Some("111111111111"));
+        assert_eq!(selected_filter.region.as_deref(), Some("eu-west-1"));
+        assert_eq!(selected_filter.kind.as_deref(), Some("AWS::S3::Bucket"));
         assert_eq!(
             app.ui
                 .text_input(&mut cx, ids!(account_filter_input))

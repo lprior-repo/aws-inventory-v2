@@ -89,13 +89,13 @@ pub(super) fn removable_capacity(
         Some(value) => value,
         None => return None,
     };
-    let scaled = match scaled.checked_add(3) {
+    let amplified_value = match scaled.checked_add(3) {
         Some(value) => value,
         None => return None,
     };
-    let scaled = scaled / 4;
-    let required = if scaled > service_floor_rcu {
-        scaled
+    let scaled_floor = amplified_value / 4;
+    let required = if scaled_floor > service_floor_rcu {
+        scaled_floor
     } else {
         service_floor_rcu
     };

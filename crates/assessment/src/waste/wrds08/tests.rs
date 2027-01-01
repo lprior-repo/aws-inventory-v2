@@ -1083,13 +1083,13 @@ fn unavailable_price_and_mismatched_price_binding_are_not_assessed() {
 
     let mut wrong_date = test_some(quoted.price);
     wrong_date.effective_date = (2026, 4, 1);
-    let next_mismatch = project_consumer(&[AssessmentInput {
+    let date_discrepancy = project_consumer(&[AssessmentInput {
         evidence: quoted.evidence,
         price: Some(wrong_date),
     }]);
-    assert!(next_mismatch.publication().is_empty());
+    assert!(date_discrepancy.publication().is_empty());
     assert_eq!(
-        next_mismatch.items().checked_first().classification,
+        date_discrepancy.items().checked_first().classification,
         Classification::NotAssessed(NotAssessedReason::PriceBindingMismatch)
     );
 }

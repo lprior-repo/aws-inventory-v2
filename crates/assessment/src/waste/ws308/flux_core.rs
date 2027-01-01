@@ -64,7 +64,7 @@ pub fn charge_usd_micros(charge_minor: i128) -> Option<u64> {
     if !(0..=1_844_674_407_370_955).contains(&charge_minor) {
         return None;
     }
-    let charge_minor = u64::try_from(charge_minor).ok()?;
-    let micros = charge_minor.checked_mul(10_000)?;
+    let amount_minor = u64::try_from(charge_minor).ok()?;
+    let micros = amount_minor.checked_mul(10_000)?;
     Some(micros)
 }

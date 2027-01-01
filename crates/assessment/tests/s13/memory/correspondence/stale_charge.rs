@@ -109,15 +109,15 @@ async fn catalog_bound_stale_over_payload_page_preserves_queue_and_allows_retry(
         Some(observation(&account, "AWS::Example::Kind1", "retry-page")?),
         None,
     );
-    let resolved_admitted = store.admit_page(&retry)?;
-    assert_eq!(resolved_admitted.catalog_digest(), &catalog);
+    let admitted_entry = store.admit_page(&retry)?;
+    assert_eq!(admitted_entry.catalog_digest(), &catalog);
     assert_eq!(
         commit_charged_page(
             &mut queue,
             &root.identity,
             pure_page(&root, &retry, None),
             Vec::new(),
-            resolved_admitted,
+            admitted_entry,
         )?,
         Committed {
             repeated: false,

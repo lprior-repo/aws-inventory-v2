@@ -325,16 +325,16 @@ fn aurora_requires_complete_idle_telemetry() {
         classify(CheckId::IdleAuroraCluster, next_e, cost(5_000)),
         Classification::NotAssessed(NotAssessedReason::MissingClusterState)
     );
-    let mut next_e = aurora_evidence(Some(0), Some(720));
-    next_e.standby_present = None;
+    let mut pending_evidence = aurora_evidence(Some(0), Some(720));
+    pending_evidence.standby_present = None;
     assert_eq!(
-        classify(CheckId::IdleAuroraCluster, next_e, cost(5_000)),
+        classify(CheckId::IdleAuroraCluster, pending_evidence, cost(5_000)),
         Classification::NotAssessed(NotAssessedReason::MissingStandbyEvidence)
     );
-    let mut next_e = aurora_evidence(Some(0), Some(720));
-    next_e.query_count_per_day = Some(1);
+    let mut evidence_entry = aurora_evidence(Some(0), Some(720));
+    evidence_entry.query_count_per_day = Some(1);
     assert_eq!(
-        classify(CheckId::IdleAuroraCluster, next_e, cost(5_000)),
+        classify(CheckId::IdleAuroraCluster, evidence_entry, cost(5_000)),
         Classification::BelowThreshold { delta: 0 }
     );
 }

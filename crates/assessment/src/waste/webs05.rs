@@ -707,7 +707,7 @@ fn price(check: CheckId, ev: &Evidence, observed_days: i128) -> Result<Outcome, 
     };
     let rate_micros = rate.rate_micros().ok_or(Unpriced::MissingRate);
     let inner_rate_micros = match rate_micros {
-        Ok(rate) if flux_core::positive_rate(rate) => rate,
+        Ok(observed_rate) if flux_core::positive_rate(observed_rate) => observed_rate,
         Ok(_) => return Err(Unknown::InvalidRate),
         Err(reason) => return Ok(unpriced(check, observed_days, reason)),
     };

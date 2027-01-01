@@ -115,10 +115,10 @@ fn local_region_completeness_is_independent_of_overall_sweep_completion() -> Tes
         &[("team", "listing")],
     )?;
     let failed_local = multi_region_sweep(&remote_listing, "scope-local-failed", &remote)?;
-    let resolved_rejected =
+    let rejection_verdict =
         snapshot_file_with_sweep(std::slice::from_ref(&remote_listing), failed_local)?;
     check!(matches!(
-        read_snapshot(&resolved_rejected),
+        read_snapshot(&rejection_verdict),
         Err(SnapshotError::Payload(FrameValidationError::InvalidPayload))
     ));
     Ok(())

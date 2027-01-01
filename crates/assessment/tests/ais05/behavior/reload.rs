@@ -249,10 +249,10 @@ fn reload_preserves_live_edge_and_unresolved_claim_beside_retired_record()
     }
 
     let restored_authority = complete_authority(entries.len())?;
-    let (next_directory, next_file) =
+    let (pending_directory, pending_file) =
         committed_snapshot_with_authority(&entries, &grants, 2, &bytes, Some(&restored_authority))?;
     assert_eq!(
-        SnapshotPins::new(&next_directory)?.reload(&next_directory, &next_file, &entries),
+        SnapshotPins::new(&pending_directory)?.reload(&pending_directory, &pending_file, &entries),
         Err(CodecError::Resolution),
         "restoring the competitor to live census must reject the resolution"
     );
@@ -263,7 +263,7 @@ fn reload_preserves_live_edge_and_unresolved_claim_beside_retired_record()
         if retired_member == 1 {
             retire_resource(&mut retired_endpoint_authority, 2)?;
         }
-        let (next_directory, next_file) = committed_snapshot_with_authority(
+        let (queued_directory, candidate_file) = committed_snapshot_with_authority(
             &entries,
             &grants,
             2,
@@ -271,27 +271,37 @@ fn reload_preserves_live_edge_and_unresolved_claim_beside_retired_record()
             Some(&retired_endpoint_authority),
         )?;
         assert_eq!(
-            SnapshotPins::new(&next_directory)?.reload(&next_directory, &next_file, &entries),
+            SnapshotPins::new(&queued_directory)?.reload(
+                &queued_directory,
+                &candidate_file,
+                &entries
+            ),
             Err(CodecError::Resolution),
             "retired {role} endpoint authorized a resolution"
         );
     }
 
-    let (next_directory, next_file) = committed_snapshot_with_authority(
+    let (candidate_directory, queued_file) = committed_snapshot_with_authority(
         &entries,
         &grants,
         2,
         &bytes,
         Some(&retired_competitor_authority),
     )?;
-    let recovered =
-        SnapshotPins::new(&next_directory)?.reload(&next_directory, &next_file, &entries)?;
-    let [next_live, next_unresolved] = recovered.entries() else {
+    let recovered = SnapshotPins::new(&candidate_directory)?.reload(
+        &candidate_directory,
+        &queued_file,
+        &entries,
+    )?;
+    let [live_snapshot, unresolved_file] = recovered.entries() else {
         return Err("expected the live and unresolved reference outcomes".into());
     };
-    assert_eq!(next_live.resolution(), ResolutionStatus::VerifiedResolved);
-    assert!(next_live.evidence_traceable());
-    assert!(next_live.edge().is_none());
+    assert_eq!(
+        live_snapshot.resolution(),
+        ResolutionStatus::VerifiedResolved
+    );
+    assert!(live_snapshot.evidence_traceable());
+    assert!(live_snapshot.edge().is_none());
     for key in ["evidence-a", "evidence-b"] {
         let mut edges = recovered.edges_for_evidence(key);
         let edge = edges.next().ok_or("recovered edge is absent")?;
@@ -302,8 +312,8 @@ fn reload_preserves_live_edge_and_unresolved_claim_beside_retired_record()
         assert_eq!(edge.evidence_keys(), ["evidence-a", "evidence-b"]);
         assert!(edges.next().is_none());
     }
-    assert_eq!(next_unresolved.resolution(), ResolutionStatus::Unresolved);
-    assert!(next_unresolved.edge().is_none());
+    assert_eq!(unresolved_file.resolution(), ResolutionStatus::Unresolved);
+    assert!(unresolved_file.edge().is_none());
     Ok(())
 }
 
@@ -693,9 +703,9 @@ fn complete_census_distinguishes_known_empty_and_unknown_contexts()
     assert_eq!(next_edges.next(), Some(expected));
     assert!(next_edges.next().is_none());
     let resolved_accepted = consume(&ineligible)?;
-    let mut next_edges = resolved_accepted.edges_for_evidence("evidence-a");
-    assert_eq!(next_edges.next(), Some(expected));
-    assert!(next_edges.next().is_none());
+    let mut accepted_edges = resolved_accepted.edges_for_evidence("evidence-a");
+    assert_eq!(accepted_edges.next(), Some(expected));
+    assert!(accepted_edges.next().is_none());
     Ok(())
 }
 

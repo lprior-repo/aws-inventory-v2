@@ -1614,18 +1614,18 @@ proptest! {
             prop_assert_eq!(output.as_str(), expected);
         }
         if observed_days >= 31 {
-            let next_unclaimed = assessments
+            let unclaimed_candidate = assessments
                 .iter()
                 .find(|assessment| assessment.check == UNCLAIMED)
                 .ok_or_else(|| TestCaseError::fail("unclaimed assessment missing"))?;
             let unclaimed_finding =
-                try_property_case!(finding_for(next_unclaimed, expected_micros_u64));
-            let unclaimed_key = next_unclaimed.resource.clone();
+                try_property_case!(finding_for(unclaimed_candidate, expected_micros_u64));
+            let unclaimed_key = unclaimed_candidate.resource.clone();
             let unclaimed_view =
-                try_property_case!(view_for(next_unclaimed, &unclaimed_finding, &unclaimed_key));
+                try_property_case!(view_for(unclaimed_candidate, &unclaimed_finding, &unclaimed_key));
             let unclaimed_safe = try_property_case!(safe_report(&unclaimed_view));
             let independent_csv = try_property_case!(savings::project_assessment_csv(
-                next_unclaimed,
+                unclaimed_candidate,
                 &unclaimed_view,
                 &unclaimed_safe,
                 projection_context("USD", BillingPeriod::Monthly),

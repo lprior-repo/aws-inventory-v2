@@ -52,8 +52,8 @@ pub fn decode_scope_head(bytes: &[u8]) -> Result<ScopeHead, StoreError> {
     let (account, rest) = text(bytes)?;
     let (region, resolved_rest) = text(rest)?;
     let (service, resolved_rest_2) = text(resolved_rest)?;
-    let (operation, resolved_rest) = text(resolved_rest_2)?;
-    let has_parent = match resolved_rest.first() {
+    let (operation, remaining_text) = text(resolved_rest_2)?;
+    let has_parent = match remaining_text.first() {
         Some(0) => false,
         Some(1) => true,
         _ => return Err(StoreError::StoredRow),

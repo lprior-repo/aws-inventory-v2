@@ -218,12 +218,12 @@ fn edge_restore_uses_survivor_chronology_at_the_cut() -> Result<(), AuthorityCod
     resolved_survivor.evidence.observed_sweep = "seen";
     resolved_survivor.evidence.completed_sweeps = vec!["cut", "later"];
     assert_eq!(snapshot.validate(), Err(INVALID));
-    let resolved_survivor = snapshot.retirement_members.get_mut(2).ok_or(INVALID)?;
-    resolved_survivor.evidence.completed_sweeps = vec!["first", "cut"];
+    let validated_survivor = snapshot.retirement_members.get_mut(2).ok_or(INVALID)?;
+    validated_survivor.evidence.completed_sweeps = vec!["first", "cut"];
     assert_eq!(snapshot.validate(), Err(INVALID));
-    let resolved_survivor = snapshot.retirement_members.get_mut(2).ok_or(INVALID)?;
-    resolved_survivor.evidence.observed_sweep = "first";
-    resolved_survivor.evidence.completed_sweeps = vec!["cut", "later"];
+    let surviving_member = snapshot.retirement_members.get_mut(2).ok_or(INVALID)?;
+    surviving_member.evidence.observed_sweep = "first";
+    surviving_member.evidence.completed_sweeps = vec!["cut", "later"];
     assert_eq!(snapshot.validate(), Ok(()));
     Ok(())
 }

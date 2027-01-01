@@ -213,13 +213,13 @@ async fn given_empty_iot_first_pages_when_real_cursors_resume_then_every_safe_ro
             };
             let child = fixture::plan(&catalog, "iot", operation)?;
             let lease = scenario.claim(operation).await?;
-            let resolved_request = scenario.request(child, &lease)?;
+            let bound_request = scenario.request(child, &lease)?;
             scenario
                 .apply(
                     &catalog,
                     child,
                     lease,
-                    &resolved_request,
+                    &bound_request,
                     &serde_json::to_vec(&json!({items:[]}))?,
                 )
                 .await?;

@@ -365,7 +365,7 @@ mod tests {
             "timestream.{region}.amazonaws.com",
             ".timestream.{region}.amazonaws.com.evil.example",
         ] {
-            let next_record = route(object([
+            let candidate_record = route(object([
                 (1, Value::Int(2)),
                 (2, Value::Text("DescribeEndpoints".to_owned())),
                 (3, Value::List(vec![Value::Int(1)])),
@@ -373,9 +373,9 @@ mod tests {
                 (5, Value::List(vec![Value::Int(3)])),
                 (6, Value::Text(suffix.to_owned())),
             ])?)?;
-            assert!(read(next_record.root()).is_err(), "{suffix}");
+            assert!(read(candidate_record.root()).is_err(), "{suffix}");
         }
-        let next_record = route(object([
+        let routed_record = route(object([
             (1, Value::Int(2)),
             (2, Value::Text("DescribeEndpoints".to_owned())),
             (3, Value::List(vec![Value::Int(1)])),
@@ -387,7 +387,7 @@ mod tests {
             ),
         ])?)?;
         assert!(matches!(
-            read(next_record.root())?,
+            read(routed_record.root())?,
             RequestRouting::Discovered { .. }
         ));
         Ok(())

@@ -126,7 +126,7 @@ fn limits_are_explicit_and_the_target_is_preferred_over_an_unrelated_branch() {
     for index in 1..=99 {
         search.insert(0, index, index, "USES");
     }
-    let next_trace = search.trace(
+    let frontier_trace = search.trace(
         0,
         Limits {
             branch: 1,
@@ -134,7 +134,7 @@ fn limits_are_explicit_and_the_target_is_preferred_over_an_unrelated_branch() {
         },
     );
     assert_eq!(
-        next_trace.steps,
+        frontier_trace.steps,
         [Step {
             from: 0,
             to: 99,

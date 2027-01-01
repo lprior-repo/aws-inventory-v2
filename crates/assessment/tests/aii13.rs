@@ -1011,11 +1011,11 @@ fn iac_i13_public_pulumi_preview_enforces_consecutive_wrapper_depth_and_recovers
     let recovered = export(serde_json::json!({ "recovered": true }))?;
     let inner_recovered =
         preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&recovered))?;
-    let [preview_ref] = inner_recovered.as_ref() else {
+    let [declared_preview] = inner_recovered.as_ref() else {
         return Err("expected one recovered Pulumi preview".into());
     };
     assert_eq!(
-        preview_ref.configuration().property("recovered"),
+        declared_preview.configuration().property("recovered"),
         Ok(DeclaredPropertyValue::Known(&DeclaredValue::Boolean(true)))
     );
     Ok(())

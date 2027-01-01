@@ -151,13 +151,13 @@ mod tests {
             resolved_rows.last(),
             Some(&("proxy.ms_to_90_percent_of_limit", Some(1100)))
         );
-        let resolved_rows = measurements(&[(0, 100, 4), (1000, 140, 4), (2000, 150, 4)], 20)?;
+        let measurement_rows = measurements(&[(0, 100, 4), (1000, 140, 4), (2000, 150, 4)], 20)?;
         assert_eq!(
-            resolved_rows.get(1),
+            measurement_rows.get(1),
             Some(&("proxy.steady_requests_per_second", Some(10)))
         );
         assert_eq!(
-            resolved_rows.get(2),
+            measurement_rows.get(2),
             Some(&("proxy.throttle_ppm_after_30s", None))
         );
         assert!(measurements(&[(0, 0, 0), (100, 5, 0), (50, 6, 0)], 20).is_err());

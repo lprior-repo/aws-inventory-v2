@@ -1510,11 +1510,11 @@ fn missing_fields_are_not_assessed_with_explicit_reasons() {
         classify(CheckId::IdleProvisionedTable, next_evidence, policy, rates),
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
-    let next_evidence = table_ev(true, 100, 45);
+    let pending_evidence = table_ev(true, 100, 45);
     assert_eq!(
         classify(
             CheckId::IdleProvisionedTable,
-            next_evidence,
+            pending_evidence,
             policy,
             DynamoDbRates {
                 read_rate_per_unit_hour: None,
@@ -1527,7 +1527,7 @@ fn missing_fields_are_not_assessed_with_explicit_reasons() {
     assert_eq!(
         classify(
             CheckId::IdleProvisionedTable,
-            next_evidence,
+            pending_evidence,
             policy,
             DynamoDbRates {
                 read_rate_per_unit_hour: Some(-1),
@@ -1537,60 +1537,80 @@ fn missing_fields_are_not_assessed_with_explicit_reasons() {
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidRate)
     );
-    let mut next_evidence = table_ev(true, 100, 45);
-    next_evidence.observations_available = false;
+    let mut fresh_evidence = table_ev(true, 100, 45);
+    fresh_evidence.observations_available = false;
     assert_eq!(
-        classify(CheckId::IdleProvisionedTable, next_evidence, policy, rates),
+        classify(CheckId::IdleProvisionedTable, fresh_evidence, policy, rates),
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     );
-    let mut next_evidence = table_ev(true, 100, 45);
-    next_evidence.lookback_hours = None;
-    assert_eq!(
-        classify(CheckId::IdleProvisionedTable, next_evidence, policy, rates),
-        Classification::NotAssessed(NotAssessedReason::MissingLookback)
-    );
-    let mut next_evidence = table_ev(true, 100, 45);
-    next_evidence.lookback_hours = Some(24);
-    assert_eq!(
-        classify(CheckId::IdleProvisionedTable, next_evidence, policy, rates),
-        Classification::NotAssessed(NotAssessedReason::InvalidObservation)
-    );
-    let mut next_evidence = index_ev(true, 0, 200, 45);
-    next_evidence.lookback_hours = Some(335);
-    assert_eq!(
-        classify(CheckId::UnusedSecondaryIndex, next_evidence, policy, rates),
-        Classification::NotAssessed(NotAssessedReason::InvalidObservation)
-    );
-    let mut next_evidence = table_ev(true, 100, 45);
-    next_evidence.observed_read_units = Some(5);
-    assert_eq!(
-        classify(CheckId::IdleProvisionedTable, next_evidence, policy, rates),
-        Classification::NotEligible
-    );
-    let mut next_evidence = index_ev(true, 0, 200, 45);
-    next_evidence.table_read_units = None;
-    assert_eq!(
-        classify(CheckId::UnusedSecondaryIndex, next_evidence, policy, rates),
-        Classification::NotAssessed(NotAssessedReason::MissingTableObservation)
-    );
-    let mut next_evidence = index_ev(true, 0, 0, 45);
-    next_evidence.read_capacity_unit_hours = Some(0);
-    assert_eq!(
-        classify(CheckId::UnusedSecondaryIndex, next_evidence, policy, rates),
-        Classification::NotEligible
-    );
-    let mut next_evidence = index_ev(true, 7, 200, 45);
-    next_evidence.read_capacity_unit_hours = Some(0);
-    assert_eq!(
-        classify(CheckId::UnusedSecondaryIndex, next_evidence, policy, rates),
-        Classification::NotEligible
-    );
-    let mut next_evidence = table_ev(true, 100, 45);
-    next_evidence.read_capacity_unit_hours = Some(i128::MAX);
+    let mut upcoming_evidence = table_ev(true, 100, 45);
+    upcoming_evidence.lookback_hours = None;
     assert_eq!(
         classify(
             CheckId::IdleProvisionedTable,
-            next_evidence,
+            upcoming_evidence,
+            policy,
+            rates
+        ),
+        Classification::NotAssessed(NotAssessedReason::MissingLookback)
+    );
+    let mut later_evidence = table_ev(true, 100, 45);
+    later_evidence.lookback_hours = Some(24);
+    assert_eq!(
+        classify(CheckId::IdleProvisionedTable, later_evidence, policy, rates),
+        Classification::NotAssessed(NotAssessedReason::InvalidObservation)
+    );
+    let mut lookback_evidence = index_ev(true, 0, 200, 45);
+    lookback_evidence.lookback_hours = Some(335);
+    assert_eq!(
+        classify(
+            CheckId::UnusedSecondaryIndex,
+            lookback_evidence,
+            policy,
+            rates
+        ),
+        Classification::NotAssessed(NotAssessedReason::InvalidObservation)
+    );
+    let mut candidate_evidence = table_ev(true, 100, 45);
+    candidate_evidence.observed_read_units = Some(5);
+    assert_eq!(
+        classify(
+            CheckId::IdleProvisionedTable,
+            candidate_evidence,
+            policy,
+            rates
+        ),
+        Classification::NotEligible
+    );
+    let mut index_evidence = index_ev(true, 0, 200, 45);
+    index_evidence.table_read_units = None;
+    assert_eq!(
+        classify(CheckId::UnusedSecondaryIndex, index_evidence, policy, rates),
+        Classification::NotAssessed(NotAssessedReason::MissingTableObservation)
+    );
+    let mut incoming_evidence = index_ev(true, 0, 0, 45);
+    incoming_evidence.read_capacity_unit_hours = Some(0);
+    assert_eq!(
+        classify(
+            CheckId::UnusedSecondaryIndex,
+            incoming_evidence,
+            policy,
+            rates
+        ),
+        Classification::NotEligible
+    );
+    let mut queued_ev = index_ev(true, 7, 200, 45);
+    queued_ev.read_capacity_unit_hours = Some(0);
+    assert_eq!(
+        classify(CheckId::UnusedSecondaryIndex, queued_ev, policy, rates),
+        Classification::NotEligible
+    );
+    let mut upcoming_event = table_ev(true, 100, 45);
+    upcoming_event.read_capacity_unit_hours = Some(i128::MAX);
+    assert_eq!(
+        classify(
+            CheckId::IdleProvisionedTable,
+            upcoming_event,
             policy,
             DynamoDbRates::resolved(20_000),
         ),

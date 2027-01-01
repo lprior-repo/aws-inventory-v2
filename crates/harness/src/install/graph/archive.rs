@@ -150,11 +150,11 @@ fn parse_line(line: &str) -> Result<Entry, HarnessError> {
     let (mode, rest) = field(line)?;
     let (_, resolved_rest) = field(rest)?;
     let (_, resolved_rest_2) = field(resolved_rest)?;
-    let (_, resolved_rest) = field(resolved_rest_2)?;
-    let (size, resolved_rest_2) = field(resolved_rest)?;
-    let (_, resolved_rest) = field(resolved_rest_2)?;
-    let (_, resolved_rest_2) = field(resolved_rest)?;
-    let (_, name) = field(resolved_rest_2)?;
+    let (_, resolved_fields) = field(resolved_rest_2)?;
+    let (size, unresolved_tail) = field(resolved_fields)?;
+    let (_, resolved_tail) = field(unresolved_tail)?;
+    let (_, remaining_fields) = field(resolved_tail)?;
+    let (_, name) = field(remaining_fields)?;
     let parsed_size = size.parse::<u64>().map_err(|_| reject("listing size"))?;
     entry(mode, parsed_size, name)
 }

@@ -755,13 +755,13 @@ async fn assert_warm_edge_comparison_is_unverified(
             .to_string()
             .contains("identities/counts differ")
     );
-    let mut resolved_connection = sqlx::postgres::PgConnection::connect(database.url()).await?;
+    let mut db_conn = sqlx::postgres::PgConnection::connect(database.url()).await?;
     sqlx::query(
         "DELETE FROM inventory.resource_scopes WHERE kind='AWS::EC2::Subnet' AND id='unexpected'",
     )
-    .execute(&mut resolved_connection)
+    .execute(&mut db_conn)
     .await?;
-    resolved_connection.close().await?;
+    db_conn.close().await?;
     let evidence = observed_sweep_parts(database.url(), oracle, coverage, "warm").await?;
     assert!(
         matches!(evidence, EdgeEvidence::Unavailable(message) if message.contains("no sweep provenance"))

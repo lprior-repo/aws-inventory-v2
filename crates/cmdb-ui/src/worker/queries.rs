@@ -601,13 +601,13 @@ mod tests {
             let recovered = prepare_refresh(&state).await?;
             let (next_new, _) = apply_refresh(&mut state, Filter::default(), Ok(recovered));
             let WorkerEvent::Snapshot {
-                rows: next_rows, ..
+                rows: pending_rows, ..
             } = next_new
             else {
                 return Err("missing restored snapshot".into());
             };
             assert_eq!(
-                next_rows.first().map(|row| row.name.as_str()),
+                pending_rows.first().map(|row| row.name.as_str()),
                 Some("restored")
             );
             pool.close().await;

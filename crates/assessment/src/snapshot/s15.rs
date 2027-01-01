@@ -1045,15 +1045,15 @@ mod tests {
             (Key::Field(FieldId::new(7)?), Value::Int(0)),
             (Key::Field(FieldId::new(9)?), Value::Bool(false)),
         ]));
-        let (resolved_typed_values, resolved_digest) = checkpoint(typed_values)?;
-        verify_sweep_checkpoint(&resolved_typed_values, resolved_digest, None)?;
+        let (resolved_typed_values, typed_values_digest) = checkpoint(typed_values)?;
+        verify_sweep_checkpoint(&resolved_typed_values, typed_values_digest, None)?;
 
         let extra_fields = Value::Map(BTreeMap::from([
             (Key::Field(FieldId::new(1)?), Value::Text("next".to_owned())),
             (Key::Field(FieldId::new(2)?), Value::Int(4)),
         ]));
-        let (resolved_extra_fields, resolved_digest) = checkpoint(extra_fields)?;
-        verify_sweep_checkpoint(&resolved_extra_fields, resolved_digest, None)?;
+        let (resolved_extra_fields, checkpoint_digest) = checkpoint(extra_fields)?;
+        verify_sweep_checkpoint(&resolved_extra_fields, checkpoint_digest, None)?;
 
         for invalid in [
             token_request(Value::Text(String::new()))?,
@@ -1068,9 +1068,9 @@ mod tests {
             )])),
             token_request(Value::Null)?,
         ] {
-            let (checkpoint, resolved_digest) = checkpoint(invalid)?;
+            let (checkpoint, sweep_digest) = checkpoint(invalid)?;
             assert_eq!(
-                verify_sweep_checkpoint(&checkpoint, resolved_digest, None),
+                verify_sweep_checkpoint(&checkpoint, sweep_digest, None),
                 Err(SnapshotError::InvalidCursor)
             );
         }
@@ -1087,9 +1087,9 @@ mod tests {
                 Value::Text(String::new()),
             )])),
         )]));
-        let (resolved_nested_empty, resolved_digest) = checkpoint(nested_empty)?;
+        let (resolved_nested_empty, verified_digest) = checkpoint(nested_empty)?;
         assert_eq!(
-            verify_sweep_checkpoint(&resolved_nested_empty, resolved_digest, None),
+            verify_sweep_checkpoint(&resolved_nested_empty, verified_digest, None),
             Err(SnapshotError::InvalidCursor)
         );
         Ok(())
@@ -1304,13 +1304,13 @@ mod tests {
                 Value::Text("next".to_owned()),
             )])),
         )])))?;
-        let mut next_session = SnapshotSession::new_with_page_plan(
+        let mut rebuilt_session = SnapshotSession::new_with_page_plan(
             string_source.clone(),
             std::slice::from_ref(&string_child),
             &string_plan,
         )?;
         assert_eq!(
-            next_session.accept_page(SourcePage {
+            rebuilt_session.accept_page(SourcePage {
                 source: &string_source,
                 cursor: None,
                 continuation_digest: None,
@@ -1328,7 +1328,7 @@ mod tests {
             evidence: ChildEvidence::Verified,
         }];
         assert_eq!(
-            next_session.accept_page(SourcePage {
+            rebuilt_session.accept_page(SourcePage {
                 source: &string_source,
                 cursor: Some(&string.0),
                 continuation_digest: Some(string.1),
@@ -1340,13 +1340,13 @@ mod tests {
             }),
             Err(SnapshotError::CursorLoop)
         );
-        assert_eq!(next_session.accepted_pages(), 1);
-        assert_eq!(next_session.status(), SessionStatus::Incomplete);
+        assert_eq!(rebuilt_session.accepted_pages(), 1);
+        assert_eq!(rebuilt_session.status(), SessionStatus::Incomplete);
         assert_eq!(
-            next_session.child_readiness(&string_child),
+            rebuilt_session.child_readiness(&string_child),
             Some(ChildReadiness::Pending)
         );
-        assert!(next_session.take_publication()?.is_none());
+        assert!(rebuilt_session.take_publication()?.is_none());
         Ok(())
     }
 

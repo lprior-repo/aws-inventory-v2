@@ -48,8 +48,8 @@ fn scheduled_change_utc_rollover_and_instant_bounds_are_preserved() {
         event("health:last-representable", 253_402_300_799_999),
         event("health:successor", 253_402_300_800_000),
     ];
-    let next_result = calendar(&changes, &[], &[], &[]);
-    let ([dated], [undated]) = (next_result.dated(), next_result.undated()) else {
+    let calendar_result = calendar(&changes, &[], &[], &[]);
+    let ([dated], [undated]) = (calendar_result.dated(), calendar_result.undated()) else {
         panic!("expected one representable date and its undated successor");
     };
     assert_eq!(dated.source_id, "health:last-representable");

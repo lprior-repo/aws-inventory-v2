@@ -338,10 +338,10 @@ fn rejects_duplicate_groups_dimensions_metrics_and_bad_currency() -> Result<(), 
 
     let bad_currency = [metric("1", "US$")];
     let next_groups = [group(&["EC2", "us-east-1"], &bad_currency)];
-    let next_periods = [period(&next_groups, false)];
+    let upcoming_periods = [period(&next_groups, false)];
     assert!(matches!(
         adapt_ce_response(
-            &response(&next_periods, None),
+            &response(&upcoming_periods, None),
             &dims,
             CeMetric::UnblendedCost
         ),

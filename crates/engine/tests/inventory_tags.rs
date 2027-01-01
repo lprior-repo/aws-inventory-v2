@@ -327,10 +327,10 @@ async fn given_invalid_page_snapshots_when_committed_then_resource_tags_and_outb
     ));
     let mut key = support::resource("one")?;
     key.region = Region::parse("us-west-2")?;
-    let mut next_page = support::page(lease, vec![], true, None, 11);
-    next_page.tags = vec![TagObservation::new(key, TagCoverage::Complete, vec![])?];
+    let mut page_token = support::page(lease, vec![], true, None, 11);
+    page_token.tags = vec![TagObservation::new(key, TagCoverage::Complete, vec![])?];
     assert!(matches!(
-        store.commit_page(next_page).await,
+        store.commit_page(page_token).await,
         Err(StoreError::Invalid(
             "page contains data outside its leased account and region"
         ))

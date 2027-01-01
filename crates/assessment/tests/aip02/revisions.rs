@@ -429,11 +429,11 @@ fn hours_alias_cutover_preserves_wire_units_and_prices_at_exact_instants() -> Te
     assert_eq!(prior_total.rate_date(), early_start.date());
 
     for instant in [late_start, late_after] {
-        let mut next_active = offer.rates_at_instant(instant);
-        let late_rate = next_active
+        let mut active_at_instant = offer.rates_at_instant(instant);
+        let late_rate = active_at_instant
             .next()
             .ok_or("missing Hours rate at or after cutover")?;
-        assert!(next_active.next().is_none());
+        assert!(active_at_instant.next().is_none());
         assert_eq!(late_rate.unit(), "Hours");
         assert_eq!(late_rate.effective_interval().starts_at(), late_start);
         let late_total = price_quantity(

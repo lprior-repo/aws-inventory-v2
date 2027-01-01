@@ -1756,7 +1756,7 @@ fn wec206_missing_observation_window_and_foreign_scope_never_produce_savings()
         },
     );
     next_observation.subject_key = b"i-other";
-    let mut next_amount_buffer = None;
+    let mut observation_buffer = None;
     let foreign_result = recommendation_for_finding(
         &foreign_finding,
         foreign_view_finding,
@@ -1764,7 +1764,7 @@ fn wec206_missing_observation_window_and_foreign_scope_never_produce_savings()
         next_price_context,
         "USD",
         BillingPeriod::Monthly,
-        &mut next_amount_buffer,
+        &mut observation_buffer,
     );
     if foreign_result.err() != Some(Wec206IntakeError::ForeignSubject) {
         return Err("foreign subject was accepted".into());
@@ -2915,7 +2915,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         valid_storage_context,
         invalid,
         {
-            let next_observation = invalid
+            let incoming_observation = invalid
                 .binding
                 .observed_at_ms
                 .ok_or("missing observation time")?;
@@ -2924,7 +2924,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
                 .samples
                 .first_mut()
                 .ok_or("missing sample")?;
-            sample.window_end_ms = next_observation - 30 * 24 * 60 * 60 * 1_000 - 1;
+            sample.window_end_ms = incoming_observation - 30 * 24 * 60 * 60 * 1_000 - 1;
             sample.window_start_ms = sample.window_end_ms - sample.cadence_ms;
             sample.observed_at_ms = sample.window_end_ms;
             let window_end_ms = sample.window_end_ms;

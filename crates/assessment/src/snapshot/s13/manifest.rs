@@ -300,32 +300,32 @@ mod tests {
             Err(SweepError::CheckpointMismatch)
         ));
 
-        let [mut resolved_live, resolved_settled] = checkpoints()?;
-        resolved_live.claimed_at_ms = Some(101);
+        let [mut live_checkpoints, settled_state] = checkpoints()?;
+        live_checkpoints.claimed_at_ms = Some(101);
         assert!(matches!(
-            restore([resolved_live, resolved_settled]),
+            restore([live_checkpoints, settled_state]),
             Err(SweepError::CheckpointMismatch)
         ));
 
-        let [resolved_live, mut resolved_settled] = checkpoints()?;
-        resolved_settled.outcome = Some(Outcome::Complete);
+        let [resolved_inflight, mut settled_outcome] = checkpoints()?;
+        settled_outcome.outcome = Some(Outcome::Complete);
         assert!(matches!(
-            restore([resolved_live, resolved_settled]),
+            restore([resolved_inflight, settled_outcome]),
             Err(SweepError::CheckpointMismatch)
         ));
 
-        let [resolved_live, mut resolved_settled] = checkpoints()?;
-        resolved_settled.prefix_complete = true;
-        resolved_settled.token = Some(Vec::new());
+        let [live_checkpoint, mut checkpointed] = checkpoints()?;
+        checkpointed.prefix_complete = true;
+        checkpointed.token = Some(Vec::new());
         assert!(matches!(
-            restore([resolved_live, resolved_settled]),
+            restore([live_checkpoint, checkpointed]),
             Err(SweepError::InvalidCheckpoint)
         ));
 
-        let [resolved_live, mut resolved_settled] = checkpoints()?;
-        resolved_settled.token = Some(Vec::new());
+        let [unsettled_tokens, mut settled_checkpoints] = checkpoints()?;
+        settled_checkpoints.token = Some(Vec::new());
         assert!(matches!(
-            restore([resolved_live, resolved_settled]),
+            restore([unsettled_tokens, settled_checkpoints]),
             Err(SweepError::CheckpointMismatch)
         ));
         Ok(())

@@ -209,12 +209,12 @@ fn no_error_wrapping_validates_every_protocol_item_after_a_match() -> TestResult
         .ok_or("service")?;
     assert!(resolved_service.no_error_wrapping("aws.protocols#restJson1")?);
 
-    let next_bytes = service_with_no_error_wrapping(Value::List(vec![Value::Text(
+    let pending_bytes = service_with_no_error_wrapping(Value::List(vec![Value::Text(
         "aws.protocols#restJson1".into(),
     )]))?;
-    let resolved_service = Catalog::borrow(&next_bytes)?
+    let service_ref = Catalog::borrow(&pending_bytes)?
         .service("Example")?
         .ok_or("service")?;
-    assert!(!resolved_service.no_error_wrapping("aws.protocols#restJson2")?);
+    assert!(!service_ref.no_error_wrapping("aws.protocols#restJson2")?);
     Ok(())
 }

@@ -1351,7 +1351,7 @@ fn provider_mismatches_and_duplicate_resources_are_rejected_without_partial_outp
         ],
         native_fields: Vec::new(),
     };
-    let next_result = group_application_facets(
+    let trailing_result = group_application_facets(
         CloudFacetSnapshot {
             resources: vec![duplicate_tags],
             scopes: complete_scopes(&[(CloudProvider::Aws, "123456789012")]),
@@ -1360,7 +1360,7 @@ fn provider_mismatches_and_duplicate_resources_are_rejected_without_partial_outp
         "Application",
     );
     assert!(matches!(
-        next_result,
+        trailing_result,
         Err(ProjectionError::DuplicateTagKey { .. })
     ));
 
@@ -1370,7 +1370,7 @@ fn provider_mismatches_and_duplicate_resources_are_rejected_without_partial_outp
         TagCoverage::Complete,
         Vec::new(),
     );
-    let next_result = group_application_facets(
+    let deduped_result = group_application_facets(
         CloudFacetSnapshot {
             resources: vec![duplicate.clone(), duplicate],
             scopes: complete_scopes(&[(CloudProvider::Aws, "123456789012")]),
@@ -1379,7 +1379,7 @@ fn provider_mismatches_and_duplicate_resources_are_rejected_without_partial_outp
         "Application",
     );
     assert!(matches!(
-        next_result,
+        deduped_result,
         Err(ProjectionError::DuplicateResource(_))
     ));
     Ok(())

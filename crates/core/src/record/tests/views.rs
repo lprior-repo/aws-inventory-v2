@@ -350,8 +350,8 @@ fn borrowed_map_encoder_canonicalizes_integer_width_and_rejects_unsupported_scal
     assert!(Record::from_map_ref(resolved_map).is_err());
 
     let unknown_tag = [0xa1, 0x01, 0xd8, 0x63, 0x00];
-    let resolved_map = super::super::MapRef::from_container_bytes(&unknown_tag, 32)?;
-    assert!(Record::from_map_ref(resolved_map).is_err());
+    let record_map = super::super::MapRef::from_container_bytes(&unknown_tag, 32)?;
+    assert!(Record::from_map_ref(record_map).is_err());
     Ok(())
 }
 

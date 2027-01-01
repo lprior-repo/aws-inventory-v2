@@ -432,10 +432,10 @@ fn check_next_token_boundary(unit: char, bytes: usize) -> Result<(), String> {
         parse_stack_list_response(&response, scope.clone()),
         Err(StackParseError::InvalidNextToken),
     )?;
-    let Some(Value::String(string_token)) = response.get_mut("NextToken") else {
+    let Some(Value::String(token_value)) = response.get_mut("NextToken") else {
         return Err("missing rejected token".to_owned());
     };
-    check_equal(string_token.pop(), Some('t'))?;
+    check_equal(token_value.pop(), Some('t'))?;
     check_equal(parse_stack_list_response(&response, scope), Ok(page))
 }
 

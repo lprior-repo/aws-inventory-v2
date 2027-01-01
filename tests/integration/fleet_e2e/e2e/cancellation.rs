@@ -102,13 +102,13 @@ async fn exercise(session: &Session, script: &Script, expected_buckets: i64) -> 
     script.release();
     script.set_phase(Phase::Recovered)?;
     let recovery = session.fixture.root.path().join("recovered-e2e");
-    let (resolved_output, _) = run(session, &recovery).await?;
+    let (fixture_output, _) = run(session, &recovery).await?;
     ensure!(
-        resolved_output.status.code() == Some(0),
+        fixture_output.status.code() == Some(0),
         "e2e recovery failed: {}",
-        String::from_utf8_lossy(&resolved_output.stderr)
+        String::from_utf8_lossy(&fixture_output.stderr)
     );
-    let recovered = artifacts::receipt(&recovery, &resolved_output).await?;
+    let recovered = artifacts::receipt(&recovery, &fixture_output).await?;
     artifacts::status(&recovered, "complete", 2, true, true, true)?;
     let sweeps = assertions::settled(session, true).await?;
     ensure!(

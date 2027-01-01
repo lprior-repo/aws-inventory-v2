@@ -215,9 +215,7 @@ fn non_divisible_storage_delta_rounds_once_after_applying_rate() {
     let rates = resolved_for_amount(CheckId::OverallocatedEphemeralStorage, "0.0000020000");
     assert_eq!(
         classify(CheckId::OverallocatedEphemeralStorage, e, rates),
-        Classification::Priced {
-            monthly_savings: 1
-        }
+        Classification::Priced { monthly_savings: 1 }
     );
     let next_rates = resolved_for_amount(CheckId::OverallocatedEphemeralStorage, "0.0000010000");
     assert_eq!(
@@ -586,7 +584,10 @@ fn batch_consumer_rejects_missing_prerequisites_after_valid_case_and_recovers() 
         );
         assert_eq!(next_same_batch_recovery.publication().count(), 0);
         let recovered_copy = select_priced([valid.clone()]);
-        assert_eq!(sole(&recovered_copy).monthly_savings(), expected_savings(check));
+        assert_eq!(
+            sole(&recovered_copy).monthly_savings(),
+            expected_savings(check)
+        );
         assert_eq!(
             recovered_copy.publication().count(),
             expected_publications(check)
@@ -594,36 +595,38 @@ fn batch_consumer_rejects_missing_prerequisites_after_valid_case_and_recovers() 
 
         let mut short_lookback = valid.clone();
         short_lookback.evidence.observation_seconds = Some(LOOKBACK_SECONDS - 1);
-        let rejected_copy = select_priced([valid.clone(), short_lookback.clone()]);
+        let rejected_selection = select_priced([valid.clone(), short_lookback.clone()]);
         assert_eq!(
-            sole(&rejected_copy).classification(),
+            sole(&rejected_selection).classification(),
             Classification::NotAssessed(NotAssessedReason::IncompleteLookback)
         );
-        assert_eq!(rejected_copy.publication().count(), 0);
-        let next_same_batch_recovery =
-            select_priced([valid.clone(), short_lookback.clone(), valid.clone()]);
+        assert_eq!(rejected_selection.publication().count(), 0);
+        let batch_retry = select_priced([valid.clone(), short_lookback.clone(), valid.clone()]);
         assert_eq!(
-            sole(&next_same_batch_recovery).classification(),
+            sole(&batch_retry).classification(),
             Classification::NotAssessed(NotAssessedReason::IncompleteLookback)
         );
-        assert_eq!(next_same_batch_recovery.publication().count(), 0);
-        let recovered_copy = select_priced([valid.clone()]);
-        assert_eq!(sole(&recovered_copy).monthly_savings(), expected_savings(check));
+        assert_eq!(batch_retry.publication().count(), 0);
+        let recovered_selection = select_priced([valid.clone()]);
         assert_eq!(
-            recovered_copy.publication().count(),
+            sole(&recovered_selection).monthly_savings(),
+            expected_savings(check)
+        );
+        assert_eq!(
+            recovered_selection.publication().count(),
             expected_publications(check)
         );
 
         let mut equal_allocation = valid.clone();
         let allocated_observation = allocated_observation(&equal_allocation);
         set_measured_observation(&mut equal_allocation, allocated_observation);
-        let rejected_copy = select_priced([valid.clone(), equal_allocation.clone()]);
+        let invalid_clone = select_priced([valid.clone(), equal_allocation.clone()]);
         assert_eq!(
-            sole(&rejected_copy).classification(),
+            sole(&invalid_clone).classification(),
             Classification::NotEligible
         );
-        assert_eq!(rejected_copy.recommendations().count(), 0);
-        assert_eq!(rejected_copy.publication().count(), 0);
+        assert_eq!(invalid_clone.recommendations().count(), 0);
+        assert_eq!(invalid_clone.publication().count(), 0);
 
         for rows in [
             [valid.clone(), equal_allocation.clone(), valid.clone()],
@@ -677,7 +680,10 @@ fn batch_consumer_deduplicates_each_subject_check_and_blocks_excluded_inputs() {
         let mut retained = valid.clone();
         retained.retained = true;
         let next_blocked = select_priced([valid, retained]);
-        assert_eq!(sole(&next_blocked).classification(), Classification::NotEligible);
+        assert_eq!(
+            sole(&next_blocked).classification(),
+            Classification::NotEligible
+        );
         assert_eq!(next_blocked.recommendations().count(), 0);
         assert_eq!(next_blocked.publication().count(), 0);
     }

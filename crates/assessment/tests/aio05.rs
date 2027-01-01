@@ -867,25 +867,27 @@ fn synthetic_sqlserver_cev_boundaries_use_a_50_byte_suffix_and_60_byte_total()
 
         let over_suffix_limit = format!("1.00.0.0.{}", "a".repeat(51));
         assert_eq!(over_suffix_limit.len(), 60);
-        let (next_result, next_published) = consume_sqlserver_boundary(engine, &over_suffix_limit);
+        let (fetched_result, published_overflow) =
+            consume_sqlserver_boundary(engine, &over_suffix_limit);
         assert_eq!(
-            next_result,
+            fetched_result,
             Err(rds_adapter::RdsAdapterError::Input(
                 LifecycleInputError::InvalidEngineVersion
             ))
         );
-        assert!(next_published.is_empty());
+        assert!(published_overflow.is_empty());
 
         let over_total_limit = format!("100.00.0.0.{}", "a".repeat(50));
         assert_eq!(over_total_limit.len(), 61);
-        let (next_result, next_published) = consume_sqlserver_boundary(engine, &over_total_limit);
+        let (pending_result, publish_cursor) =
+            consume_sqlserver_boundary(engine, &over_total_limit);
         assert_eq!(
-            next_result,
+            pending_result,
             Err(rds_adapter::RdsAdapterError::Input(
                 LifecycleInputError::InvalidEngineVersion
             ))
         );
-        assert!(next_published.is_empty());
+        assert!(publish_cursor.is_empty());
     }
 
     let custom_limit = format!("17.00.4075.5.{}", "a".repeat(37));

@@ -967,7 +967,7 @@ mod tests {
             ),
             Classification::NotAssessed(NotAssessedReason::InvalidRate)
         );
-        let next_r = ClassRates {
+        let pending_rate = ClassRates {
             io2_iops_rate_per_unit: Some(-1),
             ..rates()
         };
@@ -975,7 +975,7 @@ mod tests {
             classify(
                 CheckId::Io1ToIo2Delta,
                 io1_vol(100, Some(1000)),
-                next_r,
+                pending_rate,
                 baseline(),
                 THRESHOLD
             ),

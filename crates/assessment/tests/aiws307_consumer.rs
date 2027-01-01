@@ -169,13 +169,13 @@ fn active_counterexamples_and_incomplete_evidence_do_not_become_savings() -> Res
         lookback_days: 89,
         ..destination()
     };
-    let (_, next_result) = assess_one(
+    let (_, assessment_result) = assess_one(
         &resource,
         CheckId::EmptyInventoryDestination,
         Evidence::InventoryDestination(wrong_window),
     )?;
     assert_eq!(
-        next_result.classification,
+        assessment_result.classification,
         Classification::NotAssessed(NotAssessedReason::InvalidLookback)
     );
 
@@ -183,13 +183,13 @@ fn active_counterexamples_and_incomplete_evidence_do_not_become_savings() -> Res
         configuration_history_complete: false,
         ..destination()
     };
-    let (_, next_result) = assess_one(
+    let (_, assessment) = assess_one(
         &resource,
         CheckId::EmptyInventoryDestination,
         Evidence::InventoryDestination(history_missing),
     )?;
     assert_eq!(
-        next_result.classification,
+        assessment.classification,
         Classification::NotAssessed(NotAssessedReason::IncompleteConfigurationHistory)
     );
 
@@ -197,13 +197,13 @@ fn active_counterexamples_and_incomplete_evidence_do_not_become_savings() -> Res
         configuration_history_days: 89,
         ..destination()
     };
-    let (_, next_result) = assess_one(
+    let (_, check_outcome) = assess_one(
         &resource,
         CheckId::EmptyInventoryDestination,
         Evidence::InventoryDestination(short_config_history),
     )?;
     assert_eq!(
-        next_result.classification,
+        check_outcome.classification,
         Classification::NotAssessed(NotAssessedReason::IncompleteConfigurationHistory)
     );
 
@@ -211,13 +211,13 @@ fn active_counterexamples_and_incomplete_evidence_do_not_become_savings() -> Res
         active_inventory_config_in_window: None,
         ..destination()
     };
-    let (_, next_result) = assess_one(
+    let (_, verdict) = assess_one(
         &resource,
         CheckId::EmptyInventoryDestination,
         Evidence::InventoryDestination(missing_config_history),
     )?;
     assert_eq!(
-        next_result.classification,
+        verdict.classification,
         Classification::NotAssessed(NotAssessedReason::MissingInventoryConfig)
     );
 
@@ -238,13 +238,13 @@ fn active_counterexamples_and_incomplete_evidence_do_not_become_savings() -> Res
         active_inventory_config_in_window: Some(true),
         ..destination()
     };
-    let (_, next_result) = assess_one(
+    let (_, resource_finding) = assess_one(
         &resource,
         CheckId::EmptyInventoryDestination,
         Evidence::InventoryDestination(active_in_history),
     )?;
     assert_eq!(
-        next_result.classification,
+        resource_finding.classification,
         Classification::NoFinding(NoFindingReason::ActiveCounterexample)
     );
 
@@ -252,13 +252,13 @@ fn active_counterexamples_and_incomplete_evidence_do_not_become_savings() -> Res
         active_report_destination: Some(true),
         ..destination()
     };
-    let (_, next_result) = assess_one(
+    let (_, incoming_result) = assess_one(
         &resource,
         CheckId::EmptyInventoryDestination,
         Evidence::InventoryDestination(active_report_destination),
     )?;
     assert_eq!(
-        next_result.classification,
+        incoming_result.classification,
         Classification::NoFinding(NoFindingReason::ActiveCounterexample)
     );
 
@@ -266,13 +266,13 @@ fn active_counterexamples_and_incomplete_evidence_do_not_become_savings() -> Res
         consumer_reads: Some(1),
         ..exports()
     };
-    let (_, next_result) = assess_one(
+    let (_, resource_outcome) = assess_one(
         &resource,
         CheckId::UnconsumedAnalyticsExports,
         Evidence::AnalyticsExport(read),
     )?;
     assert_eq!(
-        next_result.classification,
+        resource_outcome.classification,
         Classification::NoFinding(NoFindingReason::ActiveCounterexample)
     );
 
@@ -280,13 +280,13 @@ fn active_counterexamples_and_incomplete_evidence_do_not_become_savings() -> Res
         access_logs_complete: false,
         ..exports()
     };
-    let (_, next_result) = assess_one(
+    let (_, resource_check) = assess_one(
         &resource,
         CheckId::UnconsumedAnalyticsExports,
         Evidence::AnalyticsExport(missing_logs),
     )?;
     assert_eq!(
-        next_result.classification,
+        resource_check.classification,
         Classification::NotAssessed(NotAssessedReason::MissingAccessLogs)
     );
 
@@ -294,13 +294,13 @@ fn active_counterexamples_and_incomplete_evidence_do_not_become_savings() -> Res
         registered_consumers: Some(1),
         ..exports()
     };
-    let (_, next_result) = assess_one(
+    let (_, resource_assessment) = assess_one(
         &resource,
         CheckId::UnconsumedAnalyticsExports,
         Evidence::AnalyticsExport(registered_consumer),
     )?;
     assert_eq!(
-        next_result.classification,
+        resource_assessment.classification,
         Classification::NoFinding(NoFindingReason::ActiveCounterexample)
     );
 
@@ -308,13 +308,13 @@ fn active_counterexamples_and_incomplete_evidence_do_not_become_savings() -> Res
         registered_consumer_scope_days: 89,
         ..exports()
     };
-    let (_, next_result) = assess_one(
+    let (_, assessment_verdict) = assess_one(
         &resource,
         CheckId::UnconsumedAnalyticsExports,
         Evidence::AnalyticsExport(short_consumer_scope),
     )?;
     assert_eq!(
-        next_result.classification,
+        assessment_verdict.classification,
         Classification::NotAssessed(NotAssessedReason::IncompleteRegisteredConsumerScope)
     );
 
@@ -322,13 +322,13 @@ fn active_counterexamples_and_incomplete_evidence_do_not_become_savings() -> Res
         registered_consumer_scope_complete: false,
         ..exports()
     };
-    let (_, next_result) = assess_one(
+    let (_, assessment_outcome) = assess_one(
         &resource,
         CheckId::UnconsumedAnalyticsExports,
         Evidence::AnalyticsExport(missing_consumer_scope),
     )?;
     assert_eq!(
-        next_result.classification,
+        assessment_outcome.classification,
         Classification::NotAssessed(NotAssessedReason::IncompleteRegisteredConsumerScope)
     );
 
@@ -336,13 +336,13 @@ fn active_counterexamples_and_incomplete_evidence_do_not_become_savings() -> Res
         registered_consumers: None,
         ..exports()
     };
-    let (_, next_result) = assess_one(
+    let (_, resource_verdict) = assess_one(
         &resource,
         CheckId::UnconsumedAnalyticsExports,
         Evidence::AnalyticsExport(missing_consumer_count),
     )?;
     assert_eq!(
-        next_result.classification,
+        resource_verdict.classification,
         Classification::NotAssessed(NotAssessedReason::MissingRegisteredConsumerCount)
     );
     Ok(())
@@ -459,13 +459,13 @@ fn both_checks_require_exact_90_day_coverage_and_inactive_retention() -> Result<
         retention: RetentionStatus::Active,
         ..exports()
     };
-    let (_, next_result) = assess_one(
+    let (_, check_finding) = assess_one(
         &resource,
         CheckId::UnconsumedAnalyticsExports,
         Evidence::AnalyticsExport(analytics),
     )?;
     assert_eq!(
-        next_result.classification,
+        check_finding.classification,
         Classification::NoFinding(NoFindingReason::ActiveCounterexample)
     );
     Ok(())
@@ -510,23 +510,23 @@ fn analytics_without_exports_or_retention_evidence_is_not_a_finding() -> Result<
         retention: RetentionStatus::Unknown,
         ..destination()
     };
-    let (_, next_result) = assess_one(
+    let (_, inventory_check) = assess_one(
         &resource,
         CheckId::EmptyInventoryDestination,
         Evidence::InventoryDestination(inventory_missing_retention),
     )?;
     assert_eq!(
-        next_result.classification,
+        inventory_check.classification,
         Classification::NotAssessed(NotAssessedReason::MissingRetentionStatus)
     );
 
-    let (_, next_result) = assess_one(
+    let (_, analytics_finding) = assess_one(
         &resource,
         CheckId::UnconsumedAnalyticsExports,
         Evidence::AnalyticsExport(missing_retention),
     )?;
     assert_eq!(
-        next_result.classification,
+        analytics_finding.classification,
         Classification::NotAssessed(NotAssessedReason::MissingRetentionStatus)
     );
     Ok(())
@@ -570,22 +570,22 @@ fn missing_fields_and_subject_mismatch_are_not_assessed() -> Result<(), FactErro
         subject: Some(b"another-bucket"),
         ..exports()
     };
-    let (_, next_result) = assess_one(
+    let (_, resource_result) = assess_one(
         &resource,
         CheckId::UnconsumedAnalyticsExports,
         Evidence::AnalyticsExport(wrong_export_subject),
     )?;
     assert_eq!(
-        next_result.classification,
+        resource_result.classification,
         Classification::NotAssessed(NotAssessedReason::MissingExportManifest)
     );
-    let (_, next_result) = assess_one(
+    let (_, inventory_result) = assess_one(
         &resource,
         CheckId::EmptyInventoryDestination,
         Evidence::InventoryDestination(wrong_subject),
     )?;
     assert_eq!(
-        next_result.classification,
+        inventory_result.classification,
         Classification::NotAssessed(NotAssessedReason::MissingDestination)
     );
     Ok(())

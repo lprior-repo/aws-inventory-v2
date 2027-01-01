@@ -1395,9 +1395,9 @@ mod tests {
                 );
                 let mut invalid = case.valid;
                 invalid.observed_interval_ms = Some(policy.lookback_ms().saturating_sub(1));
-                let resolved_adverse = [deployed_observation(case, invalid)?];
+                let stale_interval_ms = [deployed_observation(case, invalid)?];
                 assert!(
-                    recommendations_for_view(&view, &resolved_adverse, policy)
+                    recommendations_for_view(&view, &stale_interval_ms, policy)
                         .must("bounded short-interval observation")?
                         .is_empty()
                 );
@@ -1481,9 +1481,9 @@ mod tests {
                 assert!(published_hygiene(&inner_forged_report)?.is_empty());
                 let mut short_scope = case.valid;
                 short_scope.dependency_scope_complete = false;
-                let resolved_adverse = [deployed_observation(case, short_scope)?];
+                let adverse_case = [deployed_observation(case, short_scope)?];
                 assert!(
-                    recommendations_for_view(&view, &resolved_adverse, policy)
+                    recommendations_for_view(&view, &adverse_case, policy)
                         .must("bounded incomplete-scope observation")?
                         .is_empty()
                 );

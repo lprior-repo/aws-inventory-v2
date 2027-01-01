@@ -300,16 +300,16 @@ async fn assert_native(database: &str, graph: &NativeGraph, expected: &Expected)
         metadata,
         "native names/hashes must match independently checked public canonical records"
     );
-    let next_rows = graph
+    let pending_rows = graph
         .rows(inventory_graph::cypher::diagnostics::RESOURCE_EDGES)
         .await?;
     assert_eq!(
-        next_rows.len(),
+        pending_rows.len(),
         expected.edges.len(),
         "native dependency cardinality"
     );
     assert_eq!(
-        next_rows.into_iter().collect::<BTreeSet<_>>(),
+        pending_rows.into_iter().collect::<BTreeSet<_>>(),
         expected.edges,
         "native directed dependency relation/provenance set"
     );

@@ -164,14 +164,14 @@ async fn assert_malformed_vpc_recovery(
         .await?;
     let child_lease = scenario.claim().await?;
     assert_eq!(child_lease.scope().operation().as_str(), CHILD);
-    let (resolved_request, wire) = scenario.request(child, &child_lease).await?;
+    let (child_request, wire) = scenario.request(child, &child_lease).await?;
     assert_eq!(wire_text(&wire, "Action")?.as_deref(), Some(CHILD));
     assert_eq!(wire_text(&wire, "VpcId")?.as_deref(), Some("vpc-a"));
     scenario
         .apply(
             child,
             child_lease,
-            &resolved_request,
+            &child_request,
             json!({"NonCompliantResources":[]}),
         )
         .await?;

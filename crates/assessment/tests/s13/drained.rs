@@ -214,10 +214,10 @@ fn complete_queue_rejects_distinct_seed_but_accepts_unchanged_retry() -> TestRes
         .unavailable(),
     )?;
     let next_before_retry = unavailable.checkpoint_digest();
-    let next_bytes = unavailable.logical_bytes();
+    let pending_bytes = unavailable.logical_bytes();
     unavailable.seed_with_token(identity(SCOPE)?, Some(b"retry-token".to_vec()))?;
     assert_eq!(unavailable.checkpoint_digest(), next_before_retry);
-    assert_eq!(unavailable.logical_bytes(), next_bytes);
+    assert_eq!(unavailable.logical_bytes(), pending_bytes);
     assert!(state(&unavailable, SCOPE)?.is_unavailable());
     assert!(state(&unavailable, SCOPE)?.outcome().is_none());
     assert_eq!(

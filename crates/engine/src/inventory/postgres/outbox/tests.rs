@@ -59,13 +59,13 @@ async fn batch_ack_only_removes_matching_ordinary_revisions() -> TestResult {
         sqlx::query("UPDATE metadata SET value=convert_to('1','UTF8') WHERE key='projection_outbox_pending_count'")
             .execute(&mut *tx)
             .await?;
-        let next_row = sqlx::query(ACK_BATCH)
+        let fetched_row = sqlx::query(ACK_BATCH)
             .bind(MAX_PROJECTION_ROWS)
             .bind(vec![vec![0_u8]])
             .bind(vec![17_i64])
             .fetch_one(&mut *tx)
             .await?;
-        assert_eq!(next_row.try_get::<i64, _>("affected")?, 0);
+        assert_eq!(fetched_row.try_get::<i64, _>("affected")?, 0);
         let marker_count: i64 =
             sqlx::query_scalar("SELECT count(*) FROM projection_outbox WHERE full_rebuild")
                 .fetch_one(&mut *tx)

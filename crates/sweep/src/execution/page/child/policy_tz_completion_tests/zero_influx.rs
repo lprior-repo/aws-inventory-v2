@@ -11,7 +11,7 @@ async fn given_influx_defaults_with_empty_arns_when_fake_transport_sweeps_then_a
     scenario
         .seed(&catalog, "timestream-influxdb", &["ListDbParameterGroups"])
         .await?;
-    let (scenario, seen) = scenario
+    let (wired_case, seen) = scenario
         .drain(&catalog, "timestream-influxdb", |plan, _, wire, resumed| {
             assert!(!resumed);
             response(plan.operation_name(), wire)
@@ -19,10 +19,10 @@ async fn given_influx_defaults_with_empty_arns_when_fake_transport_sweeps_then_a
         .await?;
     assert_eq!(seen.get("ListDbParameterGroups"), Some(&1));
     assert_eq!(seen.get("GetDbParameterGroup"), Some(&2));
-    scenario
+    wired_case
         .assert_ids(KIND, vec!["InfluxDBV3Core".to_owned(), "abc123".to_owned()])
         .await?;
-    assert_summary(&scenario).await?;
+    assert_summary(&wired_case).await?;
     Ok(())
 }
 

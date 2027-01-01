@@ -2524,12 +2524,12 @@ fn admitted_firewall_records_determine_attachment_only_in_complete_scope()
     let partial =
         firewall_observation_with_records(ScopeOutcome::Partial, &detached_records, None)?;
     input.observation = Some(partial);
-    let next_result = assess(&input);
+    let pending_signal = assess(&input);
     assert_eq!(
-        next_result.signal(),
+        pending_signal.signal(),
         Some(Signal::Firewall(AttachmentState::Unknown))
     );
-    assert!(next_result.savings().is_none());
+    assert!(pending_signal.savings().is_none());
     Ok(())
 }
 

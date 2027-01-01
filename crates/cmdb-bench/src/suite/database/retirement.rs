@@ -278,13 +278,13 @@ async fn content_digest(fixture: &Fixture, catalog: &RuntimeCatalog<'_>) -> Suit
         inner_digest,
     )
     .await?;
-    let inner_digest = digest_rows(
+    let row_digest = digest_rows(
         fixture,
         "SELECT to_jsonb(t)::text FROM inventory.tag_observations t ORDER BY account COLLATE \"C\",region COLLATE \"C\",kind COLLATE \"C\",id COLLATE \"C\"",
         inner_digest_2,
     )
     .await?;
-    Ok(inner_digest.finalize().into())
+    Ok(row_digest.finalize().into())
 }
 
 async fn digest_rows(fixture: &Fixture, sql: &str, digest: Sha256) -> SuiteResult<Sha256> {

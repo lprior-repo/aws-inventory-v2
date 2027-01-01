@@ -14,9 +14,9 @@ pub(super) async fn project_tags<G: GraphBackend>(
         .try_fold(client, |item_client, tags| async move {
             stream::iter(tags)
                 .map(Ok::<_, EntryError>)
-                .try_fold(item_client, |item_client, tag| async move {
+                .try_fold(item_client, |entry_client, tag| async move {
                     let identity = tag_identity(key, &tag)?;
-                    item_client
+                    entry_client
                         .upsert_tag(
                             key,
                             &TagRow {
@@ -26,7 +26,7 @@ pub(super) async fn project_tags<G: GraphBackend>(
                             },
                         )
                         .await?;
-                    Ok(item_client)
+                    Ok(entry_client)
                 })
                 .await
         })

@@ -1088,10 +1088,10 @@ fn validate_order_reports_duplicate_before_invalid_order_for_replaced_strategy()
 
     let mut short_duplicate = fixed_order()?;
     short_duplicate.truncate(7);
-    let next_third = short_duplicate
+    let truncated_third = short_duplicate
         .get_mut(2)
         .ok_or_else(|| IoError::new(ErrorKind::InvalidData, "third slot absent"))?;
-    next_third.priority = priority(1)?;
+    truncated_third.priority = priority(1)?;
     check_eq!(
         validate_order(&short_duplicate),
         Err(PolicyError::MissingStrategy(OwnershipStrategy::OptInNaming))

@@ -53,9 +53,9 @@ fn request_field(
         .transpose()
         .map(Option::flatten)
         .map(|item_value| {
-            item_value.map(|item_value| input::InputField {
+            item_value.map(|entry_value| input::InputField {
                 path: token.request_path.clone(),
-                value: item_value,
+                value: entry_value,
             })
         })
 }

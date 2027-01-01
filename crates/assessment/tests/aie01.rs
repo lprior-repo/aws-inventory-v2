@@ -750,16 +750,16 @@ fn exact_complete_empty_field_is_distinct_from_partial_failed_and_unobserved() {
         ))
     );
 
-    let next_field = source(&key, &operation, &observed, FieldCoverage::Complete, 9_900);
-    let next_fields = [next_field];
-    let next_authority = AbsenceEvidence {
+    let candidate_field = source(&key, &operation, &observed, FieldCoverage::Complete, 9_900);
+    let next_fields = [candidate_field];
+    let resource_authority = AbsenceEvidence {
         resource: &key,
         deployment: Some(&deployed),
         field_sources: &next_fields,
         scope_source: Some(&complete_scope_source),
     };
     let missing_scope = evaluate(
-        input(&key, &operation, &observed, Some(&next_authority)),
+        input(&key, &operation, &observed, Some(&resource_authority)),
         &[],
     );
     assert_eq!(

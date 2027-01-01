@@ -178,7 +178,7 @@ fn report(error: &StoreError, pages: usize) {
     let code = match error {
         StoreError::Postgres(postgres_error) => postgres_error
             .as_database_error()
-            .and_then(|postgres_error| postgres_error.code()),
+            .and_then(|pg_error| pg_error.code()),
         _ => None,
     };
     tracing::warn!(

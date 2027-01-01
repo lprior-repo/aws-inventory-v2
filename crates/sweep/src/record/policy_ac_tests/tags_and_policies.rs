@@ -222,10 +222,10 @@ async fn given_account_and_resource_log_policies_when_branched_then_scoped_keys_
             let other = fixture_record(
                 &json!({"resourcePolicies":[{"policyName":"shared","resourceArn":"arn:aws:logs:us-east-1:123456789012:log-group:two"}]}),
             )?;
-            let resolved_rows = item_records(&other, plan.items())?;
+            let record_rows = item_records(&other, plan.items())?;
             assert_ne!(
                 resource_id_with_context(
-                    resolved_rows.first().ok_or("second policy row missing")?,
+                    record_rows.first().ok_or("second policy row missing")?,
                     plan.identity(),
                     None,
                     &context,

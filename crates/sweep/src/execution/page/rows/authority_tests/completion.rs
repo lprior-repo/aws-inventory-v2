@@ -156,15 +156,14 @@ async fn given_equivalent_contexts_when_empty_and_positive_complete_in_either_or
         assert_eq!(ownership(&pool).await?, (1, 0));
         page(&store, resolved_second, Vec::new(), Vec::new(), 10).await?;
         assert_eq!(ownership(&pool).await?, (1, 1));
-        let (resolved_first, resolved_second) =
-            pair(&store, "duplicate-missing-two", 6, 11).await?;
-        page(&store, resolved_first, Vec::new(), Vec::new(), 12).await?;
+        let (owner_resolved, owned_store) = pair(&store, "duplicate-missing-two", 6, 11).await?;
+        page(&store, owner_resolved, Vec::new(), Vec::new(), 12).await?;
         assert!(
             crate::test_store::projection_resource(&store, &key()?)
                 .await?
                 .is_some()
         );
-        page(&store, resolved_second, Vec::new(), Vec::new(), 13).await?;
+        page(&store, owned_store, Vec::new(), Vec::new(), 13).await?;
         assert!(
             crate::test_store::projection_resource(&store, &key()?)
                 .await?

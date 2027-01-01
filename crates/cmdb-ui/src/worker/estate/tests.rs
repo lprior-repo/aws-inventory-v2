@@ -205,8 +205,8 @@ fn given_more_than_a_page_when_paging_then_every_matching_row_arrives_once_in_or
     );
     let (second, _, next_next) = page_of(&estate, &filter, PAGE_LIMIT);
     assert_eq!(next_next, Some(PAGE_LIMIT * 2));
-    let (last, next_total, next_next) = page_of(&estate, &filter, PAGE_LIMIT * 2);
-    assert_eq!((last.len(), next_total, next_next), (201, 1201, None));
+    let (last, next_total, after_next) = page_of(&estate, &filter, PAGE_LIMIT * 2);
+    assert_eq!((last.len(), next_total, after_next), (201, 1201, None));
     let seen: Vec<_> = first
         .iter()
         .chain(&second)
@@ -441,8 +441,8 @@ fn given_another_revision_when_checked_then_the_pass_is_stale() -> TestResult {
             fixture
                 .commit("seed", ACCOUNT, REGION, &[("shared", "root")], &[], 1)
                 .await?;
-            let mut resolved_snapshot = snapshot_of(&fixture).await?;
-            again = resolved_snapshot.cache_generation().await?;
+            let mut cached_snapshot = snapshot_of(&fixture).await?;
+            again = cached_snapshot.cache_generation().await?;
         }
         assert!(current.is_stale(&again));
         drop(fixture.finish().await);

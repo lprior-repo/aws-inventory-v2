@@ -87,8 +87,8 @@ async fn retire_with_excluded_child(store: &PgStore, pool: &PgPool, _: &str) -> 
     assert_eq!(misses(pool).await?, Some(1));
 
     let sweep = start(store, "missed-twice").await?;
-    let resolved_lease = claim(store, sweep.as_str(), 300).await?;
-    let mut page = terminal_page(resolved_lease, Vec::new(), 301);
+    let held_lease = claim(store, sweep.as_str(), 300).await?;
+    let mut page = terminal_page(held_lease, Vec::new(), 301);
     let mut child = work(sweep.as_str(), Some(key("parent")?))?;
     child.mark_region_unavailable();
     page.children.push(child);

@@ -139,21 +139,19 @@ fn given_regional_and_cloudfront_waf_branches_when_requested_then_scope_region_c
             &detail_input,
             empty_response(detail)?,
         )?;
-        let resolved_body: serde_json::Value = serde_json::from_slice(&encoded.body)?;
+        let decoded_body: serde_json::Value = serde_json::from_slice(&encoded.body)?;
         assert_eq!(
-            resolved_body
+            decoded_body
                 .get("Scope")
                 .and_then(serde_json::Value::as_str),
             Some(branch_name)
         );
         assert_eq!(
-            resolved_body
-                .get("Name")
-                .and_then(serde_json::Value::as_str),
+            decoded_body.get("Name").and_then(serde_json::Value::as_str),
             Some("shared")
         );
         assert_eq!(
-            resolved_body.get("Id").and_then(serde_json::Value::as_str),
+            decoded_body.get("Id").and_then(serde_json::Value::as_str),
             Some("same-id")
         );
         let tag_region = routing::request_region(tags, &scope, &home, Some(branch_name))?;

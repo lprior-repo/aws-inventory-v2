@@ -354,9 +354,9 @@ fn missing_evidence_and_active_counterexamples_do_not_reuse_success() -> TestRes
     for evidence in [WarmTierEvidence::Missing, WarmTierEvidence::Partial] {
         let mut incomplete = valid;
         incomplete.evidence = evidence;
-        let resolved_rejected = publish(std::slice::from_ref(&incomplete), &publish_policy())?;
+        let publish_decision = publish(std::slice::from_ref(&incomplete), &publish_policy())?;
         assert_only(
-            &resolved_rejected,
+            &publish_decision,
             &incomplete,
             Classification::NotAssessed(NotAssessedReason::MissingTierEvidence),
             None,
@@ -366,9 +366,9 @@ fn missing_evidence_and_active_counterexamples_do_not_reuse_success() -> TestRes
 
     let mut missing_window = valid;
     missing_window.lookback_days = 0;
-    let resolved_rejected = publish(std::slice::from_ref(&missing_window), &publish_policy())?;
+    let publish_verdict = publish(std::slice::from_ref(&missing_window), &publish_policy())?;
     assert_only(
-        &resolved_rejected,
+        &publish_verdict,
         &missing_window,
         Classification::NotAssessed(NotAssessedReason::MissingObservationWindow),
         None,
@@ -410,9 +410,9 @@ fn missing_evidence_and_active_counterexamples_do_not_reuse_success() -> TestRes
     let mut counterexample = valid;
     counterexample.evidence = WarmTierEvidence::NoColdTransition;
     counterexample.lookback_days = WARM_TIER_AGE_DAYS - 1;
-    let resolved_rejected = publish(std::slice::from_ref(&counterexample), &publish_policy())?;
-    ensure!(resolved_rejected.items.is_empty());
-    ensure_eq!(resolved_rejected.savings_csv, SAVINGS_CSV_HEADER);
+    let rejected_items = publish(std::slice::from_ref(&counterexample), &publish_policy())?;
+    ensure!(rejected_items.items.is_empty());
+    ensure_eq!(rejected_items.savings_csv, SAVINGS_CSV_HEADER);
 
     let recovered = publish(std::slice::from_ref(&valid), &publish_policy())?;
     ensure_eq!(recovered, accepted);

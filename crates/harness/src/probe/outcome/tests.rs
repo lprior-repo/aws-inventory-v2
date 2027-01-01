@@ -68,9 +68,9 @@ fn given_mixed_sample_outcomes_when_settled_then_hard_failure_precedes_items_and
         Outcome::Unsupported(detail)
             if detail == "API executor error: provider does not support this type: unavailable"
     ));
-    let next_absent = SweepError::Absent("not configured".into());
+    let absent_sample = SweepError::Absent("not configured".into());
     assert!(matches!(
-        sampled(plan, 0, &[next_absent]),
+        sampled(plan, 0, &[absent_sample]),
         Outcome::EmptyReason(detail) if detail == "inventory feature or singleton absent: not configured"
     ));
     assert!(matches!(sampled(plan, 0, &[]), Outcome::Empty));

@@ -318,11 +318,11 @@ async fn compare_grouped_and_reference(store: &PgStore, pool: &PgPool, _: &str) 
     assert_eq!(changed_snapshot, snapshot(pool).await?);
 
     let duplicate_pages = fixture_duplicate_pages(store, "duplicate-fallback").await?;
-    let resolved_before = kind_row_calls(pool).await?;
+    let already_resolved = kind_row_calls(pool).await?;
     let duplicate_outcomes = store.commit_pages(duplicate_pages).await?;
     let next_writes = kind_row_calls(pool)
         .await?
-        .checked_sub(resolved_before)
+        .checked_sub(already_resolved)
         .ok_or("duplicate fallback statement count underflow")?;
     assert_eq!(duplicate_outcomes.len(), 2);
     assert_eq!(

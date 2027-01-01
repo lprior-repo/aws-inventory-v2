@@ -798,12 +798,12 @@ mod tests {
             assess_version(next_e),
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
-        let next_e = LambdaEvidence {
+        let pending_evidence = LambdaEvidence {
             version_size_kib: Some(-1),
             ..unreferenced_version()
         };
         assert_eq!(
-            assess_version(next_e),
+            assess_version(pending_evidence),
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
     }

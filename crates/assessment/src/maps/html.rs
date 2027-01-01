@@ -308,8 +308,8 @@ fn identity_label_bytes(key: &ResourceKey) -> Result<usize, RenderError> {
     let scope = add_label(account, " / ".len())?;
     let resolved_scope = add_label(scope, region)?;
     let resolved_scope_2 = add_label(resolved_scope, " / ".len())?;
-    let resolved_scope = add_label(resolved_scope_2, kind)?;
-    add_label(add_label(resolved_scope, " / ".len())?, id)
+    let target_scope = add_label(resolved_scope_2, kind)?;
+    add_label(add_label(target_scope, " / ".len())?, id)
 }
 
 fn node_label_bytes(key: &ResourceKey, x: usize, y: usize) -> Result<usize, RenderError> {

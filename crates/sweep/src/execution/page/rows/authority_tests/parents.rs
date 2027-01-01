@@ -185,11 +185,11 @@ async fn given_multiple_parent_and_root_owners_when_parent_retires_then_child_ke
             .await?
             .is_none()
     );
-    let resolved_child = crate::test_store::projection_resource(&reopened, &key()?)
+    let resolved_projection = crate::test_store::projection_resource(&reopened, &key()?)
         .await?
         .ok_or("detached root-owned child deleted")?;
     assert_eq!(first_seen(&resolved_pool).await?, original_seen);
-    assert_eq!(resolved_child.name.as_deref(), Some("root"));
+    assert_eq!(resolved_projection.name.as_deref(), Some("root"));
     assert_eq!(
         crate::test_store::projection_resources(&reopened, None, 100)
             .await?

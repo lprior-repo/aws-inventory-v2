@@ -39,9 +39,9 @@ fn select<'a>(value: &'a mut Value, path: &[Selector]) -> Result<&'a mut Value, 
             (Value::List(items), Selector::Index(index)) => items.get_mut(*index),
             (Value::Map(items), Selector::Field(field)) => items.get_mut(&Key::Field(*field)),
             (Value::Map(items), Selector::Name(name)) => {
-                items.iter_mut().find_map(|(key, item_value)| {
+                items.iter_mut().find_map(|(key, matched_value)| {
                     if matches!(key, Key::Name(name_key) if name_key == name) {
-                        Some(item_value)
+                        Some(matched_value)
                     } else {
                         None
                     }

@@ -793,14 +793,14 @@ fn oversized_field_is_rejected_without_stale_partial_output() -> Result<(), Box<
         &Branding::new(true, Some("valid"), None, None),
     )?;
     check!(next_document.contains("</html>"));
-    let next_document = render_standalone_html(
+    let standalone_document = render_standalone_html(
         &fixture.view,
         &presentation,
         &actions,
         &controls,
         &branding_opted_in(),
     )?;
-    check!(next_document.contains("</html>"));
+    check!(standalone_document.contains("</html>"));
     Ok(())
 }
 

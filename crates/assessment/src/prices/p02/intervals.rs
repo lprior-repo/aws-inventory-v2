@@ -1052,33 +1052,33 @@ fn compare_family_rows(
     if next_order != std::cmp::Ordering::Equal {
         return next_order;
     }
-    let next_order = compare_text(family_unit(left.unit), family_unit(right.unit));
-    if next_order != std::cmp::Ordering::Equal {
-        return next_order;
+    let unit_order = compare_text(family_unit(left.unit), family_unit(right.unit));
+    if unit_order != std::cmp::Ordering::Equal {
+        return unit_order;
     }
-    let next_order = left.currency.code().cmp(&right.currency.code());
-    if next_order != std::cmp::Ordering::Equal {
-        return next_order;
+    let pending_order = left.currency.code().cmp(&right.currency.code());
+    if pending_order != std::cmp::Ordering::Equal {
+        return pending_order;
     }
-    let next_order = compare_attribute_ranges(
+    let tiebreak_order = compare_attribute_ranges(
         attributes,
         left.attributes.clone(),
         right.attributes.clone(),
     );
-    if next_order != std::cmp::Ordering::Equal {
-        return next_order;
+    if tiebreak_order != std::cmp::Ordering::Equal {
+        return tiebreak_order;
     }
-    let next_order = compare_text_ranges(
+    let comparison_order = compare_text_ranges(
         applies_to,
         left.applies_to.clone(),
         right.applies_to.clone(),
     );
-    if next_order != std::cmp::Ordering::Equal {
-        return next_order;
+    if comparison_order != std::cmp::Ordering::Equal {
+        return comparison_order;
     }
-    let next_order = decision::date_key(left.starts_on).cmp(&decision::date_key(right.starts_on));
-    if next_order != std::cmp::Ordering::Equal {
-        return next_order;
+    let cmp_decision = decision::date_key(left.starts_on).cmp(&decision::date_key(right.starts_on));
+    if cmp_decision != std::cmp::Ordering::Equal {
+        return cmp_decision;
     }
     left.tier.cmp(&right.tier)
 }

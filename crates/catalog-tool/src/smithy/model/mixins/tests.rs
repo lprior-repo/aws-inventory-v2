@@ -137,11 +137,11 @@ fn malformed_marker() -> Result<(), String> {
         expand(parsed_model).err().as_deref(),
         Some("mixin localTraits must be an array")
     );
-    let parsed_model = parse(
+    let parsed_shapes = parse(
         r#"{"shapes":{"n#Bad":{"type":"structure","traits":{"smithy.api#mixin":{"localTraits":[1]}}}}}"#,
     )?;
     assert_eq!(
-        expand(parsed_model).err().as_deref(),
+        expand(parsed_shapes).err().as_deref(),
         Some("mixin localTraits entries must be strings")
     );
     Ok(())

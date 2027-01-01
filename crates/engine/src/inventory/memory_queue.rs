@@ -353,7 +353,7 @@ impl Queue {
             resolved_bytes,
             new_digest.map_or(0, |resolved_digest| resolved_digest.len()),
         )?;
-        let (children, resolved_bytes) = self.prepared_seeds(&page.children, resolved_bytes_2)?;
+        let (children, entry_bytes) = self.prepared_seeds(&page.children, resolved_bytes_2)?;
         let resolved_entry = self.entries.get_mut(&key).ok_or(StoreError::StaleLease)?;
         if let Some(present_digest) = new_digest {
             resolved_entry.history.insert(present_digest);
@@ -382,7 +382,7 @@ impl Queue {
             None
         };
         self.insert_seeds(children);
-        self.bytes = resolved_bytes;
+        self.bytes = entry_bytes;
         self.tokens = tokens;
         Ok((repeated, kept))
     }

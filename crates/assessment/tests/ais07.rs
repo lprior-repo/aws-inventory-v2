@@ -360,10 +360,10 @@ fn optional_extension_is_skipped_by_bounded_length_without_weakening_required_se
         "digest mismatch was accepted",
     )?;
 
-    let resolved_identity = frame(SectionKind::Identity, 0, b"a")?;
-    let resolved_extension = frame(SectionKind::Reserved, 1, b"")?;
+    let frame_identity = frame(SectionKind::Identity, 0, b"a")?;
+    let frame_extension = frame(SectionKind::Reserved, 1, b"")?;
     require(
-        validate_frames(1, &[resolved_identity, resolved_extension], 1, stream).is_ok(),
+        validate_frames(1, &[frame_identity, frame_extension], 1, stream).is_ok(),
         "invalid validation poisoned a later valid snapshot",
     )
 }

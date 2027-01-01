@@ -637,14 +637,14 @@ fn validate_oracle(bytes: &[u8]) -> bool {
     }
     let (minor, inner_rest) = next_part(rest);
     let (patch, inner_rest_2) = next_part(inner_rest);
-    let (build, inner_rest) = next_part(inner_rest_2);
+    let (build, tail_parts) = next_part(inner_rest_2);
     match (minor, patch, build) {
         (None, _, _) => true,
         (Some(a), Some(b), Some(c)) => {
             canonical_number_bytes(a)
                 && canonical_number_bytes(b)
                 && canonical_number_bytes(c)
-                && validate_oracle_tail(inner_rest)
+                && validate_oracle_tail(tail_parts)
         }
         _ => false,
     }
@@ -733,7 +733,7 @@ fn validate_sqlserver(bytes: &[u8], policy: SqlServerSuffixPolicy) -> bool {
     let (major, rest) = split(bytes, b'.');
     let (minor, inner_rest) = next_part(rest);
     let (build, inner_rest_2) = next_part(inner_rest);
-    let (revision, inner_rest) = next_part(inner_rest_2);
+    let (revision, remaining_parts) = next_part(inner_rest_2);
     match (minor, build, revision) {
         (Some(present_minor), None, None) => {
             canonical_number_bytes(major)
@@ -745,7 +745,7 @@ fn validate_sqlserver(bytes: &[u8], policy: SqlServerSuffixPolicy) -> bool {
                 && numeric_part_bytes_valid(present_minor)
                 && numeric_part_bytes_valid(present_build)
                 && numeric_part_bytes_valid(present_revision)
-                && validate_sqlserver_suffix(inner_rest, policy, bytes.len())
+                && validate_sqlserver_suffix(remaining_parts, policy, bytes.len())
         }
         _ => false,
     }
@@ -796,9 +796,9 @@ fn validate_db2(bytes: &[u8]) -> bool {
     let (major, rest) = split(bytes, b'.');
     let (minor, inner_rest) = next_part(rest);
     let (fix, inner_rest_2) = next_part(inner_rest);
-    let (build, inner_rest) = next_part(inner_rest_2);
-    let (bundle, inner_rest_2) = next_part(inner_rest);
-    let (release, inner_rest) = next_part(inner_rest_2);
+    let (build, residual_parts) = next_part(inner_rest_2);
+    let (bundle, build_rest) = next_part(residual_parts);
+    let (release, bundle_tail) = next_part(build_rest);
     match (minor, fix, build) {
         (Some(present_minor), None, None) => {
             canonical_number_bytes(major) && canonical_number_bytes(present_minor)
@@ -811,7 +811,7 @@ fn validate_db2(bytes: &[u8]) -> bool {
                 && match (bundle, release) {
                     (None, None) => true,
                     (Some(present_bundle), Some(present_release)) => {
-                        inner_rest.is_none()
+                        bundle_tail.is_none()
                             && tagged(present_bundle, b"sb", false)
                             && tagged(present_release, b"r", false)
                     }

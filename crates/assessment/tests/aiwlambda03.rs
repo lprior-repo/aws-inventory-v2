@@ -659,14 +659,14 @@ fn public_bound_consumer_fail_closed_then_recovers_for_both_ids() -> Result<(), 
             assert_eq!(sole(&still_rejected)?.classification(), expected);
             assert_eq!(sole(&still_rejected)?.monthly_savings(), None);
             assert_eq!(still_rejected.publication().count(), 0);
-            let next_projected = recommendations(&view, &still_rejected);
+            let expected_matches = recommendations(&view, &still_rejected);
             if matches!(
                 expected,
                 Classification::NotEligible
                     | Classification::NotAssessed(NotAssessedReason::IncompleteLookback)
                     | Classification::NotAssessed(NotAssessedReason::IncompleteMetricCoverage)
             ) {
-                assert!(next_projected.is_empty());
+                assert!(expected_matches.is_empty());
             }
             assert_eq!(
                 savings_csv(&view, &safe, &still_rejected, "USD", BillingPeriod::Monthly)?,

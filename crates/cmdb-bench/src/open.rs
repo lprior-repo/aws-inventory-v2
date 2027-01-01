@@ -68,7 +68,7 @@ async fn measure(
             kinds
         },
     );
-    let next_started = Instant::now();
+    let pending_started = Instant::now();
     stream::iter(kinds.iter())
         .map(Ok)
         .try_fold(
@@ -83,7 +83,7 @@ async fn measure(
             },
         )
         .await?;
-    let prepare = next_started.elapsed().as_micros();
+    let prepare = pending_started.elapsed().as_micros();
     connection.close().await.map_err(text)?;
     Ok((
         create,

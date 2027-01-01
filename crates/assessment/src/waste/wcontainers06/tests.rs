@@ -683,14 +683,14 @@ fn consumer_publishes_only_priced_and_never_republishes_after_rejection() {
         ],
         ContainersRates::resolved(1, 10),
     ));
-    let next_publication = mixed.publication();
-    let next_total = mixed.priced_total_monthly_savings().expect("valid total");
+    let mixed_publication = mixed.publication();
+    let publication_total = mixed.priced_total_monthly_savings().expect("valid total");
     assert!(
-        next_publication
+        mixed_publication
             .first()
             .is_some_and(|item| item.subject_id == "svc-1")
     );
-    assert_eq!(next_total, 10);
+    assert_eq!(publication_total, 10);
 
     let large_quantity = i128::MAX / 2 + 1;
     let overflow_inputs = vec![
@@ -2053,7 +2053,9 @@ mod bridge_tests {
             .findings()
             .next()
             .expect("view binds finding");
-        assert!(ClassifiedSubject::from_publication(&assessment, next_wrong_scope_binding).is_none());
+        assert!(
+            ClassifiedSubject::from_publication(&assessment, next_wrong_scope_binding).is_none()
+        );
         let wrong_scope_recovery = recommendation_input(
             binding,
             &subject,
@@ -2072,13 +2074,13 @@ mod bridge_tests {
 
         let next_wrong_finding = container_finding(RULE_MEMORY, 18);
         let next_wrong_view = view_for(&next_wrong_finding, &key, source, SectionStatus::Complete);
-        let next_wrong_binding = next_wrong_view
+        let invalid_binding = next_wrong_view
             .findings()
             .next()
             .expect("section exposes its finding");
         assert!(matches!(
             recommendation_input(
-                next_wrong_binding,
+                invalid_binding,
                 &subject,
                 Some("0.10"),
                 "USD",
@@ -2087,21 +2089,21 @@ mod bridge_tests {
             Err(ProjectionError::PeriodMismatch)
         ));
 
-        let next_wrong_finding = container_finding_for(RULE_MEMORY, 17, WRONG_SUBJECT);
+        let wrong_key_finding = container_finding_for(RULE_MEMORY, 17, WRONG_SUBJECT);
         let wrong_key = resource_key_for("123456789012", "us-east-1", "svc-other");
-        let next_wrong_view = view_for(
-            &next_wrong_finding,
+        let wrong_key_view = view_for(
+            &wrong_key_finding,
             &wrong_key,
-            next_wrong_finding.evidence_source(),
+            wrong_key_finding.evidence_source(),
             SectionStatus::Complete,
         );
-        let next_wrong_binding = next_wrong_view
+        let findings_binding = wrong_key_view
             .findings()
             .next()
             .expect("section exposes its finding");
         assert!(matches!(
             recommendation_input(
-                next_wrong_binding,
+                findings_binding,
                 &subject,
                 Some("0.10"),
                 "USD",

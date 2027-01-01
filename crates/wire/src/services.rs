@@ -222,8 +222,8 @@ impl<'catalog> Services<'catalog> {
         let mut slots = catalog
             .services()?
             .map(|service| {
-                let service = service?;
-                Ok(Slot::new(service.name()?, service))
+                let service_entry = service?;
+                Ok(Slot::new(service_entry.name()?, service_entry))
             })
             .collect::<Result<Vec<_>, WireError>>()?;
         slots.sort_unstable_by_key(|slot| slot.name);
@@ -338,7 +338,7 @@ impl<'catalog> Services<'catalog> {
                 break;
             }
         }
-        let Some(catalog_operation) = catalog_operation else {
+        let Some(selected_operation) = catalog_operation else {
             return Err(WireError::UnknownOperation {
                 service: service.into(),
                 operation: operation.into(),
@@ -349,7 +349,7 @@ impl<'catalog> Services<'catalog> {
         slot.gates.insert(
             position,
             (
-                catalog_operation,
+                selected_operation,
                 Gate {
                     signing_name,
                     signing_mode: inventory_core::catalog::runtime::SigningMode::SigV4,
@@ -374,38 +374,39 @@ impl<'catalog> Services<'catalog> {
             .operations
             .binary_search_by(|candidate| candidate.name.as_ref().cmp(operation))
             .ok();
-        let found = index.and_then(|index| compiled.service.operations.get(index));
-        let Some(found) = found else {
+        let found = index.and_then(|found_pos| compiled.service.operations.get(found_pos));
+        let Some(service_hit) = found else {
             return Err(WireError::UnknownOperation {
                 service: service.into(),
                 operation: operation.into(),
             });
         };
         let metadata = index
-            .and_then(|index| compiled.gates.get(index))
+            .and_then(|gate_index| compiled.gates.get(gate_index))
             .and_then(Option::as_ref);
         let gate = metadata
             .and_then(|entry| slot.gates.get(entry.index))
             .map(|(_, gate)| gate);
         Ok(Call {
             service: &compiled.service,
-            operation: found,
+            operation: service_hit,
             signing_name: gate
-                .map(|gate| gate.signing_name.as_ref())
+                .map(|signing_gate| signing_gate.signing_name.as_ref())
                 .or(compiled.service.signing_name.as_deref()),
             signing_mode: gate.map_or(
                 inventory_core::catalog::runtime::SigningMode::SigV4,
-                |gate| gate.signing_mode,
+                |payload_gate| payload_gate.signing_mode,
             ),
             payload_header_policy: gate.map_or(
                 inventory_core::catalog::runtime::PayloadHeaderPolicy::Omit,
-                |gate| gate.payload_header_policy,
+                |header_gate| header_gate.payload_header_policy,
             ),
             path_mode: gate.map_or(
                 inventory_core::catalog::runtime::EndpointPathMode::Standard,
-                |gate| gate.path_mode,
+                |path_gate| path_gate.path_mode,
             ),
-            exclusions: gate.map_or_else(Default::default, |gate| gate.exclusions),
+            exclusions: gate
+                .map_or_else(Default::default, |presence_gate| presence_gate.exclusions),
             presence: metadata.and_then(|entry| entry.presence.as_ref()),
             gated: gate.is_some(),
         })

@@ -233,11 +233,8 @@ async fn malformed_populated_page_preserves_retained_continuation_and_child() ->
             repeated_token: false,
         }
     );
-    let resolved_retained = inner_retained.ok_or("fresh continuation was not retained")?;
-    assert_eq!(
-        resolved_retained.token(),
-        Some(b"root-next-again".as_slice())
-    );
+    let retained_token = inner_retained.ok_or("fresh continuation was not retained")?;
+    assert_eq!(retained_token.token(), Some(b"root-next-again".as_slice()));
     assert_eq!(
         store.sweep_summary(&sweep).await?,
         SweepSummary {

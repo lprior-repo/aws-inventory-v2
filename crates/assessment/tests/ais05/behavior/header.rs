@@ -262,7 +262,7 @@ fn reload_accepts_nonminimal_padded_header_and_rejects_detached_directory()
         pins.reload(&detached, &padded_file, &entries),
         Err(CodecError::Resolution)
     );
-    let resolved_recovered = pins.reload(&directory, &padded_file, &entries)?;
-    assert_traceable_edges(&resolved_recovered)?;
+    let reloaded_pins = pins.reload(&directory, &padded_file, &entries)?;
+    assert_traceable_edges(&reloaded_pins)?;
     Ok(())
 }

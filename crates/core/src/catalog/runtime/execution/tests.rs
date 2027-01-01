@@ -116,8 +116,8 @@ fn oracle(count: usize, edges: &[(usize, StageId)]) -> Option<Vec<u16>> {
                 depth =
                     depth
                         .zip(inner_parent)
-                        .and_then(|(inner_depth, inner_parent): (u16, u16)| {
-                            inner_parent
+                        .and_then(|(inner_depth, nested_parent): (u16, u16)| {
+                            nested_parent
                                 .checked_add(1)
                                 .map(|next| inner_depth.max(next))
                         });

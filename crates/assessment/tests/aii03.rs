@@ -200,15 +200,15 @@ fn parse_template_enforces_logical_id_and_resource_type_length_boundaries() {
         maximum_namespace.push('A');
     }
     let maximum_type = format!("{maximum_namespace}::A");
-    let next_template = template_with_resource("Bucket", &maximum_type, None);
+    let parsed_template = template_with_resource("Bucket", &maximum_type, None);
     assert_eq!(
-        parse_template(next_template.as_bytes()).map(|items| items.len()),
+        parse_template(parsed_template.as_bytes()).map(|items| items.len()),
         Ok(1)
     );
     let overlong_type = format!("{maximum_namespace}::AA");
-    let next_template = template_with_resource("Bucket", &overlong_type, None);
+    let resource_template = template_with_resource("Bucket", &overlong_type, None);
     assert_eq!(
-        parse_template(next_template.as_bytes()),
+        parse_template(resource_template.as_bytes()),
         Err(TemplateError::InvalidResourceType)
     );
 }

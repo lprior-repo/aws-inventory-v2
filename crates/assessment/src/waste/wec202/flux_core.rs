@@ -109,7 +109,9 @@ pub fn memory_signal_ok(
     memory_max_peak_pct: i128,
 ) -> bool {
     match peak {
-        Some(peak) => memory_signal_ok_for_peak(peak, provisioned_memory_gib, memory_max_peak_pct),
+        Some(mem_peak) => {
+            memory_signal_ok_for_peak(mem_peak, provisioned_memory_gib, memory_max_peak_pct)
+        }
         None => false,
     }
 }

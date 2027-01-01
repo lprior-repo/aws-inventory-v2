@@ -78,11 +78,11 @@ fn misaligned_seconds_in_late_series_rejects_atomically_and_recovers() -> Result
     assert_eq!(seconds.timestamp_unit, TimestampUnit::Seconds);
     assert_eq!(seconds.evidence.status, SeriesStatus::IdleZero);
     assert_eq!(publication.current_rows(), publication.committed_rows());
-    let next_period = publication
+    let pending_period = publication
         .committed_period()
         .ok_or("missing recovered period")?;
-    assert_eq!(next_period.window, recovered.window);
-    assert_eq!(next_period.watermark_ms, recovered.watermark_ms);
-    assert_eq!(next_period.lag_bound_ms, recovered.lag_bound_ms);
+    assert_eq!(pending_period.window, recovered.window);
+    assert_eq!(pending_period.watermark_ms, recovered.watermark_ms);
+    assert_eq!(pending_period.lag_bound_ms, recovered.lag_bound_ms);
     Ok(())
 }

@@ -359,10 +359,10 @@ fn compound_targets_keep_every_constraint_and_reject_contradictions()
     );
     assert!(build(reference()?.with_components(vec![bound.clone()])?).is_ok());
     let maximum = build(reference()?.with_components(vec![bound.clone(); MAX_COMPONENTS])?)?;
-    let resolved_bytes = maximum.encode_to_vec()?;
-    assert_eq!(ReferenceOutcome::decode(&resolved_bytes)?, maximum);
-    let (_, _, component_header, component_end) = compound_reference_wire_slots(&resolved_bytes)?;
-    let mut eight_component_wire = resolved_bytes.clone();
+    let max_encoded_len = maximum.encode_to_vec()?;
+    assert_eq!(ReferenceOutcome::decode(&max_encoded_len)?, maximum);
+    let (_, _, component_header, component_end) = compound_reference_wire_slots(&max_encoded_len)?;
+    let mut eight_component_wire = max_encoded_len.clone();
     *eight_component_wire
         .get_mut(component_header)
         .ok_or("component count missing")? = 0x88;
@@ -381,7 +381,7 @@ fn compound_targets_keep_every_constraint_and_reject_contradictions()
         ReferenceOutcome::decode(&eight_component_wire),
         Err(CodecError::Target)
     );
-    assert_eq!(ReferenceOutcome::decode(&resolved_bytes)?, maximum);
+    assert_eq!(ReferenceOutcome::decode(&max_encoded_len)?, maximum);
     assert_eq!(
         reference()?.with_components(vec![bound; MAX_COMPONENTS.saturating_add(1)]),
         Err(CodecError::Target)
@@ -578,10 +578,10 @@ fn contradictory_same_path_terms_cannot_resolve_but_remain_unresolved()
         Err(CodecError::Resolution)
     );
     let resolved_right = committed(&right_entries, &resolved_grant)?;
-    let resolved_decoded =
+    let decoded_bytes =
         ReferenceOutcome::decode_with_evidence(&bytes, &resolved_right.evidence(&right_entries)?)?;
     assert_eq!(
-        resolved_decoded.edge().map(|edge| edge.to().id()),
+        decoded_bytes.edge().map(|edge| edge.to().id()),
         Some("i-target")
     );
     Ok(())

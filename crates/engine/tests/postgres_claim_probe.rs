@@ -90,11 +90,11 @@ async fn measure(store: &PgStore, pool: &PgPool, count: u32, mixed: bool) -> Tes
         let legacy_scopes = verify_legacy_claim(first, rest, LIMIT, u64::from(pending))?;
         expire_claimed(pool, &sweep).await?;
         let next_now = now.saturating_add(1);
-        let next_start = Instant::now();
+        let lease_due = Instant::now();
         let leases = store
             .claim_batch_with_depth(&sweep, next_now, 60_000, LIMIT)
             .await?;
-        let ns = next_start.elapsed().as_nanos();
+        let ns = lease_due.elapsed().as_nanos();
         let generation = i64::from(sample).saturating_add(1).saturating_mul(2);
         let scopes = verify_batched_claim(&leases, u64::from(pending), generation, legacy_scopes);
         if let Some(present_expected) = &expected {

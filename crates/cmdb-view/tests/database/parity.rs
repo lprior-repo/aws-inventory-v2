@@ -147,12 +147,12 @@ async fn missing_record(reader: &Database) -> TestResult {
         .err()
         .ok_or("expected missing payload")?;
     assert_eq!(next_error.to_string(), "invalid stored resource row");
-    let next_error = reader
+    let reader_error = reader
         .detail(&pg::root())
         .await
         .err()
         .ok_or("expected missing detail")?;
-    assert_eq!(next_error.to_string(), "invalid stored resource row");
+    assert_eq!(reader_error.to_string(), "invalid stored resource row");
     assert_eq!(
         reader
             .detail(&pg::node("111111111111", "global", 0, "absent"))

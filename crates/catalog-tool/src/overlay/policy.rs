@@ -646,15 +646,15 @@ mod tests {
                     .map(|overlay| overlay.operations().len()),
                 Err(invalid("bind.from_branch", "unknown branch"))
             );
-            let mut resolved_a = staged_plan(staged_reference("A", "seed", context)?)?;
-            let seed = resolved_a.branches.first_mut().ok_or("seed absent")?;
+            let mut resolved_seed = staged_plan(staged_reference("A", "seed", context)?)?;
+            let seed = resolved_seed.branches.first_mut().ok_or("seed absent")?;
             seed.fixed.clear();
             seed.bind.insert(
                 MemberPath::new("Id")?,
                 staged_reference("A", "detail", context)?,
             );
             assert_eq!(
-                ServiceOverlay::new("example", vec![("A", resolved_a)])
+                ServiceOverlay::new("example", vec![("A", resolved_seed)])
                     .map(|overlay| overlay.operations().len()),
                 Err(invalid("bind", "cycle"))
             );

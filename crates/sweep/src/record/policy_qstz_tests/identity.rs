@@ -71,15 +71,15 @@ async fn given_queue_urls_when_attributes_are_collected_then_only_canonical_arn_
     let fields = child_fields(&catalog, list, detail, &row)?;
     let attributes = request_async(detail, &fields).await?;
     let request_record = request_bindings(detail, &fields)?;
-    let input_ref: serde_json::Value = serde_json::from_slice(attributes.body.as_ref())?;
+    let payload_ref: serde_json::Value = serde_json::from_slice(attributes.body.as_ref())?;
     assert_eq!(
-        input_ref
+        payload_ref
             .get("QueueUrl")
             .and_then(serde_json::Value::as_str),
         Some("https://sqs.us-east-1.amazonaws.com/123456789012/work")
     );
     assert_eq!(
-        input_ref.get("AttributeNames"),
+        payload_ref.get("AttributeNames"),
         Some(&serde_json::json!(["All"])),
         "the same request must work on standard and FIFO queues"
     );

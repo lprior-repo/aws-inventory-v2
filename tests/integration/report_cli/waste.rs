@@ -398,8 +398,8 @@ async fn waste_scenario(url: &str, pool: &PgPool) -> TestResult {
     observe(pool, A, &[("rds", "DescribeDBSnapshots")], "partial").await?;
     let stale = fixture.out("stale.json");
     published(&fixture.database("json", &stale, &["--account", A])?)?;
-    let resolved_client = json_report(&stale)?;
-    let next_rows = resolved_client["waste"]
+    let fixture_client = json_report(&stale)?;
+    let next_rows = fixture_client["waste"]
         .as_array()
         .ok_or_else(|| anyhow::anyhow!("missing waste outcomes"))?;
     check!(

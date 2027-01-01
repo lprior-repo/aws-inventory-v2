@@ -359,18 +359,18 @@ fn tags_and_completion_need_the_full_product() {
         vec![(ACCOUNT, "us-east-1")]
     );
     let failed = [full[0].clone(), scope(ACCOUNT, "us-east-1", "B", Failed)];
-    let next_folded = fold_coverage(&failed);
-    let (next_admitted, next_completion) = admitted_scopes(&next_folded);
-    assert_eq!(next_completion, SweepCompletion::Incomplete);
-    assert!(next_admitted.is_empty());
+    let folded_coverage = fold_coverage(&failed);
+    let (admitted_coverage, pending_completion) = admitted_scopes(&folded_coverage);
+    assert_eq!(pending_completion, SweepCompletion::Incomplete);
+    assert!(admitted_coverage.is_empty());
     assert!(scope_admitted(2, true, Some(2)));
     assert!(!scope_admitted(2, false, Some(2)));
     assert!(!scope_admitted(1, true, Some(2)));
     assert!(!scope_admitted(0, true, Some(0)));
     assert!(!scope_admitted(2, true, None));
-    let (next_admitted, next_completion) = admitted_scopes(&BTreeMap::new());
-    assert!(next_admitted.is_empty());
-    assert_eq!(next_completion, SweepCompletion::Incomplete);
+    let (admitted_scope, completion_target) = admitted_scopes(&BTreeMap::new());
+    assert!(admitted_scope.is_empty());
+    assert_eq!(completion_target, SweepCompletion::Incomplete);
 }
 
 fn opened<T>(

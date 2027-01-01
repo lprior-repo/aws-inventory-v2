@@ -709,7 +709,10 @@ fn priced_gate(quantity: i128, rate: Option<i128>, threshold: i128) -> Classific
     }
     let rate_state = match rate {
         None => (flux_core::rate_status(false, true), None),
-        Some(rate) => (flux_core::rate_status(true, rate >= 0), Some(rate)),
+        Some(validated_rate) => (
+            flux_core::rate_status(true, validated_rate >= 0),
+            Some(validated_rate),
+        ),
     };
     let next_rate = match rate_state {
         (0, None) => return Classification::NotAssessed(NotAssessedReason::MissingRate),
