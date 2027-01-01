@@ -12,29 +12,38 @@ path and `python3 -B scripts/lint-max/tiger/check.py --report` to measure each g
 Run from a bootstrapped checkout. Both commands include all targets and features.
 A failed build is not a measurement. Recompute locations after each integrated batch.
 
-| Package directory | Initial sites | Most frequent rule |
-| --- | ---: | --- |
-| `assessment` | 5,747 | `large_types_passed_by_value` |
-| `sweep` | 1,259 | `unwrap_in_result` |
-| `root` | 753 | `shadow_same` |
-| `harness` | 670 | `unwrap_in_result` |
-| `engine` | 637 | `unwrap_in_result` |
-| `catalog-tool` | 538 | `large_types_passed_by_value` |
-| `cmdb-ui` | 442 | `excessive_nesting` |
-| `core` | 292 | `large_types_passed_by_value` |
-| `sdk-runtime` | 243 | `unwrap_in_result` |
-| `inventory-read` | 156 | `unwrap_in_result` |
-| `cmdb-bench` | 153 | `unwrap_in_result` |
-| `inventory-writer` | 106 | `unwrap_in_result` |
-| `wire` | 73 | `large_types_passed_by_value` |
-| `cmdb-view` | 70 | `unwrap_in_result` |
-| `control` | 62 | `unwrap_in_result` |
-| `fleet` | 59 | `unwrap_in_result` |
-| `graph-store` | 56 | `unwrap_in_result` |
-| `deployment` | 55 | `large_types_passed_by_value` |
-| `aws` | 28 | `unwrap_in_result` |
-| `fleet-core` | 6 | `wildcard_enum_match_arm` |
-| `relationships` | 6 | `excessive_nesting` |
+At `fe0bbc6ad` the strict scan found 9,039 sites in 1,980 files,
+down 2,372 from the initial snapshot. The counts below include tests and
+macro expansions. They are not lint allowances.
+
+Of those sites, 5,889 occur in test-named paths. Another 563 occur in items
+marked with test attributes outside those paths. Treat this as a triage estimate,
+not a reason to exclude files. The remaining 2,587 sites include 401 shadowing
+reports under `src/cli`. Inspect the generated code before changing CLI fields.
+
+| Package directory | Initial sites | Remaining sites | Most frequent remaining rule |
+| --- | ---: | ---: | --- |
+| `assessment` | 5,747 | 4,588 | `large_types_passed_by_value` |
+| `sweep` | 1,259 | 1,116 | `unwrap_in_result` |
+| `root` | 753 | 708 | `shadow_same` |
+| `engine` | 637 | 588 | `unwrap_in_result` |
+| `harness` | 670 | 547 | `unwrap_in_result` |
+| `cmdb-ui` | 442 | 290 | `excessive_nesting` |
+| `catalog-tool` | 538 | 225 | `large_types_passed_by_value` |
+| `sdk-runtime` | 243 | 187 | `unwrap_in_result` |
+| `inventory-read` | 156 | 144 | `unwrap_in_result` |
+| `cmdb-bench` | 153 | 128 | `unwrap_in_result` |
+| `inventory-writer` | 106 | 106 | `unwrap_in_result` |
+| `core` | 292 | 98 | `large_types_passed_by_value` |
+| `cmdb-view` | 70 | 69 | `unwrap_in_result` |
+| `control` | 62 | 59 | `unwrap_in_result` |
+| `fleet` | 59 | 50 | `unwrap_in_result` |
+| `wire` | 73 | 50 | `unwrap_in_result` |
+| `graph-store` | 56 | 45 | `unwrap_in_result` |
+| `aws` | 28 | 26 | `unwrap_in_result` |
+| `deployment` | 55 | 8 | `too_many_lines` |
+| `fleet-core` | 6 | 6 | `wildcard_enum_match_arm` |
+| `relationships` | 6 | 1 | `shadow_unrelated` |
 
 ## Implementation order
 
