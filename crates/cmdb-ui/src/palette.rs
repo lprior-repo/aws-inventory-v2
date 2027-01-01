@@ -100,7 +100,7 @@ impl PaletteItem {
     }
 
     pub(crate) fn label(&self) -> String {
-        match self {
+        let label = match self {
             PaletteItem::Action(action) => action.label().to_owned(),
             PaletteItem::Filter { caption, .. } => caption.clone(),
             PaletteItem::Resource {
@@ -135,6 +135,14 @@ impl PaletteItem {
                 }
                 label
             }
+        };
+        let hard_breaks = [
+            '\n', '\u{000b}', '\u{000c}', '\r', '\u{0085}', '\u{2028}', '\u{2029}',
+        ];
+        if label.contains(hard_breaks) {
+            label.replace(hard_breaks, " ")
+        } else {
+            label
         }
     }
 }
@@ -171,6 +179,36 @@ mod tests {
             shared_id: false,
         };
         assert_eq!(resource.category(), "Resource");
+    }
+
+    #[test]
+    fn single_line_resource_captions_normalize_hard_breaks_without_changing_identity() {
+        for separator in [
+            '\n', '\u{000b}', '\u{000c}', '\r', '\u{0085}', '\u{2028}', '\u{2029}',
+        ] {
+            let name = format!("a{separator}b");
+            let item = PaletteItem::Resource {
+                key: "key".to_owned(),
+                name: name.clone(),
+                id: "i-1".to_owned(),
+                account: String::new(),
+                region: String::new(),
+                kind: String::new(),
+                shared_id: false,
+            };
+            assert_eq!(item.label(), "a b  ·  i-1");
+            assert!(matches!(
+                item, PaletteItem::Resource { key, name: original, .. }
+                if key == "key" && original == name
+            ));
+            let filter = PaletteItem::Filter {
+                facet: crate::data::Facet::Region,
+                value: name.clone(),
+                caption: name.clone(),
+            };
+            assert_eq!(filter.label(), "a b");
+            assert!(matches!(filter, PaletteItem::Filter { value, .. } if value == name));
+        }
     }
 
     #[test]
