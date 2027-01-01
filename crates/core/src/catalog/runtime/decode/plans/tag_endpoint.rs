@@ -188,7 +188,7 @@ pub(super) fn validate_parents(
             .map_err(|_| RuntimeCatalogError::Bounds)?;
         for source in endpoint.parents.iter() {
             let parent = indices
-                .get((child.service_name(), source.operation.as_ref()))
+                .get(child.service_name(), source.operation.as_ref())
                 .and_then(|index| plans.get(index))
                 .filter(|parent| {
                     matches!(parent.purpose(), PlanPurpose::Enumeration)

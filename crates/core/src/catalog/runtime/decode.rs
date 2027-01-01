@@ -70,7 +70,7 @@ pub(crate) struct Decoded<'a> {
 
 pub(crate) fn read<'a>(
     bytes: &'a [u8],
-    catalog: Catalog<'a>,
+    catalog: &Catalog<'a>,
 ) -> Result<Decoded<'a>, RuntimeCatalogError> {
     let extension = Extension::read(catalog.root)?;
     let parallel = std::thread::available_parallelism().is_ok_and(|count| count.get() > 1);
@@ -116,7 +116,7 @@ impl<'a> Extension<'a> {
 
 fn decode<'a>(
     bytes: &'a [u8],
-    catalog: Catalog<'a>,
+    catalog: &Catalog<'a>,
     extension: Extension<'a>,
     parallel: bool,
 ) -> Result<Decoded<'a>, RuntimeCatalogError> {
@@ -134,7 +134,7 @@ fn decode<'a>(
             let fields = metadata::only_fields(extension.map, &[1, 2, 3, 4, 5, 6, 7]);
             Ok((relations, coverage, fields))
         });
-        let services = services::Services::open(catalog);
+        let services = services::Services::open(*catalog);
         (services, schemas(), metadata(), inputs(), models())
     });
     let services = services?;
@@ -200,7 +200,7 @@ fn validate_version(version: i64) -> Result<(), RuntimeCatalogError> {
 fn extension_workers_preserve_pinned_catalog_order() -> Result<(), Box<dyn std::error::Error>> {
     let bytes = super::test_support::base()?;
     let catalog = Catalog::borrow(bytes)?;
-    let run = |parallel| decode(bytes, catalog, Extension::read(catalog.root)?, parallel);
+    let run = |parallel| decode(bytes, &catalog, Extension::read(catalog.root)?, parallel);
     let inline = run(false)?;
     let concurrent = run(true)?;
     assert!(!inline.plans.is_empty());

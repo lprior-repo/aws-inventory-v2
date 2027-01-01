@@ -71,14 +71,14 @@ pub(super) fn decode(bytes: &[u8]) -> Result<DiscoveryContext, ContextError> {
             if context.depth >= MAX_DISCOVERY_FRAMES {
                 return Err(ContextError::Bounds);
             }
-            context.push(decode_frame(entry?)?)
+            let ValueRef::Map(map) = entry? else {
+                return Err(ContextError::Invalid);
+            };
+            context.push(decode_frame(map)?)
         })
 }
 
-fn decode_frame(entry: ValueRef<'_>) -> Result<DiscoveryFrame, ContextError> {
-    let ValueRef::Map(map) = entry else {
-        return Err(ContextError::Invalid);
-    };
+fn decode_frame(map: MapRef<'_>) -> Result<DiscoveryFrame, ContextError> {
     only(map, &[1, 2, 3, 4, 5, 6, 7])?;
     let ValueRef::Int(ordinal) = field(map, 3)? else {
         return Err(ContextError::Invalid);

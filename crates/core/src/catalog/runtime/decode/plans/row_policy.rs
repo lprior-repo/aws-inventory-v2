@@ -269,7 +269,7 @@ pub(super) fn validate_parents(
                     return Err(RuntimeCatalogError::Capability);
                 }
                 let source = indices
-                    .get((plan.service_name(), child.operation.as_ref()))
+                    .get(plan.service_name(), child.operation.as_ref())
                     .and_then(|index| plans.get(index))
                     .ok_or(RuntimeCatalogError::Capability)?;
                 if !plan

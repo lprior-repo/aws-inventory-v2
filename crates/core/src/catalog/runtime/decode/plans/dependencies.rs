@@ -126,10 +126,10 @@ impl<'a> PlanIndex<'a> {
         Ok(Self(entries))
     }
 
-    pub(super) fn get(&self, key: OperationKey<'_>) -> Option<usize> {
+    pub(super) fn get(&self, service: &str, operation: &str) -> Option<usize> {
         let position = self
             .0
-            .binary_search_by(|(candidate, _)| candidate.cmp(&key))
+            .binary_search_by(|(candidate, _)| candidate.cmp(&(service, operation)))
             .ok()?;
         self.0.get(position).map(|(_, index)| *index)
     }
@@ -139,10 +139,10 @@ impl<'a> PlanIndex<'a> {
 fn plan_index_preserves_first_match_and_service_boundary() -> Result<(), RuntimeCatalogError> {
     let keys = [("b", "get"), ("a", "list"), ("a", "get"), ("b", "get")];
     let index = PlanIndex::new(keys.into_iter())?;
-    assert_eq!(index.get(("a", "get")), Some(2));
-    assert_eq!(index.get(("b", "get")), Some(0));
-    assert_eq!(index.get(("b", "list")), None);
-    assert_eq!(PlanIndex::new(std::iter::empty())?.get(("a", "get")), None);
+    assert_eq!(index.get("a", "get"), Some(2));
+    assert_eq!(index.get("b", "get"), Some(0));
+    assert_eq!(index.get("b", "list"), None);
+    assert_eq!(PlanIndex::new(std::iter::empty())?.get("a", "get"), None);
     Ok(())
 }
 

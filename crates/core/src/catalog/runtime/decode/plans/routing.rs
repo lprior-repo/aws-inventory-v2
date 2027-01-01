@@ -238,7 +238,7 @@ pub(super) fn validate_plans(
             continue;
         };
         let discovery = indices
-            .get((plan.service_name(), operation.as_str()))
+            .get(plan.service_name(), operation.as_str())
             .and_then(|index| plans.get(index))
             .ok_or(RuntimeCatalogError::Capability)?;
         if !matches!(

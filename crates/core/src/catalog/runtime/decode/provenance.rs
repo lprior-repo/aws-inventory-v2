@@ -46,7 +46,7 @@ fn compiled_inputs_sha256_indexed(
 
 pub(super) fn validate_models(
     bytes: &[u8],
-    catalog: crate::catalog::Catalog<'_>,
+    catalog: &crate::catalog::Catalog<'_>,
     provenance: &CatalogSourceProvenance,
 ) -> Result<(), RuntimeCatalogError> {
     let matches = match &provenance.models {

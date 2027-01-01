@@ -15,7 +15,7 @@ pub(super) fn validate(
 ) -> Result<(), RuntimeCatalogError> {
     let parent_index = |service: &str, operation: &str| {
         indices
-            .get((service, operation))
+            .get(service, operation)
             .ok_or(RuntimeCatalogError::Capability)
     };
     let mut visited = vec![usize::MAX; plans.len()];
