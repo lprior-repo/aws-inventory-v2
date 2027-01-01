@@ -136,7 +136,11 @@ fn branch(value: ValueRef<'_>) -> Result<ExecutionBranch, RuntimeCatalogError> {
 }
 
 pub(super) fn validate(parts: &super::PlanParts<'_>) -> Result<(), RuntimeCatalogError> {
-    use crate::catalog::runtime::BindingSource;
+    validate_route_service(parts)?;
+    validate_branch_bindings(parts)
+}
+
+fn validate_route_service(parts: &super::PlanParts<'_>) -> Result<(), RuntimeCatalogError> {
     match &parts.routing {
         RequestRouting::S3 if parts.service_name.as_ref() != "s3" => {
             return Err(RuntimeCatalogError::Capability);
@@ -169,6 +173,11 @@ pub(super) fn validate(parts: &super::PlanParts<'_>) -> Result<(), RuntimeCatalo
         }
         _ => {}
     }
+    Ok(())
+}
+
+fn validate_branch_bindings(parts: &super::PlanParts<'_>) -> Result<(), RuntimeCatalogError> {
+    use crate::catalog::runtime::BindingSource;
     for branch in &parts.branches {
         for (index, binding) in branch.bindings.iter().enumerate() {
             let target =
@@ -180,7 +189,7 @@ pub(super) fn validate(parts: &super::PlanParts<'_>) -> Result<(), RuntimeCatalo
                 .bindings
                 .iter()
                 .filter(|base| base.path != binding.path)
-                .map(|binding| binding.path.as_ref())
+                .map(|base| base.path.as_ref())
                 .chain(
                     parts
                         .pagination
@@ -200,7 +209,7 @@ pub(super) fn validate(parts: &super::PlanParts<'_>) -> Result<(), RuntimeCatalo
                         .bindings
                         .iter()
                         .take(index)
-                        .map(|binding| binding.path.as_ref()),
+                        .map(|earlier| earlier.path.as_ref()),
                 );
             if conflicts
                 .into_iter()

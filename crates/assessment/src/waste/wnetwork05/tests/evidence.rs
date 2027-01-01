@@ -99,7 +99,7 @@ fn endpoint_fields() -> Result<NetworkEvidenceFields, Box<dyn std::error::Error>
 }
 
 fn endpoint_scope(snapshot: &SnapshotManifest<'_, '_>) -> NetworkScopeEvidence<'static> {
-    let end_ms = snapshot.finished_at_ms.max(0) as u64;
+    let end_ms = u64::try_from(snapshot.finished_at_ms).unwrap_or_default();
     let start_ms = end_ms.saturating_sub(LOOKBACK_MS);
     NetworkScopeEvidence {
         account: "123456789012",

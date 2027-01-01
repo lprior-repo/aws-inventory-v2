@@ -2509,7 +2509,7 @@ fn exact_source_finding_and_scope_limits_are_accepted() -> Result<(), Box<dyn Er
             observed: 0,
         },
         expected_scopes: ScopeDenominator::Known {
-            expected: MAX_SCOPE_OUTCOMES as u32,
+            expected: u32::try_from(MAX_SCOPE_OUTCOMES)?,
         },
         scope_outcomes: &outcomes,
         source_links: &scope_links,
@@ -2520,7 +2520,7 @@ fn exact_source_finding_and_scope_limits_are_accepted() -> Result<(), Box<dyn Er
     let section = scope_view
         .section("scopes")
         .ok_or("missing bounded scope section")?;
-    assert_eq!(section.unknown_scopes(), MAX_SCOPE_OUTCOMES as u32);
+    assert_eq!(section.unknown_scopes(), u32::try_from(MAX_SCOPE_OUTCOMES)?);
     assert!(!section.coverage_complete());
     assert!(!section.is_green());
     Ok(())

@@ -71,30 +71,36 @@ pub(super) fn decode(bytes: &[u8]) -> Result<DiscoveryContext, ContextError> {
             if context.depth >= MAX_DISCOVERY_FRAMES {
                 return Err(ContextError::Bounds);
             }
-            let ValueRef::Map(map) = entry? else {
-                return Err(ContextError::Invalid);
-            };
-            only(map, &[1, 2, 3, 4, 5, 6, 7])?;
-            let ValueRef::Int(ordinal) = field(map, 3)? else {
-                return Err(ContextError::Invalid);
-            };
-            context.push(
-                DiscoveryFrame {
-                    service: ServiceId::parse(text(map, 1)?)?,
-                    operation: OperationId::parse(text(map, 2)?)?,
-                    ordinal: u32::try_from(ordinal).map_err(|_| ContextError::Invalid)?,
-                    branch: None,
-                    selected: nested(map, 4)?,
-                    response: nested(map, 5)?.into(),
-                    request: nested(map, 6)?.into(),
-                }
-                .with_branch(match map.get_field(FieldId::new(7)?)? {
-                    None => None,
-                    Some(ValueRef::Text(branch)) => Some(branch),
-                    _ => return Err(ContextError::Invalid),
-                })?,
-            )
+            context.push(decode_frame(entry?)?)
         })
+}
+
+fn decode_frame(entry: ValueRef<'_>) -> Result<DiscoveryFrame, ContextError> {
+    let ValueRef::Map(map) = entry else {
+        return Err(ContextError::Invalid);
+    };
+    only(map, &[1, 2, 3, 4, 5, 6, 7])?;
+    let ValueRef::Int(ordinal) = field(map, 3)? else {
+        return Err(ContextError::Invalid);
+    };
+    DiscoveryFrame {
+        service: ServiceId::parse(text(map, 1)?)?,
+        operation: OperationId::parse(text(map, 2)?)?,
+        ordinal: u32::try_from(ordinal).map_err(|_| ContextError::Invalid)?,
+        branch: None,
+        selected: nested(map, 4)?,
+        response: nested(map, 5)?.into(),
+        request: nested(map, 6)?.into(),
+    }
+    .with_branch(decode_branch(map)?)
+}
+
+fn decode_branch(map: MapRef<'_>) -> Result<Option<&str>, ContextError> {
+    match map.get_field(FieldId::new(7)?)? {
+        None => Ok(None),
+        Some(ValueRef::Text(branch)) => Ok(Some(branch)),
+        _ => Err(ContextError::Invalid),
+    }
 }
 
 fn field(map: MapRef<'_>, id: u32) -> Result<ValueRef<'_>, ContextError> {

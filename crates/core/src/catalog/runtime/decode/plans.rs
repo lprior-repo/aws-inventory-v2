@@ -6,7 +6,7 @@ mod metadata_fields;
 #[cfg(test)]
 #[path = "plans/pagination_tests.rs"]
 mod pagination_tests;
-use metadata_fields::*;
+use metadata_fields::{endpoint, protocol, purpose, review};
 mod binding_alternatives;
 mod bindings;
 mod bounds;

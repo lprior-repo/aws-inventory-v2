@@ -777,6 +777,7 @@ mod tests {
     const LOOKBACK_HOURS: i128 = super::LOOKBACK_HOURS;
 
     fn bedrock(spend: i128, usage: Option<i128>) -> MlEvidence {
+        let window_end = u64::try_from(1 + LOOKBACK_HOURS).ok();
         MlEvidence {
             kind: MlKind::BedrockProvisionedThroughput,
             deployed_resource_digest: Some([7; 32]),
@@ -785,9 +786,9 @@ mod tests {
             usage_deployed_resource_digest: Some([7; 32]),
             usage_lookback_hours: Some(LOOKBACK_HOURS),
             usage_window_start: Some(1),
-            usage_window_end: Some(1 + LOOKBACK_HOURS as u64),
+            usage_window_end: window_end,
             spend_window_start: Some(1),
-            spend_window_end: Some(1 + LOOKBACK_HOURS as u64),
+            spend_window_end: window_end,
             lookback_hours: Some(LOOKBACK_HOURS),
             provisioned_unit_hours: Some(1),
             reserved_or_dr_capacity: Some(false),

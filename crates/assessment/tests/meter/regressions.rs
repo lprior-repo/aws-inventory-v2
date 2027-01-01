@@ -1160,10 +1160,10 @@ fn series_and_point_count_limits_are_enforced() -> Result<(), Box<dyn Error>> {
         Err(MeterError::SeriesCount(65))
     ));
 
-    let many_points = (0..513usize)
+    let many_points = (0..513u32)
         .map(|index| Sample {
-            timestamp_ms: FIX_START_MS + (index as i64 % 4) * FIX_BUCKET_MS,
-            value: index as f64,
+            timestamp_ms: FIX_START_MS + (i64::from(index) % 4) * FIX_BUCKET_MS,
+            value: f64::from(index),
         })
         .collect::<Vec<_>>();
     assert!(matches!(

@@ -1,4 +1,4 @@
-use super::*;
+use super::{BindingSource, ConsumerIndexError, Dependency, MAX_SOURCE_DEPTH, Producer};
 
 pub(super) fn dependency(source: &BindingSource) -> Result<Dependency<'_>, ConsumerIndexError> {
     let leaf = std::iter::successors(Some(source), |source| match source {

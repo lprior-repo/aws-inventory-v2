@@ -23,110 +23,7 @@ pub(super) fn validate(
     let mut pending = Vec::new();
     for (child_index, child) in plans.iter().enumerate() {
         validate_alternative_sets(child)?;
-        for binding in child.all_bindings() {
-            if let BindingSource::Alternatives(alternatives) = base(&binding.source) {
-                validate_alternatives(
-                    plans,
-                    child_index,
-                    child,
-                    binding,
-                    alternatives,
-                    &parent_index,
-                )?;
-                continue;
-            }
-            let (service, operation, source, path) = match base(&binding.source) {
-                BindingSource::Operation {
-                    service,
-                    operation,
-                    path,
-                }
-                | BindingSource::OperationArn {
-                    service,
-                    operation,
-                    path,
-                    ..
-                }
-                | BindingSource::OperationUrl {
-                    service,
-                    operation,
-                    path,
-                    ..
-                } => (service, operation, ContextSource::SelectedItem, path),
-                BindingSource::Context {
-                    service,
-                    operation,
-                    source,
-                    path,
-                } => (service, operation, *source, path),
-                BindingSource::ContextFromBranch {
-                    service,
-                    operation,
-                    source,
-                    path,
-                    branch,
-                } => {
-                    let parent = plans
-                        .get(parent_index(service, operation)?)
-                        .ok_or(RuntimeCatalogError::Capability)?;
-                    if !parent
-                        .branches()
-                        .iter()
-                        .any(|stage| stage.discriminator.as_str() == branch.as_ref())
-                    {
-                        return Err(RuntimeCatalogError::Capability);
-                    }
-                    (service, operation, *source, path)
-                }
-                BindingSource::ParentIdentity { .. } => {
-                    return Err(RuntimeCatalogError::Capability);
-                }
-                _ => continue,
-            };
-            let index = parent_index(service, operation)?;
-            if index == child_index
-                && !matches!(
-                    base(&binding.source),
-                    BindingSource::ContextFromBranch { .. }
-                )
-            {
-                return Err(RuntimeCatalogError::Capability);
-            }
-            let parent = plans.get(index).ok_or(RuntimeCatalogError::Capability)?;
-            require_projection(parent, source, path)?;
-            let source_kind = tags::target_kind(parent.service(), target(parent, source, path)?)?;
-            let destination =
-                tags::resolve(child.service(), child.operation().input()?, &binding.path)?;
-            let destination_kind = tags::target_kind(child.service(), destination)?;
-            let transformed_filter = matches!(
-                binding.source,
-                BindingSource::Transformed {
-                    transform: crate::catalog::runtime::BindingTransform::FilterList { .. },
-                    ..
-                }
-            );
-            if !compatible(source_kind, destination_kind) && !transformed_filter {
-                return Err(RuntimeCatalogError::Capability);
-            }
-            let transformed_text = matches!(
-                binding.source,
-                BindingSource::Transformed {
-                    transform: crate::catalog::runtime::BindingTransform::StripPrefix(_),
-                    ..
-                }
-            );
-            if (matches!(
-                base(&binding.source),
-                BindingSource::OperationArn { .. } | BindingSource::OperationUrl { .. }
-            ) || transformed_text)
-                && (!validation::text_kind(source_kind) || !validation::text_kind(destination_kind))
-            {
-                return Err(RuntimeCatalogError::Capability);
-            }
-            if transformed_filter && !validation::text_kind(source_kind) {
-                return Err(RuntimeCatalogError::Capability);
-            }
-        }
+        validate_bindings(plans, child_index, child, &parent_index)?;
         identity_fields(child.identity(), &mut |field| {
             let IdentityFieldPlan::Context {
                 service,
@@ -166,6 +63,152 @@ pub(super) fn validate(
             }
             Ok(())
         })?;
+    }
+    Ok(())
+}
+
+fn validate_bindings(
+    plans: &[CallablePlan<'_>],
+    child_index: usize,
+    child: &CallablePlan<'_>,
+    parent_index: &impl Fn(&str, &str) -> Result<usize, RuntimeCatalogError>,
+) -> Result<(), RuntimeCatalogError> {
+    for binding in child.all_bindings() {
+        if let BindingSource::Alternatives(alternatives) = base(&binding.source) {
+            validate_alternatives(
+                plans,
+                child_index,
+                child,
+                binding,
+                alternatives,
+                parent_index,
+            )?;
+            continue;
+        }
+        let Some(input) = binding_input(plans, base(&binding.source), parent_index)? else {
+            continue;
+        };
+        let index = parent_index(input.service, input.operation)?;
+        if index == child_index
+            && !matches!(
+                base(&binding.source),
+                BindingSource::ContextFromBranch { .. }
+            )
+        {
+            return Err(RuntimeCatalogError::Capability);
+        }
+        let parent = plans.get(index).ok_or(RuntimeCatalogError::Capability)?;
+        validate_projection(parent, child, binding, input.source, input.path)?;
+    }
+    Ok(())
+}
+
+struct BindingInput<'a> {
+    service: &'a str,
+    operation: &'a str,
+    source: ContextSource,
+    path: &'a [FieldId],
+}
+
+fn binding_input<'a>(
+    plans: &[CallablePlan<'_>],
+    origin: &'a BindingSource,
+    parent_index: &impl Fn(&str, &str) -> Result<usize, RuntimeCatalogError>,
+) -> Result<Option<BindingInput<'a>>, RuntimeCatalogError> {
+    let (service, operation, source, path) = match origin {
+        BindingSource::Operation {
+            service,
+            operation,
+            path,
+        }
+        | BindingSource::OperationArn {
+            service,
+            operation,
+            path,
+            ..
+        }
+        | BindingSource::OperationUrl {
+            service,
+            operation,
+            path,
+            ..
+        } => (service, operation, ContextSource::SelectedItem, path),
+        BindingSource::Context {
+            service,
+            operation,
+            source,
+            path,
+        } => (service, operation, *source, path),
+        BindingSource::ContextFromBranch {
+            service,
+            operation,
+            source,
+            path,
+            branch,
+        } => {
+            let parent = plans
+                .get(parent_index(service, operation)?)
+                .ok_or(RuntimeCatalogError::Capability)?;
+            if !parent
+                .branches()
+                .iter()
+                .any(|stage| stage.discriminator.as_str() == branch.as_ref())
+            {
+                return Err(RuntimeCatalogError::Capability);
+            }
+            (service, operation, *source, path)
+        }
+        BindingSource::ParentIdentity { .. } => {
+            return Err(RuntimeCatalogError::Capability);
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(BindingInput {
+        service,
+        operation,
+        source,
+        path,
+    }))
+}
+
+fn validate_projection(
+    parent: &CallablePlan<'_>,
+    child: &CallablePlan<'_>,
+    binding: &crate::catalog::runtime::BindingPlan,
+    source: ContextSource,
+    path: &[FieldId],
+) -> Result<(), RuntimeCatalogError> {
+    require_projection(parent, source, path)?;
+    let source_kind = tags::target_kind(parent.service(), target(parent, source, path)?)?;
+    let destination = tags::resolve(child.service(), child.operation().input()?, &binding.path)?;
+    let destination_kind = tags::target_kind(child.service(), destination)?;
+    let transformed_filter = matches!(
+        binding.source,
+        BindingSource::Transformed {
+            transform: crate::catalog::runtime::BindingTransform::FilterList { .. },
+            ..
+        }
+    );
+    if !compatible(source_kind, destination_kind) && !transformed_filter {
+        return Err(RuntimeCatalogError::Capability);
+    }
+    let transformed_text = matches!(
+        binding.source,
+        BindingSource::Transformed {
+            transform: crate::catalog::runtime::BindingTransform::StripPrefix(_),
+            ..
+        }
+    );
+    if (matches!(
+        base(&binding.source),
+        BindingSource::OperationArn { .. } | BindingSource::OperationUrl { .. }
+    ) || transformed_text)
+        && (!validation::text_kind(source_kind) || !validation::text_kind(destination_kind))
+    {
+        return Err(RuntimeCatalogError::Capability);
+    }
+    if transformed_filter && !validation::text_kind(source_kind) {
+        return Err(RuntimeCatalogError::Capability);
     }
     Ok(())
 }

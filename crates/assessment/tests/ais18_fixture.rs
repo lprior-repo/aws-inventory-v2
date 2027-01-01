@@ -791,7 +791,7 @@ fn committed_snapshot_with_references_and_state(
     let record_count = u32::try_from(entries.len())?;
     let counts = [
         1,
-        LAMBDA_FUNCTION_OPERATIONS.len() as u32,
+        u32::try_from(LAMBDA_FUNCTION_OPERATIONS.len())?,
         0,
         0,
         edge_count,
