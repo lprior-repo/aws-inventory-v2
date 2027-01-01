@@ -146,12 +146,7 @@ fn relation_target_paths<'a>(
                 )
             })
         })
-        .filter_map(|relation| match &relation.target {
-            crate::kind_map::ReviewedRelationTarget::SelectedOutput(
-                crate::kind_map::ReviewedValuePath::Fields(path),
-            ) => Some(path.as_str()),
-            _ => None,
-        })
+        .filter_map(|relation| selected_field_path(&relation.target))
 }
 
 fn compound_relation_paths<'a>(
@@ -176,10 +171,17 @@ fn compound_relation_paths<'a>(
             })
         })
         .flat_map(|relation| &relation.components)
-        .filter_map(|component| match &component.target {
-            crate::kind_map::ReviewedRelationTarget::SelectedOutput(
-                crate::kind_map::ReviewedValuePath::Fields(path),
-            ) => Some(path.as_str()),
-            _ => None,
-        })
+        .filter_map(|component| selected_field_path(&component.target))
+}
+
+fn selected_field_path(target: &crate::kind_map::ReviewedRelationTarget) -> Option<&str> {
+    use crate::kind_map::{ReviewedRelationTarget, ReviewedValuePath};
+    match target {
+        ReviewedRelationTarget::SelectedOutput(ReviewedValuePath::Fields(path)) => {
+            Some(path.as_str())
+        }
+        ReviewedRelationTarget::SelectedOutput(ReviewedValuePath::RootText)
+        | ReviewedRelationTarget::BoundContext(_)
+        | ReviewedRelationTarget::CanonicalId => None,
+    }
 }

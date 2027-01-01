@@ -1,5 +1,6 @@
-use super::*;
+use super::{App, DataWorker, Filter, ResourceTable, ViewMode};
 use crate::chrome::FACET_CONTROLS;
+use makepad_widgets::{Animate, CheckBoxWidgetRefExt, Cx, LiveId, TextInputWidgetRefExt, ids};
 
 impl App {
     pub(super) fn request_page(&mut self, cx: &mut Cx) {

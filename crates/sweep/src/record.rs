@@ -157,7 +157,13 @@ fn item_view(value: ValueRef<'_>) -> Result<RecordView<'_>, SweepError> {
         ValueRef::List(_) => Err(SweepError::Operation(
             "enumeration item is neither a structure nor a scalar",
         )),
-        scalar => Ok(scalar_record(scalar)?.into()),
+        ValueRef::Null
+        | ValueRef::Bool(_)
+        | ValueRef::Int(_)
+        | ValueRef::Float(_)
+        | ValueRef::Text(_)
+        | ValueRef::Bytes(_)
+        | ValueRef::Time(_) => Ok(scalar_record(value)?.into()),
     }
 }
 
@@ -338,7 +344,12 @@ fn value_text(value: ValueRef<'_>) -> Result<Cow<'_, str>, SweepError> {
         ValueRef::Text(text) => Ok(Cow::Borrowed(text)),
         ValueRef::Int(int_value) => Ok(Cow::Owned(int_value.to_string())),
         ValueRef::Bool(bool_value) => Ok(Cow::Borrowed(if bool_value { "true" } else { "false" })),
-        _ => Err(SweepError::Operation(
+        ValueRef::Null
+        | ValueRef::Float(_)
+        | ValueRef::Bytes(_)
+        | ValueRef::Time(_)
+        | ValueRef::List(_)
+        | ValueRef::Map(_) => Err(SweepError::Operation(
             "modeled identity must be text, integer, or boolean",
         )),
     }

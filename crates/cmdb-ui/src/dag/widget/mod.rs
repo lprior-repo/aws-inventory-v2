@@ -12,7 +12,14 @@ mod relation_labels;
 pub(crate) mod segment;
 pub(crate) mod text_fit;
 
-use makepad_widgets::*;
+use makepad_widgets::{
+    Apply, Area, Cx, Cx2d, DVec2, DrawAffineQuad, DrawQuad, DrawStep, DrawStepApi, DrawText, Event,
+    Layout, LiveId, NextFrame, Rect, Scope, Script, ScriptApply, ScriptDeriveMarker, ScriptHook,
+    ScriptMod, ScriptNew, ScriptObject, ScriptObjectRef, ScriptTypeId, ScriptTypeProps,
+    ScriptValue, ScriptVm, ScriptVmCx, Size, Vec2f, Vec4f, Walk, Widget, WidgetNode, WidgetRef,
+    WidgetRegister, WidgetUid, live_id, register_widget, script_proto_build_c, script_proto_inner,
+    script_type_check_c, vec2,
+};
 
 use crate::data::Graph as DataGraph;
 use crate::explore::canvas::Marks;
@@ -27,7 +34,7 @@ use focus::Focus;
 
 const PAN_KEEP: f64 = 48.0;
 
-script_mod! {
+makepad_widgets::script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 

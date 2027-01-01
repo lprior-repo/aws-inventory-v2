@@ -132,10 +132,10 @@ fn call(call: &Call, env: &Bindings, depth: usize, steps: &mut usize) -> Result<
 }
 
 fn string(value: Value) -> Result<String, Fault> {
-    match value {
-        Value::String(s) => Ok(s),
-        _ => Err(Fault::Arguments("expected string".into())),
-    }
+    let Value::String(text) = value else {
+        return Err(Fault::Arguments("expected string".into()));
+    };
+    Ok(text)
 }
 
 fn bind_parameter(

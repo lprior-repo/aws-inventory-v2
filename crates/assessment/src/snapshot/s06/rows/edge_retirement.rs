@@ -855,35 +855,36 @@ impl<'a, 'i> EdgeRetirementIndex<'a, 'i> {
         drain: u64,
         pending: &mut u64,
     ) -> bool {
-        self.resource_sources(resource).is_some_and(|sources| {
-            sources.iter().any(|source| {
-                let Some(((scope, index), history)) =
-                    self.scope(source.row.scope).zip(source.chronology.as_ref())
-                else {
-                    return false;
-                };
-                if source.row.parent_identity.as_ref() != Some(identity)
-                    || scope.account != identity.account
-                    || !history.live_at(drain)
-                {
-                    return false;
-                }
-                if history.seen == drain
-                    || !index
-                        .outcome(sweep)
-                        .is_some_and(|outcome| outcome.is_authoritative_completion(sweep))
-                {
-                    return true;
-                }
-                if source.row.evidence.completed_sweeps.first().copied() != Some(sweep) {
-                    return false;
-                }
-                if scope.parent.is_none() {
-                    return true;
-                }
-                *pending |= scope.parent_bit;
-                false
-            })
+        let Some(sources) = self.resource_sources(resource) else {
+            return false;
+        };
+        sources.iter().any(|source| {
+            let Some(((scope, index), history)) =
+                self.scope(source.row.scope).zip(source.chronology.as_ref())
+            else {
+                return false;
+            };
+            if source.row.parent_identity.as_ref() != Some(identity)
+                || scope.account != identity.account
+                || !history.live_at(drain)
+            {
+                return false;
+            }
+            if history.seen == drain
+                || !index
+                    .outcome(sweep)
+                    .is_some_and(|outcome| outcome.is_authoritative_completion(sweep))
+            {
+                return true;
+            }
+            if source.row.evidence.completed_sweeps.first().copied() != Some(sweep) {
+                return false;
+            }
+            if scope.parent.is_none() {
+                return true;
+            }
+            *pending |= scope.parent_bit;
+            false
         })
     }
 

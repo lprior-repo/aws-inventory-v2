@@ -117,13 +117,22 @@ fn evaluate<'a>(
         RowPredicatePlan::Absent(operand) => match read(operand.source, &operand.path)? {
             None => Ok(true),
             Some(value) => {
-                typed(value, operand.value_type)?;
+                typed(&value, operand.value_type)?;
                 Ok(false)
             }
         },
         RowPredicatePlan::BooleanEquals { operand, value } => boolean(operand, *value, read),
-        RowPredicatePlan::StringNotIn { operand, values } => string_not_in(operand, values, read),
-        RowPredicatePlan::StringIn { operand, values } => string_in(operand, values, read),
+        RowPredicatePlan::StringNotIn { operand, values }
+        | RowPredicatePlan::StringIn { operand, values } => {
+            let Some(actual) = read(operand.source, &operand.path)? else {
+                return Ok(false);
+            };
+            let ValueRef::Text(text) = actual else {
+                return Err(SweepError::Operation(INVALID_TYPE));
+            };
+            let found = values.iter().any(|value| value.as_ref() == text);
+            Ok(found == matches!(predicate, RowPredicatePlan::StringIn { .. }))
+        }
         RowPredicatePlan::SelectedRequestEquals {
             selected,
             request,
@@ -133,37 +142,7 @@ fn evaluate<'a>(
     }
 }
 
-fn string_not_in<'a>(
-    operand: &inventory_core::catalog::runtime::RowOperandPlan,
-    values: &[Box<str>],
-    read: &impl Fn(ContextSource, &[FieldId]) -> Result<Option<ValueRef<'a>>, SweepError>,
-) -> Result<bool, SweepError> {
-    let Some(actual) = read(operand.source, &operand.path)? else {
-        return Ok(false);
-    };
-    typed(actual, RowValueType::String)?;
-    match actual {
-        ValueRef::Text(text_actual) => {
-            Ok(!values.iter().any(|value| value.as_ref() == text_actual))
-        }
-        _ => Err(SweepError::Operation("row policy string has invalid type")),
-    }
-}
-
-fn string_in<'a>(
-    operand: &inventory_core::catalog::runtime::RowOperandPlan,
-    values: &[Box<str>],
-    read: &impl Fn(ContextSource, &[FieldId]) -> Result<Option<ValueRef<'a>>, SweepError>,
-) -> Result<bool, SweepError> {
-    let Some(actual) = read(operand.source, &operand.path)? else {
-        return Ok(false);
-    };
-    typed(actual, RowValueType::String)?;
-    match actual {
-        ValueRef::Text(text_actual) => Ok(values.iter().any(|value| value.as_ref() == text_actual)),
-        _ => Err(SweepError::Operation("row policy string has invalid type")),
-    }
-}
+const INVALID_TYPE: &str = "row policy value is null or has invalid modeled type";
 
 fn boolean<'a>(
     operand: &inventory_core::catalog::runtime::RowOperandPlan,
@@ -172,11 +151,10 @@ fn boolean<'a>(
 ) -> Result<bool, SweepError> {
     let actual = read(operand.source, &operand.path)?
         .ok_or(SweepError::Operation("row policy boolean is absent"))?;
-    typed(actual, RowValueType::Boolean)?;
-    match actual {
-        ValueRef::Bool(bool_actual) => Ok(bool_actual == expected),
-        _ => Err(SweepError::Operation("row policy boolean has invalid type")),
-    }
+    let ValueRef::Bool(value) = actual else {
+        return Err(SweepError::Operation(INVALID_TYPE));
+    };
+    Ok(value == expected)
 }
 
 fn selected_equals<'a>(
@@ -188,31 +166,29 @@ fn selected_equals<'a>(
 ) -> Result<bool, SweepError> {
     let resolved_request = read(ContextSource::Request, request)?
         .ok_or(SweepError::Operation("row policy request parent is absent"))?;
-    typed(resolved_request, value_type)?;
+    typed(&resolved_request, value_type)?;
     match read(ContextSource::SelectedItem, selected)? {
         None if missing == MissingSelected::AllowAbsent => Ok(true),
         None => Err(SweepError::Operation(
             "row policy returned parent is absent",
         )),
         Some(present_selected) => {
-            typed(present_selected, value_type)?;
-            equal(present_selected, resolved_request)
+            typed(&present_selected, value_type)?;
+            equal(&present_selected, &resolved_request)
         }
     }
 }
 
-fn typed(value: ValueRef<'_>, kind: RowValueType) -> Result<(), SweepError> {
+fn typed(value: &ValueRef<'_>, kind: RowValueType) -> Result<(), SweepError> {
     match (kind, value) {
         (RowValueType::String, ValueRef::Text(_))
         | (RowValueType::Boolean, ValueRef::Bool(_))
         | (RowValueType::Structure, ValueRef::Map(_)) => Ok(()),
-        _ => Err(SweepError::Operation(
-            "row policy value is null or has invalid modeled type",
-        )),
+        _ => Err(SweepError::Operation(INVALID_TYPE)),
     }
 }
 
-fn equal(selected: ValueRef<'_>, request: ValueRef<'_>) -> Result<bool, SweepError> {
+fn equal(selected: &ValueRef<'_>, request: &ValueRef<'_>) -> Result<bool, SweepError> {
     match (selected, request) {
         (ValueRef::Text(left), ValueRef::Text(right)) => Ok(left == right),
         _ => Err(SweepError::Operation(

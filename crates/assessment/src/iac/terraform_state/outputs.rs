@@ -113,6 +113,15 @@ struct Schema<'a> {
     elements: Vec<CtyType<'a>>,
 }
 
+fn accept_signature(resolved: &mut Vec<u8>, current: &mut Vec<u8>, found: &mut bool) -> bool {
+    if *found {
+        return resolved.as_slice() == current.as_slice();
+    }
+    std::mem::swap(resolved, current);
+    *found = true;
+    true
+}
+
 impl<'a> Schema<'a> {
     fn compile(&mut self, descriptor: &'a Value<'_>, depth: usize) -> Option<CtyType<'a>> {
         let next = depth.checked_sub(1)?;
@@ -131,25 +140,17 @@ impl<'a> Schema<'a> {
 
     fn compile_composite(&mut self, parts: &'a [Value<'_>], depth: usize) -> Option<CtyType<'a>> {
         match parts {
-            [Value::String(kind), element] if matches!(kind.as_ref(), "list" | "set") => {
-                let inner_kind = if kind == "list" {
-                    SequenceKind::List
-                } else {
-                    SequenceKind::Set
-                };
-                self.compile_element(element, depth)
-                    .map(|sequence_element| CtyType::Sequence(inner_kind, sequence_element))
-            }
+            [Value::String(kind), element] if kind == "list" => self
+                .compile_element(element, depth)
+                .map(|index| CtyType::Sequence(SequenceKind::List, index)),
+            [Value::String(kind), element] if kind == "set" => self
+                .compile_element(element, depth)
+                .map(|index| CtyType::Sequence(SequenceKind::Set, index)),
             [Value::String(kind), element] if kind == "map" => {
                 self.compile_element(element, depth).map(CtyType::Map)
             }
             [Value::String(kind), Value::Array(types)] if kind == "tuple" => {
-                let mut compiled = Vec::new();
-                compiled.try_reserve_exact(types.len()).ok()?;
-                for ty in types {
-                    compiled.push(self.compile(ty, depth)?);
-                }
-                Some(CtyType::Tuple(compiled))
+                self.compile_tuple(types, depth)
             }
             [Value::String(kind), Value::Object(types)] if kind == "object" => {
                 self.compile_object(types, &[], depth).map(CtyType::Object)
@@ -163,6 +164,17 @@ impl<'a> Schema<'a> {
                 .map(CtyType::Object),
             _ => None,
         }
+    }
+
+    fn compile_tuple(&mut self, types: &'a [Value<'_>], depth: usize) -> Option<CtyType<'a>> {
+        let mut compiled = Vec::new();
+        if compiled.try_reserve_exact(types.len()).is_err() {
+            return None;
+        }
+        for ty in types {
+            compiled.push(self.compile(ty, depth)?);
+        }
+        Some(CtyType::Tuple(compiled))
     }
 
     fn compile_element(&mut self, element: &'a Value<'_>, depth: usize) -> Option<usize> {
@@ -254,22 +266,14 @@ impl<'a> Schema<'a> {
             if !self.matches(ty, item, depth) {
                 return false;
             }
-            if check_resolved_type && !matches!(item, Value::Null) {
-                current.clear();
-                if !append_type_signature(self, ty, item, depth, &mut current) {
-                    return false;
-                }
-                if found {
-                    if resolved != current {
-                        return false;
-                    }
-                } else {
-                    if resolved.try_reserve(current.len()).is_err() {
-                        return false;
-                    }
-                    resolved.extend_from_slice(&current);
-                    found = true;
-                }
+            if !check_resolved_type || matches!(item, Value::Null) {
+                continue;
+            }
+            current.clear();
+            if !append_type_signature(self, ty, item, depth, &mut current)
+                || !accept_signature(&mut resolved, &mut current, &mut found)
+            {
+                return false;
             }
         }
         true
@@ -476,16 +480,8 @@ fn append_element_signature<'value, 'data: 'value>(
         if !append_type_signature(schema, element, item, depth, &mut current) {
             return false;
         }
-        if found {
-            if resolved != current {
-                return false;
-            }
-        } else {
-            if resolved.try_reserve(current.len()).is_err() {
-                return false;
-            }
-            resolved.extend_from_slice(&current);
-            found = true;
+        if !accept_signature(&mut resolved, &mut current, &mut found) {
+            return false;
         }
     }
     if found {

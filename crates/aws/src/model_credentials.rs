@@ -119,7 +119,7 @@ impl ProfileCredentials {
     pub fn try_cached(&self) -> Result<Option<aws_credential_types::Credentials>, CredentialError> {
         self.inner
             .cache
-            .read(cache::Now::capture(), |value| value.raw.clone())
+            .read(cache::SystemClock, |value| value.raw.clone())
     }
 
     #[tracing::instrument(level = "trace", skip_all, name = "credentials.resolve")]
@@ -140,16 +140,10 @@ impl ProfileCredentials {
         self.resolve().await
     }
 
-    fn cached_raw(&self) -> Result<Option<aws_credential_types::Credentials>, CredentialError> {
-        self.inner
-            .cache
-            .read(cache::Now::capture(), |value| value.raw.clone())
-    }
-
     #[tracing::instrument(level = "debug", skip_all, name = "credentials.refresh")]
     async fn refresh(&self) -> Result<aws_credential_types::Credentials, CredentialError> {
         let Ok(_admission) = self.inner.admission.try_acquire() else {
-            return self.cached_raw()?.ok_or(CredentialError::Busy);
+            return self.try_cached()?.ok_or(CredentialError::Busy);
         };
         let deadline = Instant::now()
             .checked_add(self.inner.options.resolve_timeout)
@@ -160,7 +154,7 @@ impl ProfileCredentials {
             tokio::select! {
                 biased;
                 () = self.inner.published.notified() => {
-                    if let Some(credentials) = self.cached_raw()? {
+                    if let Some(credentials) = self.try_cached()? {
                         return Ok(Admitted::Published(credentials));
                     }
                     acquire.await
@@ -176,13 +170,13 @@ impl ProfileCredentials {
             Admitted::Published(credentials) => return Ok(credentials),
             Admitted::Leader(permit) => permit,
         };
-        if let Some(credentials) = self.cached_raw()? {
+        if let Some(credentials) = self.try_cached()? {
             return Ok(credentials);
         }
         let loaded = self.fetch(deadline).await;
         let result = self.inner.cache.publish(
             loaded,
-            cache::Now::capture(),
+            cache::SystemClock,
             self.inner.options.failure_backoff,
         );
         self.inner.published.notify_waiters();
@@ -206,7 +200,7 @@ impl ProvideCredentials for ProfileCredentials {
     where
         Self: 'a,
     {
-        match self.cached_raw() {
+        match self.try_cached() {
             Ok(Some(value)) => {
                 aws_credential_types::provider::future::ProvideCredentials::ready(Ok(value))
             }
@@ -222,7 +216,13 @@ impl ProvideCredentials for ProfileCredentials {
     }
 
     fn fallback_on_interrupt(&self) -> Option<aws_credential_types::Credentials> {
-        self.cached_raw().ok().flatten()
+        match self.try_cached() {
+            Ok(cached) => cached,
+            Err(_) => {
+                tracing::debug!("credential cache unavailable during interrupt fallback");
+                None
+            }
+        }
     }
 }
 

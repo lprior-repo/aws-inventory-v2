@@ -86,9 +86,9 @@ fn project_map(
             let replacement = if key != inventory_core::record::KeyRef::Field(*field) {
                 value.to_value()?
             } else if tail.is_empty() {
-                project_leaf(value, projection)?
+                project_leaf(&value, projection)?
             } else {
-                project_child(value, tail, projection)?
+                project_child(&value, tail, projection)?
             };
             Ok((key.to_key(), replacement))
         })
@@ -96,22 +96,53 @@ fn project_map(
         .map(Value::Map)
 }
 
+fn nullable_map<'a>(
+    value: &ValueRef<'a>,
+    error: &'static str,
+) -> Result<Option<MapRef<'a>>, SweepError> {
+    match value {
+        ValueRef::Map(map) => Ok(Some(*map)),
+        ValueRef::Null => Ok(None),
+        ValueRef::Bool(_)
+        | ValueRef::Int(_)
+        | ValueRef::Float(_)
+        | ValueRef::Text(_)
+        | ValueRef::Bytes(_)
+        | ValueRef::Time(_)
+        | ValueRef::List(_) => Err(SweepError::Operation(error)),
+    }
+}
+
+fn nullable_text<'a>(
+    value: &ValueRef<'a>,
+    error: &'static str,
+) -> Result<Option<&'a str>, SweepError> {
+    match value {
+        ValueRef::Text(text) => Ok(Some(*text)),
+        ValueRef::Null => Ok(None),
+        ValueRef::Bool(_)
+        | ValueRef::Int(_)
+        | ValueRef::Float(_)
+        | ValueRef::Map(_)
+        | ValueRef::Bytes(_)
+        | ValueRef::Time(_)
+        | ValueRef::List(_) => Err(SweepError::Operation(error)),
+    }
+}
+
 fn project_child(
-    value: ValueRef<'_>,
+    value: &ValueRef<'_>,
     path: &[FieldId],
     projection: &ResourceProjectionPlan,
 ) -> Result<Value, SweepError> {
-    match value {
-        ValueRef::Map(child) => project_map(child, path, projection),
-        ValueRef::Null => Ok(Value::Null),
-        _ => Err(SweepError::Operation(
-            "projection parent is not a structure",
-        )),
+    match nullable_map(value, "projection parent is not a structure")? {
+        Some(child) => project_map(child, path, projection),
+        None => Ok(Value::Null),
     }
 }
 
 fn project_leaf(
-    value: ValueRef<'_>,
+    value: &ValueRef<'_>,
     projection: &ResourceProjectionPlan,
 ) -> Result<Value, SweepError> {
     match projection {
@@ -121,12 +152,8 @@ fn project_leaf(
     }
 }
 
-fn trust_summary(value: ValueRef<'_>) -> Result<Value, SweepError> {
-    let document = match value {
-        ValueRef::Text(document) => Some(document),
-        ValueRef::Null => None,
-        _ => return Err(SweepError::Operation("trust document is not text")),
-    };
+fn trust_summary(value: &ValueRef<'_>) -> Result<Value, SweepError> {
+    let document = nullable_text(value, "trust document is not text")?;
     let statements = inventory_core::iam_trust::summarize(document)
         .map_err(|_| SweepError::Operation("invalid bounded IAM trust document"))?;
     Ok(Value::Map(
@@ -145,15 +172,15 @@ fn trust_summary(value: ValueRef<'_>) -> Result<Value, SweepError> {
     ))
 }
 
-fn sensitive_map(value: ValueRef<'_>, key: &str) -> Result<Value, SweepError> {
-    match value {
-        ValueRef::Null => Ok(Value::Null),
-        ValueRef::Map(map) => map
+fn sensitive_map(value: &ValueRef<'_>, key: &str) -> Result<Value, SweepError> {
+    match nullable_map(value, "sensitive projection target is not a map")? {
+        None => Ok(Value::Null),
+        Some(map) => map
             .iter()?
             .map(|entry| {
                 let (name, resolved_value) = entry?;
                 let inner_value = if name == inventory_core::record::KeyRef::Name(key) {
-                    digest_value(resolved_value)?
+                    digest_value(&resolved_value)?
                 } else {
                     resolved_value.to_value()?
                 };
@@ -161,23 +188,18 @@ fn sensitive_map(value: ValueRef<'_>, key: &str) -> Result<Value, SweepError> {
             })
             .collect::<Result<_, SweepError>>()
             .map(Value::Map),
-        _ => Err(SweepError::Operation(
-            "sensitive projection target is not a map",
-        )),
     }
 }
 
-fn digest_value(value: ValueRef<'_>) -> Result<Value, SweepError> {
+fn digest_value(value: &ValueRef<'_>) -> Result<Value, SweepError> {
     use std::fmt::Write;
-    let inner_value = match value {
-        ValueRef::Null => return Ok(Value::Null),
-        ValueRef::Text(text_value) if text_value.len() <= 16_384 => text_value,
-        _ => {
-            return Err(SweepError::Operation(
-                "sensitive metadata text exceeds bounds or has invalid shape",
-            ));
-        }
+    const INVALID: &str = "sensitive metadata text exceeds bounds or has invalid shape";
+    let Some(inner_value) = nullable_text(value, INVALID)? else {
+        return Ok(Value::Null);
     };
+    if inner_value.len() > 16_384 {
+        return Err(SweepError::Operation(INVALID));
+    }
     let hash = Sha256::digest(inner_value.as_bytes());
     let mut text = String::with_capacity(71);
     text.push_str("sha256:");
@@ -201,7 +223,7 @@ fn summary_value(value: &serde_json::Value, depth: usize) -> Result<Value, Sweep
             .collect::<Result<_, _>>()
             .map(Value::List),
         serde_json::Value::Object(values) => summary_object(values, depth),
-        _ => Err(SweepError::Operation(
+        serde_json::Value::Number(_) => Err(SweepError::Operation(
             "trust summary contains unsupported scalar",
         )),
     }

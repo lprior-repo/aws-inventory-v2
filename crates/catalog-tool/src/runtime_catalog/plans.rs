@@ -184,8 +184,9 @@ fn payload_hash_header_policy(signing_name: &str, routing: &crate::overlay::Requ
         | crate::overlay::RequestRouting::S3Control
         | crate::overlay::RequestRouting::S3Outposts
         | crate::overlay::RequestRouting::S3ExpressControl => 1,
-        _ if signing_name == "s3" => 1,
-        _ => 0,
+        crate::overlay::RequestRouting::Regional
+        | crate::overlay::RequestRouting::FixedRegion { .. }
+        | crate::overlay::RequestRouting::Discovered { .. } => i64::from(signing_name == "s3"),
     }
 }
 

@@ -57,10 +57,10 @@ pub(super) fn shape(
     service: Service<'_>,
     target: Target,
 ) -> Result<Shape<'_>, RuntimeCatalogCompileError> {
-    match target {
-        Target::Shape(index) => service.shape(index)?.ok_or_else(unsupported),
-        _ => Err(unsupported()),
-    }
+    let Target::Shape(index) = target else {
+        return Err(unsupported());
+    };
+    service.shape(index)?.ok_or_else(unsupported)
 }
 
 pub(super) fn text_bound(

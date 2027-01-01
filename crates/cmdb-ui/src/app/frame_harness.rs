@@ -2,7 +2,7 @@ use super::App;
 use crate::dag::graph::DagGraph;
 use crate::dag::widget::DagView;
 use crate::frame_harness::{FrameHarness, report::Scene};
-use makepad_widgets::*;
+use makepad_widgets::{Cx, Event, LabelWidgetRefExt, LiveId, ids};
 use std::time::Duration;
 
 impl App {

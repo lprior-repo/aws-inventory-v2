@@ -49,9 +49,10 @@ pub enum ProjectionError {
 
 impl From<GraphError> for ProjectionError {
     fn from(error: GraphError) -> Self {
-        match error {
-            GraphError::OwnershipLost => Self::OwnershipLost,
-            _ => Self::Query,
+        if matches!(error, GraphError::OwnershipLost) {
+            Self::OwnershipLost
+        } else {
+            Self::Query
         }
     }
 }
@@ -305,8 +306,9 @@ fn node_row(resource: crate::inventory::ProjectionResource) -> NodeRow {
 }
 
 fn delivery_error(error: StoreError) -> ProjectionError {
-    match error {
-        StoreError::DeliveryBusy => ProjectionError::DeliveryBusy,
-        matched_error => ProjectionError::Store(matched_error),
+    if matches!(error, StoreError::DeliveryBusy) {
+        ProjectionError::DeliveryBusy
+    } else {
+        ProjectionError::Store(error)
     }
 }

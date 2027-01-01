@@ -1,6 +1,6 @@
 mod paging;
 
-use super::*;
+use super::{App, Filter, ResourceTable};
 use crate::dag::graph::DagGraph;
 use crate::dag::widget::{DagEdgeAction, DagOpenAction, DagSelectAction, DagView};
 use crate::data::{RecordClass, Row};
@@ -15,6 +15,10 @@ use crate::ontology::ui::{
 use crate::table::badge_colour;
 use inventory_relationships::neighborhood::{IAM_ROLE, View as KindView};
 use inventory_relationships::tags::TagQuery;
+use makepad_widgets::{
+    Actions, ButtonWidgetRefExt, Cx, LabelWidgetRefExt, LiveId, ScriptApply, ScriptMod,
+    TextInputWidgetRefExt, Vec2d, ViewWidgetRefExt, ids, script_apply_eval,
+};
 use paging::{MEMBERS, TYPES};
 
 fn incomplete_suffix(truncated: bool) -> &'static str {

@@ -74,7 +74,10 @@ pub fn decode_root(
             match &member.binding {
                 Binding::Payload => owned = true,
                 Binding::Document | Binding::Query(_) | Binding::QueryParams => document = true,
-                _ => {}
+                Binding::Label
+                | Binding::Header(_)
+                | Binding::PrefixHeaders(_)
+                | Binding::ResponseCode => {}
             }
             continue;
         }
@@ -92,7 +95,7 @@ pub fn decode_root(
                 document = true;
                 continue;
             }
-            _ => continue,
+            Binding::Label => continue,
         };
         if let Some(present_value) = value {
             fields.insert(Key::Field(member.field), present_value);
@@ -102,7 +105,11 @@ pub fn decode_root(
         let mut body = match context.service.protocol {
             RuntimeProtocol::RestJson1 => json::decode_root(context, operation, response.body)?,
             RuntimeProtocol::RestXml => xml::decode_root(context, operation, response.body)?,
-            _ => return Err(DecodeError::unsupported(shape)),
+            RuntimeProtocol::AwsJson10
+            | RuntimeProtocol::AwsJson11
+            | RuntimeProtocol::RpcV2Cbor
+            | RuntimeProtocol::AwsQuery
+            | RuntimeProtocol::Ec2Query => return Err(DecodeError::unsupported(shape)),
         };
         fields.append(&mut body);
     }
@@ -245,7 +252,16 @@ fn token(target: &ShapeIr, text: &str) -> Result<Value, Fault> {
         ShapeKind::Float => float(primitive::<f32>(text)?),
         ShapeKind::Double => float(primitive::<f64>(text)?),
         ShapeKind::Blob => blob(text)?,
-        _ => return Err(DecodeError::unsupported(target).into()),
+        ShapeKind::Timestamp
+        | ShapeKind::BigInteger
+        | ShapeKind::BigDecimal
+        | ShapeKind::Document
+        | ShapeKind::Unit
+        | ShapeKind::Structure
+        | ShapeKind::Union
+        | ShapeKind::List(_)
+        | ShapeKind::Map(_)
+        | ShapeKind::Other => return Err(DecodeError::unsupported(target).into()),
     })
 }
 
@@ -353,7 +369,23 @@ impl Bound<'_> {
                 .into_iter()
                 .map(integer)
                 .collect(),
-            _ => header_parse::read_many_from_str_bytes::<String>(found)?
+            ShapeKind::Blob
+            | ShapeKind::Boolean
+            | ShapeKind::String
+            | ShapeKind::Byte
+            | ShapeKind::Short
+            | ShapeKind::Float
+            | ShapeKind::Double
+            | ShapeKind::Enum
+            | ShapeKind::BigInteger
+            | ShapeKind::BigDecimal
+            | ShapeKind::Document
+            | ShapeKind::Unit
+            | ShapeKind::Structure
+            | ShapeKind::Union
+            | ShapeKind::List(_)
+            | ShapeKind::Map(_)
+            | ShapeKind::Other => header_parse::read_many_from_str_bytes::<String>(found)?
                 .iter()
                 .map(|text| token(element, text))
                 .collect::<Result<Vec<_>, Fault>>()?,
@@ -384,7 +416,14 @@ impl Bound<'_> {
             ShapeKind::Blob => self.bytes(found)?,
             ShapeKind::Timestamp => self.timestamp(target, found)?,
             ShapeKind::List(list) => self.list(context, list, found)?,
-            _ => return Err(DecodeError::unsupported(target).into()),
+            ShapeKind::BigInteger
+            | ShapeKind::BigDecimal
+            | ShapeKind::Document
+            | ShapeKind::Unit
+            | ShapeKind::Structure
+            | ShapeKind::Union
+            | ShapeKind::Map(_)
+            | ShapeKind::Other => return Err(DecodeError::unsupported(target).into()),
         })
     }
 }
@@ -396,27 +435,34 @@ fn payload(
 ) -> Result<Option<Value>, DecodeError> {
     let target = context.shape(member.target)?;
     if member.streaming || target.streaming {
-        return match target.kind {
-            ShapeKind::Blob => Ok(Some(Value::Bytes(body.to_vec()))),
-            _ => Err(DecodeError::unsupported(target)),
-        };
+        if !matches!(target.kind, ShapeKind::Blob) {
+            return Err(DecodeError::unsupported(target));
+        }
+        return Ok(Some(Value::Bytes(body.to_vec())));
     }
     if body.is_empty() {
         return Ok(None);
     }
-    let legacy = context.service.legacy;
-    match &target.kind {
-        ShapeKind::Blob => Ok(Some(Value::Bytes(body.to_vec()))),
-        ShapeKind::String | ShapeKind::Enum if legacy => std::str::from_utf8(body)
+    if matches!(target.kind, ShapeKind::Blob) {
+        return Ok(Some(Value::Bytes(body.to_vec())));
+    }
+    if context.service.legacy && matches!(target.kind, ShapeKind::String | ShapeKind::Enum) {
+        return std::str::from_utf8(body)
             .map(|text| Some(Value::Text(text.to_owned())))
-            .map_err(|error| DecodeError::malformed(error.to_string())),
-        ShapeKind::String => Ok(Some(Value::Text(
+            .map_err(|error| DecodeError::malformed(error.to_string()));
+    }
+    if matches!(target.kind, ShapeKind::String) {
+        return Ok(Some(Value::Text(
             String::from_utf8_lossy(body).into_owned(),
-        ))),
-        _ => match context.service.protocol {
-            RuntimeProtocol::RestJson1 => json::decode_payload(context, member, body),
-            RuntimeProtocol::RestXml => xml::decode_payload(context, member, body),
-            _ => Err(DecodeError::unsupported(target)),
-        },
+        )));
+    }
+    match context.service.protocol {
+        RuntimeProtocol::RestJson1 => json::decode_payload(context, member, body),
+        RuntimeProtocol::RestXml => xml::decode_payload(context, member, body),
+        RuntimeProtocol::AwsJson10
+        | RuntimeProtocol::AwsJson11
+        | RuntimeProtocol::RpcV2Cbor
+        | RuntimeProtocol::AwsQuery
+        | RuntimeProtocol::Ec2Query => Err(DecodeError::unsupported(target)),
     }
 }

@@ -330,13 +330,19 @@ fn selected_field_uses_member(field: &crate::overlay::IdentityField, member: &st
         | IdentityField::SelectedArn(path)
         | IdentityField::SelectedInteger { path, .. }
         | IdentityField::SelectedStringList { path, .. }
-        | IdentityField::MapValue { path, .. } => member_path_matches(path, member),
-        IdentityField::Context {
+        | IdentityField::MapValue { path, .. }
+        | IdentityField::Context {
             source: crate::overlay::ContextSource::SelectedItem,
             path,
             ..
         } => member_path_matches(path, member),
-        _ => false,
+        IdentityField::Request(_)
+        | IdentityField::RequestArn(_)
+        | IdentityField::RequestInteger { .. }
+        | IdentityField::Context {
+            source: crate::overlay::ContextSource::Request | crate::overlay::ContextSource::Response,
+            ..
+        } => false,
     }
 }
 

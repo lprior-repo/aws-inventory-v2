@@ -40,7 +40,10 @@ pub fn decode_root(
     let document_only = match protocol {
         RuntimeProtocol::RestXml => true,
         RuntimeProtocol::AwsQuery | RuntimeProtocol::Ec2Query => false,
-        _ => return Err(foreign(context.service)),
+        RuntimeProtocol::AwsJson10
+        | RuntimeProtocol::AwsJson11
+        | RuntimeProtocol::RpcV2Cbor
+        | RuntimeProtocol::RestJson1 => return Err(foreign(context.service)),
     };
     let mut fields = BTreeMap::new();
     if !shape
@@ -61,10 +64,14 @@ pub fn decode_root(
             xml.members(shape, &mut root, 0, true, &mut fields)?;
         }
         RuntimeProtocol::AwsQuery => xml.result(operation, shape, &mut root, &mut fields)?,
-        _ => {
+        RuntimeProtocol::Ec2Query => {
             response_root(operation, root.start_el())?;
             xml.members(shape, &mut root, 0, false, &mut fields)?;
         }
+        RuntimeProtocol::AwsJson10
+        | RuntimeProtocol::AwsJson11
+        | RuntimeProtocol::RpcV2Cbor
+        | RuntimeProtocol::RestJson1 => return Err(foreign(context.service)),
     }
     Ok(fields)
 }
@@ -249,26 +256,26 @@ impl<'c, 'a> Xml<'c, 'a> {
         let target = self.context.shape(member.target)?;
         self.context.enter_member(target, depth)?;
         let key = Key::Field(member.field);
-        match &target.kind {
-            ShapeKind::List(list) if member.xml_flattened => {
-                let item = self.element(&list.element, tag, self.context.deeper(depth)?)?;
-                let slot = fields.entry(key).or_insert_with(|| Value::List(Vec::new()));
-                if let Value::List(items) = slot {
-                    items.push(item);
-                }
+        if member.xml_flattened
+            && let ShapeKind::List(list) = &target.kind
+        {
+            let item = self.element(&list.element, tag, self.context.deeper(depth)?)?;
+            let slot = fields.entry(key).or_insert_with(|| Value::List(Vec::new()));
+            if let Value::List(items) = slot {
+                items.push(item);
             }
-            ShapeKind::Map(map) if member.xml_flattened => {
-                let slot = fields
-                    .entry(key)
-                    .or_insert_with(|| Value::Map(BTreeMap::new()));
-                if let Value::Map(entries) = slot {
-                    self.entry(map, tag, depth, entries)?;
-                }
+        } else if member.xml_flattened
+            && let ShapeKind::Map(map) = &target.kind
+        {
+            let slot = fields
+                .entry(key)
+                .or_insert_with(|| Value::Map(BTreeMap::new()));
+            if let Value::Map(entries) = slot {
+                self.entry(map, tag, depth, entries)?;
             }
-            _ => {
-                let value = self.value(target, member.timestamp_format, tag, depth)?;
-                fields.insert(key, value);
-            }
+        } else {
+            let value = self.value(target, member.timestamp_format, tag, depth)?;
+            fields.insert(key, value);
         }
         Ok(())
     }
@@ -301,7 +308,18 @@ impl<'c, 'a> Xml<'c, 'a> {
             | ShapeKind::BigInteger
             | ShapeKind::BigDecimal
             | ShapeKind::Other => Err(DecodeError::unsupported(target)),
-            _ => self.scalar(target, format, try_data(tag).map_err(library)?),
+            ShapeKind::Blob
+            | ShapeKind::Boolean
+            | ShapeKind::String
+            | ShapeKind::Byte
+            | ShapeKind::Short
+            | ShapeKind::Integer
+            | ShapeKind::Long
+            | ShapeKind::Float
+            | ShapeKind::Double
+            | ShapeKind::Timestamp
+            | ShapeKind::Enum
+            | ShapeKind::IntEnum => self.scalar(target, format, try_data(tag).map_err(library)?),
         }
     }
 
@@ -435,7 +453,15 @@ impl<'c, 'a> Xml<'c, 'a> {
             ShapeKind::Double => Value::Float(Float::new(self.float(target, &text)?)),
             ShapeKind::Blob => Value::Bytes(self.blob(&text)?),
             ShapeKind::Timestamp => self.timestamp(target, format, &text)?,
-            _ => return Err(DecodeError::unsupported(target)),
+            ShapeKind::BigInteger
+            | ShapeKind::BigDecimal
+            | ShapeKind::Document
+            | ShapeKind::Unit
+            | ShapeKind::Structure
+            | ShapeKind::Union
+            | ShapeKind::List(_)
+            | ShapeKind::Map(_)
+            | ShapeKind::Other => return Err(DecodeError::unsupported(target)),
         })
     }
 

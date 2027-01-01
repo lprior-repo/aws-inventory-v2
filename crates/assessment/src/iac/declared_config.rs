@@ -251,7 +251,11 @@ impl RawValue {
                 .iter()
                 .try_for_each(|(key, value)| budget.include(value, key.len())),
             RawValueKind::Sensitive(value) => budget.include(value, 0),
-            _ => Err(UnknownReason::ValueLimitExceeded),
+            RawValueKind::Null
+            | RawValueKind::Scalar(_)
+            | RawValueKind::UnsupportedExpression
+            | RawValueKind::UnresolvedExpression(_)
+            | RawValueKind::Invalid(_) => Err(UnknownReason::ValueLimitExceeded),
         };
         match result {
             Ok(()) => budget.finish(kind),
@@ -729,7 +733,7 @@ pub fn normalize_declared_configuration_for_source<'a>(
         Cow::Owned(value) if value.capacity() > MAX_RESOURCE_TYPE_BYTES => {
             value.into_boxed_str().into_string()
         }
-        value => value.into_owned(),
+        value @ (Cow::Owned(_) | Cow::Borrowed(_)) => value.into_owned(),
     };
     normalize_configuration_with_type(inner_resource_type_2, properties)
 }
@@ -972,7 +976,7 @@ fn materialize_property_path(
         {
             path.push(value);
         }
-        value => {
+        value @ (Cow::Owned(_) | Cow::Borrowed(_)) => {
             for segment in value.split('.').map(str::trim) {
                 let mut owned = String::new();
                 owned
@@ -1112,13 +1116,10 @@ fn normalize_sensitive(
 
 fn explicit_null_through_sensitive_wrappers(value: &RawValue) -> bool {
     let mut payload = value;
-    loop {
-        match &payload.kind {
-            RawValueKind::Null => return true,
-            RawValueKind::Sensitive(sensitive_value) => payload = sensitive_value,
-            _ => return false,
-        }
+    while let RawValueKind::Sensitive(inner) = &payload.kind {
+        payload = inner;
     }
+    matches!(&payload.kind, RawValueKind::Null)
 }
 
 fn inspect_raw(value: &RawValue, depth: usize) -> Result<(), UnknownReason> {

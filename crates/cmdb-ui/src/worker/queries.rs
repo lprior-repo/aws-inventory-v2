@@ -1,7 +1,14 @@
 use super::estate::{Deployed, DeploymentRule};
 use super::graph_tasks::{GroupPageRequest, postgres_group_page, scoped_graph_failure};
 use super::projection::apply_resource_row;
-use super::*;
+use super::{
+    Duration, Filter, Graph, GraphNode, PAGE_LIMIT, PageState, Row, WorkerEvent, WorkerSource,
+    WorkerState, database_error, report_timing,
+};
+#[cfg(test)]
+use super::{
+    PortableConfig, PortableDeployment, PortableReadError, RefreshTimeouts, WorkerConfig, setup,
+};
 use cmdb_view::DatabaseSnapshot;
 use inventory_read::model::resource_key;
 

@@ -55,6 +55,16 @@ pub enum RuntimeCatalogCompileError {
 }
 
 impl RuntimeCatalogCompileError {
+    fn with_path_context(self, contextualize: impl FnOnce(Option<String>) -> Self) -> Self {
+        if let Self::Path { path } = self {
+            contextualize(Some(path))
+        } else if matches!(self, Self::Capability) {
+            contextualize(None)
+        } else {
+            self
+        }
+    }
+
     fn path(path: impl Into<String>) -> Self {
         Self::Path { path: path.into() }
     }

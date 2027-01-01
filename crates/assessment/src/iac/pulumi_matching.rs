@@ -324,12 +324,8 @@ fn match_scoped_candidate<'declaration, 'inventory, 'data>(
         )
     });
     let ambiguous = candidate.is_some_and(|inner_candidate| inner_candidate.is_none());
-    let edge = resource.and_then(|inner_resource| {
-        inventory
-            .verified_edges
-            .get(&node_identity(inner_resource))
-            .copied()
-    });
+    let edge = resource
+        .and_then(|inner_resource| inventory.verified_edges.get(&node_identity(inner_resource)));
     let decision = decision::resolve_candidate(
         inventory.scoped_ids.contains(&(account, region, id)),
         exact_identity_matches,
@@ -338,24 +334,26 @@ fn match_scoped_candidate<'declaration, 'inventory, 'data>(
         edge.is_some(),
         graph.coverage() == SnapshotCoverage::Partial,
     );
-    match decision {
-        decision::CandidateDecision::Linked => match (resource, edge) {
-            (Some(present_resource), Some(evidence)) => PulumiResourceMatch::Linked {
-                declaration,
-                inventory_resource: present_resource,
-                evidence,
-            },
-            _ => unresolved(declaration, PulumiUnresolvedReason::UnverifiedEvidence),
-        },
-        matched_decision => unresolved_candidate_decision(declaration, matched_decision),
-    }
+    publish_candidate(declaration, decision, resource, edge)
 }
 
-fn unresolved_candidate_decision<'declaration, 'inventory>(
+fn publish_candidate<'declaration, 'inventory>(
     declaration: &'declaration PulumiResource,
     decision: decision::CandidateDecision,
+    resource: Option<&'inventory ResourceKey>,
+    edge: Option<&EvidenceEdge<'inventory>>,
 ) -> PulumiResourceMatch<'declaration, 'inventory> {
     let reason = match decision {
+        decision::CandidateDecision::Linked => {
+            return match (resource, edge) {
+                (Some(present_resource), Some(evidence)) => PulumiResourceMatch::Linked {
+                    declaration,
+                    inventory_resource: present_resource,
+                    evidence: *evidence,
+                },
+                _ => unresolved(declaration, PulumiUnresolvedReason::UnverifiedEvidence),
+            };
+        }
         decision::CandidateDecision::IncompleteInventory => {
             PulumiUnresolvedReason::IncompleteInventory
         }
@@ -366,9 +364,7 @@ fn unresolved_candidate_decision<'declaration, 'inventory>(
         decision::CandidateDecision::AmbiguousInventoryIdentity => {
             PulumiUnresolvedReason::AmbiguousInventoryIdentity
         }
-        decision::CandidateDecision::Linked | decision::CandidateDecision::UnknownId => {
-            PulumiUnresolvedReason::UnknownId
-        }
+        decision::CandidateDecision::UnknownId => PulumiUnresolvedReason::UnknownId,
     };
     unresolved(declaration, reason)
 }
@@ -417,29 +413,30 @@ fn index_inventory_nodes<'inventory>(
         let Some((service, kind_name)) = service_and_name.split_once("::") else {
             continue;
         };
-        if namespace.eq_ignore_ascii_case("aws") {
-            match typed_nodes.entry((
-                key.account.as_str(),
-                key.region.as_str(),
-                key.id.as_str(),
-                service.to_ascii_lowercase(),
-                kind_name.to_ascii_lowercase(),
-            )) {
-                std::collections::hash_map::Entry::Vacant(entry) => {
-                    entry.insert(Some(key));
-                }
-                std::collections::hash_map::Entry::Occupied(mut entry) => {
-                    let prior = if entry.get().is_some() {
-                        decision::IdentityObservation::Unique
-                    } else {
-                        decision::IdentityObservation::Ambiguous
-                    };
-                    match decision::observe_identity(prior) {
-                        decision::IdentityObservation::Unique => {}
-                        decision::IdentityObservation::Ambiguous => {
-                            let _ = entry.insert(None);
-                        }
-                    };
+        if !namespace.eq_ignore_ascii_case("aws") {
+            continue;
+        }
+        match typed_nodes.entry((
+            key.account.as_str(),
+            key.region.as_str(),
+            key.id.as_str(),
+            service.to_ascii_lowercase(),
+            kind_name.to_ascii_lowercase(),
+        )) {
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                entry.insert(Some(key));
+            }
+            std::collections::hash_map::Entry::Occupied(mut entry) => {
+                let prior = if entry.get().is_some() {
+                    decision::IdentityObservation::Unique
+                } else {
+                    decision::IdentityObservation::Ambiguous
+                };
+                if matches!(
+                    decision::observe_identity(prior),
+                    decision::IdentityObservation::Ambiguous
+                ) {
+                    let _ = entry.insert(None);
                 }
             }
         }
@@ -455,10 +452,10 @@ fn index_verified_edges<'inventory>(
             continue;
         };
         verified_edges
-            .entry(endpoint_identity(edge.from()))
+            .entry(endpoint_identity(&edge.from()))
             .or_insert(edge);
         verified_edges
-            .entry(endpoint_identity(edge.to()))
+            .entry(endpoint_identity(&edge.to()))
             .or_insert(edge);
     }
 }
@@ -472,7 +469,7 @@ fn node_identity(key: &ResourceKey) -> NodeIdentity<'_> {
     )
 }
 
-fn endpoint_identity(endpoint: Endpoint<'_>) -> NodeIdentity<'_> {
+fn endpoint_identity<'a>(endpoint: &Endpoint<'a>) -> NodeIdentity<'a> {
     (
         endpoint.account(),
         endpoint.region(),

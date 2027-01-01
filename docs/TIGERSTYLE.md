@@ -24,19 +24,21 @@ Use the pinned toolchain in `rust-toolchain.toml`. Bootstrap the pinned catalog 
 fresh checkout, following the [repository instructions](../README.md). Then run:
 
 ```sh
+cargo fetch --locked
 moon run :tiger
 moon run :test
 ```
 
-The first command runs formatting, workspace Clippy, the gate's own tests and a second
-Clippy pass for the migration rules. It does **not** run the application test suite. The
-second command uses the PostgreSQL fixture. Run the feature-specific and native suites
+`moon run :tiger` runs formatting, workspace Clippy, the gate's own tests and a second
+Clippy pass for the migration rules. It does **not** run the application test suite.
+`moon run :test` uses the PostgreSQL fixture. Run the feature-specific and native suites
 separately when their paths change. Do not count ignored tests as passes.
 
-The sweep dependency check resolves Cargo metadata offline. On a fresh machine, run
-`cargo fetch --locked` first to cache dependencies for other platforms too. If parallel
-sweep tests exhaust the fixture's PostgreSQL connections (`53300`), rerun the whole
-target with fewer test threads rather than increasing the server limit:
+The sweep dependency check resolves Cargo metadata offline. Fetch once per lockfile
+to cache dependencies for other platforms too. The disposable PostgreSQL fixture uses
+the same limits as Compose: 200 connections and 1,024 locks per transaction. It leaves
+test parallelism unchanged. If a high-concurrency host still exhausts connections
+(`53300`), rerun the entire sweep target with fewer test threads:
 
 ```sh
 cargo run --locked -p inventory-harness --bin inventory-harness -- postgres fixture -- \
@@ -153,10 +155,12 @@ tokens exactly. A repeated malformed token is a page error, not a cycle. Live ca
 publishes no records on failure. Replay can retain successful pages as evidence without
 claiming complete coverage.
 
-The [credential cache](../crates/aws/src/model_credentials/cache.rs) checks freshness
-at publication as well as on reads. Reaching either the monotonic refresh deadline or
-the wall-clock refresh cutoff is enough to reject publication. A cached overload remains
-retryable until the backoff expires, when the next caller can try again.
+The [credential cache](../crates/aws/src/model_credentials/cache.rs) samples both
+clocks after taking the state lock, on reads and at publication. Waiting for the lock
+can consume the last of a credential's lifetime. Reaching either the monotonic deadline
+or the wall-clock refresh cutoff rejects publication. A test clock checks lock ownership
+without sleeping. A cached overload remains retryable until the backoff expires, when
+the next caller can try again.
 
 ### Record and catalog invariants
 

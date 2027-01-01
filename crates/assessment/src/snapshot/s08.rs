@@ -847,7 +847,13 @@ fn verify_baseline(
                     return Err(io::ErrorKind::InvalidData.into());
                 }
             }
-            _ => {
+            SectionKind::Sweep
+            | SectionKind::History
+            | SectionKind::Tags
+            | SectionKind::Edges
+            | SectionKind::Authority
+            | SectionKind::Records
+            | SectionKind::Reserved => {
                 let resolved_section = read_typed_frame(file, *frame, &mut scratch)?;
                 validate_typed_section(resolved_section, reader_partition(partition))
                     .map_err(invalid_baseline)?;

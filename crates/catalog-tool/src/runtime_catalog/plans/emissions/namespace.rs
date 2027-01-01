@@ -17,7 +17,9 @@ pub(super) fn validate(
         Identity::Choice(IdentityChoice::Discriminated(branches)) => {
             branches.iter().any(|branch| leaf(&branch.identity))
         }
-        _ => false,
+        Identity::Arn(_) | Identity::Template(_) | Identity::Key(_) | Identity::MapArn { .. } => {
+            false
+        }
     };
     if ambiguous {
         Err(RuntimeCatalogCompileError::path(

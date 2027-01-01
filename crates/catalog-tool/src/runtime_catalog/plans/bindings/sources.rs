@@ -1,126 +1,156 @@
 use super::*;
-
-type ResourceParts<'a> = (
-    i64,
-    &'a OperationName,
-    &'a MemberPath,
-    [Option<(u32, Value)>; 2],
-);
-type BranchParts<'a> = (&'a OperationName, &'a str, &'a MemberPath);
+use crate::overlay::{ArnResourceKind, UrlResourceKind};
+use crate::runtime_catalog::ServiceIndex;
 
 pub(super) fn encode(
     service: &str,
     target: &MemberPath,
     binding: &Binding,
-    services: &super::super::super::ServiceIndex<'_>,
+    services: &ServiceIndex<'_>,
 ) -> Result<Value, RuntimeCatalogCompileError> {
-    match binding {
-        Binding::From { operation, path } => {
-            operation_binding(service, target, operation, path, 4, services)
-        }
-        Binding::FromService {
-            service: next_service,
-            operation,
-            path,
-        } => operation_binding(next_service, target, operation, path, 4, services),
-        Binding::Context { .. } => context_binding(service, target, binding, services),
-        _ => branch_or_resource(service, target, binding, services),
-    }
-}
-
-fn context_binding(
-    service: &str,
-    target: &MemberPath,
-    binding: &Binding,
-    services: &super::super::super::ServiceIndex<'_>,
-) -> Result<Value, RuntimeCatalogCompileError> {
-    let Binding::Context {
-        operation,
-        source,
-        path,
-    } = binding
-    else {
-        return Err(path_error(target));
-    };
-    operation_binding(
+    Encoder {
         service,
         target,
-        operation,
-        path,
-        selection::source_tag(*source),
         services,
-    )
+    }
+    .encode(binding)
 }
 
-fn branch_or_resource(
-    service: &str,
-    target: &MemberPath,
-    binding: &Binding,
-    services: &super::super::super::ServiceIndex<'_>,
-) -> Result<Value, RuntimeCatalogCompileError> {
-    if let Some((operation, branch, path)) = branch_parts(binding) {
-        let source = match binding {
-            Binding::ContextFromBranch { source, .. } => *source,
-            _ => ContextSource::SelectedItem,
+struct Encoder<'a, 'catalog> {
+    service: &'a str,
+    target: &'a MemberPath,
+    services: &'a ServiceIndex<'catalog>,
+}
+
+impl Encoder<'_, '_> {
+    fn encode(&self, binding: &Binding) -> Result<Value, RuntimeCatalogCompileError> {
+        match binding {
+            Binding::Account => self.constant(0),
+            Binding::AccountList => self.constant(14),
+            Binding::Region => self.constant(1),
+            Binding::RegionList => self.constant(11),
+            Binding::FromAny(alternatives) => {
+                binding_alternatives::encode(self.service, self.target, alternatives, self.services)
+            }
+            Binding::From { operation, path } => self.operation(self.service, operation, path, 4),
+            Binding::FromService {
+                service,
+                operation,
+                path,
+            } => self.operation(service, operation, path, 4),
+            Binding::Context {
+                operation,
+                source,
+                path,
+            } => {
+                let tag = selection::source_tag(*source);
+                self.operation(self.service, operation, path, tag)
+            }
+            Binding::FromBranch {
+                operation,
+                branch,
+                path,
+            } => self.branch(operation, branch, ContextSource::SelectedItem, path),
+            Binding::ContextFromBranch {
+                operation,
+                branch,
+                source,
+                path,
+            } => self.branch(operation, branch, *source, path),
+            Binding::FromArn {
+                operation,
+                path,
+                arn_service,
+                resource_kind,
+            } => self.arn(operation, path, arn_service, *resource_kind),
+            Binding::FromUrl {
+                operation,
+                path,
+                resource_kind,
+            } => self.url(operation, path, *resource_kind),
+            Binding::Transformed { .. } => Err(path_error(self.target)),
+        }
+    }
+
+    fn constant(&self, tag: i64) -> Result<Value, RuntimeCatalogCompileError> {
+        binding_record(self.target, tag, nulls(), self.services)
+    }
+
+    fn operation(
+        &self,
+        service: &str,
+        operation: &OperationName,
+        path: &MemberPath,
+        tag: i64,
+    ) -> Result<Value, RuntimeCatalogCompileError> {
+        operation_binding(service, self.target, operation, path, tag, self.services)
+    }
+
+    fn branch(
+        &self,
+        operation: &OperationName,
+        branch: &str,
+        source: ContextSource,
+        path: &MemberPath,
+    ) -> Result<Value, RuntimeCatalogCompileError> {
+        branch_binding(
+            self.service,
+            self.target,
+            operation,
+            branch,
+            source,
+            path,
+            self.services,
+        )
+    }
+
+    fn arn(
+        &self,
+        operation: &OperationName,
+        path: &MemberPath,
+        arn_service: &str,
+        kind: ArnResourceKind,
+    ) -> Result<Value, RuntimeCatalogCompileError> {
+        self.resource(
+            operation,
+            path,
+            8,
+            [
+                (6, Value::Text(arn_service.into())),
+                (7, Value::Int(selection::arn_kind(kind))),
+            ],
+        )
+    }
+
+    fn url(
+        &self,
+        operation: &OperationName,
+        path: &MemberPath,
+        kind: UrlResourceKind,
+    ) -> Result<Value, RuntimeCatalogCompileError> {
+        let tag = match kind {
+            UrlResourceKind::SqsQueue => 0,
         };
-        return branch_binding(service, target, operation, branch, source, path, services);
+        self.resource(operation, path, 10, [(6, Value::Int(tag))])
     }
-    resource_binding(service, target, binding, services)
-}
 
-fn branch_parts(binding: &Binding) -> Option<BranchParts<'_>> {
-    match binding {
-        Binding::FromBranch {
-            operation,
-            branch,
-            path,
-        }
-        | Binding::ContextFromBranch {
-            operation,
-            branch,
-            path,
-            ..
-        } => Some((operation, branch, path)),
-        _ => None,
-    }
-}
-
-pub(super) fn resource_parts<'a>(
-    binding: &'a Binding,
-    target: &MemberPath,
-) -> Result<ResourceParts<'a>, RuntimeCatalogCompileError> {
-    let (tag, operation, path) = match binding {
-        Binding::FromArn {
-            operation, path, ..
-        } => (8, operation, path),
-        Binding::FromUrl {
-            operation, path, ..
-        } => (10, operation, path),
-        _ => return Err(path_error(target)),
-    };
-    let tail = resource_tail(binding).ok_or_else(|| path_error(target))?;
-    Ok((tag, operation, path, tail))
-}
-
-fn resource_tail(binding: &Binding) -> Option<[Option<(u32, Value)>; 2]> {
-    match binding {
-        Binding::FromArn {
-            arn_service,
-            resource_kind,
-            ..
-        } => Some([
-            Some((6, Value::Text(arn_service.clone()))),
-            Some((7, Value::Int(selection::arn_kind(*resource_kind)))),
-        ]),
-        Binding::FromUrl { resource_kind, .. } => {
-            Some([Some((6, Value::Int(url_kind(*resource_kind)))), None])
-        }
-        _ => None,
-    }
-}
-
-fn url_kind(kind: crate::overlay::UrlResourceKind) -> i64 {
-    match kind {
-        crate::overlay::UrlResourceKind::SqsQueue => 0,
+    fn resource(
+        &self,
+        operation: &OperationName,
+        path: &MemberPath,
+        tag: i64,
+        tail: impl IntoIterator<Item = (u32, Value)>,
+    ) -> Result<Value, RuntimeCatalogCompileError> {
+        encode::map(
+            [
+                (1, encode::path(self.services, self.target.as_str())?),
+                (2, Value::Int(tag)),
+                (3, Value::Text(self.service.into())),
+                (4, Value::Text(operation.to_string())),
+                (5, selected_path(self.services, path.as_str())?),
+            ]
+            .into_iter()
+            .chain(tail),
+        )
     }
 }

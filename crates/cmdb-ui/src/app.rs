@@ -1,3 +1,11 @@
+#[cfg(test)]
+use makepad_widgets::{
+    Animate, AppMain, ButtonAction, CheckBoxAction, CheckBoxWidgetRefExt, Cx2d, DrawEvent,
+    DrawList2d, DrawListExt, DrawPass, KeyCode, KeyEvent, KeyModifiers, LabelWidgetRefExt, Layout,
+    MenuAction, MenuLayerWidgetRefExt, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    TextInputAction, TextInputWidgetRefExt, TimerEvent, Vec2d, Vec4f, WidgetActionCxExt, WindowId,
+    WindowWidgetRefExt, dvec2, live_id,
+};
 #[path = "app/actions.rs"]
 mod actions;
 #[path = "app/command_palette.rs"]
@@ -19,9 +27,15 @@ mod tag_map;
 mod tag_schema;
 #[path = "app/workspace.rs"]
 mod workspace;
-use actions::*;
+use actions::{dim_tab, highlight_tab};
 use makepad_widgets::makepad_platform::thread::SignalToUI;
-use makepad_widgets::*;
+use makepad_widgets::{
+    Actions, Apply, Area, ButtonWidgetRefExt, CalloutTooltip, CalloutTooltipOptions, Cx, Event,
+    LiveId, NextFrame, Scope, Script, ScriptApply, ScriptDeriveMarker, ScriptHook, ScriptMod,
+    ScriptNew, ScriptObject, ScriptTypeId, ScriptTypeProps, ScriptValue, ScriptVm, Timer,
+    ViewWidgetRefExt, WidgetRef, ids, script_apply_eval, script_eval, script_proto_build_c,
+    script_proto_inner, script_type_check_c, vec4,
+};
 
 use crate::data::Filter;
 use crate::frame_time::FrameTimeRecorder;

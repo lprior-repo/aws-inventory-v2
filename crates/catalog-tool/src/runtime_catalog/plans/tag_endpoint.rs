@@ -72,10 +72,10 @@ fn parent_value(
             } else {
                 encode::path(services, source_path.as_str())?
             };
-            let origin = match &parent.request {
-                TagEndpointRequest::Context { .. } => 1,
-                _ => 0,
-            };
+            let origin = i64::from(matches!(
+                &parent.request,
+                TagEndpointRequest::Context { .. }
+            ));
             encode::map([
                 (1, encode::field_path(&ids)),
                 (2, source_ids),
@@ -96,7 +96,7 @@ fn selector(
 ) -> Result<Value, RuntimeCatalogCompileError> {
     let path = selector_path(selector);
     let (ids, target) = model_path::resolve(service, root, path.as_str())?;
-    let shape = resolve_shape(service, target, path.as_str())?;
+    let shape = model_path::resolve_shape(service, target, path.as_str())?;
     match selector {
         TagEndpointSelector::Map { .. } if shape.kind()? == "map" => {
             map_selector(service, &shape, ids, path.as_str())
@@ -108,7 +108,9 @@ fn selector(
             ids,
             path.as_str(),
         ),
-        _ => Err(RuntimeCatalogCompileError::path(path.as_str())),
+        TagEndpointSelector::Map { .. } | TagEndpointSelector::List { .. } => {
+            Err(RuntimeCatalogCompileError::path(path.as_str()))
+        }
     }
 }
 
@@ -118,18 +120,6 @@ fn selector_path(selector: &TagEndpointSelector) -> &crate::overlay::MemberPath 
     }
 }
 
-fn resolve_shape<'a>(
-    service: Service<'a>,
-    target: Target,
-    path: &str,
-) -> Result<inventory_core::catalog::Shape<'a>, RuntimeCatalogCompileError> {
-    match target {
-        Target::Shape(index) => service
-            .shape(index)?
-            .ok_or_else(|| RuntimeCatalogCompileError::path(path)),
-        _ => Err(RuntimeCatalogCompileError::path(path)),
-    }
-}
 fn map_selector(
     service: Service<'_>,
     shape: &inventory_core::catalog::Shape<'_>,

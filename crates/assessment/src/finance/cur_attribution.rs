@@ -398,12 +398,13 @@ impl<'catalog> CatalogServiceKindIndex<'catalog> {
             {
                 add_service_alias(&mut mappings, alias, plan.service_name(), plan)?;
             }
-            if let Some(aliases) = crate::finance::resource_identity::canonical_cur_service_aliases(
+            for alias in crate::finance::resource_identity::canonical_cur_service_aliases(
                 plan.service_name(),
-            ) {
-                for alias in aliases {
-                    add_service_alias(&mut mappings, alias, plan.service_name(), plan)?;
-                }
+            )
+            .into_iter()
+            .flatten()
+            {
+                add_service_alias(&mut mappings, alias, plan.service_name(), plan)?;
             }
         }
         for mapping in mappings.values_mut() {

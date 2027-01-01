@@ -110,7 +110,11 @@ fn source_arn_scope(preview: &DeclaredConfigPreview, endpoint: Endpoint<'_>) -> 
         DeclaredIdentityAuthority::TerraformManagedId(id)
         | DeclaredIdentityAuthority::OpenTofuManagedId(id)
         | DeclaredIdentityAuthority::PulumiCustomId(id) => id.as_str(),
-        _ => return SourceArnScope::Absent,
+        DeclaredIdentityAuthority::CloudFormationPhysicalId(_)
+        | DeclaredIdentityAuthority::CdkPhysicalId(_)
+        | DeclaredIdentityAuthority::Missing
+        | DeclaredIdentityAuthority::Invalid
+        | DeclaredIdentityAuthority::NonDeployable => return SourceArnScope::Absent,
     };
     if !id.starts_with("arn:") {
         return SourceArnScope::Absent;

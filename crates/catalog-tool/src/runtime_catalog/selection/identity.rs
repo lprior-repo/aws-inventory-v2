@@ -59,7 +59,9 @@ pub(in crate::runtime_catalog) fn validate(
                 }),
             }
         }
-        _ => Err(RuntimeCatalogCompileError::path("identity")),
+        Identity::Arn(_) | Identity::Template(_) | Identity::Key(_) => {
+            Err(RuntimeCatalogCompileError::path("identity"))
+        }
     }
 }
 fn leaf(

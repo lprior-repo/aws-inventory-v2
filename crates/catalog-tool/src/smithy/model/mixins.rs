@@ -25,18 +25,18 @@ pub(in crate::smithy) fn expand(mut model: ModelFile) -> Result<ModelFile, Strin
     for id in model.shapes.keys() {
         resolve(id, &model, &mut resolved, &mut steps, &mut bytes)?;
     }
-    install_all(&mut model, &resolved, &mut bytes)?;
+    install_all(&mut model, resolved, &mut bytes)?;
     Ok(model)
 }
 
 fn install_all(
     model: &mut ModelFile,
-    resolved: &BTreeMap<String, Resolved>,
+    mut resolved: BTreeMap<String, Resolved>,
     budget: &mut usize,
 ) -> Result<(), String> {
     for (id, shape) in &mut model.shapes {
         let value = resolved
-            .get(id)
+            .remove(id)
             .ok_or_else(|| format!("missing resolution for {id}"))?;
         reserve(budget, value.bytes)?;
         install(id, shape, value)?;
@@ -191,7 +191,9 @@ fn validate_mixin(id: &str, shape: &Shape, source: &Shape, target: &str) -> Resu
 }
 
 fn merge_local(id: &str, shape: &Shape, output: &mut Resolved) -> Result<(), String> {
-    merge_members(&mut output.members, &members(shape))?;
+    if let Some(members) = shape.aggregate_members() {
+        merge_members(&mut output.members, members)?;
+    }
     output.traits.extend(shape.traits.clone());
     exclude_local_traits(shape, &mut output.traits)?;
     if output.members.len() > MAX_MIXIN_STEPS {
@@ -200,13 +202,6 @@ fn merge_local(id: &str, shape: &Shape, output: &mut Resolved) -> Result<(), Str
         ));
     }
     Ok(())
-}
-
-fn members(shape: &Shape) -> BTreeMap<String, Member> {
-    match &shape.kind {
-        ShapeKind::Structure { members } | ShapeKind::Union { members } => members.clone(),
-        _ => BTreeMap::new(),
-    }
 }
 
 fn merge_members(
@@ -260,21 +255,17 @@ fn exclude_local_traits(
     })
 }
 
-fn install(id: &str, shape: &mut Shape, resolved: &Resolved) -> Result<(), String> {
+fn install(id: &str, shape: &mut Shape, resolved: Resolved) -> Result<(), String> {
     if std::mem::discriminant(&shape.kind) != resolved.kind {
         return Err(format!("mixin shape kind differs: {id}"));
     }
     let direct = std::mem::take(&mut shape.traits);
-    shape.traits = resolved.traits.clone();
+    shape.traits = resolved.traits;
     shape.traits.extend(direct);
-    match &mut shape.kind {
-        ShapeKind::Structure { members } | ShapeKind::Union { members } => {
-            *members = resolved.members.clone()
-        }
-        _ if !resolved.members.is_empty() => {
-            return Err(format!("mixin members target non-aggregate shape: {id}"));
-        }
-        _ => {}
+    if let ShapeKind::Structure { members } | ShapeKind::Union { members } = &mut shape.kind {
+        *members = resolved.members;
+    } else if !resolved.members.is_empty() {
+        return Err(format!("mixin members target non-aggregate shape: {id}"));
     }
     shape.mixins.clear();
     Ok(())

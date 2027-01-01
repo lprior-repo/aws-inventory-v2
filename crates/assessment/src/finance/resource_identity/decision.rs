@@ -228,7 +228,25 @@ pub(crate) fn elb_generation(service: CanonicalService) -> Option<ElbGeneration>
     match service {
         CanonicalService::ElasticLoadBalancing => Some(ElbGeneration::Classic),
         CanonicalService::ElasticLoadBalancingV2 => Some(ElbGeneration::V2),
-        _ => None,
+        CanonicalService::Ec2
+        | CanonicalService::S3
+        | CanonicalService::Rds
+        | CanonicalService::DynamoDb
+        | CanonicalService::Lambda
+        | CanonicalService::CloudFront
+        | CanonicalService::Elasticache
+        | CanonicalService::Ecs
+        | CanonicalService::Eks
+        | CanonicalService::CloudWatch
+        | CanonicalService::Redshift
+        | CanonicalService::Kinesis
+        | CanonicalService::Sqs
+        | CanonicalService::Sns
+        | CanonicalService::Efs
+        | CanonicalService::Fsx
+        | CanonicalService::Glue
+        | CanonicalService::Route53
+        | CanonicalService::OpenSearch => None,
     }
 }
 

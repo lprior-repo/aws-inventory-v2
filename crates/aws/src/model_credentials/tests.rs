@@ -619,6 +619,59 @@ fn publication_rechecks_both_clocks_before_returning_a_signing_identity() -> Tes
 }
 
 #[test]
+fn publication_requires_every_applicable_deadline_to_be_in_the_future() -> TestResult {
+    let start = cache::Now {
+        wall: SystemTime::UNIX_EPOCH + Duration::from_secs(1),
+        monotonic: tokio::time::Instant::now(),
+    };
+    let options = CredentialCacheOptions {
+        refresh_before_expiry: Duration::from_secs(10),
+        non_expiring_ttl: Duration::from_secs(60),
+        ..Default::default()
+    };
+    let expiry = start.wall + Duration::from_secs(70);
+    for (seconds, before_cutoff) in [
+        (0, true),
+        (1, true),
+        (60, true),
+        (61, false),
+        (62, false),
+        (86_401, false),
+        (86_402, false),
+    ] {
+        assert_publication_deadlines(start, options, Some(expiry), seconds, before_cutoff)?;
+    }
+    assert_publication_deadlines(start, options, None, 86_402, true)
+}
+
+fn assert_publication_deadlines(
+    start: cache::Now,
+    options: CredentialCacheOptions,
+    expiry: Option<SystemTime>,
+    seconds: u64,
+    before_wall_cutoff: bool,
+) -> TestResult {
+    for elapsed in [0, 59, 60, 61, 86_400] {
+        let now = cache::Now {
+            wall: SystemTime::UNIX_EPOCH + Duration::from_secs(seconds),
+            monotonic: start.monotonic + Duration::from_secs(elapsed),
+        };
+        let value = cache::Cached::new(credentials(expiry), start, options)?;
+        let store = cache::Cache::default();
+        let published = store.publish(Ok(value), now, options.failure_backoff);
+        let cached = store.read(now, |_| ());
+        if before_wall_cutoff && elapsed < 60 {
+            assert!(published.is_ok());
+            assert_eq!(cached?, Some(()));
+        } else {
+            assert!(matches!(published, Err(CredentialError::Expired)));
+            assert!(matches!(cached, Err(CredentialError::Expired)));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn cached_busy_remains_retryable_until_backoff_ends() -> TestResult {
     let now = cache::Now::capture();
     let backoff = Duration::from_secs(1);

@@ -14,12 +14,7 @@ pub(super) fn map_path_error<T>(
     path: &str,
     result: Result<T, RuntimeCatalogCompileError>,
 ) -> Result<T, RuntimeCatalogCompileError> {
-    result.map_err(|error| match error {
-        RuntimeCatalogCompileError::Capability | RuntimeCatalogCompileError::Path { .. } => {
-            RuntimeCatalogCompileError::path(path)
-        }
-        matched_error => matched_error,
-    })
+    result.map_err(|error| error.with_path_context(|_| RuntimeCatalogCompileError::path(path)))
 }
 
 pub(super) fn resolve(
@@ -190,12 +185,20 @@ fn shape_for<'a>(
     service: Service<'a>,
     target: Target,
 ) -> Result<Shape<'a>, RuntimeCatalogCompileError> {
-    match target {
-        Target::Shape(index) => service
-            .shape(index)?
-            .ok_or_else(|| RuntimeCatalogCompileError::path("shape_for index")),
-        _ => Err(RuntimeCatalogCompileError::path("shape_for target")),
-    }
+    let Target::Shape(index) = target else {
+        return Err(RuntimeCatalogCompileError::path("shape_for target"));
+    };
+    service
+        .shape(index)?
+        .ok_or_else(|| RuntimeCatalogCompileError::path("shape_for index"))
+}
+
+pub(super) fn resolve_shape<'a>(
+    service: Service<'a>,
+    target: Target,
+    path: &str,
+) -> Result<Shape<'a>, RuntimeCatalogCompileError> {
+    map_path_error(path, shape_for(service, target))
 }
 
 fn member<'a>(

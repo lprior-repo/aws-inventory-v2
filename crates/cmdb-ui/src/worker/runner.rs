@@ -1,8 +1,15 @@
 #[cfg(test)]
+use super::{AtomicBool, DataWorker, EVENT_CAPACITY, mpsc, setup, shutdown_channel, thread};
+#[cfg(test)]
 mod tests;
 
 use super::protocol::Scope;
-use super::*;
+use super::{
+    Arc, Builder, Cancellation, Command, CommandReceiver, Duration, ExploreOutcome, Filter, Graph,
+    GraphNode, Output, PreparedRefresh, Revisions, SignalToUI, SyncSender, WorkerConfig,
+    WorkerEvent, WorkerState, apply_refresh, database_error, graph_failure, load_more,
+    prepare_refresh, protocol, query_graph, query_page, report_timing, startup,
+};
 
 pub(super) struct WorkerContext {
     commands: CommandReceiver<Command>,

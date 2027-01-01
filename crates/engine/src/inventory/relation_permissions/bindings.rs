@@ -44,7 +44,7 @@ pub(super) fn validate(bindings: &[FixedBinding], request: &[u8]) -> Result<(), 
         let Some(value) = scalar(root, &binding.path)? else {
             return Err(unreviewed());
         };
-        if !same(&binding.value, value)? {
+        if !same(&binding.value, &value)? {
             return Err(unreviewed());
         }
     }
@@ -77,7 +77,17 @@ fn fixed_value(source: &BindingSource) -> Result<Option<BindingValue>, StoreErro
             }
             Ok(Some(BindingValue::String(string_value)))
         }
-        _ => Ok(None),
+        BindingSource::Account
+        | BindingSource::AccountList
+        | BindingSource::Region
+        | BindingSource::RegionList
+        | BindingSource::Alternatives(_)
+        | BindingSource::ContextFromBranch { .. }
+        | BindingSource::ParentIdentity { .. }
+        | BindingSource::Operation { .. }
+        | BindingSource::OperationArn { .. }
+        | BindingSource::OperationUrl { .. }
+        | BindingSource::Context { .. } => Ok(None),
     }
 }
 
@@ -90,29 +100,35 @@ fn normalize(value: &mut BindingValue) {
                 .iter_mut()
                 .for_each(|(_, item_value)| normalize(item_value));
         }
-        _ => {}
+        BindingValue::String(_)
+        | BindingValue::Integer(_)
+        | BindingValue::Boolean(_)
+        | BindingValue::Float(_)
+        | BindingValue::Bytes(_)
+        | BindingValue::Timestamp(_)
+        | BindingValue::Strings(_) => {}
     }
 }
 
-fn same(expected: &BindingValue, actual: ValueRef<'_>) -> Result<bool, StoreError> {
+fn same(expected: &BindingValue, actual: &ValueRef<'_>) -> Result<bool, StoreError> {
     let equal = match (expected, actual) {
         (BindingValue::String(string_expected), ValueRef::Text(text_actual)) => {
-            string_expected.as_str() == text_actual
+            string_expected.as_str() == *text_actual
         }
         (BindingValue::Integer(integer_expected), ValueRef::Int(int_actual)) => {
-            *integer_expected == int_actual
+            integer_expected == int_actual
         }
         (BindingValue::Boolean(boolean_expected), ValueRef::Bool(bool_actual)) => {
-            *boolean_expected == bool_actual
+            boolean_expected == bool_actual
         }
         (BindingValue::Float(float_expected), ValueRef::Float(float_actual)) => {
-            *float_expected == float_actual
+            float_expected == float_actual
         }
         (BindingValue::Bytes(bytes_expected), ValueRef::Bytes(bytes_actual)) => {
-            bytes_expected.as_ref() == bytes_actual
+            bytes_expected.as_ref() == *bytes_actual
         }
         (BindingValue::Timestamp(timestamp_expected), ValueRef::Time(time_actual)) => {
-            *timestamp_expected == time_actual
+            timestamp_expected == time_actual
         }
         (BindingValue::Strings(strings_expected), ValueRef::List(list_actual)) => {
             if list_actual.count()? != strings_expected.len() {
@@ -134,7 +150,7 @@ fn same(expected: &BindingValue, actual: ValueRef<'_>) -> Result<bool, StoreErro
             }
             for (current_expected, current_actual) in list_expected.iter().zip(list_actual.iter()?)
             {
-                if !same(current_expected, current_actual?)? {
+                if !same(current_expected, &current_actual?)? {
                     return Ok(false);
                 }
             }
@@ -152,7 +168,7 @@ fn same(expected: &BindingValue, actual: ValueRef<'_>) -> Result<bool, StoreErro
                     Key::Field(field) => KeyRef::Field(*field),
                     Key::Name(name) => KeyRef::Name(name),
                 };
-                if inner_expected_key != actual_key || !same(current_expected, resolved_actual)? {
+                if inner_expected_key != actual_key || !same(current_expected, &resolved_actual)? {
                     return Ok(false);
                 }
             }

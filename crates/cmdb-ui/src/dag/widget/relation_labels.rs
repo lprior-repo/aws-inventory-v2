@@ -1,7 +1,7 @@
 const DENSE_EDGES: usize = 40;
 const SELECTED_LABEL_EDGES: usize = 12;
 
-use makepad_widgets::*;
+use makepad_widgets::{Cx2d, DVec2, Rect, dvec2, vec4};
 
 use super::DagView;
 use super::focus::Focus;

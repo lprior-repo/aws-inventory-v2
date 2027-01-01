@@ -233,7 +233,12 @@ pub fn open<'a>(
         let section = match frame.kind {
             s01::SectionKind::Identity => identity_section,
             s01::SectionKind::Sweep => sweep_section,
-            kind => {
+            kind @ (s01::SectionKind::History
+            | s01::SectionKind::Tags
+            | s01::SectionKind::Edges
+            | s01::SectionKind::Authority
+            | s01::SectionKind::Records
+            | s01::SectionKind::Reserved) => {
                 let section = directory.verify(kind, file)?;
                 s08::validate_typed_section(section, identity.partition)?;
                 section
