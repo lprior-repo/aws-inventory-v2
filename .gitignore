@@ -41,3 +41,7 @@ __pycache__/
 /MANIFEST.sha256
 
 /scripts/catalog-inputs/target/
+
+# Beads / Dolt files (added by bd init)
+.beads/proxieddb/
+*.gate.lock*
