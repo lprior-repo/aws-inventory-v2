@@ -400,6 +400,34 @@ fn decode_inventory_sweep(
     SweepSnapshot::decode(bytes).map_err(|_| SnapshotError::Incomplete)
 }
 
+fn complete_directory(file: &[u8]) -> Result<SectionDirectory, SnapshotError> {
+    let directory = SectionDirectory::from_file(file).map_err(|_| SnapshotError::Incomplete)?;
+    let required = directory.required_bitmap();
+    if required
+        & (SectionKind::Records.bit() | SectionKind::Authority.bit() | SectionKind::Sweep.bit())
+        != SectionKind::Records.bit() | SectionKind::Authority.bit() | SectionKind::Sweep.bit()
+    {
+        return Err(SnapshotError::Incomplete);
+    }
+    Ok(directory)
+}
+
+fn evidence_error(error: super::s05::CodecError) -> SnapshotError {
+    match error {
+        super::s05::CodecError::Bound => SnapshotError::Bound,
+        super::s05::CodecError::Endpoint
+        | super::s05::CodecError::Target
+        | super::s05::CodecError::Relation
+        | super::s05::CodecError::Evidence
+        | super::s05::CodecError::Resolution
+        | super::s05::CodecError::Provenance
+        | super::s05::CodecError::Version
+        | super::s05::CodecError::Malformed
+        | super::s05::CodecError::Trailing
+        | super::s05::CodecError::Encode => SnapshotError::Incomplete,
+    }
+}
+
 impl<'a> CompleteInventory<'a> {
     pub fn open(
         expected: &SnapshotIdentity<'_>,
@@ -417,19 +445,9 @@ impl<'a> CompleteInventory<'a> {
         {
             return Err(SnapshotError::Incomplete);
         }
-        let directory = SectionDirectory::from_file(file).map_err(|_| SnapshotError::Incomplete)?;
-        let required = directory.required_bitmap();
-        if required
-            & (SectionKind::Records.bit() | SectionKind::Authority.bit() | SectionKind::Sweep.bit())
-            != SectionKind::Records.bit() | SectionKind::Authority.bit() | SectionKind::Sweep.bit()
-        {
-            return Err(SnapshotError::Incomplete);
-        }
+        let directory = complete_directory(file)?;
         let evidence = EndpointEvidenceSet::new_for_complete_snapshot(entries, &directory, file)
-            .map_err(|error| match error {
-                super::s05::CodecError::Bound => SnapshotError::Bound,
-                _ => SnapshotError::Incomplete,
-            })?;
+            .map_err(evidence_error)?;
         let active_references =
             ReferenceSection::decode_from_snapshot_with_evidence(&directory, file, &evidence)
                 .map_err(|_| SnapshotError::Incomplete)?;
@@ -700,7 +718,6 @@ impl<'a> CompleteInventory<'a> {
         catalog: &RuntimeCatalog<'_>,
         target: &ResourceKey,
     ) -> bool {
-        let identity = self.sweep.identity();
         let mut found_relation = false;
         for relation in catalog.relationships().iter().filter(|relation| {
             relation.relation.as_str() == "TRIGGERS"
@@ -718,31 +735,7 @@ impl<'a> CompleteInventory<'a> {
                     .any(|kind| kind == &relation.source_kind)
             }) {
                 found_enumerator = true;
-                let (Some(service), Some(operation)) = (&source.service, &source.operation) else {
-                    return false;
-                };
-                let regional_plan_exists = catalog.plans().iter().any(|plan| {
-                    plan.service_name() == service.as_str()
-                        && plan.operation_name() == operation.as_str()
-                        && plan.scope() == PlanScope::Region
-                });
-                if !source.supported
-                    || !regional_plan_exists
-                    || !identity.services().contains(service)
-                    || !identity.operations().contains(operation)
-                {
-                    return false;
-                }
-                let Some(scope) = find_scope_coverage(
-                    &self.sweep,
-                    &target.account,
-                    &target.region,
-                    service,
-                    operation,
-                ) else {
-                    return false;
-                };
-                if scope.outcome() != ScopeOutcome::Complete {
+                if !self.trigger_source_complete(catalog, target, source) {
                     return false;
                 }
             }
@@ -751,6 +744,38 @@ impl<'a> CompleteInventory<'a> {
             }
         }
         found_relation
+    }
+
+    fn trigger_source_complete(
+        &self,
+        catalog: &RuntimeCatalog<'_>,
+        target: &ResourceKey,
+        source: &EnumerationSource,
+    ) -> bool {
+        let identity = self.sweep.identity();
+        let (Some(service), Some(operation)) = (&source.service, &source.operation) else {
+            return false;
+        };
+        let regional_plan_exists = catalog.plans().iter().any(|plan| {
+            plan.service_name() == service.as_str()
+                && plan.operation_name() == operation.as_str()
+                && plan.scope() == PlanScope::Region
+        });
+        if !source.supported
+            || !regional_plan_exists
+            || !identity.services().contains(service)
+            || !identity.operations().contains(operation)
+        {
+            return false;
+        }
+        find_scope_coverage(
+            &self.sweep,
+            &target.account,
+            &target.region,
+            service,
+            operation,
+        )
+        .is_some_and(|scope| scope.outcome() == ScopeOutcome::Complete)
     }
 
     #[must_use]
@@ -885,37 +910,26 @@ impl<'a> ReferenceIndex<'a> {
         for candidate in candidates {
             let endpoint = Endpoint::from_key(candidate);
             let candidate_identity = endpoint_identity(endpoint);
-            if let Ok(index) = counts.binary_search_by(|(key, _, _)| {
-                let ordering = key.cmp(&candidate_identity);
-                if decision::identity_matches(*key, candidate_identity) {
-                    std::cmp::Ordering::Equal
-                } else {
-                    ordering
-                }
-            }) && let Some((identity, count, matched)) = counts.get_mut(index)
-            {
-                *count = identity::matching_count(*identity, candidate_identity, *count)
-                    .ok_or(SnapshotError::Bound)?;
-                if *count == 1 {
-                    *matched = Some(endpoint);
-                } else {
-                    *matched = None;
-                }
-            }
+            let Ok(index) =
+                counts.binary_search_by(|(key, _, _)| compare_identities(*key, candidate_identity))
+            else {
+                continue;
+            };
+            let Some((identity, count, matched)) = counts.get_mut(index) else {
+                continue;
+            };
+            *count = identity::matching_count(*identity, candidate_identity, *count)
+                .ok_or(SnapshotError::Bound)?;
+            *matched = (*count == 1).then_some(endpoint);
         }
         for result in &mut self.results {
             if !resolution_is_pending(&result.resolution) {
                 continue;
             }
             let key = endpoint_identity(result.reference);
-            let (count, candidate) = match counts.binary_search_by(|(indexed, _, _)| {
-                let ordering = indexed.cmp(&key);
-                if decision::identity_matches(*indexed, key) {
-                    std::cmp::Ordering::Equal
-                } else {
-                    ordering
-                }
-            }) {
+            let (count, candidate) = match counts
+                .binary_search_by(|(indexed, _, _)| compare_identities(*indexed, key))
+            {
                 Ok(index) => counts
                     .get(index)
                     .map_or((0, None), |(_, count, candidate)| (*count, *candidate)),
@@ -924,6 +938,17 @@ impl<'a> ReferenceIndex<'a> {
             publish_pending_resolution(&mut result.resolution, count, candidate)?;
         }
         Ok(())
+    }
+}
+
+fn compare_identities<'a>(
+    left: identity::IdentityKey<'a>,
+    right: identity::IdentityKey<'a>,
+) -> std::cmp::Ordering {
+    if decision::identity_matches(left, right) {
+        std::cmp::Ordering::Equal
+    } else {
+        left.cmp(&right)
     }
 }
 

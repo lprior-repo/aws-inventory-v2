@@ -1,4 +1,5 @@
 use super::*;
+use minicbor::data::Type;
 use std::ops::Range;
 
 mod grants;
@@ -194,12 +195,8 @@ fn verify_record_bytes<'a>(
     };
     let mut encoded = Encoder::new(RecordsBytes(bytes));
     let emitted_count =
-        write_records_census(entries, RecordOutcome::Complete, has_grants, &mut encoded).map_err(
-            |error| match error {
-                CodecError::Encode => CodecError::Resolution,
-                other => other,
-            },
-        )?;
+        write_records_census(entries, RecordOutcome::Complete, has_grants, &mut encoded)
+            .map_err(|error| error.remap_encode(CodecError::Resolution))?;
     let mut remaining = encoded.into_writer().0;
     let grants = if has_grants {
         let mut decoder = Decoder::new(remaining);
@@ -416,12 +413,8 @@ impl<'a> EndpointEvidenceSet<'a> {
         grants: &[ReferenceGrants<'_>],
         encoder: &mut Encoder<W>,
     ) -> Result<(), CodecError> {
-        write_granted_records(entries, coverage, grants, &mut Encoder::new(Size(0))).map_err(
-            |error| match error {
-                CodecError::Encode => CodecError::Bound,
-                other => other,
-            },
-        )?;
+        write_granted_records(entries, coverage, grants, &mut Encoder::new(Size(0)))
+            .map_err(|error| error.remap_encode(CodecError::Bound))?;
         write_granted_records(entries, coverage, grants, encoder)
     }
 }
@@ -462,29 +455,55 @@ pub(in crate::snapshot) fn validate_records(
         }
         previous = Some(endpoint);
         validate_map(&mut decoder)?;
-        match decoder.datatype()? {
-            minicbor::data::Type::Null => decoder.null()?,
-            minicbor::data::Type::Bytes => validate_map(&mut decoder)?,
-            minicbor::data::Type::Array => {
-                let contexts = decoder
-                    .array()?
-                    .and_then(|n| usize::try_from(n).ok())
-                    .ok_or(CodecError::Bound)?;
-                if contexts == 1 || contexts > MAX_BOUND_CONTEXTS {
-                    return Err(CodecError::Bound);
-                }
-                for _ in 0..contexts {
-                    validate_map(&mut decoder)?;
-                }
-            }
-            _ => return Err(CodecError::Malformed),
-        }
+        validate_bound_contexts(&mut decoder)?;
     }
     if grants {
         GrantIndex::decode(&mut decoder)?;
     }
     if decoder.position() != bytes.len() {
         return Err(CodecError::Trailing);
+    }
+    Ok(())
+}
+
+fn validate_bound_contexts(decoder: &mut Decoder<'_>) -> Result<(), CodecError> {
+    match decoder.datatype()? {
+        Type::Null => decoder.null()?,
+        Type::Bytes => validate_map(decoder)?,
+        Type::Array => {
+            let count = decoder.array()?.ok_or(CodecError::Bound)?;
+            let contexts = usize::try_from(count).map_err(|_| CodecError::Bound)?;
+            if contexts == 1 || contexts > MAX_BOUND_CONTEXTS {
+                return Err(CodecError::Bound);
+            }
+            for _ in 0..contexts {
+                validate_map(decoder)?;
+            }
+        }
+        Type::Bool
+        | Type::Undefined
+        | Type::U8
+        | Type::U16
+        | Type::U32
+        | Type::U64
+        | Type::I8
+        | Type::I16
+        | Type::I32
+        | Type::I64
+        | Type::Int
+        | Type::F16
+        | Type::F32
+        | Type::F64
+        | Type::Simple
+        | Type::BytesIndef
+        | Type::String
+        | Type::StringIndef
+        | Type::ArrayIndef
+        | Type::Map
+        | Type::MapIndef
+        | Type::Tag
+        | Type::Break
+        | Type::Unknown(_) => return Err(CodecError::Malformed),
     }
     Ok(())
 }
@@ -654,6 +673,29 @@ fn granted_scan<'e>(
     scan_rows(target, evidence, scopes, budget, |_| Ok(()))
 }
 
+fn scan_failure(
+    error: CodecError,
+    indeterminate: &mut bool,
+) -> super::decision::ScanFailure<CodecError> {
+    use super::decision::ScanFailure;
+    match error {
+        CodecError::Resolution => {
+            *indeterminate = true;
+            ScanFailure::Indeterminate
+        }
+        CodecError::Endpoint
+        | CodecError::Target
+        | CodecError::Relation
+        | CodecError::Evidence
+        | CodecError::Provenance
+        | CodecError::Version
+        | CodecError::Malformed
+        | CodecError::Trailing
+        | CodecError::Bound
+        | CodecError::Encode => ScanFailure::Fatal(error),
+    }
+}
+
 fn scan_rows<'e>(
     target: &Reference<'_>,
     evidence: &EndpointEvidenceSet<'e>,
@@ -661,7 +703,7 @@ fn scan_rows<'e>(
     budget: &mut ScanBudget,
     mut on_match: impl FnMut(Endpoint<'e>) -> Result<(), CodecError>,
 ) -> Result<CensusScan<'e>, CodecError> {
-    use super::decision::{ScanFailure, ScanProgress, advance_scan, begin_scan};
+    use super::decision::{ScanProgress, advance_scan, begin_scan};
     let mut ranges = [const { 0..0 }; MAX_CANDIDATES];
     let mut range_count = 0usize;
     let mut scoped_rows = 0usize;
@@ -675,22 +717,14 @@ fn scan_rows<'e>(
     let mut rows = ranges.iter().take(range_count).cloned().flatten();
     let mut state = begin_scan(scoped_rows).ok_or(CodecError::Bound)?;
     let mut indeterminate = false;
-    loop {
+    for _ in 0..=scoped_rows {
         let observed = rows.next().map(|index| {
             matching_row(target, evidence, index, budget)
                 .and_then(|found| {
-                    if let Some(endpoint) = found {
-                        on_match(endpoint)?;
-                    }
+                    found.map(&mut on_match).transpose()?;
                     Ok(found.map(Endpoint::parts))
                 })
-                .map_err(|error| match error {
-                    CodecError::Resolution => {
-                        indeterminate = true;
-                        ScanFailure::Indeterminate
-                    }
-                    other => ScanFailure::Fatal(other),
-                })
+                .map_err(|error| scan_failure(error, &mut indeterminate))
         });
         match advance_scan(state, observed) {
             ScanProgress::Continue(next) => state = next,
@@ -711,6 +745,7 @@ fn scan_rows<'e>(
             }
         }
     }
+    Err(CodecError::Resolution)
 }
 
 fn scan_ambiguous_tail<'e>(

@@ -1249,7 +1249,10 @@ fn require_scope(
                 native.region_allowed,
             )
         }
-        _ => Err(UnmatchedReason::UnknownService),
+        ArnScope::Unlisted { .. }
+        | ArnScope::Malformed
+        | ArnScope::AmbiguousS3Resource
+        | ArnScope::Native(_) => Err(UnmatchedReason::UnknownService),
     }
 }
 
@@ -1467,7 +1470,26 @@ fn native_resource_has_name(service: CanonicalService, resource: &str) -> bool {
         CanonicalService::Lambda if is_named_kind(service, kind) => {
             colon && lambda_resource_has_name(kind, path)
         }
-        _ => path
+        CanonicalService::Ec2
+        | CanonicalService::S3
+        | CanonicalService::DynamoDb
+        | CanonicalService::Lambda
+        | CanonicalService::ElasticLoadBalancing
+        | CanonicalService::ElasticLoadBalancingV2
+        | CanonicalService::CloudFront
+        | CanonicalService::Elasticache
+        | CanonicalService::Ecs
+        | CanonicalService::Eks
+        | CanonicalService::CloudWatch
+        | CanonicalService::Redshift
+        | CanonicalService::Kinesis
+        | CanonicalService::Sqs
+        | CanonicalService::Sns
+        | CanonicalService::Efs
+        | CanonicalService::Fsx
+        | CanonicalService::Glue
+        | CanonicalService::Route53
+        | CanonicalService::OpenSearch => path
             .split(['/', ':'])
             .all(|name| has_native_name(service, name)),
     }
@@ -2155,7 +2177,21 @@ fn allows_omitted_region(service: CanonicalService, resource: &str, arn_account:
         CanonicalService::CloudWatch => resource.starts_with("dashboard/"),
         CanonicalService::DynamoDb => resource.starts_with("global-table/"),
         CanonicalService::Rds => resource.starts_with("global-cluster:"),
-        _ => false,
+        CanonicalService::Ec2
+        | CanonicalService::Lambda
+        | CanonicalService::ElasticLoadBalancing
+        | CanonicalService::ElasticLoadBalancingV2
+        | CanonicalService::Elasticache
+        | CanonicalService::Ecs
+        | CanonicalService::Eks
+        | CanonicalService::Redshift
+        | CanonicalService::Kinesis
+        | CanonicalService::Sqs
+        | CanonicalService::Sns
+        | CanonicalService::Efs
+        | CanonicalService::Fsx
+        | CanonicalService::Glue
+        | CanonicalService::OpenSearch => false,
     }
 }
 
@@ -2188,6 +2224,23 @@ fn allows_omitted_account(service: CanonicalService, resource: &str, arn_region:
         CanonicalService::Ec2 => {
             resource.starts_with("image/") || resource.starts_with("snapshot/")
         }
-        _ => false,
+        CanonicalService::Rds
+        | CanonicalService::DynamoDb
+        | CanonicalService::Lambda
+        | CanonicalService::ElasticLoadBalancing
+        | CanonicalService::ElasticLoadBalancingV2
+        | CanonicalService::CloudFront
+        | CanonicalService::Elasticache
+        | CanonicalService::Ecs
+        | CanonicalService::Eks
+        | CanonicalService::CloudWatch
+        | CanonicalService::Redshift
+        | CanonicalService::Kinesis
+        | CanonicalService::Sqs
+        | CanonicalService::Sns
+        | CanonicalService::Efs
+        | CanonicalService::Fsx
+        | CanonicalService::Glue
+        | CanonicalService::OpenSearch => false,
     }
 }

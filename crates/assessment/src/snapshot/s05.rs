@@ -86,6 +86,24 @@ pub enum CodecError {
 
 cbor_errors!(CodecError, Malformed);
 
+impl CodecError {
+    fn remap_encode(self, replacement: Self) -> Self {
+        match self {
+            Self::Encode => replacement,
+            Self::Endpoint
+            | Self::Target
+            | Self::Relation
+            | Self::Evidence
+            | Self::Resolution
+            | Self::Provenance
+            | Self::Version
+            | Self::Malformed
+            | Self::Trailing
+            | Self::Bound => self,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Endpoint<'a> {
     account: &'a str,
@@ -306,12 +324,8 @@ impl<'a> EndpointEvidenceSet<'a> {
         coverage: RecordOutcome,
         encoder: &mut Encoder<W>,
     ) -> Result<(), CodecError> {
-        write_records(entries, coverage, &mut Encoder::new(Size(0))).map_err(
-            |error| match error {
-                CodecError::Encode => CodecError::Bound,
-                other => other,
-            },
-        )?;
+        write_records(entries, coverage, &mut Encoder::new(Size(0)))
+            .map_err(|error| error.remap_encode(CodecError::Bound))?;
         write_records(entries, coverage, encoder)
     }
 }
@@ -441,7 +455,12 @@ impl<'a> Reference<'a> {
         let selected = self.terms().filter(|term| !is_bound(term.mode()));
         let matches = terms::all_match(selected, |term| match term.mode() {
             RelationTargetMode::CanonicalId => Ok(canonical_matches(term, endpoint)),
-            _ => text_matches(term, root, TraversalSource::Record(evidence), budget),
+            RelationTargetMode::SelectedFields
+            | RelationTargetMode::SelectedRootText
+            | RelationTargetMode::BoundContextFields
+            | RelationTargetMode::BoundContextRootText => {
+                text_matches(term, root, TraversalSource::Record(evidence), budget)
+            }
         });
         match matches {
             Ok(false) => Ok(None),

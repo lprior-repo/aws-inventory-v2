@@ -240,14 +240,13 @@ impl<'preview, 'artifact> AssociationMatcher<'preview, 'artifact> {
             .try_reserve_exact(associations.len())
             .map_err(|_| ConfigComparisonError::Allocation)?;
         for (index, association) in associations.into_iter().enumerate() {
-            let selected = if ambiguous.get(index).copied() == Some(true) {
-                unknown_association(DeclarationSourceUnknownReason::AmbiguousDeclaration)
-            } else {
-                match association {
-                    Some(present_association) => present_association,
-                    None => {
-                        unknown_association(DeclarationSourceUnknownReason::DeclarationNotFound)
-                    }
+            let selected = match (ambiguous.get(index).copied(), association) {
+                (Some(true), _) => {
+                    unknown_association(DeclarationSourceUnknownReason::AmbiguousDeclaration)
+                }
+                (Some(false) | None, Some(present)) => present,
+                (Some(false) | None, None) => {
+                    unknown_association(DeclarationSourceUnknownReason::DeclarationNotFound)
                 }
             };
             output.push(selected);

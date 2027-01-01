@@ -648,7 +648,14 @@ const fn classify_unavailability<'a>(
         | SeriesUnavailable::ConflictingFxRate => {
             SeriesAnnualization::Incomparable { scope, reason }
         }
-        _ => SeriesAnnualization::Unavailable { scope, reason },
+        SeriesUnavailable::IncompleteWindow
+        | SeriesUnavailable::MissingFxRate
+        | SeriesUnavailable::InvalidFxRate
+        | SeriesUnavailable::UnsupportedCurrency
+        | SeriesUnavailable::Overflow
+        | SeriesUnavailable::AllocationFailure => {
+            SeriesAnnualization::Unavailable { scope, reason }
+        }
     }
 }
 

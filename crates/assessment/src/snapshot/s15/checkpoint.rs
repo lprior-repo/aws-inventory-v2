@@ -98,10 +98,10 @@ impl SnapshotCheckpoint {
 }
 
 fn codec_validation_error(error: SnapshotError) -> SnapshotCheckpointCodecError {
-    match error {
-        SnapshotError::Allocation => SnapshotCheckpointCodecError::Allocation,
-        _ => SnapshotCheckpointCodecError::InvalidCheckpoint,
-    }
+    error.checkpoint_failure(
+        SnapshotCheckpointCodecError::Allocation,
+        SnapshotCheckpointCodecError::InvalidCheckpoint,
+    )
 }
 
 fn invalid() -> SnapshotCheckpointCodecError {

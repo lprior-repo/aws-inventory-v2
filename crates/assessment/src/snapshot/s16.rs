@@ -867,7 +867,14 @@ fn record_fields(record: &Record) -> Result<BTreeMap<Path, Value>, MergeError> {
                     pending.push((child, resolved_value));
                 }
             }
-            matched_value => {
+            matched_value @ (ValueRef::Null
+            | ValueRef::Bool(_)
+            | ValueRef::Int(_)
+            | ValueRef::Float(_)
+            | ValueRef::Text(_)
+            | ValueRef::Bytes(_)
+            | ValueRef::Time(_)
+            | ValueRef::List(_)) => {
                 fields.insert(path, matched_value.to_value()?);
             }
         }
@@ -895,7 +902,14 @@ fn record_from_fields(fields: BTreeMap<Path, Value>) -> Result<Record, MergeErro
             Value::Map(parent) => {
                 parent.insert(key, inner_value);
             }
-            _ => return Err(MergeError::Unauthorized),
+            Value::Null
+            | Value::Bool(_)
+            | Value::Int(_)
+            | Value::Float(_)
+            | Value::Text(_)
+            | Value::Bytes(_)
+            | Value::Time(_)
+            | Value::List(_) => return Err(MergeError::Unauthorized),
         }
     }
     match nodes.remove(&Vec::new()) {
@@ -950,6 +964,44 @@ fn add_path_components(current: usize, additional: usize) -> Result<usize, Merge
         .ok_or(MergeError::PathComponentLimit)
 }
 
+fn charge_child_path(
+    key: KeyRef<'_>,
+    active: bool,
+    parent_bytes: usize,
+    expanded: &mut usize,
+) -> Result<usize, MergeError> {
+    if !active {
+        return Ok(0);
+    }
+    let key_bytes = match key {
+        KeyRef::Field(_) => std::mem::size_of::<FieldId>(),
+        KeyRef::Name(name) => name.len(),
+    };
+    let child_bytes = parent_bytes
+        .checked_add(key_bytes)
+        .filter(|count| decision::within_limit(*count, MAX_MERGE_INPUT_BYTES))
+        .ok_or(MergeError::Record(RecordError::SizeLimit))?;
+    *expanded = expanded
+        .checked_add(child_bytes)
+        .filter(|count| decision::within_limit(*count, MAX_MERGE_INPUT_BYTES))
+        .ok_or(MergeError::Record(RecordError::SizeLimit))?;
+    Ok(child_bytes)
+}
+
+fn reserve_children<T>(pending: &mut Vec<T>, child_count: usize) -> Result<(), MergeError> {
+    if pending
+        .len()
+        .checked_add(child_count)
+        .filter(|count| decision::within_limit(*count, MAX_MERGED_VALUES))
+        .is_none()
+    {
+        return Err(MergeError::ValueLimit);
+    }
+    pending
+        .try_reserve(child_count)
+        .map_err(|_| MergeError::ValueLimit)
+}
+
 fn record_resource_counts(record: &Record) -> Result<(usize, usize, usize), MergeError> {
     let mut pending = crate::try_vec(1, MergeError::ValueLimit)?;
     pending.push((ValueRef::Map(record.root()), 0usize, 0usize, true));
@@ -964,17 +1016,7 @@ fn record_resource_counts(record: &Record) -> Result<(usize, usize, usize), Merg
         match value {
             ValueRef::Map(map) => {
                 let child_count = map.count()?;
-                if pending
-                    .len()
-                    .checked_add(child_count)
-                    .filter(|count| decision::within_limit(*count, MAX_MERGED_VALUES))
-                    .is_none()
-                {
-                    return Err(MergeError::ValueLimit);
-                }
-                pending
-                    .try_reserve(child_count)
-                    .map_err(|_| MergeError::ValueLimit)?;
+                reserve_children(&mut pending, child_count)?;
                 let child_depth = depth.checked_add(1).ok_or(MergeError::PathComponentLimit)?;
                 if child_depth > MAX_DEPTH {
                     return Err(MergeError::PathComponentLimit);
@@ -988,45 +1030,25 @@ fn record_resource_counts(record: &Record) -> Result<(usize, usize, usize), Merg
                     .ok_or(MergeError::PathComponentLimit)?;
                 for entry in map.iter()? {
                     let (key, child) = entry?;
-                    let key_bytes = match key {
-                        KeyRef::Field(_) => std::mem::size_of::<FieldId>(),
-                        KeyRef::Name(name) => name.len(),
-                    };
-                    let child_path_bytes = if path_active {
-                        path_bytes
-                            .checked_add(key_bytes)
-                            .filter(|count| decision::within_limit(*count, MAX_MERGE_INPUT_BYTES))
-                            .ok_or(MergeError::Record(RecordError::SizeLimit))?
-                    } else {
-                        0
-                    };
-                    if path_active {
-                        expanded_path_bytes = expanded_path_bytes
-                            .checked_add(child_path_bytes)
-                            .filter(|count| decision::within_limit(*count, MAX_MERGE_INPUT_BYTES))
-                            .ok_or(MergeError::Record(RecordError::SizeLimit))?;
-                    }
+                    let child_path_bytes =
+                        charge_child_path(key, path_active, path_bytes, &mut expanded_path_bytes)?;
                     pending.push((child, child_depth, child_path_bytes, path_active));
                 }
             }
             ValueRef::List(list) => {
                 let child_count = list.count()?;
-                if pending
-                    .len()
-                    .checked_add(child_count)
-                    .filter(|count| decision::within_limit(*count, MAX_MERGED_VALUES))
-                    .is_none()
-                {
-                    return Err(MergeError::ValueLimit);
-                }
-                pending
-                    .try_reserve(child_count)
-                    .map_err(|_| MergeError::ValueLimit)?;
+                reserve_children(&mut pending, child_count)?;
                 for child in list.iter()? {
                     pending.push((child?, depth, 0, false));
                 }
             }
-            _ => {}
+            ValueRef::Null
+            | ValueRef::Bool(_)
+            | ValueRef::Int(_)
+            | ValueRef::Float(_)
+            | ValueRef::Text(_)
+            | ValueRef::Bytes(_)
+            | ValueRef::Time(_) => {}
         }
     }
     Ok((values, path_components, expanded_path_bytes))
@@ -1163,7 +1185,14 @@ fn value_admitted<'a>(
             }
             Ok(true)
         }
-        _ => Ok(path_is_admitted(path, fields)),
+        ValueRef::Null
+        | ValueRef::Bool(_)
+        | ValueRef::Int(_)
+        | ValueRef::Float(_)
+        | ValueRef::Text(_)
+        | ValueRef::Bytes(_)
+        | ValueRef::Time(_)
+        | ValueRef::List(_) => Ok(path_is_admitted(path, fields)),
     }
 }
 

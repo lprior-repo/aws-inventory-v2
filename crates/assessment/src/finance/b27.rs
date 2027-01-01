@@ -851,7 +851,12 @@ fn validate_row_groups(
         for column in group.columns() {
             match column.compression() {
                 Compression::UNCOMPRESSED | Compression::SNAPPY => {}
-                _ => return Err(ReadPlanError::Parquet),
+                Compression::GZIP(_)
+                | Compression::LZO
+                | Compression::BROTLI(_)
+                | Compression::LZ4
+                | Compression::ZSTD(_)
+                | Compression::LZ4_RAW => return Err(ReadPlanError::Parquet),
             }
         }
     }
@@ -931,17 +936,42 @@ fn region_from_zone(mut zone: String) -> Option<String> {
     Some(zone)
 }
 
+fn record_field_text(field: &Field) -> Result<Option<&str>, ReadPlanError> {
+    match field {
+        Field::Null => Ok(None),
+        Field::Str(value) if value.len() <= MAX_CUR2_FIELD_BYTES => Ok(Some(value.as_str())),
+        Field::Str(_) => Err(ReadPlanError::InvalidRecord),
+        Field::Bool(_)
+        | Field::Byte(_)
+        | Field::Short(_)
+        | Field::Int(_)
+        | Field::Long(_)
+        | Field::UByte(_)
+        | Field::UShort(_)
+        | Field::UInt(_)
+        | Field::ULong(_)
+        | Field::Float16(_)
+        | Field::Float(_)
+        | Field::Double(_)
+        | Field::Decimal(_)
+        | Field::Bytes(_)
+        | Field::Date(_)
+        | Field::TimeMillis(_)
+        | Field::TimeMicros(_)
+        | Field::TimestampMillis(_)
+        | Field::TimestampMicros(_)
+        | Field::Group(_)
+        | Field::ListInternal(_)
+        | Field::MapInternal(_) => Err(ReadPlanError::SchemaMismatch),
+    }
+}
+
 fn validate_record(record: &Row, period: &str) -> Result<(), ReadPlanError> {
     for (name, field) in record.get_column_iter() {
         if name.len() > MAX_CUR2_FIELD_BYTES {
             return Err(ReadPlanError::InvalidRecord);
         }
-        match field {
-            Field::Null => {}
-            Field::Str(value) if value.len() <= MAX_CUR2_FIELD_BYTES => {}
-            Field::Str(_) => return Err(ReadPlanError::InvalidRecord),
-            _ => return Err(ReadPlanError::SchemaMismatch),
-        }
+        let _ = record_field_text(field)?;
     }
     let actual = required_text(record, "bill_billing_period_start_date")?;
     let month = actual.get(..7).ok_or(ReadPlanError::InvalidRecord)?;
@@ -964,12 +994,7 @@ fn record_text(record: &Row, name: &str) -> Result<Option<String>, ReadPlanError
         if found.is_some() {
             return Err(ReadPlanError::SchemaMismatch);
         }
-        found = match field {
-            Field::Null => None,
-            Field::Str(value) if value.len() <= MAX_CUR2_FIELD_BYTES => Some(copy_text(value)?),
-            Field::Str(_) => return Err(ReadPlanError::InvalidRecord),
-            _ => return Err(ReadPlanError::SchemaMismatch),
-        };
+        found = record_field_text(field)?.map(copy_text).transpose()?;
     }
     Ok(found)
 }
@@ -1072,7 +1097,20 @@ fn map_ledger_error(error: BillError<'_>) -> ReadPlanError {
     match error {
         BillError::Cur2Adapter(cur2adapter_error) => ReadPlanError::Cur2Adapter(cur2adapter_error),
         BillError::Amount(crate::prices::p01::PriceError::Overflow) => ReadPlanError::Arithmetic,
-        _ => ReadPlanError::LedgerValidation,
+        BillError::EmptyInput
+        | BillError::UnauthenticatedEmptyFile { .. }
+        | BillError::IncompleteFile { .. }
+        | BillError::TooManyFiles
+        | BillError::TooManyLines
+        | BillError::InvalidFileId
+        | BillError::FileIdTooLong
+        | BillError::FileIdControlCharacter
+        | BillError::DuplicateSourceChecksum { .. }
+        | BillError::DuplicateFileId { .. }
+        | BillError::DuplicateSourceRow { .. }
+        | BillError::SourceIdentityOverflow
+        | BillError::AllocationFailure
+        | BillError::Amount(_) => ReadPlanError::LedgerValidation,
     }
 }
 
