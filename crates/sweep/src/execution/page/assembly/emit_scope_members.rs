@@ -81,15 +81,14 @@ async fn verify_scope_member_lifecycle(
             .await?
             .is_some()
     );
-    verify_expiration_after_complete_misses(store, &context, list, &account, &home, &key).await
+    verify_expiration_after_complete_misses(store, &context, list, (&account, &home), &key).await
 }
 
 async fn verify_expiration_after_complete_misses(
     store: &PgStore,
     context: &Context<'_, '_>,
     list: &CallablePlan<'_>,
-    account: &AccountId,
-    home: &RegionId,
+    (account, home): (&AccountId, &RegionId),
     key: &ResourceKey,
 ) -> TestResult {
     complete_empty_listing(

@@ -179,15 +179,15 @@ pub struct AssessmentReport<'a> {
     pub findings: usize,
 }
 
-fn result<'a>(observation: Observation<'a>, decision: Decision) -> Assessment<'a> {
+fn result<'a>(observation: &Observation<'a>, decision: &Decision) -> Assessment<'a> {
     let (id, resource) = observation.identity();
     Assessment {
-        observation,
+        observation: *observation,
         policy_id: id.stable_id(),
         subject: resource.id.as_str(),
         evidence_source: id.evidence_source(),
         observed_at: observation.observed_at(),
-        decision,
+        decision: *decision,
     }
 }
 
@@ -195,14 +195,14 @@ fn assess_task(task: FargateTask<'_>, now: u64) -> Assessment<'_> {
     let observation = Observation::FargateTask(task);
     if task.resource.kind.as_str() != "aws::ecs::task" {
         return result(
-            observation,
-            Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence),
+            &observation,
+            &Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence),
         );
     }
     if task.observed_at != now || task.stopped_at.is_some_and(|stopped| stopped > now) {
         return result(
-            observation,
-            Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval),
+            &observation,
+            &Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval),
         );
     }
     match classify_orphan_task_signal(signal::OrphanTaskSignalInput {
@@ -221,21 +221,21 @@ fn assess_task(task: FargateTask<'_>, now: u64) -> Assessment<'_> {
         now,
     }) {
         SignalClassification::MissingEvidence => result(
-            observation,
-            Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence),
+            &observation,
+            &Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence),
         ),
         SignalClassification::IncompleteScope => result(
-            observation,
-            Decision::NotAssessed(NotAssessedReason::IncompleteDependencyScope),
+            &observation,
+            &Decision::NotAssessed(NotAssessedReason::IncompleteDependencyScope),
         ),
         SignalClassification::InvalidInterval => result(
-            observation,
-            Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval),
+            &observation,
+            &Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval),
         ),
-        SignalClassification::NoMatch => result(observation, Decision::NoMatch),
+        SignalClassification::NoMatch => result(&observation, &Decision::NoMatch),
         SignalClassification::Eligible => result(
-            observation,
-            Decision::Finding {
+            &observation,
+            &Decision::Finding {
                 remediation: "owner verifies the continuing resource charge before cleanup",
             },
         ),
@@ -246,14 +246,14 @@ fn assess_service(service: EcsServiceCpu<'_>, now: u64) -> Assessment<'_> {
     let observation = Observation::EcsServiceCpu(service);
     if service.resource.kind.as_str() != "aws::ecs::service" {
         return result(
-            observation,
-            Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence),
+            &observation,
+            &Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence),
         );
     }
     if service.observed_at != now {
         return result(
-            observation,
-            Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval),
+            &observation,
+            &Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval),
         );
     }
     match classify_underutilized_service_signal(signal::ServiceCpuSignalInput {
@@ -265,21 +265,21 @@ fn assess_service(service: EcsServiceCpu<'_>, now: u64) -> Assessment<'_> {
         latency_headroom_required: service.latency_headroom_required,
     }) {
         SignalClassification::MissingEvidence => result(
-            observation,
-            Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence),
+            &observation,
+            &Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence),
         ),
         SignalClassification::IncompleteScope => result(
-            observation,
-            Decision::NotAssessed(NotAssessedReason::IncompleteDependencyScope),
+            &observation,
+            &Decision::NotAssessed(NotAssessedReason::IncompleteDependencyScope),
         ),
         SignalClassification::InvalidInterval => result(
-            observation,
-            Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval),
+            &observation,
+            &Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval),
         ),
-        SignalClassification::NoMatch => result(observation, Decision::NoMatch),
+        SignalClassification::NoMatch => result(&observation, &Decision::NoMatch),
         SignalClassification::Eligible => result(
-            observation,
-            Decision::Finding {
+            &observation,
+            &Decision::Finding {
                 remediation: "owner reviews the evidenced CPU reservation against complete p95 telemetry",
             },
         ),
@@ -315,8 +315,8 @@ pub fn assess_current<'a>(
             });
         let assessment = if conflict {
             result(
-                observation,
-                Decision::NotAssessed(NotAssessedReason::ConflictingDuplicateEvidence),
+                &observation,
+                &Decision::NotAssessed(NotAssessedReason::ConflictingDuplicateEvidence),
             )
         } else {
             match observation {

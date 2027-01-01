@@ -33,7 +33,7 @@ pub(super) fn make_descriptor(
     let columns = columns(name, &properties, schema, &redacted)?;
     let arns = arn_paths(resource, &properties, &primary);
     let kind = native_kind(family, resource, name);
-    let descriptor = descriptor_of(name, &kind, &primary, &arns, &write_only, &sensitive);
+    let descriptor = descriptor_of(name, &kind, &primary, &arns, (&write_only, &sensitive));
     let rules = enrich_rules(&descriptor, schema, global)?;
     let mut entries: Vec<_> =
         identity_fields(family, resource, name, &kind, true, "reviewed_parent_model").collect();
@@ -54,8 +54,7 @@ fn descriptor_of(
     kind: &str,
     primary: &[String],
     arns: &BTreeSet<String>,
-    write_only: &[String],
-    sensitive: &[String],
+    (write_only, sensitive): (&[String], &[String]),
 ) -> Descriptor {
     Descriptor {
         type_name: name.to_string(),

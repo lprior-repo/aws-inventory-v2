@@ -125,7 +125,7 @@ fn inventory_projection<'a>(
     let classification = super::classify(assessment.check, evidence);
     let recommendation = project_savings_recommendation_validated(
         assessment.check,
-        assessment.finding,
+        &assessment.finding,
         &classification,
         currency,
         billing_period,
@@ -200,7 +200,7 @@ pub enum SavingsProjectionError {
 
 fn project_savings_recommendation_validated<'a>(
     check: CheckId,
-    finding: FindingView<'a>,
+    finding: &FindingView<'a>,
     classification: &Classification,
     currency: &'a str,
     billing_period: BillingPeriod,
@@ -211,11 +211,11 @@ fn project_savings_recommendation_validated<'a>(
     if !classification_matches_check(check, classification) {
         return Err(SavingsProjectionError::ClassificationDoesNotMatchCheck);
     }
-    SavingsRecommendationInput::new(finding, None, currency, billing_period)
+    SavingsRecommendationInput::new(*finding, None, currency, billing_period)
         .map_err(SavingsProjectionError::InvalidInput)
 }
 
-fn finding_matches_check(check: CheckId, finding: FindingView<'_>) -> bool {
+fn finding_matches_check(check: CheckId, finding: &FindingView<'_>) -> bool {
     let metadata = policy(check);
     finding.finding().rule_id() == metadata.rule_id
         && finding.finding().subject_key() == finding.resource().id.as_str().as_bytes()

@@ -364,7 +364,7 @@ fn price_component<'a>(
         anchor.rate().effective_interval().starts_at(),
         anchor.rate().effective_interval().ends_at(),
     );
-    let price = price_dimension(anchor, quantity)?;
+    let price = price_dimension(anchor, &quantity)?;
     Ok((interval, price))
 }
 
@@ -528,7 +528,7 @@ fn resolve_component<'a>(
 
 fn price_dimension<'a>(
     anchor: ResolvedRate<'a>,
-    quantity: UsageQuantity,
+    quantity: &UsageQuantity,
 ) -> Result<TieredPrice<'a>, StoragePricingError> {
     let first = anchor.rate();
     let metadata = anchor.metadata();
@@ -564,7 +564,7 @@ fn price_dimension<'a>(
     rates.sort_unstable_by_key(|(begin, _)| *begin);
     let mut resolved = crate::try_vec_exact(rates.len(), StoragePricingError::AllocationFailed)?;
     resolved.extend(rates.into_iter().map(|(_, rate)| rate));
-    price_tiered_usage(&resolved, quantity).map_err(StoragePricingError::Pricing)
+    price_tiered_usage(&resolved, *quantity).map_err(StoragePricingError::Pricing)
 }
 
 fn tier_matches_anchor(

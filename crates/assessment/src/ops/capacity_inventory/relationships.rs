@@ -134,7 +134,7 @@ pub(super) fn collect_memberships(
         }
         for reverse in index.reverse(source) {
             let outcome = reverse.outcome();
-            if outcome.from() != source && claimed_target_contains(outcome, source) {
+            if outcome.from() != source && claimed_target_contains(outcome, &source) {
                 append_membership_or_unresolved(
                     resource,
                     outcome,
@@ -255,10 +255,10 @@ fn append_verified_membership(
     Ok(())
 }
 
-fn claimed_target_contains(outcome: &ReferenceOutcome<'_>, endpoint: Endpoint<'_>) -> bool {
+fn claimed_target_contains(outcome: &ReferenceOutcome<'_>, endpoint: &Endpoint<'_>) -> bool {
     match outcome.claimed_resolution() {
-        Resolution::Resolved(target) => *target == endpoint,
-        Resolution::Ambiguous(candidates) => candidates.contains(&endpoint),
+        Resolution::Resolved(target) => *target == *endpoint,
+        Resolution::Ambiguous(candidates) => candidates.contains(endpoint),
         Resolution::Unresolved => false,
     }
 }

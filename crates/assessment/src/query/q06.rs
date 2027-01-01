@@ -139,7 +139,7 @@ fn prepare_selected(
         return Ok(Preparation::Cancelled);
     }
     let selected = history.with_as_of(expected, local_timestamp_ms, |id, snapshot| {
-        prepare_snapshot(id, snapshot, catalog, scope, cancel)
+        prepare_snapshot(id, snapshot, catalog, &scope, cancel)
     });
     match selected {
         Ok(Some(Ok(_))) if cancel.is_cancelled() => Ok(Preparation::Cancelled),
@@ -204,7 +204,7 @@ fn prepare_snapshot(
     id: SnapshotId,
     snapshot: &Snapshot<'_>,
     catalog: &RuntimeCatalog<'_>,
-    scope: q01::Scope<'_>,
+    scope: &q01::Scope<'_>,
     cancel: &CancellationToken,
 ) -> Result<PreparedSource, AsOfQueryError> {
     let schema = resource_schema()?;
@@ -231,7 +231,7 @@ fn prepare_snapshot(
 fn resource_rows(
     snapshot: &Snapshot<'_>,
     catalog: &RuntimeCatalog<'_>,
-    scope: q01::Scope<'_>,
+    scope: &q01::Scope<'_>,
     cancel: &CancellationToken,
 ) -> Result<(Vec<Vec<q03::Scalar>>, q01::ScopeCoverageState), AsOfQueryError> {
     let mut rows = Vec::new();
@@ -246,7 +246,7 @@ fn resource_rows(
             snapshot,
             catalog,
             q01::InventoryPageRequest {
-                scope,
+                scope: *scope,
                 after: cursor,
                 limit: q01::MAX_PAGE_SIZE,
             },

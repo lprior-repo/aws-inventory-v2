@@ -60,7 +60,7 @@ pub(super) fn measurements(
     let steady = if end.0 >= 2 {
         let start = at(samples, end.0 / 2)?;
         Some(scale(
-            admitted(*end, start),
+            admitted(end, &start),
             1_000,
             end.0.saturating_sub(start.0),
         )?)
@@ -87,7 +87,7 @@ pub(super) fn measurements(
                     return Ok::<_, String>(found);
                 }
                 let start = at(samples, item_end.0.saturating_sub(1000))?;
-                Ok((u128::from(admitted(*item_end, start)).saturating_mul(10)
+                Ok((u128::from(admitted(item_end, &start)).saturating_mul(10)
                     >= u128::from(rps).saturating_mul(9))
                 .then_some(item_end.0))
             })?;
@@ -107,11 +107,11 @@ fn peak_admissions(samples: &[Sample]) -> Option<u64> {
         .filter_map(|&end| {
             let lower = end.0.saturating_sub(10_000);
             let index = samples.partition_point(|sample| sample.0 < lower);
-            samples.get(index).map(|&start| admitted(end, start))
+            samples.get(index).map(|&start| admitted(&end, &start))
         })
         .max()
 }
-fn admitted(end: Sample, start: Sample) -> u64 {
+fn admitted(end: &Sample, start: &Sample) -> u64 {
     end.1
         .saturating_sub(start.1)
         .saturating_sub(end.2.saturating_sub(start.2))

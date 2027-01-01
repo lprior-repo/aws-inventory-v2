@@ -513,13 +513,13 @@ fn validate_for<'a>(
         .ok_or(FrameValidationError::MissingRequired)?;
     let frame = &identity.frame;
     let admitted = admit_identity(
-        ValidatedBytes {
+        &ValidatedBytes {
             bytes: stream,
             directory_length,
             required_bitmap: directory.required_bitmap(),
         },
         extent(&directory)?,
-        decision::IdentityFrame {
+        &decision::IdentityFrame {
             kind: frame.kind.byte(),
             version: frame.version,
             codec: frame.codec.byte(),
@@ -553,11 +553,11 @@ fn validate_for<'a>(
 }
 
 fn admit_identity<'a>(
-    input: ValidatedBytes<'a>,
+    input: &ValidatedBytes<'a>,
     end: usize,
-    frame: decision::IdentityFrame<'_>,
+    frame: &decision::IdentityFrame<'_>,
 ) -> Result<AdmittedBytes<'a>, FrameValidationError> {
-    decision::frame_identity(input, end, Some(frame))
+    decision::frame_identity(*input, end, Some(*frame))
         .and_then(|framed| {
             let digest = Sha256::digest(decision::framed_identity_payload(&framed));
             admit_replacement(&framed, &digest)
@@ -903,7 +903,7 @@ fn read_typed_frame<'a>(
     scratch.resize(length, 0);
     file.seek(SeekFrom::Start(frame.offset))?;
     file.read_exact(scratch)?;
-    let digest: [u8; 32] = Sha256::digest(&*scratch).into();
+    let digest: [u8; 32] = Sha256::digest(scratch.as_slice()).into();
     if digest != frame.digest {
         return Err(io::ErrorKind::InvalidData.into());
     }

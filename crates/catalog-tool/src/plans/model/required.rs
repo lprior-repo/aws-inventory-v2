@@ -107,12 +107,12 @@ fn push_frame<'a>(
     if depth > 32 || !traversal.active.insert(shape.id) {
         return Ok(());
     }
-    push_resolved_frame(model, shape, prefix, depth, traversal)
+    push_resolved_frame(model, &shape, prefix, depth, traversal)
 }
 
 fn push_resolved_frame<'a>(
     model: &Model<'a>,
-    shape: ShapeRef<'a>,
+    shape: &ShapeRef<'a>,
     prefix: String,
     depth: usize,
     traversal: &mut Traversal<'a, '_>,
@@ -137,9 +137,9 @@ fn push_resolved_frame<'a>(
 
 fn structure_members<'a>(
     model: &Model<'a>,
-    shape: ShapeRef<'a>,
+    shape: &ShapeRef<'a>,
 ) -> Result<Option<Iter<'a>>, &'static str> {
-    let resolved_shape = model.unwrap_aggregates(shape)?;
+    let resolved_shape = model.unwrap_aggregates(*shape)?;
     let members = resolved_shape
         .value
         .get("members")

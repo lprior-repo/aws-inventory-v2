@@ -81,7 +81,7 @@ fn entry_row(
     *slot = slot.saturating_add(1);
     Ok((
         name.to_string(),
-        resource_row(name, digest, entry, exclusion, capability, parents),
+        resource_row(name, digest, entry, exclusion, (capability, parents)),
     ))
 }
 
@@ -113,8 +113,7 @@ fn resource_row(
     digest: &str,
     entry: &archive::Entry,
     exclusion: Option<&str>,
-    capability: &str,
-    parents: &BTreeMap<String, String>,
+    (capability, parents): (&str, &BTreeMap<String, String>),
 ) -> Json {
     Json::object(vec![
         ("type_name", Json::string(name)),

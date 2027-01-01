@@ -145,8 +145,7 @@ pub(in crate::inventory::postgres) async fn insert_admitted(
         sweep,
         works,
         observed_at,
-        SeedMode::ChildAdmission,
-        Some(admitting_scope),
+        (SeedMode::ChildAdmission, Some(admitting_scope)),
     )
     .await
 }
@@ -158,7 +157,7 @@ pub(super) async fn insert_mode(
     observed_at: i64,
     mode: SeedMode,
 ) -> Result<(), StoreError> {
-    insert_mode_admitted(tx, sweep, works, observed_at, mode, None).await
+    insert_mode_admitted(tx, sweep, works, observed_at, (mode, None)).await
 }
 
 async fn insert_mode_admitted(
@@ -166,8 +165,7 @@ async fn insert_mode_admitted(
     sweep: &SweepId,
     works: &[WorkSpec],
     observed_at: i64,
-    mode: SeedMode,
-    admitting_scope: Option<Vec<u8>>,
+    (mode, admitting_scope): (SeedMode, Option<Vec<u8>>),
 ) -> Result<(), StoreError> {
     let params = SeedParameters::new(works, mode, admitting_scope.as_deref())?;
     sqlx::query(params.sql)

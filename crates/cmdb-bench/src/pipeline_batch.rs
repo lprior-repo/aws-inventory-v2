@@ -92,7 +92,7 @@ async fn run_size(
         .lookup("dynamodb", "ListTables")
         .ok_or("compiled catalog lacks reviewed dynamodb/ListTables")?;
     let timings = stream::iter(0..workload.batches)
-        .then(|round| async move { run_batch(workload, plan, store, size, round, offset).await })
+        .then(|round| async move { run_batch(workload, plan, store, (size, round), offset).await })
         .try_collect::<Vec<Duration>>()
         .await?;
     let elapsed = timings
@@ -122,8 +122,7 @@ async fn run_batch(
     workload: &BatchWorkload,
     plan: &inventory_core::catalog::runtime::CallablePlan<'_>,
     store: &PgStore,
-    size: usize,
-    round: usize,
+    (size, round): (usize, usize),
     offset: usize,
 ) -> BenchResult<Duration> {
     let sweep = SweepId::new(format!("cmdb-sql-batch-{size}-{round}"))?;

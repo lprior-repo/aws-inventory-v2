@@ -138,8 +138,7 @@ fn check_references(
     super::stages::references(overlay, callable, errors);
     for (operation, plan) in overlay.operations() {
         check_plan_references(
-            overlay.service(),
-            operation.as_str(),
+            (overlay.service(), operation.as_str()),
             plan,
             names,
             &callable_names,
@@ -156,8 +155,7 @@ fn callable_names(callable: &[CallableOperation]) -> BTreeSet<&str> {
 }
 
 fn check_plan_references(
-    service: &str,
-    operation: &str,
+    (service, operation): (&str, &str),
     plan: &super::super::super::OperationOverlay,
     names: &BTreeSet<&str>,
     callable: &BTreeSet<&str>,

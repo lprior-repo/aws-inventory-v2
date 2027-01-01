@@ -203,8 +203,7 @@ pub fn compare_relationship_revisions(
     head_catalog: &RuntimeCatalog<'_>,
 ) -> RelationshipComparison {
     let prepared = match prepare_comparison(
-        base,
-        base_unresolved,
+        (base, base_unresolved),
         head,
         head_unresolved,
         base_catalog,
@@ -260,8 +259,10 @@ struct PreparedComparison<'base_edges, 'head_edges, 'base_unresolved, 'head_unre
 }
 
 fn prepare_comparison<'base_edges, 'base_unresolved, 'head_edges, 'head_unresolved>(
-    base: &Snapshot<'base_edges>,
-    base_unresolved: &'base_unresolved [UnresolvedReference],
+    (base, base_unresolved): (
+        &Snapshot<'base_edges>,
+        &'base_unresolved [UnresolvedReference],
+    ),
     head: &Snapshot<'head_edges>,
     head_unresolved: &'head_unresolved [UnresolvedReference],
     base_catalog: &RuntimeCatalog<'_>,

@@ -13,7 +13,7 @@ pub(in crate::inventory_seed) fn resolve(
     value: &Value,
 ) -> Result<Value, SeedError> {
     super::validate(value)?;
-    resolve_value(service, target, value)
+    resolve_value(&service, target, value)
 }
 
 pub(in crate::inventory_seed) fn resolve_template(
@@ -22,10 +22,10 @@ pub(in crate::inventory_seed) fn resolve_template(
     value: &Value,
 ) -> Result<Value, SeedError> {
     super::validate_template(value)?;
-    resolve_value(service, target, value)
+    resolve_value(&service, target, value)
 }
 
-fn resolve_value(service: Service<'_>, target: Target, value: &Value) -> Result<Value, SeedError> {
+fn resolve_value(service: &Service<'_>, target: Target, value: &Value) -> Result<Value, SeedError> {
     let mut tasks = vec![Action::Visit((target, value), 0)];
     let mut values = Vec::new();
     for _ in 0..514 {
@@ -64,7 +64,7 @@ fn shape(service: Service<'_>, target: Target) -> Result<Shape<'_>, SeedError> {
 }
 
 fn visit<'a>(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     value: &'a Value,
     state: (&mut Vec<Task<'a>>, &mut Vec<Value>, usize),
@@ -75,7 +75,7 @@ fn visit<'a>(
         .ok_or(SeedError::Invalid("seed literal depth overflow"))?;
     match value {
         Value::List(items) => {
-            let element = members::element(service, target)?;
+            let element = members::element(*service, target)?;
             tasks.push(Action::Finish(None, items.len()));
             tasks.extend(
                 items
@@ -84,7 +84,7 @@ fn visit<'a>(
                     .map(|item| Action::Visit((element, item), next)),
             );
         }
-        Value::Map(items) => map(service, target, items, (tasks, next))?,
+        Value::Map(items) => map(*service, target, items, (tasks, next))?,
         matched_value => values.push(matched_value.clone()),
     }
     Ok(())
@@ -99,7 +99,7 @@ fn map<'a>(
     let fields = items
         .iter()
         .map(|(key, value)| {
-            let (resolved_key, resolved_target) = map_field(service, target, key)?;
+            let (resolved_key, resolved_target) = map_field(&service, target, key)?;
             Ok((resolved_key, resolved_target, value))
         })
         .collect::<Result<Vec<_>, SeedError>>()?;
@@ -116,17 +116,17 @@ fn map<'a>(
     Ok(())
 }
 
-fn map_field(service: Service<'_>, target: Target, key: &Key) -> Result<(Key, Target), SeedError> {
+fn map_field(service: &Service<'_>, target: Target, key: &Key) -> Result<(Key, Target), SeedError> {
     let Key::Name(name) = key else {
         return Err(SeedError::Invalid("seed literal requires named map keys"));
     };
-    if members::is_document(service, target)? {
+    if members::is_document(*service, target)? {
         return Ok((key.clone(), target));
     }
-    let shape = shape(service, target)?;
+    let shape = shape(*service, target)?;
     match shape.kind()? {
         "structure" | "union" => {
-            let member = members::member(service, target, name)?;
+            let member = members::member(*service, target, name)?;
             Ok((Key::Field(member.id), member.target))
         }
         "map" => Ok((

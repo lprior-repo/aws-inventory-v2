@@ -374,9 +374,11 @@ pub fn sweep_plan_fingerprint(
         &mut hash,
         selection.mode,
         selection.partition,
-        &selection.selected_accounts,
-        &selection.selected_regions,
-        &selection.selected_services,
+        (
+            &selection.selected_accounts,
+            &selection.selected_regions,
+            &selection.selected_services,
+        ),
         &selection.selected_operations,
     )?;
     hash.update(catalog_digest);
@@ -442,9 +444,7 @@ fn hash_selection(
     hash: &mut Sha256,
     mode: SweepSelectionMode,
     partition: SweepPartition,
-    accounts: &[AccountId],
-    regions: &[Region],
-    services: &[ServiceId],
+    (accounts, regions, services): (&[AccountId], &[Region], &[ServiceId]),
     operations: &[OperationId],
 ) -> Result<(), StoreError> {
     hash.update(mode.as_str().as_bytes());

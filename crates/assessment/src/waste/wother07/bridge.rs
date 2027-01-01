@@ -123,8 +123,8 @@ fn finding_for(
     check: CheckId,
     evidence: &OtherEvidence,
     key: &ResourceKey,
-    provenance: EvidenceProvenanceInput<'_>,
-    classification: Classification,
+    provenance: &EvidenceProvenanceInput<'_>,
+    classification: &Classification,
 ) -> Result<Finding, RecommendationError> {
     if evidence.kind != check.kind() {
         return Err(RecommendationError::KindMismatch);
@@ -137,8 +137,8 @@ fn finding_for(
     if evidence.inventory_key.as_ref() != Some(key) {
         return Err(RecommendationError::InventoryBindingMismatch);
     }
-    if classification != Classification::NotAssessed(NotAssessedReason::MissingPriceEvidence) {
-        return Err(match classification {
+    if *classification != Classification::NotAssessed(NotAssessedReason::MissingPriceEvidence) {
+        return Err(match *classification {
             Classification::Priced { .. } => {
                 RecommendationError::Unpriced(NotAssessedReason::MissingPriceEvidence)
             }
@@ -160,7 +160,7 @@ fn finding_for(
         ))?;
     provenance.validate()?;
     let subject = subject_key_bytes(key)?;
-    let envelope = envelope_for(key, &provenance)?;
+    let envelope = envelope_for(key, provenance)?;
     let finding = Finding::new(
         finding_rule_id(check),
         super::RULE_VERSION,
@@ -204,8 +204,8 @@ fn prepare_classified(
     check: CheckId,
     evidence: &OtherEvidence,
     key: &ResourceKey,
-    provenance: EvidenceProvenanceInput<'_>,
-    classification: Classification,
+    provenance: &EvidenceProvenanceInput<'_>,
+    classification: &Classification,
 ) -> Result<PreparedSubject, RecommendationError> {
     let finding = finding_for(check, evidence, key, provenance, classification)?;
     let mut evidence_source = Vec::new();
@@ -219,7 +219,7 @@ fn prepare_classified(
         evidence_source,
         observed_at_ms: provenance.observed_at_ms,
         observed_signal: evidence.observed_signal,
-        classification,
+        classification: *classification,
     })
 }
 
@@ -241,7 +241,7 @@ pub fn prepare_subject(
         return Err(RecommendationError::InventoryBindingMismatch);
     }
     let item = consume(check, evidence.clone());
-    prepare_classified(check, evidence, key, provenance, item.classification)
+    prepare_classified(check, evidence, key, &provenance, &item.classification)
 }
 
 fn validate_bindings(
@@ -291,8 +291,8 @@ pub fn batch_recommendation_inputs(
             check,
             evidence,
             key,
-            *provenance,
-            item.classification,
+            provenance,
+            &item.classification,
         )?);
     }
     Ok(prepared)

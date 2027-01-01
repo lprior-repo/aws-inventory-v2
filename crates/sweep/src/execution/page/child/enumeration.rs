@@ -36,7 +36,7 @@ pub(super) fn expected_scope_for_row(
         return Ok(None);
     }
     let region = child_region(scope_kind, row.scope.region(), context.home);
-    scope_for_row(context, child, row, branch, region, discovery_digest).map(Some)
+    scope_for_row(context, child, row, branch, region, &discovery_digest).map(Some)
 }
 pub(super) fn child_for_row(
     context: &Context<'_, '_>,
@@ -80,7 +80,7 @@ pub(super) fn child_for_row(
         branch,
         fields,
         discovery,
-        discovery_digest,
+        &discovery_digest,
     )
     .map(Some)
 }
@@ -149,7 +149,7 @@ fn make_child(
     branch: Option<&ExecutionBranch>,
     fields: Vec<input::InputField>,
     discovery: &bytes::Bytes,
-    discovery_digest: ContentHash,
+    discovery_digest: &ContentHash,
 ) -> Result<WorkSpec, SweepError> {
     let region = child_region(
         match branch {
@@ -172,7 +172,7 @@ fn scope_for_row(
     row: &RowContext<'_>,
     branch: Option<&ExecutionBranch>,
     region: Region,
-    discovery_digest: ContentHash,
+    discovery_digest: &ContentHash,
 ) -> Result<ScopeKey, SweepError> {
     let parent = row.parent.or_else(|| row.scope.parent()).cloned();
     let mut scope = ScopeKey::new(
@@ -187,5 +187,5 @@ fn scope_for_row(
     {
         scope = scope.with_branch(present_branch.to_owned())?;
     }
-    Ok(scope.with_context(discovery_digest))
+    Ok(scope.with_context(*discovery_digest))
 }

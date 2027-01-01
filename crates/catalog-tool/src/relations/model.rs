@@ -55,7 +55,7 @@ pub(super) fn build<'a, 'b>(
             insert(
                 &mut endpoints,
                 &row.kind,
-                service,
+                &service,
                 output,
                 plan.items.as_ref(),
                 identity,
@@ -97,7 +97,7 @@ fn insert_additional<'a, 'b>(
             insert(
                 endpoints,
                 &extra.kind,
-                service,
+                &service,
                 output,
                 Some(&emission.items),
                 &emission.identity,
@@ -124,15 +124,15 @@ pub(super) fn output(service: Service<'_>, operation: &str) -> Result<Target, Er
 fn insert<'a, 'b>(
     endpoints: &mut Endpoints<'a, 'b>,
     kind: &'b str,
-    service: Service<'a>,
+    service: &Service<'a>,
     output: Target,
     items: Option<&ItemSelector>,
     identity: &'b Identity,
     scope: Option<Scope>,
 ) -> Result<(), Error> {
-    let item = selection::target(service, output, items)?;
+    let item = selection::target(*service, output, items)?;
     endpoints.entry(kind).or_default().push(Endpoint {
-        service,
+        service: *service,
         item,
         identity,
         scope,

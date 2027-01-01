@@ -16,7 +16,7 @@ pub(super) fn resources(
 ) -> Result<SeedResources, SeedError> {
     let (id, evidence) = match &spec.identity {
         PreparedIdentity::Response(path) => (
-            selected_id(ValueRef::Map(response.root()), path)?,
+            selected_id(&ValueRef::Map(response.root()), path)?,
             SeedIdentityEvidence::Response,
         ),
         PreparedIdentity::ResponseList {
@@ -29,7 +29,7 @@ pub(super) fn resources(
             return items
                 .iter()?
                 .map(|item| {
-                    let id = selected_id(item?, member)?;
+                    let id = selected_id(&item?, member)?;
                     Ok(resource(
                         state,
                         step,
@@ -85,10 +85,10 @@ fn complete_list<'a>(
 }
 
 fn selected_id(
-    root: ValueRef<'_>,
+    root: &ValueRef<'_>,
     path: &[crate::inventory_seed::model::Selector],
 ) -> Result<ResourceId, SeedError> {
-    match select_value(root, path)? {
+    match select_value(*root, path)? {
         ValueRef::Text(text) => Ok(ResourceId::parse(text)?),
         ValueRef::Null
         | ValueRef::Bool(_)

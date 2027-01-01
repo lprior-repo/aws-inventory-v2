@@ -38,14 +38,14 @@ pub(super) fn write(
             &mut writer,
             &payload.name,
             &payload.data,
-            options.unix_permissions(payload.mode),
+            &options.unix_permissions(payload.mode),
         )
     })?;
     write_entry(
         &mut writer,
         MANIFEST_NAME,
         manifest.as_bytes(),
-        options.unix_permissions(0o644),
+        &options.unix_permissions(0o644),
     )?;
     writer.finish().map_err(zip_error)?;
     Ok(())
@@ -55,10 +55,10 @@ fn write_entry(
     writer: &mut ZipWriter<&mut File>,
     name: &str,
     data: &[u8],
-    options: SimpleFileOptions,
+    options: &SimpleFileOptions,
 ) -> Result<(), Box<dyn std::error::Error>> {
     writer
-        .start_file(format!("{ARCHIVE_PREFIX}{name}"), options)
+        .start_file(format!("{ARCHIVE_PREFIX}{name}"), *options)
         .map_err(zip_error)?;
     writer.write_all(data)?;
     Ok(())

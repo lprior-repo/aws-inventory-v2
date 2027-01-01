@@ -15,7 +15,7 @@ pub(in crate::runtime_catalog) fn validate_resource(
         .iter()
         .try_for_each(|path| model_path::resolve(service, item, path.as_str()).map(|_| ()))?;
     overlay.queryable.iter().try_for_each(|path| {
-        let target = selected_target(service, item, path.as_str())?;
+        let target = selected_target(&service, item, path.as_str())?;
         match model_path::kind(service, target)? {
             "boolean" | "byte" | "short" | "integer" | "long" | "float" | "double" | "string"
             | "enum" | "blob" | "timestamp" => Ok(()),

@@ -71,7 +71,7 @@ impl<'view> RdsReportAssessment<'view> {
     }
 }
 
-fn same_finding(left: FindingView<'_>, right: FindingView<'_>) -> bool {
+fn same_finding(left: &FindingView<'_>, right: &FindingView<'_>) -> bool {
     left.finding() == right.finding()
         && left.resource() == right.resource()
         && left.rank() == right.rank()
@@ -82,7 +82,7 @@ fn is_historical(view: &AssessmentView<'_>, finding: FindingView<'_>) -> bool {
     view.historical_sections()
         .iter()
         .flat_map(|section| section.findings().iter())
-        .any(|candidate| same_finding(*candidate, finding))
+        .any(|candidate| same_finding(candidate, &finding))
 }
 
 fn is_current(view: &AssessmentView<'_>, finding: FindingView<'_>) -> bool {
@@ -90,12 +90,12 @@ fn is_current(view: &AssessmentView<'_>, finding: FindingView<'_>) -> bool {
         section
             .findings()
             .iter()
-            .filter(|candidate| same_finding(**candidate, finding))
+            .filter(|candidate| same_finding(candidate, &finding))
     });
     matches.next().is_some() && matches.next().is_none() && !is_historical(view, finding)
 }
 
-fn validate_binding(view: &AssessmentView<'_>, row: BoundDeployedDb<'_>) -> bool {
+fn validate_binding(view: &AssessmentView<'_>, row: &BoundDeployedDb<'_>) -> bool {
     let Some(check) = super::decision::report_check_for_lifecycle(row.deployed.lifecycle) else {
         return false;
     };
@@ -119,7 +119,7 @@ fn deduplicate_rows<'view>(
         let check = super::decision::report_check_for_lifecycle(row.deployed.lifecycle)
             .ok_or(ReportAssessmentError::NotCurrentFinding)?;
         if let Some(previous) = index.prior((row.deployed.subject, check.as_str()), *row) {
-            if previous.deployed != row.deployed || !same_finding(previous.finding, row.finding) {
+            if previous.deployed != row.deployed || !same_finding(&previous.finding, &row.finding) {
                 return Err(ReportAssessmentError::ConflictingDuplicate);
             }
         } else {
@@ -138,7 +138,7 @@ pub fn assess_report<'view>(
     if deployed.len() > MAX_RDS_REPORT_ROWS || reservations.len() > MAX_RDS_RESERVATION_SCOPES {
         return Err(ReportAssessmentError::TooManyRows);
     }
-    if deployed.iter().any(|row| !validate_binding(view, *row)) {
+    if deployed.iter().any(|row| !validate_binding(view, row)) {
         return Err(ReportAssessmentError::NotCurrentFinding);
     }
     let (deployed_facts, index) = deduplicate_rows(deployed)?;

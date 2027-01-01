@@ -672,32 +672,36 @@ fn resource_fields<'a>(
                 .map_err(|_| CaptureError::Catalog)?,
         };
         match name {
-            "StorageCapacity" => put(&mut fields.storage_capacity, value, "StorageCapacity")?,
-            "OpenShardCount" => put(&mut fields.open_shard_count, value, "OpenShardCount")?,
-            "StreamMode" => put(&mut fields.stream_mode, value, "StreamMode")?,
-            "ConsumerCount" => put(&mut fields.consumer_count, value, "ConsumerCount")?,
+            "StorageCapacity" => put(&mut fields.storage_capacity, &value, "StorageCapacity")?,
+            "OpenShardCount" => put(&mut fields.open_shard_count, &value, "OpenShardCount")?,
+            "StreamMode" => put(&mut fields.stream_mode, &value, "StreamMode")?,
+            "ConsumerCount" => put(&mut fields.consumer_count, &value, "ConsumerCount")?,
             "DeletionProtectionEnabled" => put(
                 &mut fields.deletion_protection,
-                value,
+                &value,
                 "DeletionProtectionEnabled",
             )?,
             "RetentionPeriodHours" => {
-                put(&mut fields.retention_hours, value, "RetentionPeriodHours")?
+                put(&mut fields.retention_hours, &value, "RetentionPeriodHours")?
             }
-            "ReplicasConfigured" => {
-                put(&mut fields.replicas_configured, value, "ReplicasConfigured")?
-            }
-            "UnexpiredSnapshots" => {
-                put(&mut fields.unexpired_snapshots, value, "UnexpiredSnapshots")?
-            }
+            "ReplicasConfigured" => put(
+                &mut fields.replicas_configured,
+                &value,
+                "ReplicasConfigured",
+            )?,
+            "UnexpiredSnapshots" => put(
+                &mut fields.unexpired_snapshots,
+                &value,
+                "UnexpiredSnapshots",
+            )?,
             "PerformanceFloorRequired" => put(
                 &mut fields.performance_floor_required,
-                value,
+                &value,
                 "PerformanceFloorRequired",
             )?,
             "ProducerOutageObserved" => put(
                 &mut fields.producer_outage_observed,
-                value,
+                &value,
                 "ProducerOutageObserved",
             )?,
             _ => {}
@@ -708,10 +712,10 @@ fn resource_fields<'a>(
 
 fn put<'a>(
     slot: &mut Option<ValueRef<'a>>,
-    value: ValueRef<'a>,
+    value: &ValueRef<'a>,
     name: &'static str,
 ) -> Result<(), CaptureError> {
-    if slot.replace(value).is_some() {
+    if slot.replace(*value).is_some() {
         return Err(CaptureError::DuplicateField(name));
     }
     Ok(())

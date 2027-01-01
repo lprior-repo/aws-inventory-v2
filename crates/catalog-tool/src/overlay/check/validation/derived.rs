@@ -28,7 +28,11 @@ pub(super) fn bindings(
         .iter()
         .filter_map(|(member, identifier)| {
             binding(
-                model, operation, plan, parent, &selected, member, identifier,
+                model,
+                (operation, plan, parent),
+                &selected,
+                member,
+                identifier,
             )
         })
         .collect()
@@ -59,9 +63,7 @@ fn expansion<'a>(
 
 fn binding(
     model: &Model<'_>,
-    operation: &str,
-    plan: &OperationOverlay,
-    parent: &str,
+    (operation, plan, parent): (&str, &OperationOverlay, &str),
     selected: &crate::plans::model::ShapeRef<'_>,
     member: &str,
     identifier: &str,

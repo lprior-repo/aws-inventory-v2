@@ -75,8 +75,7 @@ fn visit<'a>(
     tasks: &mut Vec<Task<'a>>,
     values: &mut Vec<SeedInputValue>,
     bindings: &Bindings<'_>,
-    position: usize,
-    index: u16,
+    (position, index): (usize, u16),
 ) -> Result<(), SeedError> {
     match value {
         toml::Value::Array(items) => {
@@ -179,7 +178,7 @@ fn advance<'a>(
     index: u16,
 ) -> Option<Result<SeedInputValue, SeedError>> {
     let result = match tasks.pop() {
-        Some(Task::Visit(value)) => visit(value, tasks, values, bindings, position, index),
+        Some(Task::Visit(value)) => visit(value, tasks, values, bindings, (position, index)),
         Some(Task::Finish(keys, count)) => finish(keys, count, values),
         None => {
             return Some(

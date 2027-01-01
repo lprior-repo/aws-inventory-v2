@@ -15,7 +15,7 @@ pub(super) fn read(
     let Some(value) = fields.get_field(FieldId::new(14)?)? else {
         return Ok(None);
     };
-    read_value(value, service, operation, items)
+    read_value(&value, service, operation, items)
 }
 
 pub(super) fn read_indexed(
@@ -27,16 +27,16 @@ pub(super) fn read_indexed(
     let Some(value) = fields.get(14)? else {
         return Ok(None);
     };
-    read_value(value, service, operation, items)
+    read_value(&value, service, operation, items)
 }
 
 fn read_value(
-    value: ValueRef<'_>,
+    value: &ValueRef<'_>,
     service: &Service<'_>,
     operation: &Operation<'_>,
     items: &ItemPlan,
 ) -> Result<Option<TagPlan>, RuntimeCatalogError> {
-    let tags = parse(super::super::map(value)?)?;
+    let tags = parse(super::super::map(*value)?)?;
     validate(&tags, service, operation, items)?;
     Ok(Some(tags))
 }

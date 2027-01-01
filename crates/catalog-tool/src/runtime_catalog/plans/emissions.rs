@@ -111,8 +111,8 @@ fn compile_single_emission<'a>(
         ctx.service_name,
         ctx.operation_name,
         kind,
-        ctx.service,
-        ctx.operation,
+        &ctx.service,
+        &ctx.operation,
         emission,
         ctx.services,
     )?);
@@ -198,16 +198,16 @@ fn descriptor(
     service_name: &str,
     operation_name: &str,
     kind: &str,
-    service: Service<'_>,
-    operation: Operation<'_>,
+    service: &Service<'_>,
+    operation: &Operation<'_>,
     emission: &ResourceEmission,
     services: &ServiceIndex<'_>,
 ) -> Result<Value, RuntimeCatalogCompileError> {
     namespace::validate(&emission.identity, operation_name)?;
     let overlay = resource_overlay(emission);
     let item =
-        super::super::selection::target(service, operation.output()?, overlay.items.as_ref())?;
-    super::super::plan_validation::validate_resource(service, operation, &overlay)?;
+        super::super::selection::target(*service, operation.output()?, overlay.items.as_ref())?;
+    super::super::plan_validation::validate_resource(*service, *operation, &overlay)?;
     let fields = [
         (1, Value::Text(emission.key.clone())),
         (3, Value::Text(kind.to_owned())),
@@ -218,12 +218,12 @@ fn descriptor(
         ),
         (9, super::exclusions(&overlay, services)?),
     ];
-    let tags = super::tags::compile(service, operation, &overlay)?;
-    let capabilities = super::capabilities::compile(service, operation, &overlay)?;
+    let tags = super::tags::compile(*service, *operation, &overlay)?;
+    let capabilities = super::capabilities::compile(*service, *operation, &overlay)?;
     let map_exclusions = if overlay.exclude_map_keys.is_empty() {
         None
     } else {
-        Some((21, super::map_exclusions::encode(service, item, &overlay)?))
+        Some((21, super::map_exclusions::encode(*service, item, &overlay)?))
     };
     encode::map(
         fields

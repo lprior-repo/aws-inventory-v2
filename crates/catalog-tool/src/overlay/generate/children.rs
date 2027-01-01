@@ -20,7 +20,7 @@ pub(super) fn generate(
     (0..entries.len()).try_fold(true, |changed, _| {
         if changed {
             let parents = parents(entries, reviewed);
-            pass(model, scope, vocabulary, deny, entries, &rules, &parents)
+            pass(model, (scope, vocabulary, deny), entries, &rules, &parents)
         } else {
             Ok(false)
         }
@@ -62,9 +62,7 @@ fn candidates<'a>(
 
 fn pass(
     model: &Model<'_>,
-    scope: Option<Scope>,
-    vocabulary: &Vocabulary,
-    deny: &DenyList<'_>,
+    (scope, vocabulary, deny): (Option<Scope>, &Vocabulary, &DenyList<'_>),
     entries: &mut Entries<'_>,
     candidates: &BTreeMap<&str, bool>,
     parents: &BTreeMap<String, OperationOverlay>,

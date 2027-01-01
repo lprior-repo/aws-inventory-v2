@@ -359,7 +359,7 @@ fn price_provenance_valid(provenance: Provenance) -> bool {
     matches!(provenance, Provenance::AwsPrice(observation) if observation > 0)
 }
 
-fn error_assessment(request: Request, decision: Decision) -> Assessment {
+fn error_assessment(request: &Request, decision: &Decision) -> Assessment {
     Assessment {
         id: request.check,
         subject: request.evidence.subject,
@@ -368,17 +368,17 @@ fn error_assessment(request: Request, decision: Decision) -> Assessment {
         unit: request.evidence.unit,
         provenance: request.evidence.provenance,
         evidence_reference: request.evidence.evidence_reference,
-        decision,
+        decision: *decision,
         remediation: Remediation::None,
     }
 }
 
 fn unknown(request: Request, reason: UnknownReason) -> Assessment {
-    error_assessment(request, Decision::Unknown(reason))
+    error_assessment(&request, &Decision::Unknown(reason))
 }
 
 fn no_match(request: Request, reason: NoMatchReason) -> Assessment {
-    error_assessment(request, Decision::NoMatch(reason))
+    error_assessment(&request, &Decision::NoMatch(reason))
 }
 
 fn remediation_for(validated: &Validated) -> Remediation {
@@ -388,7 +388,7 @@ fn remediation_for(validated: &Validated) -> Remediation {
     }
 }
 
-fn assessed(validated: &Validated, decision: Decision) -> Assessment {
+fn assessed(validated: &Validated, decision: &Decision) -> Assessment {
     Assessment {
         id: validated.request.check,
         subject: Some(validated.subject),
@@ -397,13 +397,13 @@ fn assessed(validated: &Validated, decision: Decision) -> Assessment {
         unit: Some(validated.unit),
         provenance: Some(validated.provenance),
         evidence_reference: validated.evidence_reference,
-        decision,
+        decision: *decision,
         remediation: remediation_for(validated),
     }
 }
 
 fn unpriced(validated: &Validated, reason: UnpricedReason) -> Assessment {
-    assessed(validated, Decision::Unpriced(reason))
+    assessed(validated, &Decision::Unpriced(reason))
 }
 
 #[allow(clippy::result_large_err)]
@@ -534,7 +534,7 @@ fn validate(request: Request) -> Result<Validated, Assessment> {
     })
 }
 
-fn quote_bindings_match(validated: &Validated, quote: Quote) -> bool {
+fn quote_bindings_match(validated: &Validated, quote: &Quote) -> bool {
     quote.check == validated.request.check
         && quote.subject == validated.subject
         && quote.interval == validated.interval
@@ -545,32 +545,32 @@ fn quote_bindings_match(validated: &Validated, quote: Quote) -> bool {
         && validated.quantity == Some(quote.quantity)
 }
 
-fn decide(validated: Validated, quote: Result<Quote, UnpricedReason>) -> Assessment {
+fn decide(validated: &Validated, quote: &Result<Quote, UnpricedReason>) -> Assessment {
     if validated.request.evidence.protection != Protection::None {
-        return unpriced(&validated, UnpricedReason::ProtectionActive);
+        return unpriced(validated, UnpricedReason::ProtectionActive);
     }
     if validated.request.check == CheckId::UnattachedTargetGroup {
-        return unpriced(&validated, UnpricedReason::FreeResource);
+        return unpriced(validated, UnpricedReason::FreeResource);
     }
-    let inner_quote = match quote {
+    let inner_quote = match *quote {
         Ok(resolved_quote) => resolved_quote,
-        Err(reason) => return unpriced(&validated, reason),
+        Err(reason) => return unpriced(validated, reason),
     };
     if !price_provenance_valid(inner_quote.price_provenance) {
-        return unpriced(&validated, UnpricedReason::MissingPriceProvenance);
+        return unpriced(validated, UnpricedReason::MissingPriceProvenance);
     }
-    if !quote_bindings_match(&validated, inner_quote) {
-        return unpriced(&validated, UnpricedReason::PriceEvidenceMismatch);
+    if !quote_bindings_match(validated, &inner_quote) {
+        return unpriced(validated, UnpricedReason::PriceEvidenceMismatch);
     }
     if inner_quote.amount_minor < 0 {
-        return unpriced(&validated, UnpricedReason::InvalidAmount);
+        return unpriced(validated, UnpricedReason::InvalidAmount);
     }
     if inner_quote.amount_minor == 0 {
-        return unpriced(&validated, UnpricedReason::CredibleZeroAmount);
+        return unpriced(validated, UnpricedReason::CredibleZeroAmount);
     }
     assessed(
-        &validated,
-        Decision::Priced(PricedComponent {
+        validated,
+        &Decision::Priced(PricedComponent {
             quantity: inner_quote.quantity,
             amount_minor: inner_quote.amount_minor,
             currency: inner_quote.currency,
@@ -590,7 +590,7 @@ fn evaluate_at(
             Some(now)
                 if interval_fresh(validated.interval.start_ms, validated.interval.end_ms, now) =>
             {
-                decide(validated, quote)
+                decide(&validated, &quote)
             }
             _ => unknown(request, UnknownReason::StaleInterval),
         },

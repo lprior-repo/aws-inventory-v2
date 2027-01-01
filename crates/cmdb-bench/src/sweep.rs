@@ -173,9 +173,7 @@ pub(crate) async fn run(mut args: SweepArgs) -> Result<bool, String> {
                 &args,
                 &collector_sha256,
                 &catalog_sha256,
-                &stack,
-                work,
-                &admin,
+                (&stack, work, &admin),
                 &cancel,
             )
             .await;
@@ -227,9 +225,7 @@ async fn drive(
     args: &SweepArgs,
     collector_sha256: &str,
     catalog_sha256: &str,
-    stack: &Stack,
-    work: &Path,
-    admin: &str,
+    (stack, work, admin): (&Stack, &Path, &str),
     cancel: &CancellationToken,
 ) -> Result<bool, String> {
     if cancel.is_cancelled() {

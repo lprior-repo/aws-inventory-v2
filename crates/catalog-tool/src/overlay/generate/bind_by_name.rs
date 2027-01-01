@@ -26,7 +26,7 @@ pub(super) fn derive(
         let parent = "ListDatasets";
         return parents
             .get(parent)
-            .and_then(|entry| candidate(model, operation, parent, entry, &required, vocabulary))
+            .and_then(|entry| candidate(model, operation, (parent, entry), &required, vocabulary))
             .ok_or_else(|| "expand: no compatible ListDatasets identity source".to_owned());
     }
     let mut candidates = parents
@@ -35,7 +35,7 @@ pub(super) fn derive(
             parent.as_str() != operation && entry.class == Some(OverlayClass::Enumerate)
         })
         .filter_map(|(parent, entry)| {
-            candidate(model, operation, parent, entry, &required, vocabulary)
+            candidate(model, operation, (parent, entry), &required, vocabulary)
         });
     let bindings = candidates
         .next()
@@ -49,8 +49,7 @@ pub(super) fn derive(
 fn candidate(
     model: &Model<'_>,
     operation: &str,
-    parent: &str,
-    entry: &OperationOverlay,
+    (parent, entry): (&str, &OperationOverlay),
     required: &[String],
     vocabulary: &Vocabulary,
 ) -> Option<Bindings> {

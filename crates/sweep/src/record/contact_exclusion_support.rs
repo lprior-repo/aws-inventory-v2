@@ -193,15 +193,15 @@ fn map_has(map: MapRef<'_>, fields: &Registry, path: &[&str]) -> TestResult<bool
     if rest.is_empty() {
         return Ok(true);
     }
-    value_has(value, fields, rest)
+    value_has(&value, fields, rest)
 }
 
-fn value_has(value: ValueRef<'_>, fields: &Registry, path: &[&str]) -> TestResult<bool> {
-    match value {
+fn value_has(value: &ValueRef<'_>, fields: &Registry, path: &[&str]) -> TestResult<bool> {
+    match *value {
         ValueRef::Map(inner) => map_has(inner, fields, path),
         ValueRef::List(list) => {
             for element in list.iter()? {
-                if value_has(element?, fields, path)? {
+                if value_has(&element?, fields, path)? {
                     return Ok(true);
                 }
             }

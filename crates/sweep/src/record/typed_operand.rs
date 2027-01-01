@@ -43,7 +43,7 @@ pub(super) fn string_list<'a>(
         .map_err(|_| SweepError::Operation("identity formatting failed"))?;
     list.iter()?
         .take(65)
-        .try_for_each(|value| append_member(&mut text, value?, max_item_bytes, element))?;
+        .try_for_each(|value| append_member(&mut text, &value?, max_item_bytes, element))?;
     Ok(Cow::Owned(text))
 }
 
@@ -70,11 +70,11 @@ fn checked_list<'a>(
 
 fn append_member(
     text: &mut String,
-    value: ValueRef<'_>,
+    value: &ValueRef<'_>,
     max_item_bytes: u32,
     element: &IdentityTextOperandValidation<'_, '_>,
 ) -> Result<(), SweepError> {
-    let ValueRef::Text(component) = value else {
+    let ValueRef::Text(component) = *value else {
         return Err(SweepError::Operation(
             "modeled identity list member must be text",
         ));

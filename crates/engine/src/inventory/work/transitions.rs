@@ -18,12 +18,12 @@ pub fn ownership_scope_bytes(scope: &ScopeKey, bindings: &[u8]) -> Result<Vec<u8
     } else {
         None
     };
-    encode_scope_context_legacy(scope, context)
+    encode_scope_context_legacy(scope, &context)
 }
 
 fn encode_scope_context_legacy(
     scope: &ScopeKey,
-    context: Option<inventory_core::record::ContentHash>,
+    context: &Option<inventory_core::record::ContentHash>,
 ) -> Result<Vec<u8>, StoreError> {
     let mut bytes = Vec::new();
     put_text(&mut bytes, scope.account().as_str())?;
@@ -40,7 +40,7 @@ fn encode_scope_context_legacy(
     if scope.branch().is_some() || context.is_some() {
         bytes.push(1);
         put_text(&mut bytes, scope.branch().map_or("", |branch| branch))?;
-        match context {
+        match *context {
             Some(present_context) => {
                 bytes.push(1);
                 bytes.extend_from_slice(present_context.as_bytes());

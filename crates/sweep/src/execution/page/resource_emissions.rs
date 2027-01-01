@@ -23,15 +23,14 @@ pub(super) async fn additional(
 ) -> Result<PageParts, SweepError> {
     let projected = projected_ancestry(lease, plan, response, request, ancestry)?;
     let ancestry_ref = projected.as_ref().unwrap_or(ancestry);
-    collect_additional(context, lease, plan, response, request, ancestry_ref).await
+    collect_additional(context, lease, plan, (response, request), ancestry_ref).await
 }
 
 async fn collect_additional(
     context: &assembly::Context<'_, '_>,
     lease: &WorkLease,
     plan: &CallablePlan<'_>,
-    response: &Record,
-    request: &PageRequest,
+    (response, request): (&Record, &PageRequest),
     ancestry: &DiscoveryContext,
 ) -> Result<PageParts, SweepError> {
     stream::iter(plan.resource_emissions().iter().skip(1))

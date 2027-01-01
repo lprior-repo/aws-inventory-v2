@@ -141,16 +141,16 @@ fn child_scope(
         Some(branch) => scope.with_branch(branch.discriminator.clone())?,
         None => scope,
     };
-    discovery_scope(inner_scope, context.discovery, context.discovery_digest)
+    discovery_scope(inner_scope, context.discovery, &context.discovery_digest)
 }
 
 fn discovery_scope(
     scope: ScopeKey,
     bytes: &[u8],
-    digest: ContentHash,
+    digest: &ContentHash,
 ) -> Result<ScopeKey, SweepError> {
     if bytes.is_empty() {
         return Ok(scope);
     }
-    Ok(scope.with_context(digest))
+    Ok(scope.with_context(*digest))
 }

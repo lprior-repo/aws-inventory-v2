@@ -189,7 +189,7 @@ where
             merge_duplicate(
                 existing,
                 input,
-                input_classification(view, input, policy, &rates, price_region),
+                &input_classification(view, input, policy, &rates, price_region),
             )
         },
     )
@@ -243,39 +243,39 @@ where
 fn merge_duplicate(
     existing: &mut LambdaResult,
     input: &LambdaInput,
-    classification: Classification,
+    classification: &Classification,
 ) {
     if existing.check == input.check
         && existing.binding == input.binding
         && existing.evidence == input.evidence
-        && existing.classification == classification
+        && existing.classification == *classification
     {
         return;
     }
     let result = match (
         existing.classification == INVALID_BINDING,
-        classification == INVALID_BINDING,
+        *classification == INVALID_BINDING,
     ) {
         (true, false) => {
             *existing = LambdaResult {
                 binding: input.binding.clone(),
                 check: input.check,
                 evidence: input.evidence,
-                classification,
+                classification: *classification,
             };
             return;
         }
         (false, true) => return,
         (true, true) => INVALID_BINDING,
-        (false, false) => merge_conflicting(existing.classification, classification),
+        (false, false) => merge_conflicting(&existing.classification, classification),
     };
     existing.classification = result;
     existing.evidence = merge_evidence(&existing.evidence, &input.evidence);
     merge_binding(&mut existing.binding, &input.binding);
 }
 
-fn merge_conflicting(current: Classification, new: Classification) -> Classification {
-    if current == Classification::NotEligible || new == Classification::NotEligible {
+fn merge_conflicting(current: &Classification, new: &Classification) -> Classification {
+    if *current == Classification::NotEligible || *new == Classification::NotEligible {
         Classification::NotEligible
     } else {
         Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)

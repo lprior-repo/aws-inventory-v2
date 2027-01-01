@@ -235,8 +235,10 @@ fn identifiers(
             let resolve_name = |id: FieldId, root: bool, items: &ItemPlan| {
                 let name = plan.service().field_name(id)?;
                 let inner_name = if root {
-                    root_name(plan.service(), plan.operation().output()?, items)?
-                        .unwrap_or_else(|| name.to_owned())
+                    match root_name(&plan.service(), plan.operation().output()?, items)? {
+                        Some(resolved_name) => resolved_name,
+                        None => name.to_owned(),
+                    }
                 } else {
                     name.to_owned()
                 };
@@ -471,18 +473,18 @@ fn identifier_matches(identifier: &Identifier, name: &str) -> bool {
 }
 
 fn root_member_target(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     id: FieldId,
 ) -> Result<Option<Target>, SeedError> {
-    let Some(mut shape) = values::shape(service, target)? else {
+    let Some(mut shape) = values::shape(*service, target)? else {
         return Ok(None);
     };
     if shape.kind()? == "list" {
         let Some(element) = shape.element()? else {
             return Ok(None);
         };
-        let Some(present_element) = values::shape(service, element)? else {
+        let Some(present_element) = values::shape(*service, element)? else {
             return Ok(None);
         };
         shape = present_element;
@@ -497,7 +499,7 @@ fn root_member_target(
 }
 
 fn root_name(
-    service: Service<'_>,
+    service: &Service<'_>,
     mut target: Target,
     items: &ItemPlan,
 ) -> Result<Option<String>, SeedError> {
@@ -511,13 +513,13 @@ fn root_name(
         };
         target = next;
     }
-    let Some(list) = values::shape(service, target)? else {
+    let Some(list) = values::shape(*service, target)? else {
         return Ok(None);
     };
     let Some(element) = list.element()? else {
         return Ok(None);
     };
-    let Some(present_element) = values::shape(service, element)? else {
+    let Some(present_element) = values::shape(*service, element)? else {
         return Ok(None);
     };
     Ok(present_element

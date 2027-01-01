@@ -85,7 +85,7 @@ pub(super) fn resolve(
             branch,
             source: origin,
             path,
-        } => stage_value(context, row, service, operation, branch, *origin, path),
+        } => stage_value(context, row, (service, operation, branch), *origin, path),
         BindingSource::Context {
             service,
             operation,
@@ -217,9 +217,7 @@ fn producer_match<'a>(
 fn stage_value(
     context: &BindingContext<'_, '_>,
     row: &BindingRow<'_>,
-    service: &str,
-    operation: &str,
-    branch: &str,
+    (service, operation, branch): (&str, &str, &str),
     source: ContextSource,
     path: &[FieldId],
 ) -> Result<(bool, Option<Value>), SweepError> {

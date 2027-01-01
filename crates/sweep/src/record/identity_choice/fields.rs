@@ -132,11 +132,11 @@ fn digest(row: &dyn RecordRead, path: &[FieldId]) -> Result<String, SweepError> 
             "modeled identity digest value is null or empty",
         ));
     }
-    digest_text(value)
+    digest_text(&value)
 }
 
-fn digest_text(value: ValueRef<'_>) -> Result<String, SweepError> {
-    inventory_core::record::selected_content_hash(value)?
+fn digest_text(value: &ValueRef<'_>) -> Result<String, SweepError> {
+    inventory_core::record::selected_content_hash(*value)?
         .as_bytes()
         .iter()
         .try_fold(String::from("blake3:"), |mut text, byte| {

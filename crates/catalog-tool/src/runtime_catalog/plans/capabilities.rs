@@ -16,7 +16,7 @@ pub(super) fn compile(
     let projection = overlay
         .projection
         .as_ref()
-        .map(|projection| compile_projection(service, item, projection).map(|value| (17, value)))
+        .map(|projection| compile_projection(&service, item, projection).map(|value| (17, value)))
         .transpose()?;
     let classification = overlay
         .classification
@@ -56,7 +56,7 @@ pub(super) fn compile(
 }
 
 fn compile_projection(
-    service: Service<'_>,
+    service: &Service<'_>,
     item: Target,
     projection: &ResourceProjection,
 ) -> Result<Value, RuntimeCatalogCompileError> {
@@ -65,7 +65,7 @@ fn compile_projection(
         ResourceProjection::SensitiveDigest(path) => (path, 1),
         ResourceProjection::SensitiveMapDigest { path, .. } => (path, 2),
     };
-    let (fields, target) = model_path::resolve(service, item, path.as_str())?;
+    let (fields, target) = model_path::resolve(*service, item, path.as_str())?;
     let extra = match projection {
         ResourceProjection::SensitiveMapDigest { key, .. } => {
             if key.is_empty() || key.len() > 256 {
@@ -81,7 +81,7 @@ fn compile_projection(
                 return Err(RuntimeCatalogCompileError::path(path.as_str()));
             }
             model_path::string_target(
-                service,
+                *service,
                 shape
                     .map_value()?
                     .ok_or_else(|| RuntimeCatalogCompileError::path(path.as_str()))?,
@@ -89,7 +89,7 @@ fn compile_projection(
             Some((3, Value::Text(key.clone())))
         }
         ResourceProjection::IamTrustSummary(_) | ResourceProjection::SensitiveDigest(_) => {
-            model_path::string_target(service, target)?;
+            model_path::string_target(*service, target)?;
             None
         }
     };

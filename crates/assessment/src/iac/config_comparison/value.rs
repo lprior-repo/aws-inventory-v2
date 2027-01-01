@@ -146,7 +146,7 @@ fn compare_array(
     let mut unknown =
         (actual_count < expected.len()).then_some(ComparisonUnknownReason::MissingInventoryFact);
     for (declared, observed) in expected.iter().zip(actual.iter()?) {
-        let result = compare_configured(declared, observed?, depth)?;
+        let result = compare_configured(declared, &observed?, depth)?;
         match result {
             PropertyResult::Mismatch => return Ok(PropertyResult::Mismatch),
             PropertyResult::Unknown(reason) => unknown = Some(reason),
@@ -180,7 +180,7 @@ fn compare_object(
         }
         match declared.peek() {
             Some((declared_key, declared_value)) if declared_key.as_str() == name_key => {
-                match compare_configured(declared_value, observed, depth)? {
+                match compare_configured(declared_value, &observed, depth)? {
                     PropertyResult::Mismatch => return Ok(PropertyResult::Mismatch),
                     PropertyResult::Unknown(reason) => unknown = Some(reason),
                     PropertyResult::Match => {}
@@ -210,15 +210,15 @@ fn compare_object(
 
 fn compare_configured(
     declared: &ConfiguredValue,
-    observed: ValueRef<'_>,
+    observed: &ValueRef<'_>,
     depth: usize,
 ) -> Result<PropertyResult, RecordError> {
     match declared {
         ConfiguredValue::Absent => Ok(PropertyResult::Unknown(
             ComparisonUnknownReason::DeclaredPropertyAbsent,
         )),
-        ConfiguredValue::ExplicitNull => compare_null(Some(observed)),
-        ConfiguredValue::Known(value) => compare_known(value, Some(observed), depth),
+        ConfiguredValue::ExplicitNull => compare_null(Some(*observed)),
+        ConfiguredValue::Known(value) => compare_known(value, Some(*observed), depth),
         ConfiguredValue::Unknown(reason) => Ok(PropertyResult::Unknown(
             ComparisonUnknownReason::Declaration(reason.clone()),
         )),

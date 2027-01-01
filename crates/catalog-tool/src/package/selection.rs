@@ -57,7 +57,7 @@ pub(super) fn walk(root: &Path, limits: Limits) -> io::Result<Vec<PathBuf>> {
     if let Some(paths) = tracked_sources(root, limits)? {
         return Ok(paths);
     }
-    if let Some(paths) = manifest_sources(root, limits)? {
+    if let Some(paths) = manifest_sources(root, &limits)? {
         return Ok(paths);
     }
     let mut scanner = Scanner {
@@ -241,8 +241,8 @@ fn read_manifest(root: &Path, limits: &Limits) -> io::Result<Option<String>> {
     Ok(Some(manifest))
 }
 
-fn manifest_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBuf>>> {
-    let Some(manifest) = read_manifest(root, &limits)? else {
+fn manifest_sources(root: &Path, limits: &Limits) -> io::Result<Option<Vec<PathBuf>>> {
+    let Some(manifest) = read_manifest(root, limits)? else {
         return Ok(None);
     };
     let canonical_root = fs::canonicalize(root)?;
@@ -284,7 +284,7 @@ fn manifest_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBu
             relative,
             &mut paths,
             &mut entries,
-            limits,
+            *limits,
             true,
         )?;
     }

@@ -112,8 +112,7 @@ fn enumeration_work(
             prepare_roots(
                 context,
                 plan,
-                start,
-                &mut work[..],
+                (start, &mut work[..]),
                 aws_endpoint,
                 &mut hosts,
             )
@@ -131,8 +130,7 @@ fn enumeration_work(
 fn prepare_roots<C: CredentialSource, S: InventoryStore>(
     context: &RuntimeContext<'_, '_, C, S>,
     plan: &CallablePlan<'_>,
-    start: usize,
-    work: &mut [WorkSpec],
+    (start, work): (usize, &mut [WorkSpec]),
     aws_endpoint: bool,
     hosts: &mut std::collections::BTreeSet<String>,
 ) -> Result<(), SweepError> {

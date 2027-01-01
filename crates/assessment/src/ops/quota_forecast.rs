@@ -170,7 +170,7 @@ pub fn forecast_quota_exhaustion(
     let limit = decimal(&present_pairing.quota.limit);
     let forecast = match decision::forecast_samples(first, last, limit) {
         Ok(result) => result,
-        Err(()) => wide_forecast(&first, &last, limit),
+        Err(()) => wide_forecast(&first, &last, &limit),
     };
     let Some(ns) = forecast else {
         return Ok(QuotaForecast::Unknown);
@@ -188,10 +188,10 @@ fn decimal(value: &QuotaQuantity) -> decision::Decimal {
 fn wide_forecast(
     first: &decision::Sample,
     last: &decision::Sample,
-    limit: decision::Decimal,
+    limit: &decision::Decimal,
 ) -> Option<i128> {
     let elapsed = u128::try_from(last.0.checked_sub(first.0)?).ok()?;
-    let scale = decision::common_scale(first.1, last.1, limit);
+    let scale = decision::common_scale(first.1, last.1, *limit);
     let normalize = |(coefficient, places): decision::Decimal| {
         let factor = decision::scale_quantity(1, places, scale)?;
         let mut normalized = BigUint::from(coefficient);
@@ -200,7 +200,7 @@ fn wide_forecast(
     };
     let start = normalize(first.1)?;
     let mut end = normalize(last.1)?;
-    let mut ceiling = normalize(limit)?;
+    let mut ceiling = normalize(*limit)?;
     if elapsed == 0 || start >= end || end >= ceiling {
         return None;
     }

@@ -109,7 +109,7 @@ fn write_timing_diagnostics(output: &mut impl Write, metrics: &SweepMetrics) -> 
         metrics.store_commits
     )?;
     match metrics.phase_timing {
-        Some(timing) => write_phase_walls(output, timing)?,
+        Some(timing) => write_phase_walls(output, &timing)?,
         None => writeln!(output, "phase_wall_ms=unavailable")?,
     }
     write_slowest_scopes(output, &metrics.slowest_scopes)?;
@@ -124,7 +124,7 @@ fn write_timing_diagnostics(output: &mut impl Write, metrics: &SweepMetrics) -> 
 
 fn write_phase_walls(
     output: &mut impl Write,
-    timing: inventory_sweep::SweepPhaseTiming,
+    timing: &inventory_sweep::SweepPhaseTiming,
 ) -> Result<()> {
     write!(output, "phase_wall_ms")?;
     write_phase_delta(

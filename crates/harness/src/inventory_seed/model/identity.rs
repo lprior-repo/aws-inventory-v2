@@ -64,7 +64,7 @@ pub(super) fn prepare(
                 list: resolved_list,
                 member: output::text_path(operation.service, element, member)?,
                 count: *count,
-                token: continuation(operation, target)?,
+                token: continuation(&operation, target)?,
             })
         }
         super::super::SeedIdentity::Request {
@@ -75,7 +75,7 @@ pub(super) fn prepare(
 }
 
 fn continuation(
-    operation: SeedOperation<'_>,
+    operation: &SeedOperation<'_>,
     target: Target,
 ) -> Result<Option<Continuation>, SeedError> {
     if let Some(member) = operation

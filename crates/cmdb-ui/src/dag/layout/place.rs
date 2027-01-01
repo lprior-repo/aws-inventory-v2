@@ -41,7 +41,7 @@ pub(super) fn place_with_spacing(
         let mut part_x = x;
         for part in &parts {
             let start = order.len();
-            place_layer(part, part_x, total_h, v_gap, &mut rects, &mut order);
+            place_layer(part, part_x, total_h, v_gap, (&mut rects, &mut order));
             columns.push(Column {
                 x: part_x,
                 slots: start..order.len(),
@@ -68,8 +68,7 @@ fn place_layer(
     x: f32,
     total_h: f32,
     v_gap: f32,
-    rects: &mut [Option<LayoutRect>],
-    order: &mut Vec<usize>,
+    (rects, order): (&mut [Option<LayoutRect>], &mut Vec<usize>),
 ) {
     let layer_h = f32_index(layer.len()) * (NODE_H + v_gap) - v_gap;
     let y0 = PADDING + (total_h - layer_h) * 0.5;

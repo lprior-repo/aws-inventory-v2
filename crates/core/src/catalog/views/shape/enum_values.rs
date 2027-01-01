@@ -35,7 +35,7 @@ pub(super) fn validate_value(values: Option<ValueRef<'_>>, kind: &str) -> Result
         .take(MAX_VALUES.saturating_add(1))
         .enumerate()
         .try_fold(0usize, |bytes, (index, value)| {
-            bounded(kind, value?, bytes, index)
+            bounded(kind, &value?, bytes, index)
         })
         .map(|_| ())
 }
@@ -60,7 +60,7 @@ pub(super) fn accepts(
         .enumerate()
         .try_fold((false, 0usize), |(found, bytes), (index, value)| {
             let resolved_value = value?;
-            let resolved_bytes = bounded(kind, resolved_value, bytes, index)?;
+            let resolved_bytes = bounded(kind, &resolved_value, bytes, index)?;
             let matches = match (expected, resolved_value) {
                 (ValueRef::Text(text_expected), ValueRef::Text(candidate)) => {
                     text_expected == candidate
@@ -76,14 +76,14 @@ pub(super) fn accepts(
 }
 fn bounded(
     kind: &str,
-    value: ValueRef<'_>,
+    value: &ValueRef<'_>,
     bytes: usize,
     index: usize,
 ) -> Result<usize, CatalogError> {
     if index >= MAX_VALUES {
         return Err(CatalogError::Field(CatalogKey::EnumValues));
     }
-    match (kind, value) {
+    match (kind, *value) {
         ("string" | "enum", ValueRef::Text(text_value)) => {
             let inner_bytes = bytes
                 .checked_add(text_value.len())

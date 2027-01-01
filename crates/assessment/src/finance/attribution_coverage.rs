@@ -252,26 +252,26 @@ fn aggregate_lines<'line, 'bill>(
     for line in lines {
         let matched = matches!(line.attribution(), Attribution::Matched(_));
         evidence = count_line(&evidence, matched)?;
-        append_line_total(&mut key_totals, line.key(), line.amount(), matched)?;
+        append_line_total(&mut key_totals, &line.key(), &line.amount(), matched)?;
     }
     Ok((evidence, key_totals))
 }
 
 fn append_line_total<'line>(
     key_totals: &mut Vec<BillKeyCoverage<'line>>,
-    key: BillKey<'line>,
-    amount: Money,
+    key: &BillKey<'line>,
+    amount: &Money,
     matched: bool,
 ) -> Result<(), AttributionCoverageError> {
     if let Some(totals) = key_totals.last_mut()
-        && totals.key == key
+        && totals.key == *key
     {
-        *totals = decision::include_line(*totals, amount, matched)?;
+        *totals = decision::include_line(*totals, *amount, matched)?;
     } else {
         key_totals
             .try_reserve(1)
             .map_err(|_| AttributionCoverageError::AllocationFailure)?;
-        key_totals.push(decision::first_line(key, amount, matched));
+        key_totals.push(decision::first_line(*key, *amount, matched));
     }
     Ok(())
 }

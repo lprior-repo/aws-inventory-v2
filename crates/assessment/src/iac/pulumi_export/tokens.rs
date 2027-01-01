@@ -40,7 +40,7 @@ pub(super) fn split_type_and_name<'a>(
     match parent_type {
         None => scan_boundary(raw, mode, true),
         Some(STACK_ROOT_TYPE) => scan_boundary(raw, mode, false),
-        Some(parent) => parent_boundary(raw, mode, parent),
+        Some(parent) => parent_boundary(raw, &mode, parent),
     }
 }
 
@@ -160,11 +160,11 @@ fn boundaries(raw: &str) -> impl Iterator<Item = (&str, &str)> {
 
 fn parent_boundary<'a>(
     raw: &'a str,
-    mode: TypeBoundary<'_>,
+    mode: &TypeBoundary<'_>,
     parent_type: &str,
 ) -> Option<(&'a str, &'a str)> {
     let tail = raw.strip_prefix(parent_type)?.strip_prefix('$')?;
-    let (_, name) = scan_boundary(tail, mode, false)?;
+    let (_, name) = scan_boundary(tail, *mode, false)?;
     let name_separator = raw.len().checked_sub(name.len())?.checked_sub(2)?;
     Some((raw.get(..name_separator)?, name))
 }

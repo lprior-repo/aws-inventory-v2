@@ -55,7 +55,7 @@ fn validate_identity_arn(
     path: &crate::overlay::MemberPath,
 ) -> Result<(), RuntimeCatalogCompileError> {
     let path_str = path.as_str();
-    let target = map_path_error(path_str, selected_target(*service, item, path_str))?;
+    let target = map_path_error(path_str, selected_target(service, item, path_str))?;
     map_path_error(path_str, text_target(service, target, path_str))
 }
 
@@ -80,14 +80,14 @@ fn validate_identity_template(
 }
 
 fn selected_target(
-    service: Service<'_>,
+    service: &Service<'_>,
     item: Target,
     path: &str,
 ) -> Result<Target, RuntimeCatalogCompileError> {
     if path != "$" {
-        return model_path::resolve(service, item, path).map(|(_, target)| target);
+        return model_path::resolve(*service, item, path).map(|(_, target)| target);
     }
-    match model_path::kind(service, item)? {
+    match model_path::kind(*service, item)? {
         "string" | "enum" | "byte" | "short" | "integer" | "long" | "boolean" => Ok(item),
         _ => Err(RuntimeCatalogCompileError::path(path)),
     }
@@ -109,7 +109,7 @@ fn scalar_target(
     item: Target,
     path: &str,
 ) -> Result<(), RuntimeCatalogCompileError> {
-    let target = selected_target(*service, item, path)?;
+    let target = selected_target(service, item, path)?;
     match model_path::kind(*service, target)? {
         "string" | "enum" | "byte" | "short" | "integer" | "long" | "boolean" => Ok(()),
         _ => Err(RuntimeCatalogCompileError::path(path)),

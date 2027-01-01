@@ -145,24 +145,24 @@ fn step_parts<'a>(
     let inputs = step
         .inputs
         .iter()
-        .map(|input| prepare_input(operations, operation, &input.field, &input.value))
+        .map(|input| prepare_input(operations, &operation, &input.field, &input.value))
         .collect::<Result<Vec<_>, _>>()?;
     let checks = step
         .response_checks
         .iter()
-        .map(|check| prepare_check(operation, &check.path, &check.input_field))
+        .map(|check| prepare_check(&operation, &check.path, &check.input_field))
         .collect::<Result<Vec<_>, _>>()?;
     Ok((inputs, checks))
 }
 
 fn prepare_input<'a>(
     operations: &[SeedOperation<'a>],
-    operation: SeedOperation<'a>,
+    operation: &SeedOperation<'a>,
     field: &FieldPath,
     value: &SeedInputValue,
 ) -> Result<PreparedInput, SeedError> {
-    let path = modeled_path(operation.service, operation.operation.input()?, field)?;
-    let resolved_value = prepare_value(operations, operation, field, value)?;
+    let path = modeled_path(&operation.service, operation.operation.input()?, field)?;
+    let resolved_value = prepare_value(operations, *operation, field, value)?;
     Ok(PreparedInput {
         path,
         value: resolved_value,
@@ -185,11 +185,11 @@ fn previous_output(
 }
 
 fn prepare_check(
-    operation: SeedOperation<'_>,
+    operation: &SeedOperation<'_>,
     output: &FieldPath,
     input: &FieldPath,
 ) -> Result<PreparedCheck, SeedError> {
-    let input_path = modeled_path(operation.service, operation.operation.input()?, input)?;
+    let input_path = modeled_path(&operation.service, operation.operation.input()?, input)?;
     let output_path = output_path(operation.service, operation.operation.output()?, output)?;
     Ok(PreparedCheck {
         input_path,
@@ -249,12 +249,12 @@ fn prepared<'s, 'a>(
 }
 
 fn modeled_path(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     path: &FieldPath,
 ) -> Result<Vec<FieldId>, SeedError> {
     let parts = path.parts().iter().map(String::as_str).collect::<Vec<_>>();
-    field_path(service, target, &parts)
+    field_path(*service, target, &parts)
 }
 
 fn read_relation(

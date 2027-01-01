@@ -234,9 +234,9 @@ pub fn query_analytical_rows<'a>(
         return Err(JoinError::Cancelled);
     }
     validate_input_sizes(resources.len(), &inputs)?;
-    let (mut rows, positions) = build_resources(resources, period, cancel)?;
+    let (mut rows, positions) = build_resources(resources, &period, cancel)?;
     let (unmatched_ownership, selected_ownership_count, matched_ownership_count) =
-        join_owners(&mut rows, &positions, inputs.ownership, period, cancel)?;
+        join_owners(&mut rows, &positions, inputs.ownership, &period, cancel)?;
     let unmatched_spend = join_costs(&mut rows, &positions, inputs.costs, period, cancel)?;
     let result = AnalyticalResult {
         period,
@@ -244,9 +244,9 @@ pub fn query_analytical_rows<'a>(
         unmatched_ownership,
         unmatched_spend,
         relationships: inputs.relationships,
-        changes: selected_rows(inputs.changes, period, cancel)?,
-        findings: selected_rows(inputs.findings, period, cancel)?,
-        coverage: selected_rows(inputs.coverage, period, cancel)?,
+        changes: selected_rows(inputs.changes, &period, cancel)?,
+        findings: selected_rows(inputs.findings, &period, cancel)?,
+        coverage: selected_rows(inputs.coverage, &period, cancel)?,
         selected_ownership_count,
         matched_ownership_count,
     };
@@ -258,7 +258,7 @@ pub fn query_analytical_rows<'a>(
 
 fn build_resources<'a>(
     resources: &'a [ResourceRow<'a>],
-    period: PeriodId<'a>,
+    period: &PeriodId<'a>,
     cancel: &CancellationToken,
 ) -> Result<(Vec<ResourcePeriodRow<'a>>, BTreeMap<&'a ResourceKey, usize>), JoinError> {
     let mut rows = crate::try_vec_exact(resources.len(), JoinError::Allocation)?;
@@ -272,7 +272,7 @@ fn build_resources<'a>(
         }
         rows.push(ResourcePeriodRow {
             resource: resource.key,
-            period,
+            period: *period,
             ownership: None,
             cost: None,
             provenance: resource.provenance,
@@ -285,7 +285,7 @@ fn join_owners<'a>(
     rows: &mut [ResourcePeriodRow<'a>],
     positions: &BTreeMap<&'a ResourceKey, usize>,
     owners: &'a [OwnershipRow<'a>],
-    period: PeriodId<'a>,
+    period: &PeriodId<'a>,
     cancel: &CancellationToken,
 ) -> Result<(Vec<&'a OwnershipRow<'a>>, usize, usize), JoinError> {
     let mut selected = 0usize;
@@ -413,7 +413,7 @@ fn validate_input_sizes(resources: usize, inputs: &AnalyticalInputs<'_>) -> Resu
 
 fn selected_rows<'a, T: PeriodRow<'a>>(
     source: &'a [T],
-    period: PeriodId<'a>,
+    period: &PeriodId<'a>,
     cancel: &CancellationToken,
 ) -> Result<Vec<&'a T>, JoinError> {
     let mut count = 0usize;

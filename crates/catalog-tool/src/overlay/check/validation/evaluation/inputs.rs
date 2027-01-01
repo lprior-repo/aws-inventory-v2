@@ -352,8 +352,7 @@ fn source_operation_binding_valid(
         context.model,
         context.overlays,
         context.vocabulary,
-        operation,
-        path,
+        (operation, path),
         target,
     )
 }
@@ -378,8 +377,7 @@ fn context_binding_valid(
             context.model,
             context.overlays,
             context.vocabulary,
-            operation,
-            path,
+            (operation, path),
             target,
         ),
         crate::overlay::ContextSource::Response | crate::overlay::ContextSource::Request => {
@@ -402,8 +400,7 @@ fn source_binding_valid(
     model: &Model<'_>,
     overlays: &BTreeMap<String, OperationOverlay>,
     vocabulary: &Vocabulary,
-    parent: &OperationName,
-    source_path: &MemberPath,
+    (parent, source_path): (&OperationName, &MemberPath),
     target: &crate::plans::model::ShapeRef<'_>,
 ) -> bool {
     paths::selected_for_parent(

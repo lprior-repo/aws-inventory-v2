@@ -28,7 +28,7 @@ pub(super) fn prepare(
     let bindings = template
         .bindings
         .iter()
-        .map(|binding| binding_plan(operations, service, target, binding))
+        .map(|binding| binding_plan(operations, &service, target, binding))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(PreparedInputValue::Template(PreparedTemplate {
         value,
@@ -38,11 +38,11 @@ pub(super) fn prepare(
 
 fn binding_plan(
     operations: &[SeedOperation<'_>],
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     binding: &SeedNestedBinding,
 ) -> Result<PreparedNestedBinding, SeedError> {
-    let destination = destination(service, target, &binding.destination)?;
+    let destination = destination(*service, target, &binding.destination)?;
     let PreparedInputValue::PreviousOutput { step, path } =
         previous_output(operations, binding.step, &binding.path)?
     else {

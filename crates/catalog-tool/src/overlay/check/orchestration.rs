@@ -54,8 +54,7 @@ pub(crate) fn check_model_policies(
     let mut accumulation = Accumulation::default();
     unknown_overlay_services(overlays, values, &mut accumulation.violations);
     process_models(
-        values,
-        &models,
+        (values, &models),
         overlays,
         &inner_deny,
         &vocabulary,
@@ -163,8 +162,7 @@ fn unknown_overlay_services(
 }
 
 fn process_models(
-    values: &BTreeMap<String, Value>,
-    models: &[Model<'_>],
+    (values, models): (&BTreeMap<String, Value>, &[Model<'_>]),
     overlays: &[crate::overlay::ServiceOverlay],
     deny: &DenyList<'_>,
     vocabulary: &plans::Vocabulary,

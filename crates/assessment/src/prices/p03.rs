@@ -148,10 +148,10 @@ fn collect_tiers<'a>(
         .map(|positions| rate_metadata(first.offer(), first.rate(), positions))
         .transpose()?;
     let mut tiers = crate::try_vec_exact(rates.len(), TieredPriceError::AllocationFailed)?;
-    for resolved in rates.iter().copied() {
+    for resolved in rates {
         tiers.push(collect_tier(
             resolved,
-            first,
+            &first,
             first_metadata,
             metadata_positions.as_ref(),
             unit,
@@ -198,15 +198,15 @@ fn rate_metadata<'a>(
 }
 
 fn collect_tier<'a>(
-    resolved: ResolvedRate<'a>,
-    first: ResolvedRate<'a>,
+    resolved: &ResolvedRate<'a>,
+    first: &ResolvedRate<'a>,
     first_metadata: Option<RateMetadata<'a>>,
     metadata_positions: Option<&HashMap<*const IndexedRate, Option<usize>>>,
     expected_unit: Unit,
     usage_unit: Unit,
 ) -> Result<Tier<'a>, TieredPriceError> {
     let rate = resolved.rate();
-    validate_rate_identity(&resolved, &first)?;
+    validate_rate_identity(resolved, first)?;
     if let (Some(present_first_metadata), Some(positions)) = (first_metadata, metadata_positions) {
         let metadata = rate_metadata(first.offer(), rate, positions)?;
         if metadata.term_attributes() != present_first_metadata.term_attributes()
@@ -229,7 +229,7 @@ fn collect_tier<'a>(
         return Err(TieredPriceError::InvalidTierRange);
     }
     Ok(Tier {
-        resolved,
+        resolved: *resolved,
         begin,
         end,
     })

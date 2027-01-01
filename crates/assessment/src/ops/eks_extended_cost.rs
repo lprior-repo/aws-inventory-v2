@@ -230,23 +230,23 @@ fn hours_quantity(millis: i64) -> Result<UsageQuantity, CostInputError> {
     Ok(UsageQuantity::new(Unit::Hours, scaled)?)
 }
 
-fn unknown<'a>(coverage: CoverageProvenance<'a>) -> CostEstimate<'a> {
+fn unknown<'a>(coverage: &CoverageProvenance<'a>) -> CostEstimate<'a> {
     CostEstimate {
         conclusion: CostConclusion::Unknown,
         amount: None,
         billable_millis: None,
         rate_provenance: None,
-        coverage,
+        coverage: *coverage,
     }
 }
 
-fn no_charge<'a>(coverage: CoverageProvenance<'a>) -> CostEstimate<'a> {
+fn no_charge<'a>(coverage: &CoverageProvenance<'a>) -> CostEstimate<'a> {
     CostEstimate {
         conclusion: CostConclusion::NoCharge,
         amount: None,
         billable_millis: Some(0),
         rate_provenance: None,
-        coverage,
+        coverage: *coverage,
     }
 }
 
@@ -254,7 +254,7 @@ fn assessment_fallback<'a>(
     admitted: bool,
     support_overlaps: bool,
     rate_usable: bool,
-    coverage: CoverageProvenance<'a>,
+    coverage: &CoverageProvenance<'a>,
 ) -> CostEstimate<'a> {
     match decision::assessment_decision(admitted, support_overlaps, rate_usable) {
         CostConclusion::NoCharge => no_charge(coverage),
@@ -305,12 +305,12 @@ fn instant_epoch_millis(instant: PriceInstant) -> Option<i64> {
 fn resolve_rate_for_extended_support<'a>(
     index: &'a PriceIndex,
     region: &Region,
-    query: RateQuery<'_>,
+    query: &RateQuery<'_>,
 ) -> Result<ResolvedRate<'a>, CostInputError> {
     if query.region != region || index.region() != region {
         return Err(CostInputError::RateResolution);
     }
-    let resolved = resolve_rate(index, query).map_err(|_| CostInputError::RateResolution)?;
+    let resolved = resolve_rate(index, *query).map_err(|_| CostInputError::RateResolution)?;
     if resolved.rate().as_rate().is_none() {
         return Err(CostInputError::RateUnitMismatch);
     }
@@ -321,10 +321,10 @@ fn resolve_rate_for_extended_support<'a>(
 }
 
 fn estimate_known_extended<'a>(
-    rate: ResolvedRate<'_>,
-    query: RateQuery<'a>,
+    rate: &ResolvedRate<'_>,
+    query: &RateQuery<'a>,
     overlap: Overlap,
-    coverage: CoverageProvenance<'a>,
+    coverage: &CoverageProvenance<'a>,
 ) -> Result<CostEstimate<'a>, CostInputError> {
     let millis = overlap
         .end
@@ -354,7 +354,7 @@ fn estimate_known_extended<'a>(
         amount: Some(amount),
         billable_millis: Some(millis),
         rate_provenance: Some(provenance),
-        coverage,
+        coverage: *coverage,
     })
 }
 
@@ -470,9 +470,9 @@ fn estimate_resolved_overlap<'a>(
     overlap: Overlap,
 ) -> Result<CostEstimate<'a>, CostInputError> {
     let resolved =
-        match resolve_rate_for_extended_support(index, evidence.region, evidence.rate_query) {
+        match resolve_rate_for_extended_support(index, evidence.region, &evidence.rate_query) {
             Ok(resolved) => resolved,
-            Err(_) => return Ok(assessment_fallback(true, true, false, evidence.coverage)),
+            Err(_) => return Ok(assessment_fallback(true, true, false, &evidence.coverage)),
         };
     let effective = resolved.rate().effective_interval();
     let effective_start = instant_epoch_millis(effective.starts_at());
@@ -487,10 +487,10 @@ fn estimate_resolved_overlap<'a>(
     let selected = decision::assessment_decision(true, true, rate_usable);
     match selected {
         CostConclusion::Estimated => {
-            estimate_known_extended(resolved, evidence.rate_query, overlap, evidence.coverage)
+            estimate_known_extended(&resolved, &evidence.rate_query, overlap, &evidence.coverage)
         }
-        CostConclusion::NoCharge => Ok(no_charge(evidence.coverage)),
-        CostConclusion::Unknown => Ok(unknown(evidence.coverage)),
+        CostConclusion::NoCharge => Ok(no_charge(&evidence.coverage)),
+        CostConclusion::Unknown => Ok(unknown(&evidence.coverage)),
     }
 }
 
@@ -501,19 +501,19 @@ pub fn estimate_eks_extended_cost<'a>(
     validate_cluster_scope(&evidence)?;
     let admitted = evidence_is_admitted(index, &evidence);
     if !admitted {
-        return Ok(assessment_fallback(false, true, true, evidence.coverage));
+        return Ok(assessment_fallback(false, true, true, &evidence.coverage));
     }
     let (support_start, support_end) = match support_window(evidence.exposure, evidence.period)? {
         SupportWindow::Chargeable(start, end) => (start, end),
         SupportWindow::NoCharge => {
-            return Ok(assessment_fallback(true, false, true, evidence.coverage));
+            return Ok(assessment_fallback(true, false, true, &evidence.coverage));
         }
         SupportWindow::Unknown => {
-            return Ok(assessment_fallback(true, true, false, evidence.coverage));
+            return Ok(assessment_fallback(true, true, false, &evidence.coverage));
         }
     };
     let Some(overlap) = overlap(evidence.period, support_start, support_end)? else {
-        return Ok(assessment_fallback(true, false, true, evidence.coverage));
+        return Ok(assessment_fallback(true, false, true, &evidence.coverage));
     };
     estimate_resolved_overlap(index, &evidence, overlap)
 }

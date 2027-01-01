@@ -39,7 +39,7 @@ pub(super) fn descriptor(
     global: &BTreeSet<String>,
 ) -> Result<Json, HarnessError> {
     eligibility(name, schema)?;
-    let parts = describe(service, resource, name, schema, is_new, global)?;
+    let parts = describe((service, resource), name, schema, is_new, global)?;
     Ok(document_row(service, entry, schema, resource, name, &parts))
 }
 
@@ -69,8 +69,7 @@ fn list_validation(name: &str, schema: &Value) -> Result<&'static str, HarnessEr
 }
 
 fn describe(
-    service: &str,
-    resource: &str,
+    (service, resource): (&str, &str),
     name: &str,
     schema: &Value,
     is_new: bool,

@@ -493,8 +493,8 @@ fn compare_field(
     let after = current.record().root().get_field(field)?;
     let changed = match (before, after) {
         (Some(present_before), Some(present_after)) => {
-            field_content_hash(prior, field, present_before)?
-                != field_content_hash(current, field, present_after)?
+            field_content_hash(prior, field, &present_before)?
+                != field_content_hash(current, field, &present_after)?
         }
         (Some(_), None) | (None, Some(_)) | (None, None) => false,
     };
@@ -616,7 +616,7 @@ fn field_exclusions_match(prior: &Observation, current: &Observation, field: Fie
 fn field_content_hash(
     observation: &Observation,
     field: FieldId,
-    value: inventory_core::record::ValueRef<'_>,
+    value: &inventory_core::record::ValueRef<'_>,
 ) -> Result<[u8; 32], RecordError> {
     let has_nested_exclusions = observation
         .hash_exclusions()
@@ -629,7 +629,7 @@ fn field_content_hash(
             .iter()
             .any(|entry| entry.path().first() == Some(&field));
     if !has_nested_exclusions {
-        return Ok(*selected_content_hash(value)?.as_bytes());
+        return Ok(*selected_content_hash(*value)?.as_bytes());
     }
     let record = Record::encode(&Value::Map(BTreeMap::from([(
         Key::Field(field),
@@ -690,7 +690,7 @@ fn semantic_observation(
     };
     Ok(Some(super::h01::SemanticValue {
         kind: value.kind(),
-        fingerprint: field_content_hash(observation, field, value)?,
+        fingerprint: field_content_hash(observation, field, &value)?,
     }))
 }
 

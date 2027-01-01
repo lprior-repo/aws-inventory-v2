@@ -35,11 +35,11 @@ pub(super) fn compile(
     value: &FixedValue,
     path: &str,
 ) -> Result<Value, RuntimeCatalogCompileError> {
-    super::super::model_path::map_path_error(path, compile_value(service, target, value))
+    super::super::model_path::map_path_error(path, compile_value(&service, target, value))
 }
 
 fn compile_value(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     value: &FixedValue,
 ) -> Result<Value, RuntimeCatalogCompileError> {
@@ -59,7 +59,7 @@ fn compile_value(
 }
 
 fn drain(
-    service: Service<'_>,
+    service: &Service<'_>,
     state: &mut State<'_, '_>,
 ) -> Result<(), RuntimeCatalogCompileError> {
     for _ in 0..BindingValue::MAX_NODES.saturating_mul(2) {
@@ -77,7 +77,7 @@ fn drain(
 }
 
 fn process<'a>(
-    service: Service<'_>,
+    service: &Service<'_>,
     next: Work<'a>,
     state: &mut State<'a, '_>,
 ) -> Result<(), RuntimeCatalogCompileError> {
@@ -100,7 +100,7 @@ fn process<'a>(
 }
 
 fn read_checked<'a>(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     value: &'a FixedValue,
     depth: usize,
@@ -114,25 +114,25 @@ fn read_checked<'a>(
 }
 
 fn read<'a>(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     value: &'a FixedValue,
     depth: usize,
     state: &mut State<'a, '_>,
 ) -> Result<(), RuntimeCatalogCompileError> {
-    let resolved_value = match (value, super::super::model_path::kind(service, target)?) {
-        (FixedValue::Strings(values), "list") => strings(service, target, values, depth, state)?,
+    let resolved_value = match (value, super::super::model_path::kind(*service, target)?) {
+        (FixedValue::Strings(values), "list") => strings(*service, target, values, depth, state)?,
         (FixedValue::List(values), "list") => {
-            return list(service, target, values, depth, state);
+            return list(*service, target, values, depth, state);
         }
         (FixedValue::Structure(values), "structure") => {
-            return structure(service, target, values, depth, state);
+            return structure(*service, target, values, depth, state);
         }
         (FixedValue::Map(values), "map") => {
-            return map(service, target, values, depth, state);
+            return map(*service, target, values, depth, state);
         }
         (matched_value, kind) => scalar(
-            service,
+            *service,
             target,
             kind,
             matched_value,

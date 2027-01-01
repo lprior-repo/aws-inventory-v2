@@ -45,8 +45,7 @@ fn alternative_valid(
             context.model,
             context.overlays,
             context.vocabulary,
-            operation,
-            &alternative.path,
+            (operation, &alternative.path),
             target,
         ),
         ContextSource::Response | ContextSource::Request => {

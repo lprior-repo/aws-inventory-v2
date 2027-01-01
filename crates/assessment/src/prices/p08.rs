@@ -214,7 +214,7 @@ fn price_reservations<'rates, 'reservations, 'input, 'sku>(
             start,
             end,
             capacity,
-            total,
+            &total,
         )?;
         position = next_position;
     }
@@ -325,7 +325,7 @@ fn append_charge<'slice, 'rates, 'reservations, 'input, 'sku>(
     starts_at_seconds: i64,
     ends_at_seconds: i64,
     capacity: DecimalScaled,
-    total: Money,
+    total: &Money,
 ) -> Result<Money, CapacityPriceError> {
     let duration = ends_at_seconds
         .checked_sub(starts_at_seconds)

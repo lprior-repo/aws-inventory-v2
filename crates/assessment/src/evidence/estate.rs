@@ -524,7 +524,7 @@ pub fn classify_estate(
 ) -> Result<EstateCounts, EstateError> {
     validate_bounds(rows)?;
     let catalog = Catalog::borrow(catalog_bytes)?;
-    let mut classifier = observed_estate(rows, catalog)?;
+    let mut classifier = observed_estate(rows, &catalog)?;
     let mut counts = EstateCounts {
         total: rows.len(),
         ..EstateCounts::default()
@@ -549,7 +549,7 @@ pub fn classify_estate_report(
 ) -> Result<EstateReport, EstateError> {
     validate_bounds(rows)?;
     let catalog = Catalog::borrow(catalog_bytes)?;
-    let mut classifier = observed_estate(rows, catalog)?;
+    let mut classifier = observed_estate(rows, &catalog)?;
     let mut counts = EstateCounts {
         total: rows.len(),
         ..EstateCounts::default()
@@ -572,11 +572,11 @@ pub fn classify_estate_report(
 
 fn observed_estate(
     rows: &[Stored<'_>],
-    catalog: Catalog<'_>,
+    catalog: &Catalog<'_>,
 ) -> Result<EstateClassifier, EstateError> {
     let mut classifier = EstateClassifier::default();
     for stored in rows.iter().copied() {
-        classifier.observe(stored, catalog)?;
+        classifier.observe(stored, *catalog)?;
     }
     for stored in rows.iter().copied() {
         classifier.verify_classification_input(stored)?;

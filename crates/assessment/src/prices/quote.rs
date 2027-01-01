@@ -218,14 +218,14 @@ pub fn price_item_tiered_quantity<'index, 'query>(
     quantity: UsageQuantity,
 ) -> Result<PricedItemTiers<'index, 'query>, ItemPricingError> {
     let selected = resolve_item_rate_for_quantity(index, query, quantity.unit())?;
-    let priced = price_selected_tiers(selected, query, quantity)?;
+    let priced = price_selected_tiers(&selected, &query, &quantity)?;
     Ok(PricedItemTiers { selected, priced })
 }
 
 fn price_selected_tiers<'index>(
-    selected: ResolvedItemRate<'index, '_>,
-    query: ItemRateQuery<'_>,
-    quantity: UsageQuantity,
+    selected: &ResolvedItemRate<'index, '_>,
+    query: &ItemRateQuery<'_>,
+    quantity: &UsageQuantity,
 ) -> Result<TieredPrice<'index>, ItemPricingError> {
     let mut schedule = collect_item_tiers(selected, query, quantity.unit())?;
     validate_parallel_currencies(&mut schedule)?;
@@ -233,7 +233,7 @@ fn price_selected_tiers<'index>(
     let mut resolved_tiers =
         crate::try_vec_exact(schedule.requested.len(), TieredPriceError::AllocationFailed)?;
     resolved_tiers.extend(schedule.requested.into_iter().map(|tier| tier.resolved));
-    price_tiered_usage(&resolved_tiers, quantity)
+    price_tiered_usage(&resolved_tiers, *quantity)
         .map_err(|error| match error {
             TieredPriceError::NoApplicableTier if skipped_foreign_unit => {
                 TieredPriceError::UnitMismatch
@@ -244,8 +244,8 @@ fn price_selected_tiers<'index>(
 }
 
 fn collect_item_tiers<'index>(
-    selected: ResolvedItemRate<'index, '_>,
-    query: ItemRateQuery<'_>,
+    selected: &ResolvedItemRate<'index, '_>,
+    query: &ItemRateQuery<'_>,
     unit: Unit,
 ) -> Result<ItemTierSchedule<'index>, ItemPricingError> {
     let anchor = selected.resolved();

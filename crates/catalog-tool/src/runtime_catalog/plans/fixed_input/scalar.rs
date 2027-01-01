@@ -12,10 +12,10 @@ pub(super) fn scalar(
 ) -> Result<Value, RuntimeCatalogCompileError> {
     match value {
         FixedValue::String(text) if matches!(kind, "string" | "enum") => {
-            text_value(service, target, text, bytes)
+            text_value(&service, target, text, bytes)
         }
         FixedValue::Integer(number) if integer(kind, *number) => {
-            integer_value(service, target, *number)
+            integer_value(&service, target, *number)
         }
         FixedValue::Boolean(boolean_value) if kind == "boolean" => Ok(Value::Bool(*boolean_value)),
         FixedValue::Float(number) if floating(kind, number.to_f64()) => Ok(Value::Float(*number)),
@@ -37,22 +37,22 @@ fn floating(kind: &str, value: f64) -> bool {
 }
 
 fn text_value(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     text: &str,
     bytes: &mut usize,
 ) -> Result<Value, RuntimeCatalogCompileError> {
     text_bound(text.len(), bytes)?;
-    enum_value(service, target, ValueRef::Text(text))?;
+    enum_value(*service, target, ValueRef::Text(text))?;
     Ok(Value::Text(text.to_owned()))
 }
 
 fn integer_value(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     number: i64,
 ) -> Result<Value, RuntimeCatalogCompileError> {
-    enum_value(service, target, ValueRef::Int(number))?;
+    enum_value(*service, target, ValueRef::Int(number))?;
     Ok(Value::Int(number))
 }
 

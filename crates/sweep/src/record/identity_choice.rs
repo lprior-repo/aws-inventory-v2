@@ -108,7 +108,9 @@ pub(super) fn resource_id(
     validation: &IdentityTextValidation<'_, '_>,
 ) -> Result<ResourceId, SweepError> {
     let value = match identity {
-        IdentityPlan::Choice(choice) => choose(row, choice, trusted, context, request, validation)?,
+        IdentityPlan::Choice(choice) => {
+            choose(row, choice, trusted, (context, request), validation)?
+        }
         IdentityPlan::CorrelatedKey(fields) => {
             fields_text(row, fields, trusted, context, request, validation)?
         }
@@ -129,8 +131,7 @@ fn choose<'a>(
     row: &'a dyn RecordRead,
     choice: &IdentityChoicePlan,
     trusted: Option<&IdentityContext<'_>>,
-    context: Option<&'a DiscoveryContext>,
-    request: Option<&'a Record>,
+    (context, request): (Option<&'a DiscoveryContext>, Option<&'a Record>),
     validation: &IdentityTextValidation<'_, '_>,
 ) -> Result<Cow<'a, str>, SweepError> {
     match choice {

@@ -39,8 +39,14 @@ pub(super) async fn run(options: ServeArgs) -> Result<ExitCode> {
             () = shutdown.requested() => return Ok(ExitCode::from(130)),
             opened = open_store(options.database.as_str(), &catalog_bytes) => opened?,
         };
-        let result =
-            serve_store(&options, interval, sweep_config, &catalog, &store, shutdown).await;
+        let result = serve_store(
+            &options,
+            interval,
+            sweep_config,
+            (&catalog, &store),
+            shutdown,
+        )
+        .await;
         store.close().await;
         result
     }
@@ -52,8 +58,7 @@ async fn serve_store(
     options: &ServeArgs,
     interval: std::time::Duration,
     sweep_config: SweepConfig,
-    catalog: &CompleteCatalog<'_>,
-    store: &PgStore,
+    (catalog, store): (&CompleteCatalog<'_>, &PgStore),
     shutdown: Shutdown,
 ) -> Result<ExitCode> {
     let profiles = tokio::select! {

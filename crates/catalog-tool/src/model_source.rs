@@ -209,7 +209,7 @@ fn discover_directory(
             source,
         })?
         .try_for_each(|entry| {
-            discover_entry(entry, directory, max_entries, remaining, pending, files)
+            discover_entry(entry, directory, max_entries, remaining, (pending, files))
         })
 }
 
@@ -218,8 +218,7 @@ fn discover_entry(
     directory: &Path,
     max_entries: usize,
     remaining: &mut usize,
-    pending: &mut Vec<PathBuf>,
-    files: &mut Vec<PathBuf>,
+    (pending, files): (&mut Vec<PathBuf>, &mut Vec<PathBuf>),
 ) -> Result<(), Error> {
     let inner_entry = entry.map_err(|source| Error::Io {
         file: directory.to_path_buf(),

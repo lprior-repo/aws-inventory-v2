@@ -68,7 +68,7 @@ fn member(
 ) -> Result<FieldId, CatalogError> {
     let fields = Fields::new(map)?;
     let id = member_id(
-        fields
+        &fields
             .get(CatalogKey::MemberId)?
             .ok_or(CatalogError::Reference)?,
     )?;

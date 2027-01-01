@@ -777,8 +777,8 @@ fn index_borrowed_references<'index, 'data>(
         reference_state = merge_reference_state(reference_state, reference_state_of(outcome));
         index_one(outcome, &mut forward, &mut reverse, &mut reverse_count)?;
     }
-    forward.sort_unstable_by(|left, right| endpoint_order(left.from(), right.from()));
-    reverse.sort_unstable_by(|left, right| endpoint_order(left.target, right.target));
+    forward.sort_unstable_by(|left, right| endpoint_order(&left.from(), &right.from()));
+    reverse.sort_unstable_by(|left, right| endpoint_order(&left.target, &right.target));
     Ok((forward, reverse, reference_state))
 }
 
@@ -977,7 +977,7 @@ fn lookup<'query, 'data, T>(
     offsets: &[EndpointOffset<'data>],
     endpoint: Endpoint<'_>,
 ) -> &'query [T] {
-    match offsets.binary_search_by(|(key, _, _)| endpoint_order(*key, endpoint)) {
+    match offsets.binary_search_by(|(key, _, _)| endpoint_order(key, &endpoint)) {
         Ok(index) => offsets
             .get(index)
             .and_then(|(_, (start, end), _)| {
@@ -1019,10 +1019,10 @@ fn merge_reference_state(left: ReferenceState, right: ReferenceState) -> Referen
 }
 
 fn offset_state(offsets: &[EndpointOffset<'_>], endpoint: Endpoint<'_>) -> Option<ReferenceState> {
-    offsets
-        .binary_search_by(|(key, _, _)| endpoint_order(*key, endpoint))
-        .ok()
-        .and_then(|index| offsets.get(index).map(|(_, _, state)| *state))
+    let Ok(index) = offsets.binary_search_by(|(key, _, _)| endpoint_order(key, &endpoint)) else {
+        return None;
+    };
+    offsets.get(index).map(|(_, _, state)| *state)
 }
 
 fn merge_endpoint_reference_states(
@@ -1157,6 +1157,6 @@ fn reference_completeness(state: ReferenceState) -> ScopeCompleteness {
     }
 }
 
-fn endpoint_order(left: Endpoint<'_>, right: Endpoint<'_>) -> Ordering {
-    left.cmp(&right)
+fn endpoint_order(left: &Endpoint<'_>, right: &Endpoint<'_>) -> Ordering {
+    left.cmp(right)
 }

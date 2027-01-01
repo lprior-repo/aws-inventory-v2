@@ -380,7 +380,7 @@ fn safe_relative_path(value: &str) -> bool {
             .all(|part| matches!(part, Component::Normal(_)))
 }
 
-fn bounds_admitted(bounds: ReadBounds) -> bool {
+fn bounds_admitted(bounds: &ReadBounds) -> bool {
     bounds.max_shards <= MAX_CUR2_SHARDS
         && bounds.max_shard_bytes <= MAX_CUR2_SHARD_BYTES
         && bounds.max_total_bytes <= MAX_CUR2_TOTAL_BYTES
@@ -399,7 +399,7 @@ pub fn plan_cur2_read(
         return Err(ReadPlanError::PeriodMismatch);
     }
     validate_manifest(manifest)?;
-    if !bounds_admitted(*bounds) {
+    if !bounds_admitted(bounds) {
         return Err(ReadPlanError::SizeLimit);
     }
     let mut shards =

@@ -75,8 +75,7 @@ fn validate_bindings(
         if let BindingSource::Alternatives(alternatives) = base(&binding.source) {
             validate_alternatives(
                 plans,
-                child_index,
-                child,
+                (child_index, child),
                 binding,
                 alternatives,
                 parent_index,
@@ -358,8 +357,7 @@ fn same_producers(
 
 fn validate_alternatives(
     plans: &[CallablePlan<'_>],
-    child_index: usize,
-    child: &CallablePlan<'_>,
+    (child_index, child): (usize, &CallablePlan<'_>),
     binding: &crate::catalog::runtime::BindingPlan,
     alternatives: &[crate::catalog::runtime::BindingAlternativePlan],
     lookup: &impl Fn(&str, &str) -> Result<usize, RuntimeCatalogError>,

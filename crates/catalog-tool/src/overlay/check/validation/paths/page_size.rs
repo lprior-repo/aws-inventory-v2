@@ -21,7 +21,7 @@ pub(in crate::overlay::check) fn validate_page_size(
         invalid_page_value(service, operation, value, violations);
         return false;
     };
-    validate_page_value(service, operation, model, path, value, violations)
+    validate_page_value((service, operation), model, path, value, violations)
 }
 
 fn page_size_path<'a>(pagination: Option<&Pagination<'a>>) -> Option<&'a str> {
@@ -35,8 +35,7 @@ fn page_size_path<'a>(pagination: Option<&Pagination<'a>>) -> Option<&'a str> {
 }
 
 fn validate_page_value(
-    service: &str,
-    operation: &str,
+    (service, operation): (&str, &str),
     model: &Model<'_>,
     path: &str,
     value: i64,

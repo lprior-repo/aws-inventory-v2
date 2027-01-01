@@ -25,7 +25,7 @@ pub(super) fn generate(
     deny: &DenyList<'_>,
     reviewed: Option<&ServiceOverlay>,
 ) -> Result<GeneratedService, OverlayError> {
-    let (mut entries, mut stats) = initialize(service, model, scope, vocabulary, deny, reviewed)?;
+    let (mut entries, mut stats) = initialize(service, model, scope, vocabulary, (deny, reviewed))?;
     defer_kind_conflicts(model, &mut entries, &mut stats)?;
     let (expand, _) =
         super::children::generate(model, scope, vocabulary, deny, &mut entries, reviewed)
@@ -48,8 +48,7 @@ fn initialize<'a>(
     model: &Model<'a>,
     scope: Option<Scope>,
     vocabulary: &Vocabulary,
-    deny: &DenyList<'_>,
-    reviewed: Option<&ServiceOverlay>,
+    (deny, reviewed): (&DenyList<'_>, Option<&ServiceOverlay>),
 ) -> Result<(Entries<'a>, Counts), OverlayError> {
     let mut entries = Vec::new();
     let mut stats = Counts::default();

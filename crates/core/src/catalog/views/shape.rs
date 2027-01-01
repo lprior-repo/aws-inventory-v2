@@ -326,7 +326,7 @@ fn read_member<'a>(
         return Err(CatalogError::Reference);
     };
     let id = member_id(
-        map.get_field(CatalogKey::MemberId.field()?)?
+        &map.get_field(CatalogKey::MemberId.field()?)?
             .ok_or(CatalogError::Reference)?,
     )?;
     let target_value = map.get_field(CatalogKey::MemberTarget.field()?)?;
@@ -346,7 +346,7 @@ fn read_member<'a>(
     })
 }
 
-fn member_id(value: ValueRef<'_>) -> Result<FieldId, CatalogError> {
-    let raw = u32::try_from(number(value)?).map_err(|_| CatalogError::Reference)?;
+fn member_id(value: &ValueRef<'_>) -> Result<FieldId, CatalogError> {
+    let raw = u32::try_from(number(*value)?).map_err(|_| CatalogError::Reference)?;
     Ok(FieldId::new(raw)?)
 }

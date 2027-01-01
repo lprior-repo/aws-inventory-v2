@@ -113,7 +113,7 @@ fn append_candidates(
     expected: &mut Vec<ScopeKey>,
 ) -> Result<(), SweepError> {
     for_each_candidate(context, row.producer, row.row.scope.branch(), |child| {
-        append_candidate(context, child, row, budget, children, expected)
+        append_candidate(context, child, row, budget, (children, expected))
     })
 }
 
@@ -162,8 +162,7 @@ fn append_candidate(
     child: &CallablePlan<'_>,
     row: &BoundRow<'_>,
     budget: &mut PageContextBudget,
-    children: &mut Vec<WorkSpec>,
-    expected: &mut Vec<ScopeKey>,
+    (children, expected): (&mut Vec<WorkSpec>, &mut Vec<ScopeKey>),
 ) -> Result<(), SweepError> {
     if context.listed_versions
         && child.service_name() == "lambda"

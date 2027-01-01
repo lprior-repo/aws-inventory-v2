@@ -89,9 +89,9 @@ fn finding_has_observation_identity(
 }
 
 fn classification_amount_basis(
-    classification: Classification,
+    classification: &Classification,
 ) -> Result<AmountBasis, CloudWatchIntakeError> {
-    match classification {
+    match *classification {
         Classification::Priced { monthly_savings } => Ok(AmountBasis::Gross {
             usd_micros: u64::try_from(monthly_savings)
                 .map_err(|_| CloudWatchIntakeError::AmountOutOfRange)?,
@@ -128,7 +128,7 @@ fn validated_classification(
 fn classified_amount_basis(
     observation: &CloudWatchObservation<'_>,
 ) -> Result<AmountBasis, CloudWatchIntakeError> {
-    classification_amount_basis(validated_classification(observation)?)
+    classification_amount_basis(&validated_classification(observation)?)
 }
 
 fn is_pricing_failure(reason: NotAssessedReason) -> bool {
@@ -466,7 +466,7 @@ where
     let amount =
         priced_amount_micros(finding.finding()).ok_or(CloudWatchProjectionError::NoPricedAmount)?;
     write_amount(amount_buffer, amount)?;
-    SavingsRecommendationInput::new(finding, Some(&*amount_buffer), currency, billing_period)
+    SavingsRecommendationInput::new(finding, Some(amount_buffer), currency, billing_period)
         .map_err(CloudWatchProjectionError::Input)
 }
 

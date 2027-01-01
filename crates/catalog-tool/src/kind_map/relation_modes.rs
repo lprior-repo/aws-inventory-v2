@@ -64,8 +64,7 @@ pub(super) fn compile_parents(
         .map(|(index, row)| {
             let target_kinds = ReviewedTargetKinds::from_members(row.target_kinds, index)?;
             validate_ends(
-                row.source_kind,
-                target_kinds.primary(),
+                (row.source_kind, target_kinds.primary()),
                 row.relation,
                 row.scope,
                 known,
@@ -121,8 +120,7 @@ fn compile_compound_row(
     known: &BTreeSet<&str>,
 ) -> Result<ReviewedCompoundRelation, KindMapError> {
     validate_ends(
-        row.source_kind,
-        row.target_kind,
+        (row.source_kind, row.target_kind),
         row.relation,
         row.scope,
         known,
@@ -167,8 +165,7 @@ fn compile_compound_row(
 }
 
 fn validate_ends(
-    source: &str,
-    target: &str,
+    (source, target): (&str, &str),
     relation: &str,
     scope: &str,
     known: &BTreeSet<&str>,

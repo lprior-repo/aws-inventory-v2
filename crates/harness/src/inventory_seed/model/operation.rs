@@ -7,7 +7,7 @@ pub(in crate::inventory_seed) fn locate<'a>(
     let service = catalog.service(service_name)?.ok_or(SeedError::Invalid(
         "modeled service is missing from catalog",
     ))?;
-    let operation = find_operation(service, operation_name)?;
+    let operation = find_operation(&service, operation_name)?;
     Ok(SeedOperation { service, operation })
 }
 
@@ -30,7 +30,7 @@ pub(super) fn prepare<'a>(
         .collect()
 }
 
-fn find_operation<'a>(service: Service<'a>, name: &str) -> Result<Operation<'a>, SeedError> {
+fn find_operation<'a>(service: &Service<'a>, name: &str) -> Result<Operation<'a>, SeedError> {
     service
         .operations()?
         .try_fold(None, |found, candidate| {

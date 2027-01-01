@@ -182,7 +182,7 @@ pub fn attribute_reconciliation_with_inventory<'bill, 'line, 'data, 'scope>(
         graph,
         index,
         Some(inventory),
-        Some(freshness),
+        &Some(freshness),
         &service_kinds,
     )
 }
@@ -197,7 +197,7 @@ pub fn attribute_reconciliation<'bill, 'line, 'data, 'scope>(
         return Err(AttributionError::GraphIndexMismatch);
     }
     let service_kinds = CatalogServiceKindIndex::from_catalog(catalog)?;
-    attribute_with_index(bill, graph, index, None, None, &service_kinds)
+    attribute_with_index(bill, graph, index, None, &None, &service_kinds)
 }
 
 fn attribute_with_index<'bill, 'line, 'data, 'scope>(
@@ -205,7 +205,7 @@ fn attribute_with_index<'bill, 'line, 'data, 'scope>(
     graph: &CanonicalGraph<'data>,
     index: &NeighborhoodAssessmentIndex<'_, 'data, 'scope>,
     inventory: Option<&CompleteInventory<'_>>,
-    freshness: Option<InventoryFreshness>,
+    freshness: &Option<InventoryFreshness>,
     service_kinds: &CatalogServiceKindIndex<'_>,
 ) -> Result<AttributionReport<'bill, 'line, 'data>, AttributionError> {
     let mut contributions = crate::try_vec_exact(
@@ -247,7 +247,7 @@ fn attribute_one<'data, 'scope>(
     graph: &CanonicalGraph<'data>,
     index: &NeighborhoodAssessmentIndex<'_, 'data, 'scope>,
     inventory: Option<&CompleteInventory<'_>>,
-    freshness: Option<InventoryFreshness>,
+    freshness: &Option<InventoryFreshness>,
 ) -> Result<Attribution<'data>, AttributionError> {
     let identity = normalize_cur_line(contribution.source_line().normalized());
     let key = match identity {
@@ -260,7 +260,7 @@ fn attribute_one<'data, 'scope>(
     let Attribution::Unresolved(UnresolvedReason::NoResourceMatch) = attribution else {
         return Ok(attribution);
     };
-    let (Some(present_inventory), Some(present_freshness)) = (inventory, freshness) else {
+    let (Some(present_inventory), Some(present_freshness)) = (inventory, *freshness) else {
         return Ok(Attribution::Unresolved(
             UnresolvedReason::IncompleteNeighborhood,
         ));

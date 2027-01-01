@@ -22,22 +22,22 @@ pub(super) fn validate(
         .try_for_each(|(path, binding)| {
             map_path_error(
                 path.as_str(),
-                validate_binding(service, input, path, binding),
+                validate_binding(&service, input, path, binding),
             )
         })
 }
 
 fn validate_binding(
-    service: Service<'_>,
+    service: &Service<'_>,
     input: Target,
     path: &MemberPath,
     binding: &Binding,
 ) -> Result<(), RuntimeCatalogCompileError> {
-    let target = model_path::resolve(service, input, path.as_str())?.1;
+    let target = model_path::resolve(*service, input, path.as_str())?.1;
     match binding {
-        Binding::Region | Binding::Account => model_path::string_target(service, target),
+        Binding::Region | Binding::Account => model_path::string_target(*service, target),
         Binding::AccountList | Binding::RegionList => {
-            model_path::string_target(service, model_path::list_element(service, target)?)
+            model_path::string_target(*service, model_path::list_element(*service, target)?)
         }
         Binding::FromAny(alternatives) => {
             validate_binding_alternatives(alternatives, path.as_str())
@@ -66,7 +66,7 @@ fn validate_binding(
 }
 
 fn validate_transform(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     path: &MemberPath,
     binding: &Binding,
@@ -75,5 +75,5 @@ fn validate_transform(
     if !super::super::plans::bindings::valid_transform(binding, prefix) {
         return Err(RuntimeCatalogCompileError::path(path.as_str()));
     }
-    model_path::string_target(service, target)
+    model_path::string_target(*service, target)
 }

@@ -108,7 +108,7 @@ pub(super) fn build(
     let mut output = TypeOutput::default();
     let mut reports = BTreeMap::new();
     types.iter().try_for_each(|ty| {
-        append_type(ty, kinds, endpoints, &targets, &mut output, &mut reports)
+        append_type(ty, kinds, (endpoints, &targets), &mut output, &mut reports)
     })?;
     output.held_rules.sort();
     let reasons = output
@@ -135,8 +135,7 @@ pub(super) fn build(
 fn append_type<'a>(
     ty: &'a LegacyType,
     kinds: &KindMap,
-    endpoints: &model::Endpoints<'_, '_>,
-    targets: &BTreeMap<&str, BTreeSet<&str>>,
+    (endpoints, targets): (&model::Endpoints<'_, '_>, &BTreeMap<&str, BTreeSet<&str>>),
     output: &mut TypeOutput<'a>,
     reports: &mut BTreeMap<&'a str, String>,
 ) -> Result<(), Error> {

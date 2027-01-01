@@ -1154,7 +1154,7 @@ fn hash_measurement(hasher: &mut Sha256, measurement: TransitionMeasurement) {
         }
         None => hasher.update([0]),
     }
-    hash_optional_amount(hasher, measurement.retrieval_gib);
+    hash_optional_amount(hasher, &measurement.retrieval_gib);
     match measurement.observation_days {
         Some(days) => {
             hasher.update([1]);
@@ -1164,8 +1164,8 @@ fn hash_measurement(hasher: &mut Sha256, measurement: TransitionMeasurement) {
     }
 }
 
-fn hash_optional_amount(hasher: &mut Sha256, value: Option<i128>) {
-    match value {
+fn hash_optional_amount(hasher: &mut Sha256, value: &Option<i128>) {
+    match *value {
         Some(present_value) => {
             hasher.update([1]);
             hasher.update(present_value.to_le_bytes());
@@ -1179,7 +1179,7 @@ fn hash_evidence(hasher: &mut Sha256, evidence: BucketEvidence) {
         super::TransitionRule::NotObserved => 0,
         super::TransitionRule::Observed => 1,
     }]);
-    hash_optional_amount(hasher, evidence.oldest_small_object_age_days);
+    hash_optional_amount(hasher, &evidence.oldest_small_object_age_days);
     hasher.update([match evidence.replication {
         super::ReplicationConfig::NotConfigured => 0,
         super::ReplicationConfig::Configured => 1,
@@ -1194,13 +1194,13 @@ fn hash_evidence(hasher: &mut Sha256, evidence: BucketEvidence) {
         u8::from(evidence.cleanup_protected),
         u8::from(evidence.retention_active),
     ]);
-    hash_optional_amount(hasher, evidence.destination_gib);
-    hash_optional_amount(hasher, evidence.days_unused);
-    hash_optional_amount(hasher, evidence.object_billing.minimum_billable_size_bytes);
-    hash_optional_amount(hasher, evidence.object_billing.small_object_count);
-    hash_optional_amount(hasher, evidence.object_billing.small_object_bytes);
-    hash_optional_amount(hasher, evidence.object_billing.consumer_count);
-    hash_optional_amount(hasher, evidence.object_billing.reads_90d);
+    hash_optional_amount(hasher, &evidence.destination_gib);
+    hash_optional_amount(hasher, &evidence.days_unused);
+    hash_optional_amount(hasher, &evidence.object_billing.minimum_billable_size_bytes);
+    hash_optional_amount(hasher, &evidence.object_billing.small_object_count);
+    hash_optional_amount(hasher, &evidence.object_billing.small_object_bytes);
+    hash_optional_amount(hasher, &evidence.object_billing.consumer_count);
+    hash_optional_amount(hasher, &evidence.object_billing.reads_90d);
     hasher.update([match evidence.object_billing.access_log_coverage {
         super::AccessLogCoverage::Complete => 0,
         super::AccessLogCoverage::Incomplete => 1,

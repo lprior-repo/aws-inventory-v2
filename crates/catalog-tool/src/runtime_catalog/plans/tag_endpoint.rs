@@ -28,19 +28,19 @@ pub(super) fn compile(
     let parents = endpoint
         .parents
         .iter()
-        .map(|parent| parent_value(service, operation, parent, services))
+        .map(|parent| parent_value(&service, &operation, parent, services))
         .collect::<Result<Vec<_>, _>>()?;
     let tags = selector(service, operation.output()?, &endpoint.selector)?;
     encode::map([(1, Value::Int(3)), (2, Value::List(parents)), (4, tags)]).map(Some)
 }
 
 fn parent_value(
-    service: Service<'_>,
-    operation: Operation<'_>,
+    service: &Service<'_>,
+    operation: &Operation<'_>,
     parent: &TagEndpointParent,
     services: &super::super::ServiceIndex<'_>,
 ) -> Result<Value, RuntimeCatalogCompileError> {
-    let source = super::catalog_operation(services, service, parent.operation.as_str())?;
+    let source = super::catalog_operation(services, *service, parent.operation.as_str())?;
     if source.name()? == operation.name()? {
         return Err(RuntimeCatalogCompileError::path(
             "tag endpoint parent self-reference",
@@ -49,8 +49,8 @@ fn parent_value(
     let request = match &parent.request {
         TagEndpointRequest::None => Value::Null,
         TagEndpointRequest::Owner { input } => {
-            let (ids, target) = model_path::resolve(service, operation.input()?, input.as_str())?;
-            model_path::string_target(service, target)?;
+            let (ids, target) = model_path::resolve(*service, operation.input()?, input.as_str())?;
+            model_path::string_target(*service, target)?;
             encode::map([
                 (1, encode::field_path(&ids)),
                 (2, Value::List(Vec::new())),
@@ -65,8 +65,8 @@ fn parent_value(
             input,
             parent: source_path,
         } => {
-            let (ids, target) = model_path::resolve(service, operation.input()?, input.as_str())?;
-            model_path::string_target(service, target)?;
+            let (ids, target) = model_path::resolve(*service, operation.input()?, input.as_str())?;
+            model_path::string_target(*service, target)?;
             let source_ids = if source_path.as_str() == "$" {
                 Value::List(Vec::new())
             } else {
@@ -99,10 +99,10 @@ fn selector(
     let shape = model_path::resolve_shape(service, target, path.as_str())?;
     match selector {
         TagEndpointSelector::Map { .. } if shape.kind()? == "map" => {
-            map_selector(service, &shape, ids, path.as_str())
+            map_selector(&service, &shape, ids, path.as_str())
         }
         TagEndpointSelector::List { key, value, .. } if shape.kind()? == "list" => list_selector(
-            service,
+            &service,
             &shape,
             (key.as_str(), value.as_str()),
             ids,
@@ -121,19 +121,19 @@ fn selector_path(selector: &TagEndpointSelector) -> &crate::overlay::MemberPath 
 }
 
 fn map_selector(
-    service: Service<'_>,
+    service: &Service<'_>,
     shape: &inventory_core::catalog::Shape<'_>,
     ids: Vec<FieldId>,
     path: &str,
 ) -> Result<Value, RuntimeCatalogCompileError> {
     model_path::string_target(
-        service,
+        *service,
         shape
             .map_key()?
             .ok_or_else(|| RuntimeCatalogCompileError::path(path))?,
     )?;
     model_path::string_target(
-        service,
+        *service,
         shape
             .map_value()?
             .ok_or_else(|| RuntimeCatalogCompileError::path(path))?,
@@ -142,7 +142,7 @@ fn map_selector(
 }
 
 fn list_selector(
-    service: Service<'_>,
+    service: &Service<'_>,
     shape: &inventory_core::catalog::Shape<'_>,
     (key, value): (&str, &str),
     ids: Vec<FieldId>,
@@ -151,10 +151,10 @@ fn list_selector(
     let item = shape
         .element()?
         .ok_or_else(|| RuntimeCatalogCompileError::path(path))?;
-    let (resolved_key, key_target) = model_path::resolve(service, item, key)?;
-    let (resolved_value, value_target) = model_path::resolve(service, item, value)?;
-    model_path::string_target(service, key_target)?;
-    model_path::string_target(service, value_target)?;
+    let (resolved_key, key_target) = model_path::resolve(*service, item, key)?;
+    let (resolved_value, value_target) = model_path::resolve(*service, item, value)?;
+    model_path::string_target(*service, key_target)?;
+    model_path::string_target(*service, value_target)?;
     match (resolved_key.as_slice(), resolved_value.as_slice()) {
         ([matched_key], [matched_value]) if matched_key != matched_value => encode::map([
             (1, Value::Int(0)),

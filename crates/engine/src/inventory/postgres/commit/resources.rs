@@ -79,10 +79,12 @@ pub(super) async fn load(
         context.page,
         &context.identity.source,
         &work_scope,
-        lineage.as_ref().map(|(_, root)| root.as_slice()),
-        lineage
-            .as_ref()
-            .map(|(fingerprint, _)| fingerprint.as_slice()),
+        (
+            lineage.as_ref().map(|(_, root)| root.as_slice()),
+            lineage
+                .as_ref()
+                .map(|(fingerprint, _)| fingerprint.as_slice()),
+        ),
     )
     .fetch(&mut **tx);
     while let Some(row) = rows.try_next().await? {
@@ -163,8 +165,7 @@ fn select(
     page: &PageCommit,
     scope: &[u8],
     work_scope: &[u8],
-    planned_root: Option<&[u8]>,
-    authority: Option<&[u8]>,
+    (planned_root, authority): (Option<&[u8]>, Option<&[u8]>),
 ) -> sqlx::query::Query<'static, Postgres, sqlx::postgres::PgArguments> {
     let parent = page.lease.scope().parent();
     sqlx::query(LOAD)

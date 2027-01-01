@@ -111,7 +111,7 @@ fn mapping_matches_relation(
     mapping_applies(mapping, notice) && mapping.relation.as_str() == relationship.relation()
 }
 
-fn endpoint_matches(endpoint: Endpoint<'_>, kind: &Kind, selector: Option<&str>) -> bool {
+fn endpoint_matches(endpoint: &Endpoint<'_>, kind: &Kind, selector: Option<&str>) -> bool {
     decision::endpoint_matches_text(endpoint.kind(), endpoint.id(), kind.as_str(), selector)
 }
 
@@ -135,12 +135,14 @@ fn outcome_matches_mapping(
     }
     let selector = notice.resource().map(|resource| resource.as_str());
     match mapping.endpoint {
-        RelationshipEndpoint::From => endpoint_matches(relationship.from(), mapping.kind, selector),
+        RelationshipEndpoint::From => {
+            endpoint_matches(&relationship.from(), mapping.kind, selector)
+        }
         RelationshipEndpoint::To => match relationship.claimed_resolution() {
-            Resolution::Resolved(endpoint) => endpoint_matches(*endpoint, mapping.kind, selector),
+            Resolution::Resolved(endpoint) => endpoint_matches(endpoint, mapping.kind, selector),
             Resolution::Ambiguous(candidates) => candidates
                 .iter()
-                .any(|candidate| endpoint_matches(*candidate, mapping.kind, selector)),
+                .any(|candidate| endpoint_matches(candidate, mapping.kind, selector)),
             Resolution::Unresolved => reference_matches(relationship, mapping.kind, selector),
         },
     }
@@ -153,7 +155,7 @@ fn relevant_endpoint(
 ) -> bool {
     mapping_applies(mapping, notice)
         && endpoint_matches(
-            endpoint,
+            &endpoint,
             mapping.kind,
             notice.resource().map(|resource| resource.as_str()),
         )
@@ -233,10 +235,10 @@ fn push_bounded<T>(rows: &mut Vec<T>, row: T) -> Result<(), RetirementImpactErro
 
 fn push_unique_endpoint<'data>(
     endpoints: &mut Vec<Endpoint<'data>>,
-    endpoint: Endpoint<'data>,
+    endpoint: &Endpoint<'data>,
 ) -> Result<(), RetirementImpactError> {
-    if !endpoints.contains(&endpoint) {
-        push_bounded(endpoints, endpoint)?;
+    if !endpoints.contains(endpoint) {
+        push_bounded(endpoints, *endpoint)?;
     }
     Ok(())
 }
@@ -369,7 +371,7 @@ fn append_ambiguous_candidates<'data>(
         for endpoint in candidates
             .iter()
             .copied()
-            .filter(|endpoint| endpoint_matches(*endpoint, mapping.kind, selector))
+            .filter(|endpoint| endpoint_matches(endpoint, mapping.kind, selector))
         {
             push_unique_impact(
                 output,
@@ -442,10 +444,10 @@ fn collect_relationship_results<'graph, 'data, 'scope>(
         });
         if relevant_scope {
             for relationship in assessment.forward {
-                collect_scope_uncertainty(endpoint, relationship, uncertain)?;
+                collect_scope_uncertainty(&endpoint, relationship, uncertain)?;
             }
             for reverse in assessment.reverse {
-                collect_scope_uncertainty(endpoint, reverse.outcome(), uncertain)?;
+                collect_scope_uncertainty(&endpoint, reverse.outcome(), uncertain)?;
             }
         }
         for relationship in assessment.forward {
@@ -473,7 +475,7 @@ fn uncertainty_scope_endpoint<'data>(
             Resolution::Resolved(endpoint) => Some(*endpoint),
             Resolution::Ambiguous(candidates) => candidates.iter().copied().find(|endpoint| {
                 endpoint_matches(
-                    *endpoint,
+                    endpoint,
                     mapping.kind,
                     notice.resource().map(|resource| resource.as_str()),
                 )
@@ -513,12 +515,12 @@ fn record_uncertainty<'data>(
 }
 
 fn collect_scope_uncertainty<'data>(
-    scope_endpoint: Endpoint<'data>,
+    scope_endpoint: &Endpoint<'data>,
     relationship: &'data ReferenceOutcome<'data>,
     uncertain: &mut Vec<UncertainRelationship<'data>>,
 ) -> Result<(), RetirementImpactError> {
     if let Some(reason) = outcome_uncertainty(relationship) {
-        record_uncertainty(relationship, Some(scope_endpoint), reason, uncertain)?;
+        record_uncertainty(relationship, Some(*scope_endpoint), reason, uncertain)?;
     }
     Ok(())
 }
@@ -577,7 +579,7 @@ fn add_ambiguous_endpoints<'data>(
     endpoints: &mut Vec<Endpoint<'data>>,
 ) -> Result<(), RetirementImpactError> {
     for impact in ambiguous {
-        push_unique_endpoint(endpoints, impact.endpoint)?;
+        push_unique_endpoint(endpoints, &impact.endpoint)?;
     }
     Ok(())
 }

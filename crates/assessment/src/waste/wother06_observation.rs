@@ -40,8 +40,7 @@ pub enum ObservationError {
 fn evidence_for_daily_series(
     check: CheckId,
     source: &super::projection::ObservationProvenance<'_>,
-    signal: Signal,
-    unit: SignalUnit,
+    (signal, unit): (Signal, SignalUnit),
     protected: bool,
     observations: &[DailyMetricObservation],
 ) -> Result<Evidence, ObservationError> {
@@ -157,8 +156,7 @@ pub fn evidence_from_daily_series<'a>(
     let mut evidence = evidence_for_daily_series(
         check,
         &source,
-        rule.signal,
-        rule.unit,
+        (rule.signal, rule.unit),
         cleanup_blocked,
         observations,
     )?;

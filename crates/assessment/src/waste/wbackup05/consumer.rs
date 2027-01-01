@@ -299,12 +299,16 @@ pub(super) fn evidence_source_matches(
     }
 }
 
-fn finding_matches(check: CheckId, evidence: BackupEvidence<'_>, finding: FindingView<'_>) -> bool {
+fn finding_matches(
+    check: CheckId,
+    evidence: &BackupEvidence<'_>,
+    finding: &FindingView<'_>,
+) -> bool {
     let resource = finding.resource();
     if evidence.dependency_scope.is_some()
         && !source_matches_evidence(
             check,
-            &evidence,
+            evidence,
             resource,
             finding.finding().evidence_source(),
         )
@@ -341,7 +345,7 @@ fn finding_matches(check: CheckId, evidence: BackupEvidence<'_>, finding: Findin
                 None => true,
                 Some(_) => evidence_source_matches(
                     check,
-                    evidence,
+                    *evidence,
                     resource.account.as_str(),
                     resource.region.as_str(),
                     resource.kind.as_str(),
@@ -524,7 +528,7 @@ pub fn assess_current_batch<'data>(
         let (check, finding, evidence, _, _, lookback_days) = row;
         if *lookback_days != policy(*check).lookback_days
             || !crate::waste::priced_consumer::is_current_finding(view, *finding)
-            || !finding_matches(*check, *evidence, *finding)
+            || !finding_matches(*check, evidence, finding)
         {
             return Err(BackupConsumerError::FindingBinding);
         }

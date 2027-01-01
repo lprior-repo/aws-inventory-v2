@@ -60,8 +60,8 @@ pub fn price_paired_quote(
         (Some(value), None) if instance_type_digest(value) == binding.instance_type_digest => {}
         _ => return Err(PairedQuoteError::InstanceTypeMismatch),
     }
-    let baseline = priced_micros(index, query, binding.baseline_replicas)?;
-    let alternative = priced_micros(index, query, binding.alternative_replicas)?;
+    let baseline = priced_micros(index, &query, binding.baseline_replicas)?;
+    let alternative = priced_micros(index, &query, binding.alternative_replicas)?;
     let pricing_scope = pricing_scope_digest(query.region.as_str(), query.service_code);
     Ok(RateQuote::paired(
         binding,
@@ -73,12 +73,12 @@ pub fn price_paired_quote(
 
 fn priced_micros(
     index: &PriceIndex,
-    query: ItemRateQuery<'_>,
+    query: &ItemRateQuery<'_>,
     replicas: u64,
 ) -> Result<i128, PairedQuoteError> {
     let scaled_hours = replica_hours_scaled(replicas).ok_or(PairedQuoteError::QuantityOverflow)?;
     let quantity = UsageQuantity::new(Unit::Hours, DecimalScaled::from_scaled(scaled_hours))?;
-    let amount = price_item_quantity(index, query, quantity)?
+    let amount = price_item_quantity(index, *query, quantity)?
         .priced()
         .amount();
     if amount.currency() != Currency::USD {

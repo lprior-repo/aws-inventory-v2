@@ -11,7 +11,7 @@ pub(super) fn validate(
     let input = operation.input()?;
     let output = operation.output()?;
     match overlay.paginator.as_ref() {
-        Some(Paginator::Token(pair)) => validate_token_pair(service, input, output, pair),
+        Some(Paginator::Token(pair)) => validate_token_pair(&service, input, output, pair),
         Some(Paginator::LastListItem {
             input: request,
             output: response,
@@ -25,7 +25,7 @@ pub(super) fn validate(
 }
 
 fn validate_token_pair(
-    service: Service<'_>,
+    service: &Service<'_>,
     input: Target,
     output: Target,
     pair: &crate::overlay::TokenPair,
@@ -34,11 +34,11 @@ fn validate_token_pair(
     let response_str = pair.output.as_str();
     map_path_error(
         request_str,
-        model_path::resolve(service, input, request_str).map(|_| ()),
+        model_path::resolve(*service, input, request_str).map(|_| ()),
     )?;
     map_path_error(
         response_str,
-        model_path::resolve(service, output, response_str).map(|_| ()),
+        model_path::resolve(*service, output, response_str).map(|_| ()),
     )
 }
 
@@ -51,7 +51,7 @@ fn validate_token_pairs(
 ) -> Result<(), RuntimeCatalogCompileError> {
     pairs
         .iter()
-        .try_for_each(|pair| validate_token_pair(service, input, output, pair))?;
+        .try_for_each(|pair| validate_token_pair(&service, input, output, pair))?;
     validate_truncated_path(service, output, truncated)
 }
 
