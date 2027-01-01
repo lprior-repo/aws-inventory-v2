@@ -41,6 +41,14 @@ ceiling and prints locations. The initial snapshot contains 22,668 distinct rule
 pairs. These are lint findings, not 22,668 confirmed bugs. A passing regression check is
 not a clean strict run. The broader `scripts/lint-max/clippy-max.sh` is a separate audit.
 
+The first reduction removed 3,054 findings, leaving a ceiling of 19,614. The core now
+has zero budget for oversized functions, excessive cognitive complexity, wildcard imports
+and the configured clock, environment and randomized collection checks. Workspace Clippy
+denies `must_use_candidate`, `cast_possible_wrap` and `mem_forget`. The only local
+`mem_forget` expectation encloses the `self_cell` expansion in the sweep backend. That
+dependency disarms a temporary cleanup guard after transferring ownership. Tests check
+the original allocation survives the last worker handoff and can be recovered on error.
+
 The second Clippy pass uses a dedicated configuration and `--force-warn` to see findings
 inside existing exemptions. It never replaces the ordinary warnings-as-errors pass. Count
 one primary span per crate directory, rule, path, line and column, even if Cargo builds the
@@ -101,6 +109,30 @@ bypass recovery. Revisit that choice only with process-level crash and restart e
   SDK, rendering and serialization layers allocate. This workspace does not guarantee
   heap-free operation after startup. Do not introduce an unsafe allocator or uninitialized
   memory to simulate that guarantee. Workspace code forbids unsafe Rust.
+
+### Record and catalog invariants
+
+The [canonical reader](../crates/core/src/record/extract.rs) holds at most `MAX_DEPTH`
+frames. Each step consumes at least one input byte or pops a container opened by an
+earlier byte. Twice the available bytes therefore bounds the work even for malformed
+declared lengths. Each map keeps its own previous key across nested values.
+
+The [record builder](../crates/core/src/record/builder.rs) rejects duplicate keys at
+insertion, not just at serialization. A dense field prefix contains exactly IDs `1..=n`.
+On the first gap or name, the old prefix is already sorted. For general maps below
+32 entries, scan directly. At 32 entries sort the first run. Thereafter each set bit
+of the entry count represents one sorted run, largest first. Appending an item merges
+only the suffix whose length is the lowest set bit of the new count. For example, 45
+items form runs of 32, 8, 4 and 1. The next insert sorts the last two. Search each run
+once by binary search, with no auxiliary key allocation. Final canonical sorting still
+applies to maps only. Lists retain insertion order.
+
+The [link index](../crates/core/src/catalog/runtime/decode/plans/model_links/index.rs)
+sorts schema references, never the externally visible schemas. Every mapped kind must
+resolve and every schema must be mapped. Repeated coverage cannot substitute for a
+missing kind. Emitters retain their catalog order. The parent operation index uses the
+original position as a tie-breaker so duplicate keys retain first-match behavior.
+Catalog tests compare inline and concurrent extension decoding on the same pinned bytes.
 
 ## Arithmetic, persistence and layout
 
