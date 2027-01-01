@@ -1,4 +1,7 @@
-use std::{collections::HashMap, sync::OnceLock};
+use std::{
+    collections::HashMap,
+    sync::{Arc, OnceLock},
+};
 
 use inventory_core::catalog::runtime::{
     CallablePlan, PlanPurpose, RuntimeCatalog, RuntimeProtocol, TagPlan,
@@ -12,7 +15,7 @@ use crate::ir::{Binding, MemberIr, OperationIr, ServiceIr};
 
 #[derive(Clone, Debug)]
 pub struct Gate {
-    signing_name: Box<str>,
+    signing_name: Arc<str>,
     signing_mode: inventory_core::catalog::runtime::SigningMode,
     payload_header_policy: inventory_core::catalog::runtime::PayloadHeaderPolicy,
     path_mode: inventory_core::catalog::runtime::EndpointPathMode,
@@ -65,26 +68,23 @@ pub struct Services<'catalog> {
 }
 
 impl Gate {
-    fn of(plan: &CallablePlan<'_>) -> Self {
+    fn of(plan: &CallablePlan<'_>, signing_name: Arc<str>) -> Self {
         let endpoint = match plan.purpose() {
             PlanPurpose::TagEndpoint(endpoint) => root(&endpoint.tags),
             _ => None,
         };
-        let mut snapshots = plan
+        let roots = plan
             .resource_emissions()
             .iter()
             .filter_map(|emission| emission.tags().and_then(root))
-            .chain(endpoint)
-            .collect::<Vec<_>>();
-        snapshots.sort_unstable();
-        snapshots.dedup();
+            .chain(endpoint);
         Self {
-            signing_name: plan.endpoint_signing_name().into(),
+            signing_name,
             signing_mode: plan.signing_mode(),
             payload_header_policy: plan.payload_header_policy(),
             path_mode: plan.endpoint_path_mode(),
             exclusions: plan.excluded_members(),
-            snapshots: snapshots.into_boxed_slice(),
+            snapshots: snapshot_fields(roots),
             completion: plan
                 .pagination()
                 .truncated_path
@@ -143,6 +143,20 @@ impl Gate {
     }
 }
 
+fn snapshot_fields(mut roots: impl Iterator<Item = FieldId>) -> Box<[FieldId]> {
+    let Some(first) = roots.next() else {
+        return Box::default();
+    };
+    let Some(second) = roots.find(|field| *field != first) else {
+        return Box::new([first]);
+    };
+    let mut fields = vec![first, second];
+    fields.extend(roots);
+    fields.sort_unstable();
+    fields.dedup();
+    fields.into_boxed_slice()
+}
+
 fn root(tags: &TagPlan) -> Option<FieldId> {
     match tags {
         TagPlan::List { path, .. } | TagPlan::Map { path } => path.first().copied(),
@@ -158,6 +172,17 @@ impl<'catalog> Slot<'catalog> {
             gates: Vec::new(),
             compiled: OnceLock::new(),
         }
+    }
+
+    fn shared_signing_name(&self, name: &str) -> Arc<str> {
+        self.gates
+            .last()
+            .into_iter()
+            .chain(self.gates.first())
+            .map(|(_, gate)| &gate.signing_name)
+            .find(|existing| existing.as_ref() == name)
+            .cloned()
+            .unwrap_or_else(|| Arc::from(name))
     }
 
     fn compile(&self) -> Result<Compiled, WireError> {
@@ -256,7 +281,9 @@ impl<'catalog> Services<'catalog> {
                 .try_reserve_exact(group.len())
                 .map_err(|_| WireError::Capacity)?;
             for plan in group {
-                slot.gates.push((plan.operation().name()?, Gate::of(plan)));
+                let operation = plan.operation().name()?;
+                let signing_name = slot.shared_signing_name(plan.endpoint_signing_name());
+                slot.gates.push((operation, Gate::of(plan, signing_name)));
             }
         }
         for slot in &mut services.slots {
@@ -317,7 +344,8 @@ impl<'catalog> Services<'catalog> {
                 operation: operation.into(),
             });
         };
-        let signing_name = slot.service.signing_name()?.unwrap_or(slot.name).into();
+        let signing_name =
+            slot.shared_signing_name(slot.service.signing_name()?.unwrap_or(slot.name));
         slot.gates.insert(
             position,
             (
@@ -532,6 +560,44 @@ mod tests {
         same(&*found.names, &["tagSet".to_owned()])?;
         let query = service(RuntimeProtocol::AwsQuery, member("Tags", None, None)?);
         same(&presence(&query)?.protocol, &WireProtocol::QueryXml)
+    }
+
+    #[test]
+    fn snapshot_fields_are_sorted_unique_and_may_be_empty() -> TestResult {
+        let low = FieldId::new(1)?;
+        let high = FieldId::new(2)?;
+        assert!(super::snapshot_fields(std::iter::empty()).is_empty());
+        assert_eq!(&*super::snapshot_fields([high, high].into_iter()), &[high]);
+        assert_eq!(
+            &*super::snapshot_fields([high, high, low, high, low].into_iter()),
+            &[low, high]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn signing_names_are_shared_without_borrowing_runtime() -> TestResult {
+        let bytes = std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog"),
+        )?;
+        let services = {
+            let runtime = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&bytes)?;
+            crate::Services::from_runtime(&runtime)?
+        };
+        let slot = services.found("ec2")?;
+        let (_, first) = slot.gates.first().ok_or("missing EC2 gate")?;
+        let (_, other) = slot
+            .gates
+            .iter()
+            .skip(1)
+            .find(|(_, gate)| gate.signing_name == first.signing_name)
+            .ok_or("missing shared EC2 name")?;
+        assert!(std::sync::Arc::ptr_eq(
+            &first.signing_name,
+            &other.signing_name
+        ));
+        assert_eq!(slot.shared_signing_name("different").as_ref(), "different");
+        Ok(())
     }
 
     #[test]
