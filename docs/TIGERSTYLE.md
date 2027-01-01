@@ -49,6 +49,11 @@ denies `must_use_candidate`, `cast_possible_wrap` and `mem_forget`. The only loc
 dependency disarms a temporary cleanup guard after transferring ownership. Tests check
 the original allocation survives the last worker handoff and can be recovered on error.
 
+The next reduction removed 7,788 more findings, bringing the ceiling to 11,826 without
+increasing any individual crate or rule limit. This includes resolving shadowed names,
+spelling out known match arms, splitting large functions and borrowing large arguments.
+The limit counts compiler diagnostics, not the number of tests or verified properties.
+
 The second Clippy pass uses a dedicated configuration and `--force-warn` to see findings
 inside existing exemptions. It never replaces the ordinary warnings-as-errors pass. Count
 one primary span per crate directory, rule, path, line and column, even if Cargo builds the
@@ -196,6 +201,31 @@ slices and scalars to hot helpers rather than the entire mutable object. Compare
 and warm throughput separately. Alternate baseline and candidate runs on the same host,
 inputs, profile and concurrency. Verify equal output and check tail latency, peak memory
 and allocations, not just a single mean. See the [benchmark procedure](PERFORMANCE_SUITE.md).
+
+### Record construction measurements
+
+Run `cargo run --locked --release -p inventory-core --example record_throughput`.
+Each row reports the value class, fields per map, iterations, encoded bytes per map and
+elapsed nanoseconds. The benchmark builds 262,144 fields per row and checks repeated
+encoding against a reference outside the timed region. Differential tests separately
+check canonical bytes, duplicate rejection, size limits and sibling frame isolation.
+
+The builder appends encoded values to one arena per frame. Sorting entries moves ranges,
+not individual payload buffers. An entry must stay inside its owning frame and respect
+both the per-value and aggregate byte limits. This reduces allocations, but it does not
+make the builder allocation-free.
+
+On the development host, four baseline/candidate/candidate/baseline rounds gave these
+reductions in median elapsed time versus the pre-arena builder. These are local CPU and
+memory measurements, not end-to-end collection speedups or CI thresholds.
+
+| Value | 16 fields | 256 fields | 4,096 fields |
+| --- | ---: | ---: | ---: |
+| Integer 65,536 | 11.1% | 16.4% | 7.9% |
+| Nine-byte text | 25.9% | 27.4% | 30.3% |
+| 128-byte payload | 28.4% | 27.3% | 17.4% |
+
+### Supply chain and verification
 
 Keep dependencies minimal. Justify the feature set, license, maintenance cost and build-time
 code execution of any addition. Commit the lockfile and pin model inputs. Use `cargo deny
