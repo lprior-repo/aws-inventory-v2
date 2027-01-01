@@ -403,3 +403,6 @@ pub fn render_csv(
     }
     Ok(text)
 }
+
+#[cfg(test)]
+mod tests;
