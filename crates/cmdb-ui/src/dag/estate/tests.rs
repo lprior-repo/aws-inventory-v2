@@ -77,7 +77,10 @@ fn embedded_line_breaks_cannot_push_the_estate_tip_details_off_screen() {
         nodes: vec![entry].into(),
         ..Estate::default()
     });
-    assert_eq!(model.map_label(0), "Alpha Beta Gamma Delta Epsilon Zeta Eta Theta");
+    assert_eq!(
+        model.map_label(0),
+        "Alpha Beta Gamma Delta Epsilon Zeta Eta Theta"
+    );
     assert_eq!(
         model.tip(0),
         "Alpha Beta Gamma Delta Epsilon Zeta Eta Theta\nEC2 · VPC"
