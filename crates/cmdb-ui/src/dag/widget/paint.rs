@@ -260,9 +260,8 @@ impl DagView {
                 overview,
                 emphasized,
             );
-            let point_at = |step: u32| {
-                edge_hit::bezier_point(&curve, f64::from(step) / f64::from(steps))
-            };
+            let point_at =
+                |step: u32| edge_hit::bezier_point(&curve, f64::from(step) / f64::from(steps));
             self.draw_line.phase = self.flow_phase;
             self.draw_line.flow = if can_flow {
                 self.edge_flow(edge.from, edge.to)
@@ -800,13 +799,7 @@ impl DagView {
             }
         }
         let lines = text_fit::title_lines(title, limit, |text, reserve_ellipsis| {
-            text_fit::measure_with_ellipsis(
-                &self.draw_text,
-                cx,
-                text,
-                text_width,
-                reserve_ellipsis,
-            )
+            text_fit::measure_with_ellipsis(&self.draw_text, cx, text, text_width, reserve_ellipsis)
         });
         #[cfg(test)]
         if lines
