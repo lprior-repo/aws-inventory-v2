@@ -272,7 +272,7 @@ fn append_appendix(lines: &mut Vec<String>, appendix: &ReportAppendix) -> Result
             if line.trim_matches(' ').is_empty() {
                 push_line(lines, "")?;
             } else {
-                push_wrapped(lines, line)?;
+                content::push_appendix_line(lines, line)?;
             }
         }
     }

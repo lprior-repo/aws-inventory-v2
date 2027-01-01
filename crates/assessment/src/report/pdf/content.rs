@@ -100,6 +100,37 @@ pub(super) fn push_wrapped(lines: &mut Vec<String>, text: &str) -> Result<(), Pd
     push_wrapped_normalized(lines, &resolved_text, "")
 }
 
+pub(super) fn push_appendix_line(lines: &mut Vec<String>, text: &str) -> Result<(), PdfError> {
+    const MARKER: &str = r"\u{0020}";
+    const EXTRA_BYTES: usize = MARKER.len() - 1;
+    let normalized = pdf_text_bounded(text, "line", MAX_PDF_LINE_INPUT_BYTES)?;
+    let body = normalized.trim_matches(' ');
+    let repeats = body
+        .as_bytes()
+        .windows(2)
+        .filter(|pair| *pair == b"  ")
+        .count();
+    if repeats == 0 {
+        return push_wrapped_normalized(lines, body, "");
+    }
+    let length = repeats
+        .checked_mul(EXTRA_BYTES)
+        .and_then(|extra| body.len().checked_add(extra))
+        .ok_or(PdfError::TooManyBytes)?;
+    let mut marked = String::new();
+    marked.try_reserve_exact(length)?;
+    let mut after_space = false;
+    for character in body.chars() {
+        if after_space && character == ' ' {
+            marked.push_str(MARKER);
+        } else {
+            marked.push(character);
+        }
+        after_space = character == ' ';
+    }
+    push_wrapped_normalized(lines, &marked, "")
+}
+
 // Composed rows already contain display escapes from their individual fields.
 pub(super) fn push_composed(lines: &mut Vec<String>, text: &str) -> Result<(), PdfError> {
     if !decision::field_fits(text.len(), MAX_PDF_LINE_INPUT_BYTES) {

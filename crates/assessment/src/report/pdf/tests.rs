@@ -74,6 +74,24 @@ fn ordinary_pdf_text_keeps_literals_distinct_from_generated_escapes()
 }
 
 #[test]
+fn appendix_preserves_repeated_spaces_without_aliasing_literal_markers() -> Result<(), PdfError> {
+    let mut lines = Vec::new();
+    for input in ["a b", "a  b", r"a \u{0020}b", "é   b"] {
+        super::content::push_appendix_line(&mut lines, input)?;
+    }
+    assert_eq!(
+        lines,
+        [
+            "a b",
+            r"a \u{0020}b",
+            r"a \\u{0020}b",
+            r"\u{E9} \u{0020}\u{0020}b"
+        ]
+    );
+    Ok(())
+}
+
+#[test]
 fn appendix_keeps_controls_distinct_from_blank_lines() -> Result<(), PdfError> {
     let mut appendix = super::ReportAppendix::default();
     appendix.push_section(
