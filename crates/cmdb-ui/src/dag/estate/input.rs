@@ -264,5 +264,9 @@ pub(super) fn hit_at(
 ) -> Option<usize> {
     let (x, y) = view.to_world(map_rect, abs);
     let slop = f32_of(HIT_SLOP / f64::from(view.scale.max(0.01)));
-    layout.hit_test(x, y, slop)
+    let painted_minimum =
+        f32_of(minimum_dot(layout, view.scale) / f64::from(view.scale.max(f32::EPSILON)));
+    // Keep the bounded hover slop, but never exclude ink from the minimum-sized dot.
+    let minimum = (painted_minimum - slop).max(0.0);
+    layout.pick(x, y, slop, minimum)
 }
