@@ -1145,7 +1145,7 @@ impl App {
             "{} · {} deployed · {} · {} unknown · {} unreadable",
             service.name,
             service.count,
-            crate::data::additional_records(service.excluded as u64),
+            crate::data::additional_records(u64::try_from(service.excluded).unwrap_or(u64::MAX)),
             service.unknown,
             service.unreadable,
         );
