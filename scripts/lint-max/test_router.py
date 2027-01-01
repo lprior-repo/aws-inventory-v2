@@ -17,9 +17,9 @@ class RouterTests(unittest.TestCase):
             self.assertEqual(router.main(['--dry-run']), 0)
         audit.assert_not_called()
         names = router.packages()
-        self.assertEqual(len(names), 22)
+        self.assertIn('aws-inventory', names)
         lines = out.getvalue().splitlines()
-        self.assertEqual(len(lines), 66)
+        self.assertEqual(len(lines), 3 * len(names))
         for name in names:
             self.assertIn(f'{name} fmt: cargo fmt -p {name} -- --check', lines)
             self.assertIn(f'{name} clippy: scripts/lint-max/clippy-max.sh -p {name}', lines)
@@ -62,7 +62,15 @@ class RouterTests(unittest.TestCase):
                 self.assertFalse((root / 'catalog/probe').exists())
                 results = root / 'target/results'
                 self.assertEqual(len(set(results.read_text().splitlines())), 4)
-                self.assertEqual(list(results.parent.iterdir()), [results])
+                self.assertEqual(len(list(results.parent.glob('audit-logs-*/one.test.log'))), 2)
+                self.assertFalse(list(results.parent.glob('audit-one-*')))
+                self.assertFalse(list(results.parent.glob('audit-two-*')))
+
+    def test_select_one_job(self):
+        out = io.StringIO()
+        with redirect_stdout(out), patch.object(router, 'packages', return_value=['one', 'two']):
+            self.assertEqual(router.main(['--dry-run', '-p', 'two', '--only', 'clippy']), 0)
+        self.assertEqual(out.getvalue().splitlines(), ['two clippy: scripts/lint-max/clippy-max.sh -p two'])
 
     def test_discovery_failure(self):
         with patch.object(router, 'packages', side_effect=OSError('no cargo')):
