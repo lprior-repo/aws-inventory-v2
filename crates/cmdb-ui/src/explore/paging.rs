@@ -303,9 +303,11 @@ mod tests {
         graph.collapse("branch");
         let visible = graph.visible();
         assert!(visible.nodes.iter().any(|node| node.id == "svc024"));
-        assert!(visible.edges.iter().any(|edge| {
-            edge.from == "root" && edge.to == "svc024" && edge.relation == "uses"
-        }));
+        assert!(
+            visible.edges.iter().any(|edge| {
+                edge.from == "root" && edge.to == "svc024" && edge.relation == "uses"
+            })
+        );
     }
 
     #[test]
