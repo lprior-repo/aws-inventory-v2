@@ -112,7 +112,7 @@ fn length(fields: MapRef<'_>, id: u32) -> Result<Option<usize>, CatalogError> {
     }
 }
 
-fn invalid() -> CatalogError {
+const fn invalid() -> CatalogError {
     CatalogError::Field(CatalogKey::ValueConstraints)
 }
 

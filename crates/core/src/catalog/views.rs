@@ -99,7 +99,7 @@ impl<'a> Service<'a> {
     pub fn signing_name(self) -> Result<Option<&'a str>, CatalogError> {
         optional_text(self.map, CatalogKey::Sigv4Name)
     }
-    pub fn wire(self) -> Result<WireTraits<'a>, CatalogError> {
+    pub const fn wire(self) -> Result<WireTraits<'a>, CatalogError> {
         Ok(WireTraits::service(self.map))
     }
     pub fn aws_query_compatible(self) -> Result<bool, CatalogError> {
@@ -135,7 +135,8 @@ impl<'a> Service<'a> {
             .map(move |value| Ok(Operation::new(map_value(value?)?, self.shape_count))))
     }
 
-    pub fn shape_count(self) -> usize {
+    #[must_use]
+    pub const fn shape_count(self) -> usize {
         self.shape_count
     }
 
@@ -299,11 +300,11 @@ pub(super) fn bool_field(map: MapRef<'_>, key: CatalogKey) -> Result<bool, Catal
     }
 }
 
-pub(super) fn optional_list<'a>(
-    map: MapRef<'a>,
+pub(super) fn optional_list(
+    map: MapRef<'_>,
     key: CatalogKey,
 ) -> Result<
-    Option<impl Iterator<Item = Result<ValueRef<'a>, crate::record::RecordError>> + 'a>,
+    Option<impl Iterator<Item = Result<ValueRef<'_>, crate::record::RecordError>> + '_>,
     CatalogError,
 > {
     match map.get_field(key.field()?)? {
