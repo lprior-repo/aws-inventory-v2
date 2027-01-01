@@ -1,11 +1,8 @@
 use super::{Key, KeyRef, MAX_DEPTH, Record, RecordError, ValueKind, ValueRef};
-use std::{
-    collections::{HashSet, TryReserveError, hash_map::RandomState},
-    hash::BuildHasher,
-};
+use std::collections::TryReserveError;
 
 const MAP_INDEX_THRESHOLD: usize = 32;
-const MAX_MAP_INDEX_KEYS: usize = 65_536;
+const _: () = assert!(MAP_INDEX_THRESHOLD.is_power_of_two());
 
 mod bounds;
 mod encoding;
@@ -35,9 +32,7 @@ struct Frame {
     map: bool,
     parent_key: Option<Key>,
     entries: Vec<Entry>,
-    key_hashes: Option<HashSet<u64>>,
-    key_index_disabled: bool,
-    key_hash_state: Option<RandomState>,
+    dense_fields: bool,
     #[cfg(test)]
     comparisons: usize,
 }
@@ -129,9 +124,7 @@ impl RecordBuilder {
             map,
             parent_key,
             entries: Vec::new(),
-            key_hashes: None,
-            key_index_disabled: false,
-            key_hash_state: None,
+            dense_fields: map,
             #[cfg(test)]
             comparisons: 0,
         });
@@ -255,6 +248,7 @@ impl RecordBuilder {
         if let Some(frame) = self.frames.last_mut() {
             frame.entries.try_reserve(1)?;
             frame.entries.push(entry);
+            frame.index_last_entry()?;
             self.buffered = next;
             return Ok(());
         }
@@ -267,48 +261,19 @@ impl RecordBuilder {
         let Some(key) = entry.key.as_ref() else {
             return Ok(());
         };
-        if frame.entries.len() < MAP_INDEX_THRESHOLD {
-            return if contains_key(frame, key) {
-                Err(BuildError::State("duplicate map key"))
-            } else {
-                Ok(())
+        if frame.dense_fields {
+            let field = match key {
+                Key::Field(id) => usize::try_from(id.value()).ok(),
+                Key::Name(_) => None,
             };
-        }
-        if frame.key_index_disabled {
-            return if contains_key(frame, key) {
-                Err(BuildError::State("duplicate map key"))
-            } else {
-                Ok(())
-            };
-        }
-        let hash_state = frame.key_hash_state.get_or_insert_with(RandomState::new);
-        if frame.key_hashes.is_none() {
-            let mut hashes = HashSet::new();
-            hashes.try_reserve(frame.entries.len())?;
-            for old in &frame.entries {
-                if let Some(old_key) = old.key.as_ref() {
-                    hashes.insert(key_hash(hash_state, old_key));
-                }
+            if field.is_some_and(|id| id <= frame.entries.len()) {
+                return Err(BuildError::State("duplicate map key"));
             }
-            frame.key_hashes = Some(hashes);
+            frame.dense_fields = field.is_some() && field == frame.entries.len().checked_add(1);
+            return Ok(());
         }
-        let hash = key_hash(hash_state, key);
-        let hash_exists = frame
-            .key_hashes
-            .as_ref()
-            .is_some_and(|hashes| hashes.contains(&hash));
-        if hash_exists && contains_key(frame, key) {
+        if frame.contains_key(key)? {
             return Err(BuildError::State("duplicate map key"));
-        }
-        if frame
-            .key_hashes
-            .as_ref()
-            .is_some_and(|hashes| hashes.len() >= MAX_MAP_INDEX_KEYS)
-        {
-            frame.key_hashes = None;
-            frame.key_index_disabled = true;
-        } else if let Some(hashes) = frame.key_hashes.as_mut() {
-            hashes.insert(hash);
         }
         Ok(())
     }
@@ -332,9 +297,7 @@ impl RecordBuilder {
             map,
             parent_key: None,
             entries,
-            key_hashes: None,
-            key_index_disabled: false,
-            key_hash_state: None,
+            dense_fields: false,
             #[cfg(test)]
             comparisons: 0,
         };
@@ -348,19 +311,50 @@ impl RecordBuilder {
     }
 }
 
-fn contains_key(frame: &mut Frame, key: &Key) -> bool {
-    for entry in &frame.entries {
-        #[cfg(test)]
+impl Frame {
+    fn index_last_entry(&mut self) -> Result<(), BuildError> {
+        let count = self.entries.len();
+        if !self.map || self.dense_fields || count < MAP_INDEX_THRESHOLD || !count.is_multiple_of(2)
         {
-            frame.comparisons += 1;
+            return Ok(());
         }
-        if entry.key.as_ref() == Some(key) {
-            return true;
-        }
+        let (_, merged) = split_last_run(&mut self.entries)?;
+        merged.sort_unstable_by(|left, right| left.key.cmp(&right.key));
+        Ok(())
     }
-    false
+
+    fn contains_key(&mut self, key: &Key) -> Result<bool, BuildError> {
+        let mut compare = |entry: &Entry| {
+            #[cfg(test)]
+            {
+                self.comparisons += 1;
+            }
+            entry.key.as_ref().cmp(&Some(key))
+        };
+        if self.entries.len() < MAP_INDEX_THRESHOLD {
+            return Ok(self.entries.iter().any(|entry| compare(entry).is_eq()));
+        }
+        let mut pending = self.entries.as_mut_slice();
+        for _ in 0..pending.len().count_ones() {
+            let (rest, run) = split_last_run(pending)?;
+            if run.binary_search_by(&mut compare).is_ok() {
+                return Ok(true);
+            }
+            pending = rest;
+        }
+        Ok(false)
+    }
 }
 
-fn key_hash(state: &RandomState, key: &Key) -> u64 {
-    state.hash_one(key)
+fn split_last_run(entries: &mut [Entry]) -> Result<(&mut [Entry], &mut [Entry]), BuildError> {
+    let count = entries.len();
+    let width = 1_usize
+        .checked_shl(count.trailing_zeros())
+        .ok_or(BuildError::State("empty key run"))?;
+    let start = count
+        .checked_sub(width)
+        .ok_or(BuildError::State("invalid key run"))?;
+    entries
+        .split_at_mut_checked(start)
+        .ok_or(BuildError::State("invalid key boundary"))
 }

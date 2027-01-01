@@ -221,3 +221,71 @@ fn header_size_matches_the_cbor_header_width_at_every_boundary() -> TestResult {
 fn builder(bytes: usize, nodes: usize, depth: usize) -> Result<RecordBuilder, BuildError> {
     RecordBuilder::new(bytes, nodes, depth)
 }
+
+#[test]
+fn unordered_map_runs_preserve_canonical_bytes_across_power_of_two_boundaries() -> TestResult {
+    for count in [31, 32, 33, 63, 64, 65, 127, 128, 129, 511, 512, 513] {
+        let mut expected = BTreeMap::new();
+        let mut stream = builder(65_536, 4096, 1)?;
+        stream.begin_map(None)?;
+        for index in 0..count {
+            let id = (index * 137) % 521 + 1;
+            let name = format!("k{id}");
+            let key = if index % 3 == 0 {
+                KeyRef::Name(&name)
+            } else {
+                KeyRef::Field(FieldId::new(id)?)
+            };
+            let value = i64::from(index);
+            stream.scalar(Some(key), ValueRef::Int(value))?;
+            assert!(expected.insert(key.to_key(), Value::Int(value)).is_none());
+        }
+        stream.end()?;
+        assert_eq!(stream.finish()?, Record::encode(&Value::Map(expected))?);
+    }
+    Ok(())
+}
+
+#[test]
+fn duplicate_in_any_run_is_rejected_at_insertion_after_dense_prefix() -> TestResult {
+    for duplicate in [1, 32, 33, 64, 65, 96, 112, 120, 124, 126] {
+        let mut stream = builder(4096, 512, 1)?;
+        stream.begin_map(None)?;
+        for id in 1..=126 {
+            let key = if id == 65 {
+                KeyRef::Name("split")
+            } else {
+                KeyRef::Field(FieldId::new(id)?)
+            };
+            stream.scalar(Some(key), ValueRef::Null)?;
+        }
+        let repeated = if duplicate == 65 {
+            KeyRef::Name("split")
+        } else {
+            KeyRef::Field(FieldId::new(duplicate)?)
+        };
+        assert!(matches!(
+            stream.scalar(Some(repeated), ValueRef::Null),
+            Err(BuildError::State("duplicate map key"))
+        ));
+        assert!(stream.finish().is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn reverse_order_does_not_fall_back_to_scanning_after_65536_keys() -> TestResult {
+    let mut stream = builder(600_000, 66_000, 1)?;
+    stream.begin_map(None)?;
+    for id in (1..=65_537).rev() {
+        stream.scalar(Some(KeyRef::Field(FieldId::new(id)?)), ValueRef::Null)?;
+    }
+    let before = stream.frames.last().ok_or("missing frame")?.comparisons;
+    assert!(matches!(
+        stream.scalar(Some(KeyRef::Field(FieldId::new(1)?)), ValueRef::Null),
+        Err(BuildError::State("duplicate map key"))
+    ));
+    let after = stream.frames.last().ok_or("missing frame")?.comparisons;
+    assert!(after - before <= 20);
+    Ok(())
+}
