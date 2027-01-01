@@ -9,6 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory, mkdtemp
 
 ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_CHECKS = ('fmt', 'clippy', 'test')
 
 
 def output(*args):
@@ -24,6 +25,8 @@ def packages():
 def jobs(name):
     return {
         'fmt': ['cargo', 'fmt', '-p', name, '--', '--check'],
+        'standard': ['cargo', 'clippy', '--locked', '-p', name, '--all-targets',
+                     '--all-features', '--no-deps', '--', '-D', 'warnings'],
         'clippy': ['scripts/lint-max/clippy-max.sh', '-p', name],
         'test': ['cargo', 'test', '--locked', '-p', name, '--all-features'],
     }
@@ -72,7 +75,7 @@ def main(argv=None):
     parser.add_argument('-j', '--jobs', type=int, default=2, help='maximum packages in parallel')
     parser.add_argument('--dry-run', action='store_true')
     parser.add_argument('-p', '--package', action='append', help='select a package (repeatable)')
-    parser.add_argument('--only', action='append', choices=('fmt', 'clippy', 'test'))
+    parser.add_argument('--only', action='append', choices=(*DEFAULT_CHECKS, 'standard'))
     args = parser.parse_args(argv)
     if args.jobs < 1:
         parser.error('--jobs must be positive')
@@ -86,7 +89,8 @@ def main(argv=None):
             if unknown:
                 parser.error(f'unknown packages: {sorted(unknown)}')
             names = sorted(set(args.package))
-        plan = {name: {k: v for k, v in jobs(name).items() if not args.only or k in args.only}
+        checks = args.only or DEFAULT_CHECKS
+        plan = {name: {k: v for k, v in jobs(name).items() if k in checks}
                 for name in names}
         if args.dry_run:
             for name, commands in plan.items():

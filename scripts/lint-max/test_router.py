@@ -72,6 +72,14 @@ class RouterTests(unittest.TestCase):
             self.assertEqual(router.main(['--dry-run', '-p', 'two', '--only', 'clippy']), 0)
         self.assertEqual(out.getvalue().splitlines(), ['two clippy: scripts/lint-max/clippy-max.sh -p two'])
 
+    def test_lint_sweep_includes_root_without_running_tests(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(router.main(['--dry-run', '--only', 'fmt', '--only', 'standard',
+                                          '--only', 'clippy']), 0)
+        self.assertIn('aws-inventory standard: cargo clippy --locked -p aws-inventory ', out.getvalue())
+        self.assertNotIn(' test: ', out.getvalue())
+
     def test_discovery_failure(self):
         with patch.object(router, 'packages', side_effect=OSError('no cargo')):
             self.assertEqual(router.main([]), 2)
