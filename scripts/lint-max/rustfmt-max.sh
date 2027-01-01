@@ -1,3 +1,3 @@
 #!/bin/sh
-set -e
-cargo fmt --all -- --check --edition 2024
+set -eu
+exec cargo fmt --all --check

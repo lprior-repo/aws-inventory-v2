@@ -1,11 +1,11 @@
 #!/bin/sh
-# LINT MAX: pedantic + nursery + perf + style + complexity + restriction (individual)
-# Restriction is NOT a group: -D clippy::restriction errors as blanket_clippy_restriction_lints.
-# Enable the restriction lints that are actually wanted, individually.
-# Unknown lints (future_incompatibilities, rust_2021_idioms) and deprecated
-# -D unreachable were removed; they broke every run with E0602.
-set -e
-cargo clippy --locked --workspace --all-targets --all-features --no-deps -- \
+set -eu
+case $# in
+  0) set -- --workspace ;;
+  2) [ "$1" = -p ] && [ -n "$2" ] || exit 2 ;;
+  *) echo "usage: $0 [-p PACKAGE]" >&2; exit 2 ;;
+esac
+exec cargo clippy --locked "$@" --all-targets --all-features --no-deps --keep-going -- \
   -D warnings -D clippy::all -D clippy::pedantic -D clippy::nursery \
   -D clippy::perf -D clippy::style -D clippy::complexity \
   -D clippy::question_mark_used -D clippy::implicit_return \
@@ -21,7 +21,7 @@ cargo clippy --locked --workspace --all-targets --all-features --no-deps -- \
   -D clippy::exhaustive_enums -D clippy::min_ident_chars -D clippy::pub_use \
   -D clippy::shadow_unrelated -D clippy::exhaustive_structs \
   -D clippy::decimal_literal_representation -D clippy::std_instead_of_alloc \
-  -D clippy::self_named_module_files -D clippy::separated_literal_suffix \
+  -D clippy::self_named_module_files \
   -D clippy::redundant_pub_crate -D clippy::use_self \
   -D clippy::unseparated_literal_suffix -D clippy::module_name_repetitions \
   -D clippy::unused_trait_names -D clippy::option_if_let_else \
