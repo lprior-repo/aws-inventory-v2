@@ -154,7 +154,7 @@ fn opaque_child_does_not_disable_validation_of_a_following_map() {
 }
 
 fn linear(map: MapRef<'_>, target: KeyRef<'_>) -> TestResult<Option<Value>> {
-    map.iter()?.try_fold(None, |found, entry| {
+    map.try_iter()?.try_fold(None, |found, entry| {
         let (key, value) = entry?;
         if key == target {
             Ok(Some(value.to_value()?))

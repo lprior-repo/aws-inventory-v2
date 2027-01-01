@@ -72,7 +72,7 @@ pub(in crate::catalog::views) fn validate<'a>(
     fields.flag(CatalogKey::AwsQueryCompatible)?;
     fields
         .list(CatalogKey::Operations)?
-        .iter()?
+        .try_iter()?
         .try_for_each(|item| {
             let operation = Operation::new(map_value(&item?)?, shape_count);
             visit(operation.validate()?, operation);

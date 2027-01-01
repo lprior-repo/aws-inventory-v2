@@ -27,7 +27,7 @@ pub(super) fn resources(
         } => {
             let items = complete_list(response.root(), list, *count, token.as_ref())?;
             return items
-                .iter()?
+                .try_iter()?
                 .map(|item| {
                     let id = selected_id(&item?, member)?;
                     Ok(resource(

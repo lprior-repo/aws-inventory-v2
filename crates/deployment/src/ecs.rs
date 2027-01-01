@@ -5,7 +5,10 @@ pub const TASK_DEFINITION: &str = "AWS::ECS::TaskDefinition";
 fn exact<'a>(bytes: &'a [u8], catalog: &Catalog<'_>, name: &str) -> Option<&'a str> {
     let root = MapRef::from_bytes_bounded(bytes).ok()?;
     let mut found = None;
-    for entry in root.iter().ok()? {
+    let Ok(entry_iter) = root.try_iter() else {
+        return None;
+    };
+    for entry in entry_iter {
         let (key, value) = entry.ok()?;
         let inner_key = match key {
             KeyRef::Field(id) => catalog.field_name(id).ok()?,

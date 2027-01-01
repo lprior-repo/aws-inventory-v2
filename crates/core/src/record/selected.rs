@@ -11,7 +11,7 @@ pub fn scalar_record(value: ValueRef<'_>) -> Result<Record, BuildError> {
 }
 
 pub fn scalar_item(root: MapRef<'_>) -> Result<Option<ValueRef<'_>>, RecordError> {
-    let mut entries = root.iter()?;
+    let mut entries = root.try_iter()?;
     let Some(entry) = entries.next().transpose()? else {
         return Ok(None);
     };

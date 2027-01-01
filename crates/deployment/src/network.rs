@@ -42,7 +42,7 @@ pub(super) fn internet_gateway(
         return Ok(Deployment::Unclassified);
     };
     let mut deployment = Deployment::Deployed;
-    for attachment in attachments.iter()? {
+    for attachment in attachments.try_iter()? {
         let ValueRef::Map(map_attachment) = attachment? else {
             return Ok(Deployment::Unclassified);
         };
@@ -73,7 +73,7 @@ pub(super) fn route_table(
     let Some(ValueRef::List(associations)) = field(root, "Associations", catalog)? else {
         return Ok(Deployment::Unclassified);
     };
-    for association in associations.iter()? {
+    for association in associations.try_iter()? {
         let ValueRef::Map(map_association) = association? else {
             return Ok(Deployment::Unclassified);
         };

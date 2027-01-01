@@ -122,7 +122,7 @@ fn hash_plan(
         return Err(RuntimeCatalogError::Capability);
     };
     let fields =
-        plan.iter()?
+        plan.try_iter()?
             .try_fold(std::collections::BTreeMap::new(), |mut fields, entry| {
                 let (key, value) = entry?;
                 if !matches!(

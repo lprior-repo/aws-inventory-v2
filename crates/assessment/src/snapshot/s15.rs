@@ -867,7 +867,7 @@ fn validate_unplanned_request_map(map: MapRef<'_>, depth: usize) -> Result<usize
     if depth >= 8 || map.count().map_err(|error| checkpoint_error(&error))? == 0 {
         return Err(SnapshotError::InvalidCursor);
     }
-    map.iter()
+    map.try_iter()
         .map_err(|error| checkpoint_error(&error))?
         .try_fold(0usize, |leaves, entry| {
             let (key, value) = entry.map_err(|error| checkpoint_error(&error))?;
@@ -901,7 +901,7 @@ fn validate_sweep_request_map(
     if depth >= 8 || map.count().map_err(|error| checkpoint_error(&error))? == 0 {
         return Err(SnapshotError::InvalidCursor);
     }
-    map.iter()
+    map.try_iter()
         .map_err(|error| checkpoint_error(&error))?
         .try_fold(0usize, |leaves, entry| {
             let (key, value) = entry.map_err(|error| checkpoint_error(&error))?;

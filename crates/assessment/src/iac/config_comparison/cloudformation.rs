@@ -292,7 +292,10 @@ fn append_resource_page(
     if count > CloudFormationTemplateCapture::MAX_RESOURCES.saturating_sub(resources.len()) {
         return Err(ConfigComparisonError::CloudFormationResponseInvalid);
     }
-    for summary in summaries.iter().map_err(ConfigComparisonError::Inventory)? {
+    for summary in summaries
+        .try_iter()
+        .map_err(ConfigComparisonError::Inventory)?
+    {
         let ValueRef::Map(map_summary) = summary.map_err(ConfigComparisonError::Inventory)? else {
             return Err(ConfigComparisonError::CloudFormationResponseInvalid);
         };

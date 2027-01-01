@@ -937,7 +937,7 @@ fn native_endpoint_evidence<'a>(
         None | Some(ValueRef::Null) => None,
         Some(ValueRef::List(list)) => {
             let mut count = 0_u64;
-            for item in list.iter()? {
+            for item in list.try_iter()? {
                 let ValueRef::Text(id) = item? else {
                     return Err(EvidenceError::InvalidNativeField("NetworkInterfaceIds"));
                 };

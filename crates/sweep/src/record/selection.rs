@@ -61,7 +61,7 @@ fn records<'a>(
     let roots = root.into_iter().map(|record| Ok(record.into()));
     let singles = single.into_iter().map(item_view);
     let lists = list
-        .map(|item_list| item_list.iter())
+        .map(|item_list| item_list.try_iter())
         .transpose()?
         .into_iter()
         .flatten()
@@ -80,7 +80,7 @@ fn map_records<'a>(
 ) -> Result<impl Iterator<Item = Result<RecordView<'a>, SweepError>> + 'a + use<'a>, SweepError> {
     Ok(map
         .map(|(item_map, kind)| {
-            item_map.iter().map(|entries| {
+            item_map.try_iter().map(|entries| {
                 entries.map(move |entry| {
                     let (key, value) = entry?;
                     map_record(kind, key, value)
@@ -135,7 +135,7 @@ fn nested_records<'a>(
             ));
         }
     };
-    parents.iter()?.try_fold(Vec::new(), |rows, parent| {
+    parents.try_iter()?.try_fold(Vec::new(), |rows, parent| {
         nested_parent(rows, parent?, items_field, owner_field)
     })
 }
@@ -166,7 +166,7 @@ fn nested_parent<'a>(
         Some(ValueRef::List(items)) => items,
         Some(_) => return Err(SweepError::Operation("nested item member is not a list")),
     };
-    items.iter()?.try_fold(rows, |mut item_rows, item| {
+    items.try_iter()?.try_fold(rows, |mut item_rows, item| {
         if item_rows.len() >= MAX_PAGE_ITEMS {
             return Err(SweepError::Operation(
                 "page exceeds the atomic observation bound",

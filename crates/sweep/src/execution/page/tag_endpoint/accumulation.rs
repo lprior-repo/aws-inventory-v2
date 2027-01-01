@@ -155,14 +155,14 @@ fn pending_tags(pending: MapRef<'_>) -> Result<Vec<Tag>, SweepError> {
             "tag checkpoint exceeds resource bound",
         ));
     }
-    pairs.iter()?.map(|pair| pending_tag(pair?)).collect()
+    pairs.try_iter()?.map(|pair| pending_tag(pair?)).collect()
 }
 
 fn pending_tag(pair: ValueRef<'_>) -> Result<Tag, SweepError> {
     let ValueRef::List(list_pair) = pair else {
         return Err(SweepError::Operation("tag checkpoint pair is not a list"));
     };
-    let mut values = list_pair.iter()?;
+    let mut values = list_pair.try_iter()?;
     match (
         values.next().transpose()?,
         values.next().transpose()?,

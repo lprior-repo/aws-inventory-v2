@@ -200,7 +200,7 @@ pub(super) fn merge_input(base: &Record, fields: &[InputField]) -> Result<Record
 
 pub(super) fn merge_input_value(base: &Record, fields: &[InputField]) -> Result<Value, SweepError> {
     let mut root = std::collections::BTreeMap::new();
-    for entry in base.root().iter()? {
+    for entry in base.root().try_iter()? {
         let (key, value) = entry?;
         root.insert(key.to_key(), value.to_value()?);
     }

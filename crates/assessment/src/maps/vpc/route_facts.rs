@@ -650,7 +650,7 @@ fn parse_associations<'a>(
     output
         .try_reserve(count)
         .map_err(|_| RouteFactReason::RouteItemLimit)?;
-    for item in items.iter().map_err(record_error)? {
+    for item in items.try_iter().map_err(record_error)? {
         let ValueRef::Map(map_item) = item.map_err(record_error)? else {
             return Err(RouteFactReason::UnexpectedFieldType);
         };
@@ -698,7 +698,7 @@ fn parse_routes<'a>(
     output
         .try_reserve_exact(count)
         .map_err(|_| RouteFactReason::RouteItemLimit)?;
-    for item in items.iter().map_err(record_error)? {
+    for item in items.try_iter().map_err(record_error)? {
         let ValueRef::Map(map_item) = item.map_err(record_error)? else {
             return Err(RouteFactReason::UnexpectedFieldType);
         };

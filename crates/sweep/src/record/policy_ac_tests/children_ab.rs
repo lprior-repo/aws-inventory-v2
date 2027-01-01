@@ -113,7 +113,7 @@ fn later_pages(
 fn request_json(record: &Record, fields: &catalog_tool::smithy::Registry) -> TestResult<Value> {
     let entries = record
         .root()
-        .iter()?
+        .try_iter()?
         .map(|entry| -> TestResult<(String, Value)> {
             let (key, value) = entry?;
             let name = match key {

@@ -126,7 +126,7 @@ fn nested_value_matches(
         },
         ValueRef::List(values) => {
             let mut found = false;
-            for member in values.iter()? {
+            for member in values.try_iter()? {
                 let resolved_member = member?;
                 match resolved_member {
                     ValueRef::Null => {}
@@ -192,7 +192,7 @@ fn text_list_matches(
     expected: &str,
 ) -> Result<bool, StoreError> {
     let mut found = false;
-    for member in values.iter()? {
+    for member in values.try_iter()? {
         match member? {
             ValueRef::Null => {}
             ValueRef::Text(value) => found |= !value.is_empty() && value == expected,

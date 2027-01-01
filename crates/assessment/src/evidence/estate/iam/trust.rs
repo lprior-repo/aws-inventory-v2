@@ -21,7 +21,10 @@ fn allows_assume(statement: Fields<'_, '_>) -> Option<bool> {
         return None;
     }
     let mut matched = false;
-    for action in actions.iter().ok()? {
+    let Ok(action_iter) = actions.try_iter() else {
+        return None;
+    };
+    for action in action_iter {
         let ValueRef::Text(text_action) = action.ok()? else {
             return None;
         };
@@ -46,7 +49,10 @@ pub(super) fn accounts<'a>(role: Fields<'a, '_>, partition: &str) -> Option<BTre
     }
     let mut result = BTreeSet::new();
     let mut remaining = 256;
-    for statement in statements.iter().ok()? {
+    let Ok(statement_iter) = statements.try_iter() else {
+        return None;
+    };
+    for statement in statement_iter {
         let ValueRef::Map(root) = statement.ok()? else {
             return None;
         };
@@ -61,7 +67,10 @@ pub(super) fn accounts<'a>(role: Fields<'a, '_>, partition: &str) -> Option<BTre
             return None;
         };
         remaining = usize::checked_sub(remaining, list_values.count().ok()?)?;
-        for value in list_values.iter().ok()? {
+        let Ok(value_iter) = list_values.try_iter() else {
+            return None;
+        };
+        for value in value_iter {
             let ValueRef::Text(text_value) = value.ok()? else {
                 return None;
             };

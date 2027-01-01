@@ -91,7 +91,7 @@ fn given_original_four_plans_when_catalog_expands_then_encoded_bytes_do_not_chan
 
 fn original_plans(bytes: &[u8]) -> TestResult<BTreeMap<(&str, &str), &[u8]>> {
     let mut selected = BTreeMap::new();
-    for value in raw_plans(bytes)?.iter()? {
+    for value in raw_plans(bytes)?.try_iter()? {
         let ValueRef::Map(plan) = value? else {
             return Err("plan is not a map".into());
         };

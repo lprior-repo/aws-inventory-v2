@@ -27,8 +27,10 @@ fn maps<'a, 'c>(fields: &Fields<'a, 'c>, name: &str) -> Option<Vec<Fields<'a, 'c
     if list.count().ok()? > 1024 {
         return None;
     }
-    list.iter()
-        .ok()?
+    let Ok(items) = list.try_iter() else {
+        return None;
+    };
+    items
         .map(|item| {
             let ValueRef::Map(root) = item.ok()? else {
                 return None;

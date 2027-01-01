@@ -173,7 +173,7 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
                 "compound relationship requires scalar source terms",
             ));
         }
-        for current_value in values.iter()? {
+        for current_value in values.try_iter()? {
             if let Some(text) = text(current_value?, relation.source)? {
                 self.push(relation, &text, output, limit)?;
             }
@@ -336,7 +336,7 @@ fn append_nested_members<'a>(
         ))?;
     pending.try_reserve(count)?;
     let start = pending.len();
-    for member in values.iter()? {
+    for member in values.try_iter()? {
         match member? {
             ValueRef::Null => {}
             structure @ ValueRef::Map(_) => pending.push((structure, index)),

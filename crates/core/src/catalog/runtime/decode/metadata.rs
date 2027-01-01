@@ -186,7 +186,7 @@ pub(super) fn bounded<T>(
     limit: usize,
 ) -> Result<Vec<T>, RuntimeCatalogError> {
     let mut values = Vec::new();
-    list.iter()?.try_for_each(|entry| {
+    list.try_iter()?.try_for_each(|entry| {
         if values.len() >= limit {
             return Err(RuntimeCatalogError::Bounds);
         }

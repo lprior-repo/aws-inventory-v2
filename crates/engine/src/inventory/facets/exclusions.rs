@@ -62,7 +62,7 @@ pub(in crate::inventory) fn append(
     if entries.count()? > 64 {
         return Err(StoreError::Invalid("facet map exclusions exceed bounds"));
     }
-    for entry in entries.iter()? {
+    for entry in entries.try_iter()? {
         let ValueRef::List(list_entry) = entry? else {
             return Err(StoreError::Invalid("facet map exclusion is not a pair"));
         };
@@ -73,7 +73,7 @@ pub(in crate::inventory) fn append(
             return Err(StoreError::Invalid("facet map exclusion path is absent"));
         };
         let inner_path = path
-            .iter()?
+            .try_iter()?
             .map(|item_value| {
                 let ValueRef::Int(int_value) = item_value? else {
                     return Err(StoreError::Invalid("facet map exclusion field is invalid"));

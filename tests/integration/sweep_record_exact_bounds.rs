@@ -75,7 +75,11 @@ fn scalar_encoder_emits_exactly_one_dollar_entry_with_independently_expected_byt
         let record = scalar_record(value)?;
         check_value(record.as_bytes(), expected.as_slice())?;
         check_value(
-            record.root().iter()?.collect::<Result<Vec<_>, _>>()?.len(),
+            record
+                .root()
+                .try_iter()?
+                .collect::<Result<Vec<_>, _>>()?
+                .len(),
             1_usize,
         )?;
     }
@@ -138,7 +142,7 @@ where
             return Err(format!("row {index} held {actual:?}").into());
         }
         check_value(
-            row.root().iter()?.collect::<Result<Vec<_>, _>>()?.len(),
+            row.root().try_iter()?.collect::<Result<Vec<_>, _>>()?.len(),
             1_usize,
         )?;
     }

@@ -418,7 +418,7 @@ fn at_path<'a>(value: &'a Value, path: &str) -> Option<&'a Value> {
 fn named_value(value: ValueRef<'_>, catalog: Catalog<'_>) -> TestResult<Value> {
     Ok(match value {
         ValueRef::Map(map) => Value::Map(
-            map.iter()?
+            map.try_iter()?
                 .map(|entry| {
                     let (key, resolved_value) = entry?;
                     let name = match key {
@@ -433,7 +433,7 @@ fn named_value(value: ValueRef<'_>, catalog: Catalog<'_>) -> TestResult<Value> {
                 .collect::<TestResult<BTreeMap<_, _>>>()?,
         ),
         ValueRef::List(list) => Value::List(
-            list.iter()?
+            list.try_iter()?
                 .map(|item_value| named_value(item_value?, catalog))
                 .collect::<TestResult<Vec<_>>>()?,
         ),

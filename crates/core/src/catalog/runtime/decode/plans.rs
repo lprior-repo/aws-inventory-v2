@@ -60,7 +60,7 @@ pub(super) fn read<'a>(
     let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(16));
     let mut plans = if workers > 1 {
         let mut items = Vec::new();
-        for entry in list.iter()? {
+        for entry in list.try_iter()? {
             if items.len() >= metadata::MAX_ITEMS {
                 return Err(RuntimeCatalogError::Bounds);
             }

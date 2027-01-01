@@ -47,7 +47,7 @@ impl Trust<'_, '_> {
             return Err(SweepError::Operation("trust statement bound exceeded"));
         }
         statements
-            .iter()?
+            .try_iter()?
             .try_fold(Vec::new(), |output, statement| {
                 self.statement(output, statement?)
             })
@@ -71,7 +71,7 @@ impl Trust<'_, '_> {
             return Ok(output);
         };
         principals
-            .iter()?
+            .try_iter()?
             .try_fold(output, |item_output, principal| {
                 let (principal_type, values) = principal?;
                 if !matches!(
@@ -92,12 +92,14 @@ impl Trust<'_, '_> {
         let ValueRef::List(list_values) = values else {
             return Err(SweepError::Operation("invalid trust principal list"));
         };
-        list_values.iter()?.try_fold(output, |item_output, value| {
-            let ValueRef::Text(text_value) = value? else {
-                return Err(SweepError::Operation("invalid trust principal"));
-            };
-            self.append(item_output, text_value)
-        })
+        list_values
+            .try_iter()?
+            .try_fold(output, |item_output, value| {
+                let ValueRef::Text(text_value) = value? else {
+                    return Err(SweepError::Operation("invalid trust principal"));
+                };
+                self.append(item_output, text_value)
+            })
     }
 
     fn append(

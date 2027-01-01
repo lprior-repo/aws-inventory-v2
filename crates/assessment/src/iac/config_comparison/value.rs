@@ -145,7 +145,7 @@ fn compare_array(
     }
     let mut unknown =
         (actual_count < expected.len()).then_some(ComparisonUnknownReason::MissingInventoryFact);
-    for (declared, observed) in expected.iter().zip(actual.iter()?) {
+    for (declared, observed) in expected.iter().zip(actual.try_iter()?) {
         let result = compare_configured(declared, &observed?, depth)?;
         match result {
             PropertyResult::Mismatch => return Ok(PropertyResult::Mismatch),
@@ -165,7 +165,7 @@ fn compare_object(
     let mut extra_property = false;
     let mut incomparable_key = false;
     let mut declared = expected.iter().peekable();
-    for entry in actual.iter()? {
+    for entry in actual.try_iter()? {
         let (key, observed) = entry?;
         let KeyRef::Name(name_key) = key else {
             incomparable_key = true;

@@ -38,7 +38,10 @@ struct Fields<'a, 'c> {
 impl<'a, 'c> Fields<'a, 'c> {
     fn lookup(self, name: &str) -> Option<Option<ValueRef<'a>>> {
         let mut found = None;
-        for entry in self.root.iter().ok()? {
+        let Ok(entry_iter) = self.root.try_iter() else {
+            return None;
+        };
+        for entry in entry_iter {
             let (key, value) = entry.ok()?;
             let inner_key = match key {
                 KeyRef::Field(id) => self.catalog.field_name(id).ok()?,
@@ -97,7 +100,9 @@ impl<'a, 'c> Fields<'a, 'c> {
         let ValueRef::List(roles) = self.field("Roles")? else {
             return None;
         };
-        let mut roles_iter = roles.iter().ok()?;
+        let Ok(mut roles_iter) = roles.try_iter() else {
+            return None;
+        };
         let ValueRef::Map(root) = roles_iter.next()?.ok()? else {
             return None;
         };

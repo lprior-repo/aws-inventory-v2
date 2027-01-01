@@ -99,7 +99,7 @@ pub(super) fn protection(record: MapRef<'_>, plan: &TagPlan) -> Observed<Protect
     let Some(ValueRef::List(list)) = field(record, *tags) else {
         return Observed::Missing;
     };
-    let Ok(entries) = list.iter() else {
+    let Ok(entries) = list.try_iter() else {
         return Observed::Partial;
     };
     let mut state = Observed::Missing;

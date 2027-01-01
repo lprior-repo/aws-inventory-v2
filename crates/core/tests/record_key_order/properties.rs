@@ -148,7 +148,7 @@ fn compare_lookup(map: MapRef<'_>, key: KeyRef<'_>) -> TestResult {
 
 fn compare_map(bytes: &[u8], span: &MapSpan) -> TestResult {
     let map = MapRef::from_bytes(bytes.get(span.bytes.clone()).ok_or("map bytes")?)?;
-    map.iter()?
+    map.try_iter()?
         .try_for_each(|entry| -> TestResult { compare_lookup(map, entry?.0) })?;
     (1..=65).try_for_each(|number| -> TestResult {
         compare_lookup(map, KeyRef::Field(FieldId::new(number)?))

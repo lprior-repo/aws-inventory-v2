@@ -60,7 +60,7 @@ impl Tags {
         key: FieldId,
         value: FieldId,
     ) -> Result<(), SweepError> {
-        for item in list.iter()? {
+        for item in list.try_iter()? {
             if self.full() {
                 break;
             }
@@ -70,7 +70,7 @@ impl Tags {
     }
 
     fn map(&mut self, map: MapRef<'_>) -> Result<(), SweepError> {
-        for item in map.iter()? {
+        for item in map.try_iter()? {
             if self.full() {
                 break;
             }

@@ -58,7 +58,7 @@ fn list_item_evidence_never_combines_siblings() -> Result<(), Box<dyn std::error
     let list = inventory_core::record::ListRef::from_bytes(&rows)?;
     let mut evidence = Vec::new();
     evidence.try_reserve_exact(list.count()?)?;
-    for value in list.iter()? {
+    for value in list.try_iter()? {
         let ValueRef::Map(item) = value? else {
             return Err("route item was not a map".into());
         };
@@ -197,7 +197,7 @@ fn association_authority_requires_explicit_state_and_same_item_subnet()
         item([(22, associated)])?,
     ])?;
     let sibling_list = inventory_core::record::ListRef::from_bytes(&sibling_only)?;
-    for value in sibling_list.iter()? {
+    for value in sibling_list.try_iter()? {
         let ValueRef::Map(item) = value? else {
             return Err("association item was not a map".into());
         };

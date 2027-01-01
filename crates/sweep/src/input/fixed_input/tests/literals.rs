@@ -162,7 +162,7 @@ fn given_forged_literal_tree_when_loaded_then_required_members_and_types_are_rec
     let original = Value::Map(
         record
             .root()
-            .iter()?
+            .try_iter()?
             .map(|entry| {
                 let (key, field) = entry?;
                 Ok((key.to_key(), field.to_value()?))

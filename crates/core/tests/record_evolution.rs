@@ -52,7 +52,7 @@ fn old_entries() -> TestResult<Entries> {
 }
 
 fn entries(root: MapRef<'_>) -> Result<Entries, RecordError> {
-    root.iter()?
+    root.try_iter()?
         .map(|entry| {
             let (key, value) = entry?;
             Ok((key.to_key(), value.to_value()?))

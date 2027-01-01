@@ -83,7 +83,7 @@ pub(super) fn decode(
         return Err("SDK output table count mismatch".into());
     }
     items
-        .iter()?
+        .try_iter()?
         .map(|item| {
             let ValueRef::Text(name) = item? else {
                 return Err("decoded table name is not text".into());

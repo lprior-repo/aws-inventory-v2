@@ -47,16 +47,17 @@ fn visit<'a>(
         return Ok(());
     };
     result.insert(path.clone(), Value::Map(BTreeMap::new()));
-    map.iter()?.try_for_each(|entry| -> Result<(), StoreError> {
-        let (key, child) = entry?;
-        if pending.len().saturating_add(result.len()) >= MAX_FIELDS {
-            return Err(StoreError::Invalid("facet field count exceeds bounds"));
-        }
-        let mut child_path = path.clone();
-        child_path.push(key.to_key());
-        pending.push((child_path, child));
-        Ok(())
-    })
+    map.try_iter()?
+        .try_for_each(|entry| -> Result<(), StoreError> {
+            let (key, child) = entry?;
+            if pending.len().saturating_add(result.len()) >= MAX_FIELDS {
+                return Err(StoreError::Invalid("facet field count exceeds bounds"));
+            }
+            let mut child_path = path.clone();
+            child_path.push(key.to_key());
+            pending.push((child_path, child));
+            Ok(())
+        })
 }
 
 pub(in crate::inventory) fn owned(
@@ -127,13 +128,13 @@ fn decode_paths(record: &Record, allow_root: bool) -> Result<BTreeSet<Path>, Sto
     let Some(ValueRef::List(list)) = record.root().get_field(FieldId::new(1)?)? else {
         return Err(StoreError::Invalid("facet path list is absent"));
     };
-    list.iter()?
+    list.try_iter()?
         .map(|entry| {
             let ValueRef::List(path) = entry? else {
                 return Err(StoreError::Invalid("facet path is not a list"));
             };
             let inner_path = path
-                .iter()?
+                .try_iter()?
                 .map(|key| match key? {
                     ValueRef::Int(value) => {
                         Ok(Key::Field(FieldId::new(u32::try_from(value).map_err(

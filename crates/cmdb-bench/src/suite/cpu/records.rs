@@ -215,7 +215,7 @@ pub(super) fn builder(fields: u16, payload: u16, seed: u64) -> SuiteResult<Obser
     let entries = fixture
         .record
         .root()
-        .iter()?
+        .try_iter()?
         .collect::<Result<Vec<_>, _>>()?;
     let nodes = usize::from(fields)
         .checked_add(1)

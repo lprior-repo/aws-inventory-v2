@@ -29,7 +29,7 @@ pub(super) fn read_indexed(
     names
         .try_reserve_exact(count)
         .map_err(|_| RuntimeCatalogError::Bounds)?;
-    list.iter()?.try_for_each(|entry| {
+    list.try_iter()?.try_for_each(|entry| {
         let name = name(entry?)?;
         if names.iter().any(|prior| prior.as_ref() == name) {
             return Err(RuntimeCatalogError::Capability);

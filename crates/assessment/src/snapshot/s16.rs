@@ -841,7 +841,7 @@ fn record_fields(record: &Record) -> Result<BTreeMap<Path, Value>, MergeError> {
     pending
         .try_reserve(record.root().count()?)
         .map_err(|_| MergeError::ValueLimit)?;
-    for entry in record.root().iter()? {
+    for entry in record.root().try_iter()? {
         let (key, value) = entry?;
         let mut path = crate::try_vec_exact(1, MergeError::ValueLimit)?;
         path.push(key.to_key());
@@ -855,7 +855,7 @@ fn record_fields(record: &Record) -> Result<BTreeMap<Path, Value>, MergeError> {
                 pending
                     .try_reserve(map.count()?)
                     .map_err(|_| MergeError::ValueLimit)?;
-                for entry in map.iter()? {
+                for entry in map.try_iter()? {
                     let (key, resolved_value) = entry?;
                     let mut child = Vec::new();
                     let child_capacity = path.len().checked_add(1).ok_or(MergeError::ValueLimit)?;
@@ -1028,7 +1028,7 @@ fn record_resource_counts(record: &Record) -> Result<(usize, usize, usize), Merg
                     .checked_add(component_charge)
                     .filter(|count| decision::within_limit(*count, MAX_MERGE_PATH_COMPONENTS))
                     .ok_or(MergeError::PathComponentLimit)?;
-                for entry in map.iter()? {
+                for entry in map.try_iter()? {
                     let (key, child) = entry?;
                     let child_path_bytes =
                         charge_child_path(key, path_active, path_bytes, &mut expanded_path_bytes)?;
@@ -1038,7 +1038,7 @@ fn record_resource_counts(record: &Record) -> Result<(usize, usize, usize), Merg
             ValueRef::List(list) => {
                 let child_count = list.count()?;
                 reserve_children(&mut pending, child_count)?;
-                for child in list.iter()? {
+                for child in list.try_iter()? {
                     pending.push((child?, depth, 0, false));
                 }
             }
@@ -1152,7 +1152,7 @@ fn facet_order(left: &RecordFacet<'_>, right: &RecordFacet<'_>) -> Ordering {
 
 fn record_paths_admitted(record: &Record, fields: &[Path]) -> Result<bool, RecordError> {
     let mut path = crate::try_vec_exact(MAX_DEPTH + 1, RecordError::SizeLimit)?;
-    for entry in record.root().iter()? {
+    for entry in record.root().try_iter()? {
         let (key, value) = entry?;
         path.push(key);
         let admitted = value_admitted(&value, &mut path, fields)?;
@@ -1174,7 +1174,7 @@ fn value_admitted<'a>(
             if map.count()? == 0 {
                 return Ok(path_is_admitted(path, fields));
             }
-            for entry in map.iter()? {
+            for entry in map.try_iter()? {
                 let (key, resolved_value) = entry?;
                 path.push(key);
                 let admitted = value_admitted(&resolved_value, path, fields);

@@ -328,7 +328,7 @@ impl Evidence {
                 return;
             }
         };
-        let Ok(resolved_associations) = associations.iter() else {
+        let Ok(resolved_associations) = associations.try_iter() else {
             result.incomplete_resource = true;
             return;
         };
@@ -364,7 +364,7 @@ impl Evidence {
                 return;
             }
         };
-        let Ok(resolved_attachments) = attachments.iter() else {
+        let Ok(resolved_attachments) = attachments.try_iter() else {
             result.incomplete_resource = true;
             return;
         };

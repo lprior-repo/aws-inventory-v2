@@ -355,7 +355,7 @@ fn dhcp_options(
     let mut default_domain = true;
     let mut amazon_dns = false;
     let mut other = false;
-    for configuration in configurations.iter()? {
+    for configuration in configurations.try_iter()? {
         let ValueRef::Map(map_configuration) = configuration? else {
             return Ok(Deployment::Unclassified);
         };
@@ -368,7 +368,7 @@ fn dhcp_options(
         let Some(ValueRef::List(values)) = field(map_configuration, "Values", catalog)? else {
             return Ok(Deployment::Unclassified);
         };
-        for entry in values.iter()? {
+        for entry in values.try_iter()? {
             let ValueRef::Map(map_entry) = entry? else {
                 return Ok(Deployment::Unclassified);
             };
@@ -431,7 +431,7 @@ fn field<'a>(
     name: &str,
     catalog: &Catalog<'_>,
 ) -> Result<Option<ValueRef<'a>>, ClassifyError> {
-    root.iter()?
+    root.try_iter()?
         .find_map(|entry| {
             let (key, value) = match entry {
                 Ok(pair) => pair,

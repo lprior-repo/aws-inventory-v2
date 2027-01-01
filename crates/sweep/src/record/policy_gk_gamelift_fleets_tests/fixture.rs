@@ -139,13 +139,13 @@ pub(super) fn json_value(value: ValueRef<'_>, fields: &smithy::Registry) -> Test
         }
         ValueRef::List(values) => Ok(Json::Array(
             values
-                .iter()?
+                .try_iter()?
                 .map(|item_value| json_value(item_value?, fields))
                 .collect::<TestResult<_>>()?,
         )),
         ValueRef::Map(values) => Ok(Json::Object(
             values
-                .iter()?
+                .try_iter()?
                 .map(|entry| {
                     let (key, resolved_value) = entry?;
                     let name = match key {

@@ -354,11 +354,26 @@ pub struct PagePlan {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EvidenceStatus {
+    NotRecorded,
+    Recorded,
+}
+
+impl From<EvidenceStatus> for i64 {
+    fn from(status: EvidenceStatus) -> Self {
+        match status {
+            EvidenceStatus::NotRecorded => 0,
+            EvidenceStatus::Recorded => 1,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReviewEvidence {
-    pub machine_reviewed: bool,
-    pub manually_reviewed: bool,
-    pub fixture_tested: bool,
-    pub emulator_tested: bool,
+    pub machine_reviewed: EvidenceStatus,
+    pub manually_reviewed: EvidenceStatus,
+    pub fixture_tested: EvidenceStatus,
+    pub emulator_tested: EvidenceStatus,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -66,7 +66,7 @@ fn verify_first_continuation(cursor: &[u8], digest: &[u8], expected: &[u8]) -> R
         anyhow::bail!("missing current request in the committed pagination cursor");
     };
     let request = Record::from_bytes(current.to_vec())?;
-    let mut fields = request.root().iter()?;
+    let mut fields = request.root().try_iter()?;
     ensure!(
         matches!(fields.next().transpose()?, Some((_, ValueRef::Text(text))) if text.as_bytes() == expected)
             && fields.next().is_none(),

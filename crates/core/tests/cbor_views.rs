@@ -159,7 +159,7 @@ fn nested_arrays_with_multibyte_headers_retain_all_items_and_the_following_entry
                 other => return Err(format!("expected inner list, got {other:?}").into()),
             };
             let actual = inner
-                .iter()?
+                .try_iter()?
                 .map(|item| item.and_then(|v| v.to_value()))
                 .collect::<Result<Vec<_>, _>>()?;
 
@@ -190,7 +190,7 @@ fn nested_maps_with_multibyte_headers_preserve_lookup_iteration_and_following_va
                 other => return Err(format!("expected nested map, got {other:?}").into()),
             };
             let entries = map
-                .iter()?
+                .try_iter()?
                 .map(|entry| {
                     entry.and_then(|(key, item_value)| {
                         item_value
@@ -233,7 +233,7 @@ fn map_and_list_iterators_continue_correctly_after_container_valued_entries() ->
 
     let entries = record
         .root()
-        .iter()?
+        .try_iter()?
         .map(|entry| {
             entry.and_then(|(key, item_value)| {
                 item_value
@@ -243,7 +243,7 @@ fn map_and_list_iterators_continue_correctly_after_container_valued_entries() ->
         })
         .collect::<Result<BTreeMap<_, _>, _>>()?;
     let items = named_list(&record, "a")?
-        .iter()?
+        .try_iter()?
         .map(|item| item.and_then(|v| v.to_value()))
         .collect::<Result<Vec<_>, _>>()?;
 

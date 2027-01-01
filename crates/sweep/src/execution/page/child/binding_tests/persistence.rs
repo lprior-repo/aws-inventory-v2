@@ -104,13 +104,13 @@ fn binding_json(value: ValueRef<'_>, fields: &catalog_tool::smithy::Registry) ->
         ValueRef::Float(float_value) => Ok(json!(float_value.to_f64())),
         ValueRef::List(values) => Ok(Json::Array(
             values
-                .iter()?
+                .try_iter()?
                 .map(|item_value| binding_json(item_value?, fields))
                 .collect::<TestResult<_>>()?,
         )),
         ValueRef::Map(values) => Ok(Json::Object(
             values
-                .iter()?
+                .try_iter()?
                 .map(|entry| {
                     let (key, resolved_value) = entry?;
                     let name = match key {

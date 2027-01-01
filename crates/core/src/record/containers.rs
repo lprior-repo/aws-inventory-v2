@@ -89,7 +89,7 @@ impl<'a> MapRef<'a> {
         usize::try_from(count).map_err(|_| RecordError::SizeLimit)
     }
 
-    pub fn iter(
+    pub fn try_iter(
         self,
     ) -> Result<impl Iterator<Item = Result<(KeyRef<'a>, ValueRef<'a>), RecordError>>, RecordError>
     {
@@ -193,7 +193,7 @@ impl<'a> ListRef<'a> {
         readers::read_value(&mut decoder).map(Some)
     }
 
-    pub fn iter(
+    pub fn try_iter(
         self,
     ) -> Result<impl Iterator<Item = Result<ValueRef<'a>, RecordError>>, RecordError> {
         let mut decoder = Decoder::new(self.bytes);

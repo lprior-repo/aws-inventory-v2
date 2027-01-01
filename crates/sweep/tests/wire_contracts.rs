@@ -340,7 +340,7 @@ async fn list_buckets_uses_the_decoded_continuation_token_for_the_next_request()
     let Some(ValueRef::List(rows)) = second.record.root().get_field(buckets)? else {
         return Err("final ListBuckets page lost its bucket list".into());
     };
-    let Some(ValueRef::Map(row)) = rows.iter()?.next().transpose()? else {
+    let Some(ValueRef::Map(row)) = rows.try_iter()?.next().transpose()? else {
         return Err("final ListBuckets page lost its bucket".into());
     };
     assert_eq!(rows.count()?, 1);
@@ -421,7 +421,7 @@ async fn organizations_member_exclusion_removes_name_but_retains_account_identit
         return Err("Organizations Accounts was not a list".into());
     };
     let account = list_accounts
-        .iter()?
+        .try_iter()?
         .next()
         .transpose()?
         .ok_or("Organizations fixture account missing")?;
@@ -547,7 +547,7 @@ async fn virtual_mfa_secrets_are_not_persisted_in_inventory_records() -> TestRes
         return Err("VirtualMFADevices response was not a list".into());
     };
     let device = list_devices
-        .iter()?
+        .try_iter()?
         .next()
         .transpose()?
         .ok_or("IAM fixture device was not decoded")?;

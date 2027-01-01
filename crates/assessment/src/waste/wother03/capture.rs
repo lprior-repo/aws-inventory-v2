@@ -721,7 +721,7 @@ fn resource_fields<'a>(
     for entry in stored
         .record
         .root()
-        .iter()
+        .try_iter()
         .map_err(|_| CaptureError::InvalidRecord)?
     {
         let (key, value) = entry.map_err(|_| CaptureError::InvalidRecord)?;

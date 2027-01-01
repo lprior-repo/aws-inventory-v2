@@ -57,7 +57,7 @@ impl<'a> SweepCursor<'a> {
         let mut pages = None;
         let mut current = None;
         let mut partial = None;
-        for field in map.iter()? {
+        for field in map.try_iter()? {
             let (KeyRef::Field(id), value) = field? else {
                 continue;
             };

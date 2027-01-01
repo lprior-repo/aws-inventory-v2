@@ -102,7 +102,10 @@ fn actions<'a>(key: &Key<'a>, fields: &Fields<'a, '_>, name: &str) -> Option<BTr
         return None;
     }
     let mut topics = BTreeSet::new();
-    for value in values.iter().ok()? {
+    let Ok(value_iter) = values.try_iter() else {
+        return None;
+    };
+    for value in value_iter {
         let ValueRef::Text(target) = value.ok()? else {
             return None;
         };

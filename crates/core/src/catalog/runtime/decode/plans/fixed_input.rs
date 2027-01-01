@@ -117,7 +117,7 @@ fn read<'a>(
         ValueRef::Time(time_value) => Some(BindingValue::Timestamp(time_value)),
         ValueRef::List(values) => {
             let children = values
-                .iter()?
+                .try_iter()?
                 .take(BindingValue::MAX_COLLECTION.saturating_add(1))
                 .collect::<Result<Vec<_>, _>>()?;
             collection(children.len())?;
@@ -132,7 +132,7 @@ fn read<'a>(
         }
         ValueRef::Map(values) => {
             let entries = values
-                .iter()?
+                .try_iter()?
                 .take(BindingValue::MAX_COLLECTION.saturating_add(1))
                 .collect::<Result<Vec<_>, _>>()?;
             collection(entries.len())?;

@@ -873,7 +873,7 @@ fn collect_unknown_fields(
     if depth > 32 {
         return Err(ProjectionError::MalformedRecord);
     }
-    for entry in map.iter().map_err(map_record_error)? {
+    for entry in map.try_iter().map_err(map_record_error)? {
         let (key, value) = entry.map_err(map_record_error)?;
         let (segment, id) = source_path_segment(key)?;
         scan.visited = scan
