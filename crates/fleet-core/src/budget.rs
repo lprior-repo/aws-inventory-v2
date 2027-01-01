@@ -185,3 +185,188 @@ fn validate_requests(spec: &BudgetSpec) -> Result<()> {
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::{MemorySource, Parallelism};
+    use std::num::NonZeroUsize;
+
+    fn host(bytes: u64, parallelism: Parallelism) -> Host {
+        Host {
+            memory: HostMemory {
+                bytes,
+                source: MemorySource::Cgroup,
+            },
+            parallelism,
+        }
+    }
+
+    macro_rules! check_bounds {
+        ($validate:ident, $field:ident, $below:expr, $min:expr, $max:expr, $above:expr) => {
+            for (value, valid) in [($below, false), ($min, true), ($max, true), ($above, false)] {
+                let spec = BudgetSpec {
+                    $field: value,
+                    ..BudgetSpec::default()
+                };
+                assert_eq!(
+                    $validate(&spec).is_ok(),
+                    valid,
+                    "{} = {value:?}",
+                    stringify!($field)
+                );
+            }
+        };
+    }
+
+    #[test]
+    fn count_limits_include_both_endpoints() {
+        check_bounds!(validate_counts, execution_workers, 0, 1, 64, 65);
+        check_bounds!(validate_counts, active_accounts, 0, 1, 1_024, 1_025);
+        check_bounds!(
+            validate_counts,
+            response_bytes,
+            1_023,
+            1_024,
+            67_108_864,
+            67_108_865
+        );
+        check_bounds!(validate_counts, response_working_factor, 1, 2, 32, 33);
+        for (bytes, valid) in [(65_535, false), (65_536, true)] {
+            let spec = BudgetSpec {
+                page_memory_bytes: Some(bytes),
+                ..BudgetSpec::default()
+            };
+            assert_eq!(validate_counts(&spec).is_ok(), valid);
+        }
+    }
+
+    #[test]
+    fn duration_and_request_limits_include_both_endpoints() {
+        check_bounds!(
+            validate_durations,
+            account_timeout_seconds,
+            0,
+            1,
+            86_400,
+            86_401
+        );
+        check_bounds!(validate_durations, shutdown_grace_seconds, 0, 1, 600, 601);
+        check_bounds!(validate_durations, lease_seconds, 29, 30, 3_600, 3_601);
+        check_bounds!(
+            validate_durations,
+            max_connection_idle_seconds,
+            0,
+            1,
+            90,
+            91
+        );
+        check_bounds!(validate_durations, idle_connections_per_host, 0, 1, 64, 65);
+        check_bounds!(validate_requests, max_pages, 0, 1, 1_000_000, 1_000_001);
+        check_bounds!(
+            validate_requests,
+            max_page_size,
+            Some(0),
+            Some(1),
+            Some(1_000_000),
+            Some(1_000_001)
+        );
+    }
+
+    #[test]
+    fn oversized_inputs_are_rejected_before_reservation_arithmetic() {
+        let machine = host(u64::MAX, Parallelism::Unavailable);
+        for (response_bytes, response_working_factor) in
+            [(u64::MAX, 2), (u64::MAX / 2, 2), (1_024, u16::MAX)]
+        {
+            let spec = BudgetSpec {
+                response_bytes,
+                response_working_factor,
+                ..BudgetSpec::default()
+            };
+            assert!(matches!(
+                Budget::new(spec, &machine),
+                Err(Error::Setting(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn admission_counts_only_complete_reservations() -> Result<()> {
+        for (response_bytes, response_working_factor, reservation) in
+            [(1_024, 2, 67_584_u64), (67_108_864, 32, 2_147_549_184)]
+        {
+            for (bytes, slots) in [
+                (reservation.saturating_sub(1), 0),
+                (reservation, 1),
+                (reservation.saturating_mul(2).saturating_sub(1), 1),
+                (reservation.saturating_mul(2), 2),
+                (u64::MAX, u64::MAX.saturating_div(reservation)),
+            ] {
+                for configured in [false, true] {
+                    let machine =
+                        host(if configured { 0 } else { bytes }, Parallelism::Unavailable);
+                    let spec = BudgetSpec {
+                        response_bytes,
+                        response_working_factor,
+                        page_memory_bytes: configured.then_some(bytes),
+                        ..BudgetSpec::default()
+                    };
+                    let result = Budget::new(spec, &machine);
+                    if slots == 0 {
+                        assert!(matches!(
+                            result,
+                            Err(Error::Setting(
+                                "page memory cannot admit one bounded response"
+                            ))
+                        ));
+                    } else {
+                        let budget = result?;
+                        assert_eq!(budget.page_reservation_bytes(), reservation);
+                        assert_eq!(budget.effective_page_slots(), slots);
+                        assert_eq!(
+                            budget.page_memory(),
+                            if configured {
+                                PageMemory::Configured(bytes)
+                            } else {
+                                PageMemory::Host(machine.memory)
+                            }
+                        );
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn worker_admission_precedes_host_resolution() -> Result<()> {
+        for parallelism in [
+            Parallelism::Unavailable,
+            Parallelism::Measured(NonZeroUsize::MAX),
+        ] {
+            let machine = host(u64::MAX, parallelism);
+            let invalid = BudgetSpec {
+                account_execution_workers: Some(0),
+                ..BudgetSpec::default()
+            };
+            assert!(validate_admission(&invalid).is_err());
+            assert!(matches!(
+                Budget::new(invalid, &machine),
+                Err(Error::Setting(_))
+            ));
+            for requested in [None, Some(1), Some(7)] {
+                let spec = BudgetSpec {
+                    account_execution_workers: requested,
+                    ..BudgetSpec::default()
+                };
+                let budget = Budget::new(spec, &machine)?;
+                assert_eq!(
+                    budget.effective_account_execution_workers(),
+                    resolve_account_workers(requested, parallelism)
+                );
+            }
+        }
+        Ok(())
+    }
+}
