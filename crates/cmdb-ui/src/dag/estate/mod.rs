@@ -234,15 +234,9 @@ fn estate_message(state: EstateState<'_>, estate: &Estate) -> String {
             crate::data::append_additional_records(&mut message, estate.excluded);
             message
         }
-        EstateState::ReadyWithUnverified {
-            unknown,
-            unreadable,
-        } => {
-            let mut message = format!("{unknown} unknown · {unreadable} unreadable");
-            crate::data::append_additional_records(&mut message, estate.excluded);
-            message
-        }
-        EstateState::Ready => String::new(),
+        // The workspace status already reports unknown and unreadable counts.
+        // Do not replace the verified graph with that status message.
+        EstateState::Ready | EstateState::ReadyWithUnverified { .. } => String::new(),
     }
 }
 
