@@ -541,14 +541,14 @@ fn parse_rows(subscription: &str, token: Option<String>, data: &[Value]) -> Pars
     let mut captured = Vec::with_capacity(data.len());
     for value in data {
         let Some(row) = value.as_object() else {
-            return malformed_body(subscription, token.clone());
+            return malformed_body(subscription, token);
         };
         let (Some(id), Some(kind), Some(location)) = (
             row.get("id").and_then(Value::as_str),
             row.get("type").and_then(Value::as_str),
             row.get("location").and_then(Value::as_str),
         ) else {
-            return malformed_body(subscription, token.clone());
+            return malformed_body(subscription, token);
         };
         let tags = row.get("tags").cloned();
         let is_vm = kind.eq_ignore_ascii_case(AZURE_VM_KIND);

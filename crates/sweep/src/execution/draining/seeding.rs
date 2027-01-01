@@ -356,7 +356,7 @@ fn prioritize_roots(
     if dispatch_leads {
         leads.try_reserve(priorities.len())?;
     }
-    for candidate in priorities.drain(..) {
+    for candidate in priorities {
         let root = work
             .get_mut(candidate.root_index)
             .ok_or(SweepError::Operation(

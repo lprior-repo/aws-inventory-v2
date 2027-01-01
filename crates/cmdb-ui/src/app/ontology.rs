@@ -796,7 +796,7 @@ impl App {
             if let Some(relation) = relation {
                 let tag = super::tag_schema::filter(&relation.to_kind);
                 let line = if tag.is_some() {
-                    friendly_kind(&relation.from_kind).to_string()
+                    friendly_kind(&relation.from_kind)
                 } else {
                     format!(
                         "{} → {}",

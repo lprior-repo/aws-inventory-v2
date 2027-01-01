@@ -205,7 +205,7 @@ impl ExploreGraph {
                 self.stacks.insert(
                     id.clone(),
                     Stack {
-                        kind: kind.clone(),
+                        kind,
                         members: Vec::new(),
                         root: root.to_owned(),
                         relation: relation.clone(),
@@ -223,7 +223,7 @@ impl ExploreGraph {
                 if self.edges.insert(HoodEdge {
                     from,
                     to,
-                    relation: relation.clone(),
+                    relation,
                     source: group.source,
                 }) {
                     result.added_edges = result.added_edges.saturating_add(1);

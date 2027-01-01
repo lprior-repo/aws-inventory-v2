@@ -335,7 +335,7 @@ fn candidate<'a>(
         {
             Ok(Some(DraftOperation::Disabled {
                 operation,
-                kind: Some(candidate.identifier.kind.clone()),
+                kind: Some(candidate.identifier.kind),
                 reason: "root-list identifier singular form does not match a create input or output",
             }))
         }

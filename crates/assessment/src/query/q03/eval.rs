@@ -393,7 +393,7 @@ pub fn evaluate_snapshot_batch(
             Arc::new(Evaluation {
                 rows: result.rows,
                 truncated: result.truncated,
-                budget: budget.clone(),
+                budget,
                 snapshot_identity: Arc::clone(tables.identity_token()),
             })
         }
@@ -607,7 +607,7 @@ fn apply_join(
             if !state.reserve_or_limit(joined_cells, joined_bytes) {
                 return Ok(output);
             }
-            let mut joined = left.0.clone();
+            let mut joined = left.0;
             joined.try_reserve(null_cells)?;
             joined.extend((0..null_cells).map(|_| Scalar::Null));
             output.try_reserve(1)?;

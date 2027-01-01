@@ -18,7 +18,7 @@ fn replacement_fails_closed_when_an_edge_endpoint_is_absent() -> TestResult {
     let source = key("vpc-a")?;
     let target = key("vpc-b")?;
     let edge = EdgeRow {
-        from: target.clone(),
+        from: target,
         to: source.clone(),
         relation: Relation::parse("CONTAINS")?,
         provenance: Provenance::parse("reviewed-rule")?,

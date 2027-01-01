@@ -251,7 +251,7 @@ fn run(
                     };
                     let stored = open.resources.iter().find(|stored| stored.key == key).cloned();
                     match stored {
-                        Some(stored) => match InvestigationRecord::from_stored(stored, open.fields.clone()) {
+                        Some(stored) => match InvestigationRecord::from_stored(stored, open.fields) {
                             Ok(record) => publish(&events, &signal, ReaderEvent::Loaded {
                                 generation: request.generation,
                                 record,

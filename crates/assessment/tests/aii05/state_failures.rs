@@ -181,7 +181,7 @@ fn malformed_versions_are_parse_failures_without_partial_state() {
 
 #[test]
 fn malformed_identity_boundaries_are_rejected_atomically() -> Result<(), String> {
-    let mut cases = vec![
+    let cases = [
         (
             json!({"version":4,"serial":7,"lineage":"","resources":[]}),
             TfStateError::InvalidIdentity,
@@ -244,7 +244,7 @@ fn malformed_identity_boundaries_are_rejected_atomically() -> Result<(), String>
         ),
         (json!([]), TfStateError::MalformedState),
     ];
-    for (document, expected) in cases.drain(..) {
+    for (document, expected) in cases {
         let bytes = encode_document(document)?;
         expect_error_after_success(&bytes, expected)?;
     }

@@ -409,7 +409,7 @@ fn classify_with_eligibility(
     }
     let mut unthresholded_policy = policy;
     unthresholded_policy.low_cpu_threshold = 0;
-    match classify_impl(check, ev, unthresholded_policy, rates.clone()) {
+    match classify_impl(check, ev, unthresholded_policy, rates) {
         Classification::Priced { .. } | Classification::BelowThreshold { .. } => {
             let Some(delta) = baseline.checked_sub(alternative_rate) else {
                 return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
