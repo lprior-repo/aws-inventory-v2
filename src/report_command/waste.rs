@@ -115,7 +115,8 @@ impl<'a> Waste<'a> {
                         account.is_none_or(|item_account| *item_account == key.account)
                             && check.kinds.contains(&key.kind.as_str())
                     });
-                    for (resource, record) in matching {
+                    for item in matching {
+                        let (resource, record) = item;
                         let mut disposition = evaluate(context, resource, record);
                         if let Disposition::Finding { savings, .. } = &mut disposition {
                             if let Some(claim) = savings
@@ -124,7 +125,7 @@ impl<'a> Waste<'a> {
                                 *savings = None;
                             }
                             if let Err(refusal) =
-                                waste.publish(check, resource, record, observed_at_ms, *savings)?
+                                waste.publish(check, item, observed_at_ms, *savings)?
                             {
                                 return Ok(Err(refusal));
                             }
@@ -153,8 +154,7 @@ impl<'a> Waste<'a> {
     fn publish(
         &mut self,
         check: &'static Check,
-        resource: &'a ResourceKey,
-        record: &Record,
+        (resource, record): &'a (ResourceKey, Record),
         observed_at_ms: u64,
         savings: Option<SavingsClaim>,
     ) -> anyhow::Result<Result<(), Refusal>> {

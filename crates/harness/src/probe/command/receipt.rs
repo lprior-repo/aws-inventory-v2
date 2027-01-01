@@ -18,12 +18,12 @@ pub(super) async fn publish(
                 source,
             })?;
             let staged = stage(&report, &text)?;
-            let receipt = write(&path, &contents).map_err(|source| ProbeError::Receipt {
+            let receipt_file = write(&path, &contents).map_err(|source| ProbeError::Receipt {
                 path: path.clone(),
                 source,
             })?;
             if let Err(error) = staged.persist(&report) {
-                let owned = same_file::Handle::from_file(receipt)?;
+                let owned = same_file::Handle::from_file(receipt_file)?;
                 if same_file::Handle::from_path(&path).is_ok_and(|current| current == owned) {
                     std::fs::remove_file(&path)?;
                 }

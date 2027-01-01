@@ -19,9 +19,11 @@ fn arn_tail(value: &str) -> Option<&str> {
     {
         return Some(alarm_name);
     }
-    let inner_resource = resource.strip_suffix(":*").unwrap_or(resource);
-    let inner_resource_2 = inner_resource.trim_end_matches('/');
-    let inner_resource = match inner_resource_2.rsplit_once(':') {
+    let trimmed_resource = resource
+        .strip_suffix(":*")
+        .unwrap_or(resource)
+        .trim_end_matches('/');
+    let inner_resource = match trimmed_resource.rsplit_once(':') {
         Some((head, tail))
             if (head.contains(':') || head.contains('/'))
                 && !tail.is_empty()
@@ -29,7 +31,7 @@ fn arn_tail(value: &str) -> Option<&str> {
         {
             head
         }
-        _ => inner_resource_2,
+        _ => trimmed_resource,
     };
     let mut segments = inner_resource
         .rsplit('/')

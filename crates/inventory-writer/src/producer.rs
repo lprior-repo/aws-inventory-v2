@@ -323,6 +323,11 @@ impl Producer {
             lane,
             wait_us = lane_started.elapsed().as_micros()
         );
+        let payload = self.reserve_payload(bytes).await?;
+        Ok((admission, payload))
+    }
+
+    async fn reserve_payload(&self, bytes: usize) -> Result<OwnedSemaphorePermit, StoreError> {
         let byte_started = Instant::now();
         let byte_deadline = self.deadline()?;
         let payload = self.reserve_bytes(bytes, byte_deadline).await?;
@@ -332,7 +337,7 @@ impl Producer {
             requested_bytes = bytes,
             wait_us = byte_started.elapsed().as_micros()
         );
-        Ok((admission, payload))
+        Ok(payload)
     }
 
     async fn reserve_bytes(

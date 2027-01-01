@@ -249,17 +249,18 @@ fn proxy_measurement(table: &Table) -> Option<&str> {
         .find_map(|(key, value)| (key == "proxy_measurement_semantics").then_some(value.as_str()))
 }
 
-pub(crate) fn compare(before: &Table, after: &Table, options: &Options) -> Result<Report, String> {
-    let is_sweep = |table: &Table| {
-        table.rows.iter().any(|row| {
-            row.name.split_once('.').is_some_and(|(prefix, _)| {
-                matches!(
-                    prefix,
-                    "proxy" | "P1" | "P2" | "P3" | "P4" | "P5" | "P6" | "P7" | "P8" | "P9" | "P10"
-                )
-            })
+fn is_sweep(table: &Table) -> bool {
+    table.rows.iter().any(|row| {
+        row.name.split_once('.').is_some_and(|(prefix, _)| {
+            matches!(
+                prefix,
+                "proxy" | "P1" | "P2" | "P3" | "P4" | "P5" | "P6" | "P7" | "P8" | "P9" | "P10"
+            )
         })
-    };
+    })
+}
+
+fn validate_comparison(before: &Table, after: &Table) -> Result<(), String> {
     for (label, table) in [("before", before), ("after", after)] {
         if is_sweep(table)
             && !table
@@ -280,7 +281,10 @@ pub(crate) fn compare(before: &Table, after: &Table, options: &Options) -> Resul
     if proxy_measurement(before) != proxy_measurement(after) {
         return Err("proxy measurement semantics differ between reports".into());
     }
-    let mut report = Report::default();
+    Ok(())
+}
+
+fn verified_sweep_pair(before: &Table, after: &Table) -> bool {
     let evidence = |table: &Table| {
         table
             .headers
@@ -291,11 +295,20 @@ pub(crate) fn compare(before: &Table, after: &Table, options: &Options) -> Resul
                 .iter()
                 .any(|(key, value)| key == "publishable" && value == "yes")
     };
-    let sweep_evidence_verified = match (is_sweep(before), is_sweep(after)) {
+    match (is_sweep(before), is_sweep(after)) {
         (false, false) => true,
         (true, true) => evidence(before) && evidence(after),
         _ => false,
-    };
+    }
+}
+
+fn comparison_report(
+    before: &Table,
+    after: &Table,
+    options: &Options,
+    sweep_evidence_verified: bool,
+) -> Result<Report, String> {
+    let mut report = Report::default();
     if !sweep_evidence_verified {
         report.lines.push(
             "note: timing comparison only; one or both sweep tables lack required publication evidence, so timing changes are informational".into(),
@@ -323,6 +336,13 @@ pub(crate) fn compare(before: &Table, after: &Table, options: &Options) -> Resul
     report
         .lines
         .push("measurement\tbefore\tafter\tchange\tverdict".into());
+    Ok(report)
+}
+
+pub(crate) fn compare(before: &Table, after: &Table, options: &Options) -> Result<Report, String> {
+    validate_comparison(before, after)?;
+    let sweep_evidence_verified = verified_sweep_pair(before, after);
+    let report = comparison_report(before, after, options, sweep_evidence_verified)?;
     before.rows.iter().try_fold(report, |mut item_report, row| {
         let found = after
             .rows

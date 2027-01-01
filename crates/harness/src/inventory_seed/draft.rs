@@ -180,44 +180,42 @@ fn validate_output(path: &Path) -> Result<(), SeedError> {
         if metadata.is_some_and(|m| !m.is_file()) {
             return Err(SeedError::Invalid("draft output must be a regular file"));
         }
+        #[cfg(unix)]
         rejects_shared_seed_inode(&destination, &seeds)?;
     }
     Ok(())
 }
 
+#[cfg(unix)]
 const SEED_SCAN_BOUND: usize = 4_096;
 
+#[cfg(unix)]
 fn rejects_shared_seed_inode(destination: &Path, seeds: &Path) -> Result<(), SeedError> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let metadata = std::fs::metadata(destination)?;
-        let identity = (metadata.dev(), metadata.ino());
-        let mut scanned = 0_usize;
-        let mut pending = vec![seeds.to_owned()];
-        while let Some(directory) = pending.pop() {
-            for entry in std::fs::read_dir(directory)? {
-                let entry = entry?;
-                let other = entry.metadata()?;
-                if other.is_dir() {
-                    pending.push(entry.path());
-                }
-                if (other.dev(), other.ino()) == identity {
-                    return Err(SeedError::Invalid(
-                        "draft output shares an inode with a checked-in seed",
-                    ));
-                }
-                scanned = scanned.saturating_add(1);
-                if scanned > SEED_SCAN_BOUND {
-                    return Err(SeedError::Invalid(
-                        "seeds directory exceeds the shared-inode scan bound",
-                    ));
-                }
+    use std::os::unix::fs::MetadataExt;
+    let metadata = std::fs::metadata(destination)?;
+    let identity = (metadata.dev(), metadata.ino());
+    let mut scanned = 0_usize;
+    let mut pending = vec![seeds.to_owned()];
+    while let Some(directory) = pending.pop() {
+        for entry_result in std::fs::read_dir(directory)? {
+            let entry = entry_result?;
+            let other = entry.metadata()?;
+            if other.is_dir() {
+                pending.push(entry.path());
+            }
+            if (other.dev(), other.ino()) == identity {
+                return Err(SeedError::Invalid(
+                    "draft output shares an inode with a checked-in seed",
+                ));
+            }
+            scanned = scanned.saturating_add(1);
+            if scanned > SEED_SCAN_BOUND {
+                return Err(SeedError::Invalid(
+                    "seeds directory exceeds the shared-inode scan bound",
+                ));
             }
         }
     }
-    #[cfg(not(unix))]
-    let _ = (destination, seeds);
     Ok(())
 }
 
@@ -486,8 +484,8 @@ fn root_member_target(
         };
         shape = present_element;
     }
-    for member in shape.members()? {
-        let member = member?;
+    for member_result in shape.members()? {
+        let member = member_result?;
         if member.id == id {
             return Ok(Some(member.target));
         }

@@ -175,11 +175,12 @@ fn matches_kind(kind: Kind, result: &WorkCommitResult) -> bool {
 }
 
 fn report(error: &StoreError, pages: usize) {
-    let code = match error {
-        StoreError::Postgres(postgres_error) => postgres_error
+    let code = if let StoreError::Postgres(postgres_error) = error {
+        postgres_error
             .as_database_error()
-            .and_then(|pg_error| pg_error.code()),
-        _ => None,
+            .and_then(|pg_error| pg_error.code())
+    } else {
+        None
     };
     tracing::warn!(
         pages,

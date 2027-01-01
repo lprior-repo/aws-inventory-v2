@@ -41,13 +41,13 @@ fn parse_options(value: &str) -> Result<PgConnectOptions, StoreError> {
     const INVALID: StoreError = StoreError::Invalid("invalid PostgreSQL database URL");
     let url = value.parse().map_err(|_| INVALID)?;
     let options = PgConnectOptions::from_url(&url).map_err(|_| INVALID)?;
-    let override_address = url
+    let query_address = url
         .query_pairs()
         .filter(|(key, _)| key == "hostaddr")
-        .try_fold(None, |_, (_, value)| {
-            value.parse::<IpAddr>().map(Some).map_err(|_| INVALID)
+        .try_fold(None, |_, (_, address)| {
+            address.parse::<IpAddr>().map(Some).map_err(|_| INVALID)
         })?;
-    let override_address = match override_address {
+    let override_address = match query_address {
         Some(address) => Some(address),
         None => std::env::var("PGHOSTADDR")
             .ok()

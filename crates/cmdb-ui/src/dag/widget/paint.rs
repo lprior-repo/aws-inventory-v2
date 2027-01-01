@@ -167,7 +167,7 @@ impl DagView {
         let can_flow = !self.reduced_motion
             && (self.hover.is_some() || self.on_evidence() || self.burst_age.is_some());
         for slot in 0..edge_count {
-            let Some(&edge) = self.dag.edges().get(slot) else {
+            let Some(edge) = self.dag.edges().get(slot) else {
                 continue;
             };
             let (Some(from), Some(to)) = (self.dag.rect(edge.from), self.dag.rect(edge.to)) else {
@@ -182,78 +182,8 @@ impl DagView {
                 continue;
             }
             let center = self.graph.kind_center();
-            let selected_neighbor = self.selection.filter(|selected| Some(*selected) != center);
-            let (style, style_width) = edge_style(edge, selected_neighbor);
-            let is_tag = self
-                .graph
-                .node(edge.to)
-                .is_some_and(|node| node.kind() == crate::dag::graph::NodeKind::Tag);
-            let chosen = self.selected_edge == Some(slot);
-            let highlighted = self.edge_highlighted(edge.from, edge.to, center);
-            let accent_neighbor = selected_neighbor
-                .or(self.hover)
-                .is_some_and(|node| Some(node) != center && (node == edge.from || node == edge.to));
-            let color = if chosen
-                || highlighted
-                || (center.is_some() && accent_neighbor && self.selected_edge.is_none())
-            {
-                AMBER
-            } else if center == Some(edge.to) {
-                0x49c8bb
-            } else if center.is_some() {
-                0x83acff
-            } else if is_tag {
-                0x60bda5
-            } else {
-                style
-            };
-            let (alpha, on_path) = self.edge_emphasis(edge.from, edge.to);
-            let emphasized =
-                self.edge_render_emphasized(edge.from, edge.to, chosen, on_path, highlighted);
-            let quiet = self.graph.quiet_edges() && !emphasized;
-            let glow = if on_path { self.focus_mix() } else { 0.0 };
-            let paint = if emphasized || on_path {
-                mix_rgb(color, 0xe8edf7, glow * 0.45)
-            } else {
-                rgb(color)
-            };
-            let grid = self.graph.grid_layout();
-            let inner_alpha = if center.is_some() && !chosen && !highlighted {
-                alpha
-                    * if self.selected_edge.is_some() {
-                        0.35
-                    } else if accent_neighbor {
-                        1.0
-                    } else {
-                        0.82
-                    }
-            } else if grid && quiet {
-                alpha * 0.60
-            } else if quiet {
-                alpha * QUIET_EDGE_ALPHA
-            } else if overview && !emphasized {
-                alpha * 0.42
-            } else {
-                alpha
-            };
-            let line_width = if center.is_some() {
-                if chosen || highlighted || accent_neighbor {
-                    2.8
-                } else {
-                    1.8
-                }
-            } else if grid && quiet {
-                1.3
-            } else if grid && emphasized {
-                style_width + 1.0 + glow * 0.9
-            } else if (overview || quiet) && !emphasized {
-                0.8
-            } else if chosen {
-                style_width + 1.6 + glow * 0.9
-            } else {
-                style_width + glow * 0.9
-            };
-            let next_color = vec4(paint[0], paint[1], paint[2], inner_alpha);
+            let (line_width, next_color, emphasized, is_tag) =
+                self.edge_paint(edge, slot, overview, center);
             let steps = edge_hit::rendered_steps(
                 (end - start).length(),
                 bend,
@@ -261,44 +191,13 @@ impl DagView {
                 overview,
                 emphasized,
             );
-            let point_at =
-                |step: u32| edge_hit::bezier_point(&curve, f64::from(step) / f64::from(steps));
             self.draw_line.phase = self.flow_phase;
             self.draw_line.flow = if can_flow {
                 self.edge_flow(edge.from, edge.to)
             } else {
                 0.0
             };
-            let flowing = self.draw_line.flow > 0.0;
-            let mut length = 0.0_f64;
-            let mut previous = start;
-            if flowing {
-                for step in 1..=steps {
-                    let point = point_at(step);
-                    length += (point - previous).length();
-                    previous = point;
-                }
-            }
-            let mut walked = 0.0_f64;
-            previous = start;
-            for step in 1..=steps {
-                let point = point_at(step);
-                let piece = if flowing {
-                    (point - previous).length()
-                } else {
-                    0.0
-                };
-                let (along, span) = if length > 0.0 {
-                    (walked / length, piece / length)
-                } else {
-                    (0.0, 0.0)
-                };
-                self.draw_line.along = f32_of(along);
-                self.draw_line.span = f32_of(span);
-                self.append_line_quad(cx, previous, point, line_width, next_color);
-                walked += piece;
-                previous = point;
-            }
+            self.stroke_curve(cx, &curve, steps, (line_width, next_color));
             self.draw_line.flow = 0.0;
             if (!overview || emphasized) && !is_tag {
                 let size = if self.detailed_cards {
@@ -309,27 +208,137 @@ impl DagView {
                 let direction = if forward { -1.0 } else { 1.0 };
                 let base = dvec2(end.x + f64::from(size) * direction, end.y);
                 let half = f64::from(size) * 0.5;
-                self.append_line_quad(
-                    cx,
-                    end,
-                    dvec2(base.x, base.y - half),
-                    line_width,
-                    next_color,
-                );
-                self.append_line_quad(
-                    cx,
-                    end,
-                    dvec2(base.x, base.y + half),
-                    line_width,
-                    next_color,
-                );
+                for y in [base.y - half, base.y + half] {
+                    self.append_line_quad(cx, (end, dvec2(base.x, y)), line_width, next_color);
+                }
             }
         }
         self.draw_line.end_many_instances(cx);
     }
 
-    fn append_line_quad(&mut self, cx: &mut Cx2d, a: DVec2, b: DVec2, width: f32, color: Vec4f) {
-        segment::draw_segment(&mut self.draw_line, cx, self.rect, (a, b), width, color);
+    fn stroke_curve(
+        &mut self,
+        cx: &mut Cx2d,
+        curve: &edge_hit::EdgeCurve,
+        steps: u32,
+        (line_width, next_color): (f32, Vec4f),
+    ) {
+        let point_at =
+            |step: u32| edge_hit::bezier_point(curve, f64::from(step) / f64::from(steps));
+        let flowing = self.draw_line.flow > 0.0;
+        let mut length = 0.0_f64;
+        let mut previous = curve.start;
+        if flowing {
+            for step in 1..=steps {
+                let point = point_at(step);
+                length += point.distance(&previous);
+                previous = point;
+            }
+        }
+        let mut walked = 0.0_f64;
+        previous = curve.start;
+        for step in 1..=steps {
+            let point = point_at(step);
+            let piece = if flowing {
+                point.distance(&previous)
+            } else {
+                0.0
+            };
+            let (along, span) = if length > 0.0 {
+                (walked / length, piece / length)
+            } else {
+                (0.0, 0.0)
+            };
+            self.draw_line.along = f32_of(along);
+            self.draw_line.span = f32_of(span);
+            self.append_line_quad(cx, (previous, point), line_width, next_color);
+            walked += piece;
+            previous = point;
+        }
+    }
+
+    fn edge_paint(
+        &self,
+        edge: &crate::dag::layout::LayoutEdge,
+        slot: usize,
+        overview: bool,
+        center: Option<usize>,
+    ) -> (f32, Vec4f, bool, bool) {
+        let selected_neighbor = self.selection.filter(|selected| Some(*selected) != center);
+        let (style, style_width) = edge_style(edge, selected_neighbor);
+        let is_tag = self
+            .graph
+            .node(edge.to)
+            .is_some_and(|node| node.kind() == crate::dag::graph::NodeKind::Tag);
+        let chosen = self.selected_edge == Some(slot);
+        let highlighted = self.edge_highlighted(edge.from, edge.to, center);
+        let accent_neighbor = selected_neighbor
+            .or(self.hover)
+            .is_some_and(|node| Some(node) != center && (node == edge.from || node == edge.to));
+        let accent = chosen
+            || highlighted
+            || (center.is_some() && accent_neighbor && self.selected_edge.is_none());
+        let color = match center {
+            _ if accent => AMBER,
+            Some(node) if node == edge.to => 0x49c8bb,
+            Some(_) => 0x83acff,
+            None if is_tag => 0x60bda5,
+            None => style,
+        };
+        let (alpha, on_path) = self.edge_emphasis(edge.from, edge.to);
+        let emphasized =
+            self.edge_render_emphasized(edge.from, edge.to, chosen, on_path, highlighted);
+        let quiet = self.graph.quiet_edges() && !emphasized;
+        let glow = if on_path { self.focus_mix() } else { 0.0 };
+        let [red, green, blue] = if emphasized || on_path {
+            mix_rgb(color, 0xe8edf7, glow * 0.45)
+        } else {
+            rgb(color)
+        };
+        let grid = self.graph.grid_layout();
+        let (inner_alpha, line_width) = if center.is_some() {
+            let active = chosen || highlighted;
+            let opacity = if active {
+                alpha
+            } else if self.selected_edge.is_some() {
+                alpha * 0.35
+            } else if accent_neighbor {
+                alpha * 1.0
+            } else {
+                alpha * 0.82
+            };
+            (opacity, if active || accent_neighbor { 2.8 } else { 1.8 })
+        } else if grid && quiet {
+            (alpha * 0.60, 1.3)
+        } else if grid && emphasized {
+            (alpha, style_width + 1.0 + glow * 0.9)
+        } else if quiet {
+            (alpha * QUIET_EDGE_ALPHA, 0.8)
+        } else if overview && !emphasized {
+            (alpha * 0.42, 0.8)
+        } else if chosen {
+            (alpha, style_width + 1.6 + glow * 0.9)
+        } else {
+            (alpha, style_width + glow * 0.9)
+        };
+        let next_color = vec4(red, green, blue, inner_alpha);
+        (line_width, next_color, emphasized, is_tag)
+    }
+
+    fn append_line_quad(
+        &mut self,
+        cx: &mut Cx2d,
+        endpoints: (DVec2, DVec2),
+        width: f32,
+        color: Vec4f,
+    ) {
+        segment::draw_segment(
+            &mut self.draw_line,
+            cx,
+            self.rect,
+            endpoints,
+            (width, color),
+        );
     }
 
     fn paint_node_quads(&mut self, cx: &mut Cx2d, visible: LayoutRect) {

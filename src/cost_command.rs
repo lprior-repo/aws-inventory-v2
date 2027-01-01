@@ -285,9 +285,9 @@ impl ExportRoot {
     fn manifests(&self) -> std::io::Result<Vec<std::ffi::OsString>> {
         let mut names = Vec::new();
         #[cfg(unix)]
-        let entries = rustix::fs::Dir::read_from(&self.fd)?.map(|entry| {
+        let entries = rustix::fs::Dir::read_from(&self.fd)?.map(|item| {
             use std::os::unix::ffi::OsStrExt;
-            let entry = entry?;
+            let entry = item?;
             let name = std::ffi::OsStr::from_bytes(entry.file_name().to_bytes());
             Ok::<_, std::io::Error>((
                 name.to_owned(),
@@ -295,17 +295,18 @@ impl ExportRoot {
             ))
         });
         #[cfg(not(unix))]
-        let entries = std::fs::read_dir(&self.path)?.map(|entry| {
-            let entry = entry?;
+        let entries = std::fs::read_dir(&self.path)?.map(|item| {
+            let entry = item?;
             Ok::<_, std::io::Error>((entry.file_name(), entry.file_type()?.is_dir()))
         });
         for entry in entries {
             let (name, is_dir) = entry?;
-            if !is_dir && manifest::is_manifest_name(&name) {
-                names.push(name);
-                if names.len() == 2 {
-                    break;
-                }
+            if is_dir || !manifest::is_manifest_name(&name) {
+                continue;
+            }
+            names.push(name);
+            if names.len() == 2 {
+                break;
             }
         }
         Ok(names)

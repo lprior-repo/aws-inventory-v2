@@ -58,18 +58,18 @@ pub struct Writer {
 
 impl Writer {
     pub fn start(store: Arc<PgStore>, options: WriterOptions) -> Result<Self, WriterError> {
-        Self::start_checked(store, options.checked()?)
+        Self::start_checked(store, &options.checked()?)
     }
 
     pub fn start_standalone(
         store: Arc<PgStore>,
         isolated: &'static [(&'static str, &'static str)],
     ) -> Result<Self, WriterError> {
-        Self::start_checked(store, options::Options::standalone(isolated)?)
+        Self::start_checked(store, &options::Options::standalone(isolated)?)
     }
 
-    fn start_checked(store: Arc<PgStore>, options: options::Options) -> Result<Self, WriterError> {
-        let owner = owner::Owner::start(Arc::clone(&store), options)?;
+    fn start_checked(store: Arc<PgStore>, options: &options::Options) -> Result<Self, WriterError> {
+        let owner = owner::Owner::start(Arc::clone(&store), *options)?;
         let handle = WriterHandle {
             producer: owner.producer.clone(),
             store,

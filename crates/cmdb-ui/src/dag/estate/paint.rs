@@ -152,7 +152,7 @@ pub(super) struct LabelBands {
 }
 
 impl LabelBands {
-    fn indexes(&self, area: Rect) -> std::ops::RangeInclusive<usize> {
+    fn indexes(&self, area: &Rect) -> std::ops::RangeInclusive<usize> {
         let row = |y: f64| {
             super::layout::whole((y - self.top) / self.height)
                 .min(self.rows.len().saturating_sub(1))
@@ -169,7 +169,7 @@ impl LabelBands {
     }
 
     fn insert(&mut self, area: Rect) {
-        for index in self.indexes(area) {
+        for index in self.indexes(&area) {
             if let Some(row) = self.rows.get_mut(index) {
                 row.push(area);
             }
@@ -177,7 +177,7 @@ impl LabelBands {
     }
 
     fn available(&self, area: Rect) -> bool {
-        self.indexes(area).all(|index| {
+        self.indexes(&area).all(|index| {
             self.rows
                 .get(index)
                 .is_none_or(|row| row.iter().all(|&other| !overlaps(other, area)))
@@ -197,7 +197,7 @@ fn finite_point(point: DVec2) -> bool {
     point.x.is_finite() && point.y.is_finite()
 }
 
-fn valid_canvas(canvas: Rect) -> bool {
+fn valid_canvas(canvas: &Rect) -> bool {
     finite_point(canvas.pos)
         && finite_point(DVec2 {
             x: canvas.pos.x + canvas.size.x,
@@ -207,7 +207,7 @@ fn valid_canvas(canvas: Rect) -> bool {
         && canvas.size.y > 0.0
 }
 
-fn label_limit(canvas: Rect, anchor: DVec2, size: DVec2) -> Option<DVec2> {
+fn label_limit(canvas: &Rect, anchor: DVec2, size: DVec2) -> Option<DVec2> {
     if !valid_canvas(canvas)
         || !finite_point(anchor)
         || !(size.x > 0.0 && size.x <= canvas.size.x && size.y > 0.0 && size.y <= canvas.size.y)
@@ -222,7 +222,7 @@ fn label_limit(canvas: Rect, anchor: DVec2, size: DVec2) -> Option<DVec2> {
 }
 
 fn caption_area(canvas: Rect, anchor: DVec2, size: DVec2) -> Option<Rect> {
-    let limit = label_limit(canvas, anchor, size)?;
+    let limit = label_limit(&canvas, anchor, size)?;
     if !canvas.contains(anchor) {
         return None;
     }
@@ -266,7 +266,7 @@ fn label_plate(
     if !radius.is_finite() || radius < 0.0 {
         return None;
     }
-    let limit = label_limit(canvas, centre, size)?;
+    let limit = label_limit(&canvas, centre, size)?;
     let (right, bottom) = (limit.x, limit.y);
     let top = (centre.y - size.y * 0.5).clamp(canvas.pos.y, bottom);
     let side = radius + LABEL_GAP - PLATE_PAD;
@@ -317,8 +317,8 @@ struct Featured {
 impl EstateMap {
     pub(super) fn paint(&mut self, cx: &mut Cx2d) {
         self.label_hits.clear();
-        if !valid_canvas(self.rect)
-            || !valid_canvas(self.map_rect)
+        if !valid_canvas(&self.rect)
+            || !valid_canvas(&self.map_rect)
             || !finite_point(self.view.offset)
             || !self.view.scale.is_finite()
             || self.view.scale <= 0.0
@@ -476,8 +476,7 @@ impl EstateMap {
                 cx,
                 self.rect,
                 (start, end),
-                line_width,
-                color(hex, alpha),
+                (line_width, color(hex, alpha)),
             );
         });
         self.draw_line.end_many_instances(cx);

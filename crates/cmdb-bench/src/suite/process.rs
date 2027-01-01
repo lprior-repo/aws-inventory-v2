@@ -496,8 +496,8 @@ async fn observe(workload: &Workload, context: &RunContext) -> SuiteResult<Obser
     }
 }
 
-fn redact(reason: &str, admin: Option<&str>) -> String {
-    let Some(admin) = admin.filter(|value| !value.is_empty()) else {
+fn redact(reason: &str, admin_url: Option<&str>) -> String {
+    let Some(admin) = admin_url.filter(|value| !value.is_empty()) else {
         return reason.chars().take(1_024).collect();
     };
     let Ok(url) = url::Url::parse(admin) else {

@@ -39,9 +39,9 @@ pub(crate) async fn daemon(options: FleetDaemonArgs) -> Result<ExitCode> {
     }
     .await;
     let closed = super::close_store(store, grace).await;
-    let result = crate::command_output::settle(result, closed);
+    let settled = crate::command_output::settle(result, closed);
     crate::command_output::settle(
-        result,
+        settled,
         watcher.finish("joining daemon signal watcher").await,
     )
 }

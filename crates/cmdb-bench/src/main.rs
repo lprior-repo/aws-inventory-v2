@@ -224,8 +224,14 @@ fn parse_sql_trickle(args: &mut impl Iterator<Item = String>) -> Result<Command,
     Ok(Command::SqlTrickle(workload))
 }
 
-#[tokio::main]
-async fn main() -> Result<std::process::ExitCode, Box<dyn Error>> {
+fn main() -> Result<std::process::ExitCode, Box<dyn Error>> {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(run_command())
+}
+
+async fn run_command() -> Result<std::process::ExitCode, Box<dyn Error>> {
     let mut args = std::env::args().skip(1).peekable();
     let comparing = args.peek().is_some_and(|word| word == "compare");
     let command = match parse_command(args) {

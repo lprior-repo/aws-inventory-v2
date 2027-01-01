@@ -142,13 +142,13 @@ impl<N: Network> Owner<N> {
             self.report.last_error = Some(error);
         }
     }
-    fn refuse(&mut self, policy: ResumePolicy) {
-        let policy = match (&self.intake, policy) {
+    fn refuse(&mut self, requested: ResumePolicy) {
+        let policy = match (&self.intake, requested) {
             (ListenerState::Refusing(ResumePolicy::Manual), _) => ResumePolicy::Manual,
             (ListenerState::Refusing(ResumePolicy::Until(old)), ResumePolicy::Until(new)) => {
                 ResumePolicy::Until((*old).max(new))
             }
-            (_, policy) => policy,
+            (_, fallback) => fallback,
         };
         self.intake = ListenerState::Refusing(policy);
     }

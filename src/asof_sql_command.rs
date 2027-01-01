@@ -27,7 +27,7 @@ pub(super) async fn execute(options: SqlArgs) -> anyhow::Result<(String, ExitCod
         signal_watcher::shutdown_signal(),
         |error| tracing::warn!(%error, "as-of SQL signal watcher failed"),
     );
-    let result = run_local(&options, required, &cancel).await;
+    let result = run_local(&options, &required, &cancel).await;
     let joined = watcher.finish("joining as-of SQL signal watcher").await;
     joined?;
     result
@@ -35,7 +35,7 @@ pub(super) async fn execute(options: SqlArgs) -> anyhow::Result<(String, ExitCod
 
 async fn run_local(
     options: &SqlArgs,
-    required: plan::RequiredArgs<'_>,
+    required: &plan::RequiredArgs<'_>,
     cancel: &CancellationToken,
 ) -> anyhow::Result<(String, ExitCode)> {
     let query_plan = plan::prepare_local_query(options)?;
@@ -68,8 +68,8 @@ pub(super) fn selected_snapshot_paths(directory: &Path) -> anyhow::Result<Vec<Pa
             directory.display()
         )
     })?;
-    plan::select_snapshot_paths(entries.filter_map(|entry| {
-        let entry = match entry {
+    plan::select_snapshot_paths(entries.filter_map(|item| {
+        let entry = match item {
             Ok(e) => e,
             Err(e) => return Some(Err(e)),
         };

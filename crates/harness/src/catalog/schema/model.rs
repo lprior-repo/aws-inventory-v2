@@ -10,16 +10,16 @@ pub fn empty_model_valid(schema: &Value) -> Result<bool, HarnessError> {
 fn empty_valid(
     node: &Value,
     root: &Value,
-    depth: usize,
+    current_depth: usize,
     remaining: &mut usize,
 ) -> Result<bool, HarnessError> {
-    if depth >= 32 || *remaining == 0 {
+    if current_depth >= 32 || *remaining == 0 {
         return Err(HarnessError::invalid(
             "list model exceeds schema traversal budget",
         ));
     }
     *remaining = remaining.saturating_sub(1);
-    let depth = depth.saturating_add(1);
+    let depth = current_depth.saturating_add(1);
 
     match node {
         Value::Bool(value) => return Ok(*value),

@@ -104,7 +104,7 @@ pub(super) fn edge_box(a: LayoutRect, b: LayoutRect) -> LayoutRect {
     }
 }
 
-pub(super) fn edge_style(edge: LayoutEdge, selection: Option<usize>) -> (u32, f32) {
+pub(super) fn edge_style(edge: &LayoutEdge, selection: Option<usize>) -> (u32, f32) {
     let selected = selection.is_some_and(|s| s == edge.from || s == edge.to);
     if edge.back {
         (EDGE_BACK, 2.0)

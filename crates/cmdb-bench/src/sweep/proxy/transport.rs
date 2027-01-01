@@ -58,13 +58,13 @@ pub(super) fn identity() -> Result<(ServerConfig, String), String> {
     Ok((config, certificate.cert.pem()))
 }
 pub(super) async fn serve<N: Network>(
-    listener: N::Listener,
+    server_listener: N::Listener,
     acceptor: TlsAcceptor,
     upstream: SocketAddr,
-    cancel: CancellationToken,
+    server_cancel: CancellationToken,
 ) -> Result<Report, String> {
     let incoming = stream::try_unfold(
-        (listener, cancel.clone()),
+        (server_listener, server_cancel.child_token()),
         |(listener, cancel)| async move {
             loop {
                 tokio::select! {
@@ -81,7 +81,7 @@ pub(super) async fn serve<N: Network>(
     );
     incoming
         .take(1_000_000_000)
-        .map_ok(|socket| pipe::<N>(socket, acceptor.clone(), upstream, cancel.clone()))
+        .map_ok(|socket| pipe::<N>(socket, &acceptor, upstream, &server_cancel))
         .try_buffer_unordered(inventory_harness::proxy::MAX_CONNECTIONS)
         .try_fold(Report::default(), |mut report, failed| async move {
             report.connection_failures = report
@@ -94,9 +94,9 @@ pub(super) async fn serve<N: Network>(
 }
 async fn pipe<N: Network>(
     socket: N::Stream,
-    acceptor: TlsAcceptor,
+    acceptor: &TlsAcceptor,
     upstream: SocketAddr,
-    cancel: CancellationToken,
+    cancel: &CancellationToken,
 ) -> Result<bool, String> {
     tokio::select! {
         biased;
@@ -112,7 +112,7 @@ async fn pipe<N: Network>(
 }
 async fn relay<N: Network>(
     socket: N::Stream,
-    acceptor: TlsAcceptor,
+    acceptor: &TlsAcceptor,
     upstream: SocketAddr,
 ) -> Result<(), std::io::Error> {
     let mut tls = timeout(Duration::from_secs(10), acceptor.accept(socket))

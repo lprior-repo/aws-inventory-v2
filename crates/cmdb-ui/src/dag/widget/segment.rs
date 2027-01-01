@@ -8,15 +8,14 @@ pub(crate) fn draw_segment(
     cx: &mut Cx2d,
     rect: Rect,
     (a, b): (DVec2, DVec2),
-    width: f32,
-    color: Vec4f,
+    (width, color): (f32, Vec4f),
 ) {
     let inset = f64::from(width) * 0.5;
     let flowing = draw_line.flow > 0.0;
     let clipped = if flowing {
         clip_segment_with_range(rect, a, b, inset)
     } else {
-        clip_segment(rect, a, b, inset).map(|(a, b)| (a, b, 0.0, 1.0))
+        clip_segment(rect, a, b, inset).map(|(start, end)| (start, end, 0.0, 1.0))
     };
     let Some((converted_a, converted_b, first, last)) = clipped else {
         return;
@@ -62,7 +61,7 @@ pub(crate) fn draw_segment(
 }
 
 pub(crate) fn clip_segment(rect: Rect, a: DVec2, b: DVec2, inset: f64) -> Option<(DVec2, DVec2)> {
-    clip_segment_with_range(rect, a, b, inset).map(|(a, b, _, _)| (a, b))
+    clip_segment_with_range(rect, a, b, inset).map(|(start, end, _, _)| (start, end))
 }
 
 #[allow(clippy::arithmetic_side_effects)]

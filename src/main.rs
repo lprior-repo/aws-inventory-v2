@@ -62,21 +62,15 @@ fn main() -> ExitCode {
 
 fn dispatch(command: Command) -> Result<CommandOutput> {
     match command {
-        Command::Sql(options) if asof_sql_command::requested(&options) => execute(async move {
-            asof_sql_command::execute(options)
-                .await
-                .map(|(text, code)| CommandOutput::TextWithExitCode(text, code))
-        }),
+        Command::Sql(options) if asof_sql_command::requested(&options) => {
+            text_with_code(asof_sql_command::execute(options))
+        }
         Command::Sql(options) => {
             execute(async move { sql_command::execute(options).await.map(CommandOutput::Text) })
         }
         Command::Query {
             command: matched_command,
-        } => execute(async move {
-            query_command::execute(matched_command)
-                .await
-                .map(|(text, code)| CommandOutput::TextWithExitCode(text, code))
-        }),
+        } => text_with_code(query_command::execute(matched_command)),
         Command::Sweep(options) => native(sweep_command::run(options)),
         Command::Fleet {
             command: matched_command,
@@ -91,34 +85,17 @@ fn dispatch(command: Command) -> Result<CommandOutput> {
             Ok(CommandOutput::Native(ExitCode::SUCCESS))
         }
         Command::Serve(options) => native(serve_command::run(options)),
-        Command::Map(options) => {
-            execute(async move { map_command::run(options).await.map(CommandOutput::Text) })
-        }
+        Command::Map(options) => execute(async move {
+            Box::pin(map_command::run(options))
+                .await
+                .map(CommandOutput::Text)
+        }),
         Command::Iac {
             command: matched_command,
         } => iac_command::run(&matched_command).map(CommandOutput::Text),
-        Command::Cost(options) => execute(async move {
-            let request = cost_command::Request {
-                cur_dir: options.cur_dir,
-                period: options.period,
-                database_env: options.database_env,
-                format: match options.format {
-                    cli::CostFormat::Json => cost_command::Format::Json,
-                    cli::CostFormat::Csv => cost_command::Format::Csv,
-                },
-            };
-            Ok(CommandOutput::Text(cost_command::run(&request).await?))
-        }),
-        Command::Snapshot(options) => execute(async move {
-            snapshot_command::run(options)
-                .await
-                .map(|(text, code)| CommandOutput::TextWithExitCode(text, code))
-        }),
-        Command::Report(options) => execute(async move {
-            report_command::run(options)
-                .await
-                .map(|(text, code)| CommandOutput::TextWithExitCode(text, code))
-        }),
+        Command::Cost(options) => execute(cost_output(options)),
+        Command::Snapshot(options) => text_with_code(snapshot_command::run(options)),
+        Command::Report(options) => text_with_code(report_command::run(options)),
         #[cfg(feature = "sweep")]
         Command::Catalog {
             cold_costs: true,
@@ -140,6 +117,29 @@ fn dispatch(command: Command) -> Result<CommandOutput> {
                 .map(CommandOutput::Report)
         }),
     }
+}
+
+async fn cost_output(options: cli::CostArgs) -> Result<CommandOutput> {
+    let request = cost_command::Request {
+        cur_dir: options.cur_dir,
+        period: options.period,
+        database_env: options.database_env,
+        format: match options.format {
+            cli::CostFormat::Json => cost_command::Format::Json,
+            cli::CostFormat::Csv => cost_command::Format::Csv,
+        },
+    };
+    Ok(CommandOutput::Text(cost_command::run(&request).await?))
+}
+
+fn text_with_code(
+    command: impl Future<Output = Result<(String, ExitCode)>>,
+) -> Result<CommandOutput> {
+    execute(async move {
+        Box::pin(command)
+            .await
+            .map(|(text, code)| CommandOutput::TextWithExitCode(text, code))
+    })
 }
 
 fn native(command: impl Future<Output = Result<ExitCode>>) -> Result<CommandOutput> {

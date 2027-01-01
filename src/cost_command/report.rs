@@ -44,13 +44,21 @@ pub fn reconcile<'id, 'data>(
 ) -> Result<Ledger<'id, 'data>, Refusal> {
     let reconciliation = reconcile_bill_exports(exports)
         .map_err(|error| refuse(Reason::InvalidLine, error.to_string()))?;
-    let accounts = allocate_accounts(&reconciliation).map_err(|error| match error {
-        AccountAllocationError::Overflow => refuse(Reason::Overflow, error.to_string()),
-        _ => refuse(Reason::InvalidLine, error.to_string()),
+    let accounts = allocate_accounts(&reconciliation).map_err(|error| {
+        let reason = if error == AccountAllocationError::Overflow {
+            Reason::Overflow
+        } else {
+            Reason::InvalidLine
+        };
+        refuse(reason, error.to_string())
     })?;
-    let regions = allocate_bill_regions(&reconciliation).map_err(|error| match error {
-        RegionAllocationError::Overflow => refuse(Reason::Overflow, error.to_string()),
-        _ => refuse(Reason::InvalidLine, error.to_string()),
+    let regions = allocate_bill_regions(&reconciliation).map_err(|error| {
+        let reason = if error == RegionAllocationError::Overflow {
+            Reason::Overflow
+        } else {
+            Reason::InvalidLine
+        };
+        refuse(reason, error.to_string())
     })?;
     Ok(Ledger {
         reconciliation,
@@ -182,6 +190,34 @@ fn bump(
     Ok(())
 }
 
+fn add_categories(
+    ledger: &Ledger<'_, '_>,
+    currencies: &mut BTreeMap<String, CurrencyReport>,
+) -> Result<(), Refusal> {
+    let mut categories: BTreeMap<String, [Sum; CATEGORY_COUNT]> = BTreeMap::new();
+    for total in ledger.accounts.categories() {
+        let slots = categories
+            .entry(currency_name(total.currency()))
+            .or_insert([Sum::default(); CATEGORY_COUNT]);
+        add_category(
+            slots,
+            category_index(total.category()),
+            total.amount().scaled_units(),
+            total.line_count(),
+        )
+        .ok_or_else(overflow)?;
+    }
+    for (currency, slots) in categories {
+        let entry = currencies.entry(currency).or_default();
+        for (name, sum) in CATEGORY_NAMES.into_iter().zip(slots) {
+            if sum.lines > 0 {
+                entry.categories.insert(name, sum);
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn build_report(
     period: &str,
     parts: usize,
@@ -190,7 +226,6 @@ pub fn build_report(
     verdicts: Option<&[Verdict]>,
 ) -> Result<Report, Refusal> {
     let mut currencies: BTreeMap<String, CurrencyReport> = BTreeMap::new();
-    let mut categories: BTreeMap<String, [Sum; CATEGORY_COUNT]> = BTreeMap::new();
     let contributions = ledger.reconciliation.contributions();
     for contribution in contributions {
         let line = contribution.source_line();
@@ -224,26 +259,7 @@ pub fn build_report(
             bucket.line_count(),
         )?;
     }
-    for total in ledger.accounts.categories() {
-        let slots = categories
-            .entry(currency_name(total.currency()))
-            .or_insert([Sum::default(); CATEGORY_COUNT]);
-        add_category(
-            slots,
-            category_index(total.category()),
-            total.amount().scaled_units(),
-            total.line_count(),
-        )
-        .ok_or_else(overflow)?;
-    }
-    for (currency, slots) in categories {
-        let entry = currencies.entry(currency).or_default();
-        for (name, sum) in CATEGORY_NAMES.into_iter().zip(slots) {
-            if sum.lines > 0 {
-                entry.categories.insert(name, sum);
-            }
-        }
-    }
+    add_categories(ledger, &mut currencies)?;
     let candidate = match verdicts {
         Some(present_verdicts) if present_verdicts.len() == contributions.len() => {
             Some(count_verdicts(present_verdicts))
@@ -394,24 +410,12 @@ pub fn render_csv(
             )?;
         }
     }
-    match report.candidate {
-        Some(counts) => {
-            row(
-                "candidate_match",
-                "",
-                "matched",
-                "",
-                &counts.matched.to_string(),
-            )?;
-            row(
-                "candidate_match",
-                "",
-                "unmatched",
-                "",
-                &counts.unmatched.to_string(),
-            )?;
+    if let Some(counts) = report.candidate {
+        for (label, count) in [("matched", counts.matched), ("unmatched", counts.unmatched)] {
+            row("candidate_match", "", label, "", &count.to_string())?;
         }
-        None => row("candidate_match", "", "absent", "", "")?,
+    } else {
+        row("candidate_match", "", "absent", "", "")?;
     }
     Ok(text)
 }

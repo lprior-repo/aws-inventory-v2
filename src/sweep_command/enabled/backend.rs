@@ -353,9 +353,9 @@ async fn collect(
         let result = inner_prepared
             .run_deferred_projection(&writer.handle())
             .await;
-        let drained = writer.drain(Duration::from_secs(30)).await;
+        let drain_result = writer.drain(Duration::from_secs(30)).await;
         let summary = result?;
-        let drained = drained?;
+        let drained = drain_result?;
         ensure!(
             drained.ambiguous_pages == 0
                 && drained.ambiguous_finishes == 0

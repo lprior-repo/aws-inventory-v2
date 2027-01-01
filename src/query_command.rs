@@ -195,7 +195,7 @@ async fn read_capture(
             return Ok(Err(Reason::DbUnavailable));
         }
     };
-    let result = cancel
+    let capture_result = cancel
         .run_until_cancelled(async {
             if !capture::catalog_matches(snapshot.contract(), catalog) {
                 return Ok(Err(Reason::CatalogMismatch));
@@ -236,7 +236,8 @@ async fn read_capture(
         })
         .await;
     let finished = snapshot.finish().await;
-    let result = result.ok_or_else(|| anyhow::anyhow!(crate::signal_watcher::INTERRUPTED))?;
+    let result =
+        capture_result.ok_or_else(|| anyhow::anyhow!(crate::signal_watcher::INTERRUPTED))?;
     if let Err(error) = finished {
         if matches!(result, Ok(Ok(_))) {
             return dispatch::classify_read_error(error);

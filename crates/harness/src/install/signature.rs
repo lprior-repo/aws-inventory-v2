@@ -113,8 +113,11 @@ fn verify_status(
 
 #[must_use]
 pub fn signed_by(status_output: &[u8], fingerprint: &str) -> bool {
-    for line in status_output.split(|byte| *byte == b'\n') {
-        let line = line.strip_suffix(b"\r").unwrap_or(line);
+    for raw_line in status_output.split(|byte| *byte == b'\n') {
+        let line = match raw_line {
+            [body @ .., b'\r'] => body,
+            _ => raw_line,
+        };
         let fields: Vec<&[u8]> = line
             .split(|byte| *byte == b' ')
             .filter(|field| !field.is_empty())

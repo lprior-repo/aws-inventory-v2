@@ -81,20 +81,12 @@ async fn export_with_hooks(
     } else {
         Some(native)
     };
-    let state = start(
-        &mut paths,
-        query,
-        &contract,
-        &catalog_digest,
-        options,
-        cancel,
-    )
-    .await?;
     let source = ExportSource {
         reader,
         query,
         cancel,
     };
+    let state = start(&mut paths, &source, &contract, &catalog_digest, &options).await?;
     let result = collect(
         source,
         first,
@@ -131,19 +123,20 @@ struct State {
 
 async fn start(
     paths: &mut Paths,
-    query: &Query,
+    source: &ExportSource<'_>,
     contract: &str,
     catalog_digest: &str,
-    options: ExportOptions,
-    cancel: &CancellationToken,
+    options: &ExportOptions,
 ) -> Result<State, ReadError> {
+    let query = source.query;
+    let cancel = source.cancel;
     if options.resume {
         let checkpoint = Checkpoint::read(paths).await?;
         let next = checkpoint.validate(paths, query, contract, options.projection)?;
         if checkpoint.catalog_digest != catalog_digest {
             return Err(ReadError::Checkpoint);
         }
-        let writer = Writer::resume(paths, &checkpoint, options, cancel).await?;
+        let writer = Writer::resume(paths, &checkpoint, *options, cancel).await?;
         return Ok(State {
             writer,
             contract: contract.to_owned(),
@@ -153,7 +146,7 @@ async fn start(
         });
     }
     require_absent(&paths.checkpoint).await?;
-    let writer = Writer::create(paths, options).await?;
+    let writer = Writer::create(paths, *options).await?;
     let mut state = State {
         writer,
         contract: contract.to_owned(),
@@ -161,7 +154,7 @@ async fn start(
         next: None,
         complete: false,
     };
-    let result = initial_header(&mut state, paths, query, options, cancel).await;
+    let result = initial_header(&mut state, paths, query, *options, cancel).await;
     if let Err(error) = result {
         drop(state);
         let cause = if options.mode == ExportMode::Live {

@@ -46,10 +46,10 @@ fn ensure_destination(destination: &Path) -> Result<PathBuf, HarnessError> {
         .map_err(HarnessError::Io)
 }
 
-pub fn install(root: &Path, destination: &Path) -> Result<Value, HarnessError> {
+pub fn install(root: &Path, requested_destination: &Path) -> Result<Value, HarnessError> {
     let platform = Platform::current()?;
     let metadata = Metadata::read(&root.join("crates/harness/assets/upstream.toml"), platform)?;
-    let destination = ensure_destination(destination)?;
+    let destination = ensure_destination(requested_destination)?;
     let source = checkout(&metadata, &destination)?;
     let mut builder = tempfile::Builder::new();
     #[cfg(unix)]

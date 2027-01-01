@@ -260,9 +260,6 @@ impl Evidence {
         let has_scoped = operations
             .iter()
             .any(|operation| self.obligations.contains_key(operation));
-        let has_unscoped = operations.iter().any(|operation| {
-            !self.obligations.contains_key(operation) && selection.includes(operation)
-        });
         if has_scoped {
             let expected: BTreeSet<_> = scoped.flatten().cloned().collect();
             if expected.is_empty() {
@@ -276,33 +273,11 @@ impl Evidence {
             if let Some(status) = self.scope_status(&expected, &scoped_operations) {
                 return status;
             }
-            if has_unscoped {
-                let unscoped = operations.iter().filter(|operation| {
-                    !self.obligations.contains_key(*operation) && selection.includes(operation)
-                });
-                for operation in unscoped {
-                    let Some(probes) = self.operations.get(operation) else {
-                        return Status::Missing;
-                    };
-                    if let Some(code) = probes.failed.as_deref() {
-                        return Status::Failed(code);
-                    }
-                    if probes.inaccessible {
-                        return Status::Inaccessible;
-                    }
-                    if probes.partial {
-                        return Status::Partial;
-                    }
-                    if probes.unobserved {
-                        return Status::Unobserved;
-                    }
-                    if probes.unsupported {
-                        return Status::Unsupported;
-                    }
-                    if !probes.complete {
-                        return Status::Missing;
-                    }
-                }
+            let mut unscoped = operations.iter().filter(|operation| {
+                !self.obligations.contains_key(*operation) && selection.includes(operation)
+            });
+            if let Some(status) = unscoped.find_map(|operation| self.probe_blocker(operation)) {
+                return status;
             }
             return self
                 .observed
@@ -322,6 +297,28 @@ impl Evidence {
                 );
         }
         self.unscoped_status(kind, operations, selection)
+    }
+
+    fn probe_blocker(&self, operation: &str) -> Option<Status<'_>> {
+        let Some(probes) = self.operations.get(operation) else {
+            return Some(Status::Missing);
+        };
+        if let Some(code) = probes.failed.as_deref() {
+            return Some(Status::Failed(code));
+        }
+        if probes.inaccessible {
+            return Some(Status::Inaccessible);
+        }
+        if probes.partial {
+            return Some(Status::Partial);
+        }
+        if probes.unobserved {
+            return Some(Status::Unobserved);
+        }
+        if probes.unsupported {
+            return Some(Status::Unsupported);
+        }
+        (!probes.complete).then_some(Status::Missing)
     }
 
     fn unscoped_status(

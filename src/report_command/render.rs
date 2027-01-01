@@ -690,28 +690,28 @@ fn cost_lines(cost: &cost::Report) -> Vec<String> {
         "Basis: validated CUR 2.0 rows read from the export manifest; the source is not authenticated, totals are per currency with no conversion, and candidate matches are not attested attribution.".to_owned(),
     ];
     for (currency, totals) in &cost.currencies {
-        let currency = pdf_value(currency);
+        let display_currency = pdf_value(currency);
         lines.push(String::new());
         lines.push(format!(
-            "{currency}: total {} over {} lines ({} rounded)",
+            "{display_currency}: total {} over {} lines ({} rounded)",
             cost::money_text(totals.total.units),
             totals.total.lines,
             totals.rounded_lines
         ));
         for (label, map) in [("account", &totals.accounts), ("region", &totals.regions)] {
             for (key, sum) in map {
-                let key = pdf_value(key);
+                let display_key = pdf_value(key);
                 lines.push(format!(
-                    "  {label} {key}: {} ({} lines)",
+                    "  {label} {display_key}: {} ({} lines)",
                     cost::money_text(sum.units),
                     sum.lines
                 ));
             }
         }
         for (key, sum) in &totals.categories {
-            let key = pdf_value(key);
+            let display_key = pdf_value(key);
             lines.push(format!(
-                "  category {key}: {} ({} lines)",
+                "  category {display_key}: {} ({} lines)",
                 cost::money_text(sum.units),
                 sum.lines
             ));

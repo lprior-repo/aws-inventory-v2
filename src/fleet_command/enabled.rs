@@ -133,11 +133,11 @@ async fn settle(
     let closed = close_store(store, remaining).await;
     timings.store_close_ms = elapsed_ms(started);
     timings.store_close_complete = closed.is_ok();
-    let result = result.and_then(|mut report| {
+    let with_drain = result.and_then(|mut report| {
         report.writer = drained?;
         Ok(report)
     });
-    crate::command_output::settle(result, closed)
+    crate::command_output::settle(with_drain, closed)
 }
 
 fn elapsed_ms(started: std::time::Instant) -> u64 {
