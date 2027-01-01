@@ -360,6 +360,29 @@ mod tests {
     };
 
     #[test]
+    fn appendix_space_runs_after_backslashes_survive_wrapping() -> Result<(), PdfError> {
+        for slashes in [0, 1, 2, 4] {
+            for spaces in [1, 2, 3, 5, 8, 13, 16, 63, 127, 1024] {
+                let input = format!("A{}{}B", r"\".repeat(slashes), " ".repeat(spaces));
+                let mut lines = Vec::new();
+                super::push_appendix_line(&mut lines, &input)?;
+                let expected = format!(
+                    "A{} {}B",
+                    r"\\".repeat(slashes),
+                    r"\u{0020}".repeat(spaces - 1)
+                );
+                assert_eq!(
+                    lines.concat(),
+                    expected,
+                    "{slashes} slashes, {spaces} spaces"
+                );
+                assert!(lines.iter().all(|line| line_fits(line)));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn adjacent_literal_and_generated_space_markers_remain_distinct() -> Result<(), PdfError> {
         let mut lines = Vec::new();
         super::push_appendix_line(&mut lines, r"A\u{0020}   \u{0020}B")?;
