@@ -3,8 +3,8 @@ use crate::overlay::{Identity, IdentityChoice, IdentityField, IdentityLeaf, Iden
 use inventory_core::catalog::{Operation, Service, Target};
 
 pub(in crate::runtime_catalog) fn validate(
-    service: Service<'_>,
-    operation: Operation<'_>,
+    service: &Service<'_>,
+    operation: &Operation<'_>,
     item: Target,
     identity: &Identity,
 ) -> Result<(), RuntimeCatalogCompileError> {
@@ -29,44 +29,52 @@ pub(in crate::runtime_catalog) fn validate(
             })
         }
         Identity::CorrelatedKey(fields) => validate_fields(service, operation, item, fields),
-        Identity::Choice(choice) => {
-            choice
-                .validate()
-                .map_err(|_| RuntimeCatalogCompileError::path("identity choice validation"))?;
-            match choice {
-                IdentityChoice::PreferArn { path, fallback, .. } => {
-                    text(service, target(service, item, path.as_str())?)?;
-                    leaf(service, operation, item, fallback)
-                }
-                IdentityChoice::Discriminated(branches) => branches.iter().try_for_each(|branch| {
-                    match &branch.predicate {
-                        IdentityPredicate::Present(path) => {
-                            let member = target(service, item, path.as_str())?;
-                            if !branch.digests_only(path)
-                                || model_path::kind(service, member)? != "structure"
-                            {
-                                scalar(service, member)?;
-                            }
-                        }
-                        IdentityPredicate::TextEquals { path, .. } => {
-                            text(service, target(service, item, path.as_str())?)?
-                        }
-                        IdentityPredicate::RequestTextEquals { path, .. } => {
-                            text(service, target(service, operation.input()?, path.as_str())?)?
-                        }
-                    }
-                    leaf(service, operation, item, &branch.identity)
-                }),
-            }
-        }
+        Identity::Choice(choice) => validate_choice(service, operation, item, choice),
         Identity::Arn(_) | Identity::Template(_) | Identity::Key(_) => {
             Err(RuntimeCatalogCompileError::path("identity"))
         }
     }
 }
+
+fn validate_choice(
+    service: &Service<'_>,
+    operation: &Operation<'_>,
+    item: Target,
+    choice: &IdentityChoice,
+) -> Result<(), RuntimeCatalogCompileError> {
+    choice
+        .validate()
+        .map_err(|_| RuntimeCatalogCompileError::path("identity choice validation"))?;
+    match choice {
+        IdentityChoice::PreferArn { path, fallback, .. } => {
+            text(service, target(service, item, path.as_str())?)?;
+            leaf(service, operation, item, fallback)
+        }
+        IdentityChoice::Discriminated(branches) => branches.iter().try_for_each(|branch| {
+            match &branch.predicate {
+                IdentityPredicate::Present(path) => {
+                    let member = target(service, item, path.as_str())?;
+                    if !branch.digests_only(path)
+                        || model_path::kind(*service, member)? != "structure"
+                    {
+                        scalar(service, member)?;
+                    }
+                }
+                IdentityPredicate::TextEquals { path, .. } => {
+                    text(service, target(service, item, path.as_str())?)?
+                }
+                IdentityPredicate::RequestTextEquals { path, .. } => {
+                    text(service, target(service, operation.input()?, path.as_str())?)?
+                }
+            }
+            leaf(service, operation, item, &branch.identity)
+        }),
+    }
+}
+
 fn leaf(
-    service: Service<'_>,
-    operation: Operation<'_>,
+    service: &Service<'_>,
+    operation: &Operation<'_>,
     item: Target,
     identity: &IdentityLeaf,
 ) -> Result<(), RuntimeCatalogCompileError> {
@@ -85,8 +93,8 @@ fn leaf(
     }
 }
 fn validate_fields(
-    service: Service<'_>,
-    operation: Operation<'_>,
+    service: &Service<'_>,
+    operation: &Operation<'_>,
     item: Target,
     fields: &[IdentityField],
 ) -> Result<(), RuntimeCatalogCompileError> {
@@ -99,8 +107,8 @@ fn validate_fields(
 }
 
 fn validate_single_field(
-    service: Service<'_>,
-    operation: Operation<'_>,
+    service: &Service<'_>,
+    operation: &Operation<'_>,
     item: Target,
     field: &IdentityField,
 ) -> Result<(), RuntimeCatalogCompileError> {
@@ -147,7 +155,7 @@ fn validate_single_field(
 }
 
 fn validate_string_list(
-    service: Service<'_>,
+    service: &Service<'_>,
     item: Target,
     path: &crate::overlay::MemberPath,
     max_items: u32,
@@ -173,18 +181,18 @@ fn validate_string_list(
     )
 }
 fn target(
-    service: Service<'_>,
+    service: &Service<'_>,
     root: Target,
     path: &str,
 ) -> Result<Target, RuntimeCatalogCompileError> {
     if path == "$" {
         Ok(root)
     } else {
-        model_path::resolve(service, root, path).map(|(_, target)| target)
+        model_path::resolve(*service, root, path).map(|(_, target)| target)
     }
 }
 fn text_map(
-    service: Service<'_>,
+    service: &Service<'_>,
     root: Target,
     path: &str,
 ) -> Result<(), RuntimeCatalogCompileError> {
@@ -214,8 +222,8 @@ fn text_map(
             .ok_or_else(|| RuntimeCatalogCompileError::path(format!("text_map value {path}")))?,
     )
 }
-fn text(service: Service<'_>, target: Target) -> Result<(), RuntimeCatalogCompileError> {
-    let kind = model_path::kind(service, target)?;
+fn text(service: &Service<'_>, target: Target) -> Result<(), RuntimeCatalogCompileError> {
+    let kind = model_path::kind(*service, target)?;
     if matches!(kind, "string" | "enum") {
         Ok(())
     } else {
@@ -224,8 +232,8 @@ fn text(service: Service<'_>, target: Target) -> Result<(), RuntimeCatalogCompil
         )))
     }
 }
-fn scalar(service: Service<'_>, target: Target) -> Result<(), RuntimeCatalogCompileError> {
-    let kind = model_path::kind(service, target)?;
+fn scalar(service: &Service<'_>, target: Target) -> Result<(), RuntimeCatalogCompileError> {
+    let kind = model_path::kind(*service, target)?;
     if matches!(
         kind,
         "string" | "enum" | "boolean" | "byte" | "short" | "integer" | "long"
@@ -239,12 +247,12 @@ fn scalar(service: Service<'_>, target: Target) -> Result<(), RuntimeCatalogComp
 }
 
 fn integral(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     minimum: i64,
     maximum: i64,
 ) -> Result<(), RuntimeCatalogCompileError> {
-    let kind = model_path::kind(service, target)?;
+    let kind = model_path::kind(*service, target)?;
     let (low, high) = match kind {
         "byte" => (i64::from(i8::MIN), i64::from(i8::MAX)),
         "short" => (i64::from(i16::MIN), i64::from(i16::MAX)),
@@ -263,8 +271,8 @@ fn integral(
     }
 }
 
-fn digest_target(service: Service<'_>, target: Target) -> Result<(), RuntimeCatalogCompileError> {
-    let kind = model_path::kind(service, target)?;
+fn digest_target(service: &Service<'_>, target: Target) -> Result<(), RuntimeCatalogCompileError> {
+    let kind = model_path::kind(*service, target)?;
     if matches!(
         kind,
         "string"

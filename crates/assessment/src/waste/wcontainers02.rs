@@ -621,7 +621,7 @@ fn observed_equal_exec(left: Observed, right: Observed) -> bool {
     ev.metric_task_definition_family,
     ev.memory_window_task_definition_family,
 )))]
-fn observed_families_complete(ev: ContainerEvidence) -> bool {
+fn observed_families_complete(ev: &ContainerEvidence) -> bool {
     observed_families_match_exec(
         ev.task_definition_family,
         ev.active_task_definition_family,
@@ -946,7 +946,7 @@ fn classify_memory_window(
     p95: i128,
     requested_revision: i128,
 ) -> Classification {
-    let family_matches = observed_families_complete(*ev);
+    let family_matches = observed_families_complete(ev);
     if !family_matches {
         #[cfg(inventory_verus)]
         proof! {

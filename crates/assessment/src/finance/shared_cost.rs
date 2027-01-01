@@ -23,7 +23,7 @@ struct AssignmentIndexEntry<'assignment> {
 }
 
 impl<'assignment> AssignmentIndexEntry<'assignment> {
-    fn new(assignment: OwnershipAssignment<'assignment>) -> Self {
+    fn new(assignment: &OwnershipAssignment<'assignment>) -> Self {
         Self {
             payer_account: assignment.payer_account,
             usage_account: assignment.usage_account,
@@ -51,7 +51,7 @@ impl<'assignment> AssignmentIndexEntry<'assignment> {
             ))
     }
 
-    fn compare_bill_key(&self, key: BillKey<'_>) -> std::cmp::Ordering {
+    fn compare_bill_key(&self, key: &BillKey<'_>) -> std::cmp::Ordering {
         (
             self.payer_account,
             self.usage_account,
@@ -325,7 +325,7 @@ pub fn classify_bill<'bill, 'line>(
         .map_err(|_| SharedCostError::AllocationFailure)?;
     for contribution in ledger.contributions() {
         let key = contribution.key();
-        let state = matching_state(key, &assignment_index);
+        let state = matching_state(&key, &assignment_index);
         let class = decision::classify(state);
         let amount = contribution.amount();
         let index = match pending_slot(&pending, amount.currency()) {
@@ -362,7 +362,7 @@ fn ownership_index<'a>(
         return Err(SharedCostError::TooManyAssignments);
     }
     let mut index = crate::try_vec_exact(assignments.len(), SharedCostError::AllocationFailure)?;
-    index.extend(assignments.iter().copied().map(AssignmentIndexEntry::new));
+    index.extend(assignments.iter().map(AssignmentIndexEntry::new));
     index.sort_unstable_by(AssignmentIndexEntry::compare_scope);
     index.dedup_by(|later, earlier| {
         if later.compare_scope(earlier).is_eq() {
@@ -378,7 +378,7 @@ fn ownership_index<'a>(
     Ok(index)
 }
 
-fn matching_state(key: BillKey<'_>, index: &[AssignmentIndexEntry<'_>]) -> OwnershipState {
+fn matching_state(key: &BillKey<'_>, index: &[AssignmentIndexEntry<'_>]) -> OwnershipState {
     index
         .binary_search_by(|entry| entry.compare_bill_key(key))
         .ok()

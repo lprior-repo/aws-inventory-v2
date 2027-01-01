@@ -162,7 +162,7 @@ pub struct RdsSavingsCandidate<'a> {
 
 fn observation_binding_error(
     check: CheckId,
-    finding: FindingView<'_>,
+    finding: &FindingView<'_>,
     evidence: &WorkloadEvidence,
 ) -> Option<NotAssessedReason> {
     let provenance = finding.finding().selected_provenance();
@@ -186,7 +186,7 @@ fn observation_binding_error(
     )
 }
 
-fn deployed_scope_matches(finding: FindingView<'_>, deployed: &DeployedRdsEvidence<'_>) -> bool {
+fn deployed_scope_matches(finding: &FindingView<'_>, deployed: &DeployedRdsEvidence<'_>) -> bool {
     let Some(expected) = deployed.dependency_scope else {
         return false;
     };
@@ -196,7 +196,7 @@ fn deployed_scope_matches(finding: FindingView<'_>, deployed: &DeployedRdsEviden
     )
 }
 
-fn dimensions_match_deployed(query: RdsRateQuery<'_>, deployed: &[(&str, &str)]) -> bool {
+fn dimensions_match_deployed(query: &RdsRateQuery<'_>, deployed: &[(&str, &str)]) -> bool {
     query.dimensions.len() == deployed.len()
         && query.dimensions.iter().all(|(key, value)| {
             deployed
@@ -207,7 +207,7 @@ fn dimensions_match_deployed(query: RdsRateQuery<'_>, deployed: &[(&str, &str)])
         })
 }
 
-fn query_is_bound_to_resource(query: RdsRateQuery<'_>, resource: &ResourceKey) -> bool {
+fn query_is_bound_to_resource(query: &RdsRateQuery<'_>, resource: &ResourceKey) -> bool {
     query
         .dimensions
         .iter()
@@ -309,7 +309,7 @@ fn monthly_amount_text(amount: i128) -> Result<String, SavingsProjectionError> {
     Ok(text)
 }
 
-fn current_price_instant(finding: FindingView<'_>) -> Option<(PriceDate, PriceInstant)> {
+fn current_price_instant(finding: &FindingView<'_>) -> Option<(PriceDate, PriceInstant)> {
     let seconds = i64::try_from(finding.finding().envelope().observed_at_ms() / 1_000).ok()?;
     let observed = time::OffsetDateTime::from_unix_timestamp(seconds).ok()?;
     let date = PriceDate::new(
@@ -364,7 +364,17 @@ pub fn project_deployed_savings_row(
     index: &PriceIndex,
     query: RdsRateQuery<'_>,
 ) -> Result<String, SavingsProjectionError> {
-    let amount = priced_amount(check, view, safe_report, finding, deployed, index, query)?;
+    let amount = priced_amount(
+        view,
+        safe_report,
+        &DeployedSavingsRow {
+            check,
+            finding,
+            evidence: deployed,
+            index,
+            query,
+        },
+    )?;
     Ok(encode_monthly_usd(
         view,
         safe_report,
@@ -372,15 +382,14 @@ pub fn project_deployed_savings_row(
     )?)
 }
 
-fn priced_amount(
-    check: CheckId,
+fn verify_deployment(
     view: &AssessmentView<'_>,
     safe_report: &ShareSafeReport<'_>,
-    finding: FindingView<'_>,
-    deployed: DeployedRdsEvidence<'_>,
-    index: &PriceIndex,
-    query: RdsRateQuery<'_>,
-) -> Result<String, SavingsProjectionError> {
+    row: &DeployedSavingsRow<'_>,
+) -> Result<(), SavingsProjectionError> {
+    let check = row.check;
+    let finding = &row.finding;
+    let deployed = &row.evidence;
     let policy = super::policy_rule_for(check);
     if deployed.aws_source != Some(policy.aws_source.as_bytes())
         || finding.finding().evidence_source() != policy.aws_source.as_bytes()
@@ -389,12 +398,12 @@ fn priced_amount(
             Classification::NotAssessed(NotAssessedReason::MissingAwsSource),
         ));
     }
-    if !deployed_scope_matches(finding, &deployed) {
+    if !deployed_scope_matches(finding, deployed) {
         return Err(SavingsProjectionError::NotPriced(
             Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
         ));
     }
-    let Some(report_local_id) = current_finding_ordinal(view, finding) else {
+    let Some(report_local_id) = current_finding_ordinal(view, *finding) else {
         return Err(SavingsProjectionError::NotCurrentFinding);
     };
     if !safe_report.finding_matches(
@@ -405,7 +414,7 @@ fn priced_amount(
     ) {
         return Err(SavingsProjectionError::NotCurrentFinding);
     }
-    let (expected_kind, expected_workload, _, expected_unit) = check_kind(check);
+    let (expected_kind, expected_workload, _, _) = check_kind(check);
     if finding.finding().rule_id() != check.finding_rule_id()
         || finding.resource().kind.as_str() != expected_kind
         || finding.finding().subject_key() != finding.resource().id.as_str().as_bytes()
@@ -415,6 +424,14 @@ fn priced_amount(
     {
         return Err(SavingsProjectionError::FindingRuleMismatch);
     }
+    Ok(())
+}
+
+fn verified_excess(row: &DeployedSavingsRow<'_>) -> Result<i128, SavingsProjectionError> {
+    let check = row.check;
+    let finding = &row.finding;
+    let deployed = &row.evidence;
+    let policy = super::policy_rule_for(check);
     let (Some(observed), Some(configured)) = (
         deployed.evidence.observed_utilization,
         deployed.evidence.configured_capacity,
@@ -457,6 +474,16 @@ fn priced_amount(
             },
         ));
     }
+    Ok(excess_units)
+}
+
+fn verified_price_instant(
+    row: &DeployedSavingsRow<'_>,
+) -> Result<(PriceDate, PriceInstant), SavingsProjectionError> {
+    let finding = &row.finding;
+    let deployed = &row.evidence;
+    let query = &row.query;
+    let index = row.index;
     let Some(product_dimensions) = deployed.product_dimensions else {
         return Err(SavingsProjectionError::NotPriced(
             Classification::NotAssessed(NotAssessedReason::MissingSavingsRate),
@@ -496,6 +523,16 @@ fn priced_amount(
             Classification::NotAssessed(NotAssessedReason::MissingSavingsRate),
         ));
     }
+    Ok((observed_date, at))
+}
+
+fn resolve_binding(row: &DeployedSavingsRow<'_>) -> Result<RateBinding, SavingsProjectionError> {
+    let check = row.check;
+    let finding = &row.finding;
+    let query = &row.query;
+    let index = row.index;
+    let (_, _, _, expected_unit) = check_kind(check);
+    let (observed_date, at) = verified_price_instant(row)?;
     let Some(offer) = index.sku(query.sku, query.dimensions) else {
         return Err(SavingsProjectionError::NotPriced(
             Classification::NotAssessed(NotAssessedReason::MissingSavingsRate),
@@ -523,7 +560,7 @@ fn priced_amount(
     };
     let rate_date = rate.effective_interval().starts_on();
     if rate_date > observed_date
-        || !crate::waste::priced_consumer::date_is_current_for_finding(finding, rate_date)
+        || !crate::waste::priced_consumer::date_is_current_for_finding(*finding, rate_date)
     {
         return Err(SavingsProjectionError::NotPriced(
             Classification::NotAssessed(NotAssessedReason::MissingSavingsRate),
@@ -531,7 +568,7 @@ fn priced_amount(
     }
     let sku_digest = *blake3::hash(offer.sku().as_bytes()).as_bytes();
     let dimension_digest = digest_dimensions(offer.dimensions())?;
-    let binding = RateBinding {
+    Ok(RateBinding {
         check,
         resource_digest: *finding.resource().digest().as_bytes(),
         stable_id: *finding.stable_id().as_bytes(),
@@ -552,7 +589,22 @@ fn priced_amount(
         source_sha256: *index.source_sha256(),
         exact_amount_scaled: 0,
         unit_price,
-    };
+    })
+}
+
+fn priced_amount(
+    view: &AssessmentView<'_>,
+    safe_report: &ShareSafeReport<'_>,
+    row: &DeployedSavingsRow<'_>,
+) -> Result<String, SavingsProjectionError> {
+    let check = row.check;
+    let finding = &row.finding;
+    let deployed = &row.evidence;
+    verify_deployment(view, safe_report, row)?;
+    let excess_units = verified_excess(row)?;
+    let binding = resolve_binding(row)?;
+    let sku_digest = binding.sku_digest;
+    let dimension_digest = binding.dimension_digest;
     let Some(present_rate) = SavingsRate::from_rds_binding(binding, excess_units) else {
         return Err(SavingsProjectionError::NotPriced(
             Classification::NotAssessed(NotAssessedReason::UnboundWorkloadEvidence),
@@ -583,7 +635,7 @@ fn priced_amount(
     };
     if !present_rate.is_bound_to(
         check,
-        finding,
+        *finding,
         Some(next_excess_units),
         Some(sku_digest),
         Some(dimension_digest),
@@ -607,7 +659,7 @@ fn same_row(left: &DeployedSavingsRow<'_>, right: &DeployedSavingsRow<'_>) -> bo
 fn presentation_contains_finding(
     presentation: &ReportPresentation,
     safe_report: &ShareSafeReport<'_>,
-    finding: FindingView<'_>,
+    finding: &FindingView<'_>,
     report_local_id: u32,
 ) -> bool {
     presentation.sections().iter().any(|section| {
@@ -640,6 +692,121 @@ fn presentation_contains_finding(
     })
 }
 
+struct CandidateResults<'a> {
+    priced_findings: Vec<PricedRdsFinding>,
+    unpriced_findings: Vec<UnpricedRdsFinding>,
+    priced_candidates: Vec<RdsSavingsCandidate<'a>>,
+    no_economic_claims: Vec<RdsNoEconomicClaim>,
+}
+
+impl<'a> CandidateResults<'a> {
+    fn record(
+        &mut self,
+        candidate: &RdsSavingsCandidate<'a>,
+        amount: Result<String, SavingsProjectionError>,
+    ) -> Result<(), SavingsProjectionError> {
+        let finding_id = candidate.finding.stable_id();
+        let entry = candidate.finding.finding();
+        let evidence_reference = entry.selected_provenance().evidence_reference();
+        let period = entry.period();
+        match amount {
+            Ok(_) => {
+                self.priced_candidates.push(*candidate);
+                self.priced_findings.push(PricedRdsFinding {
+                    check: candidate.check,
+                    finding_id,
+                    evidence_reference,
+                    period,
+                    resource_digest: *candidate.finding.resource().digest().as_bytes(),
+                });
+            }
+            Err(SavingsProjectionError::NotPriced(Classification::BelowThreshold { .. }))
+            | Err(SavingsProjectionError::NotPriced(Classification::Protected)) => {
+                self.no_economic_claims.push(RdsNoEconomicClaim {
+                    check: candidate.check,
+                    finding_id,
+                    evidence_reference,
+                    period,
+                    reason: NoEconomicClaimReason::NoVerifiedOpportunity,
+                });
+            }
+            Err(SavingsProjectionError::NotPriced(Classification::NotAssessed(reason))) => {
+                self.no_economic_claims.push(RdsNoEconomicClaim {
+                    check: candidate.check,
+                    finding_id,
+                    evidence_reference,
+                    period,
+                    reason: if reason == NotAssessedReason::MissingSavingsRate {
+                        NoEconomicClaimReason::MissingPriceQuote
+                    } else {
+                        NoEconomicClaimReason::NoVerifiedOpportunity
+                    },
+                });
+                self.unpriced_findings.push(UnpricedRdsFinding {
+                    check: candidate.check,
+                    finding_id,
+                    evidence_reference,
+                    period,
+                    reason,
+                });
+            }
+            Err(error) => return Err(error),
+        }
+        Ok(())
+    }
+
+    fn allocate(count: usize) -> Result<Self, SavingsProjectionError> {
+        let priced_findings = crate::try_vec_exact(count, SavingsProjectionError::Allocation)?;
+        let unpriced_findings = crate::try_vec_exact(count, SavingsProjectionError::Allocation)?;
+        let priced_candidates = crate::try_vec_exact(count, SavingsProjectionError::Allocation)?;
+        let no_economic_claims = crate::try_vec_exact(count, SavingsProjectionError::Allocation)?;
+        Ok(CandidateResults {
+            priced_findings,
+            unpriced_findings,
+            priced_candidates,
+            no_economic_claims,
+        })
+    }
+}
+
+fn price_candidates<'a>(
+    view: &AssessmentView<'_>,
+    safe_report: &ShareSafeReport<'_>,
+    index: &PriceIndex,
+    candidates: &[RdsSavingsCandidate<'a>],
+) -> Result<CandidateResults<'a>, SavingsProjectionError> {
+    let mut results = CandidateResults::allocate(candidates.len())?;
+    let mut seen = crate::waste::live_consumer::FirstSeen::try_new(
+        candidates.len(),
+        SavingsProjectionError::Allocation,
+    )?;
+    for candidate in candidates {
+        let identity = (
+            candidate.check.as_str(),
+            *candidate.finding.resource().digest().as_bytes(),
+        );
+        if let Some(previous) = seen.prior(identity, candidate) {
+            if candidate.check == previous.check
+                && candidate.finding == previous.finding
+                && candidate.evidence == previous.evidence
+                && candidate.query == previous.query
+            {
+                continue;
+            }
+            return Err(SavingsProjectionError::DuplicateBinding);
+        }
+        let row = DeployedSavingsRow {
+            check: candidate.check,
+            finding: candidate.finding,
+            evidence: candidate.evidence,
+            index,
+            query: candidate.query,
+        };
+        results.record(candidate, priced_amount(view, safe_report, &row))?;
+    }
+    Ok(results)
+}
+
 pub fn compose_report_with_rds_savings<'data>(
     view: &AssessmentView<'data>,
     template: &Template,
@@ -661,118 +828,18 @@ pub fn compose_report_with_rds_savings<'data>(
         if !presentation_contains_finding(
             &presentation,
             &safe_report,
-            candidate.finding,
+            &candidate.finding,
             report_local_id,
         ) {
             return Err(SavingsProjectionError::NotCurrentFinding);
         }
     }
-    let mut priced_findings =
-        crate::try_vec_exact(candidates.len(), SavingsProjectionError::Allocation)?;
-    let mut unpriced_findings =
-        crate::try_vec_exact(candidates.len(), SavingsProjectionError::Allocation)?;
-    let mut priced_candidates =
-        crate::try_vec_exact(candidates.len(), SavingsProjectionError::Allocation)?;
-    let mut no_economic_claims =
-        crate::try_vec_exact(candidates.len(), SavingsProjectionError::Allocation)?;
-    let mut seen = crate::waste::live_consumer::FirstSeen::try_new(
-        candidates.len(),
-        SavingsProjectionError::Allocation,
-    )?;
-    for candidate in candidates {
-        let identity = (
-            candidate.check.as_str(),
-            *candidate.finding.resource().digest().as_bytes(),
-        );
-        if let Some(previous) = seen.prior(identity, candidate) {
-            if same_row(
-                &DeployedSavingsRow {
-                    check: candidate.check,
-                    finding: candidate.finding,
-                    evidence: candidate.evidence,
-                    index,
-                    query: candidate.query,
-                },
-                &DeployedSavingsRow {
-                    check: previous.check,
-                    finding: previous.finding,
-                    evidence: previous.evidence,
-                    index,
-                    query: previous.query,
-                },
-            ) {
-                continue;
-            }
-            return Err(SavingsProjectionError::DuplicateBinding);
-        }
-        match priced_amount(
-            candidate.check,
-            view,
-            &safe_report,
-            candidate.finding,
-            candidate.evidence,
-            index,
-            candidate.query,
-        ) {
-            Ok(_) => {
-                priced_candidates.push(*candidate);
-                priced_findings.push(PricedRdsFinding {
-                    check: candidate.check,
-                    finding_id: candidate.finding.stable_id(),
-                    evidence_reference: candidate
-                        .finding
-                        .finding()
-                        .selected_provenance()
-                        .evidence_reference(),
-                    period: candidate.finding.finding().period(),
-                    resource_digest: *candidate.finding.resource().digest().as_bytes(),
-                });
-            }
-            Err(SavingsProjectionError::NotPriced(Classification::BelowThreshold { .. }))
-            | Err(SavingsProjectionError::NotPriced(Classification::Protected)) => {
-                no_economic_claims.push(RdsNoEconomicClaim {
-                    check: candidate.check,
-                    finding_id: candidate.finding.stable_id(),
-                    evidence_reference: candidate
-                        .finding
-                        .finding()
-                        .selected_provenance()
-                        .evidence_reference(),
-                    period: candidate.finding.finding().period(),
-                    reason: NoEconomicClaimReason::NoVerifiedOpportunity,
-                });
-            }
-            Err(SavingsProjectionError::NotPriced(Classification::NotAssessed(reason))) => {
-                no_economic_claims.push(RdsNoEconomicClaim {
-                    check: candidate.check,
-                    finding_id: candidate.finding.stable_id(),
-                    evidence_reference: candidate
-                        .finding
-                        .finding()
-                        .selected_provenance()
-                        .evidence_reference(),
-                    period: candidate.finding.finding().period(),
-                    reason: if reason == NotAssessedReason::MissingSavingsRate {
-                        NoEconomicClaimReason::MissingPriceQuote
-                    } else {
-                        NoEconomicClaimReason::NoVerifiedOpportunity
-                    },
-                });
-                unpriced_findings.push(UnpricedRdsFinding {
-                    check: candidate.check,
-                    finding_id: candidate.finding.stable_id(),
-                    evidence_reference: candidate
-                        .finding
-                        .finding()
-                        .selected_provenance()
-                        .evidence_reference(),
-                    period: candidate.finding.finding().period(),
-                    reason,
-                });
-            }
-            Err(error) => return Err(error),
-        }
-    }
+    let CandidateResults {
+        priced_findings,
+        unpriced_findings,
+        priced_candidates,
+        no_economic_claims,
+    } = price_candidates(view, &safe_report, index, candidates)?;
     let savings_csv = project_report_savings(view, &safe_report, index, &priced_candidates)?;
     Ok(RdsReportOutput {
         presentation,
@@ -828,15 +895,7 @@ pub fn project_deployed_savings_batch(
             }
             return Err(SavingsProjectionError::DuplicateBinding);
         }
-        let amount = priced_amount(
-            row.check,
-            view,
-            safe_report,
-            row.finding,
-            row.evidence,
-            row.index,
-            row.query,
-        )?;
+        let amount = priced_amount(view, safe_report, row)?;
         priced.push((row.finding, Some(amount)));
     }
     Ok(encode_monthly_usd(view, safe_report, &priced)?)

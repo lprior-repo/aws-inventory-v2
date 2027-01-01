@@ -58,7 +58,13 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
     ) -> Result<Self, SweepError> {
         let checked = BootstrapCatalog::validate(catalog, config.catalog_loaded_ms)?;
         let transport = StandaloneTransport::new(config).await?;
-        Self::from_transport(checked, transport, credentials, control).await
+        Box::pin(Self::from_transport(
+            checked,
+            transport,
+            credentials,
+            control,
+        ))
+        .await
     }
 
     pub async fn from_transport(
@@ -92,7 +98,7 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
                     .map(inventory_core::catalog::runtime::CallablePlan::service_name),
             );
         let bootstrap = inner_resources.bootstrap(catalog, &config, credentials, &services);
-        let (account, regions) = bootstrap::standalone_discovery(&bootstrap).await?;
+        let (account, regions) = Box::pin(bootstrap::standalone_discovery(&bootstrap)).await?;
         if let Some(routes) = config.regional_emulators.as_ref() {
             routes
                 .validate_enabled_regions(&regions)

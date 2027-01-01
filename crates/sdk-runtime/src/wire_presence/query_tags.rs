@@ -55,7 +55,7 @@ pub(super) fn scan(body: &[u8]) -> Result<Evidence, Malformed> {
                 ElementEnd::Open => {}
                 ElementEnd::Empty => scan.end(None)?,
                 ElementEnd::Close(prefix, local) => {
-                    scan.end(Some((prefix.as_str(), local.as_str())))?;
+                    scan.end(Some(&(prefix.as_str(), local.as_str())))?;
                 }
             },
             Token::Attribute { local, value, .. }
@@ -156,13 +156,13 @@ impl<'a> Scan<'a> {
             return Ok(());
         };
         match frame.element {
-            Element::Field | Element::Truncated | Element::Marker if !text.is_empty() => {
-                if cdata || std::mem::replace(&mut frame.text_seen, true) {
-                    if matches!(frame.element, Element::Truncated | Element::Marker) {
-                        return Err(Malformed);
-                    }
-                    self.incomplete = true;
+            Element::Field | Element::Truncated | Element::Marker
+                if !text.is_empty() && (cdata || std::mem::replace(&mut frame.text_seen, true)) =>
+            {
+                if matches!(frame.element, Element::Truncated | Element::Marker) {
+                    return Err(Malformed);
                 }
+                self.incomplete = true;
             }
             Element::Tags | Element::Member { .. } if !text.trim_ascii().is_empty() => {
                 return Err(Malformed);
@@ -179,9 +179,9 @@ impl<'a> Scan<'a> {
         Ok(())
     }
 
-    fn end(&mut self, name: Option<(&str, &str)>) -> Result<(), Malformed> {
+    fn end(&mut self, name: Option<&(&str, &str)>) -> Result<(), Malformed> {
         let frame = self.path.pop().ok_or(Malformed)?;
-        if name.is_some_and(|item_name| item_name != (frame.prefix, frame.name)) {
+        if name.is_some_and(|item_name| *item_name != (frame.prefix, frame.name)) {
             return Err(Malformed);
         }
         if let Element::Member { key, value } = frame.element {

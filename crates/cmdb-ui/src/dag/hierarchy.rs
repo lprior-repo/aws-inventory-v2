@@ -108,7 +108,7 @@ impl Parent {
 }
 
 pub fn layout(input: HierarchyInput<'_>) -> Result<HierarchyLayout, LayoutError> {
-    let nodes = sorted_nodes(input)?;
+    let nodes = sorted_nodes(&input)?;
     let mut groups = buffer(nodes.len())?;
     let kinds = kind_groups(&nodes, &mut groups)?;
     let services = parent_groups(kinds, Parent::Service, &mut groups)?;
@@ -134,7 +134,7 @@ pub fn layout(input: HierarchyInput<'_>) -> Result<HierarchyLayout, LayoutError>
     Ok(HierarchyLayout { node_xy, groups })
 }
 
-fn sorted_nodes(input: HierarchyInput<'_>) -> Result<Vec<Node<'_>>, LayoutError> {
+fn sorted_nodes<'a>(input: &HierarchyInput<'a>) -> Result<Vec<Node<'a>>, LayoutError> {
     let count = input.node_kind.len();
     if count != input.node_account.len() || count != input.node_region.len() {
         return Err(LayoutError::LengthMismatch);

@@ -185,7 +185,7 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
         target: SweepTarget<'_>,
         control: crate::SweepControl,
     ) -> Result<AccountSweepSummary, SweepError> {
-        validate_target(&config, target)?;
+        validate_target(&config, &target)?;
         let runtime = collection::Resources::with_http_client(
             &config,
             credentials,
@@ -200,7 +200,7 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
             },
         )
         .await?;
-        self.run_resources(store, config, credentials, target, control, runtime)
+        self.run_resources(store, credentials, (&config, &target), (control, runtime))
             .await
     }
 
@@ -226,7 +226,7 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
         control: crate::SweepControl,
         (quota, cooperative_pages): (&AccountQuotaState, bool),
     ) -> Result<AccountSweepSummary, SweepError> {
-        validate_target(&config, target)?;
+        validate_target(&config, &target)?;
         let executor = quota.begin(target.account, &config)?;
         let mut runtime = collection::Resources::with_http_client(
             &config,
@@ -243,18 +243,16 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
         )
         .await?;
         runtime.cooperative_pages = cooperative_pages;
-        self.run_resources(store, config, credentials, target, control, runtime)
+        self.run_resources(store, credentials, (&config, &target), (control, runtime))
             .await
     }
 
     async fn run_resources<S: InventoryStore>(
         &self,
         store: &S,
-        config: SweepConfig,
         credentials: &impl CredentialSource,
-        target: SweepTarget<'_>,
-        control: crate::SweepControl,
-        mut runtime: collection::Resources,
+        (config, target): (&SweepConfig, &SweepTarget<'_>),
+        (control, mut runtime): (crate::SweepControl, collection::Resources),
     ) -> Result<AccountSweepSummary, SweepError> {
         runtime.executor = runtime.executor.with_cancellation_parent(&control.cancel);
         runtime.set_shutdown_grace(control.shutdown_grace);
@@ -263,10 +261,10 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
         let collection = Box::pin(collection::collect_shared(
             self,
             store,
-            &config,
+            config,
             credentials,
             &runtime,
-            target,
+            *target,
             &progress,
         ));
         let mut summary =
@@ -282,7 +280,7 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
     }
 }
 
-fn validate_target(config: &SweepConfig, target: SweepTarget<'_>) -> Result<(), SweepError> {
+fn validate_target(config: &SweepConfig, target: &SweepTarget<'_>) -> Result<(), SweepError> {
     if config.region.is_some() || config.resume {
         return Err(SweepError::InvalidConfig(
             "shared sweeps use SweepTarget for regions and resume policy",

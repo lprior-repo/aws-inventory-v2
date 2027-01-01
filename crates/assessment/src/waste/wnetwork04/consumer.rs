@@ -272,7 +272,7 @@ pub struct AcceleratorTraffic<'a> {
 
 #[cfg(not(inventory_verus))]
 fn accelerator_traffic_evidence(
-    traffic: AcceleratorTraffic<'_>,
+    traffic: &AcceleratorTraffic<'_>,
 ) -> Option<AcceleratorTrafficEvidence> {
     const ALL_SERIES: u32 = 0x0fff;
     let mut seen = 0u32;
@@ -288,8 +288,8 @@ fn accelerator_traffic_evidence(
             return None;
         }
         seen |= bit;
-        for day in series.daily_sums {
-            let sum = day?;
+        for day in &series.daily_sums {
+            let sum = (*day)?;
             observed |= sum > 0;
         }
     }
@@ -320,7 +320,7 @@ const TRAFFIC_DIMENSIONS: [TrafficDimension; 3] = [
 #[cfg(not(inventory_verus))]
 fn hash_accelerator_traffic(
     hasher: &mut blake3::Hasher,
-    traffic: AcceleratorTraffic<'_>,
+    traffic: &AcceleratorTraffic<'_>,
     evidence: AcceleratorTrafficEvidence,
 ) {
     hash_bytes(hasher, b"accelerator-traffic\0");
@@ -339,13 +339,10 @@ fn hash_accelerator_traffic(
             {
                 hasher.update(&metric.index().to_le_bytes());
                 hasher.update(&dimension.index().to_le_bytes());
-                for day in series.daily_sums {
-                    if let Some(sum) = day {
-                        hasher.update(&[1]);
-                        hasher.update(&sum.to_le_bytes());
-                    } else {
-                        hasher.update(&[0]);
-                    }
+                for day in &series.daily_sums {
+                    hasher.update(&[u8::from(day.is_some())]);
+                    let Some(sum) = day else { continue };
+                    hasher.update(&sum.to_le_bytes());
                 }
             }
         }
@@ -396,15 +393,13 @@ struct SourceSpec {
 
 #[cfg(not(inventory_verus))]
 fn records_have_complete_endpoint_group_scopes(
-    subject: Subject<'_>,
-    records: Option<&[Observation]>,
-    accelerator_arn_field: Option<FieldId>,
-    listener_arn_field: Option<FieldId>,
+    subject: &Subject<'_>,
+    resolved_records: &[Observation],
+    fields: &ObservationRecordFields,
     scopes: &[ScopeOutcomeEvidence<'_>],
 ) -> Option<()> {
-    let resolved_records = records?;
-    let resolved_accelerator_arn_field = accelerator_arn_field?;
-    let resolved_listener_arn_field = listener_arn_field?;
+    let resolved_accelerator_arn_field = fields.accelerator_arn_field?;
+    let resolved_listener_arn_field = fields.listener_arn_field?;
     let mut listener_count = 0usize;
     let mut subject_listener_present = false;
 
@@ -414,58 +409,14 @@ fn records_have_complete_endpoint_group_scopes(
             && key.region.as_str() == subject.region
             && key.kind.as_str() == "AWS::GlobalAccelerator::Listener"
     }) {
-        let Some(ValueRef::Text(accelerator_arn)) = listener
-            .record()
-            .root()
-            .get_field(resolved_accelerator_arn_field)
-            .ok()
-            .flatten()
-        else {
-            return None;
-        };
+        let accelerator_arn = association_text(listener, resolved_accelerator_arn_field)?;
         if accelerator_arn != subject.resource_id {
             continue;
         }
         listener_count = listener_count.checked_add(1)?;
         let listener_id = listener.key().id.as_str();
         subject_listener_present |= subject.related.listener_id == Some(listener_id);
-        let mut matching_scope = None;
-        let mut matching_count = 0usize;
-        for evidence in scopes {
-            let scope = evidence.scope();
-            if scope.operation().as_str() == "ListEndpointGroups"
-                && scope.service().as_str() == "global-accelerator"
-                && scope.parent().is_some_and(|parent| {
-                    parent.account.as_str() == subject.account
-                        && parent.region.as_str() == subject.region
-                        && parent.kind.as_str() == "AWS::GlobalAccelerator::Listener"
-                        && parent.id.as_str() == listener_id
-                })
-            {
-                matching_scope = Some(evidence);
-                matching_count = matching_count.saturating_add(1);
-            }
-        }
-        if matching_count != 1 {
-            return None;
-        }
-        let evidence = matching_scope?;
-        let scope = evidence.scope();
-        let context = scope.context()?;
-        if scope.account().as_str() != subject.account
-            || scope.region().as_str() != subject.region
-            || scope.service().as_str() != "global-accelerator"
-            || scope.parent().is_none_or(|parent| {
-                parent.account.as_str() != subject.account
-                    || parent.region.as_str() != subject.region
-                    || parent.kind.as_str() != "AWS::GlobalAccelerator::Listener"
-                    || parent.id.as_str() != listener_id
-            })
-            || evidence.outcome() != ScopeOutcome::Complete
-            || evidence.evidence_source() != context.as_bytes()
-        {
-            return None;
-        }
+        ObservationEvidence::validate_listener_scope(subject, listener_id, scopes)?;
     }
 
     let child_scope_count = scopes
@@ -478,60 +429,12 @@ fn records_have_complete_endpoint_group_scopes(
         return None;
     }
 
-    let mut subject_endpoint_group_present = false;
-    for endpoint_group in resolved_records.iter().filter(|record| {
-        let key = record.key();
-        key.account.as_str() == subject.account
-            && key.region.as_str() == subject.region
-            && key.kind.as_str() == "AWS::GlobalAccelerator::EndpointGroup"
-    }) {
-        let Some(ValueRef::Text(listener_arn)) = endpoint_group
-            .record()
-            .root()
-            .get_field(resolved_listener_arn_field)
-            .ok()
-            .flatten()
-        else {
-            return None;
-        };
-        let mut belongs_to_accelerator = false;
-        let mut listener_record_present = false;
-        for listener in resolved_records.iter().filter(|record| {
-            let key = record.key();
-            key.account.as_str() == subject.account
-                && key.region.as_str() == subject.region
-                && key.kind.as_str() == "AWS::GlobalAccelerator::Listener"
-                && key.id.as_str() == listener_arn
-        }) {
-            listener_record_present = true;
-            let Some(ValueRef::Text(accelerator_arn)) = listener
-                .record()
-                .root()
-                .get_field(resolved_accelerator_arn_field)
-                .ok()
-                .flatten()
-            else {
-                return None;
-            };
-            belongs_to_accelerator |= accelerator_arn == subject.resource_id;
-        }
-        if !listener_record_present {
-            return None;
-        }
-        if belongs_to_accelerator
-            && subject
-                .related
-                .listener_id
-                .is_none_or(|listener_id| listener_id == listener_arn)
-        {
-            subject_endpoint_group_present |=
-                subject.related.endpoint_group_id == Some(endpoint_group.key().id.as_str());
-        }
-    }
-    if subject.related.endpoint_group_id.is_some() && !subject_endpoint_group_present {
-        return None;
-    }
-    Some(())
+    ObservationEvidence::validate_endpoint_groups(
+        subject,
+        resolved_records,
+        resolved_accelerator_arn_field,
+        resolved_listener_arn_field,
+    )
 }
 
 #[cfg(not(inventory_verus))]
@@ -611,13 +514,12 @@ fn association_text(record: &Observation, field: FieldId) -> Option<&str> {
 
 #[cfg(not(inventory_verus))]
 fn firewall_attachment_from_records(
-    subject: Subject<'_>,
+    subject: &Subject<'_>,
     scope: ScopeState,
     records: &[Observation],
-    firewall_arn_field: FieldId,
-    vpc_endpoint_id_field: FieldId,
-    route_table_fields: Option<RouteTableFields>,
+    fields: &ObservationRecordFields,
 ) -> Option<AttachmentState> {
+    let (firewall_arn_field, vpc_endpoint_id_field) = fields.association_fields?;
     if scope != ScopeState::Complete {
         return None;
     }
@@ -651,14 +553,19 @@ fn firewall_attachment_from_records(
     if associated {
         return Some(AttachmentState::Attached);
     }
-    route_attachment(subject, records, route_table_fields, endpoint_id)
+    route_attachment(
+        subject,
+        records,
+        fields.route_table_fields.as_ref(),
+        endpoint_id,
+    )
 }
 
 #[cfg(not(inventory_verus))]
 fn route_attachment(
-    subject: Subject<'_>,
+    subject: &Subject<'_>,
     records: &[Observation],
-    fields: Option<RouteTableFields>,
+    fields: Option<&RouteTableFields>,
     endpoint_id: &str,
 ) -> Option<AttachmentState> {
     let mut route_tables = records
@@ -710,7 +617,7 @@ fn route_attachment(
     })
 }
 
-fn parent_id<'a>(subject: Subject<'a>, parent: ParentIdentity) -> Option<&'a str> {
+fn parent_id<'a>(subject: &Subject<'a>, parent: ParentIdentity) -> Option<&'a str> {
     match parent {
         ParentIdentity::Subject => Some(subject.resource_id),
         ParentIdentity::Firewall => subject.related.firewall_id,
@@ -721,7 +628,7 @@ fn parent_id<'a>(subject: Subject<'a>, parent: ParentIdentity) -> Option<&'a str
 }
 
 #[cfg(not(inventory_verus))]
-fn parent_is_valid(subject: Subject<'_>, spec: SourceSpec, parent: Option<&ResourceKey>) -> bool {
+fn parent_is_valid(subject: &Subject<'_>, spec: &SourceSpec, parent: Option<&ResourceKey>) -> bool {
     if matches!(spec.parent, ParentIdentity::Regional) {
         return parent.is_none();
     }
@@ -745,7 +652,7 @@ pub const fn required_source_mask(check_id: CheckId) -> u8 {
     }
 }
 
-const fn scope_source_mask_for_subject(check_id: CheckId, subject: Subject<'_>) -> u8 {
+const fn scope_source_mask_for_subject(check_id: CheckId, subject: &Subject<'_>) -> u8 {
     match check_id {
         CheckId::Accelerator if subject.related.listener_id.is_none() => 7,
         CheckId::Accelerator | CheckId::FirewallEndpoint => 15,
@@ -754,21 +661,21 @@ const fn scope_source_mask_for_subject(check_id: CheckId, subject: Subject<'_>) 
 
 #[must_use]
 pub const fn required_source_mask_for_subject(check_id: CheckId, subject: Subject<'_>) -> u8 {
-    let scope = scope_source_mask_for_subject(check_id, subject);
+    let scope = scope_source_mask_for_subject(check_id, &subject);
     match check_id {
         CheckId::Accelerator => scope | CLOUDWATCH_TRAFFIC_BIT,
         CheckId::FirewallEndpoint => scope,
     }
 }
 
-fn expected_source_mask(check_id: CheckId, subject: Option<Subject<'_>>) -> u8 {
+fn expected_source_mask(check_id: CheckId, subject: Option<&Subject<'_>>) -> u8 {
     match subject {
-        Some(present_subject) => required_source_mask_for_subject(check_id, present_subject),
+        Some(present_subject) => required_source_mask_for_subject(check_id, *present_subject),
         None => required_source_mask(check_id),
     }
 }
 
-fn sources_for_subject(check_id: CheckId, subject: Subject<'_>) -> &'static [&'static str] {
+fn sources_for_subject(check_id: CheckId, subject: &Subject<'_>) -> &'static [&'static str] {
     match check_id {
         CheckId::Accelerator if subject.related.listener_id.is_none() => &[
             "global-accelerator:ListAccelerators",
@@ -797,20 +704,7 @@ impl<'a> ObservationEvidence<'a> {
         interval: Interval,
         scopes: &[ScopeOutcomeEvidence<'_>],
     ) -> Self {
-        Self::from_scopes_inner(
-            check_id,
-            subject,
-            interval,
-            scopes,
-            None,
-            ObservationRecordFields {
-                association_fields: None,
-                accelerator_arn_field: None,
-                listener_arn_field: None,
-                route_table_fields: None,
-            },
-            None,
-        )
+        Self::from_scopes_inner(check_id, &subject, interval, scopes, None)
     }
 
     #[must_use]
@@ -825,139 +719,209 @@ impl<'a> ObservationEvidence<'a> {
     ) -> Self {
         Self::from_scopes_inner(
             check_id,
-            subject,
+            &subject,
             interval,
             scopes,
-            Some(records),
-            record_fields,
-            accelerator_traffic,
+            Some((records, &record_fields, accelerator_traffic.as_ref())),
         )
+    }
+
+    fn validate_endpoint_groups(
+        subject: &Subject<'_>,
+        resolved_records: &[Observation],
+        resolved_accelerator_arn_field: FieldId,
+        resolved_listener_arn_field: FieldId,
+    ) -> Option<()> {
+        let mut subject_endpoint_group_present = false;
+        for endpoint_group in resolved_records.iter().filter(|record| {
+            let key = record.key();
+            key.account.as_str() == subject.account
+                && key.region.as_str() == subject.region
+                && key.kind.as_str() == "AWS::GlobalAccelerator::EndpointGroup"
+        }) {
+            let listener_arn = association_text(endpoint_group, resolved_listener_arn_field)?;
+            let mut belongs_to_accelerator = false;
+            let mut listener_record_present = false;
+            for listener in resolved_records.iter().filter(|record| {
+                let key = record.key();
+                key.account.as_str() == subject.account
+                    && key.region.as_str() == subject.region
+                    && key.kind.as_str() == "AWS::GlobalAccelerator::Listener"
+                    && key.id.as_str() == listener_arn
+            }) {
+                listener_record_present = true;
+                let accelerator_arn = association_text(listener, resolved_accelerator_arn_field)?;
+                belongs_to_accelerator |= accelerator_arn == subject.resource_id;
+            }
+            if !listener_record_present {
+                return None;
+            }
+            if belongs_to_accelerator
+                && subject
+                    .related
+                    .listener_id
+                    .is_none_or(|listener_id| listener_id == listener_arn)
+            {
+                subject_endpoint_group_present |=
+                    subject.related.endpoint_group_id == Some(endpoint_group.key().id.as_str());
+            }
+        }
+        if subject.related.endpoint_group_id.is_some() && !subject_endpoint_group_present {
+            return None;
+        }
+        Some(())
+    }
+
+    fn validate_listener_scope(
+        subject: &Subject<'_>,
+        listener_id: &str,
+        scopes: &[ScopeOutcomeEvidence<'_>],
+    ) -> Option<()> {
+        let mut matching_scope = None;
+        let mut matching_count = 0usize;
+        for evidence in scopes {
+            let scope = evidence.scope();
+            if scope.operation().as_str() == "ListEndpointGroups"
+                && scope.service().as_str() == "global-accelerator"
+                && scope.parent().is_some_and(|parent| {
+                    parent.account.as_str() == subject.account
+                        && parent.region.as_str() == subject.region
+                        && parent.kind.as_str() == "AWS::GlobalAccelerator::Listener"
+                        && parent.id.as_str() == listener_id
+                })
+            {
+                matching_scope = Some(evidence);
+                matching_count = matching_count.saturating_add(1);
+            }
+        }
+        if matching_count != 1 {
+            return None;
+        }
+        let evidence = matching_scope?;
+        let scope = evidence.scope();
+        let context = scope.context()?;
+        if scope.account().as_str() != subject.account
+            || scope.region().as_str() != subject.region
+            || scope.service().as_str() != "global-accelerator"
+            || scope.parent().is_none_or(|parent| {
+                parent.account.as_str() != subject.account
+                    || parent.region.as_str() != subject.region
+                    || parent.kind.as_str() != "AWS::GlobalAccelerator::Listener"
+                    || parent.id.as_str() != listener_id
+            })
+            || evidence.outcome() != ScopeOutcome::Complete
+            || evidence.evidence_source() != context.as_bytes()
+        {
+            return None;
+        }
+        Some(())
+    }
+
+    fn validate_traffic<'r, 'data>(
+        subject: &Subject<'_>,
+        interval: Interval,
+        scopes: &[ScopeOutcomeEvidence<'_>],
+        scope_state: ScopeState,
+        inputs: Option<(
+            &[Observation],
+            &ObservationRecordFields,
+            Option<&'r AcceleratorTraffic<'data>>,
+        )>,
+    ) -> Result<(&'r AcceleratorTraffic<'data>, AcceleratorTrafficEvidence), ObservationRejection>
+    {
+        let (records, fields, sample) = inputs.ok_or(ObservationRejection::MissingScope)?;
+        records_have_complete_endpoint_group_scopes(subject, records, fields, scopes)
+            .ok_or(ObservationRejection::MissingScope)?;
+        let traffic = sample.ok_or(ObservationRejection::MissingScope)?;
+        if traffic.accelerator_id != subject.resource_id || traffic.interval != interval {
+            return Err(ObservationRejection::InvalidSource);
+        }
+        let evidence =
+            accelerator_traffic_evidence(traffic).ok_or(ObservationRejection::MissingScope)?;
+        if scope_state != ScopeState::Complete {
+            return Err(ObservationRejection::MissingScope);
+        }
+        Ok((traffic, evidence))
     }
 
     fn from_scopes_inner(
         check_id: CheckId,
-        subject: Subject<'a>,
+        subject: &Subject<'a>,
         interval: Interval,
         scopes: &[ScopeOutcomeEvidence<'_>],
-        records: Option<&[Observation]>,
-        record_fields: ObservationRecordFields,
-        traffic: Option<AcceleratorTraffic<'_>>,
+        inputs: Option<(
+            &[Observation],
+            &ObservationRecordFields,
+            Option<&AcceleratorTraffic<'_>>,
+        )>,
     ) -> Self {
         let policy = policy(check_id);
         if !valid_absolute_interval(policy, interval) {
             return Self::Rejected(ObservationRejection::InvalidInterval);
         }
-        if !related_path_valid(check_id, subject) {
+        if !related_path_valid(check_id, *subject) {
             return Self::Rejected(ObservationRejection::InvalidSource);
         }
         let required_sources = sources_for_subject(check_id, subject);
-        let expected = scope_source_mask_for_subject(check_id, subject);
-        let mut seen = 0u8;
-        let mut scope_state = ScopeState::Complete;
-        let mut evidence_by_bit = [None; 8];
-        for (index, evidence) in scopes.iter().enumerate() {
-            let scope = evidence.scope();
-            let Some(spec) = source_spec(
-                check_id,
-                scope.service().as_str(),
-                scope.operation().as_str(),
-            ) else {
-                return Self::Rejected(ObservationRejection::InvalidSource);
-            };
-            if scope.account().as_str() != subject.account
-                || scope.region().as_str() != subject.region
-                || scope.service().as_str() != spec.service
-            {
-                return Self::Rejected(ObservationRejection::InvalidSource);
-            }
-            if !parent_is_valid(subject, spec, scope.parent()) {
-                return Self::Rejected(ObservationRejection::InvalidSource);
-            }
-            if expected & spec.bit == 0 || seen & spec.bit != 0 {
-                return Self::Rejected(ObservationRejection::InvalidSource);
-            }
-            let Some(context) = scope.context() else {
-                return Self::Rejected(ObservationRejection::InvalidProvenance);
-            };
-            if evidence.evidence_source().len() != 32
-                || evidence.evidence_source() != &context.as_bytes()[..]
-            {
-                return Self::Rejected(ObservationRejection::InvalidProvenance);
-            }
-            let Some(slot) = usize::try_from(spec.bit.trailing_zeros())
-                .ok()
-                .and_then(|bit| evidence_by_bit.get_mut(bit))
-            else {
-                return Self::Rejected(ObservationRejection::InvalidSource);
-            };
-            *slot = Some(index);
-            match evidence.outcome() {
-                ScopeOutcome::Complete => {}
-                ScopeOutcome::Partial => {
-                    if scope_state == ScopeState::Complete {
-                        scope_state = ScopeState::Partial;
-                    }
+        let (scope_state, evidence_by_bit) = match Self::validate_scopes(check_id, subject, scopes)
+        {
+            Ok(validated) => validated,
+            Err(reason) => return Self::Rejected(reason),
+        };
+        let (accelerator_traffic, observed_attachment) = match check_id {
+            CheckId::Accelerator => {
+                match Self::validate_traffic(subject, interval, scopes, scope_state, inputs) {
+                    Ok(traffic) => (Some(traffic), None),
+                    Err(reason) => return Self::Rejected(reason),
                 }
-                _ => scope_state = ScopeState::Unknown,
             }
-            seen |= spec.bit;
-        }
-        if seen != expected {
-            return Self::Rejected(ObservationRejection::MissingSource);
-        }
-        let accelerator_traffic = if check_id == CheckId::Accelerator {
-            if records_have_complete_endpoint_group_scopes(
-                subject,
-                records,
-                record_fields.accelerator_arn_field,
-                record_fields.listener_arn_field,
-                scopes,
-            )
-            .is_none()
-            {
-                return Self::Rejected(ObservationRejection::MissingScope);
-            }
-            let Some(present_traffic) = traffic else {
-                return Self::Rejected(ObservationRejection::MissingScope);
-            };
-            if present_traffic.accelerator_id != subject.resource_id
-                || present_traffic.interval != interval
-            {
-                return Self::Rejected(ObservationRejection::InvalidSource);
-            }
-            let Some(evidence) = accelerator_traffic_evidence(present_traffic) else {
-                return Self::Rejected(ObservationRejection::MissingScope);
-            };
-            Some((present_traffic, evidence))
-        } else {
-            None
+            CheckId::FirewallEndpoint => (
+                None,
+                inputs.and_then(|(records, fields, _)| {
+                    firewall_attachment_from_records(subject, scope_state, records, fields)
+                }),
+            ),
         };
-        if check_id == CheckId::Accelerator && scope_state != ScopeState::Complete {
-            return Self::Rejected(ObservationRejection::MissingScope);
+        let mut hasher = Self::observation_hasher(
+            check_id,
+            subject,
+            interval,
+            accelerator_traffic,
+            observed_attachment,
+        );
+        if let Err(reason) = Self::hash_sources(
+            &mut hasher,
+            check_id,
+            required_sources,
+            scopes,
+            &evidence_by_bit,
+        ) {
+            return Self::Rejected(reason);
         }
-        let cloudwatch_bit = if check_id == CheckId::Accelerator {
-            CLOUDWATCH_TRAFFIC_BIT
-        } else {
-            0
-        };
-        let observed_attachment = if check_id == CheckId::FirewallEndpoint {
-            match (record_fields.association_fields, records) {
-                (Some((firewall_arn_field, vpc_endpoint_id_field)), Some(present_records)) => {
-                    firewall_attachment_from_records(
-                        subject,
-                        scope_state,
-                        present_records,
-                        firewall_arn_field,
-                        vpc_endpoint_id_field,
-                        record_fields.route_table_fields,
-                    )
-                }
-                _ => None,
-            }
-        } else {
-            None
-        };
+        Self::Bound(BoundObservation {
+            check_id,
+            kind: subject.kind,
+            account: subject.account,
+            region: subject.region,
+            resource_id: subject.resource_id,
+            related: subject.related,
+            interval,
+            source_mask: required_source_mask_for_subject(check_id, *subject),
+            scope: scope_state,
+            provenance: *hasher.finalize().as_bytes(),
+            provenance_valid: true,
+            observed_attachment,
+            accelerator_traffic: accelerator_traffic.map(|(_, evidence)| evidence),
+        })
+    }
 
+    fn observation_hasher(
+        check_id: CheckId,
+        subject: &Subject<'_>,
+        interval: Interval,
+        accelerator_traffic: Option<(&AcceleratorTraffic<'_>, AcceleratorTrafficEvidence)>,
+        observed_attachment: Option<AttachmentState>,
+    ) -> blake3::Hasher {
         let mut hasher = blake3::Hasher::new();
         hash_bytes(&mut hasher, b"aws-inventory-v2/wnetwork04/observation/v9\0");
         hash_bytes(&mut hasher, check_id.stable_id().as_bytes());
@@ -987,56 +951,112 @@ impl<'a> ObservationEvidence<'a> {
                 },
             );
         }
+        hasher
+    }
+
+    fn validate_scopes(
+        check_id: CheckId,
+        subject: &Subject<'_>,
+        scopes: &[ScopeOutcomeEvidence<'_>],
+    ) -> Result<(ScopeState, [Option<usize>; 8]), ObservationRejection> {
+        let expected = scope_source_mask_for_subject(check_id, subject);
+        let mut seen = 0u8;
+        let mut scope_state = ScopeState::Complete;
+        let mut evidence_by_bit = [None; 8];
+        for (index, evidence) in scopes.iter().enumerate() {
+            let scope = evidence.scope();
+            let Some(spec) = source_spec(
+                check_id,
+                scope.service().as_str(),
+                scope.operation().as_str(),
+            ) else {
+                return Err(ObservationRejection::InvalidSource);
+            };
+            if scope.account().as_str() != subject.account
+                || scope.region().as_str() != subject.region
+                || scope.service().as_str() != spec.service
+            {
+                return Err(ObservationRejection::InvalidSource);
+            }
+            if !parent_is_valid(subject, &spec, scope.parent()) {
+                return Err(ObservationRejection::InvalidSource);
+            }
+            if expected & spec.bit == 0 || seen & spec.bit != 0 {
+                return Err(ObservationRejection::InvalidSource);
+            }
+            let Some(context) = scope.context() else {
+                return Err(ObservationRejection::InvalidProvenance);
+            };
+            if evidence.evidence_source().len() != 32
+                || evidence.evidence_source() != context.as_bytes()
+            {
+                return Err(ObservationRejection::InvalidProvenance);
+            }
+            let bit = usize::try_from(spec.bit.trailing_zeros())
+                .map_err(|_| ObservationRejection::InvalidSource)?;
+            let Some(slot) = evidence_by_bit.get_mut(bit) else {
+                return Err(ObservationRejection::InvalidSource);
+            };
+            *slot = Some(index);
+            scope_state = match evidence.outcome() {
+                ScopeOutcome::Complete => scope_state,
+                ScopeOutcome::Partial if scope_state == ScopeState::Complete => ScopeState::Partial,
+                ScopeOutcome::Partial => scope_state,
+                ScopeOutcome::Inaccessible
+                | ScopeOutcome::Unsupported
+                | ScopeOutcome::Failed
+                | ScopeOutcome::Unobserved => ScopeState::Unknown,
+            };
+            seen |= spec.bit;
+        }
+        if seen != expected {
+            return Err(ObservationRejection::MissingSource);
+        }
+        Ok((scope_state, evidence_by_bit))
+    }
+
+    fn hash_sources(
+        hasher: &mut blake3::Hasher,
+        check_id: CheckId,
+        required_sources: &[&str],
+        scopes: &[ScopeOutcomeEvidence<'_>],
+        evidence_by_bit: &[Option<usize>; 8],
+    ) -> Result<(), ObservationRejection> {
         for source in required_sources {
             let Some((service, operation)) = source.split_once(':') else {
-                return Self::Rejected(ObservationRejection::InvalidSource);
+                return Err(ObservationRejection::InvalidSource);
             };
             if (service, operation) == ("cloudwatch", "GetMetricData") {
                 continue;
             }
-            let Some(evidence) = source_spec(check_id, service, operation)
-                .and_then(|spec| {
-                    evidence_by_bit
-                        .get(usize::try_from(spec.bit.trailing_zeros()).ok()?)
-                        .copied()
-                        .flatten()
-                })
+            let spec = source_spec(check_id, service, operation)
+                .ok_or(ObservationRejection::MissingSource)?;
+            let bit = usize::try_from(spec.bit.trailing_zeros())
+                .map_err(|_| ObservationRejection::MissingSource)?;
+            let evidence = evidence_by_bit
+                .get(bit)
+                .copied()
+                .flatten()
                 .and_then(|index| scopes.get(index))
-            else {
-                return Self::Rejected(ObservationRejection::MissingSource);
-            };
+                .ok_or(ObservationRejection::MissingSource)?;
             let scope = evidence.scope();
             let parent = scope.parent();
-            hash_bytes(&mut hasher, scope.service().as_str().as_bytes());
-            hash_bytes(&mut hasher, scope.operation().as_str().as_bytes());
+            hash_bytes(hasher, scope.service().as_str().as_bytes());
+            hash_bytes(hasher, scope.operation().as_str().as_bytes());
             match parent {
                 Some(present_parent) => {
-                    hash_bytes(&mut hasher, b"parent\0");
-                    hash_bytes(&mut hasher, present_parent.account.as_str().as_bytes());
-                    hash_bytes(&mut hasher, present_parent.region.as_str().as_bytes());
-                    hash_bytes(&mut hasher, present_parent.kind.as_str().as_bytes());
-                    hash_bytes(&mut hasher, present_parent.id.as_str().as_bytes());
+                    hash_bytes(hasher, b"parent\0");
+                    hash_bytes(hasher, present_parent.account.as_str().as_bytes());
+                    hash_bytes(hasher, present_parent.region.as_str().as_bytes());
+                    hash_bytes(hasher, present_parent.kind.as_str().as_bytes());
+                    hash_bytes(hasher, present_parent.id.as_str().as_bytes());
                 }
-                None => hash_bytes(&mut hasher, b"no-parent\0"),
+                None => hash_bytes(hasher, b"no-parent\0"),
             }
-            hash_bytes(&mut hasher, evidence.outcome().as_str().as_bytes());
-            hash_bytes(&mut hasher, evidence.evidence_source());
+            hash_bytes(hasher, evidence.outcome().as_str().as_bytes());
+            hash_bytes(hasher, evidence.evidence_source());
         }
-        Self::Bound(BoundObservation {
-            check_id,
-            kind: subject.kind,
-            account: subject.account,
-            region: subject.region,
-            resource_id: subject.resource_id,
-            related: subject.related,
-            interval,
-            source_mask: seen | cloudwatch_bit,
-            scope: scope_state,
-            provenance: *hasher.finalize().as_bytes(),
-            provenance_valid: true,
-            observed_attachment,
-            accelerator_traffic: accelerator_traffic.map(|(_, evidence)| evidence),
-        })
+        Ok(())
     }
 }
 
@@ -1282,13 +1302,13 @@ impl<'a> Assessment<'a> {
 
     #[must_use]
     pub fn sources(&self) -> &'static [&'static str] {
-        let expected = expected_source_mask(self.check_id, self.subject);
+        let expected = expected_source_mask(self.check_id, self.subject.as_ref());
         match self.observation {
             Some(ObservationEvidence::Bound(observation))
                 if observation.source_mask == expected =>
             {
                 match self.subject {
-                    Some(subject) => sources_for_subject(self.check_id, subject),
+                    Some(subject) => sources_for_subject(self.check_id, &subject),
                     None => policy(self.check_id).sources(),
                 }
             }
@@ -1379,10 +1399,11 @@ pub const fn policy_for_kind(kind: NetworkKind) -> Option<Policy> {
 
 #[cfg(not(inventory_verus))]
 fn observation_states(
-    check_id: CheckId,
-    subject: Option<Subject<'_>>,
-    observation: Option<ObservationEvidence<'_>>,
+    evidence: &NetworkEvidence<'_>,
 ) -> (EvidenceState, EvidenceState, Option<ScopeState>) {
+    let check_id = evidence.check_id;
+    let subject = evidence.subject.as_ref();
+    let observation = evidence.observation.as_ref();
     match observation {
         None => (EvidenceState::Missing, EvidenceState::Missing, None),
         Some(ObservationEvidence::MissingProvenance) => (
@@ -1413,7 +1434,7 @@ fn observation_states(
         },
         Some(ObservationEvidence::Bound(bound_observation)) => {
             let related_valid = match subject {
-                Some(present_subject) => related_path_valid(check_id, present_subject),
+                Some(present_subject) => related_path_valid(check_id, *present_subject),
                 None => false,
             };
             let source = if related_valid
@@ -1426,7 +1447,7 @@ fn observation_states(
             let provenance = if bound_observation.is_provenance_valid() {
                 match subject {
                     Some(matched_subject)
-                        if bound_observation.matches_identity(check_id, matched_subject) =>
+                        if bound_observation.matches_identity(check_id, *matched_subject) =>
                     {
                         EvidenceState::Valid
                     }
@@ -1441,13 +1462,11 @@ fn observation_states(
 }
 
 #[cfg(not(inventory_verus))]
-fn core_interval(
-    policy: Policy,
-    interval: Option<Interval>,
-    observation: Option<ObservationEvidence<'_>>,
-    price: Option<PriceEvidence<'_>>,
-) -> Option<CoreInterval> {
-    let resolved_interval = interval?;
+fn core_interval(evidence: &NetworkEvidence<'_>) -> Option<CoreInterval> {
+    let policy = policy(evidence.check_id);
+    let resolved_interval = evidence.interval?;
+    let observation = evidence.observation.as_ref();
+    let price = evidence.price.as_ref();
     let observation_mismatch = match observation {
         Some(ObservationEvidence::Bound(bound_observation)) => {
             !bound_observation.matches_interval(resolved_interval)
@@ -1474,12 +1493,11 @@ fn core_interval(
 }
 
 #[cfg(not(inventory_verus))]
-fn price_states(
-    check_id: CheckId,
-    subject: Option<Subject<'_>>,
-    interval: Option<Interval>,
-    price: Option<PriceEvidence<'_>>,
-) -> (QuantityState, PriceState, Option<i128>) {
+fn price_states(evidence: &NetworkEvidence<'_>) -> (QuantityState, PriceState, Option<i128>) {
+    let check_id = evidence.check_id;
+    let subject = evidence.subject.as_ref();
+    let interval = evidence.interval;
+    let price = evidence.price.as_ref();
     match price {
         None | Some(PriceEvidence::MissingPrice) => {
             (QuantityState::Valid, PriceState::Missing, None)
@@ -1500,7 +1518,7 @@ fn price_states(
                 );
             }
             let identity = match subject {
-                Some(present_subject) => bound_price.matches_identity(check_id, present_subject),
+                Some(present_subject) => bound_price.matches_identity(check_id, *present_subject),
                 None => false,
             };
             let interval_matches = match interval {
@@ -1531,23 +1549,15 @@ fn price_states(
 
 #[cfg(not(inventory_verus))]
 fn evaluated_signal(evidence: &NetworkEvidence<'_>) -> Option<Signal> {
-    let (source, provenance, scope) =
-        observation_states(evidence.check_id, evidence.subject, evidence.observation);
+    let (source, provenance, scope) = observation_states(evidence);
     effective_signal(evidence, source, provenance, scope)
 }
 
 #[cfg(not(inventory_verus))]
 pub fn make_core_input<'a>(evidence: &NetworkEvidence<'a>) -> CoreInput {
-    let policy = policy(evidence.check_id);
-    let (source, provenance, scope) =
-        observation_states(evidence.check_id, evidence.subject, evidence.observation);
+    let (source, provenance, scope) = observation_states(evidence);
     let signal = effective_signal(evidence, source, provenance, scope);
-    let (quantity, price, amount) = price_states(
-        evidence.check_id,
-        evidence.subject,
-        evidence.interval,
-        evidence.price,
-    );
+    let (quantity, price, amount) = price_states(evidence);
     CoreInput {
         subject_present: match evidence.subject {
             Some(subject) => {
@@ -1564,12 +1574,7 @@ pub fn make_core_input<'a>(evidence: &NetworkEvidence<'a>) -> CoreInput {
         signal: signal.map(core_signal),
         source,
         provenance,
-        interval: core_interval(
-            policy,
-            evidence.interval,
-            evidence.observation,
-            evidence.price,
-        ),
+        interval: core_interval(evidence),
         scope,
         protection: evidence.protection,
         quantity,
@@ -1581,8 +1586,8 @@ pub fn make_core_input<'a>(evidence: &NetworkEvidence<'a>) -> CoreInput {
 #[cfg(not(inventory_verus))]
 fn assessment_with_decision<'a>(
     evidence: &NetworkEvidence<'a>,
-    evaluation: CoreInput,
-    decision: CoreDecision,
+    evaluation: &CoreInput,
+    decision: &CoreDecision,
 ) -> Assessment<'a> {
     let policy = policy(evidence.check_id);
     let cleanup_guidance = match (decision, evidence.protection) {
@@ -1602,9 +1607,9 @@ fn assessment_with_decision<'a>(
         observation: evidence.observation,
         protection: evidence.protection,
         price: evidence.price,
-        decision,
+        decision: *decision,
         cleanup_guidance,
-        evaluation,
+        evaluation: *evaluation,
     }
 }
 
@@ -1614,5 +1619,5 @@ pub fn assess<'a>(evidence: &NetworkEvidence<'a>) -> Assessment<'a> {
     let policy = policy(evidence.check_id);
     let input = make_core_input(evidence);
     let decision = evaluate_core(policy, input);
-    assessment_with_decision(evidence, input, decision)
+    assessment_with_decision(evidence, &input, &decision)
 }

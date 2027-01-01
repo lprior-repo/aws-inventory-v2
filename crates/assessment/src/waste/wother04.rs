@@ -356,11 +356,9 @@ impl PriceQuote {
     ) -> Option<Self> {
         Self::from_indexed_rate_with_edition(
             index,
-            resolved,
+            &resolved,
             (unit, service, None),
-            assessment_date,
-            scope,
-            period,
+            (assessment_date, &scope, period),
         )
     }
 
@@ -376,31 +374,28 @@ impl PriceQuote {
     ) -> Option<Self> {
         Self::from_indexed_rate_with_edition(
             index,
-            resolved,
+            &resolved,
             (
                 PriceUnit::DirectoryMonth,
                 PriceService::DirectoryService,
                 Some(edition),
             ),
-            assessment_date,
-            scope,
-            period,
+            (assessment_date, &scope, period),
         )
     }
 
     #[cfg(not(inventory_verus))]
     fn from_indexed_rate_with_edition(
         index: &PriceIndex,
-        resolved: ResolvedRate<'_>,
+        resolved: &ResolvedRate<'_>,
         pricing: (PriceUnit, PriceService, Option<DirectoryEdition>),
-        assessment_date: PriceDate,
-        scope: [u8; 32],
-        period: u64,
+        assessment: (PriceDate, &[u8; 32], u64),
     ) -> Option<Self> {
+        let (assessment_date, scope, period) = assessment;
         if !std::ptr::eq(index, resolved.source()) {
             return None;
         }
-        if index.source_sha256() == &[0; 32] || scope == [0; 32] {
+        if index.source_sha256() == &[0; 32] || *scope == [0; 32] {
             return None;
         }
         let (unit, service, directory_edition) = pricing;
@@ -415,50 +410,16 @@ impl PriceQuote {
             select_dimensions(resolved.offer().dimensions(), index.region().as_str());
         let indexed_directory_edition = dimension_selection.expected_edition(directory_edition)?;
         let raw = resolved.rate();
-        let effective_start = PriceDate::from_indexed(raw.effective_interval().starts_on())?;
-        if assessment_date.day < effective_start.day {
-            return None;
-        }
-        if let Some(end) = raw.effective_interval().ends_before()
-            && assessment_date.day >= PriceDate::from_indexed(end)?.day
-        {
-            return None;
-        }
-        let source_date = PriceDate::from_indexed(index.source_date())?;
-        if source_date.day > assessment_date.day {
-            return None;
-        }
+        let (effective_start, source_date) =
+            Self::validated_dates(index, resolved, assessment_date)?;
         let expected_unit = match unit {
             PriceUnit::BundleHour => matches!(raw.unit(), "Hrs" | "Hours" | "hours"),
             PriceUnit::DirectoryMonth => raw.unit() == "Month",
         };
         let dimension_set_is_unambiguous =
             dimension_selection.is_unambiguous(service, indexed_directory_edition);
-        let metadata = resolved.metadata();
-        let dimension_is_unambiguous = dimension_set_is_unambiguous
-            && raw.term_type() == "OnDemand"
-            && raw.begin_range() == "0"
-            && raw.end_range() == "Inf"
-            && metadata.applies_to().is_empty()
-            && resolved
-                .offer()
-                .rates()
-                .iter()
-                .enumerate()
-                .filter(|(position, candidate)| {
-                    candidate.unit() == raw.unit()
-                        && candidate.amount().currency() == raw.amount().currency()
-                        && candidate.term_type() == raw.term_type()
-                        && candidate.effective_interval() == raw.effective_interval()
-                        && resolved.offer().rate_metadata(*position).is_some_and(
-                            |candidate_metadata| {
-                                candidate_metadata.term_attributes() == metadata.term_attributes()
-                                    && candidate_metadata.applies_to() == metadata.applies_to()
-                            },
-                        )
-                })
-                .count()
-                == 1;
+        let dimension_is_unambiguous =
+            dimension_set_is_unambiguous && Self::has_unique_ondemand_rate(resolved);
         if !expected_unit || raw.amount().currency() != Currency::USD {
             return None;
         }
@@ -485,7 +446,7 @@ impl PriceQuote {
             source_date,
             effective_date: effective_start,
             assessment_date,
-            scope,
+            scope: *scope,
             source_offer_ordinal: u32::try_from(offer_position).ok()?,
             source_rate_ordinal: u32::try_from(rate_position).ok()?,
             period,
@@ -493,6 +454,56 @@ impl PriceQuote {
             source_region_hash: *blake3::hash(index.region().as_str().as_bytes()).as_bytes(),
             dimension_is_unambiguous,
         })
+    }
+
+    fn validated_dates(
+        index: &PriceIndex,
+        resolved: &ResolvedRate<'_>,
+        assessment_date: PriceDate,
+    ) -> Option<(PriceDate, PriceDate)> {
+        let raw = resolved.rate();
+        let effective_start = PriceDate::from_indexed(raw.effective_interval().starts_on())?;
+        if assessment_date.day < effective_start.day {
+            return None;
+        }
+        if let Some(end) = raw.effective_interval().ends_before()
+            && assessment_date.day >= PriceDate::from_indexed(end)?.day
+        {
+            return None;
+        }
+        let source_date = PriceDate::from_indexed(index.source_date())?;
+        if source_date.day > assessment_date.day {
+            return None;
+        }
+        Some((effective_start, source_date))
+    }
+
+    fn has_unique_ondemand_rate(resolved: &ResolvedRate<'_>) -> bool {
+        let raw = resolved.rate();
+        let metadata = resolved.metadata();
+        raw.term_type() == "OnDemand"
+            && raw.begin_range() == "0"
+            && raw.end_range() == "Inf"
+            && metadata.applies_to().is_empty()
+            && resolved
+                .offer()
+                .rates()
+                .iter()
+                .enumerate()
+                .filter(|(position, candidate)| {
+                    candidate.unit() == raw.unit()
+                        && candidate.amount().currency() == raw.amount().currency()
+                        && candidate.term_type() == raw.term_type()
+                        && candidate.effective_interval() == raw.effective_interval()
+                        && resolved.offer().rate_metadata(*position).is_some_and(
+                            |candidate_metadata| {
+                                candidate_metadata.term_attributes() == metadata.term_attributes()
+                                    && candidate_metadata.applies_to() == metadata.applies_to()
+                            },
+                        )
+                })
+                .count()
+                == 1
     }
 
     #[cfg(test)]
@@ -2710,12 +2721,19 @@ pub enum ConsumerError {
 #[cfg(not(inventory_verus))]
 fn push_assessment<'a>(
     out: &mut Vec<Assessment<'a>>,
-    resource: &'a inventory_core::inventory::ResourceKey,
-    evidence: SubjectEvidence,
+    row: &'a (inventory_core::inventory::ResourceKey, SubjectEvidence),
     check: CheckId,
-    classification: Classification,
-    rates: ResolvedRates,
+    classification: &Classification,
+    rates: &ResolvedRates,
 ) -> Result<(), ConsumerError> {
+    let (resource, evidence) = row;
+    let quote = rates
+        .pricing_evidence
+        .as_ref()
+        .and_then(|pricing| match check {
+            CheckId::IdleWorkspace => pricing.workspace_hourly_rate.as_ref(),
+            CheckId::UnusedDirectory => pricing.directory_monthly_rate.as_ref(),
+        });
     out.try_reserve(1)
         .map_err(|_| ConsumerError::AllocationFailed)?;
     out.push(Assessment {
@@ -2726,29 +2744,11 @@ fn push_assessment<'a>(
         period: evidence.period,
         check,
         edition: evidence.edition,
-        classification,
+        classification: *classification,
         pricing_scope: evidence.pricing_scope,
-        quote_scope: rates
-            .pricing_evidence
-            .and_then(|pricing| match check {
-                CheckId::IdleWorkspace => pricing.workspace_hourly_rate,
-                CheckId::UnusedDirectory => pricing.directory_monthly_rate,
-            })
-            .map(|quote| quote.scope),
-        quote_region_hash: rates
-            .pricing_evidence
-            .and_then(|pricing| match check {
-                CheckId::IdleWorkspace => pricing.workspace_hourly_rate,
-                CheckId::UnusedDirectory => pricing.directory_monthly_rate,
-            })
-            .map(|quote| quote.source_region_hash),
-        quote_dimension_is_unambiguous: rates
-            .pricing_evidence
-            .and_then(|pricing| match check {
-                CheckId::IdleWorkspace => pricing.workspace_hourly_rate,
-                CheckId::UnusedDirectory => pricing.directory_monthly_rate,
-            })
-            .is_some_and(|quote| quote.dimension_is_unambiguous),
+        quote_scope: quote.map(|price| price.scope),
+        quote_region_hash: quote.map(|price| price.source_region_hash),
+        quote_dimension_is_unambiguous: quote.is_some_and(|price| price.dimension_is_unambiguous),
     });
     Ok(())
 }
@@ -2769,7 +2769,7 @@ pub fn assess_other<'a>(
     }
     if rows
         .iter()
-        .any(|(resource, evidence)| !resource_kind_matches_evidence(resource, *evidence))
+        .any(|(resource, evidence)| !resource_kind_matches_evidence(resource, evidence))
     {
         return Err(ConsumerError::ResourceKindMismatch);
     }
@@ -2777,7 +2777,8 @@ pub fn assess_other<'a>(
     let mut out = Vec::new();
     out.try_reserve_exact(capacity)
         .map_err(|_| ConsumerError::AllocationFailed)?;
-    for (index, (resource, evidence)) in rows.iter().enumerate() {
+    for (index, row) in rows.iter().enumerate() {
+        let (resource, evidence) = row;
         if rows.get(..index).is_some_and(|earlier| {
             earlier
                 .iter()
@@ -2797,14 +2798,7 @@ pub fn assess_other<'a>(
             } else {
                 classify(spec.id, *evidence, rates)
             };
-            push_assessment(
-                &mut out,
-                resource,
-                *evidence,
-                spec.id,
-                classification,
-                rates,
-            )?;
+            push_assessment(&mut out, row, spec.id, &classification, &rates)?;
         }
     }
     Ok(out)
@@ -2813,7 +2807,7 @@ pub fn assess_other<'a>(
 #[cfg(not(inventory_verus))]
 fn resource_kind_matches_evidence(
     resource: &inventory_core::inventory::ResourceKey,
-    evidence: SubjectEvidence,
+    evidence: &SubjectEvidence,
 ) -> bool {
     match evidence.kind {
         SubjectKind::Workspace => resource.kind.as_str() == "AWS::WorkSpaces::Workspace",

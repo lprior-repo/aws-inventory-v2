@@ -64,7 +64,7 @@ impl BoundRdsEvidence {
         if current_finding_ordinal(view, finding).is_none() {
             return Err(SavingsProjectionError::NotCurrentFinding);
         }
-        let _queries = resolve_price_queries(check, finding, price_evidence)?;
+        let _queries = resolve_price_queries(check, &finding, &price_evidence)?;
         let entry = finding.finding();
         let provenance = entry.selected_provenance();
         let observed_at_ms = entry.envelope().observed_at_ms();
@@ -77,7 +77,7 @@ impl BoundRdsEvidence {
         }
         if entry.period() == 0
             || observed_at_ms == 0
-            || !evidence_scope_matches(provenance.observation().context().scope(), finding)
+            || !evidence_scope_matches(&provenance.observation().context().scope(), &finding)
             || provenance.source().is_empty()
             || provenance.observation().context().eligibility()
                 != crate::evidence::fact::Eligibility::Eligible
@@ -141,8 +141,8 @@ impl BoundRdsEvidence {
 }
 
 fn evidence_scope_matches(
-    scope: crate::evidence::fact::ResourceScope,
-    finding: FindingView<'_>,
+    scope: &crate::evidence::fact::ResourceScope,
+    finding: &FindingView<'_>,
 ) -> bool {
     let crate::evidence::fact::ResourceScope::Known(known_scope) = scope else {
         return false;
@@ -161,27 +161,29 @@ pub struct CheckPriceEvidence<'a> {
 }
 
 fn resolve_price_evidence<'a>(
-    finding: FindingView<'_>,
-    evidence: RdsManagedDbEvidence<'a>,
+    finding: &FindingView<'_>,
+    evidence: &RdsManagedDbEvidence<'a>,
 ) -> Result<ManagedDbQuery<'a>, SavingsProjectionError> {
     if evidence.resource != finding.resource() {
         return Err(SavingsProjectionError::InvalidPriceQuery);
     }
-    resolve_rds_managed_db(evidence).map_err(|_| SavingsProjectionError::InvalidPriceQuery)
+    resolve_rds_managed_db(*evidence).map_err(|_| SavingsProjectionError::InvalidPriceQuery)
 }
 
 fn resolve_price_queries<'a>(
     check: CheckId,
-    finding: FindingView<'_>,
-    evidence: CheckPriceEvidence<'a>,
+    finding: &FindingView<'_>,
+    evidence: &CheckPriceEvidence<'a>,
 ) -> Result<CheckPriceQueries<'a>, SavingsProjectionError> {
     let base = evidence
         .base
+        .as_ref()
         .map(|binding| resolve_price_evidence(finding, binding))
         .transpose()?;
-    let adverse = resolve_price_evidence(finding, evidence.adverse)?;
+    let adverse = resolve_price_evidence(finding, &evidence.adverse)?;
     let current = evidence
         .current
+        .as_ref()
         .map(|binding| resolve_price_evidence(finding, binding))
         .transpose()?;
     match (check, base, current) {
@@ -220,7 +222,7 @@ pub struct SavingsBatchOutcome {
     pub rows: Vec<SavingsRowOutcome>,
 }
 
-fn observed_instant(finding: FindingView<'_>) -> Result<PriceInstant, SavingsProjectionError> {
+fn observed_instant(finding: &FindingView<'_>) -> Result<PriceInstant, SavingsProjectionError> {
     let seconds = i64::try_from(finding.finding().envelope().observed_at_ms() / 1_000)
         .map_err(|_| SavingsProjectionError::Unpriced)?;
     let observed = time::OffsetDateTime::from_unix_timestamp(seconds)
@@ -234,7 +236,7 @@ fn observed_instant(finding: FindingView<'_>) -> Result<PriceInstant, SavingsPro
     Ok(PriceInstant::midnight(date))
 }
 
-fn kind_and_deployment(finding: FindingView<'_>, query: ManagedDbQuery<'_>) -> bool {
+fn kind_and_deployment(finding: &FindingView<'_>, query: &ManagedDbQuery<'_>) -> bool {
     finding.resource().kind.as_str() == "AWS::RDS::DBInstance"
         && matches!(
             query.deployment,
@@ -242,7 +244,7 @@ fn kind_and_deployment(finding: FindingView<'_>, query: ManagedDbQuery<'_>) -> b
         )
 }
 
-fn same_workload(left: ManagedDbQuery<'_>, right: ManagedDbQuery<'_>) -> bool {
+fn same_workload(left: &ManagedDbQuery<'_>, right: &ManagedDbQuery<'_>) -> bool {
     left.engine == right.engine
         && left.deployment == right.deployment
         && left.region == right.region
@@ -254,8 +256,8 @@ fn same_workload(left: ManagedDbQuery<'_>, right: ManagedDbQuery<'_>) -> bool {
 
 fn hourly_micros(
     index: &PriceIndex,
-    finding: FindingView<'_>,
-    query: ManagedDbQuery<'_>,
+    finding: &FindingView<'_>,
+    query: &ManagedDbQuery<'_>,
     lookback_hours: i128,
 ) -> Result<i128, SavingsProjectionError> {
     if query.region != &finding.resource().region
@@ -286,7 +288,7 @@ fn hourly_micros(
     if quote_date > observed || quote_period != finding.finding().period() {
         return Err(SavingsProjectionError::InvalidPriceQuery);
     }
-    let quote = price_managed_db(index, query).map_err(|_| SavingsProjectionError::Unpriced)?;
+    let quote = price_managed_db(index, *query).map_err(|_| SavingsProjectionError::Unpriced)?;
     let rate = quote
         .rate()
         .as_rate()
@@ -326,13 +328,13 @@ fn hourly_micros(
 fn price_binding_digest(
     check: CheckId,
     index: &PriceIndex,
-    queries: CheckPriceQueries<'_>,
-    rates: ClassRates,
+    queries: &CheckPriceQueries<'_>,
+    rates: &ClassRates,
 ) -> [u8; 32] {
     let mut digest = sha2::Sha256::new();
     digest.update(check.as_str().as_bytes());
     digest.update(index.source_sha256());
-    for query in [queries.base, queries.adverse, queries.current] {
+    for query in [&queries.base, &queries.adverse, &queries.current] {
         digest.update(query.engine.indexed().as_bytes());
         digest.update(query.deployment.indexed().as_bytes());
         digest.update(query.region.as_str().as_bytes());
@@ -406,7 +408,7 @@ pub fn project_savings_row<'a, 'view>(
     index: &PriceIndex,
 ) -> Result<String, SavingsProjectionError> {
     let inner_row = row.into();
-    let (amount, _) = price_row(view, safe_report, inner_row, index)?;
+    let (amount, _) = price_row(view, safe_report, &inner_row, index)?;
     Ok(encode_monthly_usd(
         view,
         safe_report,
@@ -424,21 +426,13 @@ impl From<EncodeError> for SavingsProjectionError {
     }
 }
 
-fn price_row(
-    view: &AssessmentView<'_>,
-    safe_report: &ShareSafeReport<'_>,
-    row: SavingsProjectionInput<'_, '_>,
-    index: &PriceIndex,
-) -> Result<(Option<String>, Classification), SavingsProjectionError> {
-    let SavingsProjectionInput {
-        check,
-        finding,
-        evidence,
-        queries,
-        threshold,
-    } = row;
-    let report_id =
-        current_finding_ordinal(view, finding).ok_or(SavingsProjectionError::NotCurrentFinding)?;
+fn validate_row_binding(
+    row: &SavingsProjectionInput<'_, '_>,
+) -> Result<(), SavingsProjectionError> {
+    let check = row.check;
+    let finding = &row.finding;
+    let evidence = &row.evidence;
+    let queries = &row.queries;
     let expected_digest = *finding.resource().digest().as_bytes();
     if evidence.deployed_resource_digest != expected_digest {
         return Err(SavingsProjectionError::FindingRuleMismatch);
@@ -456,25 +450,78 @@ fn price_row(
     }
     let query_binding_matches = match check {
         CheckId::ExtendedSupportPremium => {
-            same_workload(queries.base, queries.adverse)
+            same_workload(&queries.base, &queries.adverse)
                 && queries.adverse.region == &finding.resource().region
         }
         CheckId::PreviousGenerationDelta => {
-            same_workload(queries.adverse, queries.current)
+            same_workload(&queries.adverse, &queries.current)
                 && queries.adverse.region == &finding.resource().region
         }
     };
     if !query_binding_matches {
         return Err(SavingsProjectionError::InvalidPriceQuery);
     }
-    let price_binding = evidence.price_binding_digest;
-    let inner_evidence = evidence.evidence;
-    if inner_evidence
-        .observed_running_hours
-        .is_some_and(|hours| hours < 0 || hours > inner_evidence.lookback_hours.unwrap_or(0))
-        || inner_evidence
-            .lookback_hours
-            .is_some_and(|hours| hours <= 0)
+    Ok(())
+}
+
+fn row_rates(
+    row: &SavingsProjectionInput<'_, '_>,
+    index: &PriceIndex,
+) -> Result<ClassRates, SavingsProjectionError> {
+    let finding = &row.finding;
+    let queries = &row.queries;
+    let inner_evidence = &row.evidence.evidence;
+    let check = row.check;
+    let lookback = inner_evidence
+        .lookback_hours
+        .ok_or(SavingsProjectionError::NotPriced(
+            Classification::NotAssessed(super::NotAssessedReason::MissingLookbackHours),
+        ))?;
+    if lookback <= 0 {
+        return Err(SavingsProjectionError::NotPriced(
+            Classification::NotAssessed(if lookback < 0 {
+                super::NotAssessedReason::InvalidQuantity
+            } else {
+                super::NotAssessedReason::InvalidInterval
+            }),
+        ));
+    }
+    let (base, adverse, current) = match check {
+        CheckId::ExtendedSupportPremium => (
+            Some(hourly_micros(index, finding, &queries.base, lookback)?),
+            Some(hourly_micros(index, finding, &queries.adverse, lookback)?),
+            None,
+        ),
+        CheckId::PreviousGenerationDelta => (
+            None,
+            Some(hourly_micros(index, finding, &queries.adverse, lookback)?),
+            Some(hourly_micros(index, finding, &queries.current, lookback)?),
+        ),
+    };
+    Ok(ClassRates {
+        base_rate_per_hour: base,
+        premium_rate_per_hour: adverse,
+        previous_rate_per_hour: adverse,
+        current_rate_per_hour: current,
+    })
+}
+
+fn quantity_classification(
+    row: &SavingsProjectionInput<'_, '_>,
+) -> Result<Classification, SavingsProjectionError> {
+    let check = row.check;
+    let threshold = row.threshold;
+    let finding = &row.finding;
+    let inner_evidence = row.evidence.evidence;
+    if inner_evidence.observed_running_hours.is_some_and(|hours| {
+        hours < 0
+            || match inner_evidence.lookback_hours {
+                Some(limit) => hours > limit,
+                None => hours > 0,
+            }
+    }) || inner_evidence
+        .lookback_hours
+        .is_some_and(|hours| hours <= 0)
     {
         return Err(SavingsProjectionError::NotPriced(super::classify(
             check,
@@ -507,6 +554,25 @@ fn price_row(
         },
         threshold,
     );
+    Ok(missing_quantity)
+}
+
+fn price_row(
+    view: &AssessmentView<'_>,
+    safe_report: &ShareSafeReport<'_>,
+    row: &SavingsProjectionInput<'_, '_>,
+    index: &PriceIndex,
+) -> Result<(Option<String>, Classification), SavingsProjectionError> {
+    let check = row.check;
+    let threshold = row.threshold;
+    let finding = &row.finding;
+    let evidence = &row.evidence;
+    let report_id =
+        current_finding_ordinal(view, *finding).ok_or(SavingsProjectionError::NotCurrentFinding)?;
+    validate_row_binding(row)?;
+    let price_binding = evidence.price_binding_digest;
+    let inner_evidence = evidence.evidence;
+    let missing_quantity = quantity_classification(row)?;
     if matches!(
         missing_quantity,
         Classification::NotAssessed(
@@ -524,40 +590,9 @@ fn price_row(
         }
         return Ok((None, missing_quantity));
     }
-    let lookback = inner_evidence
-        .lookback_hours
-        .ok_or(SavingsProjectionError::NotPriced(
-            Classification::NotAssessed(super::NotAssessedReason::MissingLookbackHours),
-        ))?;
-    if lookback <= 0 {
-        return Err(SavingsProjectionError::NotPriced(
-            Classification::NotAssessed(if lookback < 0 {
-                super::NotAssessedReason::InvalidQuantity
-            } else {
-                super::NotAssessedReason::InvalidInterval
-            }),
-        ));
-    }
-    let (base, adverse, current) = match check {
-        CheckId::ExtendedSupportPremium => (
-            Some(hourly_micros(index, finding, queries.base, lookback)?),
-            Some(hourly_micros(index, finding, queries.adverse, lookback)?),
-            None,
-        ),
-        CheckId::PreviousGenerationDelta => (
-            None,
-            Some(hourly_micros(index, finding, queries.adverse, lookback)?),
-            Some(hourly_micros(index, finding, queries.current, lookback)?),
-        ),
-    };
-    let rates = ClassRates {
-        base_rate_per_hour: base,
-        premium_rate_per_hour: adverse,
-        previous_rate_per_hour: adverse,
-        current_rate_per_hour: current,
-    };
+    let rates = row_rates(row, index)?;
     if price_binding
-        .is_some_and(|binding| binding != price_binding_digest(check, index, queries, rates))
+        .is_some_and(|binding| binding != price_binding_digest(check, index, &row.queries, &rates))
     {
         return Err(SavingsProjectionError::FindingRuleMismatch);
     }
@@ -565,7 +600,7 @@ fn price_row(
     let Classification::Priced { monthly_savings } = result else {
         return Err(SavingsProjectionError::NotPriced(result));
     };
-    if finding.resource().digest().as_bytes() != &expected_digest
+    if finding.resource().digest().as_bytes() != &evidence.deployed_resource_digest
         || !safe_report.finding_matches(
             report_id,
             finding.finding(),
@@ -621,7 +656,7 @@ pub fn project_savings_batch_outcome<'a, 'view>(
             previous.0 == check && previous.1.resource().digest() == finding.resource().digest()
         });
         let (amount, classification) =
-            price_row(view, safe_report, SavingsProjectionInput::new(row), index)?;
+            price_row(view, safe_report, &SavingsProjectionInput::new(row), index)?;
         if duplicate {
             return Err(SavingsProjectionError::DuplicateBinding);
         }

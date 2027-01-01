@@ -65,7 +65,6 @@ pub const INVENTORY_COLUMNS: [(&str, ScalarType, bool); 8] = [
 ];
 
 impl Question {
-    #[allow(clippy::as_conversions, clippy::arithmetic_side_effects)]
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(value => ensures
         value == subject.query_id_base().saturating_add(self.ordinal()),
@@ -317,7 +316,6 @@ impl<'schema> InventoryPack<'schema> {
         question.documentation_for(self.subject)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub async fn run(
         &self,
         question: Question,

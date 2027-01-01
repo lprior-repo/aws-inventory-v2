@@ -75,7 +75,7 @@ struct PendingUnknownTotal {
 
 fn push_signed(
     values: &mut Vec<Money>,
-    value: Money,
+    value: &Money,
 ) -> Result<(), CommitmentUtilizationSummaryError> {
     if values
         .first()
@@ -86,7 +86,7 @@ fn push_signed(
     values
         .try_reserve(1)
         .map_err(|_| CommitmentUtilizationSummaryError::AllocationFailure)?;
-    values.push(value);
+    values.push(*value);
     Ok(())
 }
 
@@ -127,8 +127,8 @@ impl CommitmentUtilizationSummary {
 
     fn record_outcome(
         &mut self,
-        outcome: CommitmentUtilizationOutcome<'_>,
-        charge: Money,
+        outcome: &CommitmentUtilizationOutcome<'_>,
+        charge: &Money,
         pending: &mut PendingSignedTotals,
     ) -> Result<(), CommitmentUtilizationSummaryError> {
         match outcome {
@@ -141,7 +141,7 @@ impl CommitmentUtilizationSummary {
                 pending,
             ),
             CommitmentUtilizationOutcome::Unknown(reason) => {
-                self.record_unknown(reason, charge, pending)
+                self.record_unknown(*reason, charge, pending)
             }
         }
     }
@@ -154,9 +154,9 @@ impl CommitmentUtilizationSummary {
         pending: &mut PendingSignedTotals,
     ) -> Result<(), CommitmentUtilizationSummaryError> {
         increment(&mut self.complete_count)?;
-        push_signed(&mut pending.complete_committed, committed)?;
-        push_signed(&mut pending.complete_utilized, utilized)?;
-        push_signed(&mut pending.complete_unused, unused)
+        push_signed(&mut pending.complete_committed, &committed)?;
+        push_signed(&mut pending.complete_utilized, &utilized)?;
+        push_signed(&mut pending.complete_unused, &unused)
     }
 
     fn record_partial(
@@ -166,8 +166,8 @@ impl CommitmentUtilizationSummary {
         pending: &mut PendingSignedTotals,
     ) -> Result<(), CommitmentUtilizationSummaryError> {
         increment(&mut self.partial_count)?;
-        push_signed(&mut pending.partial_observed_committed, observed_committed)?;
-        push_signed(&mut pending.partial_observed_utilized, observed_utilized)
+        push_signed(&mut pending.partial_observed_committed, &observed_committed)?;
+        push_signed(&mut pending.partial_observed_utilized, &observed_utilized)
     }
 
     fn finish_utilization(
@@ -185,7 +185,7 @@ impl CommitmentUtilizationSummary {
     fn record_unknown(
         &mut self,
         reason: UnknownUtilizationReason,
-        charge: Money,
+        charge: &Money,
         pending: &mut PendingSignedTotals,
     ) -> Result<(), CommitmentUtilizationSummaryError> {
         increment(&mut self.unknown_count)?;
@@ -210,7 +210,7 @@ impl CommitmentUtilizationSummary {
 
     fn record_unavailable(
         &mut self,
-        charge: Money,
+        charge: &Money,
         pending: &mut PendingSignedTotals,
     ) -> Result<(), CommitmentUtilizationSummaryError> {
         increment(&mut self.unavailable_count)?;
@@ -241,14 +241,15 @@ pub fn summarize_commitment_utilization(
             continue;
         }
         increment(&mut summary.commitment_count)?;
-        push_signed(&mut pending.commitment, charge.amount())?;
+        let amount = charge.amount();
+        push_signed(&mut pending.commitment, &amount)?;
         match windows {
             Some(present_windows) => summary.record_outcome(
-                assess_commitment_utilization(charge, present_windows),
-                charge.amount(),
+                &assess_commitment_utilization(charge, present_windows),
+                &amount,
                 &mut pending,
             )?,
-            None => summary.record_unavailable(charge.amount(), &mut pending)?,
+            None => summary.record_unavailable(&amount, &mut pending)?,
         }
     }
     summary.total_commitment_charge = finish_signed(&pending.commitment)?;

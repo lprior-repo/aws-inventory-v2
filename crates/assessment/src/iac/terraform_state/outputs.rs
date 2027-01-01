@@ -258,26 +258,35 @@ impl<'a> Schema<'a> {
         let Some(ty) = self.elements.get(index) else {
             return false;
         };
-        let check_resolved_type = contains_dynamic(self, ty);
-        let mut resolved = Vec::new();
-        let mut current = Vec::new();
-        let mut found = false;
-        for item in items {
-            if !self.matches(ty, item, depth) {
-                return false;
-            }
-            if !check_resolved_type || matches!(item, Value::Null) {
-                continue;
-            }
-            current.clear();
-            if !append_type_signature(self, ty, item, depth, &mut current)
-                || !accept_signature(&mut resolved, &mut current, &mut found)
-            {
-                return false;
-            }
-        }
-        true
+        matches_typed_elements(self, ty, items, depth)
     }
+}
+
+fn matches_typed_elements<'value, 'data: 'value>(
+    schema: &Schema<'_>,
+    ty: &CtyType<'_>,
+    items: impl IntoIterator<Item = &'value Value<'data>>,
+    depth: usize,
+) -> bool {
+    let check_resolved_type = contains_dynamic(schema, ty);
+    let mut resolved = Vec::new();
+    let mut current = Vec::new();
+    let mut found = false;
+    for item in items {
+        if !schema.matches(ty, item, depth) {
+            return false;
+        }
+        if !check_resolved_type || matches!(item, Value::Null) {
+            continue;
+        }
+        current.clear();
+        if !append_type_signature(schema, ty, item, depth, &mut current)
+            || !accept_signature(&mut resolved, &mut current, &mut found)
+        {
+            return false;
+        }
+    }
+    true
 }
 
 fn contains_dynamic(schema: &Schema<'_>, ty: &CtyType<'_>) -> bool {
@@ -298,6 +307,57 @@ fn contains_dynamic(schema: &Schema<'_>, ty: &CtyType<'_>) -> bool {
     }
 }
 
+fn append_dynamic_signature(value: &Value<'_>, next: usize, signature: &mut Vec<u8>) -> bool {
+    if matches!(value, Value::Null) {
+        return push_signature_byte(signature, b'd');
+    }
+    let Some((descriptor, present_value)) = value.as_object().and_then(dynamic_parts) else {
+        return false;
+    };
+    let mut resolved_schema = Schema::default();
+    let Some(resolved_ty) = resolved_schema.compile(descriptor, next) else {
+        return false;
+    };
+    append_type_signature(
+        &resolved_schema,
+        &resolved_ty,
+        present_value,
+        next,
+        signature,
+    )
+}
+
+fn append_object_signature(
+    schema: &Schema<'_>,
+    object: &ObjectType<'_>,
+    value: &Value<'_>,
+    next: usize,
+    signature: &mut Vec<u8>,
+) -> bool {
+    let Some(items) = value.as_object() else {
+        return false;
+    };
+    if !push_signature_byte(signature, b'o')
+        || !push_signature_len(signature, object.attributes.len())
+    {
+        return false;
+    }
+    let null = Value::Null;
+    object
+        .attributes
+        .iter()
+        .enumerate()
+        .all(|(index, attribute)| {
+            let item = match items.get(attribute.name) {
+                Some(value_item) => value_item,
+                None => &null,
+            };
+            push_signature_bytes(signature, attribute.name.as_bytes())
+                && push_signature_byte(signature, u8::from(object.is_optional(index)))
+                && append_type_signature(schema, &attribute.ty, item, next, signature)
+        })
+}
+
 fn append_type_signature(
     schema: &Schema<'_>,
     ty: &CtyType<'_>,
@@ -309,23 +369,7 @@ fn append_type_signature(
         return false;
     };
     if matches!(ty, CtyType::Dynamic) {
-        if matches!(value, Value::Null) {
-            return push_signature_byte(signature, b'd');
-        }
-        let Some((descriptor, present_value)) = value.as_object().and_then(dynamic_parts) else {
-            return false;
-        };
-        let mut resolved_schema = Schema::default();
-        let Some(resolved_ty) = resolved_schema.compile(descriptor, next) else {
-            return false;
-        };
-        return append_type_signature(
-            &resolved_schema,
-            &resolved_ty,
-            present_value,
-            next,
-            signature,
-        );
+        return append_dynamic_signature(value, next, signature);
     }
     if matches!(value, Value::Null) {
         return append_declared_type(schema, ty, depth, signature);
@@ -378,27 +422,7 @@ fn append_type_signature(
                 append_type_signature(schema, item_ty, item, next, signature)
             })
         }
-        CtyType::Object(object) => {
-            let Some(items) = value.as_object() else {
-                return false;
-            };
-            if !push_signature_byte(signature, b'o')
-                || !push_signature_len(signature, object.attributes.len())
-            {
-                return false;
-            }
-            let null = Value::Null;
-            object
-                .attributes
-                .iter()
-                .enumerate()
-                .all(|(index, attribute)| {
-                    let item = items.get(attribute.name).unwrap_or(&null);
-                    push_signature_bytes(signature, attribute.name.as_bytes())
-                        && push_signature_byte(signature, u8::from(object.is_optional(index)))
-                        && append_type_signature(schema, &attribute.ty, item, next, signature)
-                })
-        }
+        CtyType::Object(object) => append_object_signature(schema, object, value, next, signature),
     }
 }
 

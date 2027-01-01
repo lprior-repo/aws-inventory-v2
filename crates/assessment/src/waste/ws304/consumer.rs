@@ -162,7 +162,7 @@ pub fn publish_ws304_savings(items: &[Ws304Item]) -> SavingsPublication {
     publication
 }
 
-fn reference(check: CheckId, evidence: ObjectEvidence, period: u64) -> EvidenceReference {
+fn reference(check: CheckId, evidence: &ObjectEvidence, period: u64) -> EvidenceReference {
     let mut hash = Sha256::new();
     hash.update(b"aws-inventory-v2/ws304/v2\0");
     hash.update(check.as_str().as_bytes());
@@ -209,7 +209,7 @@ fn subject_key(subject_id: i128) -> Vec<u8> {
     key
 }
 
-fn envelope_parts(result: CheckResult) -> (CoverageClass, ReasonCode, AmountBasis) {
+fn envelope_parts(result: &CheckResult) -> (CoverageClass, ReasonCode, AmountBasis) {
     match result.disposition {
         Disposition::NotAssessed(NotAssessedReason::MissingDependencyScope)
         | Disposition::NotAssessed(NotAssessedReason::IncompleteAccessLogs { .. })
@@ -270,13 +270,13 @@ pub fn record_ws304_findings(
         .try_reserve_exact(items.len())
         .map_err(|_| Ws304IntakeError::Allocation)?;
     for (item, key) in items.iter().zip(&keys) {
-        let (coverage_class, reason_code, amount_basis) = envelope_parts(item.result());
+        let (coverage_class, reason_code, amount_basis) = envelope_parts(&item.result());
         inputs.push(ObservationInput {
             rule_id: item.check().as_str().as_bytes(),
             rule_version: WS304_RULE_VERSION,
             subject_key: key,
             evidence_source: row_for(item.check()).aws_source.as_bytes(),
-            evidence_reference: reference(item.check(), item.evidence, period),
+            evidence_reference: reference(item.check(), &item.evidence, period),
             period,
             context: EvidenceContext::known(Eligibility::Eligible, account_scope)?,
             coverage_class,
@@ -345,7 +345,7 @@ pub fn project_ws304_savings(
                     && finding.finding().subject_key() == key
                     && finding.finding().period() == period
                     && finding.finding().selected_provenance().evidence_reference()
-                        == reference(item.check(), item.evidence, period)
+                        == reference(item.check(), &item.evidence, period)
             })
             .ok_or(ProjectionError::UnboundEvidence)?;
         findings.push(finding);

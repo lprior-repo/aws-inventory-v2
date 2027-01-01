@@ -233,7 +233,7 @@ pub fn query_analytical_rows<'a>(
     if cancel.is_cancelled() {
         return Err(JoinError::Cancelled);
     }
-    validate_input_sizes(resources.len(), inputs)?;
+    validate_input_sizes(resources.len(), &inputs)?;
     let (mut rows, positions) = build_resources(resources, period, cancel)?;
     let (unmatched_ownership, selected_ownership_count, matched_ownership_count) =
         join_owners(&mut rows, &positions, inputs.ownership, period, cancel)?;
@@ -391,7 +391,7 @@ fn join_costs<'a>(
     Ok(unmatched)
 }
 
-fn validate_input_sizes(resources: usize, inputs: AnalyticalInputs<'_>) -> Result<(), JoinError> {
+fn validate_input_sizes(resources: usize, inputs: &AnalyticalInputs<'_>) -> Result<(), JoinError> {
     if resources > MAX_RESOURCES {
         return Err(JoinError::ResourceLimit);
     }

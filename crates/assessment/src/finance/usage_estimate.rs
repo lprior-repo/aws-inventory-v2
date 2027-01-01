@@ -260,8 +260,8 @@ fn dimensions_bind_service(dimensions: &[(&str, &str)], region: &str, service_co
 fn usage_query_start(
     observed: &Cur2Line<'_>,
     index: &PriceIndex,
-    query: ItemRateQuery<'_>,
-    mapping: UsageRateMapping<'_>,
+    query: &ItemRateQuery<'_>,
+    mapping: &UsageRateMapping<'_>,
 ) -> Result<UsageTimestamp, Cur2UsageEstimateError> {
     validate_query_scope(
         observed,
@@ -336,8 +336,8 @@ fn exact_dimension(dimensions: &[(&str, &str)], key: &str, expected: &str) -> bo
 fn validate_storage_mapping(
     observed: &Cur2Line<'_>,
     index: &PriceIndex,
-    query: StorageQuery<'_>,
-    mapping: StorageRateMapping<'_>,
+    query: &StorageQuery<'_>,
+    mapping: &StorageRateMapping<'_>,
 ) -> Result<(), Cur2UsageEstimateError> {
     validate_query_scope(
         observed,
@@ -391,7 +391,7 @@ pub fn estimate_cur2_storage<'line, 'data, 'index, 'mapping>(
     query: StorageQuery<'mapping>,
     mapping: StorageRateMapping<'mapping>,
 ) -> Result<Cur2StorageEstimate<'line, 'data, 'index>, Cur2UsageEstimateError> {
-    validate_storage_mapping(observed, index, query, mapping)?;
+    validate_storage_mapping(observed, index, &query, &mapping)?;
     let start = usage_start(observed)?;
     let end = usage_timestamp(
         observed.usage_interval().end(),
@@ -439,7 +439,7 @@ pub fn estimate_cur2_usage<'line, 'data, 'index, 'query>(
     query: ItemRateQuery<'query>,
     mapping: UsageRateMapping<'_>,
 ) -> Result<Cur2UsageEstimate<'line, 'data, 'index, 'query>, Cur2UsageEstimateError> {
-    let start = usage_query_start(observed, index, query, mapping)?;
+    let start = usage_query_start(observed, index, &query, &mapping)?;
     let quantity = UsageQuantity::new(mapping.unit, observed.usage_amount())?;
     let offer_estimate = price_item_quantity(index, query, quantity)?;
     priced_offer_interval(
@@ -459,7 +459,7 @@ pub fn estimate_cur2_usage_tiered<'line, 'data, 'index, 'query>(
     query: ItemRateQuery<'query>,
     mapping: UsageRateMapping<'_>,
 ) -> Result<Cur2TieredUsageEstimate<'line, 'data, 'index, 'query>, Cur2UsageEstimateError> {
-    let start = usage_query_start(observed, index, query, mapping)?;
+    let start = usage_query_start(observed, index, &query, &mapping)?;
     let quantity = UsageQuantity::new(mapping.unit, observed.usage_amount())?;
     let offer_estimate = price_item_tiered_quantity(index, query, quantity)?;
     priced_offer_interval(

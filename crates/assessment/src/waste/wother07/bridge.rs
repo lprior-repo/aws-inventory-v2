@@ -160,7 +160,7 @@ fn finding_for(
         ))?;
     provenance.validate()?;
     let subject = subject_key_bytes(key)?;
-    let envelope = envelope_for(key, provenance)?;
+    let envelope = envelope_for(key, &provenance)?;
     let finding = Finding::new(
         finding_rule_id(check),
         super::RULE_VERSION,
@@ -176,7 +176,7 @@ fn finding_for(
 
 fn envelope_for(
     key: &ResourceKey,
-    provenance: EvidenceProvenanceInput<'_>,
+    provenance: &EvidenceProvenanceInput<'_>,
 ) -> Result<Envelope, RecommendationError> {
     let scope_len = 4usize
         .checked_add(key.account.as_str().len())

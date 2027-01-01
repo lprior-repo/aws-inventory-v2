@@ -406,7 +406,7 @@ fn settle(
     match (result, drained.transpose()) {
         (Ok(totals), Ok(stats)) => {
             if let Some(present_stats) = stats {
-                validate_writer(&totals, present_stats)?;
+                validate_writer(&totals, &present_stats)?;
             }
             Ok((totals, stats))
         }
@@ -669,7 +669,7 @@ fn validate_totals(case: &WriteCase, totals: &Totals) -> SuiteResult {
     Ok(())
 }
 
-fn validate_writer(totals: &Totals, stats: WriterStats) -> SuiteResult {
+fn validate_writer(totals: &Totals, stats: &WriterStats) -> SuiteResult {
     if stats.accepted_pages != totals.pages
         || stats.committed_pages != totals.pages
         || stats.aborted_pages != 0

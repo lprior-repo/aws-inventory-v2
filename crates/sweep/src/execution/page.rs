@@ -106,7 +106,7 @@ pub(super) async fn stage_page(
             output_shape: None,
         };
     }
-    stage_lease(context, lease, keep).await
+    Box::pin(stage_lease(context, lease, keep)).await
 }
 
 async fn stage_lease(
@@ -172,7 +172,7 @@ async fn stage_lease(
         };
     }
     let prepare_start = trace_start.map(|_| std::time::Instant::now());
-    let prepared = match preparation::prepare(context, &lease, plan, cursor).await {
+    let prepared = match Box::pin(preparation::prepare(context, &lease, plan, cursor)).await {
         Ok(prepared) => prepared,
         Err(error) => {
             return PageStage::Failure {
@@ -596,19 +596,27 @@ async fn stage_parts(
     }
 }
 
+fn finish_failed_listing(
+    context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
+    lease: &WorkLease,
+    stage: &PageStage,
+) {
+    if let Some(versions) = &context.lambda_versions
+        && lease.scope().service().as_str() == "lambda"
+        && lease.scope().operation().as_str() == "ListFunctions"
+        && !matches!(stage, PageStage::Commit { .. })
+    {
+        versions.finish(lease.scope().region(), false);
+    }
+}
+
 pub(super) async fn commit_stage(
     context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
     stage: PageStage,
     lease: WorkLease,
 ) -> Result<Paged, SweepError> {
     let pending = context.evidence.pending(&lease, &stage);
-    if let Some(versions) = &context.lambda_versions
-        && lease.scope().service().as_str() == "lambda"
-        && lease.scope().operation().as_str() == "ListFunctions"
-        && !matches!(&stage, PageStage::Commit { .. })
-    {
-        versions.finish(lease.scope().region(), false);
-    }
+    finish_failed_listing(context, &lease, &stage);
     match stage {
         PageStage::Commit {
             mut commit,
@@ -619,7 +627,7 @@ pub(super) async fn commit_stage(
         } => {
             commit.lease = lease;
             let result =
-                commit_page(context, *commit, keep, rows, skipped, expected_children).await;
+                commit_page(context, *commit, keep, (rows, skipped), expected_children).await;
             if let Some(signal) = pending {
                 signal.send_replace(Some(
                     result
@@ -685,8 +693,7 @@ async fn commit_page(
     context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
     commit: PageCommit,
     keep: bool,
-    rows: u64,
-    skipped: u64,
+    (rows, skipped): (u64, u64),
     expected_children: Vec<ScopeKey>,
 ) -> Result<Paged, SweepError> {
     let done = commit.done;
@@ -725,7 +732,41 @@ async fn commit_page(
             versions.finish(&region, done && committed);
         }
     }
-    if let (true, Ok((committed, None))) = (traced, &result)
+    record_commit_timing(
+        context,
+        &lease,
+        &result,
+        (started, traced),
+        (keep, rows, done),
+    );
+    match result {
+        Ok((matched_result, next)) => {
+            context.bootstrap.metrics.skipped_children(skipped);
+            context
+                .child_scope_census
+                .lock()
+                .map_err(|_| SweepError::Operation("child scope census lock poisoned"))?
+                .extend(admitted_children);
+            let paged = report_commit(matched_result, next, done, children, rows)?;
+            context.progress.emit(|| crate::ProgressEvent::Page {
+                rows: paged.summary.rows,
+                resource_writes: paged.summary.resource_writes,
+            });
+            Ok(paged)
+        }
+        Err(StoreError::StaleLease) => Ok(Paged::last(SweepSummary::default())),
+        Err(error) => Err(SweepError::Store(error)),
+    }
+}
+
+fn record_commit_timing(
+    context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
+    lease: &WorkLease,
+    result: &Result<(inventory_engine::inventory::CommitResult, Option<WorkLease>), StoreError>,
+    (started, traced): (std::time::Instant, bool),
+    (keep, rows, done): (bool, u64, bool),
+) {
+    if let (true, Ok((committed, None))) = (traced, result)
         && !done
     {
         let scope = lease.scope();
@@ -748,24 +789,6 @@ async fn commit_page(
             region = scope.region().as_str(), generation = lease.generation(),
             start_us = context.bootstrap.metrics.offset_us(started),
             elapsed_us = started.elapsed().as_micros(), rows, done, ok = result.is_ok());
-    }
-    match result {
-        Ok((matched_result, next)) => {
-            context.bootstrap.metrics.skipped_children(skipped);
-            context
-                .child_scope_census
-                .lock()
-                .map_err(|_| SweepError::Operation("child scope census lock poisoned"))?
-                .extend(admitted_children);
-            let paged = report_commit(matched_result, next, done, children, rows)?;
-            context.progress.emit(|| crate::ProgressEvent::Page {
-                rows: paged.summary.rows,
-                resource_writes: paged.summary.resource_writes,
-            });
-            Ok(paged)
-        }
-        Err(StoreError::StaleLease) => Ok(Paged::last(SweepSummary::default())),
-        Err(error) => Err(SweepError::Store(error)),
     }
 }
 

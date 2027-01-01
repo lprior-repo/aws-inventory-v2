@@ -90,7 +90,7 @@ fn collect_payloads(
     keyed.sort_by(|left, right| left.0.cmp(&right.0));
     let mut payloads = Vec::with_capacity(keyed.len());
     keyed.into_iter().try_fold(0, |total, (_, relative)| {
-        let (payload, next) = read_payload(root, &relative, total, limits)?;
+        let (payload, next) = read_payload(root, &relative, total, &limits)?;
         payloads.push(payload);
         Ok::<_, Box<dyn std::error::Error>>(next)
     })?;
@@ -101,7 +101,7 @@ fn read_payload(
     root: &Path,
     relative: &Path,
     total: u64,
-    limits: Limits,
+    limits: &Limits,
 ) -> Result<(Payload, u64), Box<dyn std::error::Error>> {
     let absolute = root.join(relative);
     let mut file = File::open(&absolute)?;

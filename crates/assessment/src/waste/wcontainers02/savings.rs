@@ -579,7 +579,10 @@ impl<'a> BatchRecommendation<'a> {
     }
 }
 
-fn same_terms(left: SavingsRecommendationInput<'_>, right: SavingsRecommendationInput<'_>) -> bool {
+fn same_terms(
+    left: &SavingsRecommendationInput<'_>,
+    right: &SavingsRecommendationInput<'_>,
+) -> bool {
     left.currency() == right.currency()
         && left.billing_period() == right.billing_period()
         && left.evidence_reference() == right.evidence_reference()
@@ -607,7 +610,7 @@ pub fn deduplicate_batch<'a>(
             if existing.finding != item.finding
                 || existing.recommendation.finding_id() != item.recommendation.finding_id()
                 || existing.price != item.price
-                || !same_terms(existing.recommendation, item.recommendation)
+                || !same_terms(&existing.recommendation, &item.recommendation)
             {
                 return Err(RecommendationError::ConflictingEvidence {
                     finding_id: item.finding.stable_id(),

@@ -58,6 +58,34 @@ struct OriginState {
 }
 
 impl OriginState {
+    fn record_protocol(&mut self, protocol: Protocol, mix: &Mix) {
+        self.probed = true;
+        if matches!(protocol, Protocol::Http1 { .. }) {
+            let now = Instant::now();
+            let joining = matches!(
+                self.protocol,
+                Protocol::Http1 { reuse_until } if reuse_until > now
+            );
+            self.recent = if joining {
+                self.recent.saturating_add(1).min(PARALLEL_DIALS)
+            } else {
+                1
+            };
+        }
+        self.protocol = protocol;
+        if !self.counted {
+            let total = match protocol {
+                Protocol::Http2 => Some(&mix.http2),
+                Protocol::Http1 { .. } => Some(&mix.http1),
+                Protocol::Unknown => None,
+            };
+            if let Some(present_total) = total {
+                self.counted = true;
+                present_total.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
+
     fn limit(&self) -> usize {
         match self.protocol {
             Protocol::Http2 => 1,
@@ -316,6 +344,30 @@ impl Turnstile {
         lock(&self.state).queued
     }
 
+    fn remove_waiter(state_ref: &mut TurnState, id: usize, sequence: u64) -> bool {
+        let Some(Some(queue)) = state_ref.origins.get_mut(id) else {
+            return false;
+        };
+        if queue
+            .head
+            .as_ref()
+            .is_some_and(|(first, _)| *first == sequence)
+        {
+            state_ref
+                .order
+                .remove(&(Reverse(queue.demand), sequence, id));
+            drop(queue.pop());
+            if let Some(next) = queue.priority(id) {
+                state_ref.order.insert(next);
+            }
+        } else if queue.tail.remove(&sequence).is_none() {
+            return false;
+        }
+        state_ref.queued = state_ref.queued.saturating_sub(1);
+        Self::release_origin(state_ref, id);
+        true
+    }
+
     fn release(&self, token: &Arc<Notify>, id: usize, sequence: u64) {
         let mut state = lock(&self.state);
         let full = state.queued == MAX_TURN_QUEUE;
@@ -326,28 +378,8 @@ impl Turnstile {
         {
             state.owner = None;
             Self::dispatch(&mut state);
-        } else {
-            let state_ref = &mut *state;
-            let Some(Some(queue)) = state_ref.origins.get_mut(id) else {
-                return;
-            };
-            if queue
-                .head
-                .as_ref()
-                .is_some_and(|(first, _)| *first == sequence)
-            {
-                state_ref
-                    .order
-                    .remove(&(Reverse(queue.demand), sequence, id));
-                drop(queue.pop());
-                if let Some(next) = queue.priority(id) {
-                    state_ref.order.insert(next);
-                }
-            } else if queue.tail.remove(&sequence).is_none() {
-                return;
-            }
-            state_ref.queued = state_ref.queued.saturating_sub(1);
-            Self::release_origin(state_ref, id);
+        } else if !Self::remove_waiter(&mut state, id, sequence) {
+            return;
         }
         drop(state);
         if full {
@@ -515,6 +547,11 @@ impl Pace {
         }
         let before = self.rate;
         self.adjust(now);
+        self.trace_epoch(before, mix);
+        self.reset_epoch(now);
+    }
+
+    fn trace_epoch(&self, before: u32, mix: &Mix) {
         if self.rate != before {
             tracing::trace!(target: "inventory_sched", kind = "dial_rate", rate = self.rate,
                 previous = before, connected = self.connected, slow = self.slow,
@@ -532,6 +569,9 @@ impl Pace {
                 http1 = mix.http1.load(Ordering::Relaxed),
                 http2 = mix.http2.load(Ordering::Relaxed));
         }
+    }
+
+    fn reset_epoch(&mut self, now: Instant) {
         self.epoch = now;
         self.connected = 0;
         self.slow = 0;
@@ -646,8 +686,7 @@ impl Pace {
         &mut self,
         now: Instant,
         host: &str,
-        tcp: Duration,
-        tls: Duration,
+        (tcp, tls): (Duration, Duration),
         slow: bool,
         mix: &Mix,
     ) {
@@ -670,9 +709,8 @@ impl Pace {
         now: Instant,
         host: &str,
         mix: &Mix,
-        waiting: usize,
-        failure: super::deadline::SetupFailure,
-        bytes: u64,
+        (waiting, bytes): (usize, u64),
+        failure: &super::deadline::SetupFailure,
     ) {
         let super::deadline::Timing { tcp, tls, .. } = failure.timing;
         self.waiting = waiting;
@@ -818,7 +856,7 @@ impl DialGate {
     pub(super) fn failed(&self, host: &str, failure: super::deadline::SetupFailure) {
         let waiting = self.turn.waiting();
         let bytes = self.bytes_written.swap(0, Ordering::Relaxed);
-        lock(&self.pace).stalled(Instant::now(), host, &self.mix, waiting, failure, bytes);
+        lock(&self.pace).stalled(Instant::now(), host, &self.mix, (waiting, bytes), &failure);
         if let Some(upstream) = &self.upstream {
             upstream.stalled();
         }
@@ -834,7 +872,7 @@ impl DialGate {
             let mut pace = lock(&self.pace);
             pace.waiting = waiting;
             pace.add_bytes(bytes);
-            pace.sample(Instant::now(), host, tcp, tls, stalled, &self.mix);
+            pace.sample(Instant::now(), host, (tcp, tls), stalled, &self.mix);
         }
         if (stalled || tcp >= Duration::from_secs(1))
             && let Some(upstream) = &self.upstream
@@ -899,31 +937,7 @@ impl DialSlot {
             let mut state = lock(&self.origin.state);
             state.dialing = state.dialing.saturating_sub(1);
             if let Some(protocol) = outcome {
-                state.probed = true;
-                if matches!(protocol, Protocol::Http1 { .. }) {
-                    let now = Instant::now();
-                    let joining = matches!(
-                        state.protocol,
-                        Protocol::Http1 { reuse_until } if reuse_until > now
-                    );
-                    state.recent = if joining {
-                        state.recent.saturating_add(1).min(PARALLEL_DIALS)
-                    } else {
-                        1
-                    };
-                }
-                state.protocol = protocol;
-                if !state.counted {
-                    let total = match protocol {
-                        Protocol::Http2 => Some(&self.origin.mix.http2),
-                        Protocol::Http1 { .. } => Some(&self.origin.mix.http1),
-                        Protocol::Unknown => None,
-                    };
-                    if let Some(present_total) = total {
-                        state.counted = true;
-                        present_total.fetch_add(1, Ordering::Relaxed);
-                    }
-                }
+                state.record_protocol(protocol, &self.origin.mix);
             }
         }
         self.origin.changed.notify_waiters();

@@ -19,28 +19,15 @@ pub(super) fn map_path_error<T>(
 
 pub(super) fn resolve(
     service: Service<'_>,
-    mut target: Target,
+    target: Target,
     path: &str,
 ) -> Result<(Vec<FieldId>, Target), RuntimeCatalogCompileError> {
-    let segments = path.split('.').collect::<Vec<_>>();
-    if segments.is_empty() || segments.len() > 8 || segments.iter().any(|part| part.is_empty()) {
+    let segments = path.split('.').take(9).collect::<Vec<_>>();
+    if segments.iter().any(|part| part.is_empty()) {
         return Err(RuntimeCatalogCompileError::path(path));
     }
-    let mut fields = Vec::with_capacity(segments.len());
-    let result = segments.iter().try_for_each(|segment| {
-        let shape = shape_for(service, target)?;
-        let member = member(shape, segment)?;
-        fields.push(member.id);
-        target = member.target;
-        Ok::<_, RuntimeCatalogCompileError>(())
-    });
-    match result {
-        Ok(()) => Ok((fields, target)),
-        Err(RuntimeCatalogCompileError::Path { path: _ }) => {
-            Err(RuntimeCatalogCompileError::path(path))
-        }
-        Err(error) => Err(error),
-    }
+    resolve_segments(&service, target, path, &segments)
+        .map(|(fields, terminal)| (fields, terminal.target))
 }
 
 pub(super) fn terminal_member<'a>(
@@ -48,34 +35,41 @@ pub(super) fn terminal_member<'a>(
     target: Target,
     path: &str,
 ) -> Result<(Vec<FieldId>, inventory_core::catalog::Member<'a>), RuntimeCatalogCompileError> {
-    let segments = path.split('.').collect::<Vec<_>>();
-    if segments.is_empty() || segments.len() > 8 {
-        return Err(RuntimeCatalogCompileError::path(path));
-    }
-    let result = terminal_member_segments(service, target, &segments);
-    match result {
-        Ok(value) => Ok(value),
-        Err(RuntimeCatalogCompileError::Path { path: _ }) => {
-            Err(RuntimeCatalogCompileError::path(path))
-        }
-        Err(error) => Err(error),
-    }
+    let segments = path.split('.').take(9).collect::<Vec<_>>();
+    resolve_segments(&service, target, path, &segments)
 }
 
-fn terminal_member_segments<'a>(
-    service: Service<'a>,
-    target: Target,
+fn resolve_segments<'a>(
+    service: &Service<'a>,
+    mut target: Target,
+    path: &str,
     segments: &[&str],
 ) -> Result<(Vec<FieldId>, inventory_core::catalog::Member<'a>), RuntimeCatalogCompileError> {
-    let (head, tail) = segments
-        .split_first()
-        .ok_or_else(|| RuntimeCatalogCompileError::path("terminal_member_segments"))?;
-    let current = member(shape_for(service, target)?, head)?;
-    if tail.is_empty() {
-        return Ok((vec![current.id], current));
+    if segments.len() > 8 {
+        return Err(RuntimeCatalogCompileError::path(path));
     }
-    let (path, terminal) = terminal_member_segments(service, current.target, tail)?;
-    Ok((std::iter::once(current.id).chain(path).collect(), terminal))
+    let (last, prefix) = segments
+        .split_last()
+        .ok_or_else(|| RuntimeCatalogCompileError::path(path))?;
+    let lookup = |root, segment: &str| {
+        let result = shape_for(service, root).and_then(|shape| member(&shape, segment));
+        match result {
+            Err(RuntimeCatalogCompileError::Path { .. }) => {
+                Err(RuntimeCatalogCompileError::path(path))
+            }
+            Ok(found) => Ok(found),
+            Err(error) => Err(error),
+        }
+    };
+    let mut fields = Vec::with_capacity(segments.len());
+    for segment in prefix {
+        let current = lookup(target, segment)?;
+        fields.push(current.id);
+        target = current.target;
+    }
+    let terminal = lookup(target, last)?;
+    fields.push(terminal.id);
+    Ok((fields, terminal))
 }
 
 pub(super) fn optional_resolve(
@@ -91,7 +85,7 @@ pub(super) fn optional_resolve(
         if count > 8 || segment.is_empty() {
             return Err(RuntimeCatalogCompileError::path(path));
         }
-        let Some(next) = optional_member(service, target, segment)? else {
+        let Some(next) = optional_member(&service, target, segment)? else {
             return Ok(None);
         };
         target = next;
@@ -100,20 +94,20 @@ pub(super) fn optional_resolve(
 }
 
 fn optional_member(
-    service: Service<'_>,
+    service: &Service<'_>,
     mut target: Target,
     segment: &str,
 ) -> Result<Option<Target>, RuntimeCatalogCompileError> {
-    if kind(service, target)? == "list" {
-        let element = list_element(service, target)?;
-        if kind(service, element)? != "structure" {
+    if kind(*service, target)? == "list" {
+        let element = list_element(*service, target)?;
+        if kind(*service, element)? != "structure" {
             return Err(RuntimeCatalogCompileError::path(
                 "optional_resolve list element is not a structure",
             ));
         }
         target = element;
     }
-    match kind(service, target)? {
+    match kind(*service, target)? {
         "string" | "enum" | "intEnum" | "boolean" | "byte" | "short" | "integer" | "long"
         | "float" | "double" | "bigInteger" | "bigDecimal" | "timestamp" | "blob" => {
             return Ok(None);
@@ -142,7 +136,7 @@ pub(super) fn list_element(
     service: Service<'_>,
     target: Target,
 ) -> Result<Target, RuntimeCatalogCompileError> {
-    let list = shape_for(service, target)?;
+    let list = shape_for(&service, target)?;
     if list.kind()? != "list" {
         return Err(RuntimeCatalogCompileError::path("list_element kind"));
     }
@@ -156,7 +150,7 @@ pub(super) fn kind(
 ) -> Result<&'static str, RuntimeCatalogCompileError> {
     match target {
         Target::Prelude(kind) => Ok(kind),
-        Target::Shape(_) => Ok(shape_for(service, target)?.kind()?),
+        Target::Shape(_) => Ok(shape_for(&service, target)?.kind()?),
         _ => Err(RuntimeCatalogCompileError::path("kind target")),
     }
 }
@@ -182,7 +176,7 @@ pub(super) fn string_target(
 }
 
 fn shape_for<'a>(
-    service: Service<'a>,
+    service: &Service<'a>,
     target: Target,
 ) -> Result<Shape<'a>, RuntimeCatalogCompileError> {
     let Target::Shape(index) = target else {
@@ -198,11 +192,11 @@ pub(super) fn resolve_shape<'a>(
     target: Target,
     path: &str,
 ) -> Result<Shape<'a>, RuntimeCatalogCompileError> {
-    map_path_error(path, shape_for(service, target))
+    map_path_error(path, shape_for(&service, target))
 }
 
 fn member<'a>(
-    shape: Shape<'a>,
+    shape: &Shape<'a>,
     name: &str,
 ) -> Result<inventory_core::catalog::Member<'a>, RuntimeCatalogCompileError> {
     shape

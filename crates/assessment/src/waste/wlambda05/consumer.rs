@@ -270,7 +270,7 @@ fn merge_duplicate(
         (false, false) => merge_conflicting(existing.classification, classification),
     };
     existing.classification = result;
-    existing.evidence = merge_evidence(existing.evidence, input.evidence);
+    existing.evidence = merge_evidence(&existing.evidence, &input.evidence);
     merge_binding(&mut existing.binding, &input.binding);
 }
 
@@ -286,7 +286,7 @@ fn agreed<T: PartialEq>(left: Option<T>, right: Option<T>) -> Option<T> {
     if left == right { left } else { None }
 }
 
-fn merge_evidence(left: FunctionEvidence, right: FunctionEvidence) -> FunctionEvidence {
+fn merge_evidence(left: &FunctionEvidence, right: &FunctionEvidence) -> FunctionEvidence {
     FunctionEvidence {
         architecture: if left.architecture == right.architecture {
             left.architecture

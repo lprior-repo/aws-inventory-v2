@@ -8,29 +8,39 @@ use inventory_core::{
     record::Value,
 };
 
+pub(super) struct RowPolicyCompileCtx<'p, 'a> {
+    pub(super) service: &'p Service<'a>,
+    pub(super) operation: &'p Operation<'a>,
+    pub(super) items: Option<&'p crate::overlay::ItemSelector>,
+    pub(super) checked: &'p crate::overlay::CheckedOverlays,
+    pub(super) services: &'p ServiceIndex<'a>,
+}
+
 pub(super) fn compile(
-    service: Service<'_>,
-    operation: Operation<'_>,
+    ctx: &RowPolicyCompileCtx<'_, '_>,
     policy: &RowPolicy,
-    items: Option<&crate::overlay::ItemSelector>,
-    checked: &crate::overlay::CheckedOverlays,
     service_name: &str,
-    services: &ServiceIndex<'_>,
 ) -> Result<Option<(u32, Value)>, RuntimeCatalogCompileError> {
     validate_assertion_count(policy)?;
     if is_empty_policy(policy) {
         return Ok(None);
     }
-    let selected = resolve_selected(service, operation, policy, items)?;
-    let owned = compile_owned(service, operation, policy, selected, services)?;
-    let assertions = compile_assertions(service, operation, policy, selected, services)?;
-    let ctx = RowPolicyCompileCtx {
-        service,
-        service_name,
-        checked,
-        services,
-    };
-    let child = compile_child(&ctx, policy)?;
+    let selected = resolve_selected(ctx, policy)?;
+    let owned = policy
+        .owned
+        .as_ref()
+        .map(|predicate| predicate_value(ctx, selected, predicate))
+        .transpose()?;
+    let assertions = policy
+        .assertions
+        .iter()
+        .map(|predicate| predicate_value(ctx, selected, predicate))
+        .collect::<Result<Vec<_>, _>>()?;
+    let child = policy
+        .child
+        .as_ref()
+        .map(|child| compile_child_policy(ctx, service_name, child))
+        .transpose()?;
     Ok(Some(encode_row_policy(assertions, owned, child)?))
 }
 
@@ -48,82 +58,35 @@ fn is_empty_policy(policy: &RowPolicy) -> bool {
 }
 
 fn resolve_selected(
-    service: Service<'_>,
-    operation: Operation<'_>,
+    ctx: &RowPolicyCompileCtx<'_, '_>,
     policy: &RowPolicy,
-    items: Option<&crate::overlay::ItemSelector>,
 ) -> Result<Target, RuntimeCatalogCompileError> {
+    let output = ctx.operation.output()?;
     if policy.owned.is_none() && policy.assertions.is_empty() {
-        return Ok(operation.output()?);
+        return Ok(output);
     }
-    super::super::selection::target(service, operation.output()?, items)
-}
-
-fn compile_owned(
-    service: Service<'_>,
-    operation: Operation<'_>,
-    policy: &RowPolicy,
-    selected: Target,
-    services: &ServiceIndex<'_>,
-) -> Result<Option<Value>, RuntimeCatalogCompileError> {
-    policy
-        .owned
-        .as_ref()
-        .map(|predicate| predicate_value(service, operation, selected, predicate, services))
-        .transpose()
-}
-
-fn compile_assertions(
-    service: Service<'_>,
-    operation: Operation<'_>,
-    policy: &RowPolicy,
-    selected: Target,
-    services: &ServiceIndex<'_>,
-) -> Result<Vec<Value>, RuntimeCatalogCompileError> {
-    policy
-        .assertions
-        .iter()
-        .map(|predicate| predicate_value(service, operation, selected, predicate, services))
-        .collect()
-}
-
-struct RowPolicyCompileCtx<'a> {
-    service: Service<'a>,
-    service_name: &'a str,
-    checked: &'a crate::overlay::CheckedOverlays,
-    services: &'a ServiceIndex<'a>,
-}
-
-fn compile_child(
-    ctx: &RowPolicyCompileCtx<'_>,
-    policy: &RowPolicy,
-) -> Result<Option<Value>, RuntimeCatalogCompileError> {
-    policy
-        .child
-        .as_ref()
-        .map(|child| compile_child_policy(ctx, child))
-        .transpose()
+    super::super::selection::target(*ctx.service, output, ctx.items)
 }
 
 fn compile_child_policy(
-    ctx: &RowPolicyCompileCtx<'_>,
+    ctx: &RowPolicyCompileCtx<'_, '_>,
+    service_name: &str,
     child: &crate::overlay::ChildEligibility,
 ) -> Result<Value, RuntimeCatalogCompileError> {
-    let parent = find_parent_service(ctx.checked, ctx.service_name, &child.operation)?;
+    let parent = find_parent_service(ctx.checked, service_name, &child.operation)?;
     let parent_operation =
-        super::catalog_operation(ctx.services, ctx.service, child.operation.as_str())?;
+        super::catalog_operation(ctx.services, *ctx.service, child.operation.as_str())?;
     let selected = super::super::selection::target(
-        ctx.service,
+        *ctx.service,
         parent_operation.output()?,
         parent.plan().items.as_ref(),
     )?;
-    let predicate = predicate_value(
-        ctx.service,
-        parent_operation,
-        selected,
-        &child.predicate,
-        ctx.services,
-    )?;
+    let parent_ctx = RowPolicyCompileCtx {
+        operation: &parent_operation,
+        items: parent.plan().items.as_ref(),
+        ..*ctx
+    };
+    let predicate = predicate_value(&parent_ctx, selected, &child.predicate)?;
     encode::map([
         (1, Value::Text(child.operation.to_string())),
         (2, predicate),
@@ -162,28 +125,23 @@ fn encode_row_policy(
 }
 
 fn predicate_value(
-    service: Service<'_>,
-    operation: Operation<'_>,
+    ctx: &RowPolicyCompileCtx<'_, '_>,
     selected: Target,
     predicate: &RowPredicate,
-    services: &ServiceIndex<'_>,
 ) -> Result<Value, RuntimeCatalogCompileError> {
     match predicate {
         RowPredicate::Absent(operand) => encode::map([
             (1, Value::Int(0)),
-            (
-                2,
-                operand_value(service, operation, selected, operand, services)?,
-            ),
+            (2, operand_value(ctx, selected, operand)?),
         ]),
         RowPredicate::BooleanEquals { operand, value } => {
-            boolean_predicate(service, operation, selected, operand, *value, services)
+            boolean_predicate(ctx, selected, operand, *value)
         }
         RowPredicate::StringNotIn { operand, values } => {
-            string_predicate(service, operation, selected, operand, values, 3, services)
+            string_predicate(ctx, selected, operand, values, 3)
         }
         RowPredicate::StringIn { operand, values } => {
-            string_predicate(service, operation, selected, operand, values, 4, services)
+            string_predicate(ctx, selected, operand, values, 4)
         }
         RowPredicate::SelectedRequestEquals {
             selected: path,
@@ -194,12 +152,17 @@ fn predicate_value(
             if *value_type != RowValueType::String {
                 return Err(RuntimeCatalogCompileError::path(path.as_str()));
             }
-            validate(service, selected, path.as_str(), *value_type)?;
-            validate(service, operation.input()?, request.as_str(), *value_type)?;
+            validate(ctx.service, selected, path.as_str(), *value_type)?;
+            validate(
+                ctx.service,
+                ctx.operation.input()?,
+                request.as_str(),
+                *value_type,
+            )?;
             encode::map([
                 (1, Value::Int(2)),
-                (2, selected_path(services, path.as_str())?),
-                (3, selected_path(services, request.as_str())?),
+                (2, selected_path(ctx.services, path.as_str())?),
+                (3, selected_path(ctx.services, request.as_str())?),
                 (4, Value::Int(type_tag(*value_type))),
                 (
                     5,
@@ -214,44 +177,34 @@ fn predicate_value(
 }
 
 fn boolean_predicate(
-    service: Service<'_>,
-    operation: Operation<'_>,
+    ctx: &RowPolicyCompileCtx<'_, '_>,
     selected: Target,
     operand: &RowOperand,
     value: bool,
-    services: &ServiceIndex<'_>,
 ) -> Result<Value, RuntimeCatalogCompileError> {
     if operand.value_type != RowValueType::Boolean {
         return Err(RuntimeCatalogCompileError::path(operand.path.as_str()));
     }
     encode::map([
         (1, Value::Int(1)),
-        (
-            2,
-            operand_value(service, operation, selected, operand, services)?,
-        ),
+        (2, operand_value(ctx, selected, operand)?),
         (3, Value::Bool(value)),
     ])
 }
 
 fn string_predicate(
-    service: Service<'_>,
-    operation: Operation<'_>,
+    ctx: &RowPolicyCompileCtx<'_, '_>,
     selected: Target,
     operand: &RowOperand,
     values: &[String],
     tag: i64,
-    services: &ServiceIndex<'_>,
 ) -> Result<Value, RuntimeCatalogCompileError> {
     if operand.value_type != RowValueType::String {
         return Err(RuntimeCatalogCompileError::path(operand.path.as_str()));
     }
     encode::map([
         (1, Value::Int(tag)),
-        (
-            2,
-            operand_value(service, operation, selected, operand, services)?,
-        ),
+        (2, operand_value(ctx, selected, operand)?),
         (
             3,
             Value::List(values.iter().cloned().map(Value::Text).collect()),
@@ -260,27 +213,30 @@ fn string_predicate(
 }
 
 fn operand_value(
-    service: Service<'_>,
-    operation: Operation<'_>,
+    ctx: &RowPolicyCompileCtx<'_, '_>,
     selected: Target,
     operand: &RowOperand,
-    services: &ServiceIndex<'_>,
 ) -> Result<Value, RuntimeCatalogCompileError> {
     let target = match operand.source {
         ContextSource::SelectedItem => selected,
-        ContextSource::Request => operation.input()?,
-        ContextSource::Response => operation.output()?,
+        ContextSource::Request => ctx.operation.input()?,
+        ContextSource::Response => ctx.operation.output()?,
     };
-    validate(service, target, operand.path.as_str(), operand.value_type)?;
+    validate(
+        ctx.service,
+        target,
+        operand.path.as_str(),
+        operand.value_type,
+    )?;
     encode::map([
         (1, Value::Int(super::selection::source_tag(operand.source))),
-        (2, selected_path(services, operand.path.as_str())?),
+        (2, selected_path(ctx.services, operand.path.as_str())?),
         (3, Value::Int(type_tag(operand.value_type))),
     ])
 }
 
 fn validate(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     path: &str,
     value_type: RowValueType,
@@ -288,9 +244,9 @@ fn validate(
     let inner_target = if path == "$" {
         target
     } else {
-        super::super::model_path::resolve(service, target, path)?.1
+        super::super::model_path::resolve(*service, target, path)?.1
     };
-    let kind = super::super::model_path::kind(service, inner_target)?;
+    let kind = super::super::model_path::kind(*service, inner_target)?;
     match (value_type, kind) {
         (RowValueType::String, "string" | "enum")
         | (RowValueType::Boolean, "boolean")

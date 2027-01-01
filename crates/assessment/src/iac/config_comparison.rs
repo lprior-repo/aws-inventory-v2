@@ -328,7 +328,6 @@ pub fn compare_declared_configurations_with_source<'a>(
     Ok(report)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn compare_declared_configurations<'a>(
     scoped_input: &DeploymentScopedPreview<'_>,
     declaration_endpoints: &[Endpoint<'_>],

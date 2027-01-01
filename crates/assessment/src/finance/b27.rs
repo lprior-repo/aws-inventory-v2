@@ -1080,13 +1080,13 @@ fn own_total(total: &BillTotal<'_>) -> Result<Cur2Total, ReadPlanError> {
         period: copy_text(key.period().as_str())?,
         currency: key.currency().code(),
         resource_id: key.resource_id().map(copy_text).transpose()?,
-        charges: money_units(total.charges())?,
-        credits: money_units(total.credits())?,
-        net: money_units(total.net())?,
+        charges: money_units(&total.charges())?,
+        credits: money_units(&total.credits())?,
+        net: money_units(&total.net())?,
     })
 }
 
-fn money_units(money: Money) -> Result<i128, ReadPlanError> {
+fn money_units(money: &Money) -> Result<i128, ReadPlanError> {
     if money.currency().code().len() != 3 {
         return Err(ReadPlanError::Arithmetic);
     }

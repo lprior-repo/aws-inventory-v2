@@ -1,6 +1,6 @@
 use super::{
     EVAL_BATCH_ROWS,
-    compile::{BinaryKind, CompiledReadPlan, ExprPlan, JoinKind, UnaryKind},
+    compile::{BinaryKind, CompiledReadPlan, ExprPlan, JoinKind, JoinPlan, UnaryKind},
     decision::{AggregateKind, SqlEquality, SqlValue},
     types::{
         EvalRow, MAX_VALUE_BYTES, MAX_WORK_BYTES, MAX_WORK_CELLS, QueryBudget, Scalar,
@@ -450,15 +450,7 @@ pub(super) fn evaluate_controlled(
         if state.reason.is_some() {
             break;
         }
-        rows = apply_join(
-            tables,
-            plan,
-            rows,
-            join.source_index,
-            join.kind,
-            join.on.as_ref(),
-            &mut state,
-        )?;
+        rows = apply_join(tables, plan, rows, join, &mut state)?;
     }
     if state.reason.is_none() {
         rows = filter_rows(rows, plan.selection.as_ref(), plan, tables, &mut state)?;
@@ -549,14 +541,12 @@ fn apply_join(
     tables: &SnapshotTables,
     plan: &CompiledReadPlan,
     left_rows: Vec<WorkRow>,
-    source_index: usize,
-    kind: JoinKind,
-    on: Option<&ExprPlan>,
+    join: &JoinPlan,
     state: &mut EvalState,
 ) -> Result<Vec<WorkRow>, EvalError> {
     let source = plan
         .sources
-        .get(source_index)
+        .get(join.source_index)
         .ok_or(EvalError::SchemaMismatch)?;
     let table = tables
         .table(&source.relation)
@@ -584,7 +574,7 @@ fn apply_join(
             }
             state.pause_after_batch()?;
             let joined_work = WorkRow(joined_row(&left, right)?);
-            let include = match (kind, on) {
+            let include = match (join.kind, join.on.as_ref()) {
                 (JoinKind::Cross, None) => true,
                 (_, Some(expression)) => {
                     boolean_operand(eval_expr(expression, &joined_work, plan, tables.schema())?)?
@@ -600,26 +590,45 @@ fn apply_join(
                 state.release_storage(joined_cells, joined_bytes)?;
             }
         }
-        if kind == JoinKind::Left && !matched {
-            let null_cells = relation.columns.len();
-            let joined_cells = left_cells
-                .checked_add(null_cells)
-                .ok_or(EvalError::WorkOverflow)?;
-            let joined_bytes = left_bytes
-                .checked_add(null_cells)
-                .ok_or(EvalError::WorkOverflow)?;
-            if !state.reserve_or_limit(joined_cells, joined_bytes) {
-                return Ok(output);
-            }
-            let mut joined = left.0;
-            joined.try_reserve(null_cells)?;
-            joined.extend((0..null_cells).map(|_| Scalar::Null));
-            output.try_reserve(1)?;
-            output.push(WorkRow(joined));
+        if join.kind == JoinKind::Left
+            && !matched
+            && !append_null_join(
+                left,
+                (left_cells, left_bytes),
+                relation.columns.len(),
+                state,
+                &mut output,
+            )?
+        {
+            return Ok(output);
         }
         state.release_storage(left_cells, left_bytes)?;
     }
     Ok(output)
+}
+
+fn append_null_join(
+    left: WorkRow,
+    (left_cells, left_bytes): (usize, usize),
+    null_cells: usize,
+    state: &mut EvalState,
+    output: &mut Vec<WorkRow>,
+) -> Result<bool, EvalError> {
+    let joined_cells = left_cells
+        .checked_add(null_cells)
+        .ok_or(EvalError::WorkOverflow)?;
+    let joined_bytes = left_bytes
+        .checked_add(null_cells)
+        .ok_or(EvalError::WorkOverflow)?;
+    if !state.reserve_or_limit(joined_cells, joined_bytes) {
+        return Ok(false);
+    }
+    let mut joined = left.0;
+    joined.try_reserve(null_cells)?;
+    joined.extend((0..null_cells).map(|_| Scalar::Null));
+    output.try_reserve(1)?;
+    output.push(WorkRow(joined));
+    Ok(true)
 }
 
 fn joined_row(left: &WorkRow, right: &[Scalar]) -> Result<Vec<Scalar>, EvalError> {
@@ -754,6 +763,39 @@ fn project_aggregates(
     Ok(result)
 }
 
+fn accumulate_group(
+    (function, argument): (AggregateKind, Option<&ExprPlan>),
+    members: &[&WorkRow],
+    plan: &CompiledReadPlan,
+    tables: &SnapshotTables,
+    state: &mut EvalState,
+) -> Result<Option<AggregateAccumulator>, EvalError> {
+    let mut accumulator = AggregateAccumulator::new(function);
+    for row in members {
+        if !state.charge_row()? {
+            return Ok(None);
+        }
+        match argument {
+            Some(expression) => {
+                let value = eval_expr(expression, row, plan, tables.schema())?;
+                accumulator.add(value)?;
+            }
+            None => {
+                let AggregateAccumulator::Count(count) = &mut accumulator else {
+                    return Err(EvalError::TypeMismatch);
+                };
+                *count = super::decision::admitted_group_count_step(
+                    *count,
+                    true,
+                    SqlValue::Boolean(true),
+                )
+                .map_err(|()| EvalError::ArithmeticOverflow)?;
+            }
+        }
+    }
+    Ok(Some(accumulator))
+}
+
 fn project_grouped(
     rows: &[WorkRow],
     plan: &CompiledReadPlan,
@@ -823,33 +865,27 @@ fn project_group(
     for item in &plan.projection {
         match &item.expression {
             ExprPlan::Function { function, argument } => {
-                let mut accumulator = AggregateAccumulator::new(*function);
-                for row in members {
-                    if !state.charge_row()? {
-                        return Ok(None);
-                    }
-                    match argument {
-                        Some(expression) => {
-                            let value = eval_expr(expression, row, plan, tables.schema())?;
-                            accumulator.add(value)?;
-                        }
-                        None => {
-                            let AggregateAccumulator::Count(count) = &mut accumulator else {
-                                return Err(EvalError::TypeMismatch);
-                            };
-                            *count = super::decision::admitted_group_count_step(
-                                *count,
-                                true,
-                                SqlValue::Boolean(true),
-                            )
-                            .map_err(|()| EvalError::ArithmeticOverflow)?;
-                        }
-                    }
-                }
+                let Some(accumulator) = accumulate_group(
+                    (*function, argument.as_deref()),
+                    members,
+                    plan,
+                    tables,
+                    state,
+                )?
+                else {
+                    return Ok(None);
+                };
                 projected.try_reserve(1)?;
                 projected.push(accumulator.finish()?);
             }
-            expression => projected.push(eval_expr(expression, first, plan, tables.schema())?),
+            ExprPlan::Column { .. }
+            | ExprPlan::Literal(_)
+            | ExprPlan::Parameter { .. }
+            | ExprPlan::Unary { .. }
+            | ExprPlan::Binary { .. }
+            | ExprPlan::IsNull { .. } => {
+                projected.push(eval_expr(&item.expression, first, plan, tables.schema())?)
+            }
         }
     }
     let output_bytes = row_encoded_bytes(&projected)?;

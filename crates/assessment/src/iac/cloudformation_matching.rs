@@ -193,7 +193,7 @@ impl<'graph, 'data, 'scope> CfnInventoryIndex<'graph, 'data, 'scope> {
         if &region != stack.region() {
             return Err(MatchError::StackRegionMismatch);
         }
-        let matched = match_declarations(self, &account, &region, declarations, mappings, None)?;
+        let matched = match_declarations(self, (&account, &region), declarations, mappings, &None)?;
         Ok(MatchedCfnStack {
             stack_id,
             declarations: matched,
@@ -227,14 +227,13 @@ impl<'graph, 'data, 'scope> CfnInventoryIndex<'graph, 'data, 'scope> {
         if assembly.stacks().len() > 1024 {
             return Err(MatchError::MatchInputLimitExceeded);
         }
-        match_cdk_artifact(self, &account, &region, assembly, artifact_id, mappings)
+        match_cdk_artifact(self, (&account, &region), assembly, artifact_id, mappings)
     }
 }
 
 fn match_cdk_artifact(
     inventory: &CfnInventoryIndex<'_, '_, '_>,
-    account: &AccountId,
-    region: &Region,
+    scope: (&AccountId, &Region),
     assembly: &AssemblyDeclarations<'_>,
     artifact_id: &str,
     mappings: &[CfnKindMapping],
@@ -261,11 +260,10 @@ fn match_cdk_artifact(
         }
         result.push(match_declaration(
             inventory,
-            account,
-            region,
+            scope,
             tagged.resource,
             mappings,
-            Some((tagged.artifact_id, tagged.template_path)),
+            &Some((tagged.artifact_id, tagged.template_path)),
         ));
     }
     if result.len() != resources.len() {
@@ -311,11 +309,10 @@ pub fn match_cdk_assembly(
 
 fn match_declarations(
     inventory: &CfnInventoryIndex<'_, '_, '_>,
-    account: &AccountId,
-    region: &Region,
+    scope: (&AccountId, &Region),
     declarations: &[CfnDeclaration],
     mappings: &[CfnKindMapping],
-    source: Option<(&str, &str)>,
+    source: &Option<(&str, &str)>,
 ) -> Result<Box<[MatchedCfnDeclaration]>, MatchError> {
     validate_match_limits(declarations, mappings)?;
     let mut results =
@@ -323,8 +320,7 @@ fn match_declarations(
     for declaration in declarations {
         results.push(match_declaration(
             inventory,
-            account,
-            region,
+            scope,
             declaration,
             mappings,
             source,
@@ -335,16 +331,15 @@ fn match_declarations(
 
 fn match_declaration(
     inventory: &CfnInventoryIndex<'_, '_, '_>,
-    account: &AccountId,
-    region: &Region,
+    scope: (&AccountId, &Region),
     declaration: &CfnDeclaration,
     mappings: &[CfnKindMapping],
-    source: Option<(&str, &str)>,
+    source: &Option<(&str, &str)>,
 ) -> MatchedCfnDeclaration {
     if let Some(missing) = missing_physical_declaration(declaration, source) {
         return missing;
     }
-    let identity = resolve_declaration(inventory, account, region, declaration, mappings);
+    let identity = resolve_declaration(inventory, scope, declaration, mappings);
     let relationship = relationship_evidence(inventory, &identity);
     MatchedCfnDeclaration {
         declaration: declaration.clone(),
@@ -371,7 +366,7 @@ fn relationship_evidence(
 
 fn missing_physical_declaration(
     declaration: &CfnDeclaration,
-    source: Option<(&str, &str)>,
+    source: &Option<(&str, &str)>,
 ) -> Option<MatchedCfnDeclaration> {
     declaration
         .physical_id
@@ -387,18 +382,16 @@ fn missing_physical_declaration(
 
 fn resolve_declaration(
     inventory: &CfnInventoryIndex<'_, '_, '_>,
-    account: &AccountId,
-    region: &Region,
+    scope: (&AccountId, &Region),
     declaration: &CfnDeclaration,
     mappings: &[CfnKindMapping],
 ) -> DeclarationIdentity {
-    resolve_core(inventory, account, region, declaration, mappings)
+    resolve_core(inventory, scope, declaration, mappings)
 }
 
 fn resolve_core(
     inventory: &CfnInventoryIndex<'_, '_, '_>,
-    account: &AccountId,
-    region: &Region,
+    scope: (&AccountId, &Region),
     declaration: &CfnDeclaration,
     mappings: &[CfnKindMapping],
 ) -> DeclarationIdentity {
@@ -407,14 +400,9 @@ fn resolve_core(
     let mapping_ambiguous = matches!(mapped, MappedKinds::Ambiguous);
     let physical_id = declaration.physical_id.as_ref();
     let (candidate, candidate_count) = match physical_id {
-        Some(id) if supported && !mapping_ambiguous => indexed_candidates(
-            inventory,
-            account,
-            region,
-            declaration,
-            mappings,
-            id.as_str(),
-        ),
+        Some(id) if supported && !mapping_ambiguous => {
+            indexed_candidates(inventory, scope, declaration, mappings, id.as_str())
+        }
         _ => (None, 0),
     };
     match decision::classify_declaration(
@@ -434,14 +422,7 @@ fn resolve_core(
         decision::Decision::AmbiguousMapping => unresolved(UnresolvedReason::AmbiguousTypeMapping),
         decision::Decision::Incomplete => unresolved(UnresolvedReason::IncompleteInventory),
         decision::Decision::NoMatch => match physical_id {
-            Some(id) => resolve_no_match(
-                inventory,
-                account,
-                region,
-                declaration,
-                mappings,
-                id.as_str(),
-            ),
+            Some(id) => resolve_no_match(inventory, scope, declaration, mappings, id.as_str()),
             None => unresolved(UnresolvedReason::NoExactIdentity),
         },
         decision::Decision::Missing => unresolved(UnresolvedReason::MissingPhysicalId),
@@ -451,8 +432,7 @@ fn resolve_core(
 
 fn indexed_candidates<'data>(
     inventory: &CfnInventoryIndex<'_, 'data, '_>,
-    account: &AccountId,
-    region: &Region,
+    scope: (&AccountId, &Region),
     declaration: &CfnDeclaration,
     mappings: &[CfnKindMapping],
     physical_id: &str,
@@ -471,7 +451,7 @@ fn indexed_candidates<'data>(
         }) {
             continue;
         }
-        if let Some(key) = inventory.exact_identity(account, region, &mapping.kind, physical_id) {
+        if let Some(key) = inventory.exact_identity(scope.0, scope.1, &mapping.kind, physical_id) {
             candidate.get_or_insert(key);
             count = count.saturating_add(1).min(2);
         }
@@ -481,25 +461,19 @@ fn indexed_candidates<'data>(
 
 fn resolve_no_match(
     inventory: &CfnInventoryIndex<'_, '_, '_>,
-    account: &AccountId,
-    region: &Region,
+    scope: (&AccountId, &Region),
     declaration: &CfnDeclaration,
     mappings: &[CfnKindMapping],
     physical_id: &str,
 ) -> DeclarationIdentity {
     match mapped_kinds(declaration, mappings) {
         MappedKinds::None => unresolved(UnresolvedReason::UnsupportedResourceType),
-        MappedKinds::One(kind) => classify_scope_mismatch(
-            inventory.inventory.nodes(),
-            account,
-            region,
-            kind,
-            physical_id,
-        ),
+        MappedKinds::One(kind) => {
+            classify_scope_mismatch(inventory.inventory.nodes(), scope, kind, physical_id)
+        }
         MappedKinds::Two(first, second) => classify_two_mapping_mismatch(
             inventory.inventory.nodes(),
-            account,
-            region,
+            scope,
             first,
             second,
             physical_id,
@@ -551,25 +525,23 @@ fn mapped_kinds<'a>(
 
 fn classify_scope_mismatch(
     nodes: &[&ResourceKey],
-    account: &AccountId,
-    region: &Region,
+    scope: (&AccountId, &Region),
     kind: &Kind,
     physical_id: &str,
 ) -> DeclarationIdentity {
-    classify_mismatch(nodes, account, region, physical_id, |candidate| {
+    classify_mismatch(nodes, scope.0, scope.1, physical_id, |candidate| {
         candidate == kind
     })
 }
 
 fn classify_two_mapping_mismatch(
     nodes: &[&ResourceKey],
-    account: &AccountId,
-    region: &Region,
+    scope: (&AccountId, &Region),
     first: &Kind,
     second: &Kind,
     physical_id: &str,
 ) -> DeclarationIdentity {
-    classify_mismatch(nodes, account, region, physical_id, |candidate| {
+    classify_mismatch(nodes, scope.0, scope.1, physical_id, |candidate| {
         candidate == first || candidate == second
     })
 }

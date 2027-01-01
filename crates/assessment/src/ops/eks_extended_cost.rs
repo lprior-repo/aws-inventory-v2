@@ -466,7 +466,7 @@ fn support_window(
 
 fn estimate_resolved_overlap<'a>(
     index: &PriceIndex,
-    evidence: ExtendedCostEvidence<'a>,
+    evidence: &ExtendedCostEvidence<'a>,
     overlap: Overlap,
 ) -> Result<CostEstimate<'a>, CostInputError> {
     let resolved =
@@ -515,5 +515,5 @@ pub fn estimate_eks_extended_cost<'a>(
     let Some(overlap) = overlap(evidence.period, support_start, support_end)? else {
         return Ok(assessment_fallback(true, false, true, evidence.coverage));
     };
-    estimate_resolved_overlap(index, evidence, overlap)
+    estimate_resolved_overlap(index, &evidence, overlap)
 }

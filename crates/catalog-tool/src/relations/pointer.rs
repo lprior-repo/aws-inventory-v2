@@ -82,7 +82,7 @@ pub(super) fn resolve(
             Ok((resolved_target, path, traversal.merge(crossed)))
         },
     )?;
-    let (resolved_target, resolved_traversal) = terminal_target(service, target, traversal)?;
+    let (resolved_target, resolved_traversal) = terminal_target(&service, target, traversal)?;
     let terminal = match resolved_target {
         Target::Shape(index) => service
             .shape(index)?
@@ -104,7 +104,7 @@ pub(super) fn resolve(
 }
 
 fn terminal_target(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     traversal: Traversal,
 ) -> Result<(Target, Traversal), Error> {

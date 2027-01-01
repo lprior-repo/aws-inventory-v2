@@ -77,7 +77,7 @@ pub fn project_unique_inventory_assessments<'a>(
             .iter()
             .find(|prior| {
                 prior.check == assessment.check
-                    && same_finding_subject(prior.finding, assessment.finding)
+                    && same_finding_subject(&prior.finding, &assessment.finding)
             })
         {
             let (prior_classification, prior_recommendation, prior_evidence) =
@@ -134,7 +134,7 @@ fn inventory_projection<'a>(
     Ok((classification, recommendation, evidence))
 }
 
-fn same_finding_subject(left: FindingView<'_>, right: FindingView<'_>) -> bool {
+fn same_finding_subject(left: &FindingView<'_>, right: &FindingView<'_>) -> bool {
     let left_finding = left.finding();
     let right_finding = right.finding();
     if left_finding.rule_id() != right_finding.rule_id()

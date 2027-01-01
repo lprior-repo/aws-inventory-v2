@@ -269,12 +269,21 @@ fn collect_resources(
     decision::retain_resources(count, unique, resources)
 }
 
-fn append_resource(
-    value: &Value,
-    resources: &mut Vec<TfResource>,
-    retained_identity_bytes: &mut usize,
-) -> Result<(), TfStateError> {
-    let object = value.as_object().ok_or(TfStateError::MalformedState)?;
+fn validate_instance_fields(instance_object: &Map<'_>) -> Result<(), TfStateError> {
+    validate_schema_version(instance_object)?;
+    if !checks::valid_instance_wire(instance_object) {
+        return Err(TfStateError::MalformedState);
+    }
+    validate_instance_status(instance_object)?;
+    if !checks::valid_instance_dependencies(instance_object) {
+        return Err(TfStateError::MalformedState);
+    }
+    Ok(())
+}
+
+fn resource_header<'a>(
+    object: &'a Map<'_>,
+) -> Result<(ValidatedBase<'a>, Option<&'a str>), TfStateError> {
     if !matches!(
         object.get("each"),
         None | Some(Value::Null | Value::String(_))
@@ -306,6 +315,16 @@ fn append_resource(
         Some(_) => return Err(TfStateError::MalformedState),
     };
     let base = validated_base(mode_code, resource_type, name, module)?;
+    Ok((base, provider_raw))
+}
+
+fn append_resource(
+    value: &Value,
+    resources: &mut Vec<TfResource>,
+    retained_identity_bytes: &mut usize,
+) -> Result<(), TfStateError> {
+    let object = value.as_object().ok_or(TfStateError::MalformedState)?;
+    let (base, provider_raw) = resource_header(object)?;
     let mut resource_provider = provider_raw
         .map(provider::parse_resource_provider)
         .transpose()?;
@@ -323,14 +342,7 @@ fn append_resource(
     let mut configuration = None;
     while let Some(instance) = instances.next() {
         let instance_object = instance.as_object().ok_or(TfStateError::MalformedState)?;
-        validate_schema_version(instance_object)?;
-        if !checks::valid_instance_wire(instance_object) {
-            return Err(TfStateError::MalformedState);
-        }
-        validate_instance_status(instance_object)?;
-        if !checks::valid_instance_dependencies(instance_object) {
-            return Err(TfStateError::MalformedState);
-        }
+        validate_instance_fields(instance_object)?;
         let sensitive = sensitive_id(instance_object)?;
         let key = instance_key(instance_object.get("index_key"))?;
         let deposed = deposed_id(instance_object)?;
@@ -536,8 +548,7 @@ fn assemble_from_base(
         base.resource_type,
         provider.as_ref(),
         parts.key.as_ref(),
-        id,
-        deposed,
+        &(id, deposed),
     )?;
     let next_retained = decision::admit_identity_bytes(
         *retained_identity_bytes,
@@ -583,16 +594,16 @@ fn retained_identity_size(
     resource_type: &str,
     provider: &str,
     key: Option<&InstanceKey<&str>>,
-    id: Option<&str>,
-    deposed: Option<&str>,
+    identifiers: &(Option<&str>, Option<&str>),
 ) -> Result<usize, TfStateError> {
+    let (id, deposed) = *identifiers;
     [
         address_len,
         provider.len(),
         resource_type.len(),
         match key {
             Some(InstanceKey::Key(value)) => value.len(),
-            _ => 0,
+            None | Some(InstanceKey::Index(_)) => 0,
         },
         id.map_or(0, str::len),
         deposed.map_or(0, str::len),

@@ -90,13 +90,19 @@ fn visit(
             }
         })
         .and_then(|difference| {
-            containers(resolved_list, resolved_describe, path, pending, difference)
+            containers(
+                &resolved_list,
+                &resolved_describe,
+                path,
+                pending,
+                difference,
+            )
         })
 }
 
 fn containers(
-    list: Shape<'_>,
-    describe: Shape<'_>,
+    list: &Shape<'_>,
+    describe: &Shape<'_>,
     path: &str,
     pending: &mut Vec<Task>,
     difference: Option<String>,

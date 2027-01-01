@@ -239,7 +239,7 @@ impl ContainerRates {
         Self {
             extended_support_premium_usd_scaled_per_hour: indexed_rate_units(
                 index,
-                extended_support,
+                &extended_support,
             ),
         }
     }
@@ -481,11 +481,13 @@ verus! {
 }
 
 #[cfg(all(not(inventory_verus), not(flux)))]
-fn indexed_rate_units(index: &PriceIndex, query: ItemRateQuery<'_>) -> Option<i128> {
+fn indexed_rate_units(index: &PriceIndex, query: &ItemRateQuery<'_>) -> Option<i128> {
     if !price_query_matches_check(query, CheckId::ExtendedSupportPremium) {
         return None;
     }
-    let selected = resolve_item_rate(index, query).ok()?;
+    let Ok(selected) = resolve_item_rate(index, *query) else {
+        return None;
+    };
     let rate = selected.rate();
     let expected_unit = matches!(rate.unit(), "Hrs" | "Hours" | "hours");
     let full_range = rate.is_untiered();
@@ -895,10 +897,10 @@ pub fn remediation(
     policy: ContainerPolicy,
     rates: ContainerRates,
 ) -> &'static str {
-    remediation_for_classification(check, classify(check, ev, policy, rates))
+    remediation_for_classification(check, &classify(check, ev, policy, rates))
 }
 
-fn remediation_for_classification(check: CheckId, classification: Classification) -> &'static str {
+fn remediation_for_classification(check: CheckId, classification: &Classification) -> &'static str {
     match (check, classification) {
         (CheckId::ExtendedSupportPremium, Classification::Priced { .. }) => {
             POLICY_TABLE[0].remediation
@@ -994,120 +996,43 @@ pub struct ReportProjection<'view> {
 
 #[cfg(all(not(inventory_verus), not(flux)))]
 impl<'view> ReportProjection<'view> {
-    pub fn savings_inputs<'projection>(
-        &'projection self,
-        billing_period: BillingPeriod,
-    ) -> Result<Vec<SavingsRecommendationInput<'projection>>, ReportProjectionError>
-    where
-        'view: 'projection,
-    {
-        if billing_period != BillingPeriod::Monthly {
-            return Err(ReportProjectionError::InvalidBillingPeriod);
+    fn validate_bindings(
+        observations: &[BoundObservation<'view>],
+        index: &PriceIndex,
+        extended_support: &ItemRateQuery<'_>,
+    ) -> Result<(), ReportProjectionError> {
+        if index.region() != extended_support.region || extended_support.currency != Currency::USD {
+            return Err(ReportProjectionError::InvalidPriceQuery);
         }
-        self.findings
-            .iter()
-            .map(|(finding, classification, amount)| {
-                let input = match classification {
-                    Classification::Priced { .. } => {
-                        let inner_amount = amount
-                            .as_deref()
-                            .ok_or(ReportProjectionError::AmountBasisMismatch)?;
-                        SavingsRecommendationInput::new(
-                            *finding,
-                            Some(inner_amount),
-                            "USD",
-                            billing_period,
-                        )
-                    }
-                    Classification::BelowThreshold { .. }
-                    | Classification::HygieneOnly
-                    | Classification::NotAssessed(_) => {
-                        SavingsRecommendationInput::new(*finding, None, "USD", billing_period)
-                    }
-                    _ => SavingsRecommendationInput::new(*finding, None, "USD", billing_period),
-                };
-                input.map_err(ReportProjectionError::from)
-            })
-            .collect()
-    }
-}
-
-pub fn assess(observations: &[Observation]) -> Result<AssessmentReport, NotAssessedReason> {
-    assess_with_rate_source(observations, |observation| observation.rates)
-}
-
-#[cfg(all(not(inventory_verus), not(flux)))]
-pub fn assess_to_report<'view>(
-    view: &AssessmentView<'view>,
-    observations: &[BoundObservation<'view>],
-    index: &PriceIndex,
-    extended_support: ItemRateQuery<'_>,
-) -> Result<ReportProjection<'view>, ReportProjectionError> {
-    if index.region() != extended_support.region || extended_support.currency != Currency::USD {
-        return Err(ReportProjectionError::InvalidPriceQuery);
-    }
-    if !price_query_matches_check(extended_support, CheckId::ExtendedSupportPremium) {
-        return Err(ReportProjectionError::InvalidPriceQuery);
-    }
-    if observations.len() > MAX_CONTAINER_OBSERVATIONS {
-        return Err(ReportProjectionError::Assessment(
-            NotAssessedReason::TooManyObservations,
-        ));
-    }
-    if observations.iter().any(|bound| {
-        matches!(bound.observation.check, CheckId::ExtendedSupportPremium)
-            && bound
-                .finding
-                .finding()
-                .selected_provenance()
-                .evidence_reference()
-                != EvidenceReference::from_bytes(*index.source_sha256())
-    }) {
-        return Err(ReportProjectionError::FindingBinding);
-    }
-    let mut raw = crate::try_vec_exact(observations.len(), ReportProjectionError::Allocation)?;
-    raw.extend(observations.iter().map(|bound| bound.observation.clone()));
-    let mut assessment = assess_with_price_index(&raw, index, extended_support)
-        .map_err(ReportProjectionError::Assessment)?;
-    let mut observation_index = HashMap::new();
-    observation_index
-        .try_reserve(observations.len())
-        .map_err(|_| ReportProjectionError::Allocation)?;
-    for bound in observations {
-        let key = (
-            &bound.observation.identity.account_id,
-            bound.observation.identity.region.as_str(),
-            bound.observation.identity.resource_id.as_str(),
-            observation_check_index(bound.observation.check),
-        );
-        let (first, conflict) = observation_index.entry(key).or_insert((bound, false));
-        *conflict |= bound.observation != first.observation
-            || bound.finding.finding() != first.finding.finding()
-            || bound.finding.resource() != first.finding.resource();
-    }
-    let section_index = build_section_index(view)?;
-    let mut projected =
-        crate::try_vec_exact(assessment.items.len(), ReportProjectionError::Allocation)?;
-    for item in &mut assessment.items {
-        let Some(&(bound, false)) = observation_index.get(&(
-            &item.identity.account_id,
-            item.identity.region.as_str(),
-            item.identity.resource_id.as_str(),
-            observation_check_index(item.check),
-        )) else {
-            return Err(ReportProjectionError::FindingBinding);
-        };
-        let finding = bound.finding;
-        let expected_region = extended_support.region;
-        if finding.resource().region != *expected_region
-            || index.region() != expected_region
-            || !finding_matches_observation(finding, item)
-            || !finding_is_current_admissible(&section_index, finding, item.classification)
-            || !finding_matches_classification(finding, item.classification)
-        {
+        if !price_query_matches_check(extended_support, CheckId::ExtendedSupportPremium) {
+            return Err(ReportProjectionError::InvalidPriceQuery);
+        }
+        if observations.len() > MAX_CONTAINER_OBSERVATIONS {
+            return Err(ReportProjectionError::Assessment(
+                NotAssessedReason::TooManyObservations,
+            ));
+        }
+        if observations.iter().any(|bound| {
+            matches!(bound.observation.check, CheckId::ExtendedSupportPremium)
+                && bound
+                    .finding
+                    .finding()
+                    .selected_provenance()
+                    .evidence_reference()
+                    != EvidenceReference::from_bytes(*index.source_sha256())
+        }) {
             return Err(ReportProjectionError::FindingBinding);
         }
-        let amount = match item.classification {
+        Ok(())
+    }
+
+    fn project_amount(
+        finding: &FindingView<'view>,
+        classification: &Classification,
+        index: &PriceIndex,
+        extended_support: &ItemRateQuery<'_>,
+    ) -> Result<Option<String>, ReportProjectionError> {
+        let amount = match *classification {
             Classification::Priced {
                 monthly_savings_usd_scaled,
             } => {
@@ -1145,6 +1070,107 @@ pub fn assess_to_report<'view>(
             }
             Classification::NotEligible => return Err(ReportProjectionError::FindingBinding),
         };
+        Ok(amount)
+    }
+
+    pub fn savings_inputs<'projection>(
+        &'projection self,
+        billing_period: BillingPeriod,
+    ) -> Result<Vec<SavingsRecommendationInput<'projection>>, ReportProjectionError>
+    where
+        'view: 'projection,
+    {
+        if billing_period != BillingPeriod::Monthly {
+            return Err(ReportProjectionError::InvalidBillingPeriod);
+        }
+        self.findings
+            .iter()
+            .map(|(finding, classification, amount)| {
+                let input = match classification {
+                    Classification::Priced { .. } => {
+                        let inner_amount = amount
+                            .as_deref()
+                            .ok_or(ReportProjectionError::AmountBasisMismatch)?;
+                        SavingsRecommendationInput::new(
+                            *finding,
+                            Some(inner_amount),
+                            "USD",
+                            billing_period,
+                        )
+                    }
+                    Classification::BelowThreshold { .. }
+                    | Classification::HygieneOnly
+                    | Classification::NotEligible
+                    | Classification::NotAssessed(_) => {
+                        SavingsRecommendationInput::new(*finding, None, "USD", billing_period)
+                    }
+                };
+                input.map_err(ReportProjectionError::from)
+            })
+            .collect()
+    }
+}
+
+pub fn assess(observations: &[Observation]) -> Result<AssessmentReport, NotAssessedReason> {
+    assess_with_rate_source(observations, |observation| observation.rates)
+}
+
+#[cfg(all(not(inventory_verus), not(flux)))]
+pub fn assess_to_report<'view>(
+    view: &AssessmentView<'view>,
+    observations: &[BoundObservation<'view>],
+    index: &PriceIndex,
+    extended_support: ItemRateQuery<'_>,
+) -> Result<ReportProjection<'view>, ReportProjectionError> {
+    ReportProjection::validate_bindings(observations, index, &extended_support)?;
+    let mut raw = crate::try_vec_exact(observations.len(), ReportProjectionError::Allocation)?;
+    raw.extend(observations.iter().map(|bound| bound.observation.clone()));
+    let assessment = assess_with_price_index(&raw, index, extended_support)
+        .map_err(ReportProjectionError::Assessment)?;
+    let mut observation_index = HashMap::new();
+    observation_index
+        .try_reserve(observations.len())
+        .map_err(|_| ReportProjectionError::Allocation)?;
+    for bound in observations {
+        let key = (
+            &bound.observation.identity.account_id,
+            bound.observation.identity.region.as_str(),
+            bound.observation.identity.resource_id.as_str(),
+            observation_check_index(bound.observation.check),
+        );
+        let (first, conflict) = observation_index.entry(key).or_insert((bound, false));
+        *conflict |= bound.observation != first.observation
+            || bound.finding.finding() != first.finding.finding()
+            || bound.finding.resource() != first.finding.resource();
+    }
+    let section_index = build_section_index(view)?;
+    let mut projected =
+        crate::try_vec_exact(assessment.items.len(), ReportProjectionError::Allocation)?;
+    for item in &assessment.items {
+        let Some(&(bound, false)) = observation_index.get(&(
+            &item.identity.account_id,
+            item.identity.region.as_str(),
+            item.identity.resource_id.as_str(),
+            observation_check_index(item.check),
+        )) else {
+            return Err(ReportProjectionError::FindingBinding);
+        };
+        let finding = bound.finding;
+        let expected_region = extended_support.region;
+        if finding.resource().region != *expected_region
+            || index.region() != expected_region
+            || !finding_matches_observation(&finding, item)
+            || !finding_is_current_admissible(&section_index, &finding, &item.classification)
+            || !finding_matches_classification(&finding, &item.classification)
+        {
+            return Err(ReportProjectionError::FindingBinding);
+        }
+        let amount = ReportProjection::project_amount(
+            &finding,
+            &item.classification,
+            index,
+            &extended_support,
+        )?;
         projected.push((finding, item.classification, amount));
     }
     Ok(ReportProjection {
@@ -1154,7 +1180,7 @@ pub fn assess_to_report<'view>(
 }
 
 #[cfg(all(not(inventory_verus), not(flux)))]
-fn price_query_matches_check(query: ItemRateQuery<'_>, check: CheckId) -> bool {
+fn price_query_matches_check(query: &ItemRateQuery<'_>, check: CheckId) -> bool {
     if check != CheckId::ExtendedSupportPremium {
         return false;
     }
@@ -1210,7 +1236,7 @@ fn price_query_matches_check(query: ItemRateQuery<'_>, check: CheckId) -> bool {
 }
 
 #[cfg(all(not(inventory_verus), not(flux)))]
-fn has_exact_query_dimension(query: ItemRateQuery<'_>, name: &str, value: &str) -> bool {
+fn has_exact_query_dimension(query: &ItemRateQuery<'_>, name: &str, value: &str) -> bool {
     has_one_query_dimension(query, name)
         && query
             .dimensions
@@ -1219,7 +1245,7 @@ fn has_exact_query_dimension(query: ItemRateQuery<'_>, name: &str, value: &str) 
 }
 
 #[cfg(all(not(inventory_verus), not(flux)))]
-fn has_one_query_dimension(query: ItemRateQuery<'_>, name: &str) -> bool {
+fn has_one_query_dimension(query: &ItemRateQuery<'_>, name: &str) -> bool {
     query
         .dimensions
         .iter()
@@ -1230,8 +1256,8 @@ fn has_one_query_dimension(query: ItemRateQuery<'_>, name: &str) -> bool {
 
 #[cfg(all(not(inventory_verus), not(flux)))]
 fn finding_matches_classification(
-    finding: FindingView<'_>,
-    classification: Classification,
+    finding: &FindingView<'_>,
+    classification: &Classification,
 ) -> bool {
     use crate::evidence::fact::{CoverageClass, ReasonCode};
 
@@ -1260,7 +1286,7 @@ fn price_period(at: crate::prices::p02::PriceInstant) -> u64 {
         .saturating_add(u64::from(at.date().month()))
 }
 #[cfg(all(not(inventory_verus), not(flux)))]
-fn finding_matches_observation(finding: FindingView<'_>, item: &AssessmentItem) -> bool {
+fn finding_matches_observation(finding: &FindingView<'_>, item: &AssessmentItem) -> bool {
     let expected_kind = match item.check {
         CheckId::ExtendedSupportPremium => "AWS::EKS::Cluster",
         CheckId::IdleFargateProfile => "AWS::EKS::FargateProfile",
@@ -1350,8 +1376,8 @@ fn build_section_index<'view>(
 #[cfg(all(not(inventory_verus), not(flux)))]
 fn finding_is_current_admissible(
     index: &SectionIndex<'_>,
-    finding: FindingView<'_>,
-    classification: Classification,
+    finding: &FindingView<'_>,
+    classification: &Classification,
 ) -> bool {
     let status_is_admissible = match classification {
         Classification::Priced { .. } => SectionStatus::Complete,
@@ -1402,7 +1428,7 @@ pub fn assess_with_price_index(
 ) -> Result<AssessmentReport, NotAssessedReason> {
     if index.region() != extended_support.region
         || extended_support.currency != Currency::USD
-        || !price_query_matches_check(extended_support, CheckId::ExtendedSupportPremium)
+        || !price_query_matches_check(&extended_support, CheckId::ExtendedSupportPremium)
     {
         return Err(NotAssessedReason::MissingRate);
     }
@@ -1526,7 +1552,7 @@ fn assess_with_rate_source(
             identity: obs.identity.clone(),
             evidence: obs.evidence,
             classification,
-            remediation: remediation_for_classification(obs.check, classification),
+            remediation: remediation_for_classification(obs.check, &classification),
         });
     }
     Ok(AssessmentReport {

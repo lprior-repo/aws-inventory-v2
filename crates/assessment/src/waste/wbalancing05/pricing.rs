@@ -345,5 +345,4 @@ pub fn assess_priced_report<S: Copy + Ord>(
     assess_report(observations, &prices)
 }
 
-#[allow(dead_code)]
 fn _interval_type_is_public(_: Interval, _: PriceInstant) {}

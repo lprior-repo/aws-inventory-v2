@@ -119,14 +119,17 @@ impl<R> SharedResolver<R> {
                 .for_each_concurrent(PREFETCH_IN_FLIGHT, move |name| {
                     let mut resolver_copy = resolver.clone();
                     async move {
-                        if let Err(error) = resolver_copy.call(name).await {
-                            tracing::debug!(target: "inventory_sched", kind = "dns_prefetch_failed",
-                                error_kind = ?error.kind());
-                        }
+                        report_prefetch(resolver_copy.call(name).await);
                     }
                 })
                 .await;
         })
+    }
+}
+
+fn report_prefetch(result: io::Result<SharedAddrs>) {
+    if let Err(error) = result {
+        tracing::debug!(target: "inventory_sched", kind = "dns_prefetch_failed", error_kind = ?error.kind());
     }
 }
 

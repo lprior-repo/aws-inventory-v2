@@ -88,7 +88,7 @@ fn finish_structure<'a>(
             merge_members(output, members);
             Ok(())
         }
-        VisitState::Active => Err(input_error(spec, target, InputFailure::MixinCycle)),
+        VisitState::Active => Err(input_error(&spec, target, InputFailure::MixinCycle)),
     }
 }
 
@@ -99,7 +99,7 @@ fn merge_if_complete<'a>(
     output: &mut BTreeMap<&'a str, bool>,
 ) -> Result<bool, InputError> {
     match memo.get(target) {
-        Some(VisitState::Active) => Err(input_error(spec, target, InputFailure::MixinCycle)),
+        Some(VisitState::Active) => Err(input_error(&spec, target, InputFailure::MixinCycle)),
         Some(VisitState::Complete(members)) => {
             merge_members(output, members);
             Ok(true)
@@ -120,7 +120,7 @@ fn resolve_mixins<'a>(
     model.mixins(target, &mut |mixin| mixins.push(mixin));
     let next_depth = depth
         .checked_add(1)
-        .ok_or_else(|| input_error(spec, target, InputFailure::DepthLimit))?;
+        .ok_or_else(|| input_error(&spec, target, InputFailure::DepthLimit))?;
     mixins
         .into_iter()
         .try_for_each(|mixin| resolve_structure(model, spec, mixin, next_depth, memo, output))
@@ -128,7 +128,7 @@ fn resolve_mixins<'a>(
 
 fn check_depth(spec: InputSpec<'_>, target: &str, depth: usize) -> Result<(), InputError> {
     if depth > 128 {
-        return Err(input_error(spec, target, InputFailure::DepthLimit));
+        return Err(input_error(&spec, target, InputFailure::DepthLimit));
     }
     Ok(())
 }
@@ -139,8 +139,8 @@ fn check_structure(
     target: &str,
 ) -> Result<(), InputError> {
     match model.structure(target) {
-        None => Err(input_error(spec, target, InputFailure::MissingShape)),
-        Some(false) => Err(input_error(spec, target, InputFailure::NonStructure)),
+        None => Err(input_error(&spec, target, InputFailure::MissingShape)),
+        Some(false) => Err(input_error(&spec, target, InputFailure::NonStructure)),
         Some(true) => Ok(()),
     }
 }
@@ -158,7 +158,7 @@ fn merge_members<'a>(output: &mut BTreeMap<&'a str, bool>, members: &BTreeMap<&'
         .for_each(|(name, required)| merge_member(output, name, *required));
 }
 
-fn input_error(spec: InputSpec<'_>, target: &str, kind: InputFailure) -> InputError {
+fn input_error(spec: &InputSpec<'_>, target: &str, kind: InputFailure) -> InputError {
     InputError {
         service: spec.service.to_owned(),
         operation: spec.operation.to_owned(),

@@ -625,13 +625,13 @@ async fn read_frame(
     reader: &mut (impl AsyncBufRead + Unpin),
 ) -> Result<Option<Vec<u8>>, FrameError> {
     let mut frame = Vec::new();
-    loop {
+    for _ in 0..=MAX_BUFFERED_FRAME_BYTES {
         let (count, end_of_frame) = {
             let available = reader.fill_buf().await.map_err(|_| FrameError::Io)?;
+            if available.is_empty() && frame.is_empty() {
+                return Ok(None);
+            }
             if available.is_empty() {
-                if frame.is_empty() {
-                    return Ok(None);
-                }
                 break;
             }
             let end = available.iter().position(|byte| *byte == b'\n');

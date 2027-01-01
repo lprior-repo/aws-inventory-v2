@@ -74,8 +74,8 @@ fn list(
     if element.kind()? != "structure" {
         return Err(RuntimeCatalogCompileError::path("tags list element"));
     }
-    let key = tag_member(element, &["Key", "key", "TagKey", "tagKey"])?;
-    let value = tag_member(element, &["Value", "value", "TagValue", "tagValue"])?;
+    let key = tag_member(&element, &["Key", "key", "TagKey", "tagKey"])?;
+    let value = tag_member(&element, &["Value", "value", "TagValue", "tagValue"])?;
     string(service, Some(key.target))?;
     string(service, Some(value.target))?;
     encode::map([
@@ -87,7 +87,7 @@ fn list(
 }
 
 fn tag_member<'a>(
-    shape: Shape<'a>,
+    shape: &Shape<'a>,
     names: &[&str],
 ) -> Result<Member<'a>, RuntimeCatalogCompileError> {
     shape

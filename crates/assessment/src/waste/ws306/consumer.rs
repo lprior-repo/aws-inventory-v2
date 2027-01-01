@@ -76,7 +76,7 @@ pub fn assess(check: CheckId, evidence: Evidence<'_>, observed_at_ms: u64) -> As
             Evidence::DuplicateReplica(duplicate_replica_evidence),
         ) => assess_duplicate_replica(duplicate_replica_evidence),
         (CheckId::TemporaryExportExpiry, Evidence::TemporaryExport(temporary_export_evidence)) => {
-            assess_temporary_export(temporary_export_evidence, observed_at_ms)
+            assess_temporary_export(&temporary_export_evidence, observed_at_ms)
         }
         _ => (Classification::NotEligible, EconomicEffect::Unpriced),
     };
@@ -160,7 +160,7 @@ fn assess_duplicate_replica(
 }
 
 fn assess_temporary_export(
-    evidence: TemporaryExportEvidence<'_>,
+    evidence: &TemporaryExportEvidence<'_>,
     observed_at_ms: u64,
 ) -> (Classification, EconomicEffect) {
     if !evidence.observation_complete {

@@ -806,7 +806,6 @@ fn classify_alias(ev: FunctionEvidence, _policy: LambdaPolicy) -> Classification
     }
 }
 
-#[allow(clippy::indexing_slicing)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == alias_name_is_test_spec(*name)))]
 fn alias_name_is_test_exec(name: &[u8; 128]) -> bool {

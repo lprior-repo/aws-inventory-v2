@@ -557,7 +557,7 @@ fn leaves(
         }
         match shape {
             Some(present_shape) if present_shape.kind()? == "structure" => {
-                identity_members(present_shape, &path, required_only, &mut pending)?
+                identity_members(&present_shape, &path, required_only, &mut pending)?
             }
             Some(present_shape) if present_shape.kind()? == "list" => {
                 pending.push(IdentityTask::Visit(
@@ -584,7 +584,7 @@ fn leaves(
 }
 
 fn identity_members(
-    shape: inventory_core::catalog::Shape<'_>,
+    shape: &inventory_core::catalog::Shape<'_>,
     path: &str,
     required_only: bool,
     pending: &mut Vec<IdentityTask>,

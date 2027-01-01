@@ -89,11 +89,11 @@ fn continuation(
             path: output::output_path(operation.service, target, &path)?,
         }));
     }
-    reject_unmodeled_token(operation.service, target)?;
+    reject_unmodeled_token(&operation.service, target)?;
     Ok(None)
 }
 
-fn reject_unmodeled_token(service: Service<'_>, target: Target) -> Result<(), SeedError> {
+fn reject_unmodeled_token(service: &Service<'_>, target: Target) -> Result<(), SeedError> {
     let Target::Shape(index) = target else {
         return Ok(());
     };

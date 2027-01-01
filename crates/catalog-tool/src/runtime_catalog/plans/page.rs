@@ -42,7 +42,7 @@ pub(super) fn compile(
     ];
     fields.extend(page_size_value(&inputs, descriptor.as_ref())?.map(|value| (3, value)));
     fields.extend(maximum_value(descriptor.as_ref())?.map(|value| (4, value)));
-    fields.extend(truncated_value(overlay, service, operation, services)?.map(|value| (5, value)));
+    fields.extend(truncated_value(overlay, service, &operation, services)?.map(|value| (5, value)));
     encode::map(fields)
 }
 
@@ -99,7 +99,7 @@ fn placement(
     }
     let selected = match (protocol, member.wire()?.binding()?) {
         (3 | 4, HttpBinding::Document) if path.len() == 1 => {
-            Some((1, Value::Text(query_name(member, protocol)?)))
+            Some((1, Value::Text(query_name(&member, protocol)?)))
         }
         (5 | 6, HttpBinding::Query(value)) if path.len() == 1 => {
             Some((1, Value::Text(value.to_owned())))
@@ -120,7 +120,7 @@ fn placement(
 }
 
 fn query_name(
-    member: inventory_core::catalog::Member<'_>,
+    member: &inventory_core::catalog::Member<'_>,
     protocol: i64,
 ) -> Result<String, RuntimeCatalogCompileError> {
     let wire = member.wire()?;
@@ -268,7 +268,7 @@ fn exceeds_modeled(
 fn truncated_value(
     overlay: &OperationOverlay,
     service: Service<'_>,
-    operation: Operation<'_>,
+    operation: &Operation<'_>,
     services: &super::super::ServiceIndex<'_>,
 ) -> Result<Option<Value>, RuntimeCatalogCompileError> {
     let path = match overlay.paginator.as_ref() {

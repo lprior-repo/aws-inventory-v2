@@ -164,13 +164,15 @@ pub fn forecast_quota_exhaustion(
     if coverage != CoverageClass::Fresh {
         return Ok(QuotaForecast::Unknown);
     }
-    let Some((first, last)) = usage_bounds(present_pairing.observations, window) else {
+    let Some((first, last)) = usage_bounds(present_pairing.observations, &window) else {
         return Ok(QuotaForecast::Unknown);
     };
-    let limit = decimal(present_pairing.quota.limit);
-    let Some(ns) = decision::forecast_samples(first, last, limit)
-        .unwrap_or_else(|_| wide_forecast(first, last, limit))
-    else {
+    let limit = decimal(&present_pairing.quota.limit);
+    let forecast = match decision::forecast_samples(first, last, limit) {
+        Ok(result) => result,
+        Err(()) => wide_forecast(&first, &last, limit),
+    };
+    let Some(ns) = forecast else {
         return Ok(QuotaForecast::Unknown);
     };
     Ok(match OffsetDateTime::from_unix_timestamp_nanos(ns) {
@@ -179,13 +181,13 @@ pub fn forecast_quota_exhaustion(
     })
 }
 
-fn decimal(value: QuotaQuantity) -> decision::Decimal {
+fn decimal(value: &QuotaQuantity) -> decision::Decimal {
     (value.coefficient(), value.scale())
 }
 
 fn wide_forecast(
-    first: decision::Sample,
-    last: decision::Sample,
+    first: &decision::Sample,
+    last: &decision::Sample,
     limit: decision::Decimal,
 ) -> Option<i128> {
     let elapsed = u128::try_from(last.0.checked_sub(first.0)?).ok()?;
@@ -211,7 +213,7 @@ fn wide_forecast(
 
 fn usage_bounds(
     observations: &[QuotaUsageObservation],
-    window: UtcWindow,
+    window: &UtcWindow,
 ) -> Option<(decision::Sample, decision::Sample)> {
     let range = window.start()..=window.end();
     let mut selected = observations
@@ -221,7 +223,7 @@ fn usage_bounds(
     let initial = selected.next()?;
     let first = (
         initial.timestamp().unix_timestamp_nanos(),
-        decimal(initial.usage()?),
+        decimal(&initial.usage()?),
     );
     let mut bounds = decision::Bounds {
         first,
@@ -232,7 +234,7 @@ fn usage_bounds(
     for point in selected {
         let sample = (
             point.timestamp().unix_timestamp_nanos(),
-            decimal(point.usage()?),
+            decimal(&point.usage()?),
         );
         bounds = decision::include_sample(bounds, sample);
     }

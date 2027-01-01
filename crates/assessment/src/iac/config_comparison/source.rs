@@ -114,7 +114,7 @@ struct AssociationMatcher<'preview, 'artifact> {
 
 impl<'preview, 'artifact> AssociationMatcher<'preview, 'artifact> {
     fn new(
-        input: DeclaredConfigPreviewInput<'artifact>,
+        input: &DeclaredConfigPreviewInput<'artifact>,
         previews: &'preview [DeclaredConfigPreview],
     ) -> Result<Self, ConfigComparisonError> {
         let stack_paths = cdk_stack_paths(input, previews)?;
@@ -269,16 +269,15 @@ pub(super) fn bind_source_associations<'a, 'preview, 'source>(
     provenance: &[SourceProvenance<'source>],
     previews: &'preview [DeclaredConfigPreview],
 ) -> Result<Box<[Arc<DeclarationSourceAssociation>]>, ConfigComparisonError> {
-    if !artifact_matches_input(input, artifact) {
+    if !artifact_matches_input(&input, &artifact) {
         return Err(ConfigComparisonError::SourceBindingInputMismatch);
     }
     let provenance_index = ProvenanceIndex::new(provenance, repository, revision)?;
-    let matcher = AssociationMatcher::new(input, previews)?;
+    let matcher = AssociationMatcher::new(&input, previews)?;
     visit_source_declarations(
-        input,
-        artifact,
-        repository,
-        revision,
+        &input,
+        &artifact,
+        &(repository, revision),
         provenance,
         &provenance_index,
         &matcher,
@@ -290,94 +289,51 @@ pub(super) fn bind_source_associations<'a, 'preview, 'source>(
 }
 
 fn visit_source_declarations<'a, 'preview, 'source>(
-    input: DeclaredConfigPreviewInput<'a>,
-    artifact: ArtifactFile<'a>,
-    repository: &'a str,
-    revision: &'a str,
+    input: &DeclaredConfigPreviewInput<'a>,
+    artifact: &ArtifactFile<'a>,
+    origin: &(&'a str, &'a str),
     provenance: &[SourceProvenance<'source>],
-    provenance_index: &ProvenanceIndex<'source>,
+    index: &ProvenanceIndex<'source>,
     matcher: &AssociationMatcher<'preview, 'a>,
 ) -> Result<(), ConfigComparisonError> {
-    match input {
+    let (repository, revision) = *origin;
+    let select = |kind| unique_provenance(provenance, repository, revision, artifact.path, kind);
+    match *input {
         DeclaredConfigPreviewInput::CloudFormation(_) => {
-            let selected = unique_provenance(
-                provenance,
-                repository,
-                revision,
-                artifact.path,
-                SourceKind::CloudFormation,
-            );
-            visit_cloudformation_associations(artifact, repository, revision, selected, |row| {
-                visit_association(
-                    row,
-                    SourceKind::CloudFormation,
-                    matcher,
-                    provenance_index,
-                    cfn_key,
-                );
+            let kind = SourceKind::CloudFormation;
+            let selected = select(kind);
+            visit_cloudformation_associations(*artifact, repository, revision, selected, |row| {
+                visit_association(row, kind, matcher, index, cfn_key);
             })
             .map_err(|_| ConfigComparisonError::SourceAssociationInvalid)?;
         }
         DeclaredConfigPreviewInput::Cdk { manifest, files } => {
             visit_cdk_associations(manifest, files, repository, revision, provenance, |row| {
-                visit_association(row, SourceKind::Cdk, matcher, provenance_index, cfn_key);
+                visit_association(row, SourceKind::Cdk, matcher, index, cfn_key);
             })
             .map_err(|_| ConfigComparisonError::SourceAssociationInvalid)?;
         }
         DeclaredConfigPreviewInput::Terraform(_) => {
-            let selected = unique_provenance(
-                provenance,
-                repository,
-                revision,
-                artifact.path,
-                SourceKind::Terraform,
-            );
-            visit_terraform_associations(artifact, repository, revision, selected, |row| {
-                visit_association(
-                    row,
-                    SourceKind::Terraform,
-                    matcher,
-                    provenance_index,
-                    terraform_key,
-                );
+            let kind = SourceKind::Terraform;
+            let selected = select(kind);
+            visit_terraform_associations(*artifact, repository, revision, selected, |row| {
+                visit_association(row, kind, matcher, index, terraform_key);
             })
             .map_err(|_| ConfigComparisonError::SourceAssociationInvalid)?;
         }
         DeclaredConfigPreviewInput::OpenTofu(_) => {
-            let selected = unique_provenance(
-                provenance,
-                repository,
-                revision,
-                artifact.path,
-                SourceKind::OpenTofu,
-            );
-            visit_opentofu_associations(artifact, repository, revision, selected, |row| {
-                visit_association(
-                    row,
-                    SourceKind::OpenTofu,
-                    matcher,
-                    provenance_index,
-                    terraform_key,
-                );
+            let kind = SourceKind::OpenTofu;
+            let selected = select(kind);
+            visit_opentofu_associations(*artifact, repository, revision, selected, |row| {
+                visit_association(row, kind, matcher, index, terraform_key);
             })
             .map_err(|_| ConfigComparisonError::SourceAssociationInvalid)?;
         }
         DeclaredConfigPreviewInput::Pulumi(_) => {
-            let selected = unique_provenance(
-                provenance,
-                repository,
-                revision,
-                artifact.path,
-                SourceKind::Pulumi,
-            );
-            visit_pulumi_associations(artifact, repository, revision, selected, |row| {
-                visit_association(
-                    row,
-                    SourceKind::Pulumi,
-                    matcher,
-                    provenance_index,
-                    pulumi_key,
-                );
+            let kind = SourceKind::Pulumi;
+            let selected = select(kind);
+            visit_pulumi_associations(*artifact, repository, revision, selected, |row| {
+                visit_association(row, kind, matcher, index, pulumi_key);
             })
             .map_err(|_| ConfigComparisonError::SourceAssociationInvalid)?;
         }
@@ -430,10 +386,10 @@ fn unique_provenance<'source, 'key>(
 }
 
 fn artifact_matches_input(
-    input: DeclaredConfigPreviewInput<'_>,
-    artifact: ArtifactFile<'_>,
+    input: &DeclaredConfigPreviewInput<'_>,
+    artifact: &ArtifactFile<'_>,
 ) -> bool {
-    match input {
+    match *input {
         DeclaredConfigPreviewInput::CloudFormation(bytes)
         | DeclaredConfigPreviewInput::Terraform(bytes)
         | DeclaredConfigPreviewInput::OpenTofu(bytes)
@@ -455,11 +411,11 @@ fn artifact_matches_input(
 }
 
 fn preview_key<'preview, 'path>(
-    input: DeclaredConfigPreviewInput<'path>,
+    input: &DeclaredConfigPreviewInput<'path>,
     preview: &'preview DeclaredConfigPreview,
     stack_paths: Option<&[CdkStackPath<'preview, 'path>]>,
 ) -> Option<DeclarationKey<'preview, 'path>> {
-    let (kind, id, artifact_path) = match input {
+    let (kind, id, artifact_path) = match *input {
         DeclaredConfigPreviewInput::CloudFormation(_) => {
             (SourceKind::CloudFormation, preview.declaration_id(), None)
         }
@@ -533,10 +489,10 @@ fn pulumi_key<'id, 'path>(
 }
 
 fn cdk_stack_paths<'preview, 'path>(
-    input: DeclaredConfigPreviewInput<'path>,
+    input: &DeclaredConfigPreviewInput<'path>,
     previews: &'preview [DeclaredConfigPreview],
 ) -> Result<Option<Vec<CdkStackPath<'preview, 'path>>>, ConfigComparisonError> {
-    let DeclaredConfigPreviewInput::Cdk { manifest, files } = input else {
+    let DeclaredConfigPreviewInput::Cdk { manifest, files } = *input else {
         return Ok(None);
     };
     let report = crate::iac::cdk_declarations::extract_declarations(manifest, files)

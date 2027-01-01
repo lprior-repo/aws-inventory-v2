@@ -183,7 +183,7 @@ fn validate_monthly_charge(
 
 fn source_matches_evidence(
     check: CheckId,
-    evidence: BackupEvidence<'_>,
+    evidence: &BackupEvidence<'_>,
     resource: &inventory_core::inventory::ResourceKey,
     source: &[u8],
 ) -> bool {
@@ -304,7 +304,7 @@ fn finding_matches(check: CheckId, evidence: BackupEvidence<'_>, finding: Findin
     if evidence.dependency_scope.is_some()
         && !source_matches_evidence(
             check,
-            evidence,
+            &evidence,
             resource,
             finding.finding().evidence_source(),
         )

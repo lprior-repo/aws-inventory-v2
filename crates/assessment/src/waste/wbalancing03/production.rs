@@ -31,7 +31,6 @@ use inventory_core::inventory::{
 use inventory_fleet_core::Partition;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-#[allow(clippy::arithmetic_side_effects)]
 pub(super) fn current_epoch_ms() -> Option<u64> {
     let elapsed = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
     u64::try_from(elapsed.as_millis()).ok()
@@ -507,7 +506,6 @@ pub struct BatchPublication {
     pub publications: Vec<SavingsPublication>,
 }
 
-#[allow(clippy::result_large_err)]
 #[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
 pub fn consume_batch_and_publish(
     requests: &[Request],

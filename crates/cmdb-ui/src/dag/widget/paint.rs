@@ -82,7 +82,6 @@ const fn label_color(selected: bool, alpha: f32) -> Vec4f {
     }
 }
 
-#[allow(clippy::arithmetic_side_effects)]
 fn bezier_box(start: DVec2, control1: DVec2, control2: DVec2, end: DVec2) -> LayoutRect {
     let min_x = start.x.min(control1.x).min(control2.x).min(end.x);
     let max_x = start.x.max(control1.x).max(control2.x).max(end.x);

@@ -8,7 +8,6 @@ extern crate flux_core;
 
 #[cfg_attr(inventory_verus, crate::verus_verify)]
 #[cfg_attr(flux, flux::refined_by(listing_complete: bool, age_present: bool, age: int, gib_present: bool, gib: int, qualified_gib_present: bool, qualified_gib: int, lookback: int, minimum: int))]
-#[allow(dead_code)]
 pub struct StaleEvidenceInput {
     #[cfg_attr(flux, flux::field(bool[listing_complete]))]
     pub version_listing_complete: bool,
@@ -32,7 +31,6 @@ pub struct StaleEvidenceInput {
 
 #[cfg_attr(inventory_verus, crate::verus_verify)]
 #[cfg_attr(flux, flux::refined_by(listing_complete: bool, lifecycle_present: bool, lifecycle_enabled: bool, cleanup_present: bool, cleanup_enabled: bool, count_present: bool, count: int, qualified_count_present: bool, qualified_count: int, minimum: int, current_present: bool, current: bool, no_remaining_present: bool, no_remaining: bool))]
-#[allow(dead_code)]
 pub struct MarkerEvidenceInput {
     #[cfg_attr(flux, flux::field(bool[listing_complete]))]
     pub version_listing_complete: bool,
@@ -79,7 +77,6 @@ pub struct MarkerEvidenceInput {
         && input.age_qualified_gib <= input.noncurrent_gib
         && input.age_qualified_gib >= input.minimum_gib),
 ))]
-#[allow(dead_code)]
 pub fn stale_evidence_eligible(input: StaleEvidenceInput) -> bool {
     input.version_listing_complete
         && input.age_present
@@ -115,7 +112,6 @@ pub fn stale_evidence_eligible(input: StaleEvidenceInput) -> bool {
         && input.no_remaining_present
         && input.no_remaining),
 ))]
-#[allow(dead_code)]
 pub fn marker_evidence_eligible(input: MarkerEvidenceInput) -> bool {
     input.version_listing_complete
         && input.lifecycle_present

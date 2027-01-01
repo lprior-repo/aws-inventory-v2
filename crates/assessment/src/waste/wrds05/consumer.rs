@@ -25,7 +25,7 @@ fn observation_reference(
     resource: &ResourceKey,
     check: CheckId,
     period: u64,
-    evidence: DbEvidence,
+    evidence: &DbEvidence,
 ) -> EvidenceReference {
     use sha2::{Digest, Sha256};
 
@@ -43,20 +43,20 @@ fn observation_reference(
     }]);
     hash.update(evidence.allocated_gib.to_be_bytes());
     hash.update(encode_optional_quantity(
-        evidence.provisioned_throughput_mbps,
+        &evidence.provisioned_throughput_mbps,
     ));
     hash.update(encode_optional_quantity(
-        evidence.observed_peak_throughput_mbps,
+        &evidence.observed_peak_throughput_mbps,
     ));
     hash.update(encode_optional_quantity(
-        evidence.observed_peak_utilization_percent,
+        &evidence.observed_peak_utilization_percent,
     ));
     hash.update([u8::from(evidence.dependency_scope_proven)]);
-    hash.update(encode_optional_quantity(evidence.lookback_hours));
+    hash.update(encode_optional_quantity(&evidence.lookback_hours));
     EvidenceReference::from_bytes(hash.finalize().into())
 }
 
-fn encode_optional_quantity(quantity: Option<i128>) -> [u8; 17] {
+fn encode_optional_quantity(quantity: &Option<i128>) -> [u8; 17] {
     let mut encoded = [0; 17];
     if let Some(present_quantity) = quantity {
         if let Some(tag) = encoded.first_mut() {
@@ -98,7 +98,7 @@ impl DbObservation {
             finding.resource(),
             check,
             finding.finding().period(),
-            evidence,
+            &evidence,
         ) != reference
         {
             return Err(SavingsProjectionError::ObservationReferenceMismatch);
@@ -124,7 +124,7 @@ impl DbObservation {
             deployed_resource_digest: *resource.digest().as_bytes(),
             period,
             check,
-            reference: observation_reference(resource, check, period, evidence),
+            reference: observation_reference(resource, check, period, &evidence),
         }
     }
 
@@ -153,7 +153,7 @@ pub struct RateAuthority {
 }
 
 impl RateAuthority {
-    fn matches_finding(self, finding: FindingView<'_>, check: CheckId) -> bool {
+    fn matches_finding(&self, finding: &FindingView<'_>, check: CheckId) -> bool {
         let (sku, dimension_code) = match check {
             CheckId::ExcessThroughput => ("THROUGHPUT-SKU", "THROUGHPUT-SKU.OD.mb"),
             CheckId::UnderusedStorage => ("STORAGE-SKU", "STORAGE-SKU.OD.gb"),
@@ -285,17 +285,38 @@ fn sha256(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
 
-fn resolve_component_rate(
-    index: &PriceIndex,
-    spec: RateSpecification<'_>,
-    expected_unit: Unit,
-) -> Option<(i128, RateAuthority)> {
-    if index.partition() != inventory_fleet_core::Partition::Aws
-        || index.region() != spec.region
-        || spec.at > index.source_date()
-    {
+fn approved_component(spec: &RateSpecification<'_>, expected_unit: Unit) -> Option<CheckId> {
+    let (check, approved_sku, approved_dimension_code) = match expected_unit {
+        Unit::MonthlyThroughput => (
+            CheckId::ExcessThroughput,
+            "THROUGHPUT-SKU",
+            "THROUGHPUT-SKU.OD.mb",
+        ),
+        Unit::GBMonth => (
+            CheckId::UnderusedStorage,
+            "STORAGE-SKU",
+            "STORAGE-SKU.OD.gb",
+        ),
+        Unit::Hours
+        | Unit::Requests
+        | Unit::ProvisionedConcurrency
+        | Unit::CacheUnits
+        | Unit::InferenceUnits
+        | Unit::DatabaseThroughputUnits
+        | Unit::IOPS
+        | Unit::MonthlyIOPS
+        | Unit::Throughput
+        | Unit::FixedFee
+        | Unit::Bytes
+        | Unit::VcpuHours => return None,
+    };
+    if spec.sku != approved_sku || spec.dimension_code != approved_dimension_code {
         return None;
     }
+    Some(check)
+}
+
+fn valid_component_scope(spec: &RateSpecification<'_>) -> bool {
     if spec.sku.is_empty()
         || spec.dimension_code.is_empty()
         || spec.dimension_code.split('.').next() != Some(spec.sku)
@@ -310,7 +331,7 @@ fn resolve_component_rate(
                     .any(|(prior, _)| prior == key)
             })
     {
-        return None;
+        return false;
     }
     let scoped_service = spec
         .dimensions
@@ -320,25 +341,24 @@ fn resolve_component_rate(
         .dimensions
         .iter()
         .any(|(key, value)| *key == "regionCode" && *value == spec.region.as_str());
-    if !scoped_service || !scoped_region || spec.dimensions.len() != 2 {
+    scoped_service && scoped_region && spec.dimensions.len() == 2
+}
+
+fn resolve_component_rate(
+    index: &PriceIndex,
+    spec: &RateSpecification<'_>,
+    expected_unit: Unit,
+) -> Option<(i128, RateAuthority)> {
+    if index.partition() != inventory_fleet_core::Partition::Aws
+        || index.region() != spec.region
+        || spec.at > index.source_date()
+    {
         return None;
     }
-    let (check, approved_sku, approved_dimension_code) = match expected_unit {
-        Unit::MonthlyThroughput => (
-            CheckId::ExcessThroughput,
-            "THROUGHPUT-SKU",
-            "THROUGHPUT-SKU.OD.mb",
-        ),
-        Unit::GBMonth => (
-            CheckId::UnderusedStorage,
-            "STORAGE-SKU",
-            "STORAGE-SKU.OD.gb",
-        ),
-        _ => return None,
-    };
-    if spec.sku != approved_sku || spec.dimension_code != approved_dimension_code {
+    if !valid_component_scope(spec) {
         return None;
     }
+    let check = approved_component(spec, expected_unit)?;
     let resolved = resolve_rate(
         index,
         RateQuery {
@@ -386,9 +406,11 @@ impl Rates {
         storage: Option<RateSpecification<'_>>,
     ) -> Self {
         let inner_throughput = throughput
+            .as_ref()
             .and_then(|spec| resolve_component_rate(index, spec, Unit::MonthlyThroughput));
-        let inner_storage =
-            storage.and_then(|spec| resolve_component_rate(index, spec, Unit::GBMonth));
+        let inner_storage = storage
+            .as_ref()
+            .and_then(|spec| resolve_component_rate(index, spec, Unit::GBMonth));
         Self {
             throughput_per_mbps_month: inner_throughput.map(|(amount, _)| amount),
             storage_per_gib_month: inner_storage.map(|(amount, _)| amount),
@@ -452,7 +474,7 @@ fn amount_text(monthly_savings: i128) -> Result<String, SavingsProjectionError> 
     Ok(text)
 }
 
-fn current_finding_ordinal(view: &AssessmentView<'_>, requested: FindingView<'_>) -> Option<u32> {
+fn current_finding_ordinal(view: &AssessmentView<'_>, requested: &FindingView<'_>) -> Option<u32> {
     let ordinal = view.findings().position(|candidate| {
         candidate.stable_id() == requested.stable_id()
             && candidate.finding() == requested.finding()
@@ -479,7 +501,7 @@ pub struct BoundDbEvidence {
 }
 
 impl BoundDbEvidence {
-    fn from_observation(observation: DbObservation) -> Self {
+    fn from_observation(observation: &DbObservation) -> Self {
         Self {
             evidence: observation.evidence,
             deployed_resource_digest: observation.deployed_resource_digest,
@@ -522,7 +544,7 @@ impl<'view> SavingsRow<'view> {
         }
         Ok(Self {
             finding,
-            evidence: BoundDbEvidence::from_observation(observation),
+            evidence: BoundDbEvidence::from_observation(&observation),
             rates,
             savings_threshold,
             cleanup_guards,
@@ -531,9 +553,9 @@ impl<'view> SavingsRow<'view> {
 }
 
 fn validate_observation_binding(
-    finding: FindingView<'_>,
+    finding: &FindingView<'_>,
     check: CheckId,
-    evidence: BoundDbEvidence,
+    evidence: &BoundDbEvidence,
 ) -> Result<(), SavingsProjectionError> {
     if finding.finding().subject_key() != finding.resource().id.as_str().as_bytes()
         || evidence.deployed_resource_digest != *finding.resource().digest().as_bytes()
@@ -545,7 +567,7 @@ fn validate_observation_binding(
         finding.resource(),
         check,
         finding.finding().period(),
-        evidence.evidence,
+        &evidence.evidence,
     );
     if evidence.evidence_reference != finding_reference || expected_reference != finding_reference {
         return Err(SavingsProjectionError::ObservationReferenceMismatch);
@@ -566,13 +588,13 @@ fn project_one(
     safe_report: &ShareSafeReport<'_>,
     row: &SavingsRow<'_>,
 ) -> Result<String, SavingsProjectionError> {
-    let Some(report_local_id) = current_finding_ordinal(view, row.finding) else {
+    let Some(report_local_id) = current_finding_ordinal(view, &row.finding) else {
         return Err(SavingsProjectionError::NotCurrentFinding);
     };
     let Some(check) = check_from_finding_rule(row.finding.finding().rule_id()) else {
         return Err(SavingsProjectionError::FindingRuleMismatch);
     };
-    validate_observation_binding(row.finding, check, row.evidence)?;
+    validate_observation_binding(&row.finding, check, &row.evidence)?;
     if row.finding.resource().kind.as_str() != "AWS::RDS::DBInstance"
         || !safe_report.finding_matches(
             report_local_id,
@@ -590,7 +612,7 @@ fn project_one(
     let authorized_rate = row.rates.authority(check).and_then(|authority| {
         if authority.currency() == Currency::USD
             && authority.unit() == unit
-            && authority.matches_finding(row.finding, check)
+            && authority.matches_finding(&row.finding, check)
         {
             row.rates.rate(check)
         } else {
@@ -643,13 +665,13 @@ pub fn project_savings_batch(
         .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
     csv.push_str(SAVINGS_CSV_HEADER);
     for row in rows {
-        if current_finding_ordinal(view, row.finding).is_none() {
+        if current_finding_ordinal(view, &row.finding).is_none() {
             return Err(SavingsProjectionError::NotCurrentFinding);
         }
         let Some(check) = check_from_finding_rule(row.finding.finding().rule_id()) else {
             return Err(SavingsProjectionError::FindingRuleMismatch);
         };
-        validate_observation_binding(row.finding, check, row.evidence)?;
+        validate_observation_binding(&row.finding, check, &row.evidence)?;
         let binding = (check, row.evidence.deployed_resource_digest);
         if seen.contains(&binding) {
             return Err(SavingsProjectionError::DuplicateBinding);

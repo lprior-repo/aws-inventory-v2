@@ -83,7 +83,7 @@ pub fn resolve_networking_price<'index>(
     index: &'index PriceIndex,
     evidence: NetworkingEvidence<'_>,
 ) -> Result<NetworkingFixedPrice<'index>, NetworkingCostError> {
-    validate_evidence(evidence)?;
+    validate_evidence(&evidence)?;
     let bytes = evidence.variable_bytes.map(DecimalScaled::from_scaled);
     let query = NetworkingFixedQuery {
         partition: index.partition(),
@@ -96,7 +96,7 @@ pub fn resolve_networking_price<'index>(
         .map_err(NetworkingCostError::Price)
 }
 
-fn validate_evidence(evidence: NetworkingEvidence<'_>) -> Result<(), NetworkingCostError> {
+fn validate_evidence(evidence: &NetworkingEvidence<'_>) -> Result<(), NetworkingCostError> {
     let binding = kind_binding(evidence.resource.kind.as_str())
         .ok_or(NetworkingCostError::UnsupportedResourceKind)?;
     if evidence.resources.is_empty() {

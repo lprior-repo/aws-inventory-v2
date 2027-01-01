@@ -52,7 +52,7 @@ impl Assessment {
     }
 }
 
-fn monthly_growth_signal(evidence: BucketEvidence) -> Option<i128> {
+fn monthly_growth_signal(evidence: &BucketEvidence) -> Option<i128> {
     evidence.monthly_growth_basis_points.map(|growth| {
         if growth[0] <= growth[1] && growth[0] <= growth[2] {
             growth[0]
@@ -89,7 +89,7 @@ pub fn assess(
         SAVINGS_THRESHOLD,
     );
     let price_signal_reached = match check {
-        CheckId::S3VersionAccumulation => monthly_growth_signal(evidence).is_some_and(|growth| {
+        CheckId::S3VersionAccumulation => monthly_growth_signal(&evidence).is_some_and(|growth| {
             ws303_arithmetic::strictly_above(growth, VERSION_GROWTH_THRESHOLD_BASIS_POINTS)
         }),
         CheckId::S3ColdStandardObjects => evidence

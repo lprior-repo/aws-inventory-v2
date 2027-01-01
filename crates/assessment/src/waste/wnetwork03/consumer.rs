@@ -57,7 +57,6 @@ impl ProvenRate {
             scope,
         }
     }
-    #[allow(clippy::too_many_arguments)]
     #[cfg(any(inventory_verus, test))]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result == proven_rate_spec(

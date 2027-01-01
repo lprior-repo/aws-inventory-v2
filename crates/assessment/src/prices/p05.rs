@@ -359,7 +359,7 @@ fn price_component<'a>(
     quantity: UsageQuantity,
 ) -> Result<((PriceInstant, Option<PriceInstant>), TieredPrice<'a>), StoragePricingError> {
     let offer = selected_offer(index, sku, dimensions)?;
-    let anchor = resolve_component(index, offer, query, dimension_code, dimensions)?;
+    let anchor = resolve_component(index, offer, &query, dimension_code, dimensions)?;
     let interval = (
         anchor.rate().effective_interval().starts_at(),
         anchor.rate().effective_interval().ends_at(),
@@ -501,7 +501,7 @@ fn attribute<'a>(offer: &'a SkuOffer, key: &str) -> Option<&'a str> {
 fn resolve_component<'a>(
     index: &'a PriceIndex,
     offer: &'a SkuOffer,
-    query: StorageQuery<'_>,
+    query: &StorageQuery<'_>,
     dimension_code: &str,
     dimensions: &[(&str, &str)],
 ) -> Result<ResolvedRate<'a>, StoragePricingError> {
@@ -539,7 +539,7 @@ fn price_dimension<'a>(
         .iter()
         .enumerate()
         .filter(|(position, rate)| {
-            tier_matches_anchor(anchor.offer(), *position, rate, first, metadata)
+            tier_matches_anchor(anchor.offer(), *position, rate, first, &metadata)
         })
         .count();
     if candidate_count > MAX_RATES {
@@ -549,7 +549,7 @@ fn price_dimension<'a>(
         .try_reserve_exact(candidate_count)
         .map_err(|_| StoragePricingError::AllocationFailed)?;
     for (position, rate) in anchor.offer().rates().iter().enumerate() {
-        if !tier_matches_anchor(anchor.offer(), position, rate, first, metadata) {
+        if !tier_matches_anchor(anchor.offer(), position, rate, first, &metadata) {
             continue;
         }
         if let Some(resolved) = ResolvedRate::sibling_at(anchor, position) {
@@ -572,7 +572,7 @@ fn tier_matches_anchor(
     position: usize,
     rate: &super::p02::IndexedRate,
     first: &super::p02::IndexedRate,
-    metadata: super::p02::RateMetadata<'_>,
+    metadata: &super::p02::RateMetadata<'_>,
 ) -> bool {
     rate.term_type() == first.term_type()
         && rate.tier_identity() == first.tier_identity()

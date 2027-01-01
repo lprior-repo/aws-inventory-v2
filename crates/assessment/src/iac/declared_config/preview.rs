@@ -253,8 +253,10 @@ fn preview_cloudformation(
     append_template_previews(
         &mut output,
         bytes,
-        DeclaredConfigSource::CloudFormation,
-        DeclaredConfigPreviewError::CloudFormation,
+        (
+            DeclaredConfigSource::CloudFormation,
+            DeclaredConfigPreviewError::CloudFormation,
+        ),
         None,
         |logical_id, physical_id, configuration| {
             Ok(DeclaredConfigPreview {
@@ -272,8 +274,10 @@ fn preview_cloudformation(
 fn append_template_previews<T>(
     output: &mut Vec<T>,
     bytes: &[u8],
-    source: DeclaredConfigSource,
-    source_error: fn(TemplateError) -> DeclaredConfigPreviewError,
+    origin: (
+        DeclaredConfigSource,
+        fn(TemplateError) -> DeclaredConfigPreviewError,
+    ),
     mut cdk_budget: Option<&mut CdkProjectionBudget>,
     mut project: impl FnMut(
         LogicalId,
@@ -281,6 +285,7 @@ fn append_template_previews<T>(
         DeclaredConfiguration,
     ) -> Result<T, DeclaredConfigError>,
 ) -> Result<(), DeclaredConfigPreviewError> {
+    let (source, source_error) = origin;
     if bytes.len() > MAX_TEMPLATE_BYTES {
         return Err(source_error(TemplateError::LimitExceeded));
     }
@@ -323,8 +328,7 @@ fn append_template_previews<T>(
         }
         let configuration = normalize_properties(
             &decoded,
-            source,
-            declaration.resource_type.as_str(),
+            (source, declaration.resource_type.as_str()),
             properties,
             Encoding::CloudFormation,
             budget,
@@ -490,8 +494,10 @@ fn preview_cdk(
         append_template_previews(
             &mut pending,
             artifact.template_bytes,
-            DeclaredConfigSource::Cdk,
-            DeclaredConfigPreviewError::CdkTemplate,
+            (
+                DeclaredConfigSource::Cdk,
+                DeclaredConfigPreviewError::CdkTemplate,
+            ),
             Some(&mut projection_budget),
             |logical_id, physical_id, configuration| {
                 PendingCdkPreview::new(
@@ -534,6 +540,25 @@ fn preview_opentofu(
     )
 }
 
+fn terraform_resource_parts(
+    resource: &Value,
+) -> Result<(&[Value], &str, TfMode), DeclaredConfigPreviewError> {
+    let instances = resource
+        .get("instances")
+        .and_then(Value::as_array)
+        .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
+    let resource_type = resource
+        .get("type")
+        .and_then(Value::as_str)
+        .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
+    let mode = match resource.get("mode").and_then(Value::as_str) {
+        Some("managed") => TfMode::Managed,
+        Some("data") => TfMode::DataSource,
+        _ => return Err(DeclaredConfigPreviewError::MalformedSource),
+    };
+    Ok((instances, resource_type, mode))
+}
+
 fn preview_terraform_state(
     bytes: &[u8],
     source: DeclaredConfigSource,
@@ -562,19 +587,7 @@ fn preview_terraform_state(
         DeclaredConfigPreviewError::Configuration(DeclaredConfigError::ConfigurationLimitExceeded)
     })?;
     for resource in resources {
-        let instances = resource
-            .get("instances")
-            .and_then(Value::as_array)
-            .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
-        let resource_type = resource
-            .get("type")
-            .and_then(Value::as_str)
-            .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
-        let mode = match resource.get("mode").and_then(Value::as_str) {
-            Some("managed") => TfMode::Managed,
-            Some("data") => TfMode::DataSource,
-            _ => return Err(DeclaredConfigPreviewError::MalformedSource),
-        };
+        let (instances, resource_type, mode) = terraform_resource_parts(resource)?;
         for instance in instances {
             let parsed = validated
                 .next()
@@ -623,9 +636,7 @@ fn terraform_attributes(
         .ok_or(DeclaredConfigPreviewError::MalformedSource)
 }
 
-fn preview_pulumi(
-    bytes: &[u8],
-) -> Result<Box<[DeclaredConfigPreview]>, DeclaredConfigPreviewError> {
+fn decode_pulumi_preview(bytes: &[u8]) -> Result<Decoded, DeclaredConfigPreviewError> {
     if bytes.len() > MAX_EXPORT_BYTES {
         return Err(DeclaredConfigPreviewError::Pulumi(
             PulumiError::ExportTooLarge,
@@ -638,6 +649,13 @@ fn preview_pulumi(
         }
         other @ (DecodeError::InputLimitExceeded | DecodeError::Malformed) => other.into(),
     })?;
+    Ok(decoded)
+}
+
+fn preview_pulumi(
+    bytes: &[u8],
+) -> Result<Box<[DeclaredConfigPreview]>, DeclaredConfigPreviewError> {
+    let decoded = decode_pulumi_preview(bytes)?;
     let root = decoded.root();
     let export = parse_pulumi_export_value(root).map_err(DeclaredConfigPreviewError::Pulumi)?;
     let Some(deployment) = root.get("deployment").and_then(Value::as_object) else {
@@ -677,8 +695,7 @@ fn preview_pulumi(
         let properties = property_map(row, "inputs")?;
         let configuration = normalize_properties(
             &decoded,
-            source,
-            resource_type,
+            (source, resource_type),
             properties,
             Encoding::Pulumi(&decode_budget),
             ConfigBudget::new(&decoded, properties)?,
@@ -715,12 +732,12 @@ fn property_map<'a>(
 
 fn normalize_properties<'a>(
     decoded: &Decoded,
-    source: DeclaredConfigSource,
-    resource_type: impl Into<Cow<'a, str>>,
+    resource: (DeclaredConfigSource, impl Into<Cow<'a, str>>),
     properties: &Map<String, Value>,
     encoding: Encoding<'_>,
     mut budget: ConfigBudget,
 ) -> Result<DeclaredConfiguration, DeclaredConfigPreviewError> {
+    let (source, resource_type) = resource;
     let mut raw = BTreeMap::new();
     for (key, value) in properties {
         let inner_value = convert_value(decoded, value, encoding, 0, &mut budget)
@@ -751,8 +768,7 @@ fn convert_value(
             {
                 return convert_pulumi_envelope(
                     decoded,
-                    values,
-                    signature,
+                    (values, signature),
                     decode_budget,
                     depth,
                     budget,
@@ -890,12 +906,12 @@ fn encoded_unknown(values: &Map<String, Value>, encoding: Encoding<'_>) -> Optio
 
 fn convert_pulumi_envelope(
     decoded: &Decoded,
-    values: &Map<String, Value>,
-    signature: &Value,
+    envelope: (&Map<String, Value>, &Value),
     decode_budget: &PulumiDecodeBudget<'_>,
     depth: usize,
     budget: &mut ConfigBudget,
 ) -> Result<RawValue, UnknownReason> {
+    let (values, signature) = envelope;
     budget.include_node(0)?;
     let inner_depth = depth.saturating_add(1);
     match pulumi_envelope(signature, values) {
@@ -1145,7 +1161,7 @@ fn scan_plaintext(
     let mut frames = [PlaintextContainer::Array; MAX_PREVIEW_DEPTH];
     let mut depth = root_depth;
     let mut step = PlaintextStep::Value;
-    loop {
+    for _ in 0..=input.len().saturating_mul(2) {
         input = skip_plaintext_whitespace(input);
         step = match step {
             PlaintextStep::Value => {
@@ -1153,9 +1169,7 @@ fn scan_plaintext(
                 input = rest;
                 if depth >= MAX_PREVIEW_DEPTH {
                     *cutoff = true;
-                    if container.is_some() {
-                        input = skip_cutoff_container(input)?;
-                    }
+                    input = skip_cutoff_value(input, container)?;
                     step = PlaintextStep::AfterValue;
                     continue;
                 }
@@ -1184,14 +1198,25 @@ fn scan_plaintext(
                     depth = parent;
                     input = rest;
                     PlaintextStep::AfterValue
+                } else if matches!(step, PlaintextStep::AfterValue) {
+                    input = input.strip_prefix(b",").ok_or(UnsupportedExpression)?;
+                    child
                 } else {
-                    if matches!(step, PlaintextStep::AfterValue) {
-                        input = input.strip_prefix(b",").ok_or(UnsupportedExpression)?;
-                    }
                     child
                 }
             }
         };
+    }
+    Err(UnsupportedExpression)
+}
+
+fn skip_cutoff_value(
+    input: &[u8],
+    container: Option<PlaintextContainer>,
+) -> Result<&[u8], UnknownReason> {
+    match container {
+        Some(_) => skip_cutoff_container(input),
+        None => Ok(input),
     }
 }
 

@@ -435,9 +435,7 @@ impl HttpConnector for SdkConnector {
             let response = client.request(inner_request);
             let completed_response = demand::request(response).await;
             let mut inner_response = completed_response.map_err(|error| {
-                if let Some(present_activity) = &activity {
-                    present_activity.finish();
-                }
+                finish_activity(activity.as_deref());
                 connection_error(Box::new(error), &telemetry)
             })?;
             if let Some(present_activity) = &activity {
@@ -467,6 +465,12 @@ impl HttpConnector for SdkConnector {
             }
             Ok(converted_response)
         })
+    }
+}
+
+fn finish_activity(pending: Option<&RequestActivity>) {
+    if let Some(activity) = pending {
+        activity.finish();
     }
 }
 
@@ -569,20 +573,7 @@ impl HttpConnector for CappedConnector {
             };
             let activity = response.extension::<Arc<RequestActivity>>().cloned();
             if let Some(info) = response.extension::<ConnInfo>() {
-                if !info.recorded.swap(true, Ordering::Relaxed) {
-                    stats.record_connection(
-                        &info.host,
-                        info.handshake_ns,
-                        info.phases,
-                        info.metric_scope.as_deref(),
-                    );
-                }
-                let usage = if info.served.swap(true, Ordering::Relaxed) {
-                    ConnectionUsage::Reused
-                } else {
-                    ConnectionUsage::Fresh
-                };
-                stats.record_request(usage, info.version);
+                record_connection(&stats, info);
             }
             let http_error = u16::from(response.status()) >= 400;
             if http_error {
@@ -599,13 +590,34 @@ impl HttpConnector for CappedConnector {
             {
                 Ok(resolved_response) => Ok(resolved_response),
                 Err(error) => {
-                    if !http_error {
-                        stats.request_error();
-                    }
+                    record_body_error(&stats, http_error);
                     Err(ConnectorError::other(error, None))
                 }
             }
         })
+    }
+}
+
+fn record_connection(stats: &SharedStatistics, info: &ConnInfo) {
+    if !info.recorded.swap(true, Ordering::Relaxed) {
+        stats.record_connection(
+            &info.host,
+            info.handshake_ns,
+            info.phases,
+            info.metric_scope.as_deref(),
+        );
+    }
+    let usage = if info.served.swap(true, Ordering::Relaxed) {
+        ConnectionUsage::Reused
+    } else {
+        ConnectionUsage::Fresh
+    };
+    stats.record_request(usage, info.version);
+}
+
+fn record_body_error(stats: &SharedStatistics, http_error: bool) {
+    if !http_error {
+        stats.request_error();
     }
 }
 

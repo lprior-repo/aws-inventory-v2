@@ -67,7 +67,7 @@ fn destination(
         .map(|part| {
             let (selector, next) = match part {
                 SeedValuePart::Field(name) => output::select_target(service, target, name)?,
-                SeedValuePart::Index(index) => list_target(service, target, *index)?,
+                SeedValuePart::Index(index) => list_target(&service, target, *index)?,
             };
             target = next;
             Ok(selector)
@@ -76,7 +76,7 @@ fn destination(
 }
 
 fn list_target(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     index: usize,
 ) -> Result<(Selector, Target), SeedError> {

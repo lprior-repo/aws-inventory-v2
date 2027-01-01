@@ -215,7 +215,7 @@ fn assess_reconciled_report<'source, 'bill: 'source, 'rows, 'line, 'snapshot>(
     }
 
     let (evidence, mut key_totals) = aggregate_lines(lines)?;
-    if !coverage_totals_reconcile(&key_totals, evidence)
+    if !coverage_totals_reconcile(&key_totals, &evidence)
         || !bill_totals_match(report.source_bill(), &key_totals)
         || evidence.matched_lines != report.matched_count()
         || evidence.unresolved_lines != report.unresolved_count()
@@ -251,7 +251,7 @@ fn aggregate_lines<'line, 'bill>(
     let mut key_totals = Vec::new();
     for line in lines {
         let matched = matches!(line.attribution(), Attribution::Matched(_));
-        evidence = count_line(evidence, matched)?;
+        evidence = count_line(&evidence, matched)?;
         append_line_total(&mut key_totals, line.key(), line.amount(), matched)?;
     }
     Ok((evidence, key_totals))
@@ -288,7 +288,7 @@ fn set_key_states(key_totals: &mut [BillKeyCoverage<'_>], graph_coverage: Snapsh
 }
 
 fn count_line(
-    evidence: AttributionCoverageEvidence,
+    evidence: &AttributionCoverageEvidence,
     matched: bool,
 ) -> Result<AttributionCoverageEvidence, AttributionCoverageError> {
     let observed_lines = evidence
@@ -332,7 +332,7 @@ fn report_counts_match(report: &AttributionReport<'_, '_, '_>, line_count: usize
 
 fn coverage_totals_reconcile(
     totals: &[BillKeyCoverage<'_>],
-    expected: AttributionCoverageEvidence,
+    expected: &AttributionCoverageEvidence,
 ) -> bool {
     let Some(counts) = totals.iter().try_fold(
         (0usize, 0usize, 0usize),

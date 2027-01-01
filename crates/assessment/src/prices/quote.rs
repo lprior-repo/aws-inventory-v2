@@ -484,7 +484,7 @@ fn resolve_candidate<'index, 'query>(
     };
     match resolve_rate(index, exact) {
         Ok(resolved) => {
-            match candidate_missing_reason(resolved, item.term_attributes, item.applicable_to) {
+            match candidate_missing_reason(&resolved, item.term_attributes, item.applicable_to) {
                 Some(reason) => Err(ItemRateError::Unpriced(reason)),
                 None => Ok(ResolvedItemRate {
                     candidate,
@@ -549,7 +549,7 @@ fn has_unique_term_keys(term_attributes: &[(&str, &str)]) -> bool {
 }
 
 fn candidate_missing_reason(
-    resolved: ResolvedRate<'_>,
+    resolved: &ResolvedRate<'_>,
     term_attributes: &[(&str, &str)],
     applicable_to: &[&str],
 ) -> Option<UnpricedReason> {

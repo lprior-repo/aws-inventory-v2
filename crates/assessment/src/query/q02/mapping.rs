@@ -41,7 +41,7 @@ pub(super) fn validate_kind_contract(
         if !super::valid_source_path(mapped.source_path) {
             return Err(ProjectionError::MappingUnavailable);
         }
-        let target = resolve_service_path(service, root, mapped.source_path)?;
+        let target = resolve_service_path(&service, root, mapped.source_path)?;
         let target_kind = match target {
             Target::Prelude(shape) => shape,
             Target::Shape(index) => service
@@ -58,7 +58,7 @@ pub(super) fn validate_kind_contract(
 }
 
 fn resolve_service_path(
-    service: Service<'_>,
+    service: &Service<'_>,
     root: Shape<'_>,
     path: &[SourceField],
 ) -> Result<Target, ProjectionError> {

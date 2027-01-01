@@ -294,9 +294,8 @@ impl Context {
         }
         let regional_endpoint = regional.map_or(endpoint_url, |scope| scope.endpoint_url.as_str());
         self.with_call_scope_credentials(
-            region_ref,
-            regional_endpoint,
-            exclusions,
+            (region_ref, regional_endpoint),
+            &exclusions,
             max_body_bytes,
             None,
         )
@@ -357,9 +356,8 @@ impl Context {
             ));
         }
         self.with_call_scope_credentials(
-            region_ref,
-            &scope.endpoint_url,
-            exclusions,
+            (region_ref, &scope.endpoint_url),
+            &exclusions,
             max_body_bytes,
             None,
         )
@@ -382,9 +380,8 @@ impl Context {
             ));
         }
         self.with_call_scope_credentials(
-            region_ref,
-            endpoint_url,
-            exclusions,
+            (region_ref, endpoint_url),
+            &exclusions,
             max_body_bytes,
             Some(credentials_provider),
         )
@@ -392,9 +389,8 @@ impl Context {
 
     fn with_call_scope_credentials(
         &self,
-        region: &str,
-        endpoint_url: &str,
-        exclusions: MemberExclusions,
+        (region, endpoint_url): (&str, &str),
+        exclusions: &MemberExclusions,
         max_body_bytes: usize,
         credentials_provider: Option<SharedCredentialsProvider>,
     ) -> Result<Self, ApiError> {
@@ -414,7 +410,7 @@ impl Context {
             base_endpoint_url: self.base_endpoint_url.clone(),
             scoped_endpoint_url: Some(scope.endpoint),
             max_body_bytes,
-            exclusions,
+            exclusions: *exclusions,
             metric_scope: self.metric_scope.clone(),
         })
     }

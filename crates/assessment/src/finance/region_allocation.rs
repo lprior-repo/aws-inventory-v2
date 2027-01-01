@@ -122,7 +122,7 @@ impl<'a> RegionCharge<'a> {
         period: BillingPeriod<'a>,
         amount: Money,
     ) -> Result<Self, RegionAllocationError> {
-        let identity = identity_for_region(region)?;
+        let identity = identity_for_class(&decision::classify_region(region))?;
         let parsed = BillingPeriod::parse(period.as_str())
             .map_err(|_| RegionAllocationError::InvalidPeriod)?;
         if parsed != period {
@@ -243,7 +243,7 @@ pub fn allocate_bill_regions<'rows, 'data>(
     for contribution in reconciliation.contributions() {
         let key = contribution.key();
         let region = key.region();
-        let identity = identity_for_bill_class(classify_bill_region(region));
+        let identity = identity_for_bill_class(&classify_bill_region(region));
         let amount = contribution.amount();
         if amount.currency() != key.currency() {
             return Err(RegionAllocationError::InconsistentLedger);
@@ -294,12 +294,6 @@ pub fn allocate_region_charges<'a>(
     aggregate_entries(entries, RegionAllocationBasis::CallerSuppliedCharges)
 }
 
-fn identity_for_region<'a>(
-    region: RegionEvidence<'a>,
-) -> Result<RegionIdentity<'a>, RegionAllocationError> {
-    identity_for_class(decision::classify_region(region))
-}
-
 fn classify_bill_region(region: &str) -> decision::RegionClass<'_> {
     let is_global = region == "global";
     let is_empty = region.is_empty();
@@ -307,8 +301,8 @@ fn classify_bill_region(region: &str) -> decision::RegionClass<'_> {
     decision::classify_bill_region_mapping(region, is_global, is_empty, is_valid_region)
 }
 
-fn identity_for_bill_class<'a>(class: decision::RegionClass<'a>) -> RegionIdentity<'a> {
-    let kind = match class {
+fn identity_for_bill_class<'a>(class: &decision::RegionClass<'a>) -> RegionIdentity<'a> {
+    let kind = match *class {
         decision::RegionClass::Unknown => RegionKind::UnknownRegion,
         decision::RegionClass::Global => RegionKind::Global,
         decision::RegionClass::Regional(value) => RegionKind::Regional(value),
@@ -318,9 +312,9 @@ fn identity_for_bill_class<'a>(class: decision::RegionClass<'a>) -> RegionIdenti
 }
 
 fn identity_for_class<'a>(
-    class: decision::RegionClass<'a>,
+    class: &decision::RegionClass<'a>,
 ) -> Result<RegionIdentity<'a>, RegionAllocationError> {
-    match class {
+    match *class {
         decision::RegionClass::Regional(value) if !RegionId::is_valid(value) => {
             Err(RegionAllocationError::InvalidRegion)
         }
@@ -361,16 +355,19 @@ fn source_scopes<'rows, 'data>(
         return Err(RegionAllocationError::InconsistentLedger);
     }
     scopes.sort_unstable_by(|left, right| {
-        compare_scope_keys((left.period, left.currency), (right.period, right.currency))
+        compare_scope_keys(
+            (&left.period, left.currency),
+            (&right.period, right.currency),
+        )
     });
     let mut merged: Vec<SourceScope<'data>> =
         crate::try_vec_exact(scopes.len(), RegionAllocationError::AllocationFailure)?;
     for scope in scopes {
         if let Some(previous) = merged.last_mut()
             && same_scope(
-                previous.period,
+                &previous.period,
                 previous.currency,
-                scope.period,
+                &scope.period,
                 scope.currency,
             )
         {
@@ -396,9 +393,9 @@ fn reconcile_scopes<'a>(
     }
     for (source, allocated) in expected.iter().zip(actual) {
         if !same_scope(
-            source.period,
+            &source.period,
             source.currency,
-            allocated.period,
+            &allocated.period,
             allocated.currency,
         ) || source.charges != allocated.source_charges.scaled_units()
             || source.credits != allocated.source_credits.scaled_units()
@@ -414,9 +411,9 @@ fn reconcile_scopes<'a>(
 }
 
 fn same_scope(
-    left_period: BillingPeriod<'_>,
+    left_period: &BillingPeriod<'_>,
     left_currency: Currency,
-    right_period: BillingPeriod<'_>,
+    right_period: &BillingPeriod<'_>,
     right_currency: Currency,
 ) -> bool {
     left_period.year() == right_period.year()
@@ -425,8 +422,8 @@ fn same_scope(
 }
 
 fn compare_scope_keys(
-    left: (BillingPeriod<'_>, Currency),
-    right: (BillingPeriod<'_>, Currency),
+    left: (&BillingPeriod<'_>, Currency),
+    right: (&BillingPeriod<'_>, Currency),
 ) -> Ordering {
     (left.0.year(), left.0.month())
         .cmp(&(right.0.year(), right.0.month()))
@@ -604,20 +601,17 @@ fn checked_line_count(
 }
 
 fn compare_entries(left: &Entry<'_>, right: &Entry<'_>) -> Ordering {
-    compare_scope(left.key, right.key)
-        .then_with(|| compare_identities(left.key.identity, right.key.identity))
-        .then_with(|| left.charges.cmp(&right.charges))
-        .then_with(|| left.credits.cmp(&right.credits))
-        .then_with(|| left.line_count.cmp(&right.line_count))
+    compare_scope_keys(
+        (&left.key.period, left.key.currency),
+        (&right.key.period, right.key.currency),
+    )
+    .then_with(|| compare_identities(&left.key.identity, &right.key.identity))
+    .then_with(|| left.charges.cmp(&right.charges))
+    .then_with(|| left.credits.cmp(&right.credits))
+    .then_with(|| left.line_count.cmp(&right.line_count))
 }
 
-fn compare_scope(left: RegionKey<'_>, right: RegionKey<'_>) -> Ordering {
-    (left.period.year(), left.period.month())
-        .cmp(&(right.period.year(), right.period.month()))
-        .then_with(|| left.currency.code().cmp(&right.currency.code()))
-}
-
-fn compare_identities(left: RegionIdentity<'_>, right: RegionIdentity<'_>) -> Ordering {
+fn compare_identities(left: &RegionIdentity<'_>, right: &RegionIdentity<'_>) -> Ordering {
     match (left.kind, right.kind) {
         (RegionKind::Global, RegionKind::Global)
         | (RegionKind::UnknownRegion, RegionKind::UnknownRegion)

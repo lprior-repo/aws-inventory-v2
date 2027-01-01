@@ -116,7 +116,7 @@ pub fn price_tiered_usage<'a>(
 ) -> Result<TieredPrice<'a>, TieredPriceError> {
     let (source, currency, unit, tiers) = collect_tiers(rates, quantity.unit())?;
     validate_tier_sequence(&tiers)?;
-    let (total, charges) = calculate_tiers(&tiers, quantity, currency.currency())?;
+    let (total, charges) = calculate_tiers(&tiers, &quantity, currency.currency())?;
     Ok(TieredPrice {
         source,
         total,
@@ -206,7 +206,7 @@ fn collect_tier<'a>(
     usage_unit: Unit,
 ) -> Result<Tier<'a>, TieredPriceError> {
     let rate = resolved.rate();
-    validate_rate_identity(resolved, first)?;
+    validate_rate_identity(&resolved, &first)?;
     if let (Some(present_first_metadata), Some(positions)) = (first_metadata, metadata_positions) {
         let metadata = rate_metadata(first.offer(), rate, positions)?;
         if metadata.term_attributes() != present_first_metadata.term_attributes()
@@ -247,8 +247,8 @@ fn checked_usage_unit(value: &str, expected: Unit) -> Result<Unit, TieredPriceEr
 }
 
 fn validate_rate_identity(
-    resolved: ResolvedRate<'_>,
-    first: ResolvedRate<'_>,
+    resolved: &ResolvedRate<'_>,
+    first: &ResolvedRate<'_>,
 ) -> Result<(), TieredPriceError> {
     let rate = resolved.rate();
     let first_rate = first.rate();
@@ -275,7 +275,7 @@ fn validate_rate_identity(
 
 fn calculate_tiers<'a>(
     tiers: &[Tier<'a>],
-    quantity: UsageQuantity,
+    quantity: &UsageQuantity,
     currency: super::p01::Currency,
 ) -> Result<(Money, Vec<TieredCharge<'a>>), TieredPriceError> {
     let total_quantity = quantity.amount().scaled_units();

@@ -46,7 +46,7 @@ pub struct Assessment {
     pub remediation: Remediation,
 }
 
-fn production_price(id: PolicyId, evidence: &NetworkEvidence, price: NetworkPrice) -> CorePrice {
+fn production_price(id: PolicyId, evidence: &NetworkEvidence, price: &NetworkPrice) -> CorePrice {
     let bindings_match = Some(price.subject) == evidence.subject
         && Some(price.interval_ms) == evidence.interval_ms
         && Some(price.source) == evidence.source
@@ -75,7 +75,7 @@ fn production_price(id: PolicyId, evidence: &NetworkEvidence, price: NetworkPric
     }
 }
 
-fn public_assessment(core: CoreAssessment, price: Option<NetworkPrice>) -> Assessment {
+fn public_assessment(core: &CoreAssessment, price: Option<NetworkPrice>) -> Assessment {
     let priced = match (core.amount_minor, core.evidence, core.provenance, price) {
         (Some(amount), Some(evidence), Some(provenance), Some(present_price)) => {
             Some(PricedComponent {
@@ -115,7 +115,7 @@ pub fn assess(observation: &NetworkObservation) -> Assessment {
         && preliminary.unpriced_reason == Some(UnpricedReason::MissingPrice)
         && let Some(price) = observation.price
     {
-        let core_price = production_price(observation.policy_id, &observation.evidence, price);
+        let core_price = production_price(observation.policy_id, &observation.evidence, &price);
         let checked = evaluate(
             observation.policy_id,
             observation.evidence,
@@ -124,9 +124,9 @@ pub fn assess(observation: &NetworkObservation) -> Assessment {
         let keep_checked =
             hourly_quote_applies(observation.policy_id) || checked.decision == Decision::Unknown;
         let core = if keep_checked { checked } else { preliminary };
-        return public_assessment(core, observation.price);
+        return public_assessment(&core, observation.price);
     }
-    public_assessment(preliminary, observation.price)
+    public_assessment(&preliminary, observation.price)
 }
 
 #[cfg(test)]
@@ -186,7 +186,7 @@ pub fn assess_many(observations: &[NetworkObservation]) -> Vec<Assessment> {
         .map(|(observation, conflict)| {
             if conflict {
                 public_assessment(
-                    decision::unknown(
+                    &decision::unknown(
                         observation.policy_id,
                         observation.evidence.subject,
                         UnknownReason::ConflictingEvidence,

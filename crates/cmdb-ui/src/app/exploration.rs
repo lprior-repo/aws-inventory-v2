@@ -421,9 +421,14 @@ impl App {
         if edge_clicked {
             self.refresh(cx);
         }
+        self.handle_explore_legend(cx, actions);
+        self.handle_neighbour_buttons(cx, actions);
+        self.handle_explore_search(cx, actions);
+    }
+    fn handle_explore_legend(&mut self, cx: &mut Cx, actions: &Actions) {
         for (index, id) in LEGEND_KIND_IDS.iter().enumerate() {
             if self.ui.button(cx, id).clicked(actions)
-                && let Some(row) = self.explore.legend().kinds.get(index).cloned()
+                && let Some(row) = self.explore.legend().kinds.get(index)
             {
                 self.explore.set_kind_hidden(&row.name, !row.hidden);
                 self.after_legend_toggle(cx);
@@ -431,12 +436,14 @@ impl App {
         }
         for (index, id) in LEGEND_RELATION_IDS.iter().enumerate() {
             if self.ui.button(cx, id).clicked(actions)
-                && let Some(row) = self.explore.legend().relations.get(index).cloned()
+                && let Some(row) = self.explore.legend().relations.get(index)
             {
                 self.explore.set_relation_hidden(&row.name, !row.hidden);
                 self.after_legend_toggle(cx);
             }
         }
+    }
+    fn handle_neighbour_buttons(&mut self, cx: &mut Cx, actions: &Actions) {
         self.handle_neighbour_tips(cx, actions);
         let selected = self.selected_row(cx);
         let rows = selected
@@ -444,13 +451,13 @@ impl App {
             .map_or_else(Vec::new, |row| self.explore.neighbour_rows(&row.key));
         for (index, id) in NEIGHBOUR_ADD_IDS.iter().enumerate() {
             if self.ui.button(cx, id).clicked(actions)
-                && let Some(stack) = rows.get(index).and_then(|row| row.stack.clone())
+                && let Some(stack) = rows.get(index).and_then(|row| row.stack.as_deref())
             {
-                self.explore_unfold(cx, &stack);
+                self.explore_unfold(cx, stack);
             }
         }
         if self.ui.button(cx, ids!(neighbour_add_all)).clicked(actions) {
-            let stacks = rows.iter().filter_map(|row| row.stack.clone()).collect();
+            let stacks = rows.into_iter().filter_map(|row| row.stack).collect();
             self.explore_unfold_all(cx, stacks);
         }
         if self.ui.button(cx, ids!(neighbour_expand)).clicked(actions)
@@ -458,6 +465,8 @@ impl App {
         {
             self.explore_expand(cx, row);
         }
+    }
+    fn handle_explore_search(&mut self, cx: &mut Cx, actions: &Actions) {
         if let Some(text) = self.ui.text_input(cx, ids!(explore_find)).changed(actions) {
             self.explore_find_query = text;
             self.explore_find_at = None;
@@ -469,15 +478,7 @@ impl App {
             .returned(actions)
             .is_some()
         {
-            let matches = self.explore_find_matches();
-            if let Some(index) = panel::next_match(matches.len(), self.explore_find_at) {
-                self.explore_find_at = Some(index);
-                if let Some(id) = matches.get(index).cloned() {
-                    self.clear_explore_edge(cx);
-                    self.explore_select(cx, &id);
-                    self.explore_centre_selected(cx);
-                }
-            }
+            self.next_explore_match(cx);
         }
         if let Some(EdgeDetail { from, to, .. }) = self.explore_edge_detail(cx) {
             if self
@@ -495,6 +496,17 @@ impl App {
             {
                 self.clear_explore_edge(cx);
                 self.explore_select(cx, &to);
+            }
+        }
+    }
+    fn next_explore_match(&mut self, cx: &mut Cx) {
+        let matches = self.explore_find_matches();
+        if let Some(index) = panel::next_match(matches.len(), self.explore_find_at) {
+            self.explore_find_at = Some(index);
+            if let Some(id) = matches.get(index) {
+                self.clear_explore_edge(cx);
+                self.explore_select(cx, id);
+                self.explore_centre_selected(cx);
             }
         }
     }
@@ -610,14 +622,17 @@ impl App {
         let previous = self.selected_row(cx).filter(|old| old.key != row.key);
         if self.explore_select_row(cx, row) {
             if let Some(present_previous) = previous {
-                if self.map_history.len() == HISTORY_CAP {
-                    self.map_history.pop_front();
-                }
-                self.map_history.push_back(present_previous);
+                self.push_map_history(present_previous);
             }
             self.explore.visit(id);
         }
         self.refresh(cx);
+    }
+    fn push_map_history(&mut self, present_previous: Row) {
+        if self.map_history.len() == HISTORY_CAP {
+            self.map_history.pop_front();
+        }
+        self.map_history.push_back(present_previous);
     }
 
     pub(super) fn explore_expand(&mut self, cx: &mut Cx, row: Row) {
@@ -861,15 +876,13 @@ impl App {
                 Some(group) => self.send_explore_page(&load.row, group.clone(), ticket),
                 None => self.send_explore_expand(&load.row, ticket),
             };
-            match sent {
-                Ok(()) => break,
-                Err(error) => {
-                    if let Some(pending) = self.explore_pending.take(ticket) {
-                        self.fail_explore_load(cx, pending, None, error);
-                    }
-                    next = self.explore_outbox.settled(ticket);
-                }
+            let Err(error) = sent else {
+                break;
+            };
+            if let Some(pending) = self.explore_pending.take(ticket) {
+                self.fail_explore_load(cx, pending, None, error);
             }
+            next = self.explore_outbox.settled(ticket);
         }
     }
 
@@ -1124,17 +1137,17 @@ impl App {
             .button(cx, ids!(explore_pin))
             .set_text(cx, if pinned { "Unpin" } else { "Pin" });
         let window = self.crumb_window();
+        let max = if window.len() == 1 && !self.compact_layout {
+            64
+        } else {
+            CRUMB_CHARS
+        };
         for (index, id) in CRUMB_IDS.iter().enumerate() {
             let button = self.ui.button(cx, id);
             match window.get(index) {
                 Some(entry) => {
                     let name = self.explore.name(entry);
                     let label = cmdb_ui::naming::short_name(name, entry);
-                    let max = if window.len() == 1 && !self.compact_layout {
-                        64
-                    } else {
-                        CRUMB_CHARS
-                    };
                     button.set_text(cx, &canvas::crumb_text(label, max));
                     button.set_visible(cx, true);
                 }
@@ -1216,32 +1229,38 @@ impl App {
                     .is_some_and(|stack| !self.explore.page_refused(stack))
             }),
         );
+        self.sync_neighbour_rows(cx, &rows);
+        self.sync_explore_legend(cx);
+        self.sync_edge_card(cx);
+        self.sync_find_count(cx);
+    }
+    fn sync_neighbour_rows(&mut self, cx: &mut Cx, rows: &[NeighbourRow]) {
         for (index, row_id) in NEIGHBOUR_ROW_IDS.iter().enumerate() {
             let row = rows.get(index);
             self.ui.widget(cx, row_id).set_visible(cx, row.is_some());
             let Some(present_row) = row else {
                 continue;
             };
+            let (Some(&relation), Some(&kind), Some(&count), Some(&add)) = (
+                NEIGHBOUR_RELATION_IDS.get(index),
+                NEIGHBOUR_KIND_IDS.get(index),
+                NEIGHBOUR_COUNT_IDS.get(index),
+                NEIGHBOUR_ADD_IDS.get(index),
+            ) else {
+                continue;
+            };
             let partial = if present_row.partial { "+" } else { "" };
+            self.ui.label(cx, relation).set_text(
+                cx,
+                &format!("{} {}", present_row.arrow(), present_row.relation),
+            );
             self.ui
-                .label(
-                    cx,
-                    NEIGHBOUR_RELATION_IDS.get(index).copied().unwrap_or(&[]),
-                )
-                .set_text(
-                    cx,
-                    &format!("{} {}", present_row.arrow(), present_row.relation),
-                );
-            self.ui
-                .label(cx, NEIGHBOUR_KIND_IDS.get(index).copied().unwrap_or(&[]))
+                .label(cx, kind)
                 .set_text(cx, &panel::kind_label(&present_row.kind));
-            self.ui
-                .label(cx, NEIGHBOUR_COUNT_IDS.get(index).copied().unwrap_or(&[]))
-                .set_text(
-                    cx,
-                    &format!("{} of {}{partial}", present_row.shown, present_row.total),
-                );
-            let add = NEIGHBOUR_ADD_IDS.get(index).copied().unwrap_or(&[]);
+            self.ui.label(cx, count).set_text(
+                cx,
+                &format!("{} of {}{partial}", present_row.shown, present_row.total),
+            );
             let refused = present_row
                 .stack
                 .as_deref()
@@ -1263,15 +1282,14 @@ impl App {
             .label(cx, ids!(neighbour_more))
             .set_visible(cx, more_groups > 0);
         if more_groups > 0 {
-            self.ui.label(cx, ids!(neighbour_more)).set_text(
-                cx,
-                &if more_groups == 1 {
-                    "+ 1 more group".to_owned()
-                } else {
-                    format!("+ {more_groups} more groups")
-                },
-            );
+            let suffix = if more_groups == 1 { "group" } else { "groups" };
+            self.ui
+                .label(cx, ids!(neighbour_more))
+                .set_text(cx, &format!("+ {more_groups} more {suffix}"));
         }
+    }
+    fn sync_explore_legend(&mut self, cx: &mut Cx) {
+        let fold = |closed: bool| if closed { "▸" } else { "▾" };
         let legend = self.explore.legend();
         let kinds: Vec<LegendRow> = legend.kinds;
         let relations: Vec<LegendRow> = legend.relations;
@@ -1295,6 +1313,8 @@ impl App {
                 .label(cx, ids!(legend_more))
                 .set_text(cx, &format!("+ {extra} more"));
         }
+    }
+    fn sync_edge_card(&mut self, cx: &mut Cx) {
         let detail = self.explore_edge_detail(cx);
         self.ui
             .widget(cx, ids!(edge_card))
@@ -1319,19 +1339,21 @@ impl App {
                 .label(cx, ids!(edge_card_source))
                 .set_text(cx, source_words(&provenance));
         }
-        let query = self.explore_find_query.trim().to_owned();
-        let count = if query.is_empty() {
-            String::new()
+    }
+
+    fn sync_find_count(&self, cx: &mut Cx) {
+        let count = if self.explore_find_query.trim().is_empty() {
+            ""
         } else {
             match self.explore_find_matches().len() {
-                0 => "No matches".to_owned(),
-                1 => "1 match".to_owned(),
-                n => format!("{n} matches · Enter to cycle"),
+                0 => "No matches",
+                1 => "1 match",
+                n => &format!("{n} matches · Enter to cycle"),
             }
         };
         self.ui
             .label(cx, ids!(explore_find_count))
-            .set_text(cx, &count);
+            .set_text(cx, count);
     }
 
     fn sync_kind_rows(&mut self, cx: &mut Cx, rows: &[LegendRow]) -> usize {

@@ -23,7 +23,6 @@ pub enum WorkloadKind {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(check: CheckId[@policy], kind: WorkloadKind[@kind_code]) -> bool{result: result == (policy == 0 && kind_code == 0 || policy == 1 && kind_code == 1)}))]
-#[allow(dead_code)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == (check == CheckId::OversizedServerlessMinimum && kind == WorkloadKind::ServerlessCluster
         || check == CheckId::ProvisionedIopsHeadroom && kind == WorkloadKind::ProvisionedInstance),

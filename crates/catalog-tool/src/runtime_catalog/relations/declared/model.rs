@@ -137,11 +137,17 @@ fn visit(
         .shape(index)?
         .ok_or(RuntimeCatalogCompileError::Capability)?;
     next.push(Node::Exit(index));
-    schedule(shape, references, budget, next, (&prefix, container, depth))
+    schedule(
+        &shape,
+        references,
+        budget,
+        next,
+        (&prefix, container, depth),
+    )
 }
 
 fn schedule(
-    shape: Shape<'_>,
+    shape: &Shape<'_>,
     references: &reachability::Reachability,
     budget: &mut WalkBudget,
     next: &mut Vec<Node>,

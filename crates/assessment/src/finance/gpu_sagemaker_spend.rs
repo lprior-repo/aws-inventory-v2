@@ -421,7 +421,7 @@ fn same_bucket(contributions: &[Contribution<'_, '_>], left: usize, right: usize
     match (contributions.get(left), contributions.get(right)) {
         (Some(present_left), Some(present_right)) => {
             present_left.product == present_right.product
-                && compare_keys(present_left.key, present_right.key) == Ordering::Equal
+                && compare_keys(&present_left.key, &present_right.key) == Ordering::Equal
         }
         _ => false,
     }
@@ -464,12 +464,12 @@ fn make_total<'line, 'data>(
 }
 
 fn compare_contributions(left: &Contribution<'_, '_>, right: &Contribution<'_, '_>) -> Ordering {
-    compare_keys(left.key, right.key)
+    compare_keys(&left.key, &right.key)
         .then_with(|| left.product.cmp(&right.product))
         .then_with(|| left.source.input_index.cmp(&right.source.input_index))
 }
 
-fn compare_keys(left: ComputeSpendKey<'_>, right: ComputeSpendKey<'_>) -> Ordering {
+fn compare_keys(left: &ComputeSpendKey<'_>, right: &ComputeSpendKey<'_>) -> Ordering {
     left.service
         .cmp(&right.service)
         .then_with(|| left.payer_account.cmp(right.payer_account))

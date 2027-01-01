@@ -2,7 +2,6 @@ use makepad_widgets::{Cx2d, DVec2, Rect, Vec4f, dvec2, vec4};
 
 use super::DrawDagLine;
 
-#[allow(clippy::arithmetic_side_effects)]
 pub(crate) fn draw_segment(
     draw_line: &mut DrawDagLine,
     cx: &mut Cx2d,

@@ -75,7 +75,7 @@ fn networking_price(
 }
 
 fn proven_price(
-    observation: NetworkingObservation<'_>,
+    observation: &NetworkingObservation<'_>,
     index: &PriceIndex,
     input: Option<NetworkingEvidence<'_>>,
 ) -> Option<NetworkPricing> {
@@ -93,7 +93,7 @@ fn proven_price(
     networking_price(&price, observation.evidence.cross_zone_nat_bytes)
 }
 
-fn assessment_time_matches(observation: NetworkingObservation<'_>) -> bool {
+fn assessment_time_matches(observation: &NetworkingObservation<'_>) -> bool {
     instant_unix_millis(observation.at)
         .is_some_and(|millis| observation.evidence.assessment_at_unix_ms == millis)
 }
@@ -112,7 +112,7 @@ fn assess_observation(
     if !core::resource_kind_matches(resource_is_nat, observation.evidence.kind) {
         return Assessment::NoMatch;
     }
-    if !assessment_time_matches(observation) {
+    if !assessment_time_matches(&observation) {
         return Assessment::NotAssessed {
             subject: observation.evidence.subject,
             reason: NotAssessedReason::InvalidInterval,
@@ -160,8 +160,8 @@ pub fn assess_networking(
     index: &PriceIndex,
     input: Option<NetworkingEvidence<'_>>,
 ) -> Assessment {
-    let proven = if assessment_time_matches(observation) {
-        proven_price(observation, index, input)
+    let proven = if assessment_time_matches(&observation) {
+        proven_price(&observation, index, input)
     } else {
         None
     };

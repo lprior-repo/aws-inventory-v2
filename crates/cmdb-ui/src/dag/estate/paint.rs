@@ -51,7 +51,6 @@ fn visible_world(map: &EstateMap) -> [f32; 4] {
     [x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)]
 }
 
-#[allow(clippy::arithmetic_side_effects)]
 fn inside(bounds: [f32; 4], point: [f32; 2], margin: f32) -> bool {
     margin.is_finite()
         && point.into_iter().all(f32::is_finite)
@@ -62,7 +61,6 @@ fn inside(bounds: [f32; 4], point: [f32; 2], margin: f32) -> bool {
         && point[1] <= bounds[3] + margin
 }
 
-#[allow(clippy::arithmetic_side_effects)]
 fn segment_visible(bounds: [f32; 4], a: [f32; 2], b: [f32; 2]) -> bool {
     if !bounds.into_iter().chain(a).chain(b).all(f32::is_finite) {
         return false;
@@ -136,7 +134,6 @@ fn for_each_visible_edge(
     }
 }
 
-#[allow(clippy::arithmetic_side_effects)]
 fn overlaps(a: Rect, b: Rect) -> bool {
     a.pos.x < b.pos.x + b.size.x
         && b.pos.x < a.pos.x + a.size.x
@@ -254,7 +251,6 @@ fn dot_visible(
     inside(bounds, point, f32_of(outer / scale))
 }
 
-#[allow(clippy::arithmetic_side_effects)]
 fn label_plate(
     canvas: Rect,
     centre: DVec2,
@@ -287,7 +283,6 @@ fn label_plate(
     .find(|plate| clear(*plate))
 }
 
-#[allow(clippy::arithmetic_side_effects)]
 fn text_line(font: f32) -> f64 {
     f64::from(font) * 1.45
 }
@@ -482,7 +477,6 @@ impl EstateMap {
         self.draw_line.end_many_instances(cx);
     }
 
-    #[allow(clippy::arithmetic_side_effects)]
     fn paint_dots(&mut self, cx: &mut Cx2d, bounds: [f32; 4], reserve: bool) -> Range<usize> {
         let scale = f64::from(self.view.scale);
         let (gap, ring) = recent_ring(scale);
@@ -540,7 +534,6 @@ impl EstateMap {
         first..self.placed.len()
     }
 
-    #[allow(clippy::arithmetic_side_effects)]
     fn circle(&mut self, cx: &mut Cx2d, centre: DVec2, radius: f64, fill: Vec4f) {
         self.rounded(
             cx,
@@ -569,7 +562,6 @@ impl EstateMap {
         }
     }
 
-    #[allow(clippy::arithmetic_side_effects)]
     fn paint_captions(&mut self, cx: &mut Cx2d, bounds: [f32; 4]) {
         if self.view.scale < CAPTION_SCALE {
             return;
@@ -636,7 +628,6 @@ impl EstateMap {
         }
     }
 
-    #[allow(clippy::arithmetic_side_effects)]
     fn place_labels(
         &mut self,
         cx: &mut Cx2d,
@@ -687,7 +678,6 @@ impl EstateMap {
         }
     }
 
-    #[allow(clippy::arithmetic_side_effects)]
     fn place_name(
         &mut self,
         cx: &mut Cx2d,
@@ -735,7 +725,6 @@ impl EstateMap {
         })
     }
 
-    #[allow(clippy::arithmetic_side_effects)]
     fn paint_labels(&mut self, cx: &mut Cx2d) {
         if self.drawn_labels.is_empty() {
             return;
@@ -768,7 +757,6 @@ impl EstateMap {
         }
     }
 
-    #[allow(clippy::arithmetic_side_effects)]
     fn featured_box(&mut self, cx: &mut Cx2d, node: usize, bounds: [f32; 4]) -> Option<Featured> {
         let point = self.model.layout().point(node)?;
         if !inside(bounds, point, 0.0) {
@@ -800,7 +788,6 @@ impl EstateMap {
         })
     }
 
-    #[allow(clippy::arithmetic_side_effects)]
     fn paint_featured(&mut self, cx: &mut Cx2d, featured: [Option<(usize, Featured)>; 2]) {
         for (node, label) in featured.into_iter().flatten() {
             self.label_hits
@@ -832,7 +819,6 @@ impl EstateMap {
         }
     }
 
-    #[allow(clippy::arithmetic_side_effects)]
     fn paint_message(&mut self, cx: &mut Cx2d) {
         self.draw_text.text_style.font_size = 11.0;
         self.draw_text.color = color(TEXT_META, 1.0);

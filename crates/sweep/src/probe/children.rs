@@ -81,7 +81,7 @@ pub async fn probe_children<'a, 'catalog>(
 
     validate_children(catalog, plans, &parents)?;
     parents.sort_unstable_by_key(|(plan, _)| key(plan));
-    let mut wave = Wave::new(catalog, plans, scope, samples)?;
+    let mut wave = Wave::new(catalog, plans, &scope, samples)?;
     let services = &probe_services(catalog)?;
     let send = |task: Bound<'a, 'catalog>| async move {
         let plan = task.plan;
@@ -130,15 +130,16 @@ impl<'a, 'catalog> Wave<'a, 'catalog, '_> {
     fn new<'scope>(
         catalog: &'a RuntimeCatalog<'catalog>,
         plans: &[Plan<'a, 'catalog>],
-        scope: ProbeScope<'scope>,
+        scope: &ProbeScope<'scope>,
         samples: ChildProbeSamples,
     ) -> Result<Wave<'a, 'catalog, 'scope>, SweepError> {
         Ok(Wave {
-            index: ConsumerIndex::build(catalog).map_err(|error| match error {
-                ConsumerIndexError::Allocation(allocation_error) => {
+            index: ConsumerIndex::build(catalog).map_err(|error| {
+                if let ConsumerIndexError::Allocation(allocation_error) = error {
                     SweepError::Allocation(allocation_error)
+                } else {
+                    SweepError::Operation("reviewed consumer index construction failed")
                 }
-                _ => SweepError::Operation("reviewed consumer index construction failed"),
             })?,
             states: plans
                 .iter()
@@ -146,7 +147,7 @@ impl<'a, 'catalog> Wave<'a, 'catalog, '_> {
                 .filter(|plan| ProbeAnswer::requires_parent(plan))
                 .map(|plan| (key(plan), (plan, State::default())))
                 .collect(),
-            scope,
+            scope: *scope,
             limit: samples.0.get(),
         })
     }
@@ -209,11 +210,12 @@ impl<'a, 'catalog> Wave<'a, 'catalog, '_> {
                 let limit = self.limit;
                 let home = self.scope.region;
                 let state = self.state_mut(plan)?;
-                if state.requests < limit {
-                    state.admit(plan, &sample, context, home, tasks)?;
-                    if state.requests == limit {
-                        remaining = remaining.saturating_sub(1);
-                    }
+                if state.requests >= limit {
+                    continue;
+                }
+                state.admit(plan, &sample, (&context, home), tasks)?;
+                if state.requests == limit {
+                    remaining = remaining.saturating_sub(1);
                 }
             }
             if remaining == 0 {
@@ -253,8 +255,7 @@ impl State {
         &mut self,
         plan: Plan<'a, 'catalog>,
         sample: &Result<Sample<'_>, SweepError>,
-        context: BindingContext<'_, '_>,
-        home: &RegionId,
+        (context, home): (&BindingContext<'_, '_>, &RegionId),
         tasks: &mut Vec<Bound<'a, 'catalog>>,
     ) -> Result<(), SweepError> {
         let task = match sample {
@@ -281,14 +282,25 @@ impl State {
     }
 
     fn finish(self, plan: &CallablePlan<'_>) -> ChildProbeOutcome {
-        classify_child_outcome(
-            plan,
-            self.requests,
-            self.parent_items,
-            self.binding_error,
-            self.items,
-            self.errors,
-        )
+        let Self {
+            requests,
+            parent_items,
+            binding_error,
+            items,
+            errors,
+        } = self;
+        if requests != 0 {
+            return ChildProbeOutcome::Called { items, errors };
+        }
+        if parent_items {
+            return ChildProbeOutcome::Unbound(binding_error);
+        }
+        if matches!(plan.purpose(), PlanPurpose::TagEndpoint(_))
+            && !branches(plan).any(|(_, branch)| input::requires_parent_branch(plan, branch))
+        {
+            return ChildProbeOutcome::TagEndpointBinding;
+        }
+        ChildProbeOutcome::NoParentItems
     }
 }
 
@@ -310,39 +322,46 @@ impl RetainedPage {
         branch: Option<&'a ExecutionBranch>,
     ) -> Result<impl Iterator<Item = Result<Sample<'a>, SweepError>> + 'a, SweepError> {
         let (_, selected) = record::item_selection(&self.response, plan.items())?;
-        let branch_name = branch.map(|inner_branch| inner_branch.discriminator.as_str());
         Ok(selected.enumerate().filter_map(move |(ordinal, row)| {
-            row.and_then(|item_row| {
-                let Some(present_row) = crate::resource_projection::select_item(
-                    plan,
-                    branch,
-                    item_row,
-                    &self.request,
-                    &self.response,
-                )?
-                else {
-                    return Ok(None);
-                };
-                let frame = child::project_frame(
-                    plan,
-                    ordinal,
-                    &present_row,
-                    &self.request,
-                    &self.response,
-                    (&self.service, &self.operation, branch_name),
-                )?;
-                let ancestry = self
-                    .ancestry
-                    .push(frame)
-                    .map_err(|_| SweepError::Operation("discovery ancestry exceeds bounds"))?;
-                Ok(Some(Sample {
-                    row: present_row,
-                    region: &self.region,
-                    branch: branch_name,
-                    ancestry,
-                }))
-            })
-            .transpose()
+            row.and_then(|item_row| self.sample(plan, branch, ordinal, item_row))
+                .transpose()
+        }))
+    }
+    fn sample<'a>(
+        &'a self,
+        plan: &CallablePlan<'_>,
+        branch: Option<&'a ExecutionBranch>,
+        ordinal: usize,
+        item_row: Record,
+    ) -> Result<Option<Sample<'a>>, SweepError> {
+        let branch_name = branch.map(|inner_branch| inner_branch.discriminator.as_str());
+        let Some(present_row) = crate::resource_projection::select_item(
+            plan,
+            branch,
+            item_row,
+            &self.request,
+            &self.response,
+        )?
+        else {
+            return Ok(None);
+        };
+        let frame = child::project_frame(
+            plan,
+            ordinal,
+            &present_row,
+            &self.request,
+            &self.response,
+            (&self.service, &self.operation, branch_name),
+        )?;
+        let ancestry = self
+            .ancestry
+            .push(frame)
+            .map_err(|_| SweepError::Operation("discovery ancestry exceeds bounds"))?;
+        Ok(Some(Sample {
+            row: present_row,
+            region: &self.region,
+            branch: branch_name,
+            ancestry,
         }))
     }
 }
@@ -351,7 +370,7 @@ impl Sample<'_> {
     fn bind<'a, 'catalog>(
         &self,
         plan: Plan<'a, 'catalog>,
-        context: BindingContext<'_, '_>,
+        context: &BindingContext<'_, '_>,
         home: &RegionId,
     ) -> Result<Option<Bound<'a, 'catalog>>, SweepError> {
         let row = BindingRow {
@@ -362,7 +381,7 @@ impl Sample<'_> {
         };
         let mut first_error = None;
         for branch in branches(plan) {
-            match self.bind_branch(plan, &context, &row, home, branch) {
+            match self.bind_branch(plan, (context, &row), home, branch) {
                 Ok(Some(bound)) => return Ok(Some(bound)),
                 Ok(None) => {}
                 Err(error) => {
@@ -376,8 +395,7 @@ impl Sample<'_> {
     fn bind_branch<'a, 'catalog>(
         &self,
         plan: Plan<'a, 'catalog>,
-        context: &BindingContext<'_, '_>,
-        row: &BindingRow<'_>,
+        (context, row): (&BindingContext<'_, '_>, &BindingRow<'_>),
         home: &RegionId,
         (ordinal, branch): (Option<usize>, Option<&ExecutionBranch>),
     ) -> Result<Option<Bound<'a, 'catalog>>, SweepError> {
@@ -475,28 +493,6 @@ fn fold_probe_answer<'a, 'catalog>(
         }
     }
     Ok(())
-}
-
-fn classify_child_outcome(
-    plan: &CallablePlan<'_>,
-    requests: usize,
-    parent_items: bool,
-    binding_error: Option<String>,
-    items: u64,
-    errors: Vec<SweepError>,
-) -> ChildProbeOutcome {
-    if requests != 0 {
-        return ChildProbeOutcome::Called { items, errors };
-    }
-    if parent_items {
-        return ChildProbeOutcome::Unbound(binding_error);
-    }
-    if matches!(plan.purpose(), PlanPurpose::TagEndpoint(_))
-        && !branches(plan).any(|(_, branch)| input::requires_parent_branch(plan, branch))
-    {
-        return ChildProbeOutcome::TagEndpointBinding;
-    }
-    ChildProbeOutcome::NoParentItems
 }
 
 fn consumes(

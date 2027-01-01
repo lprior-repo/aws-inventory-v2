@@ -171,7 +171,7 @@ pub fn price_provisioned_capacity<'rates, 'reservations, 'input, 'sku>(
     rates: &[ResolvedRate<'rates>],
     query: ProvisionedCapacityQuery<'reservations, 'input, 'sku>,
 ) -> Result<ProvisionedCapacityPrice<'rates, 'input>, CapacityPriceError> {
-    validate_request(rates, query)?;
+    validate_request(rates, &query)?;
     let unit = usage_unit(query.conversion.dimension);
     let zero = UsageQuantity::new(unit, DecimalScaled::from_scaled(0))?;
     let empty_price = price_tiered_usage(rates, zero)?;
@@ -180,7 +180,7 @@ pub fn price_provisioned_capacity<'rates, 'reservations, 'input, 'sku>(
 
 fn validate_request<'sku>(
     rates: &[ResolvedRate<'_>],
-    query: ProvisionedCapacityQuery<'_, '_, 'sku>,
+    query: &ProvisionedCapacityQuery<'_, '_, 'sku>,
 ) -> Result<(), CapacityPriceError> {
     if rates.is_empty() {
         return Err(CapacityPriceError::UnpricedDimension);
@@ -191,7 +191,7 @@ fn validate_request<'sku>(
     if query.reservations.len() > MAX_CAPACITY_RESERVATIONS {
         return Err(CapacityPriceError::TooManyReservations);
     }
-    validate_capacity_rates(rates, query.conversion)
+    validate_capacity_rates(rates, &query.conversion)
 }
 
 fn price_reservations<'rates, 'reservations, 'input, 'sku>(
@@ -243,7 +243,7 @@ fn reservation_order<'reservations, 'input>(
 
 fn validate_capacity_rates<'sku>(
     rates: &[ResolvedRate<'_>],
-    conversion: UnitConversion<'sku>,
+    conversion: &UnitConversion<'sku>,
 ) -> Result<(), CapacityPriceError> {
     let Some(first) = rates.first() else {
         return Err(CapacityPriceError::UnpricedDimension);

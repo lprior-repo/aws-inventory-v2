@@ -237,15 +237,10 @@ fn resource_rows(
     let mut rows = Vec::new();
     let mut cursor = None;
     let mut coverage = None;
-    let mut page_count = 0usize;
     let mut projected_bytes = 0usize;
-    loop {
+    for _ in 0..q03::MAX_INPUT_ROWS.div_ceil(q01::MAX_PAGE_SIZE) {
         if cancel.is_cancelled() {
             return Err(q01::RelationError::Cancelled.into());
-        }
-        page_count = page_count.checked_add(1).ok_or(AsOfQueryError::PageLimit)?;
-        if page_count > q03::MAX_INPUT_ROWS.div_ceil(q01::MAX_PAGE_SIZE) {
-            return Err(AsOfQueryError::PageLimit);
         }
         let page = q01::InventoryPage::query(
             snapshot,
@@ -269,7 +264,7 @@ fn resource_rows(
             if rows.len() >= q03::MAX_INPUT_ROWS {
                 return Err(q03::SnapshotError::Limit.into());
             }
-            let cells = project_row(row, &mut projected_bytes)?;
+            let cells = project_row(&row, &mut projected_bytes)?;
             rows.try_reserve(1).map_err(|_| q03::SnapshotError::Limit)?;
             rows.push(cells);
         }
@@ -280,10 +275,14 @@ fn resource_rows(
                 .ok_or(AsOfQueryError::CoverageChanged);
         }
     }
+    if cancel.is_cancelled() {
+        return Err(q01::RelationError::Cancelled.into());
+    }
+    Err(AsOfQueryError::PageLimit)
 }
 
 fn project_row(
-    row: q01::InventoryPageRow<'_, '_>,
+    row: &q01::InventoryPageRow<'_, '_>,
     projected_bytes: &mut usize,
 ) -> Result<Vec<q03::Scalar>, AsOfQueryError> {
     let kind = match row.identity.kind {

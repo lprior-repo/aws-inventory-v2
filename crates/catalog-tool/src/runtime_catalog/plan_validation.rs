@@ -1,6 +1,7 @@
 use super::model_path::map_path_error;
+use super::selection::target as item_target;
 use super::{RuntimeCatalogCompileError, model_path};
-use crate::overlay::{Identity, ItemSelector, OperationOverlay};
+use crate::overlay::{Identity, OperationOverlay};
 use inventory_core::catalog::{Operation, Service, Target};
 mod bindings;
 mod pagination;
@@ -21,22 +22,14 @@ pub(super) fn validate(
     {
         validate_identity(service, operation, item, overlay.identity.as_ref())?;
     }
-    validate_bindings(service, input, overlay)?;
-    validate_page(service, operation, overlay)?;
+    bindings::validate(service, input, overlay)?;
+    pagination::validate(service, operation, overlay)?;
     overlay
         .exclude_from_hash
         .iter()
         .try_for_each(|path| model_path::resolve(service, item, &path.to_string()).map(|_| ()))?;
-    validate_purpose_paths(service, operation, overlay)?;
+    validate_purpose_paths(&service, &operation, overlay)?;
     Ok(())
-}
-
-fn item_target(
-    service: Service<'_>,
-    output: Target,
-    selector: Option<&ItemSelector>,
-) -> Result<Target, RuntimeCatalogCompileError> {
-    super::selection::target(service, output, selector)
 }
 
 fn validate_identity(
@@ -46,28 +39,28 @@ fn validate_identity(
     identity: Option<&Identity>,
 ) -> Result<(), RuntimeCatalogCompileError> {
     match identity {
-        Some(Identity::Arn(path)) => validate_identity_arn(service, item, path),
-        Some(Identity::Key(paths)) => validate_identity_keys(service, item, paths),
-        Some(Identity::Template(template)) => validate_identity_template(service, item, template),
+        Some(Identity::Arn(path)) => validate_identity_arn(&service, item, path),
+        Some(Identity::Key(paths)) => validate_identity_keys(&service, item, paths),
+        Some(Identity::Template(template)) => validate_identity_template(&service, item, template),
         Some(
             value @ (Identity::Choice(_) | Identity::CorrelatedKey(_) | Identity::MapArn { .. }),
-        ) => super::selection::validate_identity(service, operation, item, value),
-        _ => Err(RuntimeCatalogCompileError::path("identity")),
+        ) => super::selection::validate_identity(&service, &operation, item, value),
+        None => Err(RuntimeCatalogCompileError::path("identity")),
     }
 }
 
 fn validate_identity_arn(
-    service: Service<'_>,
+    service: &Service<'_>,
     item: Target,
     path: &crate::overlay::MemberPath,
 ) -> Result<(), RuntimeCatalogCompileError> {
     let path_str = path.as_str();
-    let target = map_path_error(path_str, selected_target(service, item, path_str))?;
+    let target = map_path_error(path_str, selected_target(*service, item, path_str))?;
     map_path_error(path_str, text_target(service, target, path_str))
 }
 
 fn validate_identity_keys(
-    service: Service<'_>,
+    service: &Service<'_>,
     item: Target,
     paths: &[crate::overlay::MemberPath],
 ) -> Result<(), RuntimeCatalogCompileError> {
@@ -78,7 +71,7 @@ fn validate_identity_keys(
 }
 
 fn validate_identity_template(
-    service: Service<'_>,
+    service: &Service<'_>,
     item: Target,
     template: &str,
 ) -> Result<(), RuntimeCatalogCompileError> {
@@ -101,53 +94,37 @@ fn selected_target(
 }
 
 fn text_target(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     path: &str,
 ) -> Result<(), RuntimeCatalogCompileError> {
-    match model_path::kind(service, target)? {
+    match model_path::kind(*service, target)? {
         "string" | "enum" => Ok(()),
         _ => Err(RuntimeCatalogCompileError::path(path)),
     }
 }
 
 fn scalar_target(
-    service: Service<'_>,
+    service: &Service<'_>,
     item: Target,
     path: &str,
 ) -> Result<(), RuntimeCatalogCompileError> {
-    let target = selected_target(service, item, path)?;
-    match model_path::kind(service, target)? {
+    let target = selected_target(*service, item, path)?;
+    match model_path::kind(*service, target)? {
         "string" | "enum" | "byte" | "short" | "integer" | "long" | "boolean" => Ok(()),
         _ => Err(RuntimeCatalogCompileError::path(path)),
     }
 }
 
-fn validate_bindings(
-    service: Service<'_>,
-    input: Target,
-    overlay: &OperationOverlay,
-) -> Result<(), RuntimeCatalogCompileError> {
-    bindings::validate(service, input, overlay)
-}
-
-fn validate_page(
-    service: Service<'_>,
-    operation: Operation<'_>,
-    overlay: &OperationOverlay,
-) -> Result<(), RuntimeCatalogCompileError> {
-    pagination::validate(service, operation, overlay)
-}
-
 fn validate_purpose_paths(
-    service: Service<'_>,
-    operation: Operation<'_>,
+    service: &Service<'_>,
+    operation: &Operation<'_>,
     overlay: &OperationOverlay,
 ) -> Result<(), RuntimeCatalogCompileError> {
     if operation.paginator()?.is_some() && overlay.page_size.is_some() {
         let page_size = operation.paginator()?.and_then(|page| page.page_size);
         let path = page_size.ok_or_else(|| RuntimeCatalogCompileError::path("page_size"))?;
-        model_path::resolve(service, operation.input()?, path)?;
+        model_path::resolve(*service, operation.input()?, path)?;
     }
     Ok(())
 }

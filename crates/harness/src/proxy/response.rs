@@ -43,9 +43,9 @@ async fn read_body<R: AsyncRead + Unpin>(
 ) -> Result<Vec<u8>, ProxyError> {
     match framing {
         Framing::Empty => Ok(Vec::new()),
-        Framing::Length(size) => Ok(corrupt(http::fixed(reader, size).await?, decision)),
+        Framing::Length(size) => Ok(corrupt(http::fixed(reader, size).await?, &decision)),
         Framing::Chunked => chunks(reader, decision).await,
-        Framing::Close => Ok(corrupt(close_body(reader).await?, decision)),
+        Framing::Close => Ok(corrupt(close_body(reader).await?, &decision)),
     }
 }
 
@@ -131,7 +131,7 @@ async fn chunk_payload<R: AsyncRead + Unpin>(
     size: usize,
     decision: Decision,
 ) -> Result<(), ProxyError> {
-    let payload = corrupt(http::fixed(reader, size).await?, decision);
+    let payload = corrupt(http::fixed(reader, size).await?, &decision);
     append(wire, &payload)?;
     if http::fixed(reader, 2).await? != b"\r\n" {
         return Err(ProxyError::Framing);
@@ -176,7 +176,7 @@ fn append(wire: &mut Vec<u8>, bytes: &[u8]) -> Result<(), ProxyError> {
     Ok(())
 }
 
-fn corrupt(mut bytes: Vec<u8>, decision: Decision) -> Vec<u8> {
+fn corrupt(mut bytes: Vec<u8>, decision: &Decision) -> Vec<u8> {
     if decision.fault == Some(Fault::MalformedBody) {
         let [pattern, ..] = decision.entropy.to_le_bytes();
         bytes.fill(pattern);

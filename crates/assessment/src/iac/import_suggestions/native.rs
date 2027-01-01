@@ -280,8 +280,8 @@ pub fn preview_import_suggestions<'a>(
     current: NativeImportEvidence<'a>,
     target: NativeImportEvidence<'a>,
 ) -> Result<Box<[ImportPreview]>, ImportSuggestionError> {
-    let resolved_current = assess_native(graph, current)?;
-    let resolved_target = assess_native(graph, target)?;
+    let resolved_current = assess_native(graph, &current)?;
+    let resolved_target = assess_native(graph, &target)?;
     if resolved_current.format != resolved_target.format {
         return Err(ImportSuggestionError::MismatchedNativeFormats);
     }
@@ -346,9 +346,71 @@ pub fn preview_import_suggestions<'a>(
     Ok(output.into_boxed_slice())
 }
 
+fn assess_template<'a>(
+    graph: &CanonicalGraph<'a>,
+    stack: &StackRecord,
+    template: &[u8],
+    mappings: &[CfnKindMapping],
+    context: (&StackCoverage<'a>, &[ScopeEvidence<'a, 'a>]),
+) -> Result<NativeAssessment, ImportSuggestionError> {
+    let (coverage, scopes) = context;
+    let index = CfnInventoryIndex::build(graph, scopes)
+        .map_err(|_| ImportSuggestionError::InvalidNativeEvidence)?;
+    let matched = index
+        .match_template(stack, template, mappings)
+        .map_err(|_| ImportSuggestionError::InvalidNativeEvidence)?;
+    let previews =
+        preview_declared_configurations(DeclaredConfigPreviewInput::CloudFormation(template))
+            .map_err(|_| ImportSuggestionError::InvalidNativeEvidence)?;
+    assess_cloudformation(
+        graph,
+        (
+            DeclaredConfigSource::CloudFormation,
+            SourceCoverage::from_cloudformation(coverage),
+        ),
+        &matched.declarations,
+        &previews,
+        None,
+    )
+}
+
+fn assess_cdk<'a>(
+    graph: &CanonicalGraph<'a>,
+    stack: &StackRecord,
+    artifact: &(&[u8], &[ArtifactFile<'a>], &str),
+    mappings: &[CfnKindMapping],
+    context: (&StackCoverage<'a>, &[ScopeEvidence<'a, 'a>]),
+) -> Result<NativeAssessment, ImportSuggestionError> {
+    let (coverage, scopes) = context;
+    let (manifest, files, artifact_id) = *artifact;
+    let assembly = extract_declarations(manifest, files)
+        .map_err(|_| ImportSuggestionError::InvalidNativeEvidence)?;
+    let index = CfnInventoryIndex::build(graph, scopes)
+        .map_err(|_| ImportSuggestionError::InvalidNativeEvidence)?;
+    let matched = index
+        .match_cdk_declarations(stack, &assembly, artifact_id, mappings)
+        .map_err(|_| ImportSuggestionError::InvalidNativeEvidence)?;
+    let previews =
+        preview_declared_configurations(DeclaredConfigPreviewInput::Cdk { manifest, files })
+            .map_err(|_| ImportSuggestionError::InvalidNativeEvidence)?;
+    let mut source_coverage = SourceCoverage::from_cloudformation(coverage);
+    if assembly.coverage() == AssemblyCoverage::Partial
+        && source_coverage == SourceCoverage::Complete
+    {
+        source_coverage = SourceCoverage::Partial;
+    }
+    assess_cloudformation(
+        graph,
+        (DeclaredConfigSource::Cdk, source_coverage),
+        &matched,
+        &previews,
+        Some(artifact_id),
+    )
+}
+
 fn assess_native<'a>(
     graph: &CanonicalGraph<'a>,
-    input: NativeImportEvidence<'a>,
+    input: &NativeImportEvidence<'a>,
 ) -> Result<NativeAssessment, ImportSuggestionError> {
     match input {
         NativeImportEvidence::CloudFormation {
@@ -357,25 +419,7 @@ fn assess_native<'a>(
             mappings,
             coverage,
             scopes,
-        } => {
-            let index = CfnInventoryIndex::build(graph, scopes)
-                .map_err(|_| ImportSuggestionError::InvalidNativeEvidence)?;
-            let matched = index
-                .match_template(stack, template, mappings)
-                .map_err(|_| ImportSuggestionError::InvalidNativeEvidence)?;
-            let previews = preview_declared_configurations(
-                DeclaredConfigPreviewInput::CloudFormation(template),
-            )
-            .map_err(|_| ImportSuggestionError::InvalidNativeEvidence)?;
-            assess_cloudformation(
-                graph,
-                DeclaredConfigSource::CloudFormation,
-                SourceCoverage::from_cloudformation(coverage),
-                &matched.declarations,
-                &previews,
-                None,
-            )
-        }
+        } => assess_template(graph, stack, template, mappings, (coverage, scopes)),
         NativeImportEvidence::Cdk {
             stack,
             manifest,
@@ -384,34 +428,13 @@ fn assess_native<'a>(
             mappings,
             coverage,
             scopes,
-        } => {
-            let assembly = extract_declarations(manifest, files)
-                .map_err(|_| ImportSuggestionError::InvalidNativeEvidence)?;
-            let index = CfnInventoryIndex::build(graph, scopes)
-                .map_err(|_| ImportSuggestionError::InvalidNativeEvidence)?;
-            let matched = index
-                .match_cdk_declarations(stack, &assembly, artifact_id, mappings)
-                .map_err(|_| ImportSuggestionError::InvalidNativeEvidence)?;
-            let previews = preview_declared_configurations(DeclaredConfigPreviewInput::Cdk {
-                manifest,
-                files,
-            })
-            .map_err(|_| ImportSuggestionError::InvalidNativeEvidence)?;
-            let mut source_coverage = SourceCoverage::from_cloudformation(coverage);
-            if assembly.coverage() == AssemblyCoverage::Partial
-                && source_coverage == SourceCoverage::Complete
-            {
-                source_coverage = SourceCoverage::Partial;
-            }
-            assess_cloudformation(
-                graph,
-                DeclaredConfigSource::Cdk,
-                source_coverage,
-                &matched,
-                &previews,
-                Some(artifact_id),
-            )
-        }
+        } => assess_cdk(
+            graph,
+            stack,
+            &(*manifest, *files, *artifact_id),
+            mappings,
+            (coverage, scopes),
+        ),
         NativeImportEvidence::Terraform {
             state,
             mappings,
@@ -443,83 +466,97 @@ fn assess_native<'a>(
 
 fn assess_cloudformation(
     graph: &CanonicalGraph<'_>,
-    format: DeclaredConfigSource,
-    coverage: SourceCoverage,
+    source: (DeclaredConfigSource, SourceCoverage),
     declarations: &[MatchedCfnDeclaration],
     previews: &[DeclaredConfigPreview],
     artifact_id: Option<&str>,
 ) -> Result<NativeAssessment, ImportSuggestionError> {
+    let (format, coverage) = source;
     let mut nodes =
         crate::try_vec_exact(graph.nodes().len(), ImportSuggestionError::AllocationFailed)?;
     for key in graph.nodes() {
-        let mut ownership = OwnershipScan::default();
-        let mut target = TargetScan::new();
-        for matched in declarations {
-            let declaration = &matched.declaration;
-            let id_matches = declaration
-                .physical_id
-                .as_ref()
-                .is_some_and(|id| id.as_str() == key.id.as_str());
-            match &matched.identity {
-                DeclarationIdentity::Linked(linked) if linked == *key => {
-                    if matched.relationship != RelationshipEvidence::Verified {
-                        ownership.offer(DeclarationMatch::Unverified);
-                        target.offer_adverse(ImportIdentityEvidence::Unverified);
-                        continue;
-                    }
-                    let native_id = declaration
-                        .physical_id
-                        .as_ref()
-                        .filter(|_| id_matches)
-                        .ok_or(ImportSuggestionError::InvalidNativeEvidence)?;
-                    ownership.offer(DeclarationMatch::Exact);
-                    let preview_matches = preview_match_count(
-                        previews,
-                        format,
-                        declaration.logical_id.as_str(),
-                        artifact_id,
-                    );
-                    let target_name = match artifact_id {
-                        Some(artifact) => {
-                            join_declaration(artifact, declaration.logical_id.as_str())?
-                        }
-                        None => copy_string(declaration.logical_id.as_str())?,
-                    };
-                    let mut candidate = TargetAssessment::exact(
-                        format,
-                        OwnedTarget::Declaration(target_name),
-                        copy_string(native_id.as_str())?,
-                    );
-                    candidate.format_supported = preview_matches == 1
-                        && preview_source_matches(
-                            previews,
-                            format,
-                            declaration.logical_id.as_str(),
-                            artifact_id,
-                        );
-                    target.offer_exact(candidate);
-                }
-                DeclarationIdentity::Linked(_) => {}
-                DeclarationIdentity::Unresolved(_) if id_matches => {
-                    ownership.offer(DeclarationMatch::from_declaration_identity(
-                        &matched.identity,
-                    ));
-                    target.offer_adverse(cfn_target_identity(&matched.identity));
-                }
-                DeclarationIdentity::Unresolved(_) => {}
-            }
-        }
-        nodes.push(NodeAssessment {
-            ownership: ownership.finish(),
-            target: target
-                .finish(format)
-                .ok_or(ImportSuggestionError::InvalidNativeEvidence)?,
-        });
+        nodes.push(assess_cfn_node(
+            key,
+            format,
+            declarations,
+            previews,
+            artifact_id,
+        )?);
     }
     Ok(NativeAssessment {
         format,
         coverage,
         nodes,
+    })
+}
+
+fn assess_cfn_node(
+    key: &ResourceKey,
+    format: DeclaredConfigSource,
+    declarations: &[MatchedCfnDeclaration],
+    previews: &[DeclaredConfigPreview],
+    artifact_id: Option<&str>,
+) -> Result<NodeAssessment, ImportSuggestionError> {
+    let mut ownership = OwnershipScan::default();
+    let mut target = TargetScan::new();
+    for matched in declarations {
+        let declaration = &matched.declaration;
+        let id_matches = declaration
+            .physical_id
+            .as_ref()
+            .is_some_and(|id| id.as_str() == key.id.as_str());
+        match &matched.identity {
+            DeclarationIdentity::Linked(linked) if linked == key => {
+                if matched.relationship != RelationshipEvidence::Verified {
+                    ownership.offer(DeclarationMatch::Unverified);
+                    target.offer_adverse(ImportIdentityEvidence::Unverified);
+                    continue;
+                }
+                let native_id = declaration
+                    .physical_id
+                    .as_ref()
+                    .filter(|_| id_matches)
+                    .ok_or(ImportSuggestionError::InvalidNativeEvidence)?;
+                ownership.offer(DeclarationMatch::Exact);
+                let preview_matches = preview_match_count(
+                    previews,
+                    format,
+                    declaration.logical_id.as_str(),
+                    artifact_id,
+                );
+                let target_name = match artifact_id {
+                    Some(artifact) => join_declaration(artifact, declaration.logical_id.as_str())?,
+                    None => copy_string(declaration.logical_id.as_str())?,
+                };
+                let mut candidate = TargetAssessment::exact(
+                    format,
+                    OwnedTarget::Declaration(target_name),
+                    copy_string(native_id.as_str())?,
+                );
+                candidate.format_supported = preview_matches == 1
+                    && preview_source_matches(
+                        previews,
+                        format,
+                        declaration.logical_id.as_str(),
+                        artifact_id,
+                    );
+                target.offer_exact(candidate);
+            }
+            DeclarationIdentity::Linked(_) => {}
+            DeclarationIdentity::Unresolved(_) if id_matches => {
+                ownership.offer(DeclarationMatch::from_declaration_identity(
+                    &matched.identity,
+                ));
+                target.offer_adverse(cfn_target_identity(&matched.identity));
+            }
+            DeclarationIdentity::Unresolved(_) => {}
+        }
+    }
+    Ok(NodeAssessment {
+        ownership: ownership.finish(),
+        target: target
+            .finish(format)
+            .ok_or(ImportSuggestionError::InvalidNativeEvidence)?,
     })
 }
 
@@ -599,14 +636,14 @@ fn cfn_target_identity(identity: &DeclarationIdentity) -> ImportIdentityEvidence
 
 fn assess_pulumi<'a>(
     graph: &CanonicalGraph<'a>,
-    evidence: PulumiExportEvidence<'a, 'a>,
+    evidence: &PulumiExportEvidence<'a, 'a>,
     provider_scopes: &[PulumiProviderScope<'a>],
 ) -> Result<NativeAssessment, ImportSuggestionError> {
     let artifact = match evidence {
         PulumiExportEvidence::Supplied(artifact) => Some(artifact),
         PulumiExportEvidence::NotSupplied | PulumiExportEvidence::ReadFailed => None,
     };
-    let outcome = ingest_pulumi_export(evidence, graph, provider_scopes);
+    let outcome = ingest_pulumi_export(*evidence, graph, provider_scopes);
     let coverage = source_coverage(outcome.coverage());
     let previews = match artifact {
         Some(present_artifact) => preview_declared_configurations(
@@ -632,10 +669,8 @@ fn assess_pulumi<'a>(
                     present_import,
                     matched,
                     key,
-                    provider_scopes,
-                    &previews,
-                    &mut ownership,
-                    &mut target,
+                    &(provider_scopes, previews.as_ref()),
+                    (&mut ownership, &mut target),
                 )?;
             }
         }
@@ -673,11 +708,11 @@ fn assess_pulumi_match(
     import: &PulumiImport<'_, '_, '_>,
     matched: &PulumiImportMatch<'_>,
     key: &ResourceKey,
-    provider_scopes: &[PulumiProviderScope<'_>],
-    previews: &[DeclaredConfigPreview],
-    ownership: &mut OwnershipScan,
-    target: &mut TargetScan,
+    context: &(&[PulumiProviderScope<'_>], &[DeclaredConfigPreview]),
+    scans: (&mut OwnershipScan, &mut TargetScan),
 ) -> Result<(), ImportSuggestionError> {
+    let (provider_scopes, previews) = *context;
+    let (ownership, target) = scans;
     let (declaration_index, linked) = pulumi_link(matched);
     let Some(declaration) = import.declaration(declaration_index) else {
         return Err(ImportSuggestionError::InvalidNativeEvidence);
@@ -788,20 +823,20 @@ fn offer_linked_pulumi(
 fn assess_terraform<'a>(
     graph: &CanonicalGraph<'a>,
     format: DeclaredConfigSource,
-    state: StateFileEvidence<'a>,
+    state: &StateFileEvidence<'a>,
     mappings: &[NativeKindMapping],
     scopes: &[ScopeEvidence<'a, 'a>],
 ) -> Result<NativeAssessment, ImportSuggestionError> {
     if mappings.len() > MAX_NATIVE_MAPPINGS {
         return Err(ImportSuggestionError::InvalidNativeEvidence);
     }
-    let outcome = classify_state_source(state);
+    let outcome = classify_state_source(*state);
     let coverage = SourceCoverage::from_terraform(&outcome);
     let resources = match &outcome {
         TerraformCoverage::Complete(capture) => capture.state().resources(),
         TerraformCoverage::Unobserved(_) | TerraformCoverage::Failed(_) => &[],
     };
-    let previews = terraform_previews(format, &state)?;
+    let previews = terraform_previews(format, state)?;
     let index = CfnInventoryIndex::build(graph, scopes)
         .map_err(|_| ImportSuggestionError::InvalidNativeEvidence)?;
     let mut nodes =

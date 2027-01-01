@@ -36,14 +36,14 @@ pub(super) fn declaration_scope_decision(
     endpoint: Endpoint<'_>,
 ) -> DeploymentScopeDecision {
     if let Some(present_capture) = capture {
-        return compare_scope(&present_capture.account, &present_capture.region, endpoint);
+        return compare_scope(&present_capture.account, &present_capture.region, &endpoint);
     }
     let mut declared = cdk_environment(preview, input, cdk_scopes);
     if matches!(declared, EnvironmentDecision::Invalid) {
         return DeploymentScopeDecision::Invalid;
     }
     if !matches!(input, Some(DeclaredConfigPreviewInput::CloudFormation(_))) {
-        match source_arn_scope(preview, endpoint) {
+        match source_arn_scope(preview, &endpoint) {
             SourceArnScope::Bound(account, region) => {
                 if let EnvironmentDecision::Bound(declared_account, declared_region) = &declared
                     && (declared_account != &account || declared_region != &region)
@@ -57,7 +57,7 @@ pub(super) fn declaration_scope_decision(
         }
     }
     match declared {
-        EnvironmentDecision::Bound(account, region) => compare_scope(&account, &region, endpoint),
+        EnvironmentDecision::Bound(account, region) => compare_scope(&account, &region, &endpoint),
         EnvironmentDecision::Unbound => DeploymentScopeDecision::Unbound,
         EnvironmentDecision::Invalid => DeploymentScopeDecision::Invalid,
     }
@@ -95,7 +95,7 @@ fn cdk_environment(
 fn compare_scope(
     account: &AccountId,
     region: &Region,
-    endpoint: Endpoint<'_>,
+    endpoint: &Endpoint<'_>,
 ) -> DeploymentScopeDecision {
     if account.as_str() == endpoint.account() && region.as_str() == endpoint.region() {
         DeploymentScopeDecision::Matches
@@ -104,7 +104,7 @@ fn compare_scope(
     }
 }
 
-fn source_arn_scope(preview: &DeclaredConfigPreview, endpoint: Endpoint<'_>) -> SourceArnScope {
+fn source_arn_scope(preview: &DeclaredConfigPreview, endpoint: &Endpoint<'_>) -> SourceArnScope {
     let authority = preview.identity().authority();
     let id = match authority {
         DeclaredIdentityAuthority::TerraformManagedId(id)

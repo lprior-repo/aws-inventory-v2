@@ -532,13 +532,13 @@ fn checked_line_count(
 }
 
 fn compare_entries(left: &Entry<'_, '_>, right: &Entry<'_, '_>) -> Ordering {
-    compare_scopes(left.key.scope, right.key.scope)
+    compare_scopes(&left.key.scope, &right.key.scope)
         .then_with(|| compare_accounts(left.key.account, right.key.account))
         .then_with(|| category_rank(left.key.category).cmp(&category_rank(right.key.category)))
         .then_with(|| left.amount.scaled_units().cmp(&right.amount.scaled_units()))
 }
 
-fn compare_scopes(left: ScopeKey<'_>, right: ScopeKey<'_>) -> Ordering {
+fn compare_scopes(left: &ScopeKey<'_>, right: &ScopeKey<'_>) -> Ordering {
     period_order::compare_period_parts(
         left.period.year(),
         left.period.month(),

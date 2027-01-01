@@ -277,7 +277,7 @@ fn classify_signal(signal: &OperationalSignal<'_>, as_of_day: i64) -> Classified
 
 fn reserve_report(
     report: &mut DeadlineReport<'_>,
-    counts: DeadlineCounts,
+    counts: &DeadlineCounts,
 ) -> Result<(), DeadlineError> {
     report
         .pending
@@ -313,7 +313,7 @@ pub fn assemble_deadlines<'a>(
     }
 
     let mut report = DeadlineReport::default();
-    reserve_report(&mut report, counts)?;
+    reserve_report(&mut report, &counts)?;
     for signal in signals {
         match classify_signal(signal, as_of_day) {
             ClassifiedSignal::Pending {

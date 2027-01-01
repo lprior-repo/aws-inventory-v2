@@ -61,7 +61,13 @@ impl DiscoveryFailure {
             SweepError::Allocation(allocation_error) => Self::Allocation(allocation_error.clone()),
             SweepError::Catalog(catalog_error) => Self::Catalog(catalog_error.clone()),
             SweepError::Model(model_error) => Self::Model(model_error.clone()),
-            _ => Self::Unknown,
+            SweepError::InvalidConfig(_)
+            | SweepError::InvalidIdleTimeout { .. }
+            | SweepError::InvalidPoolIdlePerHost { .. }
+            | SweepError::Store(_)
+            | SweepError::WorkerStart(_)
+            | SweepError::WorkerPanicked
+            | SweepError::ShutdownIncomplete { .. } => Self::Unknown,
         }
     }
 

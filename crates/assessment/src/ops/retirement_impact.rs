@@ -589,7 +589,7 @@ fn build_report<'data>(
     impacts: &mut Vec<RetirementImpact<'data>>,
     mut ambiguous: Vec<RetirementImpact<'data>>,
     uncertain: Vec<UncertainRelationship<'data>>,
-    scope_coverage: RetirementImpactScopeCoverage,
+    scope_coverage: &RetirementImpactScopeCoverage,
 ) -> Result<RetirementImpactReport<'data>, RetirementImpactError> {
     let identity_ambiguity = notice.resource().is_some() && candidate_endpoints.len() > 1;
     let mut ambiguous_endpoints = if identity_ambiguity {
@@ -672,6 +672,6 @@ pub fn resolve_retirement_impact<'data>(
         &mut impacts,
         ambiguous,
         uncertain,
-        scope_coverage,
+        &scope_coverage,
     )
 }

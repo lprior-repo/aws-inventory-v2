@@ -161,13 +161,13 @@ impl<'a> CurTotal<'a> {
         }
         let mut precision_observation = PrecisionObservation::new(precision)?;
         for line in lines {
-            if !line_matches_scope(line, scope) {
+            if !line_matches_scope(line, &scope) {
                 return Err(ReconciliationError::CurScopeMismatch);
             }
             if line.currency() != scope.currency {
                 return Err(ReconciliationError::CurCurrencyMismatch);
             }
-            precision_observation.observe(line.amount());
+            precision_observation.observe(&line.amount());
         }
         let amount = exact_signed_sum(lines.iter().map(|line| line.amount().scaled_units()))
             .map(|units| Money::new(units, scope.currency))
@@ -214,7 +214,7 @@ impl<'a> CeTotal<'a> {
 
     fn from_observation(
         observation: &CeObservation<'_>,
-        scope: ComparisonScope<'a>,
+        scope: &ComparisonScope<'a>,
         precision: SourcePrecision,
     ) -> Result<Self, ReconciliationError> {
         let mut found_account = false;
@@ -245,7 +245,7 @@ impl<'a> CeTotal<'a> {
             }
             matched_account = true;
             estimated |= point.estimated();
-            precision_observation.observe(point.amount());
+            precision_observation.observe(&point.amount());
             Some(point.amount().scaled_units())
         }))
         .ok_or(PriceError::Overflow)?;
@@ -264,7 +264,7 @@ impl<'a> CeTotal<'a> {
         }
         let coverage = observation_coverage(observation, matched_account);
         Ok(Self {
-            scope,
+            scope: *scope,
             amount,
             coverage,
             estimated,
@@ -281,7 +281,7 @@ impl<'a> CeTotal<'a> {
         scope: ComparisonScope<'a>,
         precision: SourcePrecision,
     ) -> Result<Self, ReconciliationError> {
-        let mut total = Self::from_observation(query.observation(), scope, precision)?;
+        let mut total = Self::from_observation(query.observation(), &scope, precision)?;
         let requested = query.requested_range();
         if !scope
             .period
@@ -377,14 +377,14 @@ pub fn reconcile(
     match decide_comparison_gate(
         cur.scope.currency == cost_explorer.scope.currency
             && cur.scope.currency == policy.tolerance.currency(),
-        same_scope(cur.scope, cost_explorer.scope) && !cost_explorer.scope_mismatch,
+        same_scope(&cur.scope, &cost_explorer.scope) && !cost_explorer.scope_mismatch,
         !cost_explorer.currency_mismatch,
         !cur.precision_mismatch
             && !cost_explorer.precision_mismatch
             && cur.max_value_precision <= policy.fractional_digits
             && cost_explorer.max_value_precision <= policy.fractional_digits,
     ) {
-        ComparisonGate::Comparable => reconcile_amounts(cur, cost_explorer, policy),
+        ComparisonGate::Comparable => reconcile_amounts(cur, cost_explorer, &policy),
         ComparisonGate::ScopeMismatch => Ok(Reconciliation::Incomparable(
             IncomparableReason::ScopeMismatch,
         )),
@@ -400,11 +400,11 @@ pub fn reconcile(
 fn reconcile_amounts(
     cur: &CurTotal<'_>,
     ce: &CeTotal<'_>,
-    policy: ComparisonPolicy,
+    policy: &ComparisonPolicy,
 ) -> Result<Reconciliation, ReconciliationError> {
     if cur.coverage != SourceCoverage::Complete {
-        let (Some(cur_amount), Some(ce_amount)) = (cur.amount, ce.amount) else {
-            return incomplete(IncompleteReason::CurCoverage, cur.amount, ce.amount);
+        let (Some(cur_amount), Some(ce_amount)) = (&cur.amount, &ce.amount) else {
+            return incomplete(IncompleteReason::CurCoverage, cur, ce);
         };
         return incomplete_delta(
             cur_amount,
@@ -413,11 +413,11 @@ fn reconcile_amounts(
             IncompleteReason::CurCoverage,
         );
     }
-    let Some(cur_amount) = cur.amount else {
-        return incomplete(IncompleteReason::CurCoverage, cur.amount, ce.amount);
+    let Some(cur_amount) = &cur.amount else {
+        return incomplete(IncompleteReason::CurCoverage, cur, ce);
     };
-    let Some(ce_amount) = ce.amount else {
-        return incomplete(missing_ce_reason(ce.coverage), cur.amount, ce.amount);
+    let Some(ce_amount) = &ce.amount else {
+        return incomplete(missing_ce_reason(ce.coverage), cur, ce);
     };
     let delta = decide_delta(
         cur_amount.scaled_units(),
@@ -446,8 +446,8 @@ fn reconcile_amounts(
 }
 
 fn incomplete_delta(
-    cur_amount: Money,
-    ce_amount: Money,
+    cur_amount: &Money,
+    ce_amount: &Money,
     currency: Currency,
     reason: IncompleteReason,
 ) -> Result<Reconciliation, ReconciliationError> {
@@ -479,28 +479,28 @@ fn missing_ce_reason(coverage: SourceCoverage) -> IncompleteReason {
 
 fn incomplete(
     reason: IncompleteReason,
-    cur_amount: Option<Money>,
-    ce_amount: Option<Money>,
+    cur: &CurTotal<'_>,
+    ce: &CeTotal<'_>,
 ) -> Result<Reconciliation, ReconciliationError> {
     Ok(Reconciliation::Incomplete {
         reason,
-        cur_amount,
-        ce_amount,
+        cur_amount: cur.amount,
+        ce_amount: ce.amount,
         observed_delta: None,
     })
 }
 
 fn incomplete_with_delta(
     reason: IncompleteReason,
-    cur_amount: Money,
-    ce_amount: Money,
+    cur_amount: &Money,
+    ce_amount: &Money,
     delta: i128,
     currency: Currency,
 ) -> Result<Reconciliation, ReconciliationError> {
     Ok(Reconciliation::Incomplete {
         reason,
-        cur_amount: Some(cur_amount),
-        ce_amount: Some(ce_amount),
+        cur_amount: Some(*cur_amount),
+        ce_amount: Some(*ce_amount),
         observed_delta: Some(Money::new(delta, currency)),
     })
 }
@@ -583,13 +583,13 @@ impl PrecisionObservation {
         })
     }
 
-    fn observe(&mut self, amount: Money) {
+    fn observe(&mut self, amount: &Money) {
         self.mismatch |= !is_quantized(amount.scaled_units(), self.source_quantum);
         self.max_value_precision = self.max_value_precision.max(value_precision(amount));
     }
 }
 
-fn value_precision(amount: Money) -> u8 {
+fn value_precision(amount: &Money) -> u8 {
     for digits in 0..=10 {
         if precision_quantum(digits)
             .is_some_and(|quantum| is_quantized(amount.scaled_units(), quantum))
@@ -600,7 +600,7 @@ fn value_precision(amount: Money) -> u8 {
     10
 }
 
-fn line_matches_scope(line: &Cur2Line<'_>, scope: ComparisonScope<'_>) -> bool {
+fn line_matches_scope(line: &Cur2Line<'_>, scope: &ComparisonScope<'_>) -> bool {
     let normalized = line.normalized();
     let period = normalized.billing_period();
     normalized.payer_account() == scope.payer_account
@@ -622,7 +622,7 @@ fn linked_account<'a>(point: &CostPoint<'a>) -> Option<&'a str> {
     account
 }
 
-fn same_scope(left: ComparisonScope<'_>, right: ComparisonScope<'_>) -> bool {
+fn same_scope(left: &ComparisonScope<'_>, right: &ComparisonScope<'_>) -> bool {
     left.payer_account == right.payer_account
         && left.usage_account == right.usage_account
         && left.period == right.period

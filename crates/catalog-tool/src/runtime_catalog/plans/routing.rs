@@ -1,9 +1,6 @@
-use super::{RuntimeCatalogCompileError, encode};
+use super::{RuntimeCatalogCompileError, encode, row_policy::RowPolicyCompileCtx};
 use crate::overlay::{OperationOverlay, RequestRouting};
-use inventory_core::{
-    catalog::{Operation, Service},
-    record::Value,
-};
+use inventory_core::record::Value;
 use serde::Deserialize;
 use std::{collections::BTreeMap, sync::LazyLock};
 
@@ -53,15 +50,16 @@ fn owner_service_value(kind: &str) -> Result<Option<(u32, Value)>, RuntimeCatalo
 }
 
 pub(super) fn compile(
-    service: Service<'_>,
-    operation: Operation<'_>,
+    ctx: &RowPolicyCompileCtx<'_, '_>,
     overlay: &OperationOverlay,
-    checked: &crate::overlay::CheckedOverlays,
-    services: &super::super::ServiceIndex<'_>,
 ) -> Result<[(u32, Value); 2], RuntimeCatalogCompileError> {
-    let route = compile_routing(overlay, services)?;
+    let route = compile_routing(overlay, ctx.services)?;
     validate_branches(overlay)?;
-    let branches = compile_branches(service, operation, overlay, checked, services)?;
+    let branches = overlay
+        .branches
+        .iter()
+        .map(|branch| compile_branch(ctx, branch))
+        .collect::<Result<Vec<_>, _>>()?;
     Ok([(15, route), (16, Value::List(branches))])
 }
 
@@ -125,49 +123,16 @@ fn validate_branches(overlay: &OperationOverlay) -> Result<(), RuntimeCatalogCom
     Ok(())
 }
 
-fn compile_branches(
-    service: Service<'_>,
-    operation: Operation<'_>,
-    overlay: &OperationOverlay,
-    checked: &crate::overlay::CheckedOverlays,
-    services: &super::super::ServiceIndex<'_>,
-) -> Result<Vec<Value>, RuntimeCatalogCompileError> {
-    overlay
-        .branches
-        .iter()
-        .map(|branch| {
-            compile_branch(
-                service,
-                operation,
-                branch,
-                overlay.items.as_ref(),
-                checked,
-                services,
-            )
-        })
-        .collect()
-}
 fn compile_branch(
-    service: Service<'_>,
-    operation: Operation<'_>,
+    ctx: &RowPolicyCompileCtx<'_, '_>,
     branch: &crate::overlay::ExecutionBranch,
-    items: Option<&crate::overlay::ItemSelector>,
-    checked: &crate::overlay::CheckedOverlays,
-    services: &super::super::ServiceIndex<'_>,
 ) -> Result<Value, RuntimeCatalogCompileError> {
     let name = &branch.discriminator;
     validate_branch(name, branch)?;
-    let bindings = compile_branch_bindings(service, operation, branch, services)?;
+    let bindings = compile_branch_bindings(ctx, branch)?;
     let region = compile_branch_region(branch)?;
     let emission = compile_branch_emission(branch)?;
-    let ctx = BranchCompileCtx {
-        service,
-        operation,
-        items,
-        checked,
-        services,
-    };
-    let row_policy = compile_branch_row_policy(&ctx, branch)?;
+    let row_policy = compile_branch_row_policy(ctx, branch)?;
     let owner = owner_service_value(name)?;
     encode::map(
         [
@@ -200,19 +165,20 @@ fn validate_branch(
 }
 
 fn compile_branch_bindings(
-    service: Service<'_>,
-    operation: Operation<'_>,
+    ctx: &RowPolicyCompileCtx<'_, '_>,
     branch: &crate::overlay::ExecutionBranch,
-    services: &super::super::ServiceIndex<'_>,
 ) -> Result<Vec<Value>, RuntimeCatalogCompileError> {
+    let service = ctx.service;
+    let services = ctx.services;
     branch
         .fixed
         .iter()
         .map(|(path, value)| {
             let target =
-                super::super::model_path::resolve(service, operation.input()?, path.as_str())?.1;
+                super::super::model_path::resolve(*service, ctx.operation.input()?, path.as_str())?
+                    .1;
             let resolved_value =
-                super::fixed_input::compile(service, target, value, path.as_str())?;
+                super::fixed_input::compile(*service, target, value, path.as_str())?;
             super::binding_record(
                 path,
                 2,
@@ -262,32 +228,14 @@ fn compile_branch_emission(
         .transpose()
 }
 
-struct BranchCompileCtx<'a> {
-    service: Service<'a>,
-    operation: Operation<'a>,
-    items: Option<&'a crate::overlay::ItemSelector>,
-    checked: &'a crate::overlay::CheckedOverlays,
-    services: &'a super::super::ServiceIndex<'a>,
-}
-
 fn compile_branch_row_policy(
-    ctx: &BranchCompileCtx<'_>,
+    ctx: &RowPolicyCompileCtx<'_, '_>,
     branch: &crate::overlay::ExecutionBranch,
 ) -> Result<Option<(u32, Value)>, RuntimeCatalogCompileError> {
     let policy = branch
         .row_policy
         .as_ref()
-        .map(|policy| {
-            super::row_policy::compile(
-                ctx.service,
-                ctx.operation,
-                policy,
-                ctx.items,
-                ctx.checked,
-                ctx.service.name()?,
-                ctx.services,
-            )
-        })
+        .map(|policy| super::row_policy::compile(ctx, policy, ctx.service.name()?))
         .transpose()?
         .flatten();
     Ok(policy.map(|(_, value)| (6, value)))

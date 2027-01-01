@@ -1182,35 +1182,34 @@ pub fn classify_old_manual(
         (Observed::Known(c), Observed::Known(w)) => {
             let age = flux_core::age_days(i128::from(c), i128::from(w));
             if !flux_core::age_is_admissible(age) {
-                CoreOutcome::InvalidObservation {
+                return CoreOutcome::InvalidObservation {
                     created_at_epoch_day: c,
                     window_end_epoch_day: w,
-                }
-            } else {
-                let Ok(age_days) = i64::try_from(age) else {
-                    return CoreOutcome::InvalidObservation {
-                        created_at_epoch_day: c,
-                        window_end_epoch_day: w,
-                    };
                 };
-                match manual {
-                    Observed::Missing | Observed::Partial => CoreOutcome::MissingManualFlag,
-                    Observed::Known(false) => CoreOutcome::NotManual,
-                    Observed::Known(true) => {
-                        if !flux_core::old_manual_age_meets_threshold(age_days) {
-                            CoreOutcome::BelowAgeThreshold {
-                                observed_age_days: age_days,
+            }
+            let Ok(age_days) = i64::try_from(age) else {
+                return CoreOutcome::InvalidObservation {
+                    created_at_epoch_day: c,
+                    window_end_epoch_day: w,
+                };
+            };
+            match manual {
+                Observed::Missing | Observed::Partial => CoreOutcome::MissingManualFlag,
+                Observed::Known(false) => CoreOutcome::NotManual,
+                Observed::Known(true) => {
+                    if !flux_core::old_manual_age_meets_threshold(age_days) {
+                        CoreOutcome::BelowAgeThreshold {
+                            observed_age_days: age_days,
+                        }
+                    } else {
+                        match protection {
+                            Observed::Missing | Observed::Partial => {
+                                CoreOutcome::MissingProtectionState
                             }
-                        } else {
-                            match protection {
-                                Observed::Missing | Observed::Partial => {
-                                    CoreOutcome::MissingProtectionState
-                                }
-                                Observed::Known(ProtectionState::Unprotected) => {
-                                    CoreOutcome::Waste { age_days }
-                                }
-                                Observed::Known(p) => CoreOutcome::ExclusionProtected { state: p },
+                            Observed::Known(ProtectionState::Unprotected) => {
+                                CoreOutcome::Waste { age_days }
                             }
+                            Observed::Known(p) => CoreOutcome::ExclusionProtected { state: p },
                         }
                     }
                 }
@@ -1237,56 +1236,55 @@ pub fn classify_unreferenced_ebs(
         (Observed::Known(c), Observed::Known(w)) => {
             let age = flux_core::age_days(i128::from(c), i128::from(w));
             if !flux_core::age_is_admissible(age) {
-                CoreOutcome::InvalidObservation {
+                return CoreOutcome::InvalidObservation {
                     created_at_epoch_day: c,
                     window_end_epoch_day: w,
-                }
-            } else {
-                let Ok(age_days) = i64::try_from(age) else {
-                    return CoreOutcome::InvalidObservation {
-                        created_at_epoch_day: c,
+                };
+            }
+            let Ok(age_days) = i64::try_from(age) else {
+                return CoreOutcome::InvalidObservation {
+                    created_at_epoch_day: c,
+                    window_end_epoch_day: w,
+                };
+            };
+            if !flux_core::unreferenced_ebs_age_meets_threshold(age_days) {
+                return CoreOutcome::BelowAgeThreshold {
+                    observed_age_days: age_days,
+                };
+            }
+            match scope_complete {
+                Observed::Missing => return CoreOutcome::MissingScope,
+                Observed::Partial => return CoreOutcome::PartialScope,
+                Observed::Known(false) => {
+                    return CoreOutcome::IncompleteScopeCoverage {
                         window_end_epoch_day: w,
                     };
-                };
-                if !flux_core::unreferenced_ebs_age_meets_threshold(age_days) {
-                    CoreOutcome::BelowAgeThreshold {
-                        observed_age_days: age_days,
-                    }
-                } else {
-                    match scope_complete {
-                        Observed::Missing => CoreOutcome::MissingScope,
-                        Observed::Partial => CoreOutcome::PartialScope,
-                        Observed::Known(false) => CoreOutcome::IncompleteScopeCoverage {
-                            window_end_epoch_day: w,
-                        },
-                        Observed::Known(true) => match ami_referenced {
-                            Observed::Missing | Observed::Partial => {
-                                CoreOutcome::MissingAmIReference
-                            }
-                            Observed::Known(true) => CoreOutcome::AmIReferenced,
-                            Observed::Known(false) => match volume_referenced {
-                                Observed::Missing | Observed::Partial => {
-                                    CoreOutcome::MissingVolumeReference
-                                }
-                                Observed::Known(true) => CoreOutcome::VolumeReferenced,
-                                Observed::Known(false) => match protection {
-                                    Observed::Missing | Observed::Partial => {
-                                        CoreOutcome::MissingProtectionState
-                                    }
-                                    Observed::Known(state) => {
-                                        let authorized = flux_core::cleanup_authorized(
-                                            true,
-                                            matches!(state, ProtectionState::Unprotected),
-                                        );
-                                        if authorized {
-                                            CoreOutcome::Waste { age_days }
-                                        } else {
-                                            CoreOutcome::ExclusionProtected { state }
-                                        }
-                                    }
-                                },
-                            },
-                        },
+                }
+                Observed::Known(true) => {}
+            }
+            match ami_referenced {
+                Observed::Missing | Observed::Partial => return CoreOutcome::MissingAmIReference,
+                Observed::Known(true) => return CoreOutcome::AmIReferenced,
+                Observed::Known(false) => {}
+            }
+            match volume_referenced {
+                Observed::Missing | Observed::Partial => {
+                    return CoreOutcome::MissingVolumeReference;
+                }
+                Observed::Known(true) => return CoreOutcome::VolumeReferenced,
+                Observed::Known(false) => {}
+            }
+            match protection {
+                Observed::Missing | Observed::Partial => CoreOutcome::MissingProtectionState,
+                Observed::Known(state) => {
+                    let authorized = flux_core::cleanup_authorized(
+                        true,
+                        matches!(state, ProtectionState::Unprotected),
+                    );
+                    if authorized {
+                        CoreOutcome::Waste { age_days }
+                    } else {
+                        CoreOutcome::ExclusionProtected { state }
                     }
                 }
             }
@@ -1667,7 +1665,7 @@ pub(crate) fn decide_pack_admission(
 }
 
 #[cfg(not(inventory_verus))]
-fn into_check_result(ev: &Wbackup01Evidence, publication: PublicationDecision) -> CheckResult {
+fn into_check_result(ev: &Wbackup01Evidence, publication: &PublicationDecision) -> CheckResult {
     CheckResult {
         id: publication.id,
         disposition: publication.disposition,
@@ -1802,7 +1800,7 @@ pub fn classify(check: CheckId, ev: &Wbackup01Evidence) -> CheckResult {
         }
         flux_core::AdmissionGate::Publish => publication_for(check, ev.kind, ev.facts()),
     };
-    into_check_result(ev, publication)
+    into_check_result(ev, &publication)
 }
 
 #[cfg(not(inventory_verus))]
@@ -1851,14 +1849,14 @@ impl std::error::Error for ProjectionRejection {}
 
 #[cfg(not(inventory_verus))]
 fn savings_recommendation<'a>(
-    finding_view: crate::evidence::view::FindingView<'a>,
+    finding_view: &crate::evidence::view::FindingView<'a>,
     result: &CheckResult,
     amount: Option<&'a str>,
     currency: &'a str,
     period: BillingPeriod,
 ) -> Result<crate::report::csv::savings::SavingsRecommendationInput<'a>, ProjectionRejection> {
     let recommendation = crate::report::csv::savings::SavingsRecommendationInput::new(
-        finding_view,
+        *finding_view,
         amount,
         currency,
         period,
@@ -1878,7 +1876,7 @@ fn expected_resource_kind(id: CheckId) -> &'static str {
 
 #[cfg(not(inventory_verus))]
 fn check_disposition_binding(
-    finding_view: crate::evidence::view::FindingView<'_>,
+    finding_view: &crate::evidence::view::FindingView<'_>,
     result: &CheckResult,
 ) -> Result<(), ProjectionRejection> {
     let finding = finding_view.finding();
@@ -1933,7 +1931,7 @@ fn check_finding_proven_pricing_basis(
 
 #[cfg(not(inventory_verus))]
 fn check_pricing_join(
-    finding_view: crate::evidence::view::FindingView<'_>,
+    finding_view: &crate::evidence::view::FindingView<'_>,
     result: &CheckResult,
     amount: Option<&str>,
 ) -> Result<(), ProjectionRejection> {
@@ -1965,7 +1963,7 @@ pub fn savings_recommendation_current_only<'data>(
     for finding_view in view
         .sections()
         .iter()
-        .flat_map(|section| section.findings().iter().copied())
+        .flat_map(|section| section.findings().iter())
     {
         let finding = finding_view.finding();
         if finding.rule_id() != result.id.as_str().as_bytes()
@@ -2097,7 +2095,7 @@ pub fn evaluate_pack(evidences: &[Wbackup01Evidence]) -> Vec<CheckResult> {
                     PackAdmission::MarkConflicting(_)
                 )
             {
-                *existing = into_check_result(current, conflicting_publication(existing.id));
+                *existing = into_check_result(current, &conflicting_publication(existing.id));
             }
         }
     }

@@ -275,12 +275,12 @@ fn validate_periods(periods: &[BillingPeriod<'_>]) -> Result<(), TrendError> {
         }
     }
     for period in periods {
-        validate_period(*period)?;
+        validate_period(period)?;
     }
     Ok(())
 }
 
-fn validate_period(period: BillingPeriod<'_>) -> Result<(), TrendError> {
+fn validate_period(period: &BillingPeriod<'_>) -> Result<(), TrendError> {
     if period.is_canonical(PeriodLabel::Optional) {
         Ok(())
     } else {
@@ -299,7 +299,7 @@ fn collect_coverage<'a>(
     evidence.extend_from_slice(source.periods);
     if evidence
         .iter()
-        .any(|item| period_index(requested, item.period).is_none())
+        .any(|item| !contains_period(requested, &item.period))
     {
         return Err(TrendError::UnexpectedCoveragePeriod);
     }
@@ -319,7 +319,7 @@ fn validate_coverage(
         }
     }
     for item in coverage {
-        validate_period(item.period)?;
+        validate_period(&item.period)?;
         let found = amounts
             .binary_search_by(|amount| {
                 amount
@@ -363,7 +363,7 @@ fn build_coverage<'a>(
     let mut result = crate::try_vec_exact(output_count, TrendError::AllocationFailure)?;
     for scope in scopes {
         for period in requested {
-            let status = match coverage_status(source, *scope, *period) {
+            let status = match coverage_status(source, scope, period) {
                 Some(CoverageStatus::Complete) => PeriodCoverage::Complete,
                 Some(CoverageStatus::Partial) => PeriodCoverage::Partial,
                 Some(CoverageStatus::Unobserved) => PeriodCoverage::Unobserved,
@@ -391,7 +391,7 @@ fn collect_amounts<'a>(
         if !total.period.is_canonical(PeriodLabel::Required) {
             return Err(TrendError::InvalidPeriod);
         }
-        if period_index(periods, total.period).is_some() {
+        if contains_period(periods, &total.period) {
             result.push(total);
         }
     }
@@ -407,18 +407,16 @@ fn build_series<'a>(
 ) -> Result<Vec<TrendSeries<'a>>, TrendError> {
     let mut series = crate::try_vec_exact(scopes.len(), TrendError::AllocationFailure)?;
     let mut amount_start = 0usize;
-    for (scope_index, scope) in scopes.iter().copied().enumerate() {
+    for (scope_index, scope) in scopes.iter().enumerate() {
         let amount_end = scope_end(amounts, amount_start, scope)?;
-        let points = build_points(
-            amounts,
-            amount_start,
-            amount_end,
-            periods,
-            coverage,
-            scope,
-            scope_index,
-        )?;
-        series.push(TrendSeries { scope, points });
+        let scoped_amounts = amounts
+            .get(amount_start..amount_end)
+            .ok_or(TrendError::TooManyLedgerTotals)?;
+        let points = build_points(scoped_amounts, periods, coverage, scope, scope_index)?;
+        series.push(TrendSeries {
+            scope: *scope,
+            points,
+        });
         amount_start = amount_end;
     }
     if series.len().checked_mul(periods.len()) != Some(point_count) {
@@ -430,54 +428,42 @@ fn build_series<'a>(
 fn scope_end(
     amounts: &[TrendAmount<'_>],
     start: usize,
-    scope: TrendScope<'_>,
+    scope: &TrendScope<'_>,
 ) -> Result<usize, TrendError> {
-    let mut end = start;
-    while amounts.get(end).is_some_and(|amount| amount.scope == scope) {
-        end = end.checked_add(1).ok_or(TrendError::TooManyLedgerTotals)?;
-    }
-    Ok(end)
+    let count = amounts
+        .iter()
+        .skip(start)
+        .take_while(|amount| &amount.scope == scope)
+        .count();
+    start
+        .checked_add(count)
+        .ok_or(TrendError::TooManyLedgerTotals)
 }
 
 fn build_points<'a>(
     amounts: &[TrendAmount<'a>],
-    start: usize,
-    end: usize,
     periods: &[BillingPeriod<'a>],
     coverage: &[TrendPeriodCoverage<'a>],
-    scope: TrendScope<'a>,
+    scope: &TrendScope<'a>,
     scope_index: usize,
 ) -> Result<Vec<TrendPoint<'a>>, TrendError> {
     let mut points = crate::try_vec_exact(periods.len(), TrendError::AllocationFailure)?;
-    let mut cursor = start;
-    let mut previous = None;
-    let mut previous_period = None;
-    let mut previous_coverage = None;
-    for (period_index, period) in periods.iter().copied().enumerate() {
-        let total = aggregate_period_amount(amounts, &mut cursor, end, period, scope.currency)?;
-        let period_coverage = coverage_entry(
-            coverage,
-            scope,
-            scope_index,
-            period_index,
-            period,
-            periods.len(),
-        )?;
+    let mut cursor = 0;
+    for (period_index, period) in periods.iter().enumerate() {
+        let total =
+            aggregate_period_amount(amounts, &mut cursor, amounts.len(), *period, scope.currency)?;
+        let index = scope_index
+            .checked_mul(periods.len())
+            .and_then(|start| start.checked_add(period_index))
+            .ok_or(TrendError::TooManyPoints)?;
+        let status = coverage_entry(coverage, scope, index, period)?;
         let point = make_point(
             period,
-            period_coverage.status,
-            total,
-            previous,
-            previous_period,
-            previous_coverage,
+            status,
+            total.as_ref(),
+            points.last(),
             scope.currency,
         )?;
-        previous_coverage = Some(period_coverage.status);
-        previous_period = Some(period);
-        previous = match point.value {
-            PointValue::Observed(amount) => Some(amount.scaled_units()),
-            PointValue::Gap(_) => None,
-        };
         points.push(point);
     }
     Ok(points)
@@ -491,16 +477,10 @@ fn aggregate_period_amount(
     currency: Currency,
 ) -> Result<Option<i128>, TrendError> {
     let mut first_equal = None;
-    while *cursor < end {
-        let amount = amounts
-            .get(*cursor)
-            .ok_or(TrendError::TooManyLedgerTotals)?;
+    for index in *cursor..end {
+        let amount = amounts.get(index).ok_or(TrendError::TooManyLedgerTotals)?;
         match compare_period(amount.period, period) {
-            Ordering::Less => {
-                *cursor = cursor
-                    .checked_add(1)
-                    .ok_or(TrendError::TooManyLedgerTotals)?
-            }
+            Ordering::Less => {}
             Ordering::Equal => {
                 if amount.amount.currency() != currency {
                     return Err(TrendError::CoverageConflict);
@@ -508,12 +488,12 @@ fn aggregate_period_amount(
                 if first_equal.is_none() {
                     first_equal = Some(*cursor);
                 }
-                *cursor = cursor
-                    .checked_add(1)
-                    .ok_or(TrendError::TooManyLedgerTotals)?;
             }
             Ordering::Greater => break,
         }
+        *cursor = cursor
+            .checked_add(1)
+            .ok_or(TrendError::TooManyLedgerTotals)?;
     }
     let Some(first) = first_equal else {
         return Ok(None);
@@ -529,19 +509,17 @@ fn aggregate_period_amount(
 }
 
 fn make_point<'a>(
-    period: BillingPeriod<'a>,
+    period: &BillingPeriod<'a>,
     coverage: PeriodCoverage,
-    total: Option<i128>,
-    previous: Option<i128>,
-    previous_period: Option<BillingPeriod<'a>>,
-    previous_coverage: Option<PeriodCoverage>,
+    total: Option<&i128>,
+    previous: Option<&TrendPoint<'a>>,
     currency: Currency,
 ) -> Result<TrendPoint<'a>, TrendError> {
     let coverage_code = decision::coverage_code(coverage);
     let arm = decision::point_value_arm(coverage_code, total.is_some());
     let value = match arm {
         decision::ARM_OBSERVED => match total {
-            Some(units) => PointValue::Observed(Money::new(units, currency)),
+            Some(units) => PointValue::Observed(Money::new(*units, currency)),
             None => return Err(TrendError::CoverageConflict),
         },
         decision::ARM_OBSERVED_ZERO => PointValue::Observed(Money::new(0, currency)),
@@ -550,17 +528,9 @@ fn make_point<'a>(
         decision::ARM_GAP_MISSING => PointValue::Gap(GapReason::MissingCoverage),
         _ => return Err(TrendError::CoverageConflict),
     };
-    let drift = calculate_drift(
-        period,
-        value,
-        coverage,
-        previous,
-        previous_period,
-        previous_coverage,
-        currency,
-    )?;
+    let drift = calculate_drift(period, &value, coverage, previous, currency)?;
     Ok(TrendPoint {
-        period,
+        period: *period,
         coverage,
         value,
         drift,
@@ -568,12 +538,10 @@ fn make_point<'a>(
 }
 
 fn calculate_drift<'a>(
-    period: BillingPeriod<'a>,
-    value: PointValue,
+    period: &BillingPeriod<'a>,
+    value: &PointValue,
     current_coverage: PeriodCoverage,
-    previous: Option<i128>,
-    previous_period: Option<BillingPeriod<'a>>,
-    previous_coverage: Option<PeriodCoverage>,
+    prior_point: Option<&TrendPoint<'a>>,
     currency: Currency,
 ) -> Result<Drift, TrendError> {
     let PointValue::Observed(current) = value else {
@@ -584,42 +552,33 @@ fn calculate_drift<'a>(
             DriftUnavailable::CurrentPeriodIncomplete,
         ));
     }
-    let (inner_previous, inner_previous_period, inner_previous_coverage) =
-        match previous_baseline(previous, previous_period, previous_coverage) {
-            Ok(baseline) => baseline,
-            Err(reason) => return Ok(Drift::Unavailable(reason)),
-        };
-    if matches!(
-        inner_previous_coverage,
-        PeriodCoverage::Missing | PeriodCoverage::Unobserved
-    ) {
-        return Ok(Drift::Unavailable(DriftUnavailable::PreviousPeriodGap));
-    }
-    if inner_previous_coverage == PeriodCoverage::Partial {
-        return Ok(Drift::Unavailable(
-            DriftUnavailable::PreviousPeriodIncomplete,
-        ));
-    }
+    let Some(previous) = prior_point else {
+        return Ok(Drift::Unavailable(DriftUnavailable::NoBaseline));
+    };
+    let baseline = match previous_baseline(previous) {
+        Ok(units) => units,
+        Err(reason) => return Ok(Drift::Unavailable(reason)),
+    };
     if !decision::drift_allowed(
         current_coverage == PeriodCoverage::Complete,
-        inner_previous_coverage == PeriodCoverage::Complete,
+        previous.coverage == PeriodCoverage::Complete,
     ) {
         return Ok(Drift::Unavailable(
             DriftUnavailable::PreviousPeriodIncomplete,
         ));
     }
-    if !periods_are_adjacent(inner_previous_period, period) {
+    if !periods_are_adjacent(&previous.period, period) {
         return Ok(Drift::Unavailable(DriftUnavailable::NonAdjacentPeriods));
     }
-    let Some(delta) = decision::checked_sub_units(current.scaled_units(), inner_previous) else {
+    let Some(delta) = decision::checked_sub_units(current.scaled_units(), baseline) else {
         return Ok(Drift::Unavailable(DriftUnavailable::Overflow));
     };
-    let relative = if inner_previous == 0 {
+    let relative = if baseline == 0 {
         RelativeDrift::ZeroBaseline
     } else {
         RelativeDrift::Exact(ExactRatio {
             numerator: delta,
-            denominator: inner_previous.unsigned_abs(),
+            denominator: baseline.unsigned_abs(),
         })
     };
     Ok(Drift::Observed {
@@ -628,33 +587,16 @@ fn calculate_drift<'a>(
     })
 }
 
-const fn previous_baseline<'a>(
-    amount: Option<i128>,
-    period: Option<BillingPeriod<'a>>,
-    coverage: Option<PeriodCoverage>,
-) -> Result<(i128, BillingPeriod<'a>, PeriodCoverage), DriftUnavailable> {
-    let Some(present_amount) = amount else {
-        let reason = match coverage {
-            Some(PeriodCoverage::Missing | PeriodCoverage::Unobserved) => {
-                DriftUnavailable::PreviousPeriodGap
-            }
-            Some(PeriodCoverage::Partial) => DriftUnavailable::PreviousPeriodIncomplete,
-            Some(PeriodCoverage::Complete) | None => DriftUnavailable::NoBaseline,
-        };
-        return Err(reason);
-    };
-    let Some(present_period) = period else {
-        return Err(DriftUnavailable::NoBaseline);
-    };
-    match coverage {
-        Some(PeriodCoverage::Complete) => {
-            Ok((present_amount, present_period, PeriodCoverage::Complete))
-        }
-        Some(PeriodCoverage::Missing | PeriodCoverage::Unobserved) => {
+fn previous_baseline(previous: &TrendPoint<'_>) -> Result<i128, DriftUnavailable> {
+    match previous.coverage {
+        PeriodCoverage::Complete => match previous.value {
+            PointValue::Observed(amount) => Ok(amount.scaled_units()),
+            PointValue::Gap(_) => Err(DriftUnavailable::NoBaseline),
+        },
+        PeriodCoverage::Missing | PeriodCoverage::Unobserved => {
             Err(DriftUnavailable::PreviousPeriodGap)
         }
-        Some(PeriodCoverage::Partial) => Err(DriftUnavailable::PreviousPeriodIncomplete),
-        None => Err(DriftUnavailable::NoBaseline),
+        PeriodCoverage::Partial => Err(DriftUnavailable::PreviousPeriodIncomplete),
     }
 }
 
@@ -666,50 +608,42 @@ fn compare_coverage(left: &CoverageEvidence<'_>, right: &CoverageEvidence<'_>) -
 
 fn coverage_status(
     source: &[CoverageEvidence<'_>],
-    scope: TrendScope<'_>,
-    period: BillingPeriod<'_>,
+    scope: &TrendScope<'_>,
+    period: &BillingPeriod<'_>,
 ) -> Option<CoverageStatus> {
-    source
-        .binary_search_by(|item| {
-            item.scope
-                .cmp(&scope)
-                .then_with(|| compare_period(item.period, period))
-        })
-        .ok()
-        .and_then(|index| source.get(index))
-        .map(|item| item.status)
+    match source.binary_search_by(|item| {
+        item.scope
+            .cmp(scope)
+            .then_with(|| compare_period(item.period, *period))
+    }) {
+        Ok(index) => source.get(index).map(|item| item.status),
+        Err(_) => None,
+    }
 }
 
 fn coverage_entry<'a>(
     coverage: &[TrendPeriodCoverage<'a>],
-    scope: TrendScope<'a>,
-    scope_index: usize,
-    period_index: usize,
-    period: BillingPeriod<'a>,
-    period_count: usize,
-) -> Result<TrendPeriodCoverage<'a>, TrendError> {
-    let index = scope_index
-        .checked_mul(period_count)
-        .and_then(|start| start.checked_add(period_index))
-        .ok_or(TrendError::TooManyPoints)?;
+    scope: &TrendScope<'a>,
+    index: usize,
+    period: &BillingPeriod<'a>,
+) -> Result<PeriodCoverage, TrendError> {
     let entry = coverage
         .get(index)
-        .copied()
         .ok_or(TrendError::UnexpectedCoveragePeriod)?;
-    if entry.scope != scope || compare_period(entry.period, period) != Ordering::Equal {
+    if &entry.scope != scope || compare_period(entry.period, *period) != Ordering::Equal {
         return Err(TrendError::UnexpectedCoveragePeriod);
     }
-    Ok(entry)
+    Ok(entry.status)
 }
 
-fn periods_are_adjacent(previous: BillingPeriod<'_>, current: BillingPeriod<'_>) -> bool {
+fn periods_are_adjacent(previous: &BillingPeriod<'_>, current: &BillingPeriod<'_>) -> bool {
     next_month(previous.year(), previous.month()) == Some((current.year(), current.month()))
 }
 
-fn period_index(periods: &[BillingPeriod<'_>], target: BillingPeriod<'_>) -> Option<usize> {
+fn contains_period(periods: &[BillingPeriod<'_>], target: &BillingPeriod<'_>) -> bool {
     periods
-        .binary_search_by(|period| compare_period(*period, target))
-        .ok()
+        .binary_search_by(|period| compare_period(*period, *target))
+        .is_ok()
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

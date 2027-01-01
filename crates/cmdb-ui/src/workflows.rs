@@ -128,8 +128,11 @@ impl Workspace {
                 ..Self::default()
             };
         }
+        Self::decode_workspace(&text)
+    }
+    fn decode_workspace(text: &str) -> Self {
         let mut out = Self {
-            revision: Some(revision(&text)),
+            revision: Some(revision(text)),
             ..Self::default()
         };
         let multi_tag = text.starts_with("# local CMDB investigation state v3\n");
@@ -149,146 +152,13 @@ impl Workspace {
                     | "# local CMDB investigation state v3",
                 ) => {}
                 Some("view") if f.len() == 8 || f.len() == 9 || (multi_tag && f.len() == 10) => {
-                    use crate::data::RecordClass;
-                    let class = match f.get(8).copied() {
-                        None => Some(RecordClass::Deployed),
-                        Some("Deployed") if multi_tag => Some(RecordClass::Deployed),
-                        Some("Hide benchmarks") => Some(RecordClass::WithoutBenchmarks),
-                        Some("All records") => Some(RecordClass::All),
-                        Some("Excluded") => Some(RecordClass::Excluded),
-                        Some("Unclassified") => Some(RecordClass::Unknown),
-                        _ => None,
-                    };
-                    let (tag, tag_valid) = match (
-                        field(&f, 6).strip_prefix('S').and_then(dec),
-                        field(&f, 7).strip_prefix('S').and_then(dec),
-                    ) {
-                        (Some(k), Some(v)) if !k.is_empty() => (
-                            Some(TagFilter {
-                                key: k,
-                                value: Some(v),
-                            }),
-                            true,
-                        ),
-                        (Some(k), None) if !k.is_empty() && field(&f, 7) == "N" => (
-                            Some(TagFilter {
-                                key: k,
-                                value: None,
-                            }),
-                            true,
-                        ),
-                        _ if field(&f, 6) == "N" && field(&f, 7) == "N" => (None, true),
-                        _ => (None, false),
-                    };
-                    if let (Some(name), Some(account), Some(region), Some(kind), Some(query)) = (
-                        dec(field(&f, 1)),
-                        dec(field(&f, 2)),
-                        dec(field(&f, 3)),
-                        dec(field(&f, 4)),
-                        dec(field(&f, 5)),
-                    ) && tag_valid
-                        && let Some(present_class) = class
-                        && let Some(required_tags) = decode_required_tags(f.get(9).copied())
-                    {
-                        out.generation = out.generation.saturating_add(1);
-                        out.views.push(SavedView {
-                            name,
-                            filter: Filter {
-                                class: present_class,
-                                account: opt(account),
-                                region: opt(region),
-                                kind: opt(kind),
-                                query,
-                                tag,
-                                required_tags,
-                            },
-                        })
-                    }
+                    out.load_view(&f, multi_tag);
                 }
                 Some("bookmark") if f.len() == 11 || f.len() == 12 => {
-                    let parsed_tags = if field(&f, 10).is_empty() {
-                        Some(Vec::new())
-                    } else {
-                        field(&f, 10)
-                            .split(';')
-                            .map(|t| {
-                                let (k, v) = t.split_once('=')?;
-                                Some((dec(k)?, dec(v)?))
-                            })
-                            .collect::<Option<Vec<_>>>()
-                    };
-                    if let (
-                        Some(account),
-                        Some(region),
-                        Some(kind),
-                        Some(id),
-                        Some(name),
-                        Some(record_bytes),
-                        Some(hash),
-                        Some(first_seen_ms),
-                        Some(last_changed_ms),
-                        Some(tags),
-                        Some(tags_complete),
-                    ) = (
-                        dec(field(&f, 1)),
-                        dec(field(&f, 2)),
-                        dec(field(&f, 3)),
-                        dec(field(&f, 4)),
-                        dec(field(&f, 5)),
-                        dec(field(&f, 6)).and_then(|s| optional_number::<usize>(&s)),
-                        dec(field(&f, 7)),
-                        dec(field(&f, 8)).and_then(|s| optional_number::<i64>(&s)),
-                        dec(field(&f, 9)).and_then(|s| optional_number::<i64>(&s)),
-                        parsed_tags,
-                        if f.len() == 12 {
-                            dec(field(&f, 11)).and_then(|s| match s.as_str() {
-                                "true" => Some(true),
-                                "false" => Some(false),
-                                _ => None,
-                            })
-                        } else {
-                            Some(false)
-                        },
-                    ) {
-                        out.generation = out.generation.saturating_add(1);
-                        out.bookmarks.push(Bookmark {
-                            account,
-                            region,
-                            kind,
-                            id,
-                            name,
-                            record_bytes,
-                            content_hash: opt(hash),
-                            first_seen_ms,
-                            last_changed_ms,
-                            tags,
-                            tags_complete,
-                        })
-                    }
+                    out.load_bookmark(&f);
                 }
                 Some("bookmark") if f.len() == 6 => {
-                    if let (Some(account), Some(region), Some(kind), Some(id), Some(name)) = (
-                        dec(field(&f, 1)),
-                        dec(field(&f, 2)),
-                        dec(field(&f, 3)),
-                        dec(field(&f, 4)),
-                        dec(field(&f, 5)),
-                    ) {
-                        out.generation = out.generation.saturating_add(1);
-                        out.bookmarks.push(Bookmark {
-                            account,
-                            region,
-                            kind,
-                            id,
-                            name,
-                            record_bytes: None,
-                            content_hash: None,
-                            first_seen_ms: None,
-                            last_changed_ms: None,
-                            tags: Vec::new(),
-                            tags_complete: false,
-                        })
-                    }
+                    out.load_legacy_bookmark(&f);
                 }
                 Some(x) if x.is_empty() || x.starts_with('#') => {}
                 _ => {
@@ -316,6 +186,148 @@ impl Workspace {
             out.load_blocked = true;
         }
         out
+    }
+    fn load_view(&mut self, f: &[&str], multi_tag: bool) {
+        use crate::data::RecordClass;
+        let class = match f.get(8).copied() {
+            None => Some(RecordClass::Deployed),
+            Some("Deployed") if multi_tag => Some(RecordClass::Deployed),
+            Some("Hide benchmarks") => Some(RecordClass::WithoutBenchmarks),
+            Some("All records") => Some(RecordClass::All),
+            Some("Excluded") => Some(RecordClass::Excluded),
+            Some("Unclassified") => Some(RecordClass::Unknown),
+            _ => None,
+        };
+        let (tag, tag_valid) = match (
+            field(f, 6).strip_prefix('S').and_then(dec),
+            field(f, 7).strip_prefix('S').and_then(dec),
+        ) {
+            (Some(k), Some(v)) if !k.is_empty() => (
+                Some(TagFilter {
+                    key: k,
+                    value: Some(v),
+                }),
+                true,
+            ),
+            (Some(k), None) if !k.is_empty() && field(f, 7) == "N" => (
+                Some(TagFilter {
+                    key: k,
+                    value: None,
+                }),
+                true,
+            ),
+            _ if field(f, 6) == "N" && field(f, 7) == "N" => (None, true),
+            _ => (None, false),
+        };
+        if let (Some(name), Some(account), Some(region), Some(kind), Some(query)) = (
+            dec(field(f, 1)),
+            dec(field(f, 2)),
+            dec(field(f, 3)),
+            dec(field(f, 4)),
+            dec(field(f, 5)),
+        ) && tag_valid
+            && let Some(present_class) = class
+            && let Some(required_tags) = decode_required_tags(f.get(9).copied())
+        {
+            self.generation = self.generation.saturating_add(1);
+            self.views.push(SavedView {
+                name,
+                filter: Filter {
+                    class: present_class,
+                    account: opt(account),
+                    region: opt(region),
+                    kind: opt(kind),
+                    query,
+                    tag,
+                    required_tags,
+                },
+            })
+        }
+    }
+    fn load_bookmark(&mut self, f: &[&str]) {
+        let parsed_tags = if field(f, 10).is_empty() {
+            Some(Vec::new())
+        } else {
+            field(f, 10)
+                .split(';')
+                .map(|t| {
+                    let (k, v) = t.split_once('=')?;
+                    Some((dec(k)?, dec(v)?))
+                })
+                .collect::<Option<Vec<_>>>()
+        };
+        if let (
+            Some(account),
+            Some(region),
+            Some(kind),
+            Some(id),
+            Some(name),
+            Some(record_bytes),
+            Some(hash),
+            Some(first_seen_ms),
+            Some(last_changed_ms),
+            Some(tags),
+            Some(tags_complete),
+        ) = (
+            dec(field(f, 1)),
+            dec(field(f, 2)),
+            dec(field(f, 3)),
+            dec(field(f, 4)),
+            dec(field(f, 5)),
+            dec(field(f, 6)).and_then(|s| optional_number::<usize>(&s)),
+            dec(field(f, 7)),
+            dec(field(f, 8)).and_then(|s| optional_number::<i64>(&s)),
+            dec(field(f, 9)).and_then(|s| optional_number::<i64>(&s)),
+            parsed_tags,
+            if f.len() == 12 {
+                dec(field(f, 11)).and_then(|s| match s.as_str() {
+                    "true" => Some(true),
+                    "false" => Some(false),
+                    _ => None,
+                })
+            } else {
+                Some(false)
+            },
+        ) {
+            self.generation = self.generation.saturating_add(1);
+            self.bookmarks.push(Bookmark {
+                account,
+                region,
+                kind,
+                id,
+                name,
+                record_bytes,
+                content_hash: opt(hash),
+                first_seen_ms,
+                last_changed_ms,
+                tags,
+                tags_complete,
+            })
+        }
+    }
+    fn load_legacy_bookmark(&mut self, f: &[&str]) {
+        if let (Some(account), Some(region), Some(kind), Some(id), Some(name)) = (
+            dec(field(f, 1)),
+            dec(field(f, 2)),
+            dec(field(f, 3)),
+            dec(field(f, 4)),
+            dec(field(f, 5)),
+        ) {
+            self.generation = self.generation.saturating_add(1);
+            self.bookmarks.push(Bookmark {
+                account,
+                region,
+                kind,
+                id,
+                name,
+                record_bytes: None,
+                content_hash: None,
+                first_seen_ms: None,
+                last_changed_ms: None,
+                tags: Vec::new(),
+                tags_complete: false,
+            })
+        }
     }
     pub fn is_blocked(&self) -> bool {
         self.load_blocked
@@ -453,13 +465,7 @@ impl Workspace {
             }
         }
     }
-    pub fn persist_to(&mut self, path: &Path) -> io::Result<()> {
-        if self.load_blocked {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "saved workspace was not fully loaded; reload before saving",
-            ));
-        }
+    fn encode_workspace(&self) -> String {
         let mut data = if self
             .views
             .iter()
@@ -490,9 +496,9 @@ impl Workspace {
             data.push_str(&format!(
                 "view\t{}\t{}\t{}\t{}\t{}\t{}\t{}{}\n",
                 enc(&v.name),
-                enc(f.account.as_deref().unwrap_or("")),
-                enc(f.region.as_deref().unwrap_or("")),
-                enc(f.kind.as_deref().unwrap_or("")),
+                enc(f.account.as_ref().map_or("", String::as_str)),
+                enc(f.region.as_ref().map_or("", String::as_str)),
+                enc(f.kind.as_ref().map_or("", String::as_str)),
                 enc(&f.query),
                 k,
                 val,
@@ -517,6 +523,10 @@ impl Workspace {
                 }
             ));
         }
+        self.encode_bookmarks(&mut data);
+        data
+    }
+    fn encode_bookmarks(&self, data: &mut String) {
         for b in &self.bookmarks {
             let tags = b
                 .tags
@@ -532,7 +542,7 @@ impl Workspace {
                 enc(&b.id),
                 enc(&b.name),
                 b.record_bytes.map_or_else(String::new, |x| x.to_string()),
-                enc(b.content_hash.as_deref().unwrap_or("")),
+                enc(b.content_hash.as_ref().map_or("", String::as_str)),
                 b.first_seen_ms.map_or_else(String::new, |x| x.to_string()),
                 b.last_changed_ms
                     .map_or_else(String::new, |x| x.to_string()),
@@ -540,6 +550,15 @@ impl Workspace {
                 b.tags_complete
             ));
         }
+    }
+    pub fn persist_to(&mut self, path: &Path) -> io::Result<()> {
+        if self.load_blocked {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "saved workspace was not fully loaded; reload before saving",
+            ));
+        }
+        let data = self.encode_workspace();
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }

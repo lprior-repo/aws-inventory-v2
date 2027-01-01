@@ -113,7 +113,7 @@ pub struct PolicyReport {
     pub entries: Vec<ReportEntry>,
 }
 
-fn evidence_scope(observation: ScopedEvidence) -> EvidenceScope {
+fn evidence_scope(observation: &ScopedEvidence) -> EvidenceScope {
     EvidenceScope {
         dependency: observation.dependency,
         subject: observation.subject,
@@ -132,7 +132,7 @@ pub fn resolve_price(
     assess_scoped_optional(
         policy.check(),
         observation.evidence,
-        evidence_scope(observation),
+        evidence_scope(&observation),
         observation.rate,
         threshold,
     )
@@ -266,10 +266,10 @@ pub fn evaluate_batch(
     observations: &[ScopedEvidence],
     threshold: MoneyThreshold,
 ) -> Vec<ConsumerResult> {
-    let mut seen: Vec<ScopedEvidence> = Vec::new();
+    let mut seen: Vec<&ScopedEvidence> = Vec::new();
     let mut positions: HashMap<IdentityKey, usize> = HashMap::new();
     let mut results: Vec<ConsumerResult> = Vec::new();
-    for &observation in observations {
+    for observation in observations {
         let identity = batch_identity(observation);
         if let Some(&index) = positions.get(&identity) {
             if let (Some(prior), Some(result)) = (seen.get_mut(index), results.get_mut(index))
@@ -284,7 +284,7 @@ pub fn evaluate_batch(
         }
         positions.insert(identity, seen.len());
         seen.push(observation);
-        results.push(evaluate(policy, observation, threshold));
+        results.push(evaluate(policy, *observation, threshold));
     }
     results
 }
@@ -297,15 +297,13 @@ pub fn evaluate_observations(
     index: &PriceIndex,
     selection: PolicyPriceSelection<'_>,
 ) -> PolicyReport {
-    let mut entries = Vec::new();
-    let mut seen = Vec::new();
-    let mut positions: HashMap<IdentityKey, usize> = HashMap::new();
+    let mut report = ReportBuilder::new();
     let service_code = policy.specification().price_service.code();
     let dimensions = [
         ("regionCode", index.region().as_str()),
         ("servicecode", service_code),
     ];
-    for &observation in observations {
+    for observation in observations {
         let query = ItemRateQuery {
             partition: Partition::Aws,
             region: index.region(),
@@ -319,18 +317,13 @@ pub fn evaluate_observations(
             at: selection.at,
             tier: selection.tier,
         };
-        append_report_entry(
-            &mut entries,
-            &mut seen,
-            &mut positions,
-            observation,
-            query,
-            || evaluate_with_quote(policy, observation, threshold, index, query),
-        );
+        report.append(observation, &query, || {
+            evaluate_with_quote(policy, *observation, threshold, index, query)
+        });
     }
     PolicyReport {
         policy_id: policy.as_str(),
-        entries,
+        entries: report.entries,
     }
 }
 
@@ -341,62 +334,71 @@ pub fn evaluate_report(
     threshold: MoneyThreshold,
     index: &PriceIndex,
 ) -> PolicyReport {
-    let mut entries: Vec<ReportEntry> = Vec::new();
-    let mut seen: Vec<(ScopedEvidence, ItemRateQuery<'_>, bool)> = Vec::new();
-    let mut positions: HashMap<IdentityKey, usize> = HashMap::new();
-    for &request in requests {
-        append_report_entry(
-            &mut entries,
-            &mut seen,
-            &mut positions,
-            request.observation,
-            request.query,
-            || evaluate_with_quote(policy, request.observation, threshold, index, request.query),
-        );
+    let mut report = ReportBuilder::new();
+    for request in requests {
+        report.append(&request.observation, &request.query, || {
+            evaluate_with_quote(policy, request.observation, threshold, index, request.query)
+        });
     }
     PolicyReport {
         policy_id: policy.as_str(),
-        entries,
+        entries: report.entries,
     }
 }
 
-fn append_report_entry<'a>(
-    entries: &mut Vec<ReportEntry>,
-    seen: &mut Vec<(ScopedEvidence, ItemRateQuery<'a>, bool)>,
-    positions: &mut HashMap<IdentityKey, usize>,
-    observation: ScopedEvidence,
-    query: ItemRateQuery<'a>,
-    evaluate: impl FnOnce() -> QuoteEvaluation,
-) {
-    let identity = report_identity(observation);
-    if let Some(&position) = identity.as_ref().and_then(|key| positions.get(key)) {
-        if let (Some((prior, prior_query, conflicted)), Some(entry)) =
-            (seen.get(position).copied(), entries.get_mut(position))
-            && (conflicted || prior != observation || prior_query != query)
-        {
-            if let Some((_, _, conflicted_slot)) = seen.get_mut(position) {
-                *conflicted_slot = true;
-            }
-            entry.result.classification =
-                Classification::NotAssessed(NotAssessedReason::ConflictingEvidence);
-            entry.result.guidance = Guidance::NotRecommended;
-            entry.quote = None;
-            entry.quote_failure = None;
+struct ReportBuilder<'obs, 'query> {
+    entries: Vec<ReportEntry>,
+    seen: Vec<(&'obs ScopedEvidence, ItemRateQuery<'query>, bool)>,
+    positions: HashMap<IdentityKey, usize>,
+}
+
+impl<'obs, 'query> ReportBuilder<'obs, 'query> {
+    fn new() -> Self {
+        Self {
+            entries: Vec::new(),
+            seen: Vec::new(),
+            positions: HashMap::new(),
         }
-        return;
     }
-    let evaluated = evaluate();
-    if let Some(present_identity) = identity {
-        positions.insert(present_identity, seen.len());
-    }
-    seen.push((observation, query, false));
-    entries.push(ReportEntry {
-        result: evaluated.result,
-        quote: evaluated.quote,
-        quote_failure: evaluated.quote_failure,
-    });
-}
 
+    fn append(
+        &mut self,
+        observation: &'obs ScopedEvidence,
+        query: &ItemRateQuery<'query>,
+        evaluate: impl FnOnce() -> QuoteEvaluation,
+    ) {
+        let Self {
+            entries,
+            seen,
+            positions,
+        } = self;
+        let identity = report_identity(observation);
+        if let Some(&position) = identity.as_ref().and_then(|key| positions.get(key)) {
+            if let (Some((prior, prior_query, conflicted)), Some(entry)) =
+                (seen.get_mut(position), entries.get_mut(position))
+                && (*conflicted || *prior != observation || *prior_query != *query)
+            {
+                *conflicted = true;
+                entry.result.classification =
+                    Classification::NotAssessed(NotAssessedReason::ConflictingEvidence);
+                entry.result.guidance = Guidance::NotRecommended;
+                entry.quote = None;
+                entry.quote_failure = None;
+            }
+            return;
+        }
+        let evaluated = evaluate();
+        if let Some(present_identity) = identity {
+            positions.insert(present_identity, seen.len());
+        }
+        seen.push((observation, *query, false));
+        entries.push(ReportEntry {
+            result: evaluated.result,
+            quote: evaluated.quote,
+            quote_failure: evaluated.quote_failure,
+        });
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct IdentityKey {
     account_id: Option<u64>,
@@ -412,7 +414,7 @@ fn region_key(region: Region) -> u8 {
     }
 }
 
-fn batch_identity(observation: ScopedEvidence) -> IdentityKey {
+fn batch_identity(observation: &ScopedEvidence) -> IdentityKey {
     IdentityKey {
         account_id: observation.dependency.map(|scope| scope.account_id),
         region: observation.dependency.map(|scope| region_key(scope.region)),
@@ -420,7 +422,7 @@ fn batch_identity(observation: ScopedEvidence) -> IdentityKey {
     }
 }
 
-fn report_identity(observation: ScopedEvidence) -> Option<IdentityKey> {
+fn report_identity(observation: &ScopedEvidence) -> Option<IdentityKey> {
     let dependency = observation.dependency?;
     let subject = observation.subject?;
     Some(IdentityKey {

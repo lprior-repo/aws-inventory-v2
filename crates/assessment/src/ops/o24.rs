@@ -848,9 +848,9 @@ fn coverage_is_complete(
 }
 
 fn price_segment_offer<'a>(
-    request: ExtendedSupportRequest<'a>,
-    segment: SupportUsageSegment<'a>,
-    item_spec: SupportRateItem<'a>,
+    request: &ExtendedSupportRequest<'a>,
+    segment: &SupportUsageSegment<'a>,
+    item_spec: &SupportRateItem<'a>,
 ) -> Result<Option<crate::prices::quote::PricedItemRate<'a, 'a>>, AssessmentInputError> {
     let query = item_spec.query(segment.start, segment.tier_window.tier);
     let price = match price_item_quantity(request.index, query, segment.vcpu_hours) {
@@ -893,7 +893,7 @@ fn price_segment<'a>(
     {
         return Err(AssessmentInputError::ItemMismatch);
     }
-    let Some(price) = price_segment_offer(request, segment, item_spec)? else {
+    let Some(price) = price_segment_offer(&request, &segment, &item_spec)? else {
         return Ok(None);
     };
     let total = price.priced().amount();

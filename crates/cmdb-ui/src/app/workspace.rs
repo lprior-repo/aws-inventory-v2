@@ -271,32 +271,7 @@ impl App {
             210.0
         };
         script_apply_eval!(cx, tag_search, {width: #(width)});
-        for (pane, visible) in [
-            (
-                ids!(inventory_workspace),
-                matches!(
-                    self.view_mode,
-                    ViewMode::Table | ViewMode::Graph | ViewMode::Estate
-                ),
-            ),
-            (ids!(ops_workspace), self.view_mode == ViewMode::Fleet),
-            (ids!(tags_workspace), self.view_mode == ViewMode::Tags),
-            (
-                ids!(overview_workspace),
-                self.view_mode == ViewMode::Overview,
-            ),
-            (
-                ids!(investigation_workspace),
-                self.view_mode == ViewMode::Investigation,
-            ),
-            (ids!(saved_workspace), self.view_mode == ViewMode::Saved),
-            (
-                ids!(ontology_workspace),
-                self.view_mode == ViewMode::Ontology,
-            ),
-        ] {
-            self.ui.widget(cx, pane).set_visible(cx, visible);
-        }
+        self.sync_workspace_visibility(cx);
         self.ui
             .widget(cx, ids!(saved_views))
             .set_visible(cx, self.view_mode == ViewMode::Table);
@@ -323,6 +298,37 @@ impl App {
                 "Map focus"
             },
         );
+        self.sync_workspace_rails(cx, focused);
+    }
+    fn sync_workspace_visibility(&mut self, cx: &mut Cx) {
+        for (pane, visible) in [
+            (
+                ids!(inventory_workspace),
+                matches!(
+                    self.view_mode,
+                    ViewMode::Table | ViewMode::Graph | ViewMode::Estate
+                ),
+            ),
+            (ids!(ops_workspace), self.view_mode == ViewMode::Fleet),
+            (ids!(tags_workspace), self.view_mode == ViewMode::Tags),
+            (
+                ids!(overview_workspace),
+                self.view_mode == ViewMode::Overview,
+            ),
+            (
+                ids!(investigation_workspace),
+                self.view_mode == ViewMode::Investigation,
+            ),
+            (ids!(saved_workspace), self.view_mode == ViewMode::Saved),
+            (
+                ids!(ontology_workspace),
+                self.view_mode == ViewMode::Ontology,
+            ),
+        ] {
+            self.ui.widget(cx, pane).set_visible(cx, visible);
+        }
+    }
+    fn sync_workspace_rails(&mut self, cx: &mut Cx, focused: bool) {
         let inventory_view = matches!(
             self.view_mode,
             ViewMode::Table | ViewMode::Graph | ViewMode::Estate
@@ -1056,14 +1062,7 @@ impl App {
                     .borrow_mut::<ResourceTable>()
                     .is_some_and(|mut table| table.clear_selection(cx));
             if changed {
-                let result = self
-                    .worker
-                    .as_ref()
-                    .map_or(Ok(()), crate::worker::DataWorker::invalidate_graph);
-                if let Err(error) = result {
-                    self.apply_graph_event(cx, crate::data::Graph::default(), Some(error));
-                }
-                self.refresh(cx);
+                self.clear_estate_graph(cx);
             }
             if !open {
                 self.sync_estate_map(cx);
@@ -1086,6 +1085,28 @@ impl App {
         }
     }
 
+    fn clear_estate_graph(&mut self, cx: &mut Cx) {
+        let result = self
+            .worker
+            .as_ref()
+            .map_or(Ok(()), crate::worker::DataWorker::invalidate_graph);
+        if let Err(error) = result {
+            self.apply_graph_event(cx, crate::data::Graph::default(), Some(error));
+        }
+        self.refresh(cx);
+    }
+    fn change_estate_page(&mut self, cx: &mut Cx, forward: bool) {
+        let canvas = self.ui.widget(cx, ids!(estate_canvas));
+        if let Some(mut map) = canvas.borrow_mut::<EstateMap>() {
+            let page = map.chip_page();
+            let inner_page = if forward {
+                page.saturating_add(1)
+            } else {
+                page.saturating_sub(1)
+            };
+            map.set_chip_page(inner_page);
+        }
+    }
     fn handle_estate_scope(&mut self, cx: &mut Cx, actions: &Actions) {
         let forward = self
             .ui
@@ -1096,16 +1117,7 @@ impl App {
             .button(cx, ids!(estate_service_prev))
             .clicked(actions);
         if forward || backward {
-            let canvas = self.ui.widget(cx, ids!(estate_canvas));
-            if let Some(mut map) = canvas.borrow_mut::<EstateMap>() {
-                let page = map.chip_page();
-                let inner_page = if forward {
-                    page.saturating_add(1)
-                } else {
-                    page.saturating_sub(1)
-                };
-                map.set_chip_page(inner_page);
-            }
+            self.change_estate_page(cx, forward);
             self.sync_estate_scope(cx);
             return;
         }
@@ -1142,20 +1154,20 @@ impl App {
             let chip = self.ui.button(cx, chip_id);
             let view = self.ui.view(cx, chip_id);
             let request = if view.finger_hover_in(actions).is_some() {
-                let Some(text) = self.estate_service_explanation(cx, index) else {
-                    continue;
-                };
-                TipRequest::Show {
-                    rect: chip.area().rect(cx),
-                    text,
-                    side: TooltipPosition::Right,
-                }
+                self.estate_service_explanation(cx, index)
+                    .map(|text| TipRequest::Show {
+                        rect: chip.area().rect(cx),
+                        text,
+                        side: TooltipPosition::Right,
+                    })
             } else if view.finger_hover_out(actions).is_some() {
-                TipRequest::Hide
+                Some(TipRequest::Hide)
             } else {
                 continue;
             };
-            self.apply_tip(cx, request);
+            if let Some(tip) = request {
+                self.apply_tip(cx, tip);
+            }
         }
     }
 

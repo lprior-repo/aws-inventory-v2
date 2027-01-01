@@ -35,14 +35,14 @@ pub fn evidence_from_inventory(
     }
     let root = record.root();
     match check {
-        CheckId::EmptyEcsCapacityProvider => provider_evidence(root, fields),
-        CheckId::UnreferencedEcrLayerBytes => ecr_evidence(root, fields),
+        CheckId::EmptyEcsCapacityProvider => provider_evidence(root, &fields),
+        CheckId::UnreferencedEcrLayerBytes => ecr_evidence(root, &fields),
     }
 }
 
 fn provider_evidence(
     root: MapRef<'_>,
-    fields: InventoryFields,
+    fields: &InventoryFields,
 ) -> Result<SubjectEvidence, InventoryEvidenceError> {
     Ok(SubjectEvidence {
         kind: SubjectKind::EcsCapacityProvider,
@@ -59,7 +59,7 @@ fn provider_evidence(
 
 fn ecr_evidence(
     root: MapRef<'_>,
-    fields: InventoryFields,
+    fields: &InventoryFields,
 ) -> Result<SubjectEvidence, InventoryEvidenceError> {
     Ok(SubjectEvidence {
         kind: SubjectKind::EcrRepository,

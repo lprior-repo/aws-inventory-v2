@@ -295,82 +295,19 @@ pub fn query<'a>(
     }) {
         return Err(ProjectionError::Query(QueryError::InvalidCursor));
     }
-    let mut after = None;
     let (unknown_kinds, scan_coverage, mut coverage, mut as_of_ms) =
-        scan_unknown_kind_evidence(snapshot, catalog, request.scope, cancel)?;
-    let mut emitted_identity = None;
-    let mut has_more = false;
-    let mut page_count = 0usize;
-    let max_pages = MAX_PAGES;
-    while page_count < max_pages {
-        if cancel.is_cancelled() {
-            return Err(ProjectionError::Cancelled);
-        }
-        let relation = q01::query(
-            snapshot,
-            catalog,
-            request.scope,
-            after,
-            q01::MAX_PAGE_SIZE,
-            cancel,
-        )
-        .map_err(map_relation_error)?;
-        as_of_ms = relation.as_of_ms;
-        coverage = relation.coverage();
-        for resource in relation.resources() {
-            let selected = matches!(resource.identity.kind,
-                KindState::Known(kind) if kind == request.kind.source_kind());
-            if !selected {
-                continue;
-            }
-            validate_scope(resource.scope, resource.identity, request.kind)?;
-            if request
-                .after
-                .is_some_and(|cursor| !identity_key_after(resource.identity, cursor.identity))
-            {
-                continue;
-            }
-            if rows.len() == request.limit {
-                has_more = true;
-                continue;
-            }
-            let provenance = relation
-                .provenance_for(resource)
-                .ok_or(ProjectionError::MalformedRecord)?;
-            let schema = resource.schema.ok_or(ProjectionError::MappingUnavailable)?;
-            let (fields, unknown_source_fields, status) = project_record(
-                catalog.catalog(),
-                schema,
-                resource.record,
-                request.kind,
-                resource.identity.id,
-            )?;
-            let mut owned_provenance = service_provenance(provenance, unknown_source_fields)?;
-            owned_provenance.shrink_to_fit();
-            rows.push(ServiceRow {
-                identity: resource.identity,
-                scope: resource.scope,
-                as_of_ms: relation.as_of_ms,
-                confidence: resource.confidence,
-                mapping_version: MAPPING_VERSION,
-                status,
-                fields,
-                provenance: owned_provenance,
-            });
-            emitted_identity = Some(resource.identity);
-        }
-        after = relation.next;
-        if after.is_none() {
-            break;
-        }
-        page_count = page_count
-            .checked_add(1)
-            .ok_or(ProjectionError::SourceFieldLimit)?;
+        scan_unknown_kind_evidence(snapshot, catalog, &request.scope, cancel)?;
+    let RowProgress {
+        emitted_identity,
+        has_more,
+        page_cap_truncated,
+        latest,
+    } = collect_rows(snapshot, catalog, &request, cancel, &mut rows)?;
+    if let Some((latest_coverage, latest_time)) = latest {
+        coverage = latest_coverage;
+        as_of_ms = latest_time;
     }
-    if cancel.is_cancelled() {
-        return Err(ProjectionError::Cancelled);
-    }
-    let page_cap_truncated = after.is_some();
+
     let next = if has_more {
         emitted_identity.map(|identity| ServiceCursor {
             identity,
@@ -402,10 +339,114 @@ pub fn query<'a>(
     })
 }
 
+struct RowProgress<'a> {
+    emitted_identity: Option<q01::ResourceIdentity<'a>>,
+    has_more: bool,
+    page_cap_truncated: bool,
+    latest: Option<(q01::ScopeCoverageState, i64)>,
+}
+
+fn collect_rows<'a>(
+    snapshot: &'a Snapshot<'_>,
+    catalog: &'a RuntimeCatalog<'_>,
+    request: &QueryRequest<'a>,
+    cancel: &CancellationToken,
+    rows: &mut Vec<ServiceRow<'a>>,
+) -> Result<RowProgress<'a>, ProjectionError> {
+    let mut after = None;
+    let mut latest = None;
+    let mut emitted_identity = None;
+    let mut has_more = false;
+    for _ in 0..MAX_PAGES {
+        if cancel.is_cancelled() {
+            return Err(ProjectionError::Cancelled);
+        }
+        let relation = q01::query(
+            snapshot,
+            catalog,
+            request.scope,
+            after,
+            q01::MAX_PAGE_SIZE,
+            cancel,
+        )
+        .map_err(map_relation_error)?;
+        latest = Some((relation.coverage(), relation.as_of_ms));
+        for resource in relation.resources() {
+            let selected = matches!(resource.identity.kind,
+                KindState::Known(kind) if kind == request.kind.source_kind());
+            if !selected {
+                continue;
+            }
+            validate_scope(&resource.scope, &resource.identity, request.kind)?;
+            if request
+                .after
+                .is_some_and(|cursor| !identity_key_after(&resource.identity, &cursor.identity))
+            {
+                continue;
+            }
+            if rows.len() == request.limit {
+                has_more = true;
+                continue;
+            }
+            rows.push(project_resource(
+                catalog,
+                &relation,
+                resource,
+                request.kind,
+            )?);
+            emitted_identity = Some(resource.identity);
+        }
+        after = relation.next;
+        if after.is_none() {
+            break;
+        }
+    }
+    if cancel.is_cancelled() {
+        return Err(ProjectionError::Cancelled);
+    }
+    Ok(RowProgress {
+        emitted_identity,
+        has_more,
+        page_cap_truncated: after.is_some(),
+        latest,
+    })
+}
+
+fn project_resource<'a>(
+    catalog: &RuntimeCatalog<'_>,
+    relation: &q01::Relation<'a>,
+    resource: &q01::ResourceRow<'a>,
+    kind: ServiceKind,
+) -> Result<ServiceRow<'a>, ProjectionError> {
+    let provenance = relation
+        .provenance_for(resource)
+        .ok_or(ProjectionError::MalformedRecord)?;
+    let schema = resource.schema.ok_or(ProjectionError::MappingUnavailable)?;
+    let (fields, unknown_source_fields, status) = project_record(
+        &catalog.catalog(),
+        schema,
+        resource.record,
+        kind,
+        resource.identity.id,
+    )?;
+    let mut owned_provenance = service_provenance(provenance, unknown_source_fields)?;
+    owned_provenance.shrink_to_fit();
+    Ok(ServiceRow {
+        identity: resource.identity,
+        scope: resource.scope,
+        as_of_ms: relation.as_of_ms,
+        confidence: resource.confidence,
+        mapping_version: MAPPING_VERSION,
+        status,
+        fields,
+        provenance: owned_provenance,
+    })
+}
+
 fn scan_unknown_kind_evidence<'a>(
     snapshot: &'a Snapshot<'_>,
     catalog: &'a RuntimeCatalog<'_>,
-    scope: Scope<'a>,
+    scope: &Scope<'a>,
     cancel: &CancellationToken,
 ) -> Result<
     (
@@ -418,14 +459,13 @@ fn scan_unknown_kind_evidence<'a>(
 > {
     let mut evidence = crate::try_vec_exact(MAX_UNKNOWN_FIELDS, ProjectionError::Allocation)?;
     let mut after = None;
-    let mut page_count = 0usize;
     let mut coverage = q01::ScopeCoverageState::Uncovered;
     let mut as_of_ms = snapshot.finished_at_ms();
-    while page_count < MAX_PAGES {
+    for _ in 0..MAX_PAGES {
         if cancel.is_cancelled() {
             return Err(ProjectionError::Cancelled);
         }
-        let relation = q01::query(snapshot, catalog, scope, after, q01::MAX_PAGE_SIZE, cancel)
+        let relation = q01::query(snapshot, catalog, *scope, after, q01::MAX_PAGE_SIZE, cancel)
             .map_err(map_relation_error)?;
         as_of_ms = relation.as_of_ms;
         coverage = relation.coverage();
@@ -454,9 +494,6 @@ fn scan_unknown_kind_evidence<'a>(
         if after.is_none() {
             break;
         }
-        page_count = page_count
-            .checked_add(1)
-            .ok_or(ProjectionError::SourceFieldLimit)?;
     }
     if after.is_some() {
         coverage = q01::ScopeCoverageState::Partial;
@@ -478,8 +515,8 @@ pub fn project_service_view<'a>(
         record,
         mapping_version,
     } = request;
-    validate_identity(identity)?;
-    validate_scope(scope, identity, kind)?;
+    validate_identity(&identity)?;
+    validate_scope(&scope, &identity, kind)?;
     validate_mapping_version(mapping_version)?;
     mapping::validate_kind_contract(catalog, kind)?;
     let identity_kind = match identity.kind {
@@ -496,7 +533,7 @@ pub fn project_service_view<'a>(
         .map(AsRef::as_ref)
         .ok_or(ProjectionError::MappingUnavailable)?;
     let (fields, unknown_source_fields, status) =
-        project_record(catalog.catalog(), schema, record, kind, identity.id)?;
+        project_record(&catalog.catalog(), schema, record, kind, identity.id)?;
     let owned_provenance = service_provenance(provenance, unknown_source_fields)?;
     Ok(ServiceRow {
         identity,
@@ -542,8 +579,8 @@ fn validate_mapping_version(version: u16) -> Result<(), ProjectionError> {
 }
 
 fn validate_scope(
-    scope: Scope<'_>,
-    identity: q01::ResourceIdentity<'_>,
+    scope: &Scope<'_>,
+    identity: &q01::ResourceIdentity<'_>,
     kind: ServiceKind,
 ) -> Result<(), ProjectionError> {
     let partition = match scope.partition {
@@ -563,8 +600,8 @@ fn validate_scope(
 }
 
 fn identity_key_after(
-    identity: q01::ResourceIdentity<'_>,
-    cursor: q01::ResourceIdentity<'_>,
+    identity: &q01::ResourceIdentity<'_>,
+    cursor: &q01::ResourceIdentity<'_>,
 ) -> bool {
     (
         identity.account,
@@ -583,7 +620,7 @@ fn identity_key_after(
     )
 }
 
-fn validate_identity(identity: q01::ResourceIdentity<'_>) -> Result<(), ProjectionError> {
+fn validate_identity(identity: &q01::ResourceIdentity<'_>) -> Result<(), ProjectionError> {
     let kind = match identity.kind {
         KindState::Known(kind) | KindState::Unknown(kind) => kind,
     };
@@ -611,7 +648,7 @@ fn valid_source_path(path: &[SourceField]) -> bool {
 }
 
 fn project_record<'a>(
-    catalog: Catalog<'_>,
+    catalog: &Catalog<'_>,
     schema: &KindSchema,
     record: &'a [u8],
     kind: ServiceKind,
@@ -645,7 +682,11 @@ fn project_record<'a>(
             }
             value = Some(ProjectedValue::Text(identity_id));
         }
-        fields.push(projected_field(mapped.view_name, mapped.field_type, value)?);
+        fields.push(projected_field(
+            mapped.view_name,
+            mapped.field_type,
+            &value,
+        )?);
     }
     unknown_source_fields.extend(unknown_fields(root, mapping, catalog)?);
     let status = if unknown_source_fields.is_empty()
@@ -663,13 +704,13 @@ fn project_record<'a>(
 fn projected_field<'a>(
     name: &'static str,
     field_type: FieldType,
-    value: Option<ProjectedValue<'a>>,
+    value: &Option<ProjectedValue<'a>>,
 ) -> Result<ProjectedField<'a>, ProjectionError> {
     let state = decision::field_decision(value.is_some());
     if !decision::presence_matches_value(state.present, value.is_some()) {
         return Err(ProjectionError::MalformedRecord);
     }
-    let numeric = match value {
+    let numeric = match *value {
         Some(ProjectedValue::Integer(number)) => {
             Some(decision::numeric_decision(true, number == 0))
         }
@@ -680,7 +721,7 @@ fn projected_field<'a>(
     } else {
         FieldState::Absent
     };
-    let inner_value = match (field_type, value) {
+    let inner_value = match (field_type, *value) {
         (FieldType::Text, Some(ProjectedValue::Text(text_value))) => {
             FieldValue::Text(Some(text_value))
         }
@@ -770,21 +811,16 @@ fn project_path<'a>(
 fn unknown_fields(
     root: MapRef<'_>,
     mapping: &[MappingField],
-    catalog: Catalog<'_>,
+    catalog: &Catalog<'_>,
 ) -> Result<Vec<UnknownSourceField>, ProjectionError> {
-    let mut unknown = crate::try_vec_exact(MAX_UNKNOWN_FIELDS, ProjectionError::Allocation)?;
-    let mut path = crate::try_vec_exact(32, ProjectionError::Allocation)?;
-    let mut visited = 0usize;
-    collect_unknown_fields(
-        root,
-        mapping,
-        catalog,
-        &mut path,
-        &mut unknown,
-        &mut visited,
-        0,
-    )?;
-    Ok(unknown)
+    let unknown = crate::try_vec_exact(MAX_UNKNOWN_FIELDS, ProjectionError::Allocation)?;
+    let mut scan = UnknownFieldScan {
+        path: crate::try_vec_exact(32, ProjectionError::Allocation)?,
+        unknown,
+        visited: 0,
+    };
+    collect_unknown_fields(root, mapping, catalog, &mut scan, 0)?;
+    Ok(scan.unknown)
 }
 
 fn source_path_segment(
@@ -821,13 +857,17 @@ fn copy_source_path(path: &[SourcePathSegment]) -> Result<Vec<SourcePathSegment>
     Ok(owned)
 }
 
+struct UnknownFieldScan {
+    path: Vec<SourcePathSegment>,
+    unknown: Vec<UnknownSourceField>,
+    visited: usize,
+}
+
 fn collect_unknown_fields(
     map: MapRef<'_>,
     mapping: &[MappingField],
-    catalog: Catalog<'_>,
-    path: &mut Vec<SourcePathSegment>,
-    unknown: &mut Vec<UnknownSourceField>,
-    visited: &mut usize,
+    catalog: &Catalog<'_>,
+    scan: &mut UnknownFieldScan,
     depth: usize,
 ) -> Result<(), ProjectionError> {
     if depth > 32 {
@@ -836,22 +876,24 @@ fn collect_unknown_fields(
     for entry in map.iter().map_err(map_record_error)? {
         let (key, value) = entry.map_err(map_record_error)?;
         let (segment, id) = source_path_segment(key)?;
-        *visited = visited
+        scan.visited = scan
+            .visited
             .checked_add(1)
             .ok_or(ProjectionError::SourceFieldLimit)?;
-        if *visited > MAX_SOURCE_FIELDS {
+        if scan.visited > MAX_SOURCE_FIELDS {
             return Err(ProjectionError::SourceFieldLimit);
         }
-        path.try_reserve(1)
+        scan.path
+            .try_reserve(1)
             .map_err(|_| ProjectionError::Allocation)?;
-        path.push(segment);
+        scan.path.push(segment);
         let mapped_prefix = id.is_some() && mapping.iter().any(|field| {
-            field.source_path.len() >= path.len()
+            field.source_path.len() >= scan.path.len()
                 && field
                     .source_path
                     .iter()
-                    .take(path.len())
-                    .zip(path.iter())
+                    .take(scan.path.len())
+                    .zip(scan.path.iter())
                     .all(|(source, item_segment)| matches!(item_segment, SourcePathSegment::Field(field_id_2) if source.id == *field_id_2))
         });
         if mapped_prefix {
@@ -859,9 +901,7 @@ fn collect_unknown_fields(
                 let next_depth = depth
                     .checked_add(1)
                     .ok_or(ProjectionError::SourceFieldLimit)?;
-                collect_unknown_fields(
-                    nested, mapping, catalog, path, unknown, visited, next_depth,
-                )?;
+                collect_unknown_fields(nested, mapping, catalog, scan, next_depth)?;
             }
         } else {
             let source_matches_schema = id.is_some_and(|inner_id| {
@@ -872,28 +912,28 @@ fn collect_unknown_fields(
             if !decision::source_is_additive(source_matches_schema) {
                 return Err(ProjectionError::KindMismatch);
             }
-            if unknown.len() == MAX_UNKNOWN_FIELDS {
+            if scan.unknown.len() == MAX_UNKNOWN_FIELDS {
                 return Err(ProjectionError::UnknownFieldLimit);
             }
-            let owned_path = copy_source_path(path)?;
-            unknown
+            let owned_path = copy_source_path(&scan.path)?;
+            scan.unknown
                 .try_reserve(1)
                 .map_err(|_| ProjectionError::Allocation)?;
             let catalog_known = decision::unmapped_source_decision(id.is_some_and(|inner_id| {
                 FieldId::new(inner_id).is_ok_and(|field| catalog.field_name(field).is_ok())
             }));
-            unknown.push(UnknownSourceField {
+            scan.unknown.push(UnknownSourceField {
                 path: owned_path,
                 catalog_known: catalog_known.catalog_known,
             });
         }
-        path.pop();
+        scan.path.pop();
     }
     Ok(())
 }
 
 fn validate_mapping(
-    catalog: Catalog<'_>,
+    catalog: &Catalog<'_>,
     schema: &KindSchema,
     kind: ServiceKind,
     mapping: &[MappingField],
@@ -936,9 +976,11 @@ fn snapshot_fingerprint(snapshot: &Snapshot<'_>) -> [u8; 32] {
 }
 
 fn map_record_error(error: RecordError) -> ProjectionError {
-    match error {
-        RecordError::Allocation => ProjectionError::Allocation,
-        RecordError::DuplicateKey { .. } => ProjectionError::DuplicateSourceField,
-        _ => ProjectionError::MalformedRecord,
+    if matches!(error, RecordError::Allocation) {
+        ProjectionError::Allocation
+    } else if matches!(error, RecordError::DuplicateKey { .. }) {
+        ProjectionError::DuplicateSourceField
+    } else {
+        ProjectionError::MalformedRecord
     }
 }

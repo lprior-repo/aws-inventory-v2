@@ -442,18 +442,19 @@ impl App {
         if matches!(self.view_mode, ViewMode::Investigation | ViewMode::Saved) {
             self.activate_workspace(cx);
         }
-        if let Some(worker) = &self.worker {
-            if let Err(error) = worker.invalidate_graph() {
-                if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
-                    table.graph_request_failed(cx, error);
-                }
-                return;
+        let Some(worker) = &self.worker else {
+            return;
+        };
+        if let Err(error) = worker.invalidate_graph() {
+            if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
+                table.graph_request_failed(cx, error);
             }
-            if !(self.explore_active()
-                || (self.view_mode == ViewMode::Graph && self.topology_graph().is_some()))
-            {
-                self.request_expansion(cx);
-            }
+            return;
+        }
+        if !(self.explore_active()
+            || (self.view_mode == ViewMode::Graph && self.topology_graph().is_some()))
+        {
+            self.request_expansion(cx);
         }
     }
 
@@ -484,16 +485,7 @@ impl App {
                 total,
                 has_more,
                 error,
-            } => {
-                let complete = error.is_none() && !has_more;
-                let finished = !has_more || error.is_some();
-                self.apply_snapshot(cx, counts, rows, total, has_more, error);
-                self.restore_location_selection(cx, finished);
-                self.request_more(cx);
-                if complete {
-                    self.start_pending_ontology(cx);
-                }
-            }
+            } => self.apply_snapshot(cx, (counts, rows, total, has_more), error),
             WorkerEvent::PortableRejected {
                 error,
                 preserve_view,
@@ -504,17 +496,7 @@ impl App {
                 }
                 self.sync_inventory_panels(cx);
                 if !preserve_view {
-                    self.fail_deployed_snapshot(cx, &error);
-                    self.sync_estate_map(cx);
-                    self.investigation_override = None;
-                    if let Some(mut panel) = self
-                        .ui
-                        .widget(cx, ids!(investigation_panel))
-                        .borrow_mut::<crate::investigate::InvestigationPanel>()
-                    {
-                        panel.clear_record(cx);
-                    }
-                    self.apply_graph_event(cx, crate::data::Graph::default(), Some(error));
+                    self.clear_rejected_snapshot(cx, error);
                 }
                 crate::chrome::sync_chrome(&self.ui, cx, self.expanded_tags.as_deref());
                 return;
@@ -525,35 +507,7 @@ impl App {
                 has_more,
                 error,
             } => {
-                let succeeded = error.is_none();
-                let complete = succeeded && !has_more;
-                let Some(selection_changed) = self
-                    .table(cx)
-                    .borrow_mut::<ResourceTable>()
-                    .and_then(|mut table| {
-                        let before = table.selected_key();
-                        table
-                            .apply_more(cx, &filter, rows, has_more, error)
-                            .then(|| before != table.selected_key())
-                    })
-                else {
-                    return;
-                };
-                self.sync_inventory_panels(cx);
-                if succeeded {
-                    self.request_more(cx);
-                }
-                if complete {
-                    self.start_pending_ontology(cx);
-                }
-                self.restore_location_selection(cx, !has_more || !succeeded);
-                if selection_changed {
-                    self.selection_changed_automatically(cx);
-                    self.refresh(cx);
-                } else {
-                    crate::chrome::sync_chrome(&self.ui, cx, self.expanded_tags.as_deref());
-                }
-                return;
+                return self.apply_page_more(cx, filter, rows, (has_more, error));
             }
             WorkerEvent::GraphStatus { error } => self.apply_worker_graph_status(cx, error),
             WorkerEvent::Graph { graph, error } => {
@@ -585,6 +539,58 @@ impl App {
             }
         }
         self.refresh(cx);
+    }
+
+    fn clear_rejected_snapshot(&mut self, cx: &mut Cx, error: String) {
+        self.fail_deployed_snapshot(cx, &error);
+        self.sync_estate_map(cx);
+        self.investigation_override = None;
+        if let Some(mut panel) = self
+            .ui
+            .widget(cx, ids!(investigation_panel))
+            .borrow_mut::<crate::investigate::InvestigationPanel>()
+        {
+            panel.clear_record(cx);
+        }
+        self.apply_graph_event(cx, crate::data::Graph::default(), Some(error));
+    }
+
+    fn apply_page_more(
+        &mut self,
+        cx: &mut Cx,
+        filter: Filter,
+        rows: Vec<crate::data::Row>,
+        page: (bool, Option<String>),
+    ) {
+        let (has_more, error) = page;
+        let succeeded = error.is_none();
+        let complete = succeeded && !has_more;
+        let Some(selection_changed) =
+            self.table(cx)
+                .borrow_mut::<ResourceTable>()
+                .and_then(|mut table| {
+                    let before = table.selected_key();
+                    table
+                        .apply_more(cx, &filter, rows, has_more, error)
+                        .then(|| before != table.selected_key())
+                })
+        else {
+            return;
+        };
+        self.sync_inventory_panels(cx);
+        if succeeded {
+            self.request_more(cx);
+        }
+        if complete {
+            self.start_pending_ontology(cx);
+        }
+        self.restore_location_selection(cx, !has_more || !succeeded);
+        if selection_changed {
+            self.selection_changed_automatically(cx);
+            self.refresh(cx);
+        } else {
+            crate::chrome::sync_chrome(&self.ui, cx, self.expanded_tags.as_deref());
+        }
     }
 
     fn apply_estate_event(
@@ -672,12 +678,12 @@ impl App {
     fn apply_snapshot(
         &mut self,
         cx: &mut Cx,
-        counts: crate::data::Counts,
-        rows: Vec<crate::data::Row>,
-        total: u64,
-        has_more: bool,
+        snapshot: (crate::data::Counts, Vec<crate::data::Row>, u64, bool),
         error: Option<String>,
     ) {
+        let (counts, rows, total, has_more) = snapshot;
+        let complete = error.is_none() && !has_more;
+        let finished = !has_more || error.is_some();
         self.retry_worker = error.is_some();
         if crate::data::deployed_only() {
             self.topology_worker
@@ -716,6 +722,11 @@ impl App {
                 self.refresh_explorer(cx);
                 self.request_expansion(cx);
             }
+        }
+        self.restore_location_selection(cx, finished);
+        self.request_more(cx);
+        if complete {
+            self.start_pending_ontology(cx);
         }
     }
 

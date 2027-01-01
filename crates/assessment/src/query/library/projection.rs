@@ -536,7 +536,7 @@ fn project_rows(
             None
         };
         if let Some(present_row) = published_row(safe, row) {
-            rows.push(scalar_row(present_row)?);
+            rows.push(scalar_row(&present_row)?);
         }
     }
     Ok(rows)
@@ -956,7 +956,7 @@ fn project_row<'a>(
     ))
 }
 
-fn scalar_row(projected: InventoryRow<'_>) -> Result<Vec<Scalar>, ProjectionError> {
+fn scalar_row(projected: &InventoryRow<'_>) -> Result<Vec<Scalar>, ProjectionError> {
     let mut row = Vec::new();
     row.try_reserve(8)?;
     row.push(Scalar::Text(projected.account_id.into()));

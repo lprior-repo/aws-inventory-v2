@@ -5,7 +5,7 @@ use super::{
     purpose_value, review_value, routing, row_policy, scope, selection, tag_endpoint, tags,
 };
 use crate::runtime_catalog::ServiceIndex;
-use crate::runtime_catalog::selection as runtime_selection;
+use crate::runtime_catalog::selection::target as resolve_item_target;
 
 pub(super) fn encode_plan(
     review: &crate::overlay::ReviewedService,
@@ -30,11 +30,18 @@ fn extensions(
 ) -> Result<impl Iterator<Item = (u32, Value)>, RuntimeCatalogCompileError> {
     let overlay = callable.plan();
     let tags = tags::compile(prepared.service, prepared.operation, overlay)?;
-    let routing = routing(callable, context, prepared)?;
+    let policy_ctx = row_policy::RowPolicyCompileCtx {
+        service: &prepared.service,
+        operation: &prepared.operation,
+        items: overlay.items.as_ref(),
+        checked: context.checked,
+        services: context.services,
+    };
+    let routing = routing::compile(&policy_ctx, overlay)?;
     let capabilities = capabilities::compile(prepared.service, prepared.operation, overlay)?;
     let discovery = discovery(callable, context)?;
     let map_exclusions = map_exclusions(prepared, overlay)?;
-    let row_policy = row_policy(callable, context, prepared)?;
+    let row_policy = row_policy::compile(&policy_ctx, &overlay.row_policy, callable.service())?;
     let emissions = emissions(callable, context, prepared)?;
     let skips = (!overlay.skip.is_empty()).then(|| {
         (
@@ -137,12 +144,12 @@ fn should_emit_work(
     if expansions.next().is_some() {
         return Ok(false);
     }
-    let binding = expansion_binding(prepared.service, expansion)?;
+    let binding = expansion_binding(&prepared.service, expansion)?;
     Ok(crate::overlay::infer_work_only(true, &[binding]))
 }
 
 fn expansion_binding(
-    service: inventory_core::catalog::Service<'_>,
+    service: &inventory_core::catalog::Service<'_>,
     expansion: &CallableOperation,
 ) -> Result<crate::overlay::ExpansionBinding, RuntimeCatalogCompileError> {
     let selector = expansion.plan().items.as_ref();
@@ -150,7 +157,7 @@ fn expansion_binding(
         return Ok(unproven_expansion_binding());
     };
     let operation = find_operation(service, expansion.operation())?;
-    let target = resolve_item_target(service, operation.output()?, Some(present_selector))?;
+    let target = resolve_item_target(*service, operation.output()?, Some(present_selector))?;
     let output_kind = match present_selector {
         crate::overlay::ItemSelector::Explicit { kind, .. } => *kind,
         crate::overlay::ItemSelector::Root
@@ -167,7 +174,7 @@ fn unproven_expansion_binding() -> crate::overlay::ExpansionBinding {
 }
 
 fn find_operation<'a>(
-    service: inventory_core::catalog::Service<'a>,
+    service: &inventory_core::catalog::Service<'a>,
     name: &str,
 ) -> Result<inventory_core::catalog::Operation<'a>, RuntimeCatalogCompileError> {
     service
@@ -186,16 +193,8 @@ fn find_operation<'a>(
         .ok_or_else(|| RuntimeCatalogCompileError::path(name))
 }
 
-fn resolve_item_target(
-    service: inventory_core::catalog::Service<'_>,
-    output: inventory_core::catalog::Target,
-    selector: Option<&crate::overlay::ItemSelector>,
-) -> Result<inventory_core::catalog::Target, RuntimeCatalogCompileError> {
-    runtime_selection::target(service, output, selector)
-}
-
 fn modeled_selection_kind(
-    service: inventory_core::catalog::Service<'_>,
+    service: &inventory_core::catalog::Service<'_>,
     target: inventory_core::catalog::Target,
 ) -> Result<crate::overlay::SelectionKind, RuntimeCatalogCompileError> {
     let kind = match target {
@@ -387,37 +386,6 @@ fn binding_references(binding: &Binding, service: &str, operation: &str) -> bool
         } => name.as_str() == operation,
         Binding::Account | Binding::AccountList | Binding::Region | Binding::RegionList => false,
     }
-}
-
-fn routing(
-    callable: &CallableOperation,
-    context: &PlanContext<'_, '_>,
-    prepared: &PreparedPlan<'_, '_>,
-) -> Result<impl IntoIterator<Item = (u32, Value)>, RuntimeCatalogCompileError> {
-    routing::compile(
-        prepared.service,
-        prepared.operation,
-        callable.plan(),
-        context.checked,
-        context.services,
-    )
-}
-
-fn row_policy(
-    callable: &CallableOperation,
-    context: &PlanContext<'_, '_>,
-    prepared: &PreparedPlan<'_, '_>,
-) -> Result<impl IntoIterator<Item = (u32, Value)>, RuntimeCatalogCompileError> {
-    let overlay = callable.plan();
-    row_policy::compile(
-        prepared.service,
-        prepared.operation,
-        &overlay.row_policy,
-        overlay.items.as_ref(),
-        context.checked,
-        callable.service(),
-        context.services,
-    )
 }
 
 fn head(

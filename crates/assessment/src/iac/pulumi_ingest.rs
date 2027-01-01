@@ -212,7 +212,7 @@ pub fn ingest_pulumi_export<'artifact, 'source, 'inventory>(
     };
     match artifact {
         Some(present_evidence) => {
-            match ingest_supplied_artifact(present_evidence, graph, provider_scopes) {
+            match ingest_supplied_artifact(&present_evidence, graph, provider_scopes) {
                 Ok(import) => publish_import(import),
                 Err(error) => failed_import(
                     classify_delivery(supplied, read_succeeded, false, false),
@@ -254,7 +254,7 @@ fn publish_import<'artifact, 'source, 'inventory>(
 }
 
 fn ingest_supplied_artifact<'artifact, 'source, 'inventory>(
-    evidence: PulumiArtifactEvidence<'artifact, 'source>,
+    evidence: &PulumiArtifactEvidence<'artifact, 'source>,
     graph: &CanonicalGraph<'inventory>,
     provider_scopes: &[PulumiProviderScope<'_>],
 ) -> Result<PulumiImport<'artifact, 'source, 'inventory>, PulumiIngestError> {

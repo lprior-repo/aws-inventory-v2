@@ -195,7 +195,7 @@ pub fn price_networking_fixed<'index>(
     let mut fixed_total = Money::new(0, query.currency);
     for component in NetworkingComponent::ALL {
         let spec = component_spec(&query.components, component)?;
-        match resolve_fixed_rate(index, &query, spec) {
+        match resolve_fixed_rate(index, &query, &spec) {
             Ok(resolved) => {
                 let charge = price_component(resolved, resources, component, query.currency)?;
                 fixed_total = fixed_total.checked_add(charge.amount())?;
@@ -207,7 +207,7 @@ pub fn price_networking_fixed<'index>(
             Err(error) => return Err(NetworkingPriceError::Resolution(error)),
         }
     }
-    let variable = price_variable(index, &query, bytes_spec, variable_bytes)?;
+    let variable = price_variable(index, &query, bytes_spec, &variable_bytes)?;
     Ok(NetworkingFixedPrice {
         source: index,
         charges,
@@ -261,7 +261,7 @@ fn component_spec<'spec>(
 fn resolve_fixed_rate<'index, 'query>(
     index: &'index PriceIndex,
     query: &NetworkingFixedQuery<'query>,
-    spec: ComponentRateSpec<'query>,
+    spec: &ComponentRateSpec<'query>,
 ) -> Result<&'index IndexedRate, ItemRateError> {
     let candidates = [RateCandidate {
         sku: spec.sku,
@@ -349,7 +349,7 @@ fn price_variable(
     index: &PriceIndex,
     query: &NetworkingFixedQuery<'_>,
     bytes_spec: Option<BytesRateSpec<'_>>,
-    variable_bytes: Option<DecimalScaled>,
+    variable_bytes: &Option<DecimalScaled>,
 ) -> Result<VariableTraffic, NetworkingPriceError> {
     let bytes = match decision::traffic_evidence(variable_bytes.map(|bytes| bytes.scaled_units())) {
         decision::TrafficEvidence::Unknown => return Ok(VariableTraffic::Unknown),

@@ -55,13 +55,13 @@ fn parse_options(value: &str) -> Result<PgConnectOptions, StoreError> {
             .map(|v| v.parse::<IpAddr>().map_err(|_| INVALID))
             .transpose()?,
     };
-    validate_transport(&options, override_address)?;
+    validate_transport(&options, &override_address)?;
     Ok(options)
 }
 
 fn validate_transport(
     options: &PgConnectOptions,
-    override_address: Option<IpAddr>,
+    override_address: &Option<IpAddr>,
 ) -> Result<(), StoreError> {
     let host = options.get_host();
     if options.get_socket().is_some()

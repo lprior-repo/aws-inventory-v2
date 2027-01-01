@@ -1,5 +1,8 @@
 #[cfg(not(inventory_verus))]
-use crate::evidence::fact::EvidenceReference;
+use crate::evidence::{
+    fact::EvidenceReference,
+    view::{AssessmentView, FindingView},
+};
 #[cfg(not(inventory_verus))]
 use crate::waste::live_consumer::hash_option_i128;
 #[cfg(not(inventory_verus))]
@@ -90,95 +93,64 @@ impl Eq for HygieneRecommendation<'_> {}
 
 #[cfg(not(inventory_verus))]
 fn current_recommendations<'view>(
-    view: &'view crate::evidence::view::AssessmentView<'view>,
-    rows: &[(
-        CheckId,
-        crate::evidence::view::FindingView<'view>,
-        DynamoDbEvidence,
-    )],
+    view: &'view AssessmentView<'view>,
+    rows: &[(CheckId, FindingView<'view>, DynamoDbEvidence)],
     policy: Policy,
 ) -> Vec<HygieneRecommendation<'view>> {
-    let invalid_decision = rows.iter().any(|(check, _, evidence)| {
-        !matches!(
-            classify(*check, *evidence, policy),
-            Classification::ReviewReplica | Classification::ReviewStream
-        )
-    });
-    let conflicting_duplicate =
-        rows.iter()
-            .enumerate()
-            .any(|(index, (check, finding, evidence))| {
-                rows.iter().skip(index.saturating_add(1)).any(
-                    |(other_check, other_finding, other_evidence)| {
-                        other_check == check
-                            && other_finding.resource() == finding.resource()
-                            && other_finding.stable_id() == finding.stable_id()
-                            && other_finding
-                                .finding()
-                                .selected_provenance()
-                                .evidence_reference()
-                                == finding.finding().selected_provenance().evidence_reference()
-                            && other_finding.finding().period() == finding.finding().period()
-                            && other_evidence != evidence
-                    },
-                )
+    let same_binding = |left: &FindingView<'_>, right: &FindingView<'_>| {
+        let a = left.finding();
+        let b = right.finding();
+        left.resource() == right.resource()
+            && left.stable_id() == right.stable_id()
+            && a.selected_provenance().evidence_reference()
+                == b.selected_provenance().evidence_reference()
+            && a.period() == b.period()
+    };
+    let unique_current = |check: CheckId, finding: &FindingView<'view>| {
+        let rule = check.as_str().as_bytes();
+        let mut matches = view.sections().iter().flat_map(|section| {
+            let linked = section.source_links().iter().any(|link| {
+                link.resource() == finding.resource()
+                    && link.evidence_source() == finding.finding().evidence_source()
             });
-    if invalid_decision || conflicting_duplicate {
-        return Vec::new();
-    }
+            section.findings().iter().copied().filter(move |candidate| {
+                linked
+                    && candidate.finding().rule_id() == rule
+                    && candidate.resource() == finding.resource()
+                    && candidate.finding() == finding.finding()
+            })
+        });
+        let current = matches.next()?;
+        matches.next().is_none().then_some(current)
+    };
     let mut out = Vec::new();
-    for (check, finding, evidence) in rows {
+    for (index, (check, finding, evidence)) in rows.iter().enumerate() {
+        let decision = classify(*check, *evidence, policy);
+        let mut remaining = rows.iter().skip(index.saturating_add(1));
+        if matches!(
+            decision,
+            Classification::NotEligible | Classification::NotAssessed(_)
+        ) || remaining.any(|(other, candidate, data)| {
+            other == check && same_binding(candidate, finding) && data != evidence
+        }) {
+            return Vec::new();
+        }
         let expected_kind = match check {
             CheckId::StaleGlobalReplica => "AWS::DynamoDB::GlobalTable",
             CheckId::UnconsumedStreamRetention => "AWS::DynamoDB::Table",
         };
         if finding.resource().kind.as_str() != expected_kind
             || finding.finding().evidence_source() != DYNAMODB_EVIDENCE_SOURCE
+            || finding.amount_basis() != crate::evidence::fact::AmountBasis::Absent
+            || out.iter().any(|existing: &HygieneRecommendation<'_>| {
+                existing.check == *check && same_binding(&existing.finding, finding)
+            })
         {
             continue;
         }
-        if finding.amount_basis() != crate::evidence::fact::AmountBasis::Absent {
-            continue;
-        }
-        let decision = classify(*check, *evidence, policy);
-        if !matches!(
-            decision,
-            Classification::ReviewReplica | Classification::ReviewStream
-        ) {
-            continue;
-        }
-        let rule = check.as_str().as_bytes();
-        let mut matches = view.sections().iter().flat_map(|section| {
-            section.findings().iter().copied().filter(move |candidate| {
-                candidate.finding().rule_id() == rule
-                    && candidate.resource() == finding.resource()
-                    && candidate.finding() == finding.finding()
-                    && section.source_links().iter().any(|link| {
-                        link.resource() == candidate.resource()
-                            && link.evidence_source() == candidate.finding().evidence_source()
-                    })
-            })
-        });
-        let Some(current) = matches.next() else {
+        let Some(current) = unique_current(*check, finding) else {
             continue;
         };
-        if matches.next().is_some() {
-            continue;
-        }
-        if out.iter().any(|existing: &HygieneRecommendation<'_>| {
-            existing.check == *check
-                && existing.finding.resource() == finding.resource()
-                && existing.finding.stable_id() == finding.stable_id()
-                && existing
-                    .finding
-                    .finding()
-                    .selected_provenance()
-                    .evidence_reference()
-                    == finding.finding().selected_provenance().evidence_reference()
-                && existing.finding.finding().period() == finding.finding().period()
-        }) {
-            continue;
-        }
         out.push(HygieneRecommendation {
             check: *check,
             finding: current,

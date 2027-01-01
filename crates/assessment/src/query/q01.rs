@@ -178,26 +178,100 @@ pub fn query<'a>(
     limit: usize,
     cancel: &CancellationToken,
 ) -> Result<Relation<'a>, RelationError> {
+    let partition = validate_request(snapshot, catalog, &scope, (after.as_ref(), limit), cancel)?;
+    let mut input = prepare_inventory(snapshot, &scope, cancel)?;
+    let mut relation = Relation {
+        scope,
+        as_of_ms: snapshot.finished_at_ms(),
+        coverage: input.coverage,
+        resources: crate::try_vec_exact(limit.min(input.count), QueryError::Allocation)?,
+        tags: Vec::new(),
+        provenance: Vec::new(),
+        next: None,
+    };
+    let mut has_more = false;
+
+    for _ in 0..input.count {
+        if cancel.is_cancelled() {
+            return Err(RelationError::Cancelled);
+        }
+        let row = read_inventory_record(&mut input.decoder, partition)?;
+        let key = row.key;
+        if !scope_matches(&scope, row.account, row.region)
+            || after.is_some_and(|cursor| key <= cursor_key(&cursor, partition))
+        {
+            continue;
+        }
+        if relation.resources.len() == limit {
+            has_more = true;
+            continue;
+        }
+        append_resource(&mut relation, &input, catalog, &row)?;
+    }
+    if matches!(input.shape, Some(3)) {
+        input
+            .decoder
+            .skip()
+            .map_err(|_| QueryError::MalformedSnapshot)?;
+    }
+    if input.decoder.position() != input.byte_len {
+        return Err(QueryError::MalformedSnapshot.into());
+    }
+    relation.next = has_more
+        .then(|| relation.resources.last().map(|resource| resource.identity))
+        .flatten();
+    if cancel.is_cancelled() {
+        return Err(RelationError::Cancelled);
+    }
+    Ok(relation)
+}
+
+fn validate_request(
+    snapshot: &Snapshot<'_>,
+    catalog: &RuntimeCatalog<'_>,
+    scope: &Scope<'_>,
+    (after, limit): (Option<&ResourceIdentity<'_>>, usize),
+    cancel: &CancellationToken,
+) -> Result<Partition, RelationError> {
     if cancel.is_cancelled() {
         return Err(RelationError::Cancelled);
     }
     if snapshot.identity().catalog_digest != catalog.source_digest() {
         return Err(QueryError::CatalogMismatch.into());
     }
-    validate_scope(snapshot, &scope)?;
+    validate_scope(snapshot, scope)?;
     if !decision::page_limit_is_admitted(limit) {
         return Err(QueryError::InvalidLimit.into());
     }
     let partition = snapshot.identity().partition;
     if let Some(cursor) = after {
         validate_identity(cursor, partition)?;
-        if !scope_matches(scope, cursor.account, cursor.region)
-            || !cursor_after_scope(scope, cursor)
-        {
+        if !scope_matches(scope, cursor.account, cursor.region) {
             return Err(QueryError::InvalidScope.into());
         }
     }
 
+    Ok(partition)
+}
+
+struct InventoryInput<'a> {
+    decoder: minicbor::Decoder<'a>,
+    shape: Option<u64>,
+    byte_len: usize,
+    records_complete: bool,
+    coverage: ScopeCoverageState,
+    count: usize,
+    as_of: u64,
+    histories: Vec<HistoryEvidence<'a>>,
+    tag_histories: Vec<TagEvidence<'a>>,
+}
+
+fn prepare_inventory<'a>(
+    snapshot: &'a Snapshot<'_>,
+    scope: &Scope<'_>,
+    cancel: &CancellationToken,
+) -> Result<InventoryInput<'a>, RelationError> {
+    let partition = snapshot.identity().partition;
     let records = snapshot
         .section(SectionKind::Records)
         .ok_or(QueryError::MalformedSnapshot)?;
@@ -233,154 +307,143 @@ pub fn query<'a>(
     let sweep =
         SweepSnapshot::decode(sweep_section.bytes).map_err(|_| QueryError::MalformedSnapshot)?;
     let coverage = scope_coverage(&sweep, scope, records_complete);
-    let count = decoder
+    let encoded_count = decoder
         .array()
         .map_err(|_| QueryError::MalformedSnapshot)?
-        .and_then(|count| usize::try_from(count).ok())
-        .filter(|count| *count <= MAX_RESOURCES)
         .ok_or(QueryError::ResourceLimit)?;
-    if u32::try_from(count).ok() != Some(records.frame.count) {
+    let count = usize::try_from(encoded_count).map_err(|_| QueryError::ResourceLimit)?;
+    if count > MAX_RESOURCES {
+        return Err(QueryError::ResourceLimit.into());
+    }
+    if u32::try_from(count) != Ok(records.frame.count) {
         return Err(QueryError::MalformedSnapshot.into());
     }
     let as_of =
         u64::try_from(snapshot.finished_at_ms()).map_err(|_| QueryError::MalformedSnapshot)?;
-    let mut resources = crate::try_vec_exact(limit.min(count), QueryError::Allocation)?;
-    let mut tags = Vec::new();
-    let mut provenance = Vec::new();
-    let mut has_more = false;
+    Ok(InventoryInput {
+        decoder,
+        shape,
+        byte_len: records.bytes.len(),
+        records_complete,
+        coverage,
+        count,
+        as_of,
+        histories,
+        tag_histories,
+    })
+}
 
-    for _ in 0..count {
-        if cancel.is_cancelled() {
-            return Err(RelationError::Cancelled);
-        }
-        let row = read_inventory_record(&mut decoder, partition)?;
-        let key = row.key;
-        if !scope_matches(scope, row.account, row.region)
-            || after.is_some_and(|cursor| key <= cursor_key(cursor, partition))
+fn append_resource<'a>(
+    relation: &mut Relation<'a>,
+    input: &InventoryInput<'a>,
+    catalog: &'a RuntimeCatalog<'_>,
+    row: &InventoryRecord<'a>,
+) -> Result<(), RelationError> {
+    let key = row.key;
+    let schema = schema_for(catalog, row.kind);
+    let kind = decision::kind_state(
+        schema.map(|inner_schema| inner_schema.kind().as_str()),
+        row.kind,
+    );
+    let identity = decision::resource_identity(row.account, row.region, kind, row.id);
+    let history = find_history(&input.histories, &key);
+    let valid_history = match history.filter(|inner_history| {
+        inner_history.identity.first_seen() <= input.as_of
+            && inner_history.identity.last_changed() <= input.as_of
+    }) {
+        Some(present_history)
+            if observation_hash_matches(row.record, present_history.identity.content_hash())? =>
         {
-            continue;
-        }
-        if resources.len() == limit {
-            has_more = true;
-            continue;
-        }
-        let schema = schema_for(catalog, row.kind);
-        let kind = decision::kind_state(
-            schema.map(|inner_schema| inner_schema.kind().as_str()),
-            row.kind,
-        );
-        let identity = decision::resource_identity(row.account, row.region, kind, row.id);
-        let history = find_history(&histories, &key);
-        let valid_history = match history.filter(|inner_history| {
-            inner_history.identity.first_seen() <= as_of
-                && inner_history.identity.last_changed() <= as_of
-        }) {
             Some(present_history)
-                if observation_hash_matches(
-                    row.record,
-                    present_history.identity.content_hash(),
-                )? =>
-            {
-                Some(present_history)
-            }
-            _ => None,
-        };
-        let tag_history = find_tag_history(&tag_histories, &key)
-            .filter(|item_history| item_history.observed_at_ms() <= snapshot.finished_at_ms());
-        let name = match (schema, valid_name_path(catalog, row.kind)) {
-            (Some(_), Some(path)) => record_name(row.record, path)?,
-            _ => None,
-        };
-        let tag_start = tags.len();
-        if let Some(present_history) = tag_history {
-            if present_history.tags().len() > MAX_TAGS_PER_RESOURCE {
-                return Err(QueryError::TagLimit.into());
-            }
-            tags.try_reserve_exact(present_history.tags().len())
-                .map_err(|_| QueryError::Allocation)?;
-            tags.extend(present_history.tags().iter().map(|tag| Tag {
-                key: tag.key,
-                value: tag.value,
-            }));
         }
-        let tag_end = tags.len();
-        let provenance_start = provenance.len();
-        if let Some(present_history) = valid_history {
-            provenance
-                .try_reserve(1)
-                .map_err(|_| QueryError::Allocation)?;
-            provenance.push(Provenance::ObservationHistory {
-                source: present_history.identity.provenance(),
-                content_hash: present_history.identity.content_hash(),
-                first_seen: present_history.identity.first_seen(),
-                last_changed: present_history.identity.last_changed(),
-            });
+        _ => None,
+    };
+    let tag_history = find_tag_history(&input.tag_histories, &key)
+        .filter(|item_history| item_history.observed_at_ms() <= relation.as_of_ms);
+    let name = match (schema, valid_name_path(catalog, row.kind)) {
+        (Some(_), Some(path)) => record_name(row.record, path)?,
+        _ => None,
+    };
+    let (tag_range, provenance_range) = append_evidence(relation, valid_history, tag_history)?;
+    let confidence = decision::confidence_for(
+        matches!(kind, KindState::Unknown(_)),
+        input.records_complete,
+        valid_history.is_some(),
+    );
+    relation.resources.push(ResourceRow {
+        identity,
+        key,
+        scope: Scope {
+            partition: key.partition().as_str(),
+            account: Some(row.account),
+            region: Some(row.region),
+        },
+        display_name: name,
+        schema,
+        record: row.record,
+        confidence,
+        tag_range,
+        tag_coverage: tag_history.map(TagHistory::coverage),
+        tag_source: tag_history.map(TagHistory::source),
+        tag_observed_at_ms: tag_history.map(TagHistory::observed_at_ms),
+        tag_last_complete_at_ms: tag_history.and_then(TagHistory::last_complete_at_ms),
+        provenance_range,
+    });
+    Ok(())
+}
+
+fn append_evidence<'a>(
+    relation: &mut Relation<'a>,
+    valid_history: Option<&HistoryEvidence<'a>>,
+    tag_history: Option<&TagHistory<'a>>,
+) -> Result<(Range<usize>, Range<usize>), RelationError> {
+    let tags = &mut relation.tags;
+    let provenance = &mut relation.provenance;
+    let tag_start = tags.len();
+    if let Some(present_history) = tag_history {
+        if present_history.tags().len() > MAX_TAGS_PER_RESOURCE {
+            return Err(QueryError::TagLimit.into());
         }
-        if let Some(present_history) = tag_history {
-            provenance
-                .try_reserve(1)
-                .map_err(|_| QueryError::Allocation)?;
-            provenance.push(Provenance::TagHistory {
-                source: present_history.source(),
-                coverage: present_history.coverage(),
-                observed_at_ms: present_history.observed_at_ms(),
-                last_complete_at_ms: present_history.last_complete_at_ms(),
-            });
-        }
-        if provenance.len().saturating_sub(provenance_start) > MAX_PROVENANCE {
-            return Err(QueryError::ProvenanceLimit.into());
-        }
-        let confidence = decision::confidence_for(
-            matches!(kind, KindState::Unknown(_)),
-            records_complete,
-            valid_history.is_some(),
-        );
-        resources.push(ResourceRow {
-            identity,
-            key,
-            scope: Scope {
-                partition: snapshot.identity().partition.as_str(),
-                account: Some(row.account),
-                region: Some(row.region),
-            },
-            display_name: name,
-            schema,
-            record: row.record,
-            confidence,
-            tag_range: tag_start..tag_end,
-            tag_coverage: tag_history.map(TagHistory::coverage),
-            tag_source: tag_history.map(TagHistory::source),
-            tag_observed_at_ms: tag_history.map(TagHistory::observed_at_ms),
-            tag_last_complete_at_ms: tag_history.and_then(TagHistory::last_complete_at_ms),
-            provenance_range: provenance_start..provenance.len(),
+        tags.try_reserve_exact(present_history.tags().len())
+            .map_err(|_| QueryError::Allocation)?;
+        tags.extend(present_history.tags().iter().map(|tag| Tag {
+            key: tag.key,
+            value: tag.value,
+        }));
+    }
+    let tag_end = tags.len();
+    let provenance_start = provenance.len();
+    if let Some(present_history) = valid_history {
+        provenance
+            .try_reserve(1)
+            .map_err(|_| QueryError::Allocation)?;
+        provenance.push(Provenance::ObservationHistory {
+            source: present_history.identity.provenance(),
+            content_hash: present_history.identity.content_hash(),
+            first_seen: present_history.identity.first_seen(),
+            last_changed: present_history.identity.last_changed(),
         });
     }
-    if matches!(shape, Some(3)) {
-        decoder.skip().map_err(|_| QueryError::MalformedSnapshot)?;
+    if let Some(present_history) = tag_history {
+        provenance
+            .try_reserve(1)
+            .map_err(|_| QueryError::Allocation)?;
+        provenance.push(Provenance::TagHistory {
+            source: present_history.source(),
+            coverage: present_history.coverage(),
+            observed_at_ms: present_history.observed_at_ms(),
+            last_complete_at_ms: present_history.last_complete_at_ms(),
+        });
     }
-    if decoder.position() != records.bytes.len() {
-        return Err(QueryError::MalformedSnapshot.into());
+    if provenance.len().saturating_sub(provenance_start) > MAX_PROVENANCE {
+        return Err(QueryError::ProvenanceLimit.into());
     }
-    let next = has_more
-        .then(|| resources.last().map(|resource| resource.identity))
-        .flatten();
-    if cancel.is_cancelled() {
-        return Err(RelationError::Cancelled);
-    }
-    Ok(Relation {
-        scope,
-        as_of_ms: snapshot.finished_at_ms(),
-        coverage,
-        resources,
-        tags,
-        provenance,
-        next,
-    })
+    Ok((tag_start..tag_end, provenance_start..provenance.len()))
 }
 
 fn scope_coverage(
     sweep: &SweepSnapshot,
-    scope: Scope<'_>,
+    scope: &Scope<'_>,
     records_complete: bool,
 ) -> ScopeCoverageState {
     let identity = sweep.identity();
@@ -451,7 +514,7 @@ fn validate_scope(snapshot: &Snapshot<'_>, scope: &Scope<'_>) -> Result<(), Quer
 }
 
 fn validate_identity(
-    identity: ResourceIdentity<'_>,
+    identity: &ResourceIdentity<'_>,
     partition: Partition,
 ) -> Result<(), QueryError> {
     let kind = match identity.kind {
@@ -475,19 +538,12 @@ fn region_valid(partition: Partition, region: &str) -> bool {
             && !region.starts_with("eusc-"))
 }
 
-fn scope_matches(scope: Scope<'_>, account: &str, region: &str) -> bool {
+fn scope_matches(scope: &Scope<'_>, account: &str, region: &str) -> bool {
     scope.account.is_none_or(|expected| expected == account)
         && scope.region.is_none_or(|expected| expected == region)
 }
 
-fn cursor_after_scope(scope: Scope<'_>, cursor: ResourceIdentity<'_>) -> bool {
-    scope
-        .account
-        .is_none_or(|account| account == cursor.account)
-        && scope.region.is_none_or(|region| region == cursor.region)
-}
-
-fn cursor_key(cursor: ResourceIdentity<'_>, partition: Partition) -> ResourceKeyRef<'_> {
+fn cursor_key<'a>(cursor: &ResourceIdentity<'a>, partition: Partition) -> ResourceKeyRef<'a> {
     let kind = match cursor.kind {
         KindState::Known(kind) | KindState::Unknown(kind) => kind,
     };
@@ -501,18 +557,19 @@ fn cursor_key(cursor: ResourceIdentity<'_>, partition: Partition) -> ResourceKey
 }
 
 fn observation_hash_matches(record: &[u8], expected: &[u8; 32]) -> Result<bool, QueryError> {
-    let map = MapRef::from_bytes_bounded(record).map_err(map_record_error)?;
-    let resolved_record = Record::from_map_ref(map).map_err(map_record_error)?;
+    let map = MapRef::from_bytes_bounded(record).map_err(|error| map_record_error(&error))?;
+    let resolved_record = Record::from_map_ref(map).map_err(|error| map_record_error(&error))?;
     let hash = resolved_record
         .content_hash(&Exclusions::none())
-        .map_err(map_record_error)?;
+        .map_err(|error| map_record_error(&error))?;
     Ok(hash.as_bytes() == expected)
 }
 
-fn map_record_error(error: RecordError) -> QueryError {
-    match error {
-        RecordError::Allocation => QueryError::Allocation,
-        _ => QueryError::MalformedSnapshot,
+fn map_record_error(error: &RecordError) -> QueryError {
+    if matches!(error, RecordError::Allocation) {
+        QueryError::Allocation
+    } else {
+        QueryError::MalformedSnapshot
     }
 }
 
@@ -730,28 +787,27 @@ fn read_inventory_record<'a>(
         .map_err(|_| QueryError::MalformedSnapshot)?;
     let record = decoder.bytes().map_err(|_| QueryError::MalformedSnapshot)?;
     MapRef::from_bytes_bounded(record).map_err(|_| QueryError::MalformedSnapshot)?;
-    match decoder
+    let context_type = decoder
         .datatype()
-        .map_err(|_| QueryError::MalformedSnapshot)?
-    {
-        minicbor::data::Type::Null => decoder.null().map_err(|_| QueryError::MalformedSnapshot)?,
-        minicbor::data::Type::Bytes => {
+        .map_err(|_| QueryError::MalformedSnapshot)?;
+    if context_type == minicbor::data::Type::Null {
+        decoder.null().map_err(|_| QueryError::MalformedSnapshot)?;
+    } else if context_type == minicbor::data::Type::Bytes {
+        let bytes = decoder.bytes().map_err(|_| QueryError::MalformedSnapshot)?;
+        MapRef::from_bytes_bounded(bytes).map_err(|_| QueryError::MalformedSnapshot)?;
+    } else if context_type == minicbor::data::Type::Array {
+        let count = decoder
+            .array()
+            .map_err(|_| QueryError::MalformedSnapshot)?
+            .and_then(|count| usize::try_from(count).ok())
+            .filter(|count| *count != 1 && *count <= crate::snapshot::s05::MAX_BOUND_CONTEXTS)
+            .ok_or(QueryError::MalformedSnapshot)?;
+        for _ in 0..count {
             let bytes = decoder.bytes().map_err(|_| QueryError::MalformedSnapshot)?;
             MapRef::from_bytes_bounded(bytes).map_err(|_| QueryError::MalformedSnapshot)?;
         }
-        minicbor::data::Type::Array => {
-            let count = decoder
-                .array()
-                .map_err(|_| QueryError::MalformedSnapshot)?
-                .and_then(|count| usize::try_from(count).ok())
-                .filter(|count| *count != 1 && *count <= crate::snapshot::s05::MAX_BOUND_CONTEXTS)
-                .ok_or(QueryError::MalformedSnapshot)?;
-            for _ in 0..count {
-                let bytes = decoder.bytes().map_err(|_| QueryError::MalformedSnapshot)?;
-                MapRef::from_bytes_bounded(bytes).map_err(|_| QueryError::MalformedSnapshot)?;
-            }
-        }
-        _ => return Err(QueryError::MalformedSnapshot),
+    } else {
+        return Err(QueryError::MalformedSnapshot);
     }
     Ok(InventoryRecord {
         account,

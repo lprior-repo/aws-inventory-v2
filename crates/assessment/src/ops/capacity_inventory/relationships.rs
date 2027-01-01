@@ -191,7 +191,7 @@ fn append_membership_or_unresolved(
         {
             issues.push(total_issue(&resource.key, resource.unit));
         }
-        append_verified_membership(resource, edge, direction, memberships, unresolved, issues)?;
+        append_verified_membership(resource, &edge, direction, memberships, unresolved, issues)?;
     } else {
         append_unresolved_claim(resource, outcome, unresolved, issues);
     }
@@ -200,7 +200,7 @@ fn append_membership_or_unresolved(
 
 fn append_verified_membership(
     resource: &CapacityResource,
-    edge: EvidenceEdge<'_>,
+    edge: &EvidenceEdge<'_>,
     direction: CapacityDirection,
     memberships: &mut Vec<Membership>,
     unresolved: &mut Vec<UnresolvedCapacity>,

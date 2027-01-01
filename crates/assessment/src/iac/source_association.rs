@@ -228,9 +228,12 @@ pub fn visit_terraform_associations<'artifact, 'source>(
     visit: impl FnMut(DeclarationAssociation<'_, 'artifact, 'source, TfResource>),
 ) -> Result<(), TfStateError> {
     visit_terraform_associations_with_kind(
-        artifact_file,
-        repository,
-        revision,
+        artifact_file.bytes,
+        &SourceKey {
+            repository,
+            revision,
+            path: artifact_file.path,
+        },
         SourceKind::Terraform,
         provenance,
         visit,
@@ -245,9 +248,12 @@ pub fn visit_opentofu_associations<'artifact, 'source>(
     visit: impl FnMut(DeclarationAssociation<'_, 'artifact, 'source, TfResource>),
 ) -> Result<(), TfStateError> {
     visit_terraform_associations_with_kind(
-        artifact_file,
-        repository,
-        revision,
+        artifact_file.bytes,
+        &SourceKey {
+            repository,
+            revision,
+            path: artifact_file.path,
+        },
         SourceKind::OpenTofu,
         provenance,
         visit,
@@ -255,21 +261,15 @@ pub fn visit_opentofu_associations<'artifact, 'source>(
 }
 
 fn visit_terraform_associations_with_kind<'artifact, 'source>(
-    artifact_file: ArtifactFile<'artifact>,
-    repository: &'artifact str,
-    revision: &'artifact str,
+    bytes: &[u8],
+    artifact_key: &SourceKey<'artifact>,
     kind: SourceKind,
     provenance: Option<&SourceProvenance<'source>>,
     mut visit: impl FnMut(DeclarationAssociation<'_, 'artifact, 'source, TfResource>),
 ) -> Result<(), TfStateError> {
-    let captured = TfCapturedState::parse(artifact_file.bytes)?;
-    let artifact_key = SourceKey {
-        repository,
-        revision,
-        path: artifact_file.path,
-    };
+    let captured = TfCapturedState::parse(bytes)?;
     for declaration in captured.state().resources() {
-        let artifact = ArtifactDeclaration::bind(declaration, artifact_key, kind);
+        let artifact = ArtifactDeclaration::bind(declaration, *artifact_key, kind);
         visit(associate_artifact(artifact, provenance));
     }
     Ok(())

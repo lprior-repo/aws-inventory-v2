@@ -55,9 +55,7 @@ impl MatchEvent for App {
         }
         if self.view_mode == ViewMode::Graph && self.topology_graph().is_none() {
             if self.ui.button(cx, ids!(map_back)).clicked(actions) {
-                if !self.graph_back(cx) {
-                    self.set_view_mode(cx, ViewMode::Table);
-                }
+                self.leave_map(cx);
                 return;
             }
             let direction = self.ui.select(cx, ids!(map_direction)).changed(actions);
@@ -275,11 +273,12 @@ impl App {
             self.remember_location(cx);
             *controls.value_mut(&mut filter) = Some(value.clone());
             self.request_filter(cx, filter.clone());
-            if self.filter(cx) == filter {
-                let input = self.ui.text_input(cx, controls.input);
-                if input.text() != value {
-                    input.set_text(cx, &value);
-                }
+            if self.filter(cx) != filter {
+                continue;
+            }
+            let input = self.ui.text_input(cx, controls.input);
+            if input.text() != value {
+                input.set_text(cx, &value);
             }
         }
     }
@@ -333,25 +332,30 @@ impl App {
         self.refresh(cx);
     }
 
+    fn leave_map(&mut self, cx: &mut Cx) {
+        if !self.graph_back(cx) {
+            self.set_view_mode(cx, ViewMode::Table);
+        }
+    }
     pub(super) fn handle_tabs(&mut self, cx: &mut Cx, actions: &Actions) {
         self.handle_workspace_navigation(cx, actions);
         for (button, _, overview, class) in crate::chrome::RECORD_CLASSES {
-            if self.ui.button(cx, button).clicked(actions)
-                || overview.is_some_and(|id| self.ui.button(cx, id).clicked(actions))
+            if !(self.ui.button(cx, button).clicked(actions)
+                || overview.is_some_and(|id| self.ui.button(cx, id).clicked(actions)))
             {
-                let mut filter = self.filter(cx);
-                let inner_class = if class == crate::data::RecordClass::WithoutBenchmarks
-                    && filter.class == class
-                {
+                continue;
+            }
+            let mut filter = self.filter(cx);
+            let inner_class =
+                if class == crate::data::RecordClass::WithoutBenchmarks && filter.class == class {
                     crate::data::RecordClass::Deployed
                 } else {
                     class
                 };
-                if filter.class != inner_class {
-                    self.remember_location(cx);
-                    filter.class = inner_class;
-                    self.request_filter(cx, filter);
-                }
+            if filter.class != inner_class {
+                self.remember_location(cx);
+                filter.class = inner_class;
+                self.request_filter(cx, filter);
             }
         }
         let cleared_from_empty =
@@ -512,16 +516,17 @@ impl App {
                 .table(cx)
                 .borrow_mut::<ResourceTable>()
                 .is_some_and(|mut table| table.clear_selection(cx));
-            if changed {
-                let result = self
-                    .worker
-                    .as_ref()
-                    .map_or(Ok(()), crate::worker::DataWorker::invalidate_graph);
-                if let Err(error) = result {
-                    self.apply_graph_event(cx, crate::data::Graph::default(), Some(error));
-                }
-                self.refresh(cx);
+            if !changed {
+                return;
             }
+            let result = self
+                .worker
+                .as_ref()
+                .map_or(Ok(()), crate::worker::DataWorker::invalidate_graph);
+            if let Err(error) = result {
+                self.apply_graph_event(cx, crate::data::Graph::default(), Some(error));
+            }
+            self.refresh(cx);
         }
     }
 }
@@ -625,22 +630,32 @@ impl App {
             return;
         }
         if self.view_mode == ViewMode::Tags {
-            if key.key_code == KeyCode::KeyF && (key.modifiers.control || key.modifiers.logo) {
-                if let Some(mut input) = self.ui.text_input(cx, ids!(find_tag_name)).borrow_mut() {
-                    input.take_key_focus(cx);
-                    input.select_all(cx);
-                }
-            } else if key.key_code == KeyCode::Escape
-                && let Some(mut panel) = self
-                    .ui
-                    .widget(cx, ids!(tags_panel))
-                    .borrow_mut::<crate::tags::TagsPanel>()
-            {
-                panel.clear_search(cx);
-                cx.set_key_focus(Area::Empty);
-            }
+            self.handle_tag_key(
+                cx,
+                key.key_code,
+                key.modifiers.control || key.modifiers.logo,
+            );
             return;
         }
+        self.handle_view_key(cx, key);
+    }
+    fn handle_tag_key(&mut self, cx: &mut Cx, code: KeyCode, command: bool) {
+        if code == KeyCode::KeyF && command {
+            if let Some(mut input) = self.ui.text_input(cx, ids!(find_tag_name)).borrow_mut() {
+                input.take_key_focus(cx);
+                input.select_all(cx);
+            }
+        } else if code == KeyCode::Escape
+            && let Some(mut panel) = self
+                .ui
+                .widget(cx, ids!(tags_panel))
+                .borrow_mut::<crate::tags::TagsPanel>()
+        {
+            panel.clear_search(cx);
+            cx.set_key_focus(Area::Empty);
+        }
+    }
+    fn handle_view_key(&mut self, cx: &mut Cx, key: &makepad_widgets::KeyEvent) {
         if key.key_code == KeyCode::Escape {
             if self.view_mode == ViewMode::Graph && self.map_focus && !cx.key_focus_takes_text() {
                 self.toggle_map_focus(cx);
@@ -663,16 +678,18 @@ impl App {
         if self.view_mode != ViewMode::Table || key.modifiers.control || key.modifiers.logo {
             return;
         }
-        if key.modifiers.alt {
+        self.handle_table_key(cx, key.key_code, key.modifiers.alt);
+    }
+    fn handle_table_key(&mut self, cx: &mut Cx, code: KeyCode, alt: bool) {
+        if alt {
             if cx.key_focus_takes_text() && !self.ui.widget(cx, ids!(search_input)).key_focus(cx) {
                 return;
             }
-            let step = match key.key_code {
-                KeyCode::ArrowDown => SelectionStep::By(1),
-                KeyCode::ArrowUp => SelectionStep::By(-1),
-                _ => return,
-            };
-            self.step_table_selection(cx, step);
+            if code == KeyCode::ArrowDown {
+                self.step_table_selection(cx, SelectionStep::By(1));
+            } else if code == KeyCode::ArrowUp {
+                self.step_table_selection(cx, SelectionStep::By(-1));
+            }
             return;
         }
         let focus_is_empty = matches!(cx.key_focus(), Area::Empty);
@@ -680,27 +697,28 @@ impl App {
         if !plain_keys_drive_table(focus_is_empty, focus_is_table, cx.key_focus_takes_text()) {
             return;
         }
-        let step = match key.key_code {
-            KeyCode::ArrowDown => SelectionStep::By(1),
-            KeyCode::ArrowUp => SelectionStep::By(-1),
-            KeyCode::PageDown => SelectionStep::By(10),
-            KeyCode::PageUp => SelectionStep::By(-10),
-            KeyCode::Home => SelectionStep::First,
-            KeyCode::End => SelectionStep::Last,
-            KeyCode::ReturnKey | KeyCode::NumpadEnter => {
-                let selected = self
-                    .table(cx)
-                    .borrow::<ResourceTable>()
-                    .and_then(|table| table.selected_row())
-                    .is_some();
-                if selected {
-                    self.open_relationships(cx);
-                }
-                return;
+        if matches!(code, KeyCode::ReturnKey | KeyCode::NumpadEnter) {
+            let selected = self
+                .table(cx)
+                .borrow::<ResourceTable>()
+                .and_then(|table| table.selected_row())
+                .is_some();
+            if selected {
+                self.open_relationships(cx);
             }
-            _ => return,
-        };
-        self.step_table_selection(cx, step);
+            return;
+        }
+        let steps = [
+            (KeyCode::ArrowDown, SelectionStep::By(1)),
+            (KeyCode::ArrowUp, SelectionStep::By(-1)),
+            (KeyCode::PageDown, SelectionStep::By(10)),
+            (KeyCode::PageUp, SelectionStep::By(-10)),
+            (KeyCode::Home, SelectionStep::First),
+            (KeyCode::End, SelectionStep::Last),
+        ];
+        if let Some((_, step)) = steps.into_iter().find(|(candidate, _)| *candidate == code) {
+            self.step_table_selection(cx, step);
+        }
     }
 
     fn step_table_selection(&mut self, cx: &mut Cx, step: SelectionStep) {

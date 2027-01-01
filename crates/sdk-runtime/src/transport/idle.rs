@@ -287,33 +287,31 @@ impl IdleRegistry {
             .is_some_and(|entry| entry.active_requests == 0);
         #[cfg(test)]
         let mut inspected = 0_usize;
-        {
-            let Some(origin_state) = state.origin_states.get_mut(origin) else {
-                return marker;
-            };
-            if origin_state.connections.len() >= origin_state.prune_at {
-                #[cfg(test)]
-                {
-                    inspected = origin_state.connections.len();
-                }
-                origin_state
-                    .connections
-                    .retain(|entry| entry.strong_count() > 0);
-                origin_state.prune_at = origin_state.connections.len().saturating_mul(2).max(1024);
-                #[cfg(test)]
-                {
-                    origin_state.queue_inspected =
-                        origin_state.queue_inspected.saturating_add(inspected);
-                }
+        let Some(origin_state) = state.origin_states.get_mut(origin) else {
+            return marker;
+        };
+        if origin_state.connections.len() >= origin_state.prune_at {
+            #[cfg(test)]
+            {
+                inspected = origin_state.connections.len();
             }
             origin_state
                 .connections
-                .push_back(Arc::downgrade(connection));
-            if std::mem::take(&mut origin_state.idle_gap_reconnect_pending)
-                && let Some(telemetry) = self.telemetry.as_ref().and_then(Weak::upgrade)
+                .retain(|entry| entry.strong_count() > 0);
+            origin_state.prune_at = origin_state.connections.len().saturating_mul(2).max(1024);
+            #[cfg(test)]
             {
-                telemetry.record_idle_gap_reconnect();
+                origin_state.queue_inspected =
+                    origin_state.queue_inspected.saturating_add(inspected);
             }
+        }
+        origin_state
+            .connections
+            .push_back(Arc::downgrade(connection));
+        if std::mem::take(&mut origin_state.idle_gap_reconnect_pending)
+            && let Some(telemetry) = self.telemetry.as_ref().and_then(Weak::upgrade)
+        {
+            telemetry.record_idle_gap_reconnect();
         }
         #[cfg(test)]
         {
@@ -450,7 +448,30 @@ impl IdleRegistry {
         registry: &mut IdleRegistryState,
         stale: &mut Vec<Arc<ConnectionState>>,
     ) -> Option<Eviction> {
-        let mut evicted = None;
+        let mut evicted = Self::take_retired(registry, stale);
+        for _ in 0..registry.origin_states.len() {
+            if evicted.is_some() {
+                break;
+            }
+            let Some(origin) = registry.idle_head else {
+                break;
+            };
+            #[cfg(test)]
+            {
+                registry.entries_inspected = registry.entries_inspected.saturating_add(1);
+            }
+            evicted = Self::take_idle(registry, stale, origin);
+        }
+        let connection = evicted?;
+        let removed = Self::retire_evicted(registry, &connection);
+        connection.closing.store(true, Ordering::Release);
+        Some((connection, removed))
+    }
+
+    fn take_retired(
+        registry: &mut IdleRegistryState,
+        stale: &mut Vec<Arc<ConnectionState>>,
+    ) -> Option<Arc<ConnectionState>> {
         while let Some(mut batch) = registry.retired_batches.pop_front() {
             let Some(entry) = batch.pop_front() else {
                 continue;
@@ -465,81 +486,77 @@ impl IdleRegistry {
                 registry.socket_entries_inspected =
                     registry.socket_entries_inspected.saturating_add(1);
             }
-            if let Some(connection) = entry.upgrade() {
-                if connection.closing.load(Ordering::Acquire) {
-                    stale.push(connection);
-                    continue;
-                }
+            let Some(connection) = entry.upgrade() else {
+                continue;
+            };
+            if connection.closing.load(Ordering::Acquire) {
+                stale.push(connection);
+                continue;
+            }
+            return Some(connection);
+        }
+        None
+    }
+
+    fn take_idle(
+        registry: &mut IdleRegistryState,
+        stale: &mut Vec<Arc<ConnectionState>>,
+        origin: usize,
+    ) -> Option<Arc<ConnectionState>> {
+        let mut evicted = None;
+        unlink_idle_origin(registry, origin);
+        let origin_state = registry.origin_states.get_mut(origin)?;
+        #[cfg(test)]
+        let mut socket_inspected = 0_usize;
+        while let Some(entry) = origin_state.connections.pop_front() {
+            #[cfg(test)]
+            {
+                origin_state.queue_inspected = origin_state.queue_inspected.saturating_add(1);
+                socket_inspected = socket_inspected.saturating_add(1);
+            }
+            let Some(connection) = entry.upgrade() else {
+                continue;
+            };
+            if !connection.closing.load(Ordering::Acquire) {
                 evicted = Some(connection);
                 break;
             }
+            stale.push(connection);
         }
-        while evicted.is_none()
-            && let Some(origin) = registry.idle_head
+        let has_candidates = !origin_state.connections.is_empty();
+        #[cfg(test)]
         {
-            #[cfg(test)]
-            {
-                registry.entries_inspected = registry.entries_inspected.saturating_add(1);
-            }
-            unlink_idle_origin(registry, origin);
-            let Some(origin_state) = registry.origin_states.get_mut(origin) else {
-                continue;
-            };
-            #[cfg(test)]
-            let mut socket_inspected = 0_usize;
-            while let Some(entry) = origin_state.connections.pop_front() {
-                #[cfg(test)]
-                {
-                    origin_state.queue_inspected = origin_state.queue_inspected.saturating_add(1);
-                    socket_inspected = socket_inspected.saturating_add(1);
-                }
-                let Some(connection) = entry.upgrade() else {
-                    continue;
-                };
-                if !connection.closing.load(Ordering::Acquire) {
-                    evicted = Some(connection);
-                    break;
-                }
-                stale.push(connection);
-            }
-            let has_candidates = !origin_state.connections.is_empty();
-            #[cfg(test)]
-            {
-                registry.socket_entries_inspected = registry
-                    .socket_entries_inspected
-                    .saturating_add(socket_inspected);
-            }
-            if has_candidates {
-                link_idle_origin(registry, origin);
-            }
-            if evicted.is_some() {
-                break;
-            }
+            registry.socket_entries_inspected = registry
+                .socket_entries_inspected
+                .saturating_add(socket_inspected);
         }
-        let removed = if let Some(pool) = evicted.as_ref().and_then(|socket| socket.pool.as_ref()) {
-            if evicted.as_ref().is_some_and(|socket| !socket.is_http1()) {
-                if !pool.retired() {
-                    pool.retire();
-                    retire_pool_connections(registry, pool);
-                }
-                if registry
-                    .clients
-                    .get(&pool.origin)
-                    .is_some_and(|client| Arc::ptr_eq(&client.pool, pool))
-                {
-                    registry.clients.remove(&pool.origin)
-                } else {
-                    None
-                }
-            } else {
-                None
-            }
+        if has_candidates {
+            link_idle_origin(registry, origin);
+        }
+        evicted
+    }
+
+    fn retire_evicted(
+        registry: &mut IdleRegistryState,
+        socket: &ConnectionState,
+    ) -> Option<OriginClient> {
+        let pool = socket.pool.as_ref()?;
+        if socket.is_http1() {
+            return None;
+        }
+        if !pool.retired() {
+            pool.retire();
+            retire_pool_connections(registry, pool);
+        }
+        if registry
+            .clients
+            .get(&pool.origin)
+            .is_some_and(|client| Arc::ptr_eq(&client.pool, pool))
+        {
+            registry.clients.remove(&pool.origin)
         } else {
             None
-        };
-        let connection = evicted?;
-        connection.closing.store(true, Ordering::Release);
-        Some((connection, removed))
+        }
     }
 
     pub(super) async fn wait_for_idle(&self) {
