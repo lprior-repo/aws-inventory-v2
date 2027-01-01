@@ -115,6 +115,7 @@ pub struct RecoveryPointEvidence {
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             Self::ExpiredRecoveryPoint => "wbackup02.expired_recovery_point",
@@ -122,6 +123,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn remediation(self) -> Remediation {
         match self {
             Self::ExpiredRecoveryPoint => Remediation::ReviewLifecyclePolicy,
@@ -132,6 +134,7 @@ impl CheckId {
 
 #[cfg(not(inventory_verus))]
 impl BackupPolicy {
+    #[must_use]
     pub const fn aws_default() -> Self {
         Self {
             expiry_threshold_days: EXPIRY_THRESHOLD_DAYS,
@@ -242,6 +245,7 @@ fn protection_outcome(evidence: &RecoveryPointEvidence) -> Classification {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, evidence, policy)))]
+#[must_use]
 pub fn classify(
     check: CheckId,
     evidence: &RecoveryPointEvidence,

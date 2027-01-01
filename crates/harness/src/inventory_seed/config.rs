@@ -63,15 +63,18 @@ impl SeedConfig {
         })
     }
 
+    #[must_use]
     pub fn endpoint(&self) -> &str {
         &self.endpoint
     }
 
+    #[must_use]
     pub fn ca_bundle(&self) -> &[u8] {
         &self.ca_bundle
     }
 }
 impl SeedConfig {
+    #[must_use]
     pub fn region(&self) -> &inventory_core::inventory::Region {
         &self.region
     }

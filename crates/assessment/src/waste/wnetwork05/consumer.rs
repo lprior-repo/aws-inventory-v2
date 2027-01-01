@@ -222,6 +222,7 @@ fn publication_facts(
     }
 }
 
+#[must_use]
 pub fn consume<'a>(observations: &[NetworkObservation<'a>]) -> Vec<Assessment<'a>> {
     let mut published: Vec<(Assessment<'a>, IdentityKey<'a>)> = observations
         .iter()

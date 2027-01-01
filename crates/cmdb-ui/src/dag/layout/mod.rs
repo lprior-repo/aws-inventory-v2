@@ -35,14 +35,17 @@ pub struct LayoutRect {
 }
 
 impl LayoutRect {
+    #[must_use]
     pub fn right(self) -> f32 {
         self.x + self.width
     }
 
+    #[must_use]
     pub fn center_y(self) -> f32 {
         self.y + self.height * 0.5
     }
 
+    #[must_use]
     pub fn contains(self, x: f32, y: f32) -> bool {
         x >= self.x && x <= self.right() && y >= self.y && y <= self.bottom()
     }
@@ -51,6 +54,7 @@ impl LayoutRect {
         self.y + self.height
     }
 
+    #[must_use]
     pub fn intersects(self, other: Self) -> bool {
         self.x <= other.right()
             && other.x <= self.right()
@@ -83,10 +87,12 @@ pub struct DagLayout {
 }
 
 impl DagLayout {
+    #[must_use]
     pub fn compute(graph: &DagGraph) -> Self {
         Self::compute_with_spacing(graph, H_GAP, V_GAP)
     }
 
+    #[must_use]
     pub fn compute_relationship(graph: &DagGraph) -> Self {
         Self::compute_with_spacing(graph, RELATIONSHIP_H_GAP, RELATIONSHIP_V_GAP)
     }
@@ -157,6 +163,7 @@ impl DagLayout {
         Self::placed_with_spacing(graph, node_count, dropped_nodes, h_gap, v_gap)
     }
 
+    #[must_use]
     pub fn placed(graph: &DagGraph, node_count: usize, dropped_nodes: usize) -> Self {
         Self::placed_with_spacing(graph, node_count, dropped_nodes, H_GAP, V_GAP)
     }
@@ -189,47 +196,58 @@ impl DagLayout {
         }
     }
 
+    #[must_use]
     pub fn rect(&self, index: usize) -> Option<LayoutRect> {
         self.rects.get(index).copied().flatten()
     }
 
+    #[must_use]
     pub fn edges(&self) -> &[LayoutEdge] {
         &self.edges
     }
 
+    #[must_use]
     pub fn order(&self) -> &[usize] {
         &self.order
     }
 
     #[cfg(test)]
+    #[must_use]
     pub fn layer(&self, index: usize) -> Option<usize> {
         self.layers.get(index).copied()
     }
 
+    #[must_use]
     pub fn node_count(&self) -> usize {
         self.order.len()
     }
 
+    #[must_use]
     pub fn back_edges(&self) -> usize {
         self.back_edges
     }
 
+    #[must_use]
     pub fn dropped_nodes(&self) -> usize {
         self.dropped_nodes
     }
 
+    #[must_use]
     pub fn dropped_edges(&self) -> usize {
         self.dropped_edges
     }
 
+    #[must_use]
     pub fn width(&self) -> f32 {
         self.width
     }
 
+    #[must_use]
     pub fn height(&self) -> f32 {
         self.height
     }
 
+    #[must_use]
     pub fn hit_test(&self, x: f32, y: f32) -> Option<usize> {
         let column = self.columns.partition_point(|column| column.x <= x);
         let column = self.columns.get(column.checked_sub(1)?)?;

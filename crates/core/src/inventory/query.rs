@@ -12,6 +12,7 @@ impl PageSize {
         Ok(Self(value))
     }
 
+    #[must_use]
     pub fn value(self) -> u16 {
         self.0.get()
     }
@@ -34,6 +35,7 @@ impl Filter {
         Ok(self)
     }
 
+    #[must_use]
     pub fn search(&self) -> &str {
         &self.search
     }

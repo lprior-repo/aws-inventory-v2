@@ -54,6 +54,7 @@ record! {
 }
 
 impl InheritanceEdge {
+    #[must_use]
     pub fn endpoints(&self) -> (&ResourceKey, &ResourceKey) {
         (&self.from, &self.to)
     }
@@ -66,10 +67,12 @@ pub struct DirectoryScope {
 }
 
 impl DirectoryScope {
+    #[must_use]
     pub fn new(account: AccountId, region: Region) -> Self {
         Self { account, region }
     }
 
+    #[must_use]
     pub fn for_service(service: &ResourceKey) -> Self {
         Self {
             account: service.account.clone(),
@@ -209,6 +212,7 @@ record! {
 }
 
 impl InheritanceCandidate {
+    #[must_use]
     pub fn direct_candidate(&self) -> Option<&DirectCandidate> {
         self.direct_candidate.as_ref()
     }

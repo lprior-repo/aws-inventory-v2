@@ -23,6 +23,7 @@ use std::{
     io::{self, BufRead, Write},
 };
 
+#[must_use]
 pub fn catalog_digest(bytes: &[u8]) -> String {
     base16ct::lower::encode_string(&Sha256::digest(bytes))
 }
@@ -128,6 +129,7 @@ impl Counts {
         bump(total)
     }
 
+    #[must_use]
     pub const fn cli_counts(&self) -> BoundaryCounts {
         BoundaryCounts {
             deployed: self.deployed,

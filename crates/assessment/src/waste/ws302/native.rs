@@ -32,6 +32,7 @@ pub struct LifecycleRuleObservation {
     pub expires_expired_delete_markers: bool,
 }
 
+#[must_use]
 pub fn expired_marker_lifecycle_observation(
     rules: Option<&[LifecycleRuleObservation]>,
 ) -> (Option<bool>, Option<bool>) {
@@ -68,6 +69,7 @@ pub struct BucketEvidence {
 pub struct S3Rates;
 
 impl S3Rates {
+    #[must_use]
     pub const fn unresolved() -> Self {
         Self
     }
@@ -184,6 +186,7 @@ const EXPIRED_MARKER_POLICY: CheckPolicy = CheckPolicy {
 
 pub const POLICY_TABLE: [CheckPolicy; 2] = [STALE_NONCURRENT_POLICY, EXPIRED_MARKER_POLICY];
 
+#[must_use]
 pub const fn policy_for(check: CheckId) -> &'static CheckPolicy {
     match check {
         CheckId::StaleNoncurrentVersions => &STALE_NONCURRENT_POLICY,
@@ -197,6 +200,7 @@ fn policy_for_verified(check: CheckId) -> CheckPolicy {
 
 classify_entry_points!(policy_for_verified, flux_core);
 
+#[must_use]
 pub fn cleanup_guidance(
     _classification: Classification,
     _ev: BucketEvidence,
@@ -205,6 +209,7 @@ pub fn cleanup_guidance(
     None
 }
 
+#[must_use]
 pub fn assess(check: CheckId, ev: BucketEvidence, rates: S3Rates) -> Assessment {
     let classification = classify(check, ev, rates);
     let outcome = match classification {

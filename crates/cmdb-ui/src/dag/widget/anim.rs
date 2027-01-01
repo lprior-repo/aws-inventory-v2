@@ -27,6 +27,7 @@ impl DagView {
         }
     }
 
+    #[must_use]
     pub fn reduced_motion(&self) -> bool {
         self.reduced_motion
     }

@@ -15,6 +15,7 @@ pub enum CheckId {
 }
 
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::IdleOpenSearchDomain => "other.idle_opensearch_domain",
@@ -233,6 +234,7 @@ pub enum QuoteUsageUnit {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(quote_rate_view))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == quote_rate_view(dependency, subject, unit, usage_unit, scaled_quantity, currency, scaled_usd_amount)))]
+#[must_use]
 pub fn scoped_rate_from_quote_amount(
     dependency: DependencyScope,
     subject: u64,
@@ -301,6 +303,7 @@ pub enum PriceService {
 }
 
 impl PriceService {
+    #[must_use]
     pub const fn code(self) -> &'static str {
         match self {
             Self::AmazonEs => "AmazonES",
@@ -367,6 +370,7 @@ const UNUSED_EFS_SPEC: PolicySpecification = PolicySpecification {
     verifier::when_used_as_spec(policy_specification_view)
 )]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == policy_specification_view(check)))]
+#[must_use]
 pub const fn policy_specification(check: CheckId) -> PolicySpecification {
     match check {
         CheckId::IdleOpenSearchDomain => IDLE_OPENSEARCH_SPEC,
@@ -896,6 +900,7 @@ fn evidence_failure(check: CheckId, ev: ResourceEvidence) -> Option<Classificati
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(scope_failure_view))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == scope_failure_view(check, scope)))]
+#[must_use]
 pub fn scope_failure(check: CheckId, scope: EvidenceScope) -> Option<NotAssessedReason> {
     let dependency_valid = match scope.dependency {
         Some(dependency) => {
@@ -941,6 +946,7 @@ pub fn scope_failure(check: CheckId, scope: EvidenceScope) -> Option<NotAssessed
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(rate_failure_view))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == rate_failure_view(check, scope, rate, threshold)))]
+#[must_use]
 pub fn rate_failure(
     check: CheckId,
     scope: EvidenceScope,
@@ -1006,6 +1012,7 @@ pub fn rate_failure(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_scoped_view))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_scoped_view(check, ev, scope, rate, threshold)))]
+#[must_use]
 pub fn classify_scoped_optional(
     check: CheckId,
     ev: ResourceEvidence,
@@ -1050,6 +1057,7 @@ pub fn classify_scoped_optional(
     verifier::when_used_as_spec(classify_scoped_full_rate_view)
 )]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_scoped_full_rate_view(check, ev, scope, rate, threshold)))]
+#[must_use]
 pub fn classify_scoped(
     check: CheckId,
     ev: ResourceEvidence,
@@ -1065,6 +1073,7 @@ pub fn classify_scoped(
     result.classification == classify_scoped_view(check, ev, scope, rate, threshold)
     && result.guidance == guidance_view(ev.control, result.classification),
 ))]
+#[must_use]
 pub fn assess_scoped_optional(
     check: CheckId,
     ev: ResourceEvidence,
@@ -1084,6 +1093,7 @@ pub fn assess_scoped_optional(
     result.classification == classify_scoped_view(check, ev, scope, Some(rate), threshold)
     && result.guidance == guidance_view(ev.control, result.classification),
 ))]
+#[must_use]
 pub fn assess_scoped(
     check: CheckId,
     ev: ResourceEvidence,
@@ -1096,6 +1106,7 @@ pub fn assess_scoped(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == guidance_view(control, classification)))]
+#[must_use]
 pub fn guidance_for(control: ControlScope, classification: Classification) -> Guidance {
     match (control, classification) {
         (ControlScope::Protected, Classification::Priced { .. }) => Guidance::BlockedByProtection,
@@ -1107,6 +1118,7 @@ pub fn guidance_for(control: ControlScope, classification: Classification) -> Gu
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == guidance_view(control, classification)))]
+#[must_use]
 pub fn policy_guidance_for(
     check: CheckId,
     control: ControlScope,
@@ -1120,6 +1132,7 @@ pub fn policy_guidance_for(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(threshold_view))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_view(cost, threshold)))]
+#[must_use]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
     if super::micros::meets_threshold(cost, threshold) {
         Classification::Priced {

@@ -15,16 +15,19 @@ pub struct NeighbourRow {
 }
 
 impl NeighbourRow {
+    #[must_use]
     pub fn arrow(&self) -> &'static str {
         if self.outgoing { "→" } else { "←" }
     }
 
+    #[must_use]
     pub fn off_canvas(&self) -> usize {
         self.total.saturating_sub(self.shown)
     }
 }
 
 impl ExploreGraph {
+    #[must_use]
     pub fn neighbour_rows(&self, id: &str) -> Vec<NeighbourRow> {
         let mut rows: Vec<NeighbourRow> = self
             .neighbours(id)
@@ -68,6 +71,7 @@ impl ExploreGraph {
         }
     }
 
+    #[must_use]
     pub fn selection_shown(&self, id: &str) -> bool {
         self.nodes
             .get(id)
@@ -75,10 +79,12 @@ impl ExploreGraph {
     }
 }
 
+#[must_use]
 pub fn kind_label(kind: &str) -> String {
     super::model::short_kind(kind)
 }
 
+#[must_use]
 pub fn next_match(count: usize, current: Option<usize>) -> Option<usize> {
     if count == 0 {
         return None;

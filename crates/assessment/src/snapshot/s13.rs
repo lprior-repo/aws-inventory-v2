@@ -69,10 +69,12 @@ impl ScopeAddress {
         self.source.as_ref() == source && self.scope == scope
     }
 
+    #[must_use]
     pub fn source(&self) -> Option<&super::s15::SourceObservationKey> {
         self.source.as_ref()
     }
 
+    #[must_use]
     pub fn scope_bytes(&self) -> &[u8] {
         &self.scope
     }
@@ -155,6 +157,7 @@ pub struct QualifiedQueueCheckpoint<'a> {
 }
 
 impl QualifiedRestoreManifest<'_> {
+    #[must_use]
     pub fn new(
         addresses: &BTreeSet<ScopeAddress>,
         history_len: usize,
@@ -171,6 +174,7 @@ impl QualifiedRestoreManifest<'_> {
 }
 
 impl ScopeAddress {
+    #[must_use]
     pub fn legacy(scope: Vec<u8>) -> Self {
         Self {
             source: None,
@@ -178,6 +182,7 @@ impl ScopeAddress {
         }
     }
 
+    #[must_use]
     pub fn qualified(source: super::s15::SourceObservationKey, scope: Vec<u8>) -> Self {
         Self {
             source: Some(source),
@@ -244,10 +249,12 @@ impl<'a> QualifiedScopeQueue<'a> {
             .and_then(ScopeState::outcome))
     }
 
+    #[must_use]
     pub fn scope_count(&self) -> usize {
         self.queue.scopes.len()
     }
 
+    #[must_use]
     pub fn logical_bytes(&self) -> usize {
         self.queue.logical_bytes()
     }
@@ -345,6 +352,7 @@ impl<'a> QueueState<'a> {
         Ok(queue)
     }
 
+    #[must_use]
     pub fn catalog_digest(&self) -> Option<&[u8; 32]> {
         self.catalog.as_ref()
     }
@@ -665,22 +673,27 @@ impl<'a> QueueState<'a> {
         add_bytes(bytes, digest_bytes, self.max_bytes)
     }
 
+    #[must_use]
     pub fn logical_bytes(&self) -> usize {
         self.bytes
     }
 
+    #[must_use]
     pub fn checkpoint_digest(&self) -> [u8; 32] {
         manifest::checkpoint_digest(self.sweep, self.catalog_digest(), &self.scopes)
     }
 
+    #[must_use]
     pub fn sweep(&self) -> &'a [u8] {
         self.sweep
     }
 
+    #[must_use]
     pub fn scope(&self, scope: &[u8]) -> Option<&ScopeState> {
         self.scope_state(None, scope)
     }
 
+    #[must_use]
     pub fn source_scope(
         &self,
         source: &super::s15::SourceObservationKey,
@@ -730,10 +743,12 @@ impl<'a> QueueState<'a> {
             .map(|(_, state)| state)
     }
 
+    #[must_use]
     pub fn history_len(&self) -> usize {
         self.tokens
     }
 
+    #[must_use]
     pub fn lease_identity<'b>(&'b self, scope: &'b [u8]) -> Option<LeaseIdentity<'b>> {
         let state = self.scope_state(None, scope)?;
         Some(LeaseIdentity {
@@ -827,6 +842,7 @@ impl Seed {
 }
 
 impl Seed {
+    #[must_use]
     pub fn unavailable(mut self) -> Self {
         self.identity.unavailable = true;
         self
@@ -911,10 +927,12 @@ impl ScopeIdentity {
         })
     }
 
+    #[must_use]
     pub fn scope(&self) -> &[u8] {
         &self.scope
     }
 
+    #[must_use]
     pub fn source(&self) -> Option<&super::s15::SourceObservationKey> {
         self.source.as_ref()
     }
@@ -929,6 +947,7 @@ impl ScopeIdentity {
         Ok(self)
     }
 
+    #[must_use]
     pub fn is_unavailable(&self) -> bool {
         self.unavailable
     }
@@ -1009,6 +1028,7 @@ record! {
 }
 
 impl QualifiedLeaseIdentity {
+    #[must_use]
     pub fn lease(&self) -> LeaseIdentity<'_> {
         LeaseIdentity {
             sweep: &self.sweep,
@@ -1200,14 +1220,17 @@ impl ScopeState {
         .try_fold(total, |bytes, len| add_bytes(bytes, len, limit))
     }
 
+    #[must_use]
     pub fn token(&self) -> Option<&[u8]> {
         self.token.as_deref()
     }
 
+    #[must_use]
     pub fn is_unavailable(&self) -> bool {
         self.unavailable
     }
 
+    #[must_use]
     pub fn history_len(&self) -> usize {
         self.history.len()
     }

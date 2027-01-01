@@ -19,6 +19,7 @@ pub enum PolicyId {
 }
 
 impl PolicyId {
+    #[must_use]
     pub const fn check(self) -> CheckId {
         match self {
             Self::IdleOpenSearchDomain => CheckId::IdleOpenSearchDomain,
@@ -26,10 +27,12 @@ impl PolicyId {
         }
     }
 
+    #[must_use]
     pub const fn specification(self) -> super::PolicySpecification {
         super::policy_specification(self.check())
     }
 
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         self.check().as_str()
     }
@@ -120,6 +123,7 @@ fn evidence_scope(observation: ScopedEvidence) -> EvidenceScope {
     }
 }
 
+#[must_use]
 pub fn resolve_price(
     policy: PolicyId,
     observation: ScopedEvidence,
@@ -208,6 +212,7 @@ pub fn resolve_policy_quote(
     })
 }
 
+#[must_use]
 pub fn evaluate_with_quote(
     policy: PolicyId,
     mut observation: ScopedEvidence,
@@ -238,6 +243,7 @@ pub fn evaluate_with_quote(
     }
 }
 
+#[must_use]
 pub fn evaluate(
     policy: PolicyId,
     observation: ScopedEvidence,
@@ -254,6 +260,7 @@ pub fn evaluate(
     }
 }
 
+#[must_use]
 pub fn evaluate_batch(
     policy: PolicyId,
     observations: &[ScopedEvidence],
@@ -282,6 +289,7 @@ pub fn evaluate_batch(
     results
 }
 
+#[must_use]
 pub fn evaluate_observations(
     policy: PolicyId,
     observations: &[ScopedEvidence],
@@ -326,6 +334,7 @@ pub fn evaluate_observations(
     }
 }
 
+#[must_use]
 pub fn evaluate_report(
     policy: PolicyId,
     requests: &[QuoteRequest<'_>],
@@ -421,6 +430,7 @@ fn report_identity(observation: ScopedEvidence) -> Option<IdentityKey> {
     })
 }
 
+#[must_use]
 pub const fn usd_threshold(amount_micros: i128) -> MoneyThreshold {
     MoneyThreshold {
         amount_micros,
@@ -428,6 +438,7 @@ pub const fn usd_threshold(amount_micros: i128) -> MoneyThreshold {
     }
 }
 
+#[must_use]
 pub const fn scoped_rate(
     dependency: DependencyScope,
     subject: u64,
@@ -443,6 +454,7 @@ pub const fn scoped_rate(
     }
 }
 
+#[must_use]
 pub const fn dependency(account_id: u64, region: Region) -> DependencyScope {
     DependencyScope { account_id, region }
 }

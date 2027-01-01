@@ -68,6 +68,7 @@ impl<'view, 'data> ReportSections<'view, 'data> {
         Ok(Self { sections, coverage })
     }
 
+    #[must_use]
     pub fn is_green(&self) -> bool {
         self.coverage.is_green()
     }

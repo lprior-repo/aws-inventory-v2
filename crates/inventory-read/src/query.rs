@@ -81,9 +81,11 @@ impl Query {
         })
     }
 
+    #[must_use]
     pub fn spec(&self) -> &QuerySpec {
         &self.spec
     }
+    #[must_use]
     pub fn fingerprint(&self) -> &str {
         &self.fingerprint
     }

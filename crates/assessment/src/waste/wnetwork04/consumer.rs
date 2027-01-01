@@ -103,6 +103,7 @@ impl AcceleratorTrafficEvidence {
         }
     }
 
+    #[must_use]
     pub const fn state(&self) -> AcceleratorState {
         if self.traffic_observed {
             AcceleratorState::Active
@@ -135,6 +136,7 @@ pub struct BoundObservation<'a> {
 
 impl<'a> BoundObservation<'a> {
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub fn matches_identity(&self, check_id: CheckId, subject: Subject<'a>) -> bool {
         self.check_id.eq(&check_id)
             && self.kind == subject.kind
@@ -144,26 +146,32 @@ impl<'a> BoundObservation<'a> {
             && self.related.eq(&subject.related)
     }
 
+    #[must_use]
     pub const fn interval(&self) -> Interval {
         self.interval
     }
 
+    #[must_use]
     pub const fn source_mask(&self) -> u8 {
         self.source_mask
     }
 
+    #[must_use]
     pub const fn is_provenance_valid(&self) -> bool {
         self.provenance_valid
     }
 
+    #[must_use]
     pub const fn evidence_interval(&self) -> Interval {
         self.interval
     }
 
+    #[must_use]
     pub const fn scope(&self) -> ScopeState {
         self.scope
     }
 
+    #[must_use]
     pub const fn provenance(&self) -> [u8; 32] {
         self.provenance
     }
@@ -174,14 +182,17 @@ impl<'a> BoundObservation<'a> {
 }
 
 impl BoundObservation<'_> {
+    #[must_use]
     pub const fn observed_attachment(&self) -> Option<AttachmentState> {
         self.observed_attachment
     }
 
+    #[must_use]
     pub const fn provenance_is_valid(&self) -> bool {
         self.provenance_valid
     }
 
+    #[must_use]
     pub const fn accelerator_state(&self) -> AcceleratorState {
         match self.accelerator_traffic {
             Some(traffic) => traffic.state(),
@@ -710,6 +721,7 @@ fn parent_is_valid(subject: Subject<'_>, spec: SourceSpec, parent: Option<&Resou
 
 pub const CLOUDWATCH_TRAFFIC_BIT: u8 = 16;
 
+#[must_use]
 pub const fn required_source_mask(check_id: CheckId) -> u8 {
     match check_id {
         CheckId::FirewallEndpoint => 15,
@@ -724,6 +736,7 @@ const fn scope_source_mask_for_subject(check_id: CheckId, subject: Subject<'_>) 
     }
 }
 
+#[must_use]
 pub const fn required_source_mask_for_subject(check_id: CheckId, subject: Subject<'_>) -> u8 {
     let scope = scope_source_mask_for_subject(check_id, subject);
     match check_id {
@@ -751,6 +764,7 @@ fn sources_for_subject(check_id: CheckId, subject: Subject<'_>) -> &'static [&'s
     }
 }
 
+#[must_use]
 pub fn valid_absolute_interval(policy: Policy, interval: Interval) -> bool {
     interval.start_ms >= 0
         && interval.end_ms > interval.start_ms
@@ -760,6 +774,7 @@ pub fn valid_absolute_interval(policy: Policy, interval: Interval) -> bool {
 
 #[cfg(not(inventory_verus))]
 impl<'a> ObservationEvidence<'a> {
+    #[must_use]
     pub fn from_scopes(
         check_id: CheckId,
         subject: Subject<'a>,
@@ -782,6 +797,7 @@ impl<'a> ObservationEvidence<'a> {
         )
     }
 
+    #[must_use]
     pub fn from_scopes_with_records(
         check_id: CheckId,
         subject: Subject<'a>,
@@ -1032,6 +1048,7 @@ pub struct BoundPrice<'a> {
 
 impl<'a> BoundPrice<'a> {
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub fn matches_identity(&self, check_id: CheckId, subject: Subject<'a>) -> bool {
         self.check_id.eq(&check_id)
             && self.kind == subject.kind
@@ -1040,34 +1057,42 @@ impl<'a> BoundPrice<'a> {
             && self.resource_id.eq(subject.resource_id)
     }
 
+    #[must_use]
     pub const fn amount(&self) -> i128 {
         self.amount
     }
 
+    #[must_use]
     pub const fn quantity_scaled(&self) -> i128 {
         self.quantity_scaled
     }
 
+    #[must_use]
     pub const fn rate_scaled(&self) -> i128 {
         self.rate_scaled
     }
 
+    #[must_use]
     pub const fn rate_date_key(&self) -> i32 {
         self.rate_date_key
     }
 
+    #[must_use]
     pub const fn effective_start_ms(&self) -> i64 {
         self.effective_start_ms
     }
 
+    #[must_use]
     pub const fn effective_end_ms(&self) -> Option<i64> {
         self.effective_end_ms
     }
 
+    #[must_use]
     pub const fn source_sha256(&self) -> &[u8; 32] {
         &self.source_sha256
     }
 
+    #[must_use]
     pub const fn source_row(&self) -> usize {
         self.source_row
     }
@@ -1114,46 +1139,57 @@ pub struct PricedComponent<'a> {
 }
 
 impl<'a> PricedComponent<'a> {
+    #[must_use]
     pub const fn check_id(&self) -> CheckId {
         self.check_id
     }
 
+    #[must_use]
     pub const fn amount(&self) -> i128 {
         self.price.amount
     }
 
+    #[must_use]
     pub const fn quantity_scaled(&self) -> i128 {
         self.price.quantity_scaled
     }
 
+    #[must_use]
     pub const fn rate_scaled(&self) -> i128 {
         self.price.rate_scaled
     }
 
+    #[must_use]
     pub const fn rate_date_key(&self) -> i32 {
         self.price.rate_date_key
     }
 
+    #[must_use]
     pub const fn effective_start_ms(&self) -> i64 {
         self.price.effective_start_ms
     }
 
+    #[must_use]
     pub const fn effective_end_ms(&self) -> Option<i64> {
         self.price.effective_end_ms
     }
 
+    #[must_use]
     pub const fn source_sha256(&self) -> &[u8; 32] {
         &self.price.source_sha256
     }
 
+    #[must_use]
     pub const fn source_row(&self) -> usize {
         self.price.source_row
     }
 
+    #[must_use]
     pub const fn subject(&self) -> Subject<'a> {
         self.subject
     }
 
+    #[must_use]
     pub const fn interval(&self) -> Interval {
         self.interval
     }
@@ -1182,40 +1218,49 @@ pub struct Assessment<'a> {
 
 impl<'a> Assessment<'a> {
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn check_id(&self) -> CheckId {
         self.check_id
     }
 
+    #[must_use]
     pub const fn stable_id(&self) -> &'static str {
         self.check_id.stable_id()
     }
 
+    #[must_use]
     pub const fn subject(&self) -> Option<Subject<'a>> {
         self.subject
     }
 
+    #[must_use]
     pub const fn signal(&self) -> Option<Signal> {
         self.signal
     }
 
+    #[must_use]
     pub const fn interval(&self) -> Option<Interval> {
         self.interval
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn decision(&self) -> CoreDecision {
         self.decision
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn decision_ref(&self) -> CoreDecision {
         self.decision
     }
 
+    #[must_use]
     pub const fn cleanup_guidance(&self) -> CleanupGuidance<'a> {
         self.cleanup_guidance
     }
 
+    #[must_use]
     pub fn sources(&self) -> &'static [&'static str] {
         let expected = expected_source_mask(self.check_id, self.subject);
         match self.observation {
@@ -1232,6 +1277,7 @@ impl<'a> Assessment<'a> {
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub fn provenance(&self) -> Option<[u8; 32]> {
         match self.observation {
             Some(ObservationEvidence::Bound(observation)) if observation.provenance_valid => {
@@ -1242,6 +1288,7 @@ impl<'a> Assessment<'a> {
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub fn component(&self) -> Option<PricedComponent<'a>> {
         let amount = match self.decision {
             CoreDecision::Priced { amount } | CoreDecision::BelowThreshold { amount } => amount,
@@ -1269,6 +1316,7 @@ impl<'a> Assessment<'a> {
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub fn savings(&self) -> Option<i128> {
         match (savings_amount(self.decision), self.component()) {
             (Some(amount), Some(component)) if component.amount() == amount => Some(amount),
@@ -1300,6 +1348,7 @@ pub enum BatchError<'a> {
     AllocationFailed,
 }
 
+#[must_use]
 pub const fn policy_for_kind(kind: NetworkKind) -> Option<Policy> {
     match kind {
         NetworkKind::FirewallEndpoint => Some(super::decision::FIREWALL_POLICY),
@@ -1532,6 +1581,7 @@ fn assessment_with_decision<'a>(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn assess<'a>(evidence: &NetworkEvidence<'a>) -> Assessment<'a> {
     let policy = policy(evidence.check_id);
     let input = make_core_input(evidence);

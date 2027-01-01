@@ -79,6 +79,7 @@ impl<'a> ReferenceSection<'a> {
         Ok(section)
     }
 
+    #[must_use]
     pub fn entries(&self) -> &[ReferenceOutcome<'a>] {
         &self.entries
     }

@@ -1,5 +1,6 @@
 use super::decision::external_assets_absent;
 
+#[must_use]
 pub fn external_assets_absent_in(document: &str) -> bool {
     let bytes = document.as_bytes();
     let no_src = bytes

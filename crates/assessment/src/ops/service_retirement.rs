@@ -12,6 +12,7 @@ mod tests;
 pub struct NoticeId(String);
 
 impl NoticeId {
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -21,6 +22,7 @@ impl NoticeId {
 pub struct ServiceName(String);
 
 impl ServiceName {
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -30,6 +32,7 @@ impl ServiceName {
 pub struct FeatureVersion(String);
 
 impl FeatureVersion {
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -39,6 +42,7 @@ impl FeatureVersion {
 pub struct ResourceSelector(String);
 
 impl ResourceSelector {
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -65,10 +69,12 @@ record! {
 }
 
 impl RetirementNotice {
+    #[must_use]
     pub fn resource(&self) -> Option<&ResourceSelector> {
         self.resource.as_ref()
     }
 
+    #[must_use]
     pub fn effective(&self) -> &CalendarDate {
         &self.effective
     }

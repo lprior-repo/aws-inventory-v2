@@ -26,6 +26,7 @@ pub enum CheckId {
 }
 
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::HighRetrySpend => "wlambda04.high_retry_spend",
@@ -33,6 +34,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn source_unit(&self) -> (&'static str, &'static str) {
         match self {
             CheckId::HighRetrySpend => ("lambda:GetFunctionConfiguration+CloudWatch", "GB-second"),
@@ -214,6 +216,7 @@ pub struct LambdaPolicy {
 
 #[cfg(not(inventory_verus))]
 impl LambdaPolicy {
+    #[must_use]
     pub const fn default_policy() -> Self {
         Self {
             retry_count_min: 100,
@@ -231,6 +234,7 @@ pub struct LambdaRates {
 #[cfg_attr(inventory_verus, verus_verify)]
 impl LambdaRates {
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn unresolved() -> Self {
         Self {
             usd_scaled_per_gb_second: None,
@@ -445,6 +449,7 @@ pub(super) open spec fn classify_spec(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == savings_classification_spec(cost),
 ))]
+#[must_use]
 pub fn savings_classification(cost: i128) -> Classification {
     let result = if flux_core::savings_positive(cost) {
         Classification::Priced {
@@ -669,6 +674,7 @@ pub(super) fn classify_inner(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn classify(
     check: CheckId,
     evidence: LambdaEvidence,

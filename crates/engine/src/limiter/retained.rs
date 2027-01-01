@@ -42,10 +42,12 @@ impl QuotaBudget {
         })
     }
 
+    #[must_use]
     pub fn capacity(&self) -> usize {
         self.inner.capacity
     }
 
+    #[must_use]
     pub fn retained_entries(&self) -> usize {
         self.inner
             .capacity

@@ -96,6 +96,7 @@ fn instant_epoch_millis(instant: PriceInstant) -> Option<i64> {
         .checked_add(second.checked_mul(1_000)?)
 }
 
+#[must_use]
 pub fn stable_resource_subject_id(resource: &ResourceKey) -> u64 {
     resource
         .digest()

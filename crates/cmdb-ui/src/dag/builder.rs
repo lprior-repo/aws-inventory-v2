@@ -5,18 +5,21 @@ use std::collections::BTreeSet;
 
 use super::graph::{DagGraph, NodeKind, truncate_label};
 
+#[must_use]
 pub fn from_data_graph(source: &DataGraph) -> DagGraph {
     let mut dag = project(source.nodes.iter().collect(), source.edges.iter(), false);
     add_tag_affiliations(&mut dag, source);
     dag
 }
 
+#[must_use]
 pub fn from_relationship_graph(source: &DataGraph) -> DagGraph {
     let mut dag = project(source.nodes.iter().collect(), source.edges.iter(), true);
     add_tag_affiliations(&mut dag, source);
     dag
 }
 
+#[must_use]
 pub fn from_filtered(view: crate::data::FilteredGraph<'_>) -> (DagGraph, bool) {
     let relationships = has_relationship(view.nodes.iter().copied(), view.edges.iter().copied());
     (
@@ -73,6 +76,7 @@ fn resource_card_label(row: &Row) -> String {
     format!("{title}\n{}", kind_label(&row.kind))
 }
 
+#[must_use]
 pub fn kind_label(kind: &str) -> String {
     let kind = kind.rsplit("::").next().unwrap_or(kind);
     let kind = kind.replace(['\n', '\r'], " ");
@@ -95,6 +99,7 @@ pub fn kind_label(kind: &str) -> String {
     subtitle
 }
 
+#[must_use]
 pub fn relationship_first(source: &DataGraph) -> bool {
     has_relationship(source.nodes.iter(), source.edges.iter())
 }

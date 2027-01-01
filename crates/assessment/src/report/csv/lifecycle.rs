@@ -63,6 +63,7 @@ impl<'a> LifecycleState<'a> {
         Ok(Self { value })
     }
 
+    #[must_use]
     pub fn as_str(self) -> &'a str {
         self.value
     }
@@ -90,6 +91,7 @@ pub use self::decision::{
 };
 
 impl LifecycleCoverage {
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         decision::coverage_text(self)
     }
@@ -183,6 +185,7 @@ pub struct LifecycleRow<'resource, 'state> {
 }
 
 impl<'resource, 'state> LifecycleRow<'resource, 'state> {
+    #[must_use]
     pub fn resource_id(&self) -> &'resource str {
         self.resource_id
     }
@@ -192,6 +195,7 @@ impl<'resource, 'state> LifecycleRow<'resource, 'state> {
         value.is_some() == self.state.is_some(),
         value.is_some() ==> value.unwrap().value@ == self.state.unwrap().value@,
     ))]
+    #[must_use]
     pub fn state(&self) -> Option<LifecycleState<'state>> {
         self.state
     }
@@ -201,12 +205,14 @@ impl<'resource, 'state> LifecycleRow<'resource, 'state> {
         value.is_some() == self.observed_at.is_some(),
         value.is_some() ==> value.unwrap() == self.observed_at.unwrap(),
     ))]
+    #[must_use]
     pub fn observed_at(&self) -> Option<EpochMillis> {
         self.observed_at
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(value => ensures value == self.coverage,))]
+    #[must_use]
     pub fn coverage(&self) -> LifecycleCoverage {
         self.coverage
     }

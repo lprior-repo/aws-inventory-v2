@@ -53,10 +53,12 @@ impl std::fmt::Display for StageBufferError {
 impl std::error::Error for StageBufferError {}
 
 impl StageWriter<'_> {
+    #[must_use]
     pub fn initialized_len(&self) -> usize {
         *self.initialized
     }
 
+    #[must_use]
     pub fn expected_len(&self) -> usize {
         self.bytes.len()
     }
@@ -179,6 +181,7 @@ impl PageAdmission {
         }
     }
 
+    #[must_use]
     pub fn usage(&self) -> PageUsage {
         self.inner.lock().usage
     }
@@ -295,10 +298,12 @@ impl Inner {
 }
 
 impl ChargedPage {
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes
     }
 
+    #[must_use]
     pub fn byte_len(&self) -> usize {
         self.bytes.len()
     }

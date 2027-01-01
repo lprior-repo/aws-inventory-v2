@@ -13,6 +13,7 @@ pub struct EksVersion {
 }
 
 impl EksVersion {
+    #[must_use]
     pub fn minor(self) -> u16 {
         self.minor
     }
@@ -22,6 +23,7 @@ impl EksVersion {
 pub struct StandardSupportEnd(CalendarDate);
 
 impl StandardSupportEnd {
+    #[must_use]
     pub fn date(&self) -> &CalendarDate {
         &self.0
     }
@@ -31,6 +33,7 @@ impl StandardSupportEnd {
 pub struct ExtendedSupportEnd(CalendarDate);
 
 impl ExtendedSupportEnd {
+    #[must_use]
     pub fn date(&self) -> &CalendarDate {
         &self.0
     }
@@ -46,6 +49,7 @@ record! {
 }
 
 impl EksMilestone {
+    #[must_use]
     pub fn extended_end(&self) -> Option<&ExtendedSupportEnd> {
         self.extended_end.as_ref()
     }

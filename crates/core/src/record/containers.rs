@@ -210,6 +210,7 @@ impl<'a> ListRef<'a> {
         Ok(decoder.position())
     }
 
+    #[must_use]
     pub const fn encoded_storage(self) -> &'a [u8] {
         self.bytes
     }

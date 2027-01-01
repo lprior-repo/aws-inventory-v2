@@ -42,6 +42,7 @@ pub struct ConsumerReport {
 }
 
 impl ConsumerReport {
+    #[must_use]
     pub fn items(&self) -> &[ConsumerItem] {
         &self.items
     }

@@ -76,9 +76,11 @@ impl ReferenceTarget {
         })
     }
 
+    #[must_use]
     pub fn mode(&self) -> RelationTargetMode {
         self.mode
     }
+    #[must_use]
     pub fn components(&self) -> &[ReferenceComponent] {
         &self.components
     }
@@ -120,12 +122,15 @@ impl ReferenceTarget {
         )
     }
 
+    #[must_use]
     pub fn account(&self) -> &AccountId {
         &self.account
     }
+    #[must_use]
     pub fn region(&self) -> &Region {
         &self.region
     }
+    #[must_use]
     pub fn kind(&self) -> &Kind {
         &self.kind
     }
@@ -148,6 +153,7 @@ impl ReferenceTarget {
         Ok(self)
     }
 
+    #[must_use]
     pub fn candidate_kinds(&self) -> &[Kind] {
         if self.candidate_kinds.is_empty() {
             std::slice::from_ref(&self.kind)
@@ -155,9 +161,11 @@ impl ReferenceTarget {
             &self.candidate_kinds
         }
     }
+    #[must_use]
     pub fn path(&self) -> &[FieldId] {
         &self.path
     }
+    #[must_use]
     pub fn value(&self) -> &ResourceId {
         &self.value
     }

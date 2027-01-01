@@ -34,9 +34,11 @@ pub struct Lease {
 }
 
 impl Lease {
+    #[must_use]
     pub fn service(&self) -> &ServiceName {
         &self.name
     }
+    #[must_use]
     pub fn epoch(&self) -> i64 {
         self.epoch
     }
@@ -115,12 +117,15 @@ impl ControlStore {
         Ok(store)
     }
 
+    #[must_use]
     pub fn name(&self) -> &ServiceName {
         &self.name
     }
+    #[must_use]
     pub fn contract(&self) -> Contract {
         self.contract
     }
+    #[must_use]
     pub fn options(&self) -> Options {
         self.options
     }

@@ -76,10 +76,12 @@ impl Proxy {
         })
     }
 
+    #[must_use]
     pub fn endpoint(&self) -> &str {
         &self.endpoint
     }
 
+    #[must_use]
     pub fn address(&self) -> SocketAddr {
         self.address
     }
@@ -87,6 +89,7 @@ impl Proxy {
     pub fn snapshot(&self) -> Result<Snapshot, ProxyError> {
         self.state.snapshot()
     }
+    #[must_use]
     pub fn snapshot_handle(&self) -> super::state::SnapshotHandle {
         self.state.observer()
     }

@@ -27,6 +27,7 @@ impl From<Refusal> for SweepError {
     }
 }
 
+#[must_use]
 pub fn claimable(state: &ScopeState, now_ms: i64) -> bool {
     !state.unavailable && ready_for_claim(state.outcome, state.until_ms, now_ms)
 }

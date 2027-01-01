@@ -22,6 +22,7 @@ pub enum CheckId {
 }
 
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         "containers.expired_preview_environment"
     }
@@ -54,6 +55,7 @@ impl PolicyDefinition {
     };
 }
 
+#[must_use]
 pub const fn policy_for(check: CheckId) -> PolicyDefinition {
     match check {
         CheckId::ExpiredPreviewEnvironment => PolicyDefinition::EXPIRED_PREVIEW_ENVIRONMENT,
@@ -108,6 +110,7 @@ pub enum Classification {
     Excluded(ExclusionReason),
 }
 
+#[must_use]
 pub fn classify(evidence: &StackEvidence) -> Classification {
     let Some(deployed) = evidence.deployed else {
         return Classification::NotAssessed(NotAssessedReason::MissingDeploymentState);

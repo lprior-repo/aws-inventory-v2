@@ -41,6 +41,7 @@ pub struct SchemaFold {
 }
 
 impl SchemaFold {
+    #[must_use]
     pub fn new(kind_counts: &[(String, usize)]) -> Self {
         let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
         for (kind, resources) in kind_counts {
@@ -62,6 +63,7 @@ impl SchemaFold {
         }
     }
 
+    #[must_use]
     pub fn edges_scanned(&self) -> usize {
         self.edges_scanned
     }
@@ -80,6 +82,7 @@ impl SchemaFold {
         *by_source = by_source.saturating_add(1);
     }
 
+    #[must_use]
     pub fn finish(self, truncated: bool, stopped_after_secs: Option<u64>) -> OntologyModel {
         let mut relations: Vec<KindRelation> = self
             .triples

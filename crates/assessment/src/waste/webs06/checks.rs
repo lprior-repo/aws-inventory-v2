@@ -627,6 +627,7 @@ impl CheckId {
             .find(|check| check.as_str().as_bytes() == rule_id)
     }
 
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::LegacyMagneticRateGap => "ebs.legacy_magnetic_rate_gap",
@@ -753,6 +754,7 @@ verus! {
 
 #[cfg(not(inventory_verus))]
 impl EbsRates {
+    #[must_use]
     pub fn from_price_index(index: &PriceIndex, region: &Region, at: PriceInstant) -> Self {
         let source = resolve_gib_month_rate_scaled(index, region, at, Currency::USD, "standard");
         let target = resolve_gib_month_rate_scaled(index, region, at, Currency::USD, "gp3");
@@ -762,6 +764,7 @@ impl EbsRates {
         }
     }
 
+    #[must_use]
     pub fn supports(&self, check: CheckId) -> bool {
         match check {
             CheckId::LegacyMagneticRateGap => {
@@ -790,6 +793,7 @@ impl EbsRates {
             gp3_per_gib_month_scaled: None,
         }
     }
+    #[must_use]
     pub const fn fully_proven() -> Self {
         Self {
             magnetic_per_gib_month_scaled: Some(100_000),
@@ -949,6 +953,7 @@ pub struct Finding {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[must_use]
 pub fn guidance_for(protection: Protection) -> Guidance {
     match protection {
         Protection::Unprotected => Guidance::Actionable,
@@ -1031,6 +1036,7 @@ fn public_classification(result: CoreClassification) -> Classification {
         Classification::BelowThreshold { delta }
     },
 ))]
+#[must_use]
 pub fn threshold_classification(
     delta: i128,
     _threshold: i128,
@@ -1100,6 +1106,7 @@ verified_classification_items! {
             !matches!(vol.protection, Protection::Unobserved),
         )),
     ))]
+    #[must_use]
     pub fn classify(
         check: CheckId,
         vol: VolumeEvidence,
@@ -1206,6 +1213,7 @@ verified_classification_items! {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn finding_for(
     check: CheckId,
     vol: VolumeEvidence,
@@ -1232,6 +1240,7 @@ pub fn finding_for(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn evaluate_webs06(
     volumes: &[VolumeEvidence],
     rates: EbsRates,

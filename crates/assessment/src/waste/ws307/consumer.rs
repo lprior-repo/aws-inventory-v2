@@ -59,6 +59,7 @@ pub struct Assessment {
     pub economic_effect: EconomicEffect,
 }
 
+#[must_use]
 pub fn assess(check: CheckId, evidence: Evidence<'_>, _observed_at_ms: u64) -> Assessment {
     let classification = match (check, evidence) {
         (CheckId::EmptyInventoryDestination, Evidence::InventoryDestination(evidence)) => {

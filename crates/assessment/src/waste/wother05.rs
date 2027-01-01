@@ -36,6 +36,7 @@ pub enum CheckId {
 impl CheckId {
     pub const ALL: [Self; 2] = [Self::UnusedDmsInstance, Self::StaleCodepipeline];
 
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             Self::UnusedDmsInstance => "other.unused_dms_instance",
@@ -53,6 +54,7 @@ pub enum ResourceKind {
 
 #[cfg(not(inventory_verus))]
 impl ResourceKind {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             Self::DmsReplicationInstance => "AWS::DMS::ReplicationInstance",
@@ -71,6 +73,7 @@ pub enum Protection {
 }
 
 impl Protection {
+    #[must_use]
     pub const fn blocks(self) -> bool {
         !matches!(self, Self::None)
     }
@@ -138,6 +141,7 @@ impl UnitRate {
 
 #[cfg(not(inventory_verus))]
 impl UnitRate {
+    #[must_use]
     pub const fn unresolved(check: CheckId) -> Self {
         Self {
             check,
@@ -149,10 +153,12 @@ impl UnitRate {
         }
     }
 
+    #[must_use]
     pub fn authority(&self) -> Option<&PriceAuthority> {
         self.authority.as_ref()
     }
 
+    #[must_use]
     pub fn per_unit(&self) -> Option<i128> {
         self.per_unit
     }
@@ -348,6 +354,7 @@ const PIPELINE_CHECK: CheckDefinition = CheckDefinition {
 };
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub const fn definition(check: CheckId) -> &'static CheckDefinition {
     match check {
         CheckId::UnusedDmsInstance => &DMS_CHECK,
@@ -379,10 +386,12 @@ pub enum Classification {
 
 #[cfg(not(inventory_verus))]
 impl Classification {
+    #[must_use]
     pub const fn is_priced(&self) -> bool {
         matches!(self, Self::Priced { .. })
     }
 
+    #[must_use]
     pub const fn monthly_savings(&self) -> i128 {
         match self {
             Self::Priced { monthly_savings } => *monthly_savings,
@@ -390,6 +399,7 @@ impl Classification {
         }
     }
 
+    #[must_use]
     pub const fn is_blocked(&self) -> bool {
         matches!(self, Self::Blocked(_))
     }
@@ -622,11 +632,13 @@ pub fn classify(check: CheckId, ev: OtherEvidence, rate: UnitRate) -> Classifica
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn classify(check: CheckId, ev: OtherEvidence, rate: UnitRate) -> Classification {
     classify_core_flux!(check, ev, rate)
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub const fn check_kind(check: CheckId) -> ResourceKind {
     match check {
         CheckId::UnusedDmsInstance => ResourceKind::DmsReplicationInstance,
@@ -635,6 +647,7 @@ pub const fn check_kind(check: CheckId) -> ResourceKind {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub const fn threshold_value(check: CheckId) -> i128 {
     match check {
         CheckId::UnusedDmsInstance => 100i128,
@@ -643,6 +656,7 @@ pub const fn threshold_value(check: CheckId) -> i128 {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub const fn lookback_value(check: CheckId) -> i128 {
     match check {
         CheckId::UnusedDmsInstance => 30i128,
@@ -655,6 +669,7 @@ pub const fn lookback_value(check: CheckId) -> i128 {
     CheckId::UnusedDmsInstance => ev.dependents,
     CheckId::StaleCodepipeline => ev.executions_in_lookback,
 },))]
+#[must_use]
 pub const fn scope_value(check: CheckId, ev: OtherEvidence) -> Option<i128> {
     match check {
         CheckId::UnusedDmsInstance => ev.dependents,
@@ -663,6 +678,7 @@ pub const fn scope_value(check: CheckId, ev: OtherEvidence) -> Option<i128> {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub const fn core_protection(protection: Protection) -> flux_core::Protection {
     match protection {
         Protection::None => flux_core::Protection::None,
@@ -673,6 +689,7 @@ pub const fn core_protection(protection: Protection) -> flux_core::Protection {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub const fn core_check(check: CheckId) -> flux_core::CheckId {
     match check {
         CheckId::UnusedDmsInstance => flux_core::CheckId::UnusedDmsInstance,
@@ -681,6 +698,7 @@ pub const fn core_check(check: CheckId) -> flux_core::CheckId {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub const fn scope_reason(check: CheckId) -> NotAssessedReason {
     match check {
         CheckId::UnusedDmsInstance => NotAssessedReason::MissingDependencyScope,
@@ -689,6 +707,7 @@ pub const fn scope_reason(check: CheckId) -> NotAssessedReason {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub const fn priced(monthly_cost: i128, threshold: i128) -> Classification {
     if super::micros::meets_threshold(monthly_cost, threshold) {
         Classification::Priced {
@@ -777,10 +796,12 @@ impl OtherSavingsAmount {
         Ok(Self { usd_micros, text })
     }
 
+    #[must_use]
     pub const fn usd_micros(&self) -> i128 {
         self.usd_micros
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.text
     }
@@ -794,10 +815,12 @@ pub struct OtherReport<'a> {
 
 #[cfg(not(inventory_verus))]
 impl<'a> OtherReport<'a> {
+    #[must_use]
     pub fn items(&self) -> &[AssessmentItem<'a>] {
         &self.items
     }
 
+    #[must_use]
     pub fn item_for(&self, check: CheckId, subject: &str) -> Option<&AssessmentItem<'a>> {
         self.items
             .iter()
@@ -828,6 +851,7 @@ impl<'a> OtherReport<'a> {
         })
     }
 
+    #[must_use]
     pub fn unpriced_count(&self) -> usize {
         self.items
             .iter()

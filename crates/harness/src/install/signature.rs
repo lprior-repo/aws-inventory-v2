@@ -92,6 +92,7 @@ fn verify_status(
     ))
 }
 
+#[must_use]
 pub fn signed_by(status_output: &[u8], fingerprint: &str) -> bool {
     for line in status_output.split(|byte| *byte == b'\n') {
         let fields: Vec<&[u8]> = line

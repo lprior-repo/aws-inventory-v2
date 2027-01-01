@@ -25,6 +25,7 @@ impl LogicalId {
         Ok(Self(value.to_owned()))
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -43,6 +44,7 @@ impl ResourceType {
         Ok(Self(value.to_owned()))
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -61,6 +63,7 @@ impl PhysicalId {
         Ok(Self(value.to_owned()))
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }

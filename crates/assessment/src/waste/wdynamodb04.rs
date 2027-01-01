@@ -31,6 +31,7 @@ pub struct DynamoDbObservation {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn dynamodb_evidence_reference(
     check: CheckId,
     resource: &ResourceKey,

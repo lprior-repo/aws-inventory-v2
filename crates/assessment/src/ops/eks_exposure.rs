@@ -246,6 +246,7 @@ fn exposure_from_decision(
         })
         ==> result == EksExposure::Unknown(EksExposureUnknownReason::VersionNotYetReleased),
 ))]
+#[must_use]
 pub fn assess_eks_exposure(
     cluster_version: &EksVersion,
     release_date: Option<CalendarDate>,
@@ -340,6 +341,7 @@ pub fn assess_eks_exposure(
     exposure_from_decision(phase, standard_support_end, extended_support_end)
 }
 
+#[must_use]
 pub fn assess_eks_exposure_with_dates(
     cluster_version: &EksVersion,
     release_date: Option<CalendarDate>,

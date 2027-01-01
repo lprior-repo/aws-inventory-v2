@@ -73,6 +73,7 @@ record! {
 }
 
 impl ImportSuggestion {
+    #[must_use]
     pub fn command(&self) -> Option<&ImportCommand> {
         self.command.as_ref()
     }

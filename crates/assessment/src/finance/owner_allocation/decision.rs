@@ -25,6 +25,7 @@ verus! {
     result.is_some() == (i64::MIN as int <= total as int + amount as int <= i64::MAX as int),
     result.is_some() ==> result.unwrap() as int == total as int + amount as int,
 ))]
+#[must_use]
 pub fn checked_add_cents(total: i64, amount: i64) -> Option<i64> {
     total.checked_add(amount)
 }
@@ -34,6 +35,7 @@ pub fn checked_add_cents(total: i64, amount: i64) -> Option<i64> {
     result.is_some() == (i128::MIN as int <= total as int + amount as int <= i128::MAX as int),
     result.is_some() ==> result.unwrap() as int == total as int + amount as int,
 ))]
+#[must_use]
 pub fn checked_add_wide_cents(total: i128, amount: i64) -> Option<i128> {
     total.checked_add(i128::from(amount))
 }
@@ -43,6 +45,7 @@ pub fn checked_add_wide_cents(total: i128, amount: i64) -> Option<i128> {
     result.is_some() == (i64::MIN as int <= total as int <= i64::MAX as int),
     result.is_some() ==> result.unwrap() as int == total as int,
 ))]
+#[must_use]
 pub fn narrow_cents(total: i128) -> Option<i64> {
     i64::try_from(total).ok()
 }
@@ -55,6 +58,7 @@ pub fn narrow_cents(total: i128) -> Option<i64> {
     !unknown && !conflicting && unowned ==> result == 1,
     !unknown && !conflicting && !unowned && owner@.len() > 0 && team@.len() > 0 ==> result == 0,
 ))]
+#[must_use]
 pub fn disposition_code(
     owner: &str,
     team: &str,

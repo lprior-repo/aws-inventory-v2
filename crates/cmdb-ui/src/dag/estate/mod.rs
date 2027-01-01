@@ -184,6 +184,7 @@ fn sample_rows(estate: &Estate) -> Vec<crate::data::Row> {
         .collect()
 }
 
+#[must_use]
 pub fn empty_tags(query: &str) -> &'static str {
     if query.trim().is_empty() {
         "No tags recorded for these resources"
@@ -310,22 +311,27 @@ impl EstateMap {
         true
     }
 
+    #[must_use]
     pub const fn model(&self) -> &EstateModel {
         &self.model
     }
 
+    #[must_use]
     pub fn message(&self) -> &str {
         &self.message
     }
 
+    #[must_use]
     pub fn services(&self) -> &[ServiceEntry] {
         self.model.services()
     }
 
+    #[must_use]
     pub fn scope(&self) -> Option<&str> {
         self.scope.as_deref()
     }
 
+    #[must_use]
     pub fn chip_page(&self) -> usize {
         scope::clamp_page(self.model.services().len(), self.chip_page)
     }
@@ -374,6 +380,7 @@ impl EstateMap {
             .map(str::to_owned)
     }
 
+    #[must_use]
     pub fn selected_key(&self) -> Option<&str> {
         self.selected.and_then(|node| self.model.key(node))
     }
@@ -420,6 +427,7 @@ impl EstateMap {
         }
     }
 
+    #[must_use]
     pub const fn reduced_motion(&self) -> bool {
         self.reduced_motion
     }

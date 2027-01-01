@@ -132,6 +132,7 @@ record! {
 }
 
 impl<'a> NeighborhoodIdentity<'a> {
+    #[must_use]
     pub fn from_endpoint(endpoint: Endpoint<'a>) -> Self {
         Self {
             account: endpoint.account(),
@@ -260,6 +261,7 @@ impl<'scope, 'data> ScopeEvidence<'scope, 'data> {
         })
     }
 
+    #[must_use]
     pub fn is_verified_for(&self, target: Endpoint<'_>) -> bool {
         decision::indexed_scope_admitted(self.state == ScopeState::Complete, self.target == target)
     }
@@ -325,28 +327,34 @@ impl<'scope, 'data> ScopeEvidence<'scope, 'data> {
         self.bind_native_authority(native, scope_index, target_member_index)
     }
 
+    #[must_use]
     pub fn authority_snapshot(&self) -> Option<&'scope AuthoritySnapshot<'data>> {
         self.authority.map(|(authority, _, _)| authority)
     }
 
+    #[must_use]
     pub fn authority_scope(&self) -> Option<&'scope AuthorityScope<'data>> {
         let (authority, scope_index, _) = self.authority?;
         authority.scopes.get(scope_index)
     }
 
+    #[must_use]
     pub fn authority_target_member_index(&self) -> Option<u32> {
         self.authority.map(|(_, _, member_index)| member_index)
     }
 
+    #[must_use]
     pub fn selected_prefixes(&self) -> Option<(&'data str, &'scope [&'data str])> {
         selected_prefixes(self.authority_scope()?)
     }
 
+    #[must_use]
     pub fn is_linked_to(&self, outcome: &ReferenceOutcome<'_>) -> bool {
         self.source
             .is_some_and(|source| std::ptr::eq(source, outcome))
     }
 
+    #[must_use]
     pub fn completeness(&self) -> ScopeCompleteness {
         scope_completeness(self.state)
     }
@@ -428,14 +436,17 @@ impl<'index, 'data, 'scope> EdgeIndex<'index, 'data, 'scope> {
         })
     }
 
+    #[must_use]
     pub fn forward(&self, source: Endpoint<'_>) -> &[&'index ReferenceOutcome<'data>] {
         lookup(&self.forward, &self.forward_offsets, source)
     }
 
+    #[must_use]
     pub fn reverse(&self, target: Endpoint<'_>) -> &[ReverseReference<'index, 'data>] {
         lookup(&self.reverse, &self.reverse_offsets, target)
     }
 
+    #[must_use]
     pub fn assess(
         &self,
         endpoint: Endpoint<'data>,
@@ -443,6 +454,7 @@ impl<'index, 'data, 'scope> EdgeIndex<'index, 'data, 'scope> {
         NeighborhoodAssessment::from_neighborhood(endpoint, self.neighborhood(endpoint))
     }
 
+    #[must_use]
     pub fn reference_state(&self, endpoint: Endpoint<'_>) -> ReferenceState {
         merge_endpoint_reference_states(
             offset_state(&self.forward_offsets, endpoint),
@@ -450,14 +462,17 @@ impl<'index, 'data, 'scope> EdgeIndex<'index, 'data, 'scope> {
         )
     }
 
+    #[must_use]
     pub fn storage_bytes(&self) -> usize {
         self.storage_bytes
     }
 
+    #[must_use]
     pub fn reference_completeness(&self) -> ScopeCompleteness {
         reference_completeness(self.reference_state)
     }
 
+    #[must_use]
     pub fn neighborhood<'query>(
         &'query self,
         endpoint: Endpoint<'_>,
@@ -515,39 +530,48 @@ record! {
 }
 
 impl<'query, 'index, 'data, 'scope> Neighborhood<'query, 'index, 'data, 'scope> {
+    #[must_use]
     pub fn authority_snapshot(&self) -> Option<&'scope AuthoritySnapshot<'data>> {
         self.authority.map(|(authority, _, _)| authority)
     }
 
+    #[must_use]
     pub fn authority_scope(&self) -> Option<&'scope AuthorityScope<'data>> {
         let (authority, scope_index, _) = self.authority?;
         authority.scopes.get(scope_index)
     }
 
+    #[must_use]
     pub fn authority_target_member_index(&self) -> Option<u32> {
         self.authority.map(|(_, _, member_index)| member_index)
     }
 
+    #[must_use]
     pub fn selected_prefixes(&self) -> Option<(&'data str, &'scope [&'data str])> {
         selected_prefixes(self.authority_scope()?)
     }
 
+    #[must_use]
     pub fn scope_state(&self) -> ScopeState {
         self.scope_state
     }
 
+    #[must_use]
     pub fn scope_completeness(&self) -> ScopeCompleteness {
         scope_completeness(self.scope_state)
     }
 
+    #[must_use]
     pub fn reference_completeness(&self) -> ScopeCompleteness {
         reference_completeness(self.reference_state)
     }
 
+    #[must_use]
     pub fn storage_bytes(&self) -> usize {
         self.index_storage_bytes
     }
 
+    #[must_use]
     pub fn decision(&self) -> NeighborhoodDecision {
         decision::neighborhood_decision(
             self.forward.len(),

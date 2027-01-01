@@ -1,3 +1,4 @@
+#[must_use]
 pub fn short_name<'a>(name: &'a str, id: &'a str) -> &'a str {
     let name = name.trim();
     let source = if name.is_empty() { id } else { name };
@@ -125,6 +126,7 @@ fn humanise(camel: &str, out: &mut String) {
     }
 }
 
+#[must_use]
 pub fn grouped(count: u64) -> String {
     let digits = count.to_string();
     let mut out = String::with_capacity(digits.len().saturating_add(digits.len() / 3));
@@ -137,10 +139,12 @@ pub fn grouped(count: u64) -> String {
     out
 }
 
+#[must_use]
 pub fn items(count: usize, one: &str, many: &str) -> String {
     counted(u64::try_from(count).unwrap_or(u64::MAX), one, many)
 }
 
+#[must_use]
 pub fn counted(count: u64, one: &str, many: &str) -> String {
     let mut text = grouped(count);
     text.push(' ');

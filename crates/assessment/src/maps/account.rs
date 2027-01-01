@@ -23,6 +23,7 @@ pub struct AccountOutcome<'a> {
 }
 
 impl<'a> AccountOutcome<'a> {
+    #[must_use]
     pub fn new(account: &'a AccountId, status: ScopeOutcome) -> Self {
         Self { account, status }
     }
@@ -78,10 +79,12 @@ impl<'a> AccountSnapshot<'a> {
         project_account(input)
     }
 
+    #[must_use]
     pub fn is_complete(&self) -> bool {
         self.coverage == AccountCoverage::Complete
     }
 
+    #[must_use]
     pub fn child_scopes(&self) -> &[&'a (ScopeKey, ScopeOutcome)] {
         &self.scopes
     }
@@ -111,6 +114,7 @@ impl<'a> AccountPublication<'a> {
         Ok(())
     }
 
+    #[must_use]
     pub fn get(&self) -> Option<&AccountSnapshot<'a>> {
         self.snapshot.as_ref()
     }

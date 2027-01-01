@@ -132,6 +132,7 @@ verus! {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == policy_spec(id)))]
+#[must_use]
 pub const fn policy(id: CheckId) -> Policy {
     match id {
         CheckId::FirewallEndpoint => FIREWALL_POLICY,

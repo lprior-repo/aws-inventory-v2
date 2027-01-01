@@ -38,10 +38,12 @@ record! {
 }
 
 impl<'a> ApplicationMembershipEdge<'a> {
+    #[must_use]
     pub fn resource(&self) -> &'a ResourceKey {
         self.member.resource()
     }
 
+    #[must_use]
     pub fn provenance(&self) -> &'a ApplicationProvenance {
         self.member.provenance()
     }
@@ -62,22 +64,27 @@ pub struct ApplicationDependencyEdge<'a> {
 }
 
 impl<'a> ApplicationDependencyEdge<'a> {
+    #[must_use]
     pub fn from(&self) -> Endpoint<'a> {
         self.edge.from()
     }
 
+    #[must_use]
     pub fn to(&self) -> Endpoint<'a> {
         self.edge.to()
     }
 
+    #[must_use]
     pub fn relation(&self) -> &'a str {
         self.edge.relation()
     }
 
+    #[must_use]
     pub fn provenance(&self) -> EdgeSource {
         self.edge.provenance()
     }
 
+    #[must_use]
     pub fn evidence_keys(&self) -> &'a [&'a str] {
         self.edge.evidence_keys()
     }
@@ -181,10 +188,12 @@ impl<'graph, 'data> ApplicationView<'graph, 'data> {
         borrow grouping: &ApplicationGroupingOutcome;
     }
 
+    #[must_use]
     pub fn groups(&self) -> &[ApplicationGroup] {
         self.grouping.groups()
     }
 
+    #[must_use]
     pub fn repository_ownership_for<'view>(
         &'view self,
         resource: &ResourceKey,
@@ -239,6 +248,7 @@ impl<'graph, 'data> ApplicationView<'graph, 'data> {
             .filter_map(|outcome| verified_dependency(outcome))
     }
 
+    #[must_use]
     pub fn has_evidence_gaps_for(&self, resource: &ResourceKey) -> bool {
         self.grouping
             .evidence_gaps()
@@ -246,6 +256,7 @@ impl<'graph, 'data> ApplicationView<'graph, 'data> {
             .any(|gap| gap.resource() == resource)
     }
 
+    #[must_use]
     pub fn status_for(&self, resource: &ResourceKey) -> Option<ApplicationResourceStatus<'_>> {
         if self
             .graph
@@ -305,6 +316,7 @@ impl<'graph, 'data> ApplicationView<'graph, 'data> {
         })
     }
 
+    #[must_use]
     pub fn coverage(&self) -> ApplicationViewCoverage {
         let gaps = self.grouping.evidence_gaps();
         if self.graph.coverage() == SnapshotCoverage::Failed
@@ -348,14 +360,17 @@ impl<'graph, 'data> ApplicationView<'graph, 'data> {
         }
     }
 
+    #[must_use]
     pub fn membership_coverage(&self) -> SnapshotCoverage {
         self.membership_coverage
     }
 
+    #[must_use]
     pub fn catalog_coverage(&self) -> CatalogCoverage {
         *self.grouping.catalog_coverage()
     }
 
+    #[must_use]
     pub fn evidence_coverage(&self, source: ApplicationEvidenceSource) -> EvidenceCoverage {
         match source {
             ApplicationEvidenceSource::ServiceCatalog => match *self.grouping.catalog_coverage() {
@@ -416,6 +431,7 @@ pub struct ApplicationDependency<'edge, 'data> {
 }
 
 impl<'edge, 'data> ApplicationDependency<'edge, 'data> {
+    #[must_use]
     pub fn status(&self) -> ApplicationDependencyStatus {
         match self.outcome.resolution() {
             crate::snapshot::s05::ResolutionStatus::Unresolved => {
@@ -437,29 +453,36 @@ impl<'edge, 'data> ApplicationDependency<'edge, 'data> {
         }
     }
 
+    #[must_use]
     pub fn edge(&self) -> Option<ApplicationDependencyEdge<'edge>> {
         self.verified
     }
 
+    #[must_use]
     pub fn source(&self) -> Endpoint<'edge> {
         self.outcome.from()
     }
+    #[must_use]
     pub fn target(&self) -> &crate::snapshot::s05::Reference<'data> {
         self.outcome.target()
     }
 
+    #[must_use]
     pub fn claimed_resolution(&self) -> &crate::snapshot::s05::Resolution<'data> {
         self.outcome.claimed_resolution()
     }
 
+    #[must_use]
     pub fn relation(&self) -> &'edge str {
         self.outcome.relation()
     }
 
+    #[must_use]
     pub fn provenance(&self) -> EdgeSource {
         self.outcome.provenance()
     }
 
+    #[must_use]
     pub fn evidence_keys(&self) -> &[&'data str] {
         self.outcome.evidence_keys()
     }

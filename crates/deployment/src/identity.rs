@@ -11,6 +11,7 @@ const SPECIAL: &[(&str, &str)] = &[
     ("eusc-", "aws-eusc"),
 ];
 
+#[must_use]
 pub fn regional_partition(region: &str) -> Option<&'static str> {
     RegionId::is_valid(region).then(|| {
         SPECIAL
@@ -32,6 +33,7 @@ fn global<'a>(arn: &'a str, service: &str) -> Option<(&'a str, &'a str, &'a str)
     Some((partition, parts.next()?, parts.next()?))
 }
 
+#[must_use]
 pub fn organization_partition<'a>(arn: &'a str, member: &str) -> Option<&'a str> {
     let (partition, management, resource) = global(arn, "organizations")?;
     let (org, id) = resource.strip_prefix("account/o-")?.split_once('/')?;
@@ -52,6 +54,7 @@ pub struct IamIdentity<'a> {
     pub name_field: &'static str,
 }
 
+#[must_use]
 pub fn iam_identity<'a>(arn: &'a str, kind: &str, account: &str) -> Option<IamIdentity<'a>> {
     let (prefix, name_field, max_len) = match kind {
         "AWS::IAM::Role" => ("role", "RoleName", 64),

@@ -39,6 +39,7 @@ impl Counts {
         *count = count.saturating_add(1);
     }
 
+    #[must_use]
     pub fn rate(&self, class: CoverageClass) -> Option<Rate> {
         (self.denominator != 0).then_some(Rate {
             numerator: match class {
@@ -93,6 +94,7 @@ pub struct OwnershipReport {
 }
 
 impl OwnershipReport {
+    #[must_use]
     pub fn from_assets(assets: &[CoverageAsset<'_>]) -> Self {
         let mut total = Counts::default();
         let mut services = BTreeMap::<ServiceId, Counts>::new();
@@ -126,10 +128,12 @@ impl OwnershipReport {
         }
     }
 
+    #[must_use]
     pub fn coverage(&self) -> &CoverageReport {
         &self.coverage
     }
 
+    #[must_use]
     pub fn render(&self) -> String {
         let mut output = String::from("ownership-coverage-v1\n");
         render_counts(&mut output, "total", "all", &self.coverage.total);

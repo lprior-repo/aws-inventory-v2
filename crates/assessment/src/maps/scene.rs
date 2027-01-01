@@ -13,14 +13,17 @@ pub struct SceneNode<'s, 'g> {
 }
 
 impl<'s, 'g> SceneNode<'s, 'g> {
+    #[must_use]
     pub fn identity(&self) -> &'g ResourceKey {
         self.position.node()
     }
 
+    #[must_use]
     pub fn x(&self) -> usize {
         self.position.x()
     }
 
+    #[must_use]
     pub fn y(&self) -> usize {
         self.position.y()
     }
@@ -36,6 +39,7 @@ record! {
 }
 
 impl<'s, 'g> SceneRoute<'s, 'g> {
+    #[must_use]
     pub fn resolution(&self) -> crate::snapshot::s05::ResolutionStatus {
         self.edge.resolution()
     }
@@ -70,18 +74,22 @@ impl<'a, 'g> AggregationPublication<'a, 'g> {
 }
 
 impl<'v, 'a, 'g> AggregationScene<'v, 'a, 'g> {
+    #[must_use]
     pub fn nodes(&self) -> &[AggregateProjectionNode<'v, 'a, 'g>] {
         self.projection.nodes()
     }
 
+    #[must_use]
     pub fn routes(&self) -> &[AggregateProjectionRoute<'a>] {
         self.projection.routes()
     }
 
+    #[must_use]
     pub fn coverage(&self) -> super::graph::SnapshotCoverage {
         self.projection.coverage()
     }
 
+    #[must_use]
     pub fn unresolved_edges(&self) -> usize {
         self.projection.unresolved_edges()
     }

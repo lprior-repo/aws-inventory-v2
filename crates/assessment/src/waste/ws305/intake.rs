@@ -19,6 +19,7 @@ use crate::prices::rate::{RateQuery, resolve_rate};
 use crate::report::csv::savings::{BillingPeriod, SavingsRecommendationInput};
 use crate::waste::priced_consumer::priced_amount_micros;
 
+#[must_use]
 pub fn bucket_subject_key(resource: &ResourceKey) -> Vec<u8> {
     let mut key = Vec::new();
     for part in [
@@ -842,6 +843,7 @@ enum BucketSectionState {
 }
 
 impl BucketSections {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }

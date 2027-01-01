@@ -104,6 +104,7 @@ pub struct ContextOptions {
 pub struct StatisticsHandle(SharedStatistics);
 
 impl StatisticsHandle {
+    #[must_use]
     pub fn snapshot(&self) -> Statistics {
         self.0.snapshot()
     }
@@ -115,6 +116,7 @@ impl StatisticsHandle {
         self.0.latency().register_services(services);
     }
 
+    #[must_use]
     pub fn successful_api_latency(&self) -> crate::ApiLatencySummary {
         self.0.latency().summary()
     }
@@ -216,36 +218,44 @@ impl Context {
         })
     }
 
+    #[must_use]
     pub fn sdk_config(&self) -> &SdkConfig {
         &self.sdk_config
     }
 
+    #[must_use]
     pub fn region(&self) -> &Region {
         &self.region
     }
 
+    #[must_use]
     pub fn endpoint_url(&self) -> Option<&str> {
         self.scoped_endpoint_url
             .as_deref()
             .or(self.base_endpoint_url.as_deref())
     }
 
+    #[must_use]
     pub fn timeout(&self) -> Duration {
         self.shared.timeout
     }
 
+    #[must_use]
     pub const fn max_body_bytes(&self) -> usize {
         self.max_body_bytes
     }
 
+    #[must_use]
     pub fn cancellation(&self) -> &CancellationToken {
         &self.shared.cancellation
     }
 
+    #[must_use]
     pub fn signing_clock(&self) -> ClockOffset {
         self.shared.clock.offset()
     }
 
+    #[must_use]
     pub fn with_exclusions(&self, exclusions: MemberExclusions) -> Self {
         Self {
             exclusions,
@@ -253,14 +263,17 @@ impl Context {
         }
     }
 
+    #[must_use]
     pub const fn exclusions(&self) -> MemberExclusions {
         self.exclusions
     }
 
+    #[must_use]
     pub fn credentials_provider(&self) -> SharedCredentialsProvider {
         self.credentials_provider.clone()
     }
 
+    #[must_use]
     pub fn signing_region(&self) -> &Region {
         &self.region
     }
@@ -305,6 +318,7 @@ impl Context {
             })
     }
 
+    #[must_use]
     pub fn regional_endpoint(&self, region: &str) -> Option<&str> {
         self.shared
             .regional_call_scopes
@@ -312,10 +326,12 @@ impl Context {
             .map(|scope| scope.endpoint_url.as_str())
     }
 
+    #[must_use]
     pub fn requires_regional_scope(&self) -> bool {
         !self.shared.regional_call_scopes.is_empty()
     }
 
+    #[must_use]
     pub fn for_signing_region(&self, region: &str) -> Option<&RegionalCallScope> {
         self.shared.regional_call_scopes.get(region)
     }
@@ -401,6 +417,7 @@ impl Context {
         })
     }
 
+    #[must_use]
     pub fn with_timing_scope(&self, service: &str, region: &str) -> Self {
         let metric_scope = self.shared.stats.metric_scope(service, region);
         Self {
@@ -531,6 +548,7 @@ impl Context {
         })
     }
 
+    #[must_use]
     pub fn statistics(&self) -> Statistics {
         self.shared.stats.snapshot()
     }
@@ -546,6 +564,7 @@ impl Context {
         self.shared.stats.latency().record(service, elapsed);
     }
 
+    #[must_use]
     pub fn successful_api_latency(&self) -> crate::ApiLatencySummary {
         self.shared.stats.latency().summary()
     }

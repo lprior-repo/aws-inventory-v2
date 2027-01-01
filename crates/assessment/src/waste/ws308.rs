@@ -45,6 +45,7 @@ pub enum CheckId {
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         "s3.early_deletion_fees"
     }
@@ -75,6 +76,7 @@ pub open spec fn minimum_age_days_spec(storage: StorageClass) -> u64 {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == minimum_age_days_spec(storage)))]
+#[must_use]
 pub fn minimum_age_days(storage: StorageClass) -> u64 {
     match storage {
         StorageClass::Standard => 0,
@@ -341,6 +343,7 @@ fn result(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(ev)))]
+#[must_use]
 pub fn classify(ev: S3Evidence) -> CheckResult {
     if !ev.complete_evidence {
         return result(

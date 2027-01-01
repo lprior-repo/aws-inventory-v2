@@ -24,6 +24,7 @@ impl ServiceName {
         }
         Ok(Self(value.to_owned()))
     }
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -46,6 +47,7 @@ impl From<ServiceName> for String {
 pub struct Id(String);
 
 impl Id {
+    #[must_use]
     pub fn new() -> Self {
         Self(uuid::Uuid::new_v4().to_string())
     }
@@ -59,6 +61,7 @@ impl Id {
         }
         Ok(Self(value.to_owned()))
     }
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -106,9 +109,11 @@ impl Contract {
         hash.update(shard_count.to_be_bytes());
         Ok(Self(hash.finalize().into()))
     }
+    #[must_use]
     pub fn bytes(self) -> [u8; 32] {
         self.0
     }
+    #[must_use]
     pub fn hex(self) -> String {
         hex(&self.0)
     }
@@ -140,6 +145,7 @@ pub enum JobState {
 }
 
 impl JobState {
+    #[must_use]
     pub fn terminal(self) -> bool {
         !matches!(self, Self::Queued | Self::Running)
     }

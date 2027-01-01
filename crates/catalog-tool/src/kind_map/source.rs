@@ -18,6 +18,7 @@ pub enum CfnMapping<'a> {
 }
 
 impl<'a> CfnMapping<'a> {
+    #[must_use]
     pub const fn canonical(kind: &'a str) -> Self {
         Self::Mapped {
             cfn_type: kind,

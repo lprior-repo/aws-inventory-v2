@@ -40,22 +40,26 @@ pub struct RiRegionId<'a>(&'a str);
 pub struct RiAccountId<'a>(&'a str);
 
 impl<'a> RiRegionId<'a> {
+    #[must_use]
     pub const fn as_str(self) -> &'a str {
         self.0
     }
 }
 
 impl<'a> RiAccountId<'a> {
+    #[must_use]
     pub const fn as_str(self) -> &'a str {
         self.0
     }
 }
 
 impl<'a> RiIdentity<'a> {
+    #[must_use]
     pub fn parse(value: &'a str) -> Option<Self> {
         parse_ri_identity(value)
     }
 
+    #[must_use]
     pub fn from_cur2_line(line: &Cur2Line<'a>) -> Option<Self> {
         Self::parse(line.reservation_arn()?)
     }
@@ -81,6 +85,7 @@ pub struct UtilizationWindow<'a> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl<'a> UtilizationWindow<'a> {
+    #[must_use]
     pub fn new(
         identity: &'a str,
         interval_start: &'a str,
@@ -135,10 +140,12 @@ record! {
 }
 
 impl<'a> CommitmentUtilization<'a> {
+    #[must_use]
     pub const fn coverage_qualified_amount(self) -> Money {
         self.utilized
     }
 
+    #[must_use]
     pub const fn cur_reconciled_amount(self) -> Money {
         self.commitment_charge
     }
@@ -173,10 +180,12 @@ impl<'a> PartialCommitmentUtilization<'a> {
         const_take observed_utilized: Money;
     }
 
+    #[must_use]
     pub const fn coverage(self) -> WindowCoverage {
         WindowCoverage::Partial
     }
 
+    #[must_use]
     pub const fn coverage_qualified_amount(self) -> Money {
         self.observed_utilized
     }
@@ -253,6 +262,7 @@ pub enum CommitmentUtilizationOutcome<'a> {
         UnknownUtilizationReason::MissingWindow,
     ),
 ))]
+#[must_use]
 pub fn assess_commitment_utilization<'a>(
     charge: &Cur2Line<'a>,
     windows: &[UtilizationWindow<'_>],

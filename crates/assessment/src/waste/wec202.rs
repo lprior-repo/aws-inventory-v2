@@ -18,6 +18,7 @@ pub enum CheckId {
 }
 
 impl CheckId {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::OversizedMemory => "wec202.oversized_memory",
@@ -94,6 +95,7 @@ impl<'a> PriceBoundAssessment<'a> {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn resource_identity_digest(identity: &crate::snapshot::s03::ResourceIdentity<'_>) -> [u8; 32] {
     let mut hasher = blake3::Hasher::new();
     for part in [
@@ -135,6 +137,7 @@ pub struct Ec2AssessmentContext<'a> {
 
 impl Wec202Config {
     #[cfg_attr(inventory_verus, verus_verify)]
+    #[must_use]
     pub const fn default() -> Self {
         Self {
             memory_max_peak_pct: 25,
@@ -434,6 +437,7 @@ fn is_eligible(check: CheckId, inst: InstanceEvidence) -> bool {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn classify_with_ec2_prices<'a>(
     context: Ec2AssessmentContext<'a>,
     check: CheckId,
@@ -680,6 +684,7 @@ fn exact_usd_cents(amount: crate::prices::p01::Money) -> Option<i128> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, inst, cfg),))]
+#[must_use]
 pub fn classify(check: CheckId, inst: InstanceEvidence, cfg: Wec202Config) -> Classification {
     let eligible = is_eligible(check, inst);
     if !eligible {
@@ -870,6 +875,7 @@ fn accelerator_signal_ok(inst: InstanceEvidence, cfg: Wec202Config) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_classification_spec(delta, threshold),))]
+#[must_use]
 pub fn threshold_classification(delta: i128, threshold: i128) -> Classification {
     if flux_core::threshold_exceeded(delta, threshold) {
         Classification::Priced {

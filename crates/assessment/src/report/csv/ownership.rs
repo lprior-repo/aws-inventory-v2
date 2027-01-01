@@ -53,12 +53,14 @@ pub struct PrivateExportAuthorization(PrivateExportSelection);
 pub struct PrivateExportSelection(());
 
 impl PrivateExportSelection {
+    #[must_use]
     pub const fn deliberately_selected() -> Self {
         Self(())
     }
 }
 
 impl PrivateExportAuthorization {
+    #[must_use]
     pub const fn new(selection: PrivateExportSelection) -> Self {
         Self(selection)
     }
@@ -82,6 +84,7 @@ impl<'a> OwnershipAssignment<'a> {
         })
     }
 
+    #[must_use]
     pub const fn unresolved(resource: &'a ResourceKey) -> Self {
         Self {
             resource,

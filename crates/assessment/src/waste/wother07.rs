@@ -116,6 +116,7 @@ shared_decisions! {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verifier::when_used_as_spec(threshold_classification_spec))]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_classification_spec(cost, threshold),))]
+    #[must_use]
     pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
         #[cfg(inventory_verus)]
         proof! { reveal(threshold_classification_spec); }
@@ -130,6 +131,7 @@ shared_decisions! {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_spec))]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, ev, policy),))]
+    #[must_use]
     pub fn classify(check: CheckId, ev: OtherEvidence, policy: ResourcePolicy) -> Classification {
         #[cfg(inventory_verus)]
         proof! { reveal(classify_spec); reveal(kind_of); reveal(policy_for); }
@@ -212,18 +214,21 @@ pub enum CheckId {
 }
 #[cfg(not(inventory_verus))]
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             Self::IdleMemoryDbCluster => "wother07.idle_memorydb_cluster",
             Self::UnusedRoute53HealthCheck => "wother07.unused_route53_health_check",
         }
     }
+    #[must_use]
     pub const fn inventory_kind(&self) -> &'static str {
         match self {
             Self::IdleMemoryDbCluster => "AWS::MemoryDB::Cluster",
             Self::UnusedRoute53HealthCheck => "AWS::Route53::HealthCheck",
         }
     }
+    #[must_use]
     pub const fn kind(&self) -> ResourceKind {
         match self {
             Self::IdleMemoryDbCluster => ResourceKind::MemoryDbCluster,
@@ -294,6 +299,7 @@ pub struct ResourcePolicy {
 }
 #[cfg(not(inventory_verus))]
 impl ResourcePolicy {
+    #[must_use]
     pub const fn for_check(check: CheckId) -> Self {
         let row = policy_row_for(check);
         Self {
@@ -353,18 +359,21 @@ verus! {
 }
 #[cfg(not(inventory_verus))]
 impl WasteItem {
+    #[must_use]
     pub const fn monthly_savings_cents(&self) -> i128 {
         match self.classification {
             Classification::Priced { monthly_savings } => monthly_savings,
             _ => 0,
         }
     }
+    #[must_use]
     pub const fn unpriced_reason(&self) -> Option<NotAssessedReason> {
         match self.classification {
             Classification::NotAssessed(reason) => Some(reason),
             _ => None,
         }
     }
+    #[must_use]
     pub const fn cleanup_guidance(&self) -> Option<&'static str> {
         match self.classification {
             Classification::Priced { .. } | Classification::BelowThreshold { .. } => {
@@ -377,6 +386,7 @@ impl WasteItem {
 #[cfg(not(inventory_verus))]
 pub const MAX_BATCH: usize = 256;
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub const fn kind_str(kind: ResourceKind) -> &'static str {
     match kind {
         ResourceKind::MemoryDbCluster => "AWS::MemoryDB::Cluster",
@@ -474,6 +484,7 @@ const fn policy_row_for(check: CheckId) -> PolicyRow {
     result.classification == classify_spec(check, ev, policy_for(check)),
     result.monthly_savings_cents_spec() == 0,
 ))]
+#[must_use]
 pub fn consume(check: CheckId, ev: OtherEvidence) -> WasteItem {
     #[cfg(inventory_verus)]
     proof! { reveal(classify_spec); reveal(policy_for); reveal(check_id_spec); }
@@ -490,6 +501,7 @@ pub fn consume(check: CheckId, ev: OtherEvidence) -> WasteItem {
     }
 }
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub const fn row_for(check: CheckId) -> PolicyRow {
     match check {
         CheckId::IdleMemoryDbCluster => IDLE_MEMORYDB_POLICY,

@@ -62,6 +62,7 @@ struct EntityQueryPlan {
     changes_by_scope: Vec<Vec<ScheduledChange>>,
 }
 
+#[must_use]
 pub fn organization_scope_count_admitted(accounts: usize, regions: usize) -> bool {
     scope_count_admitted(
         accounts,

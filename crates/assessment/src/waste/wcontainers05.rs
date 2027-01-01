@@ -32,6 +32,7 @@ pub enum SignalClassification {
     Eligible,
 }
 
+#[must_use]
 pub fn classify_orphan_task_signal(input: signal::OrphanTaskSignalInput) -> SignalClassification {
     map_signal(signal::classify_orphan_task_signal_code(input))
 }
@@ -47,6 +48,7 @@ fn map_signal(code: u8) -> SignalClassification {
     }
 }
 
+#[must_use]
 pub fn classify_underutilized_service_signal(
     input: signal::ServiceCpuSignalInput,
 ) -> SignalClassification {
@@ -64,6 +66,7 @@ pub enum PolicyId {
 }
 
 impl PolicyId {
+    #[must_use]
     pub const fn stable_id(self) -> &'static str {
         match self {
             Self::OrphanedFargateTask => ORPHANED_FARGATE_TASK,
@@ -71,6 +74,7 @@ impl PolicyId {
         }
     }
 
+    #[must_use]
     pub const fn evidence_source(self) -> &'static str {
         match self {
             Self::OrphanedFargateTask => "ecs:ListTasks/DescribeTasks+billing",

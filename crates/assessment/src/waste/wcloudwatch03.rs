@@ -26,6 +26,7 @@ pub enum CheckId {
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::UnusedCustomMetrics => "wcloudwatch03.unused_custom_metrics",
@@ -33,6 +34,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn lookback_days(&self, policy: &CloudWatchPolicy) -> i128 {
         match self {
             CheckId::UnusedCustomMetrics => policy.metrics_lookback_days,
@@ -40,6 +42,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn flag_threshold(&self, policy: &CloudWatchPolicy) -> i128 {
         match self {
             CheckId::UnusedCustomMetrics => policy.metrics_flag_threshold,
@@ -47,6 +50,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn remediation(&self) -> &'static str {
         match self {
             CheckId::UnusedCustomMetrics => {
@@ -413,36 +417,45 @@ impl CloudWatchRateQuote {
         self
     }
 
+    #[must_use]
     pub const fn check(self) -> CheckId {
         self.check
     }
+    #[must_use]
     pub const fn scaled_units_per_month(self) -> i128 {
         self.scaled_units_per_month
     }
+    #[must_use]
     pub const fn effective_date(self) -> (u16, u8, u8) {
         self.effective_date
     }
+    #[must_use]
     pub const fn catalog_date(self) -> (u16, u8, u8) {
         self.catalog_date
     }
+    #[must_use]
     pub const fn resolved_on(self) -> (u16, u8, u8) {
         self.resolved_on
     }
+    #[must_use]
     pub const fn source_sha256(self) -> [u8; 32] {
         self.source_sha256
     }
+    #[must_use]
     pub fn sku_bytes(&self) -> &[u8] {
         match self.sku.get(..usize::from(self.sku_len)) {
             Some(bytes) => bytes,
             None => &[],
         }
     }
+    #[must_use]
     pub fn dimension_code_bytes(&self) -> &[u8] {
         match self.dimension_code.get(..usize::from(self.dimension_len)) {
             Some(bytes) => bytes,
             None => &[],
         }
     }
+    #[must_use]
     pub const fn currency_code(self) -> [u8; 3] {
         self.currency
     }
@@ -594,6 +607,7 @@ pub struct CloudWatchPolicy {
 
 #[cfg(not(inventory_verus))]
 impl CloudWatchPolicy {
+    #[must_use]
     pub const fn default_policy() -> Self {
         Self {
             metrics_lookback_days: 90,
@@ -957,6 +971,7 @@ pub open spec fn priced_requires_proof(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, ev, policy)))]
+#[must_use]
 pub fn classify(
     check: CheckId,
     ev: CloudWatchEvidence,

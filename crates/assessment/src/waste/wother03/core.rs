@@ -26,6 +26,7 @@ pub enum StreamMode {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == (free_bytes <= capacity_bytes && free_bytes as int * 5 >= capacity_bytes as int * 4),
 ))]
+#[must_use]
 pub fn free_capacity_at_least_eighty_percent(free_bytes: u64, capacity_bytes: u64) -> bool {
     free_bytes <= capacity_bytes && free_bytes >= capacity_bytes.saturating_sub(capacity_bytes / 5)
 }
@@ -49,6 +50,7 @@ pub fn free_capacity_at_least_eighty_percent(free_bytes: u64, capacity_bytes: u6
         && !deletion_protected && retention_hours <= 24
         && (mode == StreamMode::OnDemand || shard_count > 0)),
 ))]
+#[must_use]
 pub fn kinesis_empty_signal(
     incoming_bytes: u64,
     incoming_records: u64,
@@ -77,6 +79,7 @@ pub fn kinesis_empty_signal(
     result.is_some() ==> result.unwrap() as int == capacity_gib as int * 1_073_741_824,
 ))]
 #[allow(clippy::arithmetic_side_effects)]
+#[must_use]
 pub fn fsx_capacity_bytes(capacity_gib: u64) -> Option<u64> {
     if capacity_gib > u64::MAX / 1_073_741_824 {
         return None;
@@ -89,6 +92,7 @@ pub fn fsx_capacity_bytes(capacity_gib: u64) -> Option<u64> {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == (protected != Some(true)),
 ))]
+#[must_use]
 pub fn fsx_protection_allows_evaluation(protected: Option<bool>) -> bool {
     match protected {
         Some(value) => !value,
@@ -106,6 +110,7 @@ pub fn fsx_protection_allows_evaluation(protected: Option<bool>) -> bool {
     result == (replica_present == Some(false) && unexpired_snapshots_present == Some(false)
         && performance_floor_required == Some(false)),
 ))]
+#[must_use]
 pub fn fsx_exclusions_absent(
     replica_present: Option<bool>,
     unexpired_snapshots_present: Option<bool>,
@@ -121,6 +126,7 @@ pub fn fsx_exclusions_absent(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == (producer_outage == Some(false)),
 ))]
+#[must_use]
 pub fn kinesis_producer_active(producer_outage: Option<bool>) -> bool {
     producer_outage == Some(false)
 }
@@ -137,6 +143,7 @@ pub fn kinesis_producer_active(producer_outage: Option<bool>) -> bool {
         _ => None,
     },
 ))]
+#[must_use]
 pub fn fsx_required_fields(
     capacity_gib: Option<u64>,
     minimum_free_bytes: Option<u64>,
@@ -155,6 +162,7 @@ pub fn fsx_required_fields(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == (capacity_bytes != 0 && free_bytes <= capacity_bytes),
 ))]
+#[must_use]
 pub fn fsx_capacity_valid(free_bytes: u64, capacity_bytes: u64) -> bool {
     capacity_bytes != 0 && free_bytes <= capacity_bytes
 }
@@ -164,6 +172,7 @@ pub fn fsx_capacity_valid(free_bytes: u64, capacity_bytes: u64) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == (interval_complete && dependency_scope_complete),
 ))]
+#[must_use]
 pub fn kinesis_evidence_complete(interval_complete: bool, dependency_scope_complete: bool) -> bool {
     interval_complete && dependency_scope_complete
 }
@@ -184,6 +193,7 @@ pub fn kinesis_evidence_complete(interval_complete: bool, dependency_scope_compl
         _ => None,
     },
 ))]
+#[must_use]
 pub fn kinesis_required_fields(
     incoming_bytes: Option<u64>,
     incoming_records: Option<u64>,
@@ -212,6 +222,7 @@ pub fn kinesis_required_fields(
         StreamMode::OnDemand => Some(0),
     },
 ))]
+#[must_use]
 pub fn kinesis_shard_count(mode: StreamMode, shard_count: Option<u64>) -> Option<u64> {
     match (mode, shard_count) {
         (StreamMode::Provisioned, Some(shards)) => Some(shards),

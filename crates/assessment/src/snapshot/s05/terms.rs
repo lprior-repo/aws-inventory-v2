@@ -51,12 +51,15 @@ impl<'a> ReferenceTerm<'a> {
         })
     }
 
+    #[must_use]
     pub fn mode(&self) -> RelationTargetMode {
         self.mode
     }
+    #[must_use]
     pub fn path(&self) -> &[u32] {
         self.path.get(..self.path_len).unwrap_or_default()
     }
+    #[must_use]
     pub fn value(&self) -> &'a str {
         self.value
     }

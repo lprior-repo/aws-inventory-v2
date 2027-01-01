@@ -154,6 +154,7 @@ fn instant_unix_millis(at: PriceInstant) -> Option<i128> {
         .checked_add(i128::from(at.second_of_day()).checked_mul(1_000)?)
 }
 
+#[must_use]
 pub fn assess_networking(
     observation: NetworkingObservation<'_>,
     index: &PriceIndex,
@@ -214,10 +215,12 @@ pub struct NetworkWasteReport<'a> {
 }
 
 impl<'a> NetworkWasteReport<'a> {
+    #[must_use]
     pub fn items(&self) -> &[NetworkWasteReportItem<'a>] {
         &self.items
     }
 
+    #[must_use]
     pub fn assessment_for(&self, subject: u64) -> Option<Assessment> {
         self.items
             .binary_search_by_key(&subject, |item| item.subject())
@@ -226,6 +229,7 @@ impl<'a> NetworkWasteReport<'a> {
             .map(|item| item.assessment)
     }
 
+    #[must_use]
     pub fn published_amounts(&self) -> BTreeMap<u64, i128> {
         self.items
             .iter()
@@ -281,6 +285,7 @@ fn assess_canonical<'a>(
         .collect()
 }
 
+#[must_use]
 pub fn assess(
     evidence: &[NetworkingObservation<'_>],
     index: &PriceIndex,
@@ -292,6 +297,7 @@ pub fn assess(
         .collect()
 }
 
+#[must_use]
 pub fn assess_report<'a>(
     evidence: &[NetworkingObservation<'a>],
     index: &PriceIndex,

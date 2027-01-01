@@ -61,18 +61,23 @@ impl Options {
         }
         Ok(Self(spec))
     }
+    #[must_use]
     pub fn spec(self) -> OptionsSpec {
         self.0
     }
+    #[must_use]
     pub fn request_timeout(self) -> Duration {
         Duration::from_millis(u64::from(self.0.request_timeout_ms))
     }
+    #[must_use]
     pub fn heartbeat_interval(self) -> Duration {
         Duration::from_millis(u64::from(self.0.lease_ms / 3))
     }
+    #[must_use]
     pub fn poll_interval(self) -> Duration {
         Duration::from_millis(u64::from(self.0.poll_ms))
     }
+    #[must_use]
     pub fn queue_poll_interval(self) -> Duration {
         Duration::from_millis(u64::from(self.0.queue_poll_ms))
     }

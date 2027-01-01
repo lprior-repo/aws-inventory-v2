@@ -132,6 +132,7 @@ pub struct Operation<'a> {
 }
 
 impl<'a> Operation<'a> {
+    #[must_use]
     pub fn new(service: &'a str, name: &'a str, prefix: &'a str) -> Self {
         Self {
             service,

@@ -52,14 +52,17 @@ impl<'a> SnapshotQuery<'a> {
         Ok(Self { tables, query })
     }
 
+    #[must_use]
     pub fn plan(&self) -> &CompiledReadPlan {
         self.query.plan()
     }
 
+    #[must_use]
     pub fn tables(&self) -> &SnapshotTables {
         self.tables
     }
 
+    #[must_use]
     pub fn cloned_parts(&self) -> (SnapshotTables, CompiledReadPlan) {
         (self.tables.clone(), self.query.plan.clone())
     }
@@ -84,6 +87,7 @@ impl OfflineQuery {
         Ok(Self { plan })
     }
 
+    #[must_use]
     pub fn plan(&self) -> &CompiledReadPlan {
         &self.plan
     }

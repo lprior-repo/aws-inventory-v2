@@ -15,6 +15,7 @@ use inventory_core::inventory::Kind;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(report: &CoverageReport, subject: Subject, account: Option<&str>, region: Option<&str>) -> bool))]
+#[must_use]
 pub fn coverage_complete_by_scopes(
     report: &CoverageReport,
     subject: Subject,
@@ -47,6 +48,7 @@ pub fn coverage_complete_by_scopes(
     accepted == report.is_complete_for(subject, account, region),
 ))]
 #[cfg_attr(flux, flux::sig(fn(report: &CoverageReport, subject: Subject, account: Option<&str>, region: Option<&str>) -> bool[report.is_complete_for(subject, account, region)]))]
+#[must_use]
 pub fn coverage_complete(
     report: &CoverageReport,
     subject: Subject,
@@ -61,6 +63,7 @@ pub fn coverage_complete(
     matches ==> native_kind.as_str()@ == subject.catalog_kind()@,
 ))]
 #[cfg_attr(flux, flux::sig(fn(subject: Subject, native_kind: &Kind) -> bool{v: v == (native_kind.as_str() == subject.catalog_kind())}))]
+#[must_use]
 pub fn subject_kind_matches(subject: Subject, native_kind: &Kind) -> bool {
     native_kind_equality(
         native_kind.as_str().as_bytes(),

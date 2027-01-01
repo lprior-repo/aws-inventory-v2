@@ -81,6 +81,7 @@ pub struct MultipartUploadEvidence {
     result.is_some() ==> result.unwrap().aggregate_bytes == aggregate_bytes,
     result.is_some() ==> result.unwrap().lookback_days == lookback_days,
 ))]
+#[must_use]
 pub const fn age_qualified_from_single_upload(
     incomplete_part_bytes: i128,
     age_days: i128,
@@ -107,16 +108,19 @@ pub const fn age_qualified_from_single_upload(
 
 impl AgeQualifiedBytes {
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn bytes(self) -> i128 {
         self.bytes
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn lookback_days(self) -> i128 {
         self.lookback_days
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn aggregate_bytes(self) -> i128 {
         self.aggregate_bytes
     }
@@ -292,6 +296,7 @@ pub open spec fn resolved_rate_admitted_spec(facts: ResolvedRateFacts) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(admitted => ensures
     admitted == resolved_rate_admitted_spec(facts),
 ))]
+#[must_use]
 pub const fn resolved_rate_admitted(facts: ResolvedRateFacts) -> bool {
     facts.aws_partition
         && facts.matching_region
@@ -310,6 +315,7 @@ pub const fn resolved_rate_admitted(facts: ResolvedRateFacts) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(rate => ensures
     rate == if resolved_rate_admitted_spec(facts) { Some(monthly_rate_scaled) } else { None },
 ))]
+#[must_use]
 pub fn authorized_monthly_rate(
     facts: ResolvedRateFacts,
     monthly_rate_scaled: i128,
@@ -350,6 +356,7 @@ impl MultipartRates {
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::AbandonedMultipartBytes => "ws301.abandoned_multipart_bytes",
@@ -357,6 +364,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub fn policy(&self) -> &'static PolicySpec {
         let [abandoned, policy_gap] = &POLICY_TABLE;
         match self {
@@ -650,6 +658,7 @@ fn abandoned_delta(bytes: i128, rate: i128) -> Result<i128, NotAssessedReason> {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == threshold_classification_spec(delta, threshold),
 ))]
+#[must_use]
 pub const fn threshold_classification(delta: i128, threshold: i128) -> Classification {
     let threshold_met = meets_threshold(delta, threshold);
     if threshold_met {
@@ -806,6 +815,7 @@ fn classify_abandoned_multipart_bytes(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, ev, rates, lookback_days, threshold),
 ))]
+#[must_use]
 pub fn classify(
     check: CheckId,
     ev: MultipartEvidence,
@@ -825,6 +835,7 @@ pub fn classify(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == cleanup_guidance_spec(protection),
 ))]
+#[must_use]
 pub const fn cleanup_guidance(protection: Option<bool>) -> CleanupGuidance {
     match protection {
         Some(false) => CleanupGuidance::Allowed,
@@ -972,6 +983,7 @@ const fn policy_output<'a>(
 #[cfg_attr(inventory_verus, verus_spec(reason => ensures
     reason == rate_absence_reason_spec(price_context_present),
 ))]
+#[must_use]
 pub const fn price_absence_reason(price_context_present: bool) -> NotAssessedReason {
     if price_context_present {
         NotAssessedReason::MissingRate

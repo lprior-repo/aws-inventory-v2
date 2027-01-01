@@ -86,6 +86,7 @@ impl<'a> Line<'a> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(line),))]
+#[must_use]
 pub fn classify(line: &Line<'_>) -> Disposition {
     let (owner, team, unowned, unknown, conflicting) = match line.ownership {
         OwnerResolution::Resolved { owner, team } => (owner, team, false, false, false),
@@ -125,6 +126,7 @@ pub struct ApplicationTotal<'a> {
     result.total_cents == line.amount_cents,
     result.line_count == 1,
 ))]
+#[must_use]
 pub fn total_for_line<'a>(line: &Line<'a>) -> ApplicationTotal<'a> {
     let disposition = classify(line);
     let (application, team) = match (disposition, line.ownership) {

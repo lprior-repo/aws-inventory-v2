@@ -669,11 +669,13 @@ verus! {
 #[cfg_attr(inventory_verus, verus_verify)]
 impl<'a> SourceProvenance<'a> {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.identity().0,))]
+    #[must_use]
     pub fn key(&self) -> SourceKey<'a> {
         self.key
     }
 
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.identity().1,))]
+    #[must_use]
     pub fn kind(&self) -> SourceKind {
         self.kind
     }

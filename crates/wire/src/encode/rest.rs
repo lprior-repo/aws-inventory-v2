@@ -77,6 +77,7 @@ struct Dialect<'a> {
     schema: bool,
 }
 
+#[must_use]
 pub fn strict(text: &str) -> String {
     utf8_percent_encode(text, STRICT).to_string()
 }

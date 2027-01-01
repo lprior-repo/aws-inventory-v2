@@ -300,6 +300,7 @@ pub const POLICY_SPECS: [PolicySpec; 2] = [
 ];
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub const fn policy_specs() -> &'static [PolicySpec; 2] {
     &POLICY_SPECS
 }
@@ -346,6 +347,7 @@ pub struct Thresholds {
 
 #[cfg(all(not(inventory_verus), any(test, kani)))]
 impl Thresholds {
+    #[must_use]
     pub const fn default_fixture() -> Self {
         Self {
             cpu_p95_max_tenths_percent: 100,
@@ -468,6 +470,7 @@ pub(crate) fn low_peak_cpu_delta(ev: &Ec2Evidence) -> Result<i128, NotAssessedRe
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, ev, t)))]
+#[must_use]
 pub fn classify(check: CheckId, ev: &Ec2Evidence, t: &Thresholds) -> Classification {
     let status = match check {
         CheckId::StoppedWithAttachedCharges => {
@@ -630,6 +633,7 @@ fn classification_from_status(status: i32) -> Classification {
 #[cfg_attr(inventory_verus, verus_spec(byte => ensures
     byte == wec201_byte_at_spec(bytes@, index as int),
 ))]
+#[must_use]
 pub fn wec201_byte_at(bytes: &[u8], index: usize) -> u8 {
     match bytes.get(index) {
         Some(&byte) => byte,
@@ -644,6 +648,7 @@ pub fn wec201_byte_at(bytes: &[u8], index: usize) -> u8 {
         width == wec201_whitespace_width_spec(bytes@, index as int),
         index + width <= bytes.len(),
 ))]
+#[must_use]
 pub fn wec201_whitespace_width(bytes: &[u8], index: usize) -> usize {
     let first = wec201_byte_at(bytes, index);
     if matches!(first, b'\t'..=b'\r' | b' ') {
@@ -680,6 +685,7 @@ pub fn wec201_whitespace_width(bytes: &[u8], index: usize) -> usize {
     blank == wec201_blank_suffix(value.spec_bytes(), 0),
     value.spec_bytes().len() == 0 ==> blank,
 ))]
+#[must_use]
 pub fn wec201_target_is_blank(value: &str) -> bool {
     #[cfg(inventory_verus)]
     proof! {
@@ -929,6 +935,7 @@ fn invalidate(item: &mut WasteItem<'_>, reason: NotAssessedReason) {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn run_slice<'a>(subjects: &[SubjectEvidence<'a>], t: &Thresholds) -> Vec<WasteItem<'a>> {
     try_run_slice(subjects, t).unwrap_or_default()
 }
@@ -1064,12 +1071,14 @@ pub struct Ec2AssessmentConsumer<'a> {
 
 #[cfg(not(inventory_verus))]
 impl<'a> Ec2AssessmentConsumer<'a> {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             current: Vec::new(),
         }
     }
 
+    #[must_use]
     pub fn current(&self) -> &[Ec2ConsumerItem<'a>] {
         &self.current
     }

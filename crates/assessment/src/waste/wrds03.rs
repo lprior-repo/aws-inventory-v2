@@ -57,6 +57,7 @@ impl ComponentCost {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result.usd_micros_per_month.is_none() && result.scaled_units_per_month.is_none(),
     ))]
+    #[must_use]
     pub const fn unpriced() -> Self {
         Self {
             usd_micros_per_month: None,
@@ -73,6 +74,7 @@ impl ComponentCost {
             && result.scaled_units_per_month
                 == Self::unbound_spec(usd_micros_per_month).scaled_units_per_month,
     ))]
+    #[must_use]
     pub const fn unbound(usd_micros_per_month: Option<i128>) -> Self {
         let Some(usd_micros) = usd_micros_per_month else {
             return Self::unpriced();
@@ -322,6 +324,7 @@ pub open spec fn classify_spec(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_bound_spec(check, e, cost, observation_binding_valid),
 ))]
+#[must_use]
 pub fn classify_bound(
     check: CheckId,
     e: RdsEvidence,
@@ -337,6 +340,7 @@ pub fn classify_bound(
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::OverprovisionedProxyCapacity => "rds.overprovisioned_proxy_capacity",
@@ -344,6 +348,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn finding_rule_id(&self) -> &'static [u8] {
         match self {
             CheckId::OverprovisionedProxyCapacity => b"rds.overprovisioned_proxy_capacity",
@@ -351,6 +356,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub fn policy(&self) -> &'static RdsPolicy {
         rds_policy(*self)
     }
@@ -403,6 +409,7 @@ pub const RDS_POLICY: [RdsPolicy; 2] = [
 ];
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn rds_policy(check: CheckId) -> &'static RdsPolicy {
     let [proxy, aurora] = &RDS_POLICY;
     match check {
@@ -435,6 +442,7 @@ fn option_nonnegative(value: Option<i128>) -> bool {
     && (e.proxy_capacity_units == None || e.observed_needed_capacity_units == None
         || flux_core::proxy_evidence_quantities_valid(e.proxy_capacity_units.get_Some_0(), e.observed_needed_capacity_units.get_Some_0()))
 )]))]
+#[must_use]
 pub fn quantities_valid(e: RdsEvidence) -> bool {
     let proxy_observations_valid =
         option_nonnegative(e.proxy_p95_connections) && option_nonnegative(e.query_count_per_day);
@@ -465,6 +473,7 @@ pub fn quantities_valid(e: RdsEvidence) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == excluded_by_protection_spec(e),
 ))]
+#[must_use]
 pub fn excluded_by_protection(e: RdsEvidence) -> bool {
     e.deletion_protection != Some(false)
         || match e.backup_retention_days {
@@ -478,6 +487,7 @@ pub fn excluded_by_protection(e: RdsEvidence) -> bool {
     result == resolved_scaled_cost_spec(cost),
 ))]
 #[cfg_attr(flux, flux::sig(fn(cost: ComponentCost) -> Option<i128{v: v >= 0}>))]
+#[must_use]
 pub fn resolved_scaled_cost(cost: ComponentCost) -> Option<i128> {
     match cost.scaled_units_per_month {
         Some(c) if flux_core::admissible_monthly_cost(true, c) => Some(c),
@@ -493,6 +503,7 @@ pub fn resolved_scaled_cost(cost: ComponentCost) -> Option<i128> {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == threshold_classification_spec(delta),
 ))]
+#[must_use]
 pub fn threshold_classification(delta: i128) -> Classification {
     let meets = flux_core::has_positive_savings(delta);
     let result = if meets {
@@ -793,6 +804,7 @@ fn classify_idle(e: RdsEvidence, _cost: i128) -> Classification {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, e, cost),
 ))]
+#[must_use]
 pub fn classify(check: CheckId, e: RdsEvidence, cost: ComponentCost) -> Classification {
     if !quantities_valid(e) {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);

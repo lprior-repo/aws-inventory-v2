@@ -22,6 +22,7 @@ pub struct OutputLimits {
 
 impl OutputLimits {
     #[cfg_attr(flux, flux::sig(fn(max_bytes: u128, max_files: usize) -> OutputLimits[max_bytes, max_files]))]
+    #[must_use]
     pub const fn new(max_bytes: u128, max_files: usize) -> Self {
         Self {
             max_bytes,
@@ -269,6 +270,7 @@ pub struct BoundedReport {
 }
 
 impl BoundedReport {
+    #[must_use]
     pub fn new(limits: OutputLimits) -> Self {
         Self {
             limits,
@@ -428,10 +430,12 @@ pub struct PreparedReport {
 }
 
 impl PreparedReport {
+    #[must_use]
     pub const fn plan(&self) -> DeliveryPlan {
         self.plan
     }
 
+    #[must_use]
     pub fn file(&self, index: usize) -> Option<&[u8]> {
         let range = self.files.get(index)?;
         self.bytes.get(range.clone())

@@ -307,6 +307,7 @@ impl CheckId {
     ];
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::LoadBalancerNoTargets => "balancing.lb_no_targets",
@@ -315,6 +316,7 @@ impl CheckId {
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn policy(self) -> Policy {
         match self {
             Self::LoadBalancerNoTargets => POLICIES[0],
@@ -324,6 +326,7 @@ impl CheckId {
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == policy_core_spec(self)))]
+    #[must_use]
     pub const fn core(self) -> PolicyCore {
         match self {
             Self::LoadBalancerNoTargets => PolicyCore {

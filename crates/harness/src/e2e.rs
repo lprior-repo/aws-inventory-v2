@@ -16,6 +16,7 @@ use stack::Stack;
 use std::{collections::BTreeSet, path::PathBuf, time::Instant};
 use workflow::{Session, Stage};
 
+#[must_use]
 pub fn workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }

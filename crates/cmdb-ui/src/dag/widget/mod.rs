@@ -413,6 +413,7 @@ impl DagView {
         self.redraw(cx);
     }
 
+    #[must_use]
     pub fn selected_node(&self) -> Option<&DagNode> {
         self.selection.and_then(|index| self.graph.node(index))
     }
@@ -421,6 +422,7 @@ impl DagView {
         self.selected_node().map(DagNode::id)
     }
 
+    #[must_use]
     pub fn selected_edge(&self) -> Option<usize> {
         self.selected_edge
     }
@@ -460,6 +462,7 @@ impl DagView {
         })
     }
 
+    #[must_use]
     pub fn edge_detail(&self, slot: usize) -> Option<EdgeDetail> {
         let key = self.edge_key(slot)?;
         let layout = self.dag.edges().get(slot)?;
@@ -490,6 +493,7 @@ impl DagView {
             .then(|| node.id().to_owned())
     }
 
+    #[must_use]
     pub fn edge_at(&self, abs: DVec2) -> Option<usize> {
         if let Some(slot) = self.chip_at(abs) {
             return Some(slot);
@@ -548,10 +552,12 @@ impl DagView {
         }
     }
 
+    #[must_use]
     pub fn node_count(&self) -> usize {
         self.dag.node_count()
     }
 
+    #[must_use]
     pub fn displayed_resources_and_links(&self) -> (usize, usize) {
         let resource = |index| {
             self.graph.node(index).is_some_and(|node| {
@@ -573,20 +579,24 @@ impl DagView {
         (resources, links)
     }
 
+    #[must_use]
     pub fn edge_count(&self) -> usize {
         self.graph.edges().len()
     }
 
+    #[must_use]
     pub fn back_edge_count(&self) -> usize {
         self.dag.back_edges()
     }
 
+    #[must_use]
     pub fn dropped_nodes(&self) -> usize {
         self.graph
             .dropped_nodes()
             .saturating_add(self.dag.dropped_nodes())
     }
 
+    #[must_use]
     pub fn dropped_edges(&self) -> usize {
         self.graph
             .dropped_edges()

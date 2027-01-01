@@ -33,22 +33,27 @@ pub struct RdsReportItem<'view> {
 }
 
 impl<'view> RdsReportItem<'view> {
+    #[must_use]
     pub fn finding(&self) -> FindingView<'view> {
         self.finding
     }
 
+    #[must_use]
     pub fn check(&self) -> CheckId {
         self.result.check
     }
 
+    #[must_use]
     pub fn evidence(&self) -> super::Evidence {
         self.result.evidence
     }
 
+    #[must_use]
     pub fn classification(&self) -> Classification {
         self.result.classification
     }
 
+    #[must_use]
     pub fn cleanup_guidance(&self) -> CleanupGuidance {
         self.result.cleanup_guidance
     }
@@ -60,6 +65,7 @@ pub struct RdsReportAssessment<'view> {
 }
 
 impl<'view> RdsReportAssessment<'view> {
+    #[must_use]
     pub fn items(&self) -> &[RdsReportItem<'view>] {
         &self.items
     }

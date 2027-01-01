@@ -42,6 +42,7 @@ record! {
 }
 
 impl QuotaUsagePoint {
+    #[must_use]
     pub const fn new(timestamp: OffsetDateTime, usage: Option<QuotaQuantity>) -> Self {
         Self { timestamp, usage }
     }
@@ -106,6 +107,7 @@ impl<'rows, 'points> Iterator for ObservationIter<'rows, 'points> {
 }
 
 impl<'a> QuotaUsageWindow<'a> {
+    #[must_use]
     pub fn observation_count(&self) -> usize {
         self.selected.len()
     }

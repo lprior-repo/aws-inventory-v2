@@ -10,6 +10,7 @@ pub enum CheckId {
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::ZeroConnectionInstance => "rds.zero_connection_instance",
@@ -17,6 +18,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn metric_source(&self) -> (&'static str, &'static str, &'static str) {
         match self {
             CheckId::ZeroConnectionInstance => (
@@ -32,6 +34,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn source_unit(&self) -> (&'static str, &'static str) {
         match self {
             CheckId::ZeroConnectionInstance => {
@@ -98,6 +101,7 @@ pub struct RdsPolicy {
 
 #[cfg(not(inventory_verus))]
 impl RdsPolicy {
+    #[must_use]
     pub const fn default_policy() -> Self {
         Self {
             zero_connection_threshold: 10,
@@ -130,6 +134,7 @@ pub use pricing::{RdsOfferQuery, RdsPriceAuthority, RdsPriceError};
 #[cfg(any(test, kani, inventory_verus))]
 impl RdsRates {
     #[cfg_attr(inventory_verus, verus_verify)]
+    #[must_use]
     pub const fn resolved(rate_per_unit: i128) -> Self {
         Self {
             rate_per_unit: Some(rate_per_unit),
@@ -141,6 +146,7 @@ impl RdsRates {
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn resolved_with_alternative(
         rate_per_unit: i128,
         alternative_rate_per_unit: i128,
@@ -345,6 +351,7 @@ impl RdsAssessment {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result == classify_spec(check, ev, policy, rates),
     ))]
+#[must_use]
 pub fn classify(
     check: CheckId,
     ev: RdsEvidence,
@@ -669,6 +676,7 @@ pub(crate) fn evidence_conflicts(left: RdsEvidence, right: RdsEvidence) -> bool 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == threshold_classification_spec(cost, threshold),
 ))]
+#[must_use]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
     let result = if super::micros::meets_threshold(cost, threshold) {
         Classification::Priced {
@@ -795,6 +803,7 @@ pub fn classify_batch(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn assess_rds(view: &AssessmentView<'_>, request: &RdsRequest) -> RdsAssessment {
     let items = classify_batch(view, &request.inputs, request.policy, request.rates.clone());
     assessment_from_items(items)

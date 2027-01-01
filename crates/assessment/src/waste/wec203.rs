@@ -100,10 +100,12 @@ record! {
 }
 
 impl<'a> AssessmentOutcome<'a> {
+    #[must_use]
     pub fn credit_evidence(&self) -> Option<&CreditEvidenceStatus> {
         self.credit_evidence.as_ref()
     }
 
+    #[must_use]
     pub fn savings_scaled(&self) -> Option<i128> {
         match self.classification {
             Classification::Priced { savings_scaled } => Some(savings_scaled),
@@ -142,16 +144,19 @@ pub enum PricedComponent {
 }
 
 impl PricedComponent {
+    #[must_use]
     pub const fn amount(self) -> Money {
         match self {
             Self::LegacyGap(savings) | Self::BurstablePremium(savings) => savings,
         }
     }
 
+    #[must_use]
     pub const fn currency(self) -> Currency {
         self.amount().currency()
     }
 
+    #[must_use]
     pub const fn unit(self) -> &'static str {
         match self {
             Self::LegacyGap(_) => "hourly-cost",
@@ -159,6 +164,7 @@ impl PricedComponent {
         }
     }
 
+    #[must_use]
     pub const fn source(self) -> &'static str {
         match self {
             Self::LegacyGap(_) => "inventory+price-index",
@@ -176,6 +182,7 @@ pub enum Unpriced {
 }
 
 impl AssessmentOutcome<'_> {
+    #[must_use]
     pub fn unpriced(&self) -> Option<Unpriced> {
         match self.classification {
             Classification::Priced { .. } => None,
@@ -189,6 +196,7 @@ impl AssessmentOutcome<'_> {
     }
 }
 
+#[must_use]
 pub fn profile_for(instance_type: &str) -> Option<InstanceProfile> {
     let (family_token, size) = instance_type.split_once('.')?;
     core::profile_for_parts(family_token, size)
@@ -233,10 +241,12 @@ pub const CHECK_TABLE: [CheckSpec; 2] = [
     BURSTABLE_CREDIT_PREMIUM_SPEC,
 ];
 
+#[must_use]
 pub fn registration_entries() -> &'static [CheckSpec; 2] {
     &CHECK_TABLE
 }
 
+#[must_use]
 pub fn spec_for(check: CheckId) -> &'static CheckSpec {
     match check {
         CheckId::LegacyGenerationPriceGap => &LEGACY_GENERATION_PRICE_GAP_SPEC,
@@ -578,6 +588,7 @@ pub fn assess_one<'a>(check: CheckId, evidence: &Ec2Evidence<'a>) -> AssessmentO
     }
 }
 
+#[must_use]
 pub fn assess_all<'a>(evidence: &Ec2Evidence<'a>) -> Vec<AssessmentOutcome<'a>> {
     CHECK_TABLE
         .iter()
@@ -632,6 +643,7 @@ pub fn assess_many<'a>(
         .collect())
 }
 
+#[must_use]
 pub fn priced_component(check: CheckId, evidence: &Ec2Evidence<'_>) -> Option<PricedComponent> {
     let outcome = assess_one(check, evidence);
     let savings = outcome.savings_scaled()?;
@@ -646,6 +658,7 @@ pub fn priced_component(check: CheckId, evidence: &Ec2Evidence<'_>) -> Option<Pr
     })
 }
 
+#[must_use]
 pub fn total_savings_scaled(outcomes: &[AssessmentOutcome<'_>]) -> Option<i128> {
     outcomes
         .iter()
@@ -722,6 +735,7 @@ impl From<crate::report::csv::savings::SavingsInputError> for ProjectionError {
 }
 
 impl ProjectionError {
+    #[must_use]
     pub fn message(self) -> &'static str {
         match self {
             Self::UnboundEvidence => {

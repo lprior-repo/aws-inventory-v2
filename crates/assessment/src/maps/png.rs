@@ -152,10 +152,12 @@ impl PngPublication {
         Ok(())
     }
 
+    #[must_use]
     pub fn get(&self) -> Option<&[u8]> {
         self.output.as_ref().map(|(_, bytes)| bytes.as_slice())
     }
 
+    #[must_use]
     pub fn dimensions(&self) -> Option<PngDimensions> {
         self.output.as_ref().map(|(dimensions, _)| *dimensions)
     }

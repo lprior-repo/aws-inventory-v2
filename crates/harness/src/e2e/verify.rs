@@ -123,6 +123,7 @@ pub(super) fn metric_value(summary: &str, metric: &str) -> Result<u64, HarnessEr
         .map_err(|_| HarnessError::invalid(format!("collector summary has invalid {metric}")))
 }
 
+#[must_use]
 pub fn outcome(summary: &str) -> String {
     [
         "resource_writes",

@@ -82,6 +82,7 @@ pub struct Wec204Evidence {
 
 #[cfg(not(inventory_verus))]
 impl Wec204Evidence {
+    #[must_use]
     pub fn evidence_reference(self, check: CheckId) -> EvidenceReference {
         let mut hasher = Sha256::new();
         hasher.update(b"aws-inventory-v2:wec204:evidence:v1");
@@ -424,6 +425,7 @@ fn eligible_resource(check: CheckId, ev: Wec204Evidence) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, ev, cfg),
 ))]
+#[must_use]
 pub fn classify(check: CheckId, ev: Wec204Evidence, cfg: Wec204Config) -> Classification {
     if cfg.expiry_horizon_days < 0 || cfg.required_lookback_days < 0 {
         return Classification::NotAssessed(NotAssessedReason::InvalidConfig);
@@ -595,6 +597,7 @@ pub const POLICY_TABLE: [&Policy; 2] = [
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::ExpiringReservedCapacity => "wec204.expiring_reserved_capacity",
@@ -602,6 +605,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn policy(self) -> &'static Policy {
         match self {
             Self::ExpiringReservedCapacity => &EXPIRING_RESERVED_CAPACITY_POLICY,
@@ -624,6 +628,7 @@ pub struct ClassifiedResource<'a> {
 
 #[cfg(not(inventory_verus))]
 impl<'a> ClassifiedResource<'a> {
+    #[must_use]
     pub fn new(
         subject: &'a [u8],
         period: u64,
@@ -648,6 +653,7 @@ impl<'a> ClassifiedResource<'a> {
         }
     }
 
+    #[must_use]
     pub fn new_for_resource(
         resource: &'a ResourceKey,
         period: u64,
@@ -678,6 +684,7 @@ impl<'a> ClassifiedResource<'a> {
         value classification: Classification;
     }
 
+    #[must_use]
     pub fn publish(&self) -> Publication<'a> {
         Publication::Unpriced(Unpriced {
             subject: self.subject,
@@ -772,6 +779,7 @@ pub enum Publication<'a> {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn recommendation_amount(row: &Wec204SavingsRow<'_>) -> Option<i128> {
     flux_core::positive_savings_amount(row.monthly_savings).then_some(row.monthly_savings)
 }

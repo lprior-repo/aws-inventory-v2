@@ -9,6 +9,7 @@ pub enum CheckId {
 }
 
 impl CheckId {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::OrphanedClassicLb => "balancing.orphaned_classic_lb",
@@ -146,6 +147,7 @@ pub const POLICIES: [Policy; 2] = [
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == policy_spec(check)))]
+#[must_use]
 pub const fn policy(check: CheckId) -> Policy {
     match check {
         CheckId::OrphanedClassicLb => POLICIES[0],
@@ -219,6 +221,7 @@ pub use self::decide_from_signal as decide;
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == interval_matches_spec(interval)))]
 #[allow(clippy::arithmetic_side_effects)]
+#[must_use]
 pub fn interval_matches(interval: Interval) -> bool {
     interval.start_ms >= 0
         && interval.end_ms > interval.start_ms
@@ -228,6 +231,7 @@ pub fn interval_matches(interval: Interval) -> bool {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn schedule_qualifies(schedule: [u8; 30]) -> bool {
     schedule.iter().all(|hours| off_hours_qualifies(*hours))
 }
@@ -288,6 +292,7 @@ pub fn off_hours_qualifies(hours: u8) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == signal_spec(check, *evidence)))]
+#[must_use]
 pub fn signal(check: CheckId, evidence: &Evidence) -> Signal {
     #[cfg(inventory_verus)]
     proof! {
@@ -421,6 +426,7 @@ pub fn signal(check: CheckId, evidence: &Evidence) -> Signal {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == decision_spec(signal_value)))]
+#[must_use]
 pub const fn decide_from_signal(signal_value: Signal) -> Decision {
     match signal_value {
         Signal::Match => Decision::Match,

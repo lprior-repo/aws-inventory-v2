@@ -81,14 +81,17 @@ impl ComparableAuthority {
         })
     }
 
+    #[must_use]
     pub fn scope(&self) -> &ScopeKey {
         &self.scope
     }
 
+    #[must_use]
     pub fn selected_prefixes(&self) -> &[String] {
         &self.prefixes
     }
 
+    #[must_use]
     pub fn generation(&self) -> u64 {
         self.generation
     }
@@ -202,10 +205,12 @@ impl MissTracker {
         })
     }
 
+    #[must_use]
     pub fn authority(&self) -> Option<&ComparableAuthority> {
         self.authority.as_ref()
     }
 
+    #[must_use]
     pub fn completed_sweep_ids(&self) -> &HashSet<String> {
         &self.completed_sweeps
     }
@@ -224,10 +229,12 @@ impl MissTracker {
         })
     }
 
+    #[must_use]
     pub fn completed_sweeps(&self) -> usize {
         self.completed_sweeps.len()
     }
 
+    #[must_use]
     pub fn last_sequence(&self) -> Option<u64> {
         self.last_sequence
     }

@@ -274,6 +274,7 @@ pub enum CheckId {
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::UnusedProvisionedBedrockThroughput => {
@@ -283,6 +284,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn finding_rule_id(&self) -> &'static [u8] {
         self.as_str().as_bytes()
     }
@@ -347,6 +349,7 @@ pub enum Classification {
     result == positive_spend_classification_spec(delta),
 ))]
 #[cfg_attr(flux, flux::sig(fn(delta: i128) -> Classification))]
+#[must_use]
 pub fn positive_spend_classification(delta: i128) -> Classification {
     if delta > 0 {
         Classification::Candidate {
@@ -511,6 +514,7 @@ fn kind_matches(check: CheckId, e: MlEvidence) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, e),
 ))]
+#[must_use]
 pub fn classify(check: CheckId, e: MlEvidence) -> Classification {
     if !kind_matches(check, e) {
         return Classification::NotEligible;
@@ -727,12 +731,14 @@ pub struct MlAssessment {
 
 #[cfg(not(inventory_verus))]
 impl MlAssessment {
+    #[must_use]
     pub fn items(&self) -> &[(CheckId, Classification)] {
         &self.items
     }
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn assess_batch(rows: &[(CheckId, MlEvidence)]) -> MlAssessment {
     let mut conflicted: Vec<[u8; 32]> = Vec::new();
     for (index, (check, evidence)) in rows.iter().enumerate() {

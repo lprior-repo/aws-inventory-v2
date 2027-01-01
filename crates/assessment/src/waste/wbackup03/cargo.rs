@@ -110,6 +110,7 @@ pub const POLICY_SPECS: [PolicySpec; 2] = [
 ];
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn policy_for(check: CheckId) -> Option<&'static PolicySpec> {
     POLICY_SPECS.iter().find(|policy| policy.id == check)
 }
@@ -243,6 +244,7 @@ pub(crate) fn newest_epoch_day(days: &[i64]) -> Observed<i64> {
         protection,
     ),
 ))]
+#[must_use]
 pub fn classify_stale_ami_chain(
     newest_snapshot_epoch_day: Observed<i64>,
     newest_ami_creation_epoch_day: Observed<i64>,
@@ -313,6 +315,7 @@ pub fn classify_stale_ami_chain(
         protection,
     ),
 ))]
+#[must_use]
 pub fn classify_stale_ami(
     newest_epoch_day: Observed<i64>,
     window_start: Observed<i64>,
@@ -1195,6 +1198,7 @@ mod native {
         }
     }
 
+    #[must_use]
     pub fn classify(check: CheckId, ev: &Wbackup03Evidence) -> CheckResult {
         let eligible = policy_for(check).is_some_and(|policy| ev.kind == policy.eligible_kind);
         if !eligible {
@@ -1246,6 +1250,7 @@ mod native {
         }
     }
 
+    #[must_use]
     pub fn evaluate_wbackup03(ev: &Wbackup03Evidence) -> CheckResult {
         let check = match ev.kind {
             ResourceKind::AmiBackingChain => CheckId::StaleAmiBackingChain,
@@ -1254,6 +1259,7 @@ mod native {
         classify(check, ev)
     }
 
+    #[must_use]
     pub fn evaluate_pack(evidences: &[Wbackup03Evidence]) -> Vec<CheckResult> {
         enum Observation<'a> {
             Original(&'a Wbackup03Evidence),

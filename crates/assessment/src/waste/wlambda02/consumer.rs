@@ -118,6 +118,7 @@ fn merge_conflicting(current: Classification, new: Classification) -> Classifica
     }
 }
 
+#[must_use]
 pub fn assess(inputs: &[LambdaInput], min_lookback_days: i128) -> LambdaAssessment {
     let mut results = Vec::new();
     for (index, input) in inputs.iter().enumerate() {
@@ -205,6 +206,7 @@ fn finding_matches_input(finding: &FindingView<'_>, input: &LambdaInput) -> bool
         && finding.finding().period() == input.period
 }
 
+#[must_use]
 pub fn bound_recommendations<'view>(
     view: &'view AssessmentView<'view>,
     inputs: &[LambdaInput],
@@ -248,6 +250,7 @@ pub fn bound_recommendations<'view>(
     bound
 }
 
+#[must_use]
 pub fn assess_view<'view>(
     view: &'view AssessmentView<'view>,
     inputs: &[LambdaInput],

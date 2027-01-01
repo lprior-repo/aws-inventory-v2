@@ -71,6 +71,7 @@ fn check_key(check: CheckId) -> u8 {
     }
 }
 
+#[must_use]
 pub fn policy(check: CheckId) -> &'static BackupPolicy {
     match check {
         CheckId::UnneededWarmTier => &WARM_TIER_POLICY,

@@ -9,6 +9,7 @@ pub use flux_core::{CheckId, CoverageScope};
 
 impl CheckId {
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn finding_rule_id(&self) -> &'static [u8] {
         b"ec2.unscoped_savings_plan_coverage"
     }
@@ -37,6 +38,7 @@ pub enum NotAssessedReason {
 }
 
 impl NotAssessedReason {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::MissingPlanStatus => "missing_plan_status",

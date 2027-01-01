@@ -37,6 +37,7 @@ fn approach(rate: f64, dt: f64) -> f64 {
     1.0 - (-rate * dt).exp()
 }
 
+#[must_use]
 pub fn ease_out_cubic(t: f64) -> f64 {
     let inv = 1.0 - t.clamp(0.0, 1.0);
     1.0 - inv * inv * inv
@@ -64,6 +65,7 @@ pub struct Camera {
 }
 
 impl Camera {
+    #[must_use]
     pub fn is_active(&self) -> bool {
         self.glide.is_some() || self.zoom.is_some() || self.inertia != DVec2::default()
     }
@@ -207,6 +209,7 @@ pub struct Fade {
 }
 
 impl Fade {
+    #[must_use]
     pub fn settled(self) -> bool {
         self.value == self.target
     }
@@ -229,6 +232,7 @@ pub struct Pulse {
 }
 
 impl Pulse {
+    #[must_use]
     pub fn start(node: usize) -> Self {
         Self {
             node,

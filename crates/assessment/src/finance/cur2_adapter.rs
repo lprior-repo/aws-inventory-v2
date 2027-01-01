@@ -47,6 +47,7 @@ pub struct Cur2Line<'a> {
 impl<'a> Cur2Line<'a> {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.normalized_spec(),))]
+    #[must_use]
     pub const fn normalized(&self) -> &CurLine<'a> {
         &self.normalized
     }
@@ -56,6 +57,7 @@ impl<'a> Cur2Line<'a> {
         const_take line_item_type: &'a str;
     }
 
+    #[must_use]
     pub const fn reservation_arn(&self) -> Option<&'a str> {
         match self.reservation_arn {
             Some(arn) => Some(arn.as_str()),
@@ -63,6 +65,7 @@ impl<'a> Cur2Line<'a> {
         }
     }
 
+    #[must_use]
     pub const fn usage_interval(self) -> UsageInterval<'a> {
         self.interval
     }
@@ -74,14 +77,17 @@ impl<'a> Cur2Line<'a> {
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(id => ensures id == self.resource_projection(),))]
+    #[must_use]
     pub const fn resource_id(&self) -> Option<&'a str> {
         self.normalized.resource_id()
     }
 
+    #[must_use]
     pub const fn amount(self) -> Money {
         self.normalized.amount()
     }
 
+    #[must_use]
     pub const fn currency(self) -> Currency {
         self.normalized.amount().currency()
     }
@@ -238,6 +244,7 @@ pub mod reservation {
 
     #[cfg(not(inventory_verus))]
     impl<'a> ReservationArn<'a> {
+        #[must_use]
         pub fn parse(arn: &'a str, row_region: &str, row_service: &str) -> Option<Self> {
             if arn.len() > MAX_CUR2_IDENTITY_BYTES {
                 return None;
@@ -258,6 +265,7 @@ pub mod reservation {
             Some(Self(arn))
         }
 
+        #[must_use]
         pub const fn as_str(self) -> &'a str {
             self.0
         }

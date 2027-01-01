@@ -30,6 +30,7 @@ pub enum ContainerCheck {
 }
 
 impl ContainerCheck {
+    #[must_use]
     pub const fn rule_id(self) -> &'static [u8] {
         match self {
             ContainerCheck::IdleEksNodeGroup => IDLE_NODE_GROUP_RULE_ID,
@@ -37,6 +38,7 @@ impl ContainerCheck {
         }
     }
 
+    #[must_use]
     pub const fn subject_kind(self) -> SubjectKind {
         match self {
             ContainerCheck::IdleEksNodeGroup => SubjectKind::EksNodeGroup,
@@ -44,6 +46,7 @@ impl ContainerCheck {
         }
     }
 
+    #[must_use]
     pub const fn check_id(self) -> super::CheckId {
         match self {
             ContainerCheck::IdleEksNodeGroup => super::CheckId::IdleEksNodeGroup,
@@ -152,6 +155,7 @@ pub struct ContainersIntake {
 }
 
 impl ContainersIntake {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -168,6 +172,7 @@ impl ContainersIntake {
         }
     }
 
+    #[must_use]
     pub fn entries(&self) -> &[Finding] {
         self.log.entries()
     }

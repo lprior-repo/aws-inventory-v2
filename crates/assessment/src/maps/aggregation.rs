@@ -49,14 +49,17 @@ pub struct AggregateNode<'a, 'g> {
 }
 
 impl<'a, 'g> AggregateNode<'a, 'g> {
+    #[must_use]
     pub fn members(&self) -> &'g [&'a ResourceKey] {
         self.members
     }
 
+    #[must_use]
     pub fn count(&self) -> usize {
         self.members.len()
     }
 
+    #[must_use]
     pub fn summary(&self) -> AggregationSummary {
         self.summary
     }
@@ -81,18 +84,22 @@ record! {
 }
 
 impl<'a, 'g> AggregatedView<'a, 'g> {
+    #[must_use]
     pub fn source_graph(&self) -> &'g CanonicalGraph<'a> {
         self.source_graph
     }
 
+    #[must_use]
     pub fn edges(&self) -> &[&'a ReferenceOutcome<'a>] {
         self.source_graph.edges()
     }
 
+    #[must_use]
     pub fn member_count(&self) -> usize {
         self.members.len()
     }
 
+    #[must_use]
     pub fn members(&self) -> &[&'a ResourceKey] {
         self.members
     }
@@ -158,6 +165,7 @@ impl<'a, 'g> AggregationPublication<'a, 'g> {
         Ok(())
     }
 
+    #[must_use]
     pub fn get(&self) -> Option<&AggregatedView<'a, 'g>> {
         self.view.as_ref()
     }

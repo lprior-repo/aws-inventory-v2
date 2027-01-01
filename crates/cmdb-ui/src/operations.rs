@@ -495,6 +495,7 @@ impl OperationsPanel {
         self.sync(cx);
     }
 
+    #[must_use]
     pub const fn reduced_motion(&self) -> bool {
         self.reduced_motion
     }

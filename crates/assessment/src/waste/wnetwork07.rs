@@ -16,6 +16,7 @@ pub const SCALED_UNITS_PER_MINOR: i128 = 100_000_000;
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == scaled_to_minor_spec(scaled),
 ))]
+#[must_use]
 pub fn scaled_to_minor(scaled: i128) -> Option<i128> {
     if scaled < 0 {
         Some(scaled)
@@ -47,6 +48,7 @@ pub enum NetworkKind {
 impl PolicyId {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(flux, flux::sig(fn(id: PolicyId[@kind]) -> i128[kind]))]
+    #[must_use]
     pub const fn indexed(self) -> i128 {
         match self {
             Self::UnreferencedEndpoint => 0,
@@ -56,6 +58,7 @@ impl PolicyId {
 }
 
 impl PolicyId {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::UnreferencedEndpoint => "wnetwork07.unreferenced_endpoint",
@@ -185,6 +188,7 @@ pub struct Assessment {
 
 impl Assessment {
     #[cfg_attr(inventory_verus, verus_verify)]
+    #[must_use]
     pub const fn savings_minor(&self) -> Option<i128> {
         match self.decision {
             Decision::Priced { amount_minor } => Some(amount_minor),
@@ -193,6 +197,7 @@ impl Assessment {
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
+    #[must_use]
     pub const fn observed_charge_minor(&self) -> Option<i128> {
         match self.decision {
             Decision::Priced { amount_minor } | Decision::BelowThreshold { amount_minor } => {
@@ -246,6 +251,7 @@ pub const POLICIES: [Policy; 2] = [
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(id: PolicyId[@kind]) -> NetworkKind[if kind == 0 { 0 } else { 1 }]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == policy_kind_spec(id)))]
+#[must_use]
 pub const fn policy_kind(id: PolicyId) -> NetworkKind {
     match id {
         PolicyId::UnreferencedEndpoint => NetworkKind::VpcEndpoint,
@@ -256,6 +262,7 @@ pub const fn policy_kind(id: PolicyId) -> NetworkKind {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(id: PolicyId[@kind]) -> i128[if kind == 0 { 100 } else { 200 }]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_spec(id)))]
+#[must_use]
 pub const fn threshold_for(id: PolicyId) -> i128 {
     match id {
         PolicyId::UnreferencedEndpoint => 100,
@@ -268,12 +275,14 @@ pub const fn threshold_for(id: PolicyId) -> i128 {
     result == priced_spec(amount, threshold),
 ))]
 #[cfg_attr(flux, flux::sig(fn(amount: i128[@a], threshold: i128[@t]) -> bool[a > 0 && a >= t]))]
+#[must_use]
 pub fn priced(amount: i128, threshold: i128) -> bool {
     super::micros::meets_threshold(amount, threshold)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == interval_valid_spec(interval)))]
+#[must_use]
 pub fn interval_valid(interval: Interval) -> bool {
     interval.end_hour.checked_sub(interval.start_hour) == Some(720)
 }
@@ -462,6 +471,7 @@ verus! {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == charge_conflict_spec(charge),
 ))]
+#[must_use]
 pub fn charge_conflict(charge: ChargeEvidence) -> bool {
     match charge.amount_minor {
         Some(_) => charge.unpriced_reason.is_some(),
@@ -479,6 +489,7 @@ pub fn charge_conflict(charge: ChargeEvidence) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == charge_decision_spec(charge, threshold),
 ))]
+#[must_use]
 pub fn charge_decision(charge: ChargeEvidence, threshold: i128) -> Decision {
     if charge_conflict(charge) {
         Decision::Unknown(UnknownReason::ConflictingEvidence)
@@ -518,6 +529,7 @@ pub fn charge_decision(charge: ChargeEvidence, threshold: i128) -> Decision {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == if !scope_present { 0i128 } else if active_references > 0 { 1i128 } else { 2i128 }))]
 #[cfg_attr(flux, flux::sig(fn(scope_present: bool, active_references: u64) -> i128[if !scope_present { 0 } else if active_references > 0 { 1 } else { 2 }]))]
+#[must_use]
 pub fn endpoint_scope_gate(scope_present: bool, active_references: u64) -> i128 {
     if !scope_present {
         0
@@ -532,6 +544,7 @@ pub fn endpoint_scope_gate(scope_present: bool, active_references: u64) -> i128 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == endpoint_decision_spec(evidence, charge),
 ))]
+#[must_use]
 pub fn endpoint_decision(evidence: Evidence, charge: ChargeEvidence) -> Decision {
     let (scope_present, active_references) = match evidence.dependency_scope {
         None => (false, 0),
@@ -547,6 +560,7 @@ pub fn endpoint_decision(evidence: Evidence, charge: ChargeEvidence) -> Decision
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == if !region_present { 0i128 } else if region_enabled { 1i128 } else if !retention_present { 2i128 } else if !address_retained { 3i128 } else { 4i128 }))]
 #[cfg_attr(flux, flux::sig(fn(region_present: bool, region_enabled: bool, retention_present: bool, address_retained: bool) -> i128[if !region_present { 0 } else if region_enabled { 1 } else if !retention_present { 2 } else if !address_retained { 3 } else { 4 }]))]
+#[must_use]
 pub fn address_evidence_gate(
     region_present: bool,
     region_enabled: bool,
@@ -570,6 +584,7 @@ pub fn address_evidence_gate(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == address_decision_spec(evidence, charge),
 ))]
+#[must_use]
 pub fn address_decision(evidence: Evidence, charge: ChargeEvidence) -> Decision {
     let (region_present, region_enabled) = match evidence.region_enabled {
         None => (false, false),
@@ -645,6 +660,7 @@ pub(crate) fn deployment_gate(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == decision_spec(id, kind, evidence, charge),
 ))]
+#[must_use]
 pub fn decide(
     id: PolicyId,
     kind: NetworkKind,
@@ -687,6 +703,7 @@ pub fn decide(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == guidance_spec(evidence, decision),
 ))]
+#[must_use]
 pub const fn guidance(evidence: Evidence, decision: Decision) -> Guidance {
     match decision {
         Decision::Priced { .. } if evidence.protected => Guidance::BlockedByProtection,
@@ -707,6 +724,7 @@ pub const fn guidance(evidence: Evidence, decision: Decision) -> Guidance {
     && result.decision == decision_spec(id, kind, evidence, charge)
     && result.guidance == guidance_spec(evidence, result.decision),
 ))]
+#[must_use]
 pub fn assess(
     id: PolicyId,
     kind: NetworkKind,

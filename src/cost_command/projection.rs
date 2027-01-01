@@ -276,6 +276,7 @@ impl OwnedRow {
         }
     }
 
+    #[must_use]
     pub fn view(&self) -> Cur2ExportRow<'_> {
         let may_be_blank = matches!(
             self.line_item_type.as_deref(),

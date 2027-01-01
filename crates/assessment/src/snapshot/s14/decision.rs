@@ -84,6 +84,7 @@ fn within_capacity(pages: usize, bytes: usize, max_pages: usize, max_bytes: usiz
         },
     )
 )]
+#[must_use]
 pub fn reserve(
     usage: PageUsage,
     max_pages: usize,
@@ -120,6 +121,7 @@ pub fn reserve(
         result.is_some() ==> (result.unwrap().pages > 0 || result.unwrap().bytes == 0),
     )
 )]
+#[must_use]
 pub fn release(usage: PageUsage, reserved_bytes: usize) -> Option<PageUsage> {
     if usage.pages == 1 && usage.bytes != reserved_bytes {
         return None;

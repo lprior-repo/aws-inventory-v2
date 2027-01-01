@@ -101,6 +101,7 @@ impl DagView {
         self.glide_home(cx);
     }
 
+    #[must_use]
     pub fn focused_id(&self) -> Option<&str> {
         self.focus
             .as_ref()

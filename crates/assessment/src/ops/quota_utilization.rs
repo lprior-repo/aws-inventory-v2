@@ -67,6 +67,7 @@ record! {
         },
     },
 ))]
+#[must_use]
 pub fn assess_quota_utilization(
     quota: Option<&QuotaValue>,
     coverage: CoverageClass,

@@ -157,6 +157,7 @@ impl NativeReader {
 }
 
 impl NativeSnapshot {
+    #[must_use]
     pub fn contract(&self) -> &NativeReadContract {
         &self.contract
     }

@@ -7,6 +7,7 @@ const TOLERATED_SKEW_MS: u64 = 4 * 60 * 1_000;
 pub struct ClockOffset(i64);
 
 impl ClockOffset {
+    #[must_use]
     pub fn now(self) -> SystemTime {
         self.apply(SystemTime::now())
     }

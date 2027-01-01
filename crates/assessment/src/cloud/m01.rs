@@ -71,6 +71,7 @@ impl<T> CloudPart<T> {
         }
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.value
     }
@@ -343,10 +344,12 @@ impl CloudResourceKey {
         };
         admit_typed_key(provider, key)
     }
+    #[must_use]
     pub fn from_legacy_aws(key: ResourceKey) -> Self {
         Self::aws(key)
     }
 
+    #[must_use]
     pub fn partition(&self) -> Option<Partition> {
         match &self.0 {
             CloudResourceKeyKind::Aws(_)
@@ -370,6 +373,7 @@ impl CloudResourceKey {
         )
     }
 
+    #[must_use]
     pub fn provider(&self) -> CloudProvider {
         match &self.0 {
             CloudResourceKeyKind::Aws(_) | CloudResourceKeyKind::AwsPartitioned { .. } => {
@@ -380,6 +384,7 @@ impl CloudResourceKey {
         }
     }
 
+    #[must_use]
     pub fn scope(&self) -> &str {
         match &self.0 {
             CloudResourceKeyKind::Aws(key) | CloudResourceKeyKind::AwsPartitioned { key, .. } => {
@@ -390,6 +395,7 @@ impl CloudResourceKey {
         }
     }
 
+    #[must_use]
     pub fn location(&self) -> &str {
         match &self.0 {
             CloudResourceKeyKind::Aws(key) | CloudResourceKeyKind::AwsPartitioned { key, .. } => {
@@ -400,6 +406,7 @@ impl CloudResourceKey {
         }
     }
 
+    #[must_use]
     pub fn kind(&self) -> &str {
         match &self.0 {
             CloudResourceKeyKind::Aws(key) | CloudResourceKeyKind::AwsPartitioned { key, .. } => {
@@ -410,6 +417,7 @@ impl CloudResourceKey {
         }
     }
 
+    #[must_use]
     pub fn id(&self) -> &str {
         match &self.0 {
             CloudResourceKeyKind::Aws(key) | CloudResourceKeyKind::AwsPartitioned { key, .. } => {
@@ -420,6 +428,7 @@ impl CloudResourceKey {
         }
     }
 
+    #[must_use]
     pub fn digest(&self) -> [u8; 32] {
         match &self.0 {
             CloudResourceKeyKind::Aws(key) => *key.digest().as_bytes(),
@@ -622,14 +631,17 @@ impl<V> Default for CloudResourceIndex<V> {
 }
 
 impl<V> CloudResourceIndex<V> {
+    #[must_use]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 
+    #[must_use]
     pub fn get(&self, key: &CloudResourceKey) -> Option<&V> {
         self.entries.get(key)
     }

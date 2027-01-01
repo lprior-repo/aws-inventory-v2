@@ -53,6 +53,7 @@ record! {
 }
 
 impl<'a> TriggerCoverageEvidence<'a> {
+    #[must_use]
     pub fn new(function: crate::snapshot::s05::Endpoint<'a>, coverage: SnapshotCoverage) -> Self {
         Self { function, coverage }
     }
@@ -80,6 +81,7 @@ pub struct FunctionTopology<'view, 'data, 'scope> {
 }
 
 impl<'view, 'data, 'scope> FunctionTopology<'view, 'data, 'scope> {
+    #[must_use]
     pub fn function(&self) -> crate::snapshot::s05::Endpoint<'data> {
         self.function
     }
@@ -231,18 +233,22 @@ impl<'a, 'scope> ServerlessView<'a, 'scope> {
         })
     }
 
+    #[must_use]
     pub fn coverage(&self) -> SnapshotCoverage {
         self.graph.coverage()
     }
 
+    #[must_use]
     pub fn nodes(&self) -> &[&'a ResourceKey] {
         self.graph.nodes()
     }
 
+    #[must_use]
     pub fn edges(&self) -> &[&'a ReferenceOutcome<'a>] {
         self.graph.edges()
     }
 
+    #[must_use]
     pub fn evidence(&self) -> &[&'a crate::evidence::fact::Finding] {
         self.graph.evidence()
     }
@@ -548,6 +554,7 @@ impl<'a> ServerlessPublication<'a> {
         Ok(())
     }
 
+    #[must_use]
     pub fn get(&self) -> Option<&ServerlessView<'a, 'a>> {
         self.view.as_ref()
     }

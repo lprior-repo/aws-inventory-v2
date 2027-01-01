@@ -41,6 +41,7 @@ pub struct RenderLimits {
 }
 
 impl RenderLimits {
+    #[must_use]
     pub const fn maximum() -> Self {
         Self {
             max_nodes: MAX_MERMAID_NODES,

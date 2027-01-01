@@ -38,12 +38,14 @@ record! {
 }
 
 impl EvidenceAnchor {
+    #[must_use]
     pub const fn reference(self) -> EvidenceReference {
         self.0
     }
 }
 
 impl EvidenceLabel {
+    #[must_use]
     pub const fn reference(self) -> EvidenceReference {
         self.0
     }
@@ -120,6 +122,7 @@ fn write_evidence_link(
 }
 
 impl EvidenceLink {
+    #[must_use]
     pub const fn resolution(self) -> EvidenceResolution {
         EvidenceResolution::Unresolved
     }
@@ -147,10 +150,12 @@ impl FindingEvidence {
     #[cfg_attr(inventory_verus, verus_spec(availability => ensures
         availability == self.availability,
     ))]
+    #[must_use]
     pub fn availability(&self) -> EvidenceAvailability {
         self.availability
     }
 
+    #[must_use]
     pub fn links(&self) -> &[EvidenceLink] {
         &self.links
     }
@@ -161,14 +166,17 @@ impl FindingEvidence {
     #[cfg_attr(flux, flux::sig(fn(&self) -> bool[
         evidence_availability_has_evidence(self.availability)
     ]))]
+    #[must_use]
     pub fn has_evidence(&self) -> bool {
         evidence_availability_has_evidence(self.availability)
     }
 
+    #[must_use]
     pub const fn is_linked(&self) -> bool {
         matches!(self.availability, EvidenceAvailability::Linked)
     }
 
+    #[must_use]
     pub const fn is_withheld(&self) -> bool {
         matches!(self.availability, EvidenceAvailability::Withheld)
     }
@@ -215,10 +223,12 @@ record! {
 }
 
 impl EvidenceSectionCoverage {
+    #[must_use]
     pub const fn is_complete(self) -> bool {
         self.complete
     }
 
+    #[must_use]
     pub const fn finding_count(self) -> usize {
         self.findings
     }
@@ -290,18 +300,22 @@ impl EvidenceCoverage {
         }
     }
 
+    #[must_use]
     pub const fn includes_partial(&self) -> bool {
         self.partial
     }
 
+    #[must_use]
     pub const fn includes_unknown(&self) -> bool {
         self.unknown
     }
 
+    #[must_use]
     pub const fn includes_unavailable(&self) -> bool {
         self.unavailable
     }
 
+    #[must_use]
     pub const fn is_complete(&self) -> bool {
         self.complete
             && !self.partial
@@ -484,6 +498,7 @@ impl EvidenceReport {
         Ok(found)
     }
 
+    #[must_use]
     pub fn find_anchor(&self, reference: EvidenceReference) -> Option<EvidenceAnchor> {
         self.anchors
             .binary_search_by(|anchor| anchor.0.as_bytes().cmp(reference.as_bytes()))
@@ -491,6 +506,7 @@ impl EvidenceReport {
             .and_then(|index| self.anchors.get(index).copied())
     }
 
+    #[must_use]
     pub fn anchors(&self) -> &[EvidenceAnchor] {
         &self.anchors
     }

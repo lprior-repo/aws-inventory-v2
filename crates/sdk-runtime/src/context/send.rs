@@ -202,12 +202,14 @@ pub(super) fn connector(config: &SdkConfig) -> Result<SharedHttpConnector, ApiEr
 }
 
 impl SdkServiceError {
+    #[must_use]
     pub fn dispatch_failure(source: BoxError) -> Self {
         map_sdk_error(&WireError::dispatch_failure(ConnectorError::other(
             source, None,
         )))
     }
 
+    #[must_use]
     pub fn construction_failure(source: BoxError) -> Self {
         map_sdk_error(&WireError::construction_failure(source))
     }

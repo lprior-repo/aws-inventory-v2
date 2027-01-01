@@ -150,6 +150,7 @@ pub struct AssessmentJsonPublication {
 }
 
 impl AssessmentJsonPublication {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -175,10 +176,12 @@ impl AssessmentJsonPublication {
         self.republish(&candidate)
     }
 
+    #[must_use]
     pub fn published(&self) -> Option<&AssessmentJson> {
         self.assessment.as_ref()
     }
 
+    #[must_use]
     pub fn published_json(&self) -> Option<&str> {
         self.canonical_json.as_deref()
     }
@@ -205,6 +208,7 @@ impl PartialEq for AssessmentJson {
 }
 
 impl AssessmentJson {
+    #[must_use]
     pub fn schema_version(&self) -> u64 {
         SUPPORTED_SCHEMA_VERSION
     }
@@ -216,14 +220,17 @@ impl AssessmentJson {
         borrow historical_sections: &[Value];
     }
 
+    #[must_use]
     pub fn finance_attribution(&self) -> Option<&Value> {
         self.finance_attribution.as_ref()
     }
 
+    #[must_use]
     pub fn compute_finance_attribution(&self) -> Option<&Value> {
         self.compute_finance_attribution.as_ref()
     }
 
+    #[must_use]
     pub fn extensions(&self) -> &Map<String, Value> {
         &self.extensions
     }

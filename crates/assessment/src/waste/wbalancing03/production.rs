@@ -166,14 +166,17 @@ fn identity_hash(identity: &str) -> u64 {
         })
 }
 
+#[must_use]
 pub fn account_identity(account: &str) -> u64 {
     identity_hash(account)
 }
 
+#[must_use]
 pub fn resource_identity(resource_id: &str) -> u64 {
     identity_hash(resource_id)
 }
 
+#[must_use]
 pub fn region_id(region: &str) -> u64 {
     identity_hash(region)
 }

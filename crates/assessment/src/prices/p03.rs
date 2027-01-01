@@ -40,6 +40,7 @@ impl<'a> TieredCharge<'a> {
         Ok(Money::new(self.amount_units, self.rate.amount().currency()))
     }
 
+    #[must_use]
     pub const fn amount_remainder(&self) -> i128 {
         self.amount_remainder
     }

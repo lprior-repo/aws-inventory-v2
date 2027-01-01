@@ -205,6 +205,7 @@ impl ReportAppendix {
         self.sections.push((heading.into(), lines));
     }
 
+    #[must_use]
     pub fn sections(&self) -> &[(String, Vec<String>)] {
         &self.sections
     }

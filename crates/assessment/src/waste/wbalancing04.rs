@@ -71,6 +71,7 @@ pub struct Assessment {
 }
 
 impl Assessment {
+    #[must_use]
     pub const fn is_match(&self) -> bool {
         matches!(self.decision, Decision::Match)
     }
@@ -84,6 +85,7 @@ impl Assessment {
     }
 }
 
+#[must_use]
 pub fn assess(observation: &Observation) -> Assessment {
     let evidence = core_evidence(observation);
     let signal_value = decision::signal(observation.check, &evidence);

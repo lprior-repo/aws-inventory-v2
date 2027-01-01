@@ -55,6 +55,7 @@ impl<'page> PageStaging<'page> {
 }
 
 impl StagedPage<'_> {
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         self.staged.as_bytes()
     }

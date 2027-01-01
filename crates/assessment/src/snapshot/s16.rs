@@ -107,6 +107,7 @@ pub struct RecordFacet<'a> {
 }
 
 impl<'a> RecordFacet<'a> {
+    #[must_use]
     pub const fn new(
         observation: &'a Observation,
         source_key: &'a [u8],

@@ -38,11 +38,13 @@ pub struct CertificateHorizonFlag<'a> {
 
 impl<'a> CertificateHorizonFlag<'a> {
     #[cfg_attr(flux, flux::sig(fn(this: &Self[@remaining]) -> &'a CertificateExpiry))]
+    #[must_use]
     pub const fn certificate(&self) -> &'a CertificateExpiry {
         self.certificate
     }
 
     #[cfg_attr(flux, flux::sig(fn(this: &Self[@remaining]) -> i64[remaining]))]
+    #[must_use]
     pub const fn remaining_millis(&self) -> i64 {
         self.remaining_millis
     }
@@ -67,21 +69,25 @@ pub struct CertificateHorizonAssessment<'a> {
 
 impl<'a> CertificateHorizonAssessment<'a> {
     #[cfg_attr(flux, flux::sig(fn(this: &Self[@state, @flagged_count, @unknown_count]) -> CertificateHorizonConclusion[state]))]
+    #[must_use]
     pub const fn conclusion(&self) -> CertificateHorizonConclusion {
         self.conclusion
     }
 
     #[cfg_attr(flux, flux::sig(fn(this: &Self[@state, @flagged_count, @unknown_count]) -> ScopeOutcome))]
+    #[must_use]
     pub const fn coverage(&self) -> ScopeOutcome {
         self.coverage
     }
 
     #[cfg_attr(flux, flux::sig(fn(this: &Self[@state, @flagged_count, @unknown_count]) -> &[CertificateHorizonFlag<'a>][flagged_count]))]
+    #[must_use]
     pub fn flagged(&self) -> &[CertificateHorizonFlag<'a>] {
         &self.flagged
     }
 
     #[cfg_attr(flux, flux::sig(fn(this: &Self[@state, @flagged_count, @unknown_count]) -> &[&'a CertificateExpiry][unknown_count]))]
+    #[must_use]
     pub fn unknown(&self) -> &[&'a CertificateExpiry] {
         &self.unknown
     }

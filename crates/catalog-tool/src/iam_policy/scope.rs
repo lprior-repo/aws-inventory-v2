@@ -14,6 +14,7 @@ pub enum Partition {
 }
 
 impl Partition {
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Aws => "aws",
@@ -48,6 +49,7 @@ impl FromStr for Partition {
 pub struct AccountId(String);
 
 impl AccountId {
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }

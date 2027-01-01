@@ -4,6 +4,7 @@ use inventory_core::record::ContentHash;
 
 pub const MAX_PAGE_LIMIT: usize = 1000;
 
+#[must_use]
 pub fn is_postgres_url(target: &str) -> bool {
     target.split_once("://").is_some_and(|(scheme, _)| {
         scheme.eq_ignore_ascii_case("postgres") || scheme.eq_ignore_ascii_case("postgresql")
@@ -308,10 +309,12 @@ pub fn validate_page_limit(limit: usize) -> Result<(), StoreError> {
     Ok(())
 }
 
+#[must_use]
 pub fn cursor_of(resource: &StoredResource) -> PageCursor {
     resource_cursor(&resource.key)
 }
 
+#[must_use]
 pub fn cursor_of_row(row: &ResourceRow) -> PageCursor {
     resource_cursor(&row.key)
 }
@@ -325,6 +328,7 @@ fn resource_cursor(key: &ResourceKey) -> PageCursor {
     }
 }
 
+#[must_use]
 pub fn edge_cursor(edge: &GraphEdge) -> EdgeCursor {
     EdgeCursor { edge: edge.clone() }
 }

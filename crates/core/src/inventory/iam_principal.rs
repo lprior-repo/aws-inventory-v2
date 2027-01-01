@@ -7,6 +7,7 @@ pub enum IamPrincipalKind {
 }
 
 impl IamPrincipalKind {
+    #[must_use]
     pub fn canonical_kind(self) -> &'static str {
         match self {
             Self::Role => "AWS::IAM::Role",
@@ -17,6 +18,7 @@ impl IamPrincipalKind {
     }
 }
 
+#[must_use]
 pub fn iam_principal_resource_kind(resource: &str) -> Option<IamPrincipalKind> {
     if resource.len() > 2048
         || !resource.is_ascii()

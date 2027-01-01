@@ -174,6 +174,7 @@ pub struct RowAssessment {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn complete_for(scope: EvidenceScope<'_>, ev: SnapshotEvidence<'_>) -> bool {
     ev.completion == SnapshotCompletion::Complete
         && ev.outcome == SnapshotOutcome::Complete
@@ -183,11 +184,13 @@ pub fn complete_for(scope: EvidenceScope<'_>, ev: SnapshotEvidence<'_>) -> bool 
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn contains(haystack: &[&str], needle: &str) -> bool {
     haystack.contains(&needle)
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn classify(
     row: OrphanRow<'_>,
     historical_ids: &[&str],

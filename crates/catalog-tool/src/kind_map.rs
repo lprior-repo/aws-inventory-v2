@@ -154,24 +154,31 @@ pub struct KindMap {
 }
 
 impl KindMap {
+    #[must_use]
     pub fn entries(&self) -> &[KindEntry] {
         &self.entries
     }
+    #[must_use]
     pub fn api_only(&self) -> &[ApiOnlyKind] {
         &self.api_only
     }
+    #[must_use]
     pub fn relations(&self) -> &[ReviewedRelation] {
         &self.relations
     }
+    #[must_use]
     pub fn parent_relations(&self) -> &[ReviewedParentRelation] {
         &self.parent_relations
     }
+    #[must_use]
     pub fn compound_relations(&self) -> &[ReviewedCompoundRelation] {
         &self.compound_relations
     }
+    #[must_use]
     pub fn additional_emissions(&self) -> &[ReviewedEmission] {
         &self.additional_emissions
     }
+    #[must_use]
     pub fn additional_emission_kind(
         &self,
         service: &str,
@@ -180,6 +187,7 @@ impl KindMap {
     ) -> Option<&str> {
         emissions::lookup(&self.additional_emissions, service, operation, emitter_key)
     }
+    #[must_use]
     pub fn bootstrap_for(&self, service: &str, operation: &str) -> Option<&BootstrapPurpose> {
         self.bootstraps
             .binary_search_by(|entry| {
@@ -189,21 +197,27 @@ impl KindMap {
             .and_then(|index| self.bootstraps.get(index))
             .map(|entry| &entry.purpose)
     }
+    #[must_use]
     pub fn operations(&self) -> &[RuntimeOperation] {
         &self.operations
     }
+    #[must_use]
     pub fn source_version(&self) -> u16 {
         self.source_version
     }
+    #[must_use]
     pub fn source_sha256(&self) -> &[u8; 32] {
         &self.source_sha256
     }
+    #[must_use]
     pub fn reviewer(&self) -> &str {
         &self.reviewer
     }
+    #[must_use]
     pub fn reviewed(&self) -> &str {
         &self.reviewed
     }
+    #[must_use]
     pub fn lookup(&self, cfn_type: &str) -> Option<&KindEntry> {
         self.entries
             .binary_search_by(|entry| entry.cfn_type.as_str().cmp(cfn_type))

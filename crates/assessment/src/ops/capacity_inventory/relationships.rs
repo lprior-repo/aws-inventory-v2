@@ -55,10 +55,12 @@ pub(super) fn unresolved_capacity(
 }
 
 impl UnresolvedCapacity {
+    #[must_use]
     pub fn relation(&self) -> Option<&Relation> {
         self.relation.as_ref()
     }
 
+    #[must_use]
     pub const fn resolution(&self) -> Option<ResolutionStatus> {
         self.resolution
     }

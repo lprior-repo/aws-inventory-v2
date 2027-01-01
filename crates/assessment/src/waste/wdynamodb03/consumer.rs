@@ -190,6 +190,7 @@ pub fn classify_batch(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn assess_dynamodb(view: &AssessmentView<'_>, request: &DynamoDbRequest) -> DynamoDbAssessment {
     let mut items = classify_batch(view, &request.inputs, request.rates);
     let mut priced_total_monthly_savings = 0i128;
@@ -279,6 +280,7 @@ fn outcome_from_result(result: &DynamoDbResult) -> SavingsOutcome {
 live_consumer::impl_savings_recommendation_accessors!(SavingsRecommendation);
 
 impl<'view> SavingsRecommendation<'view> {
+    #[must_use]
     pub fn priced_amount_micros(&self) -> Option<i128> {
         match self.outcome {
             SavingsOutcome::Priced { usd_micros, .. } if usd_micros > 0 => Some(usd_micros),
@@ -306,6 +308,7 @@ pub fn recommendations<'data>(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn current_recommendations<'data>(
     view: &AssessmentView<'data>,
     assessment: &DynamoDbAssessment,

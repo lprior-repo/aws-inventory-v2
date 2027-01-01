@@ -53,10 +53,12 @@ record! {
 }
 
 impl<'a> OwnerGroup<'a> {
+    #[must_use]
     pub fn owner(&self) -> &AccountId {
         self.owner
     }
 
+    #[must_use]
     pub fn status(&self) -> OwnershipStatus {
         decision::resource_owner_status(!self.resources.is_empty(), true)
     }
@@ -71,6 +73,7 @@ record! {
 }
 
 impl<'a> UnresolvedOwnerGroup<'a> {
+    #[must_use]
     pub fn status(&self) -> OwnershipStatus {
         decision::resource_owner_status(false, false)
     }
@@ -220,6 +223,7 @@ impl<'a> OwnershipPublication<'a> {
         decision::replace_publication(&mut self.view, replacement)
     }
 
+    #[must_use]
     pub fn get(&self) -> Option<&OwnershipView<'a>> {
         self.view.as_ref()
     }

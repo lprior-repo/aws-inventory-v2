@@ -12,6 +12,7 @@ pub enum ResourceProjectionPlan {
 }
 
 impl ResourceProjectionPlan {
+    #[must_use]
     pub fn protected_path(&self) -> &[FieldId] {
         match self {
             Self::IamTrustSummary { path }

@@ -22,9 +22,11 @@ pub struct EvalCursor {
 }
 
 impl EvalCursor {
+    #[must_use]
     pub fn start() -> Self {
         Self::default()
     }
+    #[must_use]
     pub fn offset(&self) -> usize {
         self.offset
     }

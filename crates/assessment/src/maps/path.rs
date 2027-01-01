@@ -106,6 +106,7 @@ record! {
 }
 
 impl<'a> Path<'a> {
+    #[must_use]
     pub fn from_unverified_parts(
         nodes: Vec<&'a ResourceKey>,
         edges: Vec<&'a ReferenceOutcome<'a>>,
@@ -156,6 +157,7 @@ pub enum PathSearch<'a> {
 }
 
 impl<'a> PathSearch<'a> {
+    #[must_use]
     pub fn coverage(&self) -> SnapshotCoverage {
         match self {
             Self::Paths { coverage, .. }
@@ -165,6 +167,7 @@ impl<'a> PathSearch<'a> {
         }
     }
 
+    #[must_use]
     pub fn paths(&self) -> &[Path<'a>] {
         match self {
             Self::Paths { paths, .. } | Self::Truncated { paths, .. } => paths,
@@ -172,6 +175,7 @@ impl<'a> PathSearch<'a> {
         }
     }
 
+    #[must_use]
     pub fn unresolved(&self) -> &[UnresolvedStep<'a>] {
         match self {
             Self::Paths { unresolved, .. }
@@ -181,16 +185,19 @@ impl<'a> PathSearch<'a> {
         }
     }
 
+    #[must_use]
     pub fn has_known_path(&self) -> bool {
         !self.paths().is_empty()
     }
 
+    #[must_use]
     pub fn is_complete(&self) -> bool {
         self.coverage() == SnapshotCoverage::Complete
             && self.unresolved().is_empty()
             && !matches!(self, Self::Truncated { .. })
     }
 
+    #[must_use]
     pub fn truncation(&self) -> Option<PathBound> {
         match self {
             Self::Truncated { bound, .. } => Some(*bound),
@@ -218,6 +225,7 @@ impl<'a> PathPublication<'a> {
         Ok(())
     }
 
+    #[must_use]
     pub fn get(&self) -> Option<&PathSearch<'a>> {
         self.result.as_ref()
     }

@@ -329,10 +329,12 @@ pub struct AssessedCapture<'a> {
 }
 
 impl<'a> AssessedCapture<'a> {
+    #[must_use]
     pub const fn observation(&self) -> Observation<'a> {
         self.observation
     }
 
+    #[must_use]
     pub const fn assessment(&self) -> Assessment {
         self.assessment
     }

@@ -127,6 +127,7 @@ pub enum CheckId {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::SmallObjectTransitionOverhead => "ws305.small_object_transition_overhead",
@@ -270,6 +271,7 @@ pub const REPLICATION_POLICY: CheckPolicy = CheckPolicy {
 };
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub const fn policy_for(check: CheckId) -> &'static CheckPolicy {
     match check {
         CheckId::SmallObjectTransitionOverhead => &TRANSITION_POLICY,
@@ -418,6 +420,7 @@ fn classify_replication(ev: BucketEvidence, monthly_cents: i128) -> Classificati
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, ev, monthly_cents)))]
+#[must_use]
 pub fn classify(check: CheckId, ev: BucketEvidence, monthly_cents: i128) -> Classification {
     if !quantities_valid(ev) {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
@@ -433,6 +436,7 @@ pub fn classify(check: CheckId, ev: BucketEvidence, monthly_cents: i128) -> Clas
     result is Some <==> 0 < monthly_cents && monthly_cents * 10_000 <= u64::MAX,
     result is Some ==> result->Some_0 == monthly_cents * 10_000,
 ))]
+#[must_use]
 pub fn savings_micros(monthly_cents: i128) -> Option<u64> {
     if !flux_core::charge_is_positive(monthly_cents) {
         return None;
@@ -455,6 +459,7 @@ pub fn savings_micros(monthly_cents: i128) -> Option<u64> {
         CheckId::UnusedReplicationDestination => Remediation::RemoveUnusedReplicationDestination,
     },
 ))]
+#[must_use]
 pub fn cleanup_guidance(classification: Classification, check: CheckId) -> Option<Remediation> {
     match classification {
         Classification::Priced { .. } => {}

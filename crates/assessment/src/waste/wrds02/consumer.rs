@@ -76,6 +76,7 @@ impl<'a> BoundBoundaryOutcome<'a> {
         value outcome: BoundaryOutcome;
     }
 
+    #[must_use]
     pub fn check(&self) -> CheckId {
         match self.outcome {
             BoundaryOutcome::Priced { check, .. } | BoundaryOutcome::NotPriced { check, .. } => {
@@ -84,6 +85,7 @@ impl<'a> BoundBoundaryOutcome<'a> {
         }
     }
 
+    #[must_use]
     pub fn monthly_savings(&self) -> Option<i128> {
         match self.outcome {
             BoundaryOutcome::Priced {
@@ -93,6 +95,7 @@ impl<'a> BoundBoundaryOutcome<'a> {
         }
     }
 
+    #[must_use]
     pub fn unpriced_reason(&self) -> Option<UnpricedReason> {
         match self.outcome {
             BoundaryOutcome::Priced { .. } => None,
@@ -178,6 +181,7 @@ pub(crate) open spec fn project_classification_spec(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl BoundaryOutcome {
+    #[must_use]
     pub const fn monthly_savings(&self) -> Option<i128> {
         match self {
             BoundaryOutcome::Priced {

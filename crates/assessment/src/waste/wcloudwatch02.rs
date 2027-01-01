@@ -35,6 +35,7 @@ pub enum CheckId {
 }
 
 impl CheckId {
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             Self::OldDebugRetention => "cloudwatch.old_debug_retention",
@@ -177,6 +178,7 @@ fn cloudwatch_evidence_supplier_matches(
     }
 }
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn cloudwatch_evidence_reference(
     check: CheckId,
     evidence: &CloudWatchEvidence,
@@ -1401,6 +1403,7 @@ fn cloudwatch_quote_binding_matches(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn classify_with_prices(
     check: CheckId,
     evidence: CloudWatchEvidence,
@@ -1463,6 +1466,7 @@ pub struct SavingsCandidate<'a> {
 
 #[cfg(not(inventory_verus))]
 impl<'a> SavingsCandidate<'a> {
+    #[must_use]
     pub fn new(
         finding: FindingView<'a>,
         check: CheckId,
@@ -1536,6 +1540,7 @@ pub struct CloudWatchEvidenceBinding<'a> {
 
 #[cfg(not(inventory_verus))]
 impl<'a> CloudWatchEvidenceBinding<'a> {
+    #[must_use]
     pub fn new(
         finding: FindingView<'a>,
         check: CheckId,

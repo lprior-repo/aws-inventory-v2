@@ -74,6 +74,7 @@ pub struct RawValue {
 impl RawValue {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result.kind == RawValueKind::Null,))]
+    #[must_use]
     pub fn null() -> Self {
         Self::leaf(RawValueKind::Null, 0)
     }
@@ -82,10 +83,12 @@ impl RawValue {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result.kind == RawValueKind::Scalar(DeclaredValue::Boolean(value)),
     ))]
+    #[must_use]
     pub fn boolean(value: bool) -> Self {
         Self::leaf(RawValueKind::Scalar(DeclaredValue::Boolean(value)), 0)
     }
 
+    #[must_use]
     pub fn number(value: serde_json::Number) -> Self {
         let Some(bytes) = number_byte_len(&value) else {
             return Self::invalid(UnknownReason::ValueLimitExceeded);
@@ -93,6 +96,7 @@ impl RawValue {
         Self::leaf(RawValueKind::Scalar(DeclaredValue::Number(value)), bytes)
     }
 
+    #[must_use]
     pub fn string(mut value: String) -> Self {
         let bytes = value.len();
         if bytes > MAX_VALUE_BYTES || !compact_string_capacity(&mut value) {
@@ -105,14 +109,17 @@ impl RawValue {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result.kind == RawValueKind::UnresolvedExpression(reason),
     ))]
+    #[must_use]
     pub fn unresolved_expression(reason: UnknownReason) -> Self {
         Self::leaf(RawValueKind::UnresolvedExpression(reason), 0)
     }
 
+    #[must_use]
     pub fn from_terraform_expression(expression: &str) -> Self {
         Self::terraform_expression(expression)
     }
 
+    #[must_use]
     pub fn from_cloudformation_literal(value: String) -> Self {
         if value.len() > MAX_VALUE_BYTES {
             return Self::invalid(UnknownReason::ValueLimitExceeded);
@@ -124,10 +131,12 @@ impl RawValue {
         }
     }
 
+    #[must_use]
     pub fn from_cloudformation_dynamic_reference(reference: &str) -> Self {
         Self::cloudformation_dynamic_reference(reference)
     }
 
+    #[must_use]
     pub fn terraform_expression(expression: &str) -> Self {
         if expression.len() > MAX_VALUE_BYTES {
             return Self::invalid(UnknownReason::ValueLimitExceeded);
@@ -141,6 +150,7 @@ impl RawValue {
         }
     }
 
+    #[must_use]
     pub fn cloudformation_dynamic_reference(reference: &str) -> Self {
         if reference.len() > MAX_VALUE_BYTES {
             return Self::invalid(UnknownReason::ValueLimitExceeded);
@@ -155,6 +165,7 @@ impl RawValue {
         }
     }
 
+    #[must_use]
     pub fn array(values: Box<[RawValue]>) -> Self {
         Self::bounded_aggregate(RawValueKind::Array(values))
     }
@@ -174,6 +185,7 @@ impl RawValue {
         budget.finish(RawValueKind::Array(bounded.into_boxed_slice()))
     }
 
+    #[must_use]
     pub fn object(values: BTreeMap<String, RawValue>) -> Self {
         let mut budget = RawAggregateBudget::new();
         let result = values
@@ -195,6 +207,7 @@ impl RawValue {
         budget.finish(RawValueKind::Object(compacted))
     }
 
+    #[must_use]
     pub fn sensitive(value: Box<RawValue>) -> Self {
         Self::bounded_aggregate(RawValueKind::Sensitive(value))
     }
@@ -203,6 +216,7 @@ impl RawValue {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result.kind == RawValueKind::UnsupportedExpression,
     ))]
+    #[must_use]
     pub fn unsupported_expression() -> Self {
         Self::leaf(RawValueKind::UnsupportedExpression, 0)
     }
@@ -611,6 +625,7 @@ fn charge_property_bytes(
         .ok_or(DeclaredConfigError::ConfigurationLimitExceeded)
 }
 
+#[must_use]
 pub fn parse_declared_value_for_source(
     source: DeclaredConfigSource,
     resource_type: &str,
@@ -626,6 +641,7 @@ pub fn parse_declared_value_for_source(
     parse_declared_value_after_validation(property, raw, &mut remaining_nodes)
 }
 
+#[must_use]
 pub fn parse_declared_value(
     resource_type: &str,
     property: &str,
@@ -759,6 +775,7 @@ fn normalize_configuration_with_type(
 }
 
 impl DeclaredConfiguration {
+    #[must_use]
     pub fn resource_type(&self) -> &str {
         &self.resource_type
     }

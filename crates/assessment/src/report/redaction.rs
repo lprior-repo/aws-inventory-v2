@@ -157,6 +157,7 @@ pub struct RedactionPolicy<'a> {
 }
 
 impl<'a> RedactionPolicy<'a> {
+    #[must_use]
     pub const fn new(
         accounts: &'a [AccountId],
         resources: &'a [ResourceId],
@@ -172,21 +173,25 @@ impl<'a> RedactionPolicy<'a> {
         }
     }
 
+    #[must_use]
     pub const fn without_coverage(mut self) -> Self {
         self.remove_coverage = true;
         self
     }
 
+    #[must_use]
     pub const fn without_finding_severity(mut self) -> Self {
         self.remove_finding_severity = true;
         self
     }
 
+    #[must_use]
     pub const fn with_cost_consent(mut self) -> Self {
         self.cost_consent = true;
         self
     }
 
+    #[must_use]
     pub const fn cost_consent(&self) -> bool {
         self.cost_consent
     }
@@ -258,26 +263,32 @@ impl<'a> ShareSafeReport<'a> {
         unique_finding_bindings: Vec<bool>,
     ));
 
+    #[must_use]
     pub fn json(&self) -> &str {
         &self.json
     }
 
+    #[must_use]
     pub fn applied_redactions(&self) -> AppliedRedactions {
         self.applied
     }
 
+    #[must_use]
     pub fn resources(&self) -> SafeResourceIter<'_, '_> {
         SafeResourceIter::new(&self.safe_view, None, &self.owner_bindings)
     }
 
+    #[must_use]
     pub fn inventory_resources(&self) -> SafeResourceIter<'_, '_> {
         self.resources_for_section("inventory")
     }
 
+    #[must_use]
     pub fn findings(&self) -> SafeFindingIter<'_> {
         SafeFindingIter::new(&self.safe_view)
     }
 
+    #[must_use]
     pub fn resources_for_section<'report, 'filter>(
         &'report self,
         section_id: &'filter str,
@@ -285,10 +296,12 @@ impl<'a> ShareSafeReport<'a> {
         SafeResourceIter::new(&self.safe_view, Some(section_id), &self.owner_bindings)
     }
 
+    #[must_use]
     pub fn sections(&self) -> SafeSectionIter<'_> {
         SafeSectionIter::new(&self.safe_view)
     }
 
+    #[must_use]
     pub fn finding_matches(
         &self,
         report_local_id: u32,
@@ -312,10 +325,12 @@ impl<'a> ShareSafeReport<'a> {
         self.safe_view.get("coverage_state").and_then(safe_string)
     }
 
+    #[must_use]
     pub fn into_parts(self) -> (String, AppliedRedactions) {
         (self.json, self.applied)
     }
 
+    #[must_use]
     pub fn into_safe_parts(self) -> (Value, AppliedRedactions) {
         (self.safe_view, self.applied)
     }
@@ -675,30 +690,37 @@ struct OwnerBinding {
 }
 
 impl<'a> SafeResourceRow<'a> {
+    #[must_use]
     pub fn section_id(&self) -> Option<&str> {
         safe_string(self.section.get("id")?)
     }
 
+    #[must_use]
     pub fn account(&self) -> Option<&'a str> {
         resource_safe_string(self.row, "account")
     }
 
+    #[must_use]
     pub fn region(&self) -> Option<&'a str> {
         resource_safe_string(self.row, "region")
     }
 
+    #[must_use]
     pub fn resource_type(&self) -> Option<&'a str> {
         resource_safe_string(self.row, "kind")
     }
 
+    #[must_use]
     pub fn resource_id(&self) -> Option<&'a str> {
         resource_safe_string(self.row, "id")
     }
 
+    #[must_use]
     pub fn eligibility(&self) -> Option<&str> {
         self.row.get("eligibility")?.as_str()
     }
 
+    #[must_use]
     pub fn observed(&self) -> Option<bool> {
         self.row.get("observed")?.as_bool()
     }
@@ -711,14 +733,17 @@ impl<'a> SafeResourceRow<'a> {
             || source.as_array().is_some_and(|bytes| !bytes.is_empty())
     }
 
+    #[must_use]
     pub fn risk_score(&self) -> Option<u64> {
         None
     }
 
+    #[must_use]
     pub fn section_status(&self) -> Option<&str> {
         safe_string(self.section.get("status")?)
     }
 
+    #[must_use]
     pub fn coverage_status(&self) -> Option<&str> {
         self.section
             .get("coverage_complete")?
@@ -804,14 +829,17 @@ pub struct SafeSectionStatus<'a> {
 }
 
 impl SafeSectionStatus<'_> {
+    #[must_use]
     pub fn id(&self) -> Option<&str> {
         safe_string(self.section.get("id")?)
     }
 
+    #[must_use]
     pub fn status(&self) -> Option<&str> {
         safe_string(self.section.get("status")?)
     }
 
+    #[must_use]
     pub fn coverage_complete(&self) -> Option<bool> {
         self.section.get("coverage_complete")?.as_bool()
     }
@@ -857,6 +885,7 @@ impl<'a> SafeFindingRow<'a> {
             .and_then(|id| u32::try_from(id).ok())
     }
 
+    #[must_use]
     pub fn rank(&self) -> Option<u32> {
         self.finding
             .get("rank")?
@@ -864,30 +893,37 @@ impl<'a> SafeFindingRow<'a> {
             .and_then(|rank| u32::try_from(rank).ok())
     }
 
+    #[must_use]
     pub fn account(&self) -> Option<&'a str> {
         resource_safe_string(self.finding, "account")
     }
 
+    #[must_use]
     pub fn region(&self) -> Option<&'a str> {
         resource_safe_string(self.finding, "region")
     }
 
+    #[must_use]
     pub fn resource_type(&self) -> Option<&'a str> {
         resource_safe_string(self.finding, "kind")
     }
 
+    #[must_use]
     pub fn resource_id(&self) -> Option<&'a str> {
         resource_safe_string(self.finding, "id")
     }
 
+    #[must_use]
     pub fn period(&self) -> Option<u64> {
         self.finding.get("period")?.as_u64()
     }
 
+    #[must_use]
     pub fn rule_id(&self) -> Option<&Value> {
         self.finding.get("rule_id")
     }
 
+    #[must_use]
     pub fn resource_matches(&self, expected: &ResourceKey) -> bool {
         self.account() == Some(expected.account.as_str())
             && self.region() == Some(expected.region.as_str())
@@ -895,6 +931,7 @@ impl<'a> SafeFindingRow<'a> {
             && self.resource_id() == Some(expected.id.as_str())
     }
 
+    #[must_use]
     pub fn amount_basis(&self) -> Option<&'a str> {
         self.finding
             .get("envelope")?
@@ -903,6 +940,7 @@ impl<'a> SafeFindingRow<'a> {
             .as_str()
     }
 
+    #[must_use]
     pub fn amount_micros(&self) -> Option<u64> {
         self.finding
             .get("envelope")?
@@ -911,6 +949,7 @@ impl<'a> SafeFindingRow<'a> {
             .as_u64()
     }
 
+    #[must_use]
     pub fn evidence_available(&self) -> bool {
         self.finding.get("evidence_source").is_some_and(|source| {
             source.get("state").and_then(Value::as_str) == Some("available")

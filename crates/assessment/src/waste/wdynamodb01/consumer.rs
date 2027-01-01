@@ -224,6 +224,7 @@ pub struct DynamoDbBinding {
 }
 
 impl DynamoDbInput {
+    #[must_use]
     pub fn from_finding(
         check: CheckId,
         evidence: DynamoDbEvidence,
@@ -311,6 +312,7 @@ impl DynamoDbBinding {
     }
 }
 
+#[must_use]
 pub fn evidence_reference(
     evidence: &DynamoDbEvidence,
     resource: &ResourceKey,
@@ -395,6 +397,7 @@ impl DynamoDbAssessment {
     }
 }
 
+#[must_use]
 pub fn classify_batch(
     view: &AssessmentView<'_>,
     inputs: &[DynamoDbInput],
@@ -452,6 +455,7 @@ fn classify_batch_with_resolver<'view>(
     )
 }
 
+#[must_use]
 pub fn assess_dynamodb_with_quotes(
     view: &AssessmentView<'_>,
     request: &DynamoDbRequest,
@@ -492,6 +496,7 @@ pub struct DynamoDbCapacityQuoteSelector {
     pub dimension_code: String,
 }
 
+#[must_use]
 pub fn assess_dynamodb(view: &AssessmentView<'_>, request: &DynamoDbRequest) -> DynamoDbAssessment {
     let items = classify_batch(view, &request.inputs, request.policy, request.rates);
     assessment_from_items(items)

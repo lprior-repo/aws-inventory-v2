@@ -8,14 +8,17 @@ pub(super) fn parse_publication_date(value: &str) -> Result<PriceDate, OfferList
 }
 
 impl PriceInstant {
+    #[must_use]
     pub const fn midnight(date: PriceDate) -> Self {
         Self { date, second: 0 }
     }
 
+    #[must_use]
     pub const fn date(self) -> PriceDate {
         self.date
     }
 
+    #[must_use]
     pub const fn second_of_day(self) -> u32 {
         self.second
     }

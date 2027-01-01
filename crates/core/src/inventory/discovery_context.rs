@@ -146,6 +146,7 @@ impl Default for DiscoveryContext {
 }
 
 impl DiscoveryContext {
+    #[must_use]
     pub fn empty() -> Self {
         Self::default()
     }

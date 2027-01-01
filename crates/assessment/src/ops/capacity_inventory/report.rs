@@ -34,6 +34,7 @@ record! {
 }
 
 impl<'a> CapacityReportRow<'a> {
+    #[must_use]
     pub const fn semantics(&self) -> &'static str {
         self.unit.semantics()
     }
@@ -53,18 +54,22 @@ record! {
 }
 
 impl<'a> CapacityInventoryReport<'a> {
+    #[must_use]
     pub const fn is_complete(&self) -> bool {
         self.complete
     }
 
+    #[must_use]
     pub const fn is_capacity_complete(&self) -> bool {
         self.capacity_complete
     }
 
+    #[must_use]
     pub const fn are_relationships_complete(&self) -> bool {
         self.relationships_complete
     }
 
+    #[must_use]
     pub fn has_unsupported_scope(&self) -> bool {
         self.rows
             .iter()

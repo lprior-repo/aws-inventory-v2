@@ -45,6 +45,7 @@ pub enum CanonicalTagHistory<'history, 'tags> {
 }
 
 impl<'history, 'tags> CanonicalTagHistory<'history, 'tags> {
+    #[must_use]
     pub fn selected_history(&self) -> &'history TagHistory<'tags> {
         match self {
             Self::Published(history) | Self::Denied(history) => history,
@@ -123,10 +124,12 @@ impl<'a> SweepTagHistory<'a> {
         Self { history, sweep }
     }
 
+    #[must_use]
     pub fn history(&self) -> &TagHistory<'a> {
         &self.history
     }
 
+    #[must_use]
     pub fn sweep_id(&self) -> &ResourceId {
         self.sweep.identity().sweep_id()
     }

@@ -92,18 +92,22 @@ impl<'a> InventoryPage<'a> {
         })
     }
 
+    #[must_use]
     pub fn scope(&self) -> Scope<'a> {
         self.relation.scope
     }
 
+    #[must_use]
     pub fn as_of_ms(&self) -> i64 {
         self.relation.as_of_ms
     }
 
+    #[must_use]
     pub fn coverage(&self) -> ScopeCoverageState {
         self.relation.coverage()
     }
 
+    #[must_use]
     pub fn next(&self) -> Option<InventoryPageCursor<'a>> {
         self.relation.next.map(|identity| InventoryPageCursor {
             identity,

@@ -21,6 +21,7 @@ pub enum RepositoryOwnership<'a> {
     },
 }
 
+#[must_use]
 pub fn resolve_repository_ownership<'a>(
     grouping: &'a ApplicationGroupingOutcome,
     resource: &ResourceKey,

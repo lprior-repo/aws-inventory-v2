@@ -42,6 +42,7 @@ pub enum BillSourceIdentity {
 }
 
 impl BillSourceIdentity {
+    #[must_use]
     pub const fn checksum(self) -> [u8; 32] {
         match self {
             Self::ManifestContentChecksum(checksum) | Self::NormalizedRowsFallback(checksum) => {
@@ -70,6 +71,7 @@ pub struct BillExport<'id, 'rows, 'data> {
 }
 
 impl<'id, 'rows, 'data> BillExport<'id, 'rows, 'data> {
+    #[must_use]
     pub const fn new(file_id: &'id str, candidate_rows: &'rows [Cur2ExportRow<'data>]) -> Self {
         Self {
             file_id,
@@ -87,10 +89,12 @@ pub struct BillSourceEvidence {
 }
 
 impl BillSourceEvidence {
+    #[must_use]
     pub const fn source_identity(self) -> BillSourceIdentity {
         self.source_identity
     }
 
+    #[must_use]
     pub const fn content_checksum(self) -> [u8; 32] {
         self.source_identity.checksum()
     }
@@ -152,6 +156,7 @@ impl<'rows, 'data> BillFile<'rows, 'data> {
         })
     }
 
+    #[must_use]
     pub const fn content_checksum(&self) -> [u8; 32] {
         self.source_identity.checksum()
     }
@@ -213,10 +218,12 @@ pub struct BillContribution<'id, 'data> {
 }
 
 impl<'id, 'data> BillContribution<'id, 'data> {
+    #[must_use]
     pub fn key(self) -> BillKey<'data> {
         key_for(&self.source_line)
     }
 
+    #[must_use]
     pub const fn amount(self) -> Money {
         self.source_line.amount()
     }
@@ -241,14 +248,17 @@ pub struct BillReconciliation<'id, 'data> {
 }
 
 impl<'id, 'data> BillReconciliation<'id, 'data> {
+    #[must_use]
     pub const fn file_count(&self) -> usize {
         self.file_count
     }
 
+    #[must_use]
     pub const fn evidence_qualification(&self) -> BillEvidenceQualification {
         BillEvidenceQualification::ValidatedCurRowsWithoutAuthenticatedSource
     }
 
+    #[must_use]
     pub const fn status(&self) -> BillCalculationStatus {
         BillCalculationStatus::ProvisionalUnverified
     }
@@ -260,6 +270,7 @@ impl<'id, 'data> BillReconciliation<'id, 'data> {
         borrow source_evidence: &[BillSourceEvidence];
     }
 
+    #[must_use]
     pub fn source_rows(&self, source_index: usize) -> Option<(&BillSourceEvidence, &[usize])> {
         let evidence = self.source_evidence.get(source_index)?;
         let end = evidence
@@ -271,6 +282,7 @@ impl<'id, 'data> BillReconciliation<'id, 'data> {
         Some((evidence, row_numbers))
     }
 
+    #[must_use]
     pub fn total_contributions(
         &self,
         total_index: usize,

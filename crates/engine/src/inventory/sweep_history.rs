@@ -17,6 +17,7 @@ pub enum RunStart {
 }
 
 /// Pure decision over the persisted active sweep and its manifest owner.
+#[must_use]
 pub fn decide_start(active: Option<(SweepId, Option<&str>)>, account: &AccountId) -> RunStart {
     match active {
         None => RunStart::Fresh,

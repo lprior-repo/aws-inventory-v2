@@ -10,6 +10,7 @@ pub struct ReviewedTargetKinds {
 }
 
 impl ReviewedTargetKinds {
+    #[must_use]
     pub fn primary(&self) -> &str {
         &self.primary
     }
@@ -30,10 +31,12 @@ impl ReviewedTargetKinds {
         })
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.additional.len().saturating_add(1)
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         false
     }

@@ -109,12 +109,14 @@ impl SourcePrecision {
         Ok(Self { fractional_digits })
     }
 
+    #[must_use]
     pub const fn exact() -> Self {
         Self {
             fractional_digits: 10,
         }
     }
 
+    #[must_use]
     pub const fn fractional_digits(self) -> u8 {
         self.fractional_digits
     }
@@ -140,6 +142,7 @@ record! {
 }
 
 impl<'a> CurTotal<'a> {
+    #[must_use]
     pub const fn scope(self) -> ComparisonScope<'a> {
         self.scope
     }
@@ -204,6 +207,7 @@ record! {
 }
 
 impl<'a> CeTotal<'a> {
+    #[must_use]
     pub const fn scope(self) -> ComparisonScope<'a> {
         self.scope
     }

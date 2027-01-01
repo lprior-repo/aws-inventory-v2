@@ -54,6 +54,7 @@ impl Classification {
 
 impl CheckId {
     /// Inventory kind string for the classified resource.
+    #[must_use]
     pub const fn kind_str(self) -> &'static str {
         match self {
             Self::IdleElastiCacheCluster => "AWS::ElastiCache::CacheCluster",
@@ -84,6 +85,7 @@ fn observation_window_end(window_start_ms: i64, lookback_days: u16) -> Option<u6
         .and_then(|end| u64::try_from(end).ok())
 }
 
+#[must_use]
 pub fn classify_cache_bound(input: &CacheInput) -> BoundClassification {
     BoundClassification {
         resource_id: input.cluster_id.clone(),
@@ -95,6 +97,7 @@ pub fn classify_cache_bound(input: &CacheInput) -> BoundClassification {
     }
 }
 
+#[must_use]
 pub fn classify_redshift_bound(input: &RedshiftInput) -> BoundClassification {
     BoundClassification {
         resource_id: input.cluster_id.clone(),

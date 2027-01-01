@@ -71,6 +71,7 @@ pub struct VpcRoute<'a> {
 }
 
 impl VpcRoute<'_> {
+    #[must_use]
     pub fn duplicate_reason(self, other: Self) -> Option<RouteFactReason> {
         if self.destination != other.destination {
             return None;

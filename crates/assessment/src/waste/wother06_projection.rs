@@ -403,6 +403,7 @@ fn finding_matches(
         && finding.amount_basis() == AmountBasis::Absent
 }
 
+#[must_use]
 pub const fn permits_priced_amount(_check: CheckId) -> bool {
     false
 }

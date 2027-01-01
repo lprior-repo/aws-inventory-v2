@@ -79,6 +79,7 @@ pub(crate) fn text(bytes: &[u8]) -> Result<(&str, &[u8]), StoreError> {
     ))
 }
 
+#[must_use]
 pub fn head_matches(head: &ScopeHead, filter: &ScopeOutcomeFilter<'_>) -> bool {
     filter
         .account

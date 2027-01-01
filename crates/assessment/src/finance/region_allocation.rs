@@ -27,18 +27,22 @@ pub struct RegionIdentity<'a> {
 }
 
 impl<'a> RegionIdentity<'a> {
+    #[must_use]
     pub const fn kind(self) -> RegionKind<'a> {
         self.kind
     }
 
+    #[must_use]
     pub const fn is_global(self) -> bool {
         matches!(self.kind, RegionKind::Global)
     }
 
+    #[must_use]
     pub const fn is_unknown(self) -> bool {
         matches!(self.kind, RegionKind::UnknownRegion)
     }
 
+    #[must_use]
     pub const fn is_unallocated(self) -> bool {
         matches!(self.kind, RegionKind::Unallocated)
     }
@@ -78,6 +82,7 @@ impl std::fmt::Display for BillRegionSummaryError<'_> {
 }
 
 impl BillRegionSummaryError<'_> {
+    #[must_use]
     pub const fn allocation_error(&self) -> Option<RegionAllocationError> {
         match self {
             Self::Ledger(_) => None,

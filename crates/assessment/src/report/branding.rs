@@ -43,6 +43,7 @@ pub struct ContactDetails<'a> {
 }
 
 impl<'a> ContactDetails<'a> {
+    #[must_use]
     pub fn new(
         name: Option<&'a str>,
         email: Option<&'a str>,
@@ -60,6 +61,7 @@ impl<'a> ContactDetails<'a> {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(value => ensures value == self.name,))]
     #[cfg_attr(flux, flux::sig(fn(self: &ContactDetails<'a>[@details]) -> Option<&'a str>[details.name_present]))]
+    #[must_use]
     pub fn name(&self) -> Option<&'a str> {
         self.name
     }
@@ -67,6 +69,7 @@ impl<'a> ContactDetails<'a> {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(value => ensures value == self.email,))]
     #[cfg_attr(flux, flux::sig(fn(self: &ContactDetails<'a>[@details]) -> Option<&'a str>[details.email_present]))]
+    #[must_use]
     pub fn email(&self) -> Option<&'a str> {
         self.email
     }
@@ -74,6 +77,7 @@ impl<'a> ContactDetails<'a> {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(value => ensures value == self.phone,))]
     #[cfg_attr(flux, flux::sig(fn(self: &ContactDetails<'a>[@details]) -> Option<&'a str>[details.phone_present]))]
+    #[must_use]
     pub fn phone(&self) -> Option<&'a str> {
         self.phone
     }
@@ -81,6 +85,7 @@ impl<'a> ContactDetails<'a> {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(value => ensures value == self.website,))]
     #[cfg_attr(flux, flux::sig(fn(self: &ContactDetails<'a>[@details]) -> Option<&'a str>[details.website_present]))]
+    #[must_use]
     pub fn website(&self) -> Option<&'a str> {
         self.website
     }
@@ -113,6 +118,7 @@ pub struct Branding<'a> {
 }
 
 impl<'a> Branding<'a> {
+    #[must_use]
     pub fn new(
         opted_in: bool,
         organization: Option<&'a str>,
@@ -158,10 +164,12 @@ impl<'a> Branding<'a> {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(value => ensures value == self.opted_in,))]
     #[cfg_attr(flux, flux::sig(fn(self: &Branding<'a>[@branding]) -> bool[branding.opted_in]))]
+    #[must_use]
     pub fn is_opted_in(&self) -> bool {
         self.opted_in
     }
 
+    #[must_use]
     pub fn render_input(&self) -> BrandingRenderInput<'a> {
         BrandingRenderInput {
             organization: if decision::field_visible(self.opted_in, self.organization.is_some()) {
@@ -192,18 +200,22 @@ impl<'a> Branding<'a> {
         }
     }
 
+    #[must_use]
     pub fn render_report(&self, title: &str, summary: &str) -> String {
         self.render_input().report_text(title, summary)
     }
 
+    #[must_use]
     pub fn organization(&self) -> Option<&'a str> {
         self.render_input().organization()
     }
 
+    #[must_use]
     pub fn logo_reference(&self) -> Option<&'a str> {
         self.render_input().logo_reference()
     }
 
+    #[must_use]
     pub fn contact_block(&self) -> Option<ContactDetails<'a>> {
         self.render_input().contact_block()
     }
@@ -222,6 +234,7 @@ pub struct BrandingRenderInput<'a> {
 }
 
 impl<'a> BrandingRenderInput<'a> {
+    #[must_use]
     pub fn report_text(&self, title: &str, summary: &str) -> String {
         let mut output = String::new();
         append_report_field(&mut output, "Report", Some(title));
@@ -239,18 +252,21 @@ impl<'a> BrandingRenderInput<'a> {
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(value => ensures value == self.organization,))]
+    #[must_use]
     pub fn organization(&self) -> Option<&'a str> {
         self.organization
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(value => ensures value == self.logo_reference,))]
+    #[must_use]
     pub fn logo_reference(&self) -> Option<&'a str> {
         self.logo_reference
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(value => ensures value == self.contact_block,))]
+    #[must_use]
     pub fn contact_block(&self) -> Option<ContactDetails<'a>> {
         self.contact_block
     }

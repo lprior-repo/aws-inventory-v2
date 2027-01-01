@@ -44,6 +44,7 @@ const METRIC_PERIOD_SECONDS: i128 = 3_600;
 impl CheckId {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == 2_592_000i128))]
+    #[must_use]
     pub const fn lookback_seconds(&self) -> i128 {
         match self {
             CheckId::LowMeasuredMemory | CheckId::OverallocatedEphemeralStorage => 2_592_000,
@@ -57,6 +58,7 @@ impl CheckId {
             CheckId::OverallocatedEphemeralStorage => "lambda.overallocated_ephemeral_storage"@,
         },
     ))]
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::LowMeasuredMemory => "lambda.low_measured_memory",
@@ -72,6 +74,7 @@ impl CheckId {
         },
         result.1@ == "GB-second"@,
     ))]
+    #[must_use]
     pub const fn source_unit(&self) -> (&'static str, &'static str) {
         match self {
             CheckId::LowMeasuredMemory => (
@@ -112,6 +115,7 @@ pub enum Classification {
     NotEligible,
 }
 impl Classification {
+    #[must_use]
     pub const fn monthly_savings(self) -> Option<i128> {
         match self {
             Classification::Priced { monthly_savings } => Some(monthly_savings),
@@ -192,6 +196,7 @@ pub(super) fn positive_supplied_rate(rate: i128) -> Option<i128> {
 
 impl LambdaRates {
     #[cfg_attr(inventory_verus, verus_verify)]
+    #[must_use]
     pub fn unpriced() -> Self {
         Self {
             quote: None,
@@ -214,6 +219,7 @@ impl LambdaRates {
 
 #[cfg(not(inventory_verus))]
 impl LambdaRates {
+    #[must_use]
     pub fn resolve(index: &PriceIndex, check: CheckId, query: RateQuery<'_>) -> Self {
         let product = index.sku(query.sku, query.dimensions);
         let product_is_lambda = product.is_some_and(|offer| {
@@ -292,6 +298,7 @@ impl LambdaRates {
         }
     }
 
+    #[must_use]
     pub fn quote(&self) -> Option<&LambdaRateQuote> {
         self.quote.as_ref()
     }
@@ -366,6 +373,7 @@ impl LambdaRateQuote {
         borrow term_type: &str;
         const_value tier: u64;
     }
+    #[must_use]
     pub const fn effective_interval(&self) -> crate::prices::p02::EffectiveInterval {
         self.effective
     }
@@ -407,6 +415,7 @@ impl LambdaRateQuote {
         && e.observed_metric_samples == 719
         ==> result == Classification::NotAssessed(NotAssessedReason::IncompleteMetricCoverage),
 ))]
+#[must_use]
 pub fn classify_with_policy_lookback(
     check: CheckId,
     e: LambdaEvidence,
@@ -463,6 +472,7 @@ pub fn classify_with_policy_lookback(
         && e.observed_metric_samples == 719
         ==> result == Classification::NotAssessed(NotAssessedReason::IncompleteMetricCoverage),
 ))]
+#[must_use]
 pub fn classify(check: CheckId, e: LambdaEvidence, rates: LambdaRates) -> Classification {
     let (allocated, measured) = match check {
         CheckId::LowMeasuredMemory => (e.allocated_memory_mb, e.measured_memory_mb),
@@ -733,6 +743,7 @@ pub const LAMBDA_POLICIES: [LambdaPolicy; 2] = [
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
+    #[must_use]
     pub const fn policy(&self) -> &'static LambdaPolicy {
         match self {
             CheckId::LowMeasuredMemory => &LOW_MEASURED_MEMORY_POLICY,
@@ -798,6 +809,7 @@ impl LambdaResult {
         value classification: Classification;
     }
 
+    #[must_use]
     pub fn monthly_savings(&self) -> Option<i128> {
         self.classification.monthly_savings()
     }
@@ -816,6 +828,7 @@ fn cleanup_excluded(input: &LambdaInput, _policy: &LambdaPolicy) -> bool {
 
 #[cfg(not(inventory_verus))]
 impl LambdaAssessment {
+    #[must_use]
     pub fn items(&self) -> &[LambdaResult] {
         &self.items
     }
@@ -1201,10 +1214,12 @@ live_consumer::impl_savings_recommendation_accessors!(SavingsRecommendation);
 
 #[cfg(not(inventory_verus))]
 impl SavingsRecommendation<'_> {
+    #[must_use]
     pub fn resource_key(&self) -> &ResourceKey {
         self.finding.resource()
     }
 
+    #[must_use]
     pub fn priced_monthly_savings_micros(&self) -> Option<i128> {
         if self.check == CheckId::LowMeasuredMemory {
             return None;
@@ -1251,6 +1266,7 @@ fn finding_for_result<'view>(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn recommendations<'view>(
     view: &'view AssessmentView<'view>,
     assessment: &LambdaAssessment,

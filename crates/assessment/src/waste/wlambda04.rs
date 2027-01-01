@@ -102,6 +102,7 @@ pub struct LambdaSupplementalFacts {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn resolve_published_rate(
     index: &PriceIndex,
     partition: Partition,
@@ -542,6 +543,7 @@ pub struct LambdaBinding {
 
 impl LambdaBinding {
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub fn from_finding(finding: FindingView<'_>) -> Self {
         Self {
             source: finding.finding().evidence_source().to_vec(),
@@ -585,6 +587,7 @@ pub enum SavingsOutcome {
 
 #[cfg(not(inventory_verus))]
 impl<'view> SavingsRecommendation<'view> {
+    #[must_use]
     pub fn priced_window_savings_micros(&self) -> Option<i128> {
         match self.outcome {
             SavingsOutcome::Priced {
@@ -594,6 +597,7 @@ impl<'view> SavingsRecommendation<'view> {
         }
     }
 
+    #[must_use]
     pub fn window_amount_text(&self) -> Option<String> {
         let micros = self.priced_window_savings_micros()?;
         let mut text = String::new();
@@ -682,6 +686,7 @@ fn assessment_from_items(mut items: Vec<LambdaResult>) -> LambdaAssessment {
     }
 }
 
+#[must_use]
 pub fn assess_lambda(
     inputs: &[LambdaInput],
     policy: LambdaPolicy,
@@ -818,6 +823,7 @@ fn lambda_binding_matches(input: &LambdaInput, finding: FindingView<'_>) -> bool
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn assess_lambda_bound(
     view: &AssessmentView<'_>,
     inputs: &[LambdaInput],
@@ -864,6 +870,7 @@ fn lambda_outcome(classification: Classification) -> SavingsOutcome {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn lambda_recommendations<'view>(
     view: &'view AssessmentView<'view>,
     assessment: &LambdaAssessment,

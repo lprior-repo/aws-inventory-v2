@@ -45,6 +45,7 @@ pub struct RunFailure {
 }
 
 impl RunFailure {
+    #[must_use]
     pub fn failed(code: &'static str) -> Self {
         Self {
             outcome: Outcome::Failed,

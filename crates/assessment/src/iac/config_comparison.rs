@@ -87,6 +87,7 @@ impl ComparisonSource {
         })
     }
 
+    #[must_use]
     pub fn source_key(&self) -> SourceKey<'_> {
         SourceKey {
             repository: &self.repository,
@@ -95,6 +96,7 @@ impl ComparisonSource {
         }
     }
 
+    #[must_use]
     pub fn kind(&self) -> SourceKind {
         self.kind
     }
@@ -130,6 +132,7 @@ record! {
 }
 
 impl<'a> PropertyComparison<'a> {
+    #[must_use]
     pub fn source_key(&self) -> Option<SourceKey<'_>> {
         match self.source_association.as_ref() {
             DeclarationSourceAssociation::SourceLinked { source } => Some(source.source_key()),
@@ -174,6 +177,7 @@ impl ConfigComparisonCounts {
 pub struct CloudFormationReadOnlyOptIn(());
 
 impl CloudFormationReadOnlyOptIn {
+    #[must_use]
     pub const fn explicitly_allow() -> Self {
         Self(())
     }
@@ -195,6 +199,7 @@ impl std::fmt::Debug for DeploymentScopedPreview<'_> {
 }
 
 impl<'a> DeploymentScopedPreview<'a> {
+    #[must_use]
     pub fn from_unbound_input(input: DeclaredConfigPreviewInput<'a>) -> Self {
         Self {
             input: Some(input),
@@ -202,6 +207,7 @@ impl<'a> DeploymentScopedPreview<'a> {
         }
     }
 
+    #[must_use]
     pub fn from_cloudformation_capture(capture: CloudFormationTemplateCapture) -> Self {
         Self {
             input: None,

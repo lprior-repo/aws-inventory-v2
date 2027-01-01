@@ -59,6 +59,7 @@ record! {
 }
 
 impl DeclaredConfigPreview {
+    #[must_use]
     pub fn identity(&self) -> DeclaredIdentity<'_> {
         let resource_id = self.physical_id.as_deref();
         let authority = match (self.deployable, &self.source, resource_id) {
@@ -91,10 +92,12 @@ impl DeclaredConfigPreview {
 pub struct DeclaredPhysicalId<'a>(&'a str);
 
 impl<'a> DeclaredPhysicalId<'a> {
+    #[must_use]
     pub fn new(value: &'a str) -> Self {
         Self(value)
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &'a str {
         self.0
     }

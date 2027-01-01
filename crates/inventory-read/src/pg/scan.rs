@@ -164,6 +164,7 @@ pub struct Revision {
 pub struct SnapshotGeneration(String);
 
 impl Snapshot {
+    #[must_use]
     pub fn snapshot_id(&self) -> u64 {
         self.snapshot_id
     }

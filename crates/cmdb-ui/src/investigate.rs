@@ -254,10 +254,12 @@ impl InvestigationPanel {
         true
     }
 
+    #[must_use]
     pub const fn current_record(&self) -> Option<&InvestigationRecord> {
         self.record.as_ref()
     }
 
+    #[must_use]
     pub const fn pinned_record(&self) -> Option<&InvestigationRecord> {
         self.pinned_record.as_ref()
     }

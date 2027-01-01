@@ -12,6 +12,7 @@ pub const BYTES_PER_GIB: i128 = 1_073_741_824;
     bytes >= 0,
     ensures result as int == bytes as int / 1073741824,
 ))]
+#[must_use]
 pub fn size_gib(bytes: i128) -> i128 {
     bytes / 1_073_741_824
 }
@@ -46,6 +47,7 @@ fn checked_monthly_product(gib: i128, rate: i128) -> Option<i128> {
         && (bytes as int / 1073741824) * rate as int <= i128::MAX as int),
     result.is_some() ==> result->Some_0 as int == (bytes as int / 1073741824) * rate as int,
 ))]
+#[must_use]
 pub fn monthly_delta(bytes: i128, rate: i128) -> Option<i128> {
     let gib = size_gib(bytes);
     checked_monthly_product(gib, rate)
@@ -79,6 +81,7 @@ pub open spec fn abandoned_gate_spec(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == abandoned_gate_spec(bytes, storage, age_present, age, lookback, rate_present, rate),
 ))]
+#[must_use]
 pub fn abandoned_gate(
     bytes: i128,
     storage: i128,
@@ -112,6 +115,7 @@ pub fn abandoned_gate(
 #[cfg_attr(flux, flux::sig(fn(observation: i128{0 <= observation && observation <= 6}) -> u8{v: (observation == 0 && v == 1) || (observation == 1 && v == 0) || (observation == 2 && v == 3) || (observation == 3 && v == 0) || (observation == 4 && v == 0) || (observation == 5 && v == 2) || (observation == 6 && v == 4)}))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == if observation == 0 { 1u8 } else if observation == 1 { 0u8 } else if observation == 2 { 3u8 } else if observation == 3 { 0u8 } else if observation == 4 { 0u8 } else if observation == 5 { 2u8 } else { 4u8 }))]
+#[must_use]
 pub fn policy_gap_outcome(observation: i128) -> u8 {
     match observation {
         0 => 1,

@@ -21,6 +21,7 @@ pub struct SavingsAmountBuffer {
 }
 
 impl SavingsAmountBuffer {
+    #[must_use]
     pub const fn new() -> Self {
         Self {
             text: [b'0'; MAX_SAVINGS_AMOUNT_DIGITS],
@@ -28,6 +29,7 @@ impl SavingsAmountBuffer {
         }
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         self.text
             .get(..self.len)
@@ -81,30 +83,39 @@ pub struct RenderedSavingsRow<'resource, 'buffer> {
 }
 
 impl<'resource, 'buffer> RenderedSavingsRow<'resource, 'buffer> {
+    #[must_use]
     pub fn check_id(&self) -> &'static str {
         self.row.check().as_str()
     }
+    #[must_use]
     pub fn subject(&self) -> &'resource [u8] {
         self.row.subject()
     }
+    #[must_use]
     pub fn period(&self) -> u64 {
         self.row.period()
     }
+    #[must_use]
     pub fn check(&self) -> CheckId {
         self.row.check()
     }
+    #[must_use]
     pub fn resource(&self) -> Option<&'resource inventory_core::inventory::ResourceKey> {
         self.row.resource()
     }
+    #[must_use]
     pub fn evidence(&self) -> Wec204Evidence {
         self.row.evidence()
     }
+    #[must_use]
     pub fn evidence_reference(&self) -> EvidenceReference {
         self.row.evidence_reference()
     }
+    #[must_use]
     pub fn monthly_savings(&self) -> i128 {
         self.row.monthly_savings()
     }
+    #[must_use]
     pub fn amount(&self) -> &'buffer str {
         self.amount
     }

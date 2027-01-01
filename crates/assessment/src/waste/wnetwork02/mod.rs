@@ -36,6 +36,7 @@ pub enum CheckId {
 }
 
 impl CheckId {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::NatSustainedZeroTraffic => "network.nat_zero_traffic",
@@ -52,6 +53,7 @@ pub enum NetworkKind {
 }
 
 impl NetworkKind {
+    #[must_use]
     pub const fn aws_kind(self) -> &'static str {
         match self {
             Self::NatGateway => "AWS::EC2::NatGateway",
@@ -89,6 +91,7 @@ pub enum MetricNamespace {
 }
 
 impl MetricNamespace {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::NatGateway => "AWS/NATGateway",
@@ -194,6 +197,7 @@ pub struct Policy {
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == policy_spec(id)))]
+#[must_use]
 pub fn policy(id: CheckId) -> Policy {
     match id {
         CheckId::NatSustainedZeroTraffic => Policy {
@@ -219,6 +223,7 @@ pub fn policy(id: CheckId) -> Policy {
     }
 }
 
+#[must_use]
 pub fn policies() -> [Policy; 2] {
     [
         policy(CheckId::NatSustainedZeroTraffic),
@@ -227,6 +232,7 @@ pub fn policies() -> [Policy; 2] {
 }
 
 impl Policy {
+    #[must_use]
     pub const fn exclusions(self) -> &'static str {
         match self.id {
             CheckId::NatSustainedZeroTraffic => {
@@ -238,6 +244,7 @@ impl Policy {
         }
     }
 
+    #[must_use]
     pub const fn remediation(self) -> &'static str {
         match self.id {
             CheckId::NatSustainedZeroTraffic => {
@@ -373,6 +380,7 @@ impl PriceComponent {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result == amount_spec(self.rate_minor_per_hour, self.quantity)))]
+    #[must_use]
     pub fn amount_minor(self) -> Option<i128> {
         derived_amount(self.rate_minor_per_hour, self.quantity)
     }
@@ -387,6 +395,7 @@ fn interval_quantity(interval: Interval) -> Option<i128> {
 impl Evaluation {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == savings_spec(self)))]
+    #[must_use]
     pub fn savings_minor(self) -> Option<i128> {
         match self {
             Self::Match(Match {
@@ -612,6 +621,7 @@ fn bind_metrics(
 /// The production pure core. Adverse results never carry savings.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == evaluate_spec(id, observation, price)))]
+#[must_use]
 pub fn evaluate(
     id: CheckId,
     observation: Observation,
@@ -709,6 +719,7 @@ pub enum Assessment<'a> {
 }
 
 impl<'a> Assessment<'a> {
+    #[must_use]
     pub fn savings_minor(self) -> Option<i128> {
         match self {
             Self::Match { matched, .. } => matched.decision_savings(),
@@ -718,6 +729,7 @@ impl<'a> Assessment<'a> {
 }
 
 impl Match {
+    #[must_use]
     pub fn decision_savings(self) -> Option<i128> {
         match self.decision {
             PriceDecision::Priced(price) => price.amount_minor(),
@@ -726,6 +738,7 @@ impl Match {
     }
 }
 
+#[must_use]
 pub fn assess<'a>(input: AssessmentInput<'a>) -> Assessment<'a> {
     match evaluate(input.id, input.observation, input.price) {
         Evaluation::Match(matched) => Assessment::Match {

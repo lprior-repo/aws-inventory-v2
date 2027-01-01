@@ -54,6 +54,7 @@ pub const CONTAINERS_POLICIES: [ContainersPolicy; 2] = [
 ];
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub const fn policy(check: CheckId) -> &'static ContainersPolicy {
     match check {
         CheckId::IdleEksNodeGroup => &CONTAINERS_POLICIES[0],
@@ -62,6 +63,7 @@ pub const fn policy(check: CheckId) -> &'static ContainersPolicy {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn assess(check: CheckId, ev: ContainersEvidence) -> Classification {
     classify(check, ev, 0)
 }

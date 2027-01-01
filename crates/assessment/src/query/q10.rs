@@ -168,6 +168,7 @@ impl CurrencyCode {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == 1,))]
     #[cfg_attr(flux, flux::sig(fn(self: CurrencyCode) -> u8[1]))]
+    #[must_use]
     pub const fn code(self) -> u8 {
         1
     }
@@ -175,11 +176,13 @@ impl CurrencyCode {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result,))]
     #[cfg_attr(flux, flux::sig(fn(self: CurrencyCode) -> bool[true]))]
+    #[must_use]
     pub const fn is_usd(self) -> bool {
         true
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
+    #[must_use]
     pub const fn as_bytes(self) -> [u8; 3] {
         *b"USD"
     }
@@ -255,18 +258,21 @@ pub struct QuestionContext {
 }
 
 impl QuestionContext {
+    #[must_use]
     pub const fn new(currency: Option<CurrencyCode>, period: Option<BillingPeriod>) -> Self {
         Self { currency, period }
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.currency,))]
+    #[must_use]
     pub const fn currency(self) -> Option<CurrencyCode> {
         self.currency
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.period,))]
+    #[must_use]
     pub const fn period(self) -> Option<BillingPeriod> {
         self.period
     }
@@ -293,17 +299,20 @@ impl MoneyThreshold {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.amount_minor,))]
     #[cfg_attr(flux, flux::sig(fn(self: MoneyThreshold) -> i64[ self.amount_minor ]))]
+    #[must_use]
     pub const fn amount_minor(self) -> i64 {
         self.amount_minor
     }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.currency,))]
+    #[must_use]
     pub const fn currency(self) -> CurrencyCode {
         self.currency
     }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (self.currency.code() == 1),))]
     #[cfg_attr(flux, flux::sig(fn(self: MoneyThreshold) -> bool[self.currency.code() == 1]))]
+    #[must_use]
     pub const fn is_usd(self) -> bool {
         self.currency.code() == 1
     }
@@ -403,21 +412,25 @@ record! {
 impl VisiblePlan {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.operation,))]
+    #[must_use]
     pub const fn operation(&self) -> Operation {
         self.operation
     }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.threshold,))]
+    #[must_use]
     pub const fn threshold(&self) -> MoneyThreshold {
         self.threshold
     }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.period,))]
+    #[must_use]
     pub const fn period(&self) -> BillingPeriod {
         self.period
     }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures *result == self.billing,))]
+    #[must_use]
     pub fn billing(&self) -> &BillingConstraint {
         &self.billing
     }
@@ -428,6 +441,7 @@ impl VisiblePlan {
             (BillingConstraint::Unknown(_), None) => true,
             _ => false,
         },))]
+    #[must_use]
     pub fn amount_predicate(&self) -> Option<&AmountPredicate> {
         match &self.billing {
             BillingConstraint::Filter(billing) => Some(billing.amount()),
@@ -440,16 +454,19 @@ impl VisiblePlan {
 impl AmountPredicate {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures *result == self.field,))]
+    #[must_use]
     pub fn field(&self) -> &FieldRef {
         &self.field
     }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.comparison,))]
+    #[must_use]
     pub const fn comparison(&self) -> ComparisonOperator {
         self.comparison
     }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.threshold,))]
+    #[must_use]
     pub const fn threshold(&self) -> MoneyThreshold {
         self.threshold
     }
@@ -560,6 +577,7 @@ pub enum MappingError {
         PlanOutcome::Unsupported(UnsupportedReason::UnrecognizedIntent) => parse_intent(question) == IntentClass::Unsupported,
     },
 ))]
+#[must_use]
 pub fn plan_question(
     question: &str,
     context: &QuestionContext,

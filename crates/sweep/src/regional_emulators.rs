@@ -29,18 +29,22 @@ impl std::fmt::Debug for RegionalEmulator {
     }
 }
 impl RegionalEmulator {
+    #[must_use]
     pub fn endpoint(&self) -> &str {
         &self.endpoint
     }
 
+    #[must_use]
     pub fn ca_bundle(&self) -> &Path {
         &self.ca_bundle
     }
 
+    #[must_use]
     pub fn credentials_file(&self) -> &Path {
         &self.credentials_file
     }
 
+    #[must_use]
     pub fn credentials_provider(&self) -> SharedCredentialsProvider {
         SharedCredentialsProvider::new(self.credentials.clone())
     }
@@ -146,6 +150,7 @@ impl RegionalEmulators {
         })
     }
 
+    #[must_use]
     pub fn home_region(&self) -> &str {
         &self.home
     }

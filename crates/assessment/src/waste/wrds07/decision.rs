@@ -9,6 +9,7 @@ pub enum CheckId {
 }
 
 impl CheckId {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::UnmatchedReservedDb => "wrds07.unmatched_reserved_db",
@@ -383,6 +384,7 @@ verus! {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, e),
 ))]
+#[must_use]
 pub fn classify(check: CheckId, e: Evidence) -> Classification {
     let result = match check {
         CheckId::UnmatchedReservedDb => classify_unmatched(e, UNMATCHED_THRESHOLD_HOURS),

@@ -53,6 +53,7 @@ fn layout_overrides(service: &str) -> Vec<LayoutOverride> {
         .collect()
 }
 
+#[must_use]
 pub fn legacy_dialect(service: &str) -> bool {
     DIALECTS
         .lines()

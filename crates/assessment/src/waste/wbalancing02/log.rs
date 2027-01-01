@@ -10,18 +10,22 @@ pub struct BalancingLog {
 }
 
 impl BalancingLog {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
+    #[must_use]
     pub fn entries(&self) -> &[Finding] {
         &self.entries
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }

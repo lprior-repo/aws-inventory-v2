@@ -19,6 +19,7 @@ pub enum CredentialError {
 }
 
 impl CredentialError {
+    #[must_use]
     pub fn is_retryable(&self) -> bool {
         if self.sts_refused() {
             return false;
@@ -33,6 +34,7 @@ impl CredentialError {
         }
     }
 
+    #[must_use]
     pub fn into_provider(self) -> CredentialsError {
         if self.sts_throttled() {
             return CredentialsError::provider_error(std::io::Error::other(

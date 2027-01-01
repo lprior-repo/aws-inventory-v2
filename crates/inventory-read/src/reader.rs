@@ -175,9 +175,11 @@ impl Reader {
 }
 
 impl Snapshot {
+    #[must_use]
     pub fn contract(&self) -> &str {
         &self.contract
     }
+    #[must_use]
     pub fn catalog_digest(&self) -> String {
         base16ct::lower::encode_string(&self.native.contract().catalog_digest)
     }

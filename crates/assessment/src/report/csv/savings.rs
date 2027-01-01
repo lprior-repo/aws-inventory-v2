@@ -61,6 +61,7 @@ impl<'a> SavingsAmount<'a> {
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result@ == self.value@,))]
+    #[must_use]
     pub fn as_str(self) -> &'a str {
         self.value
     }
@@ -93,6 +94,7 @@ impl<'a> CurrencyCode<'a> {
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result@ == self.value@,))]
+    #[must_use]
     pub fn as_str(self) -> &'a str {
         self.value
     }
@@ -121,6 +123,7 @@ impl BillingPeriod {
             BillingPeriod::Annual => "annual"@,
         },
     ))]
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Hourly => "hourly",
@@ -174,10 +177,12 @@ impl<'a> SavingsRecommendationInput<'a> {
         Ok(input)
     }
 
+    #[must_use]
     pub fn finding_id(&self) -> StableId {
         self.finding.stable_id()
     }
 
+    #[must_use]
     pub fn evidence_reference(&self) -> EvidenceReference {
         self.finding
             .finding()
@@ -185,6 +190,7 @@ impl<'a> SavingsRecommendationInput<'a> {
             .evidence_reference()
     }
 
+    #[must_use]
     pub fn evidence_period(&self) -> u64 {
         self.finding.finding().period()
     }
@@ -249,10 +255,12 @@ impl<'row, 'view> SavingsRow<'row, 'view> {
         }
     }
 
+    #[must_use]
     pub fn finding_id(&self) -> StableId {
         self.finding.stable_id()
     }
 
+    #[must_use]
     pub fn evidence_reference(&self) -> EvidenceReference {
         self.finding
             .finding()
@@ -260,14 +268,17 @@ impl<'row, 'view> SavingsRow<'row, 'view> {
             .evidence_reference()
     }
 
+    #[must_use]
     pub fn evidence_period(&self) -> u64 {
         self.finding.finding().period()
     }
 
+    #[must_use]
     pub fn account(&self) -> Option<&str> {
         self.safe_account
     }
 
+    #[must_use]
     pub fn amount(&self) -> Option<SavingsAmount<'view>> {
         if self.current_finding
             && decision::recommendation_amount_is_visible(
@@ -281,14 +292,17 @@ impl<'row, 'view> SavingsRow<'row, 'view> {
         }
     }
 
+    #[must_use]
     pub fn currency(&self) -> CurrencyCode<'view> {
         self.recommendation.currency()
     }
 
+    #[must_use]
     pub fn billing_period(&self) -> BillingPeriod {
         self.recommendation.billing_period()
     }
 
+    #[must_use]
     pub fn coverage(&self) -> &'static str {
         decision::savings_coverage_text(
             self.amount().is_some()

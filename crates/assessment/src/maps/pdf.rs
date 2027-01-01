@@ -33,6 +33,7 @@ impl PdfLimits {
         })
     }
 
+    #[must_use]
     pub const fn maximum() -> Self {
         Self {
             max_bytes: MAX_MAP_PDF_BYTES,
@@ -329,6 +330,7 @@ impl PdfPublication {
         Ok(())
     }
 
+    #[must_use]
     pub fn bytes(&self) -> Option<&[u8]> {
         self.bytes.as_deref()
     }

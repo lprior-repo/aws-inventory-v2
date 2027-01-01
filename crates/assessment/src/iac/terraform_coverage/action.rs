@@ -3,6 +3,7 @@ use std::fs::File;
 use std::io::{self, ErrorKind, Read};
 use std::path::Path;
 
+#[must_use]
 pub fn read_state_source(path: Option<&Path>) -> TerraformCoverage {
     let Some(path) = path else {
         return classify_state_source(StateFileEvidence::NotSupplied);

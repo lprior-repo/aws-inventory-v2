@@ -23,6 +23,7 @@ record! {
 }
 
 impl<'a> ObservationWindow<'a> {
+    #[must_use]
     pub const fn new(start: BillingPeriod<'a>, end: BillingPeriod<'a>) -> Self {
         Self {
             start,
@@ -31,6 +32,7 @@ impl<'a> ObservationWindow<'a> {
         }
     }
 
+    #[must_use]
     pub const fn zero_duration(at: BillingPeriod<'a>) -> Self {
         Self {
             start: at,
@@ -39,14 +41,17 @@ impl<'a> ObservationWindow<'a> {
         }
     }
 
+    #[must_use]
     pub const fn is_zero_duration(self) -> bool {
         self.zero_duration
     }
 
+    #[must_use]
     pub const fn is_empty(self) -> bool {
         self.zero_duration
     }
 
+    #[must_use]
     pub fn months(self) -> Option<u8> {
         if !self.start.is_canonical(PeriodLabel::Required)
             || !self.end.is_canonical(PeriodLabel::Required)
@@ -130,6 +135,7 @@ impl<'a> RegionalFxRate<'a> {
 pub struct FxRateVerifier([u8; 32]);
 
 impl FxRateVerifier {
+    #[must_use]
     pub const fn new(key: [u8; 32]) -> Self {
         Self(key)
     }
@@ -208,12 +214,15 @@ pub enum FxRate<'a> {
 }
 
 impl<'a> FxRate<'a> {
+    #[must_use]
     pub const fn not_required() -> Self {
         Self::NotRequired
     }
+    #[must_use]
     pub const fn missing(destination: Currency) -> Self {
         Self::Missing { destination }
     }
+    #[must_use]
     pub const fn verified(rates: &'a [RegionalFxRate<'a>], verifier: &'a FxRateVerifier) -> Self {
         Self::Verified { rates, verifier }
     }
@@ -287,11 +296,13 @@ pub enum Annualization<'a> {
 }
 
 impl<'a> CostTrend<'a> {
+    #[must_use]
     pub fn annualize(&self, window: &ObservationWindow<'a>, fx: &FxRate<'_>) -> Annualization<'a> {
         annualize(self, window, fx)
     }
 }
 
+#[must_use]
 pub fn annualize<'a>(
     trend: &CostTrend<'a>,
     window: &ObservationWindow<'a>,

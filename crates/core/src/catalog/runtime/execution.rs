@@ -45,6 +45,7 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
         })
     }
 
+    #[must_use]
     pub fn catalog(&self) -> &'a RuntimeCatalog<'catalog> {
         self.catalog
     }
@@ -53,20 +54,24 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
         std::ptr::eq(self.catalog, catalog)
     }
 
+    #[must_use]
     pub fn plan(&self, id: PlanId) -> Option<&'a CallablePlan<'catalog>> {
         id.index().and_then(|index| self.catalog.plans().get(index))
     }
 
+    #[must_use]
     pub fn plan_id(&self, service: &str, operation: &str) -> Option<PlanId> {
         self.catalog
             .plan_index(service, operation)
             .and_then(|index| PlanId::new(index).ok())
     }
 
+    #[must_use]
     pub fn stage(&self, id: StageId) -> Option<&ExecutionStage<'a>> {
         id.index().and_then(|index| self.stages.items.get(index))
     }
 
+    #[must_use]
     pub fn stage_id(
         &self,
         service: &str,
@@ -76,18 +81,22 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
         self.stages.find(self.plan_id(service, operation)?, branch)
     }
 
+    #[must_use]
     pub fn stages(&self) -> &[ExecutionStage<'a>] {
         &self.stages.items
     }
 
+    #[must_use]
     pub fn stages_for_plan(&self, plan: PlanId) -> &[ExecutionStage<'a>] {
         self.stages.for_plan(plan)
     }
 
+    #[must_use]
     pub fn roots(&self) -> &[StageId] {
         &self.stages.roots
     }
 
+    #[must_use]
     pub fn requires_region_discovery(&self) -> bool {
         self.roots()
             .iter()
@@ -95,26 +104,32 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
             .any(|stage| stage.scope() == PlanScope::Region)
     }
 
+    #[must_use]
     pub fn topology(&self) -> &[StageId] {
         &self.graph.topology
     }
 
+    #[must_use]
     pub fn parents(&self, id: StageId) -> &[StageId] {
         self.graph.parents.get(id.index())
     }
 
+    #[must_use]
     pub fn dependents(&self, id: StageId) -> &[StageId] {
         self.graph.children.get(id.index())
     }
 
+    #[must_use]
     pub fn downstream_count(&self, stage: StageId) -> usize {
         self.graph.descendant_count(stage)
     }
 
+    #[must_use]
     pub fn bootstrap(&self) -> &BootstrapPlans {
         &self.stages.bootstrap
     }
 
+    #[must_use]
     pub fn stats(&self) -> ExecutionIndexStats {
         ExecutionIndexStats {
             plans: self.catalog.plans().len(),

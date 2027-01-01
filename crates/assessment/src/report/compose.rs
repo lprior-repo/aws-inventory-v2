@@ -148,6 +148,7 @@ record! {
 }
 
 impl ScopeRow {
+    #[must_use]
     pub fn parent(&self) -> Option<&ResourceRef> {
         self.parent.as_ref()
     }
@@ -170,6 +171,7 @@ pub struct UnknownResourceRow {
 }
 
 impl UnknownResourceRow {
+    #[must_use]
     pub fn dimensions(&self) -> &[FilterDimension] {
         &self.dimensions
     }
@@ -181,6 +183,7 @@ pub struct UnknownScopeRow {
 }
 
 impl UnknownScopeRow {
+    #[must_use]
     pub fn dimensions(&self) -> &[FilterDimension] {
         &self.dimensions
     }
@@ -347,28 +350,33 @@ impl PresentationSection {
         })
     }
 
+    #[must_use]
     pub fn safe_resource(&self, row: &ResourceRow) -> Option<&Value> {
         self.owns(row.owner, &row.reference.0)
             .then(|| safe_row(&self.safe_value, "coverage", "resources", row.safe_index))
             .flatten()
             .filter(|resource| resource.get("resource").is_some_and(Value::is_object))
     }
+    #[must_use]
     pub fn safe_finding(&self, row: &FindingRow) -> Option<&Value> {
         self.owns(row.owner, &row.reference.0)
             .then(|| safe_row(&self.safe_value, "", "findings", row.safe_index))
             .flatten()
     }
+    #[must_use]
     pub fn safe_link(&self, row: &EvidenceLink) -> Option<&Value> {
         self.owns(row.owner, &row.resource.0)
             .then(|| safe_row(&self.safe_value, "", "source_links", row.safe_index))
             .flatten()
             .filter(|link| link.get("resource").is_some_and(Value::is_object))
     }
+    #[must_use]
     pub fn safe_scope(&self, row: &ScopeRow) -> Option<&Value> {
         self.owns(row.owner, &row.reference.0)
             .then(|| safe_row(&self.safe_value, "coverage", "scopes", row.safe_index))
             .flatten()
     }
+    #[must_use]
     pub fn safe_explanation(&self, row: &ExplanationRow) -> Option<&Value> {
         self.owns(row.owner, &row.scope.0)
             .then(|| safe_row(&self.safe_value, "coverage", "explanations", row.safe_index))
@@ -434,15 +442,18 @@ impl ReportPresentation {
         value redactions: AppliedRedactions;
     }
 
+    #[must_use]
     pub fn ownership_coverage(&self) -> Option<&str> {
         self.ownership_coverage.as_deref()
     }
+    #[must_use]
     pub fn resolves_resource(&self, value: &ResourceRef) -> bool {
         self.resolves(&value.0, self.resource_count)
             && self.sections.iter().any(|section| {
                 section.identity_matches(&self.identity) && section.has_resource(value)
             })
     }
+    #[must_use]
     pub fn resolves_scope(&self, value: &ScopeRef) -> bool {
         self.resolves(&value.0, self.scope_count)
             && self
@@ -450,6 +461,7 @@ impl ReportPresentation {
                 .iter()
                 .any(|section| section.identity_matches(&self.identity) && section.has_scope(value))
     }
+    #[must_use]
     pub fn resolves_finding(&self, value: &FindingRef) -> bool {
         self.resolves(&value.0, self.finding_count)
             && self.sections.iter().any(|section| {
@@ -467,12 +479,14 @@ impl ReportPresentation {
                         })
             })
     }
+    #[must_use]
     pub fn resolves_evidence(&self, value: &EvidenceRef) -> bool {
         self.resolves(&value.0, self.evidence_kinds.len())
             && self.sections.iter().any(|section| {
                 section.identity_matches(&self.identity) && section.has_evidence(value)
             })
     }
+    #[must_use]
     pub fn resolve_resource(&self, value: &ResourceRef) -> Option<&Value> {
         if !self.resolves_resource(value) {
             return None;
@@ -481,6 +495,7 @@ impl ReportPresentation {
             .iter()
             .find_map(|section| section.safe_resource_value(value))
     }
+    #[must_use]
     pub fn resolve_scope(&self, value: &ScopeRef) -> Option<&Value> {
         if !self.resolves_scope(value) {
             return None;
@@ -489,6 +504,7 @@ impl ReportPresentation {
             .iter()
             .find_map(|section| section.safe_scope_value(value))
     }
+    #[must_use]
     pub fn resolve_finding(&self, value: &FindingRef) -> Option<&Value> {
         if !self.resolves_finding(value) {
             return None;
@@ -502,6 +518,7 @@ impl ReportPresentation {
                 .and_then(|row| section.safe_finding(row))
         })
     }
+    #[must_use]
     pub fn resolve_evidence(&self, value: &EvidenceRef) -> Option<&Value> {
         if !self.resolves_evidence(value) {
             return None;
@@ -511,27 +528,32 @@ impl ReportPresentation {
             .iter()
             .find_map(|section| section.safe_evidence_value(value, kind))
     }
+    #[must_use]
     pub fn resolves_resource_in(&self, section: &PresentationSection, value: &ResourceRef) -> bool {
         section.identity_matches(&self.identity)
             && self.resolves_resource(value)
             && section.has_resource(value)
     }
+    #[must_use]
     pub fn resolves_scope_in(&self, section: &PresentationSection, value: &ScopeRef) -> bool {
         section.identity_matches(&self.identity)
             && self.resolves_scope(value)
             && section.has_scope(value)
     }
+    #[must_use]
     pub fn resolves_finding_in(&self, section: &PresentationSection, value: &FindingRef) -> bool {
         section.identity_matches(&self.identity)
             && self.resolves_finding(value)
             && section.has_finding(value)
     }
+    #[must_use]
     pub fn resolves_evidence_in(&self, section: &PresentationSection, value: &EvidenceRef) -> bool {
         section.identity_matches(&self.identity)
             && self.resolves_evidence(value)
             && section.has_evidence(value)
     }
 
+    #[must_use]
     pub fn evidence_kind(&self, value: &EvidenceRef) -> Option<EvidenceRefKind> {
         if !self.resolves_evidence(value) {
             return None;

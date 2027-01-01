@@ -34,6 +34,7 @@ fn refuse_ungated(
     Ok(())
 }
 
+#[must_use]
 pub fn supports(catalog: Catalog<'_>, service: &str, operation: &str) -> bool {
     declared(catalog, service, operation).unwrap_or(false)
 }

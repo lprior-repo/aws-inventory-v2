@@ -320,6 +320,7 @@ fn hash_observed_family(hasher: &mut Sha256, value: super::ObservedFamily) {
     }
 }
 
+#[must_use]
 pub fn container_observation_reference(
     resource: &ResourceKey,
     check: CheckId,
@@ -431,6 +432,7 @@ impl<'a> AdmittedContainerObservation<'a> {
         })
     }
 
+    #[must_use]
     pub fn classification(&self) -> Classification {
         super::classify(self.observation.check, self.observation.evidence)
     }

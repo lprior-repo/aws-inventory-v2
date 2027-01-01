@@ -331,10 +331,12 @@ impl Window {
         })
     }
 
+    #[must_use]
     pub fn bucket_count(&self) -> u32 {
         self.count
     }
 
+    #[must_use]
     pub fn bucket_of(&self, ts_ms: i64) -> Option<u32> {
         if ts_ms < self.start_ms || ts_ms > self.end_ms {
             return None;

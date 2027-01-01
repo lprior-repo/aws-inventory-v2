@@ -11,10 +11,12 @@ pub struct QuotaPressureReport<'a> {
 }
 
 impl<'a> QuotaPressureReport<'a> {
+    #[must_use]
     pub fn rows(&self) -> &[RankedQuota<'a>] {
         &self.rows
     }
 
+    #[must_use]
     pub fn highest_pressure(&self) -> Option<&RankedQuota<'a>> {
         let first_quota = self.rows.first()?.quota()?;
         if self.rows.iter().any(|row| {

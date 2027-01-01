@@ -101,6 +101,7 @@ impl<'rates, 'input> CapacityCharge<'rates, 'input> {
         const_value quantity: UsageQuantity;
     }
 
+    #[must_use]
     pub const fn amount(&self) -> Money {
         self.price.total()
     }

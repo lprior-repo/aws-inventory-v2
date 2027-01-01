@@ -280,6 +280,7 @@ impl<'key> FinanceAttributionReport<'key> {
         const_value complete_attribution: Option<bool>;
     }
 
+    #[must_use]
     pub fn annualization(&self) -> Option<&Annualization<'key>> {
         self.annualization.as_ref()
     }

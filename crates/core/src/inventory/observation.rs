@@ -36,28 +36,35 @@ impl Observation {
         })
     }
 
+    #[must_use]
     pub fn key(&self) -> &ResourceKey {
         &self.key
     }
+    #[must_use]
     pub fn record(&self) -> &Record {
         &self.record
     }
+    #[must_use]
     pub fn content_hash(&self) -> ContentHash {
         self.content_hash
     }
+    #[must_use]
     pub fn name(&self) -> Option<&str> {
         self.name.as_deref()
     }
 
+    #[must_use]
     pub fn with_facet_precedence(mut self, precedence: u16) -> Self {
         self.facet_precedence = precedence;
         self
     }
 
+    #[must_use]
     pub fn facet_precedence(&self) -> u16 {
         self.facet_precedence
     }
 
+    #[must_use]
     pub fn hash_exclusions(&self) -> &Exclusions {
         &self.exclusions
     }
@@ -83,6 +90,7 @@ pub enum EdgeSource {
 }
 
 impl EdgeSource {
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Model => "model",
@@ -111,6 +119,7 @@ pub enum ScopeOutcome {
 }
 
 impl ScopeOutcome {
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Complete => "complete",

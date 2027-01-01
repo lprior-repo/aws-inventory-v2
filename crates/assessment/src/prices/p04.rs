@@ -139,18 +139,23 @@ record! {
 }
 
 impl<'a> Ec2Price<'a> {
+    #[must_use]
     pub const fn amount(self) -> Money {
         self.amount
     }
+    #[must_use]
     pub const fn rate(self) -> &'a IndexedRate {
         self.rate.rate()
     }
+    #[must_use]
     pub const fn offer(self) -> &'a SkuOffer {
         self.rate.offer()
     }
+    #[must_use]
     pub const fn source(self) -> &'a PriceIndex {
         self.rate.source()
     }
+    #[must_use]
     pub const fn hourly_rate(self) -> Money {
         self.priced_rate
     }

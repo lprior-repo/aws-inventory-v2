@@ -257,6 +257,7 @@ pub struct ConsumerAssessment {
 }
 
 impl ConsumerAssessment {
+    #[must_use]
     pub fn key(&self) -> PublicationKey {
         PublicationKey {
             subject: self.subject.clone(),
@@ -756,10 +757,12 @@ fn charge_parts(
 }
 
 impl Publication {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
+    #[must_use]
     pub fn items(&self) -> &BTreeMap<PublicationKey, ConsumerAssessment> {
         &self.items
     }

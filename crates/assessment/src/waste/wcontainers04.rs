@@ -36,6 +36,7 @@ pub enum CheckId {
 }
 
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::ExtendedSupportPremium => "containers.extended_support_premium",
@@ -79,6 +80,7 @@ pub enum ObservedI128 {
 }
 
 impl ObservedI128 {
+    #[must_use]
     pub const fn from_option(value: Option<i128>) -> Self {
         match value {
             Some(value) => Self::Present(value),
@@ -86,6 +88,7 @@ impl ObservedI128 {
         }
     }
 
+    #[must_use]
     pub const fn as_option(self) -> Option<i128> {
         match self {
             Self::Missing => None,
@@ -115,6 +118,7 @@ pub enum ObservedInterval {
 }
 
 impl ObservedInterval {
+    #[must_use]
     pub const fn from_option(value: Option<ObservationInterval>) -> Self {
         match value {
             Some(value) => Self::Present(value),
@@ -122,6 +126,7 @@ impl ObservedInterval {
         }
     }
 
+    #[must_use]
     pub const fn as_option(self) -> Option<ObservationInterval> {
         match self {
             Self::Missing => None,
@@ -199,6 +204,7 @@ pub struct ContainerPolicy {
 impl ContainerPolicy {
     #[cfg_attr(flux, flux::sig(fn() -> ContainerPolicy[100 * USD_SCALE, 30]))]
     #[cfg_attr(inventory_verus, verus_verify)]
+    #[must_use]
     pub const fn default_policy() -> Self {
         Self {
             extended_support_flag_threshold_usd_scaled: 100 * USD_SCALE_VERUS,
@@ -228,6 +234,7 @@ pub struct ContainerRates {
 
 #[cfg(all(not(inventory_verus), not(flux)))]
 impl ContainerRates {
+    #[must_use]
     pub fn from_price_index(index: &PriceIndex, extended_support: ItemRateQuery<'_>) -> Self {
         Self {
             extended_support_premium_usd_scaled_per_hour: indexed_rate_units(
@@ -492,6 +499,7 @@ fn indexed_rate_units(index: &PriceIndex, query: ItemRateQuery<'_>) -> Option<i1
 impl ContainerRates {
     #[cfg_attr(flux, flux::sig(fn(premium_usd_scaled_per_hour: i128) -> ContainerRates[true]))]
     #[cfg_attr(inventory_verus, verus_verify)]
+    #[must_use]
     pub const fn resolved(premium_usd_scaled_per_hour: i128) -> Self {
         Self {
             extended_support_premium_usd_scaled_per_hour: Some(premium_usd_scaled_per_hour),
@@ -500,6 +508,7 @@ impl ContainerRates {
 
     #[cfg_attr(flux, flux::sig(fn() -> ContainerRates[false]))]
     #[cfg_attr(inventory_verus, verus_verify)]
+    #[must_use]
     pub const fn unresolved() -> Self {
         Self {
             extended_support_premium_usd_scaled_per_hour: None,
@@ -667,6 +676,7 @@ pub(crate) fn observation_interval_valid(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, ev, policy, rates),))]
+#[must_use]
 pub fn classify(
     check: CheckId,
     ev: ContainerEvidence,
@@ -862,6 +872,7 @@ pub(crate) fn savings_threshold(cost_usd_scaled: i128, threshold_usd_scaled: i12
     },
 ))]
 #[cfg_attr(flux, flux::sig(fn(cost_usd_scaled: i128, threshold_usd_scaled: i128) -> Classification[if cost_usd_scaled > 0 && cost_usd_scaled >= threshold_usd_scaled { 0 } else { 1 }, cost_usd_scaled]))]
+#[must_use]
 pub fn threshold_classification(
     cost_usd_scaled: i128,
     threshold_usd_scaled: i128,
@@ -877,6 +888,7 @@ pub fn threshold_classification(
     }
 }
 
+#[must_use]
 pub fn remediation(
     check: CheckId,
     ev: ContainerEvidence,

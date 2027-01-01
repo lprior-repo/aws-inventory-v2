@@ -62,6 +62,7 @@ record! {
 }
 
 impl<'data> FinancialNode<'data> {
+    #[must_use]
     pub fn resource(&self) -> Option<&'data ResourceKey> {
         match self.target {
             FinancialTarget::Resource(resource) => Some(resource),
@@ -69,6 +70,7 @@ impl<'data> FinancialNode<'data> {
         }
     }
 
+    #[must_use]
     pub const fn is_unattributed(&self) -> bool {
         matches!(self.target, FinancialTarget::Unattributed)
     }
@@ -130,10 +132,12 @@ record! {
 }
 
 impl<'data> FinancialView<'data> {
+    #[must_use]
     pub fn unattributed(&self) -> Option<&FinancialNode<'data>> {
         self.nodes.iter().find(|node| node.is_unattributed())
     }
 
+    #[must_use]
     pub const fn graph_coverage(&self) -> SnapshotCoverage {
         self.graph_coverage
     }
@@ -145,6 +149,7 @@ impl<'data> FinancialView<'data> {
             && self.graph_binding.evidence.as_slice() == graph.evidence()
     }
 
+    #[must_use]
     pub const fn is_complete(&self) -> bool {
         matches!(self.availability, FinancialAvailability::Available)
             && matches!(self.graph_coverage, SnapshotCoverage::Complete)
@@ -324,6 +329,7 @@ impl<'data> FinancialPublication<'data> {
         Ok(())
     }
 
+    #[must_use]
     pub fn get(&self) -> Option<&FinancialView<'data>> {
         self.view.as_ref()
     }

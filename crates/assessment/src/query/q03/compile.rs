@@ -152,6 +152,7 @@ impl ReadPlanTemplate {
 }
 
 impl CompiledReadPlan {
+    #[must_use]
     pub fn output_schema(&self) -> &[ColumnSchema] {
         &self.output_schema
     }
@@ -169,9 +170,11 @@ impl CompiledReadPlan {
             .iter()
             .map(|item| (&item.expression, &item.output))
     }
+    #[must_use]
     pub fn selection(&self) -> Option<&ExprPlan> {
         self.selection.as_ref()
     }
+    #[must_use]
     pub fn group_by(&self) -> &[ExprPlan] {
         &self.group_by
     }
@@ -185,6 +188,7 @@ impl CompiledReadPlan {
             .iter()
             .map(|item| (&item.expression, item.descending))
     }
+    #[must_use]
     pub fn has_aggregates(&self) -> bool {
         self.projection
             .iter()

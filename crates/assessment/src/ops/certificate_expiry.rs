@@ -41,16 +41,19 @@ pub struct CertificateExpiry<T = EpochMillis> {
 }
 
 impl CertificateExpiry {
+    #[must_use]
     pub fn certificate_id(&self) -> &str {
         &self.certificate_id
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(value => ensures value == self.expiry,))]
+    #[must_use]
     pub fn expiry(&self) -> CertificateExpiryValue {
         self.expiry
     }
 
+    #[must_use]
     pub fn source(&self) -> &CertificateExpirySource {
         &self.source
     }
@@ -164,6 +167,7 @@ impl CertificateExpirySource {
         value@ == self.identity(),
         0 < encode_utf8(value@).len() <= MAX_SOURCE_ID_BYTES,
     ))]
+    #[must_use]
     pub fn as_str(&self) -> &str {
         #[cfg(inventory_verus)]
         proof! { use_type_invariant(self); }

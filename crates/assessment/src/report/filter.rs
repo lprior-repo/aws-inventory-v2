@@ -71,6 +71,7 @@ impl<'a> LifecycleState<'a> {
         Ok(Self(value))
     }
 
+    #[must_use]
     pub fn as_str(self) -> &'a str {
         self.0
     }
@@ -126,6 +127,7 @@ impl<'a> ReportFilter<'a> {
         })
     }
 
+    #[must_use]
     pub fn is_empty(self) -> bool {
         self.account.is_none()
             && self.region.is_none()
@@ -259,6 +261,7 @@ impl UnknownDimensions {
         self.0 |= other.0;
     }
 
+    #[must_use]
     pub fn contains(self, dimension: FilterDimension) -> bool {
         let bit = match dimension {
             FilterDimension::Account => 1,
@@ -269,6 +272,7 @@ impl UnknownDimensions {
         self.0 & bit != 0
     }
 
+    #[must_use]
     pub fn is_empty(self) -> bool {
         self.0 == 0
     }
@@ -311,30 +315,37 @@ record! {
 }
 
 impl<'view, 'data> FilteredSection<'view, 'data> {
+    #[must_use]
     pub fn id(&self) -> &'data str {
         self.source.id()
     }
 
+    #[must_use]
     pub fn source_status(&self) -> crate::evidence::view::SectionStatus {
         self.source.status()
     }
 
+    #[must_use]
     pub fn source_eligible_resources(&self) -> crate::evidence::view::ResourceDenominator {
         self.source.eligible_resources()
     }
 
+    #[must_use]
     pub fn source_default_resources(&self) -> crate::evidence::view::ResourceDenominator {
         self.source.default_resources()
     }
 
+    #[must_use]
     pub fn source_expected_scopes(&self) -> crate::evidence::view::ScopeDenominator {
         self.source.expected_scopes()
     }
 
+    #[must_use]
     pub fn source_unknown_resources(&self) -> u32 {
         self.source.unknown_resources()
     }
 
+    #[must_use]
     pub fn source_scope_counts(&self) -> (u32, u32, u32, u32) {
         (
             self.source.complete_scopes(),
@@ -344,14 +355,17 @@ impl<'view, 'data> FilteredSection<'view, 'data> {
         )
     }
 
+    #[must_use]
     pub fn observed_at_ms(&self) -> u64 {
         self.source.observed_at_ms()
     }
 
+    #[must_use]
     pub const fn coverage_is_recomputed(&self) -> bool {
         false
     }
 
+    #[must_use]
     pub const fn is_green(&self) -> bool {
         false
     }
@@ -370,10 +384,12 @@ record! {
 }
 
 impl<'view, 'data> FilteredReport<'view, 'data> {
+    #[must_use]
     pub const fn coverage_is_recomputed(&self) -> bool {
         false
     }
 
+    #[must_use]
     pub const fn is_green(&self) -> bool {
         false
     }

@@ -55,6 +55,7 @@ impl Ord for SourceObservationKey {
     }
 }
 impl SourceObservationKey {
+    #[must_use]
     pub fn from_observation(observation: &Observation) -> Self {
         Self {
             resource: observation.key().clone(),
@@ -452,23 +453,28 @@ impl SnapshotSession {
         })
     }
 
+    #[must_use]
     pub fn accepted_pages(&self) -> usize {
         self.progress.accepted_pages
     }
 
+    #[must_use]
     pub fn retries_remaining(&self) -> u8 {
         self.progress.retries_remaining
     }
 
+    #[must_use]
     pub fn current_cursor(&self) -> Option<&[u8]> {
         self.current_continuation_digest
             .map(|_| self.current_cursor.as_slice())
     }
 
+    #[must_use]
     pub fn current_continuation_digest(&self) -> Option<[u8; 32]> {
         self.current_continuation_digest
     }
 
+    #[must_use]
     pub fn status(&self) -> SessionStatus {
         if self.progress.blocked {
             SessionStatus::Incomplete
@@ -525,6 +531,7 @@ impl SnapshotSession {
         Ok(())
     }
 
+    #[must_use]
     pub fn child_readiness(&self, child: &ScopeKey) -> Option<ChildReadiness> {
         self.child_index(child)
             .and_then(|index| self.children.get(index))

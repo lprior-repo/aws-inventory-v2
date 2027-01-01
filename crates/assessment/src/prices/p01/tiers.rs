@@ -50,18 +50,23 @@ impl RateTier {
         })
     }
 
+    #[must_use]
     pub const fn unit(&self) -> Unit {
         self.rate.unit()
     }
+    #[must_use]
     pub const fn rate_date(&self) -> PriceDate {
         self.rate.rate_date()
     }
+    #[must_use]
     pub const fn quote(&self) -> (Money, NonZeroU64) {
         (self.rate.amount(), self.per)
     }
+    #[must_use]
     pub const fn start(&self) -> DecimalScaled {
         self.start
     }
+    #[must_use]
     pub const fn end(&self) -> Option<DecimalScaled> {
         match self.end {
             Some(limit) => Some(DecimalScaled::from_scaled(limit.get())),

@@ -97,6 +97,7 @@ pub struct DeposedKey(String);
 
 impl DeposedKey {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result@ == self.0@))]
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -143,6 +144,7 @@ impl TfCapturedState {
         parse_tf_state_after_preflight(root).map(|state| Self { state })
     }
 
+    #[must_use]
     pub fn lookup_resource(&self, address: &str) -> TfResourceLookup<'_> {
         let found = self
             .state
@@ -157,6 +159,7 @@ impl TfCapturedState {
         }
     }
 
+    #[must_use]
     pub fn state(&self) -> &TfState {
         &self.state
     }

@@ -16,6 +16,7 @@ pub enum ProductClass {
 }
 
 impl ProductClass {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Unclassified => "unclassified",

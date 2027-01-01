@@ -21,6 +21,7 @@ impl MemberExclusions {
             })
     }
 
+    #[must_use]
     pub fn contains(self, field: FieldId) -> bool {
         self.0.contains(&Some(field))
     }

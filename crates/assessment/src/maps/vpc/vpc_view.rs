@@ -149,6 +149,7 @@ impl<'a> VpcPublication<'a> {
         Ok(())
     }
 
+    #[must_use]
     pub fn get(&self) -> Option<&VpcTopology<'a>> {
         self.current.as_ref()
     }
@@ -178,14 +179,17 @@ impl<'a> VpcTopology<'a> {
         Self::from_snapshot(&input)
     }
 
+    #[must_use]
     pub fn coverage(&self) -> SnapshotCoverage {
         self.graph.coverage()
     }
 
+    #[must_use]
     pub fn nodes(&self) -> &[&'a ResourceKey] {
         self.graph.nodes()
     }
 
+    #[must_use]
     pub fn edges(&self) -> &[&'a ReferenceOutcome<'a>] {
         self.graph.edges()
     }
@@ -198,6 +202,7 @@ impl<'a> VpcTopology<'a> {
             .filter(|resource| is_vpc_kind(resource.kind.as_str()))
     }
 
+    #[must_use]
     pub fn membership(
         &self,
         inventory: &CompleteInventory<'a>,

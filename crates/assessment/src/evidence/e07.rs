@@ -132,6 +132,7 @@ pub fn assess_from_inputs(input: ExecutiveInput<'_>) -> Result<Assessment, Error
 }
 
 impl NotAssessedReason {
+    #[must_use]
     pub fn next_action(self) -> NextAction {
         match self {
             Self::PartialScopeEvidence => NextAction::ResolveScope,

@@ -7,6 +7,7 @@ pub struct PathState {
     pub clicks: u8,
 }
 
+#[must_use]
 pub fn at(elapsed: Duration, duration: Duration) -> PathState {
     let progress = (elapsed.as_secs_f64() / duration.as_secs_f64().max(1.0)).clamp(0.0, 1.0);
     let zoom = if progress <= 0.25 {

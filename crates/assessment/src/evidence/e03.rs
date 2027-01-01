@@ -30,6 +30,7 @@ impl ReadBudget {
         max_response_bytes: usize,
     ));
 
+    #[must_use]
     pub fn is_valid(self) -> bool {
         self.time_limit <= MAX_TIME
             && self.max_calls <= MAX_CALLS
@@ -49,6 +50,7 @@ pub struct RuleNeed {
 }
 
 impl RuleNeed {
+    #[must_use]
     pub fn new(rule_id: String) -> Self {
         Self { rule_id }
     }
@@ -102,6 +104,7 @@ pub struct ReadBatch<Q> {
 }
 
 impl<Q> ReadBatch<Q> {
+    #[must_use]
     pub fn new(needs: Vec<ReadNeed<Q>>, cost_per_page_micros: u64) -> Self {
         Self {
             needs,

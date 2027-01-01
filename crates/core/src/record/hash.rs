@@ -9,10 +9,12 @@ use std::convert::Infallible;
 pub struct ContentHash([u8; 32]);
 
 impl ContentHash {
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8; 32] {
         &self.0
     }
 
+    #[must_use]
     pub fn from_bytes(bytes: [u8; 32]) -> Self {
         Self(bytes)
     }

@@ -16,6 +16,7 @@ pub enum AgeBucket {
 }
 
 impl AgeBucket {
+    #[must_use]
     pub fn dot_rgb(self) -> Option<u32> {
         match self {
             Self::Day => Some(0x55d9cb),
@@ -26,6 +27,7 @@ impl AgeBucket {
     }
 }
 
+#[must_use]
 pub fn age_bucket(now_ms: i64, last_changed_ms: i64) -> AgeBucket {
     if last_changed_ms > now_ms {
         return AgeBucket::Day;
@@ -42,6 +44,7 @@ pub fn age_bucket(now_ms: i64, last_changed_ms: i64) -> AgeBucket {
     }
 }
 
+#[must_use]
 pub fn relative_age(now_ms: i64, then_ms: i64) -> String {
     let age = now_ms.saturating_sub(then_ms);
     if age < MINUTE_MS {
@@ -60,6 +63,7 @@ pub fn relative_age(now_ms: i64, then_ms: i64) -> String {
     format!("{count} {unit}{plural} ago")
 }
 
+#[must_use]
 pub fn recently_changed(now_ms: i64, last_changed_ms: Option<i64>) -> bool {
     last_changed_ms.is_some_and(|last_changed| {
         matches!(
@@ -69,6 +73,7 @@ pub fn recently_changed(now_ms: i64, last_changed_ms: Option<i64>) -> bool {
     })
 }
 
+#[must_use]
 pub fn row_bucket(row: &Row, now_ms: i64) -> Option<AgeBucket> {
     row.last_changed_ms
         .map(|last_changed| age_bucket(now_ms, last_changed))
@@ -84,6 +89,7 @@ pub enum ChangedWithin {
 }
 
 impl ChangedWithin {
+    #[must_use]
     pub fn admits(self, bucket: AgeBucket) -> bool {
         match self {
             Self::Any => true,
@@ -93,6 +99,7 @@ impl ChangedWithin {
         }
     }
 
+    #[must_use]
     pub fn label(self) -> Option<&'static str> {
         match self {
             Self::Any => None,
@@ -103,6 +110,7 @@ impl ChangedWithin {
     }
 }
 
+#[must_use]
 pub fn changed_positions(rows: &[Row], within: ChangedWithin, now_ms: i64) -> Vec<usize> {
     rows.iter()
         .enumerate()
@@ -114,6 +122,7 @@ pub fn changed_positions(rows: &[Row], within: ChangedWithin, now_ms: i64) -> Ve
         .collect()
 }
 
+#[must_use]
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

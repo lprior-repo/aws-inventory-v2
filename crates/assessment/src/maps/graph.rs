@@ -119,6 +119,7 @@ impl<'a> GraphPublication<'a> {
         Ok(())
     }
 
+    #[must_use]
     pub fn get(&self) -> Option<&CanonicalGraph<'a>> {
         self.graph.as_ref()
     }
@@ -130,6 +131,7 @@ pub struct NeighborhoodAssessmentIndex<'graph, 'data, 'scope> {
 }
 
 impl<'graph, 'data, 'scope> NeighborhoodAssessmentIndex<'graph, 'data, 'scope> {
+    #[must_use]
     pub fn is_bound_to_graph(&self, graph: &CanonicalGraph<'data>) -> bool {
         std::ptr::eq(self.graph, graph)
     }
@@ -209,18 +211,22 @@ impl<'a> CanonicalGraph<'a> {
             .map_err(GraphError::DuplicateEvidence)
     }
 
+    #[must_use]
     pub fn coverage(&self) -> SnapshotCoverage {
         self.0.coverage
     }
 
+    #[must_use]
     pub fn nodes(&self) -> &[&'a ResourceKey] {
         &self.0.nodes
     }
 
+    #[must_use]
     pub fn edges(&self) -> &[&'a ReferenceOutcome<'a>] {
         &self.0.edges
     }
 
+    #[must_use]
     pub fn evidence(&self) -> &[&'a Finding] {
         &self.0.evidence
     }

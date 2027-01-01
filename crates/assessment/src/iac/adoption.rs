@@ -19,6 +19,7 @@ pub struct SourceEvidence {
     pub declaration_match: DeclarationMatch,
 }
 
+#[must_use]
 pub fn classify_resource(evidence: &[SourceEvidence]) -> Adoption {
     if evidence.iter().any(|source| {
         classify_source(source.coverage, source.declaration_match) == Adoption::Adopted
@@ -44,10 +45,12 @@ pub fn classify_resource(evidence: &[SourceEvidence]) -> Adoption {
 }
 
 impl SourceCoverage {
+    #[must_use]
     pub fn from_cloudformation(coverage: &StackCoverage<'_>) -> SourceCoverage {
         Self::from_cloudformation_with_class(coverage.state(), coverage.coverage_class())
     }
 
+    #[must_use]
     pub fn from_cloudformation_with_class(
         state: CoverageState,
         coverage_class: CoverageClass,
@@ -61,6 +64,7 @@ impl SourceCoverage {
         }
     }
 
+    #[must_use]
     pub fn from_terraform(coverage: &TerraformCoverage) -> SourceCoverage {
         match coverage {
             TerraformCoverage::Complete(_) => SourceCoverage::Complete,
@@ -71,6 +75,7 @@ impl SourceCoverage {
 }
 
 impl DeclarationMatch {
+    #[must_use]
     pub fn from_declaration_identity(identity: &DeclarationIdentity) -> DeclarationMatch {
         match identity {
             DeclarationIdentity::Linked(_) => DeclarationMatch::Exact,
@@ -94,6 +99,7 @@ impl DeclarationMatch {
 }
 
 impl DeclarationMatch {
+    #[must_use]
     pub fn from_cloudformation_decision(decision: Decision) -> DeclarationMatch {
         match decision {
             Decision::Linked => DeclarationMatch::Exact,
@@ -106,6 +112,7 @@ impl DeclarationMatch {
     }
 }
 
+#[must_use]
 pub fn classify_resource_from_declarations(
     coverage: SourceCoverage,
     decisions: &[Decision],
@@ -126,11 +133,13 @@ pub fn match_and_classify_cloudformation(
 }
 
 impl MatchedCfnStack {
+    #[must_use]
     pub fn adoption(&self, coverage: &StackCoverage<'_>) -> Adoption {
         classify_cloudformation_resource(coverage, &self.declarations)
     }
 }
 
+#[must_use]
 pub fn classify_cloudformation_resource(
     coverage: &StackCoverage<'_>,
     declarations: &[MatchedCfnDeclaration],

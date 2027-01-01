@@ -13,6 +13,7 @@ pub struct CatalogSources {
 }
 
 impl CatalogSources {
+    #[must_use]
     pub fn repository(commit: String, models_sha256: [u8; 32], cfn_sha256: [u8; 32]) -> Self {
         Self {
             models: ModelSourceProvenance::Repository {
@@ -23,6 +24,7 @@ impl CatalogSources {
         }
     }
 
+    #[must_use]
     pub fn compiled(base_bytes: &[u8]) -> Self {
         Self {
             models: ModelSourceProvenance::CompiledCatalog {

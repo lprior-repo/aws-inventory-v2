@@ -182,6 +182,7 @@ verus! {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == policy_spec(check)))]
+#[must_use]
 pub const fn policy_for(check: CheckId) -> Policy {
     #[cfg(inventory_verus)]
     proof! { reveal(policy_spec); }
@@ -317,6 +318,7 @@ pub enum Decision {
 impl Decision {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.check_model(),))]
+    #[must_use]
     pub const fn check(&self) -> Option<CheckId> {
         match self {
             Self::NoMatch => None,
@@ -330,6 +332,7 @@ impl Decision {
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.savings_model(),))]
+    #[must_use]
     pub const fn savings(&self) -> Option<i128> {
         match self {
             Self::Priced { component, .. } => Some(component.amount),
@@ -340,6 +343,7 @@ impl Decision {
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.cleanup_guidance_model(),))]
+    #[must_use]
     pub const fn cleanup_guidance_allowed(&self) -> bool {
         matches!(self, Self::Priced { .. })
     }
@@ -348,6 +352,7 @@ impl Decision {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_met_spec(amount, threshold)))]
 #[cfg_attr(flux, flux::sig(fn(amount: i128, threshold: i128) -> bool[amount > 0 && amount >= threshold]))]
+#[must_use]
 pub fn threshold_met(amount: i128, threshold: i128) -> bool {
     super::micros::meets_threshold(amount, threshold)
 }
@@ -430,6 +435,7 @@ verus! {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == price_instant_error_spec(check, interval, observed_at_ms, price_at_ms),
 ))]
+#[must_use]
 pub fn price_instant_error(
     check: CheckId,
     interval: Option<Interval>,
@@ -457,6 +463,7 @@ pub fn price_instant_error(
     result == interval_within_lookback_spec(start_ms, end_ms, observed_at_ms, lookback_ms),
 ))]
 #[cfg_attr(flux, flux::sig(fn(start_ms: i64, end_ms: i64, observed_at_ms: i64, lookback_ms: i64) -> bool))]
+#[must_use]
 pub fn interval_within_lookback(
     start_ms: i64,
     end_ms: i64,
@@ -588,6 +595,7 @@ fn price_observation_matches(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, evidence, price)))]
+#[must_use]
 pub fn classify(check: CheckId, evidence: Evidence, price: PriceEvidence) -> Decision {
     #[cfg(inventory_verus)]
     proof! {

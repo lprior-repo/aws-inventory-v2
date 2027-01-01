@@ -68,6 +68,7 @@ pub struct Assessment {
     pub economic_effect: EconomicEffect,
 }
 
+#[must_use]
 pub fn assess(check: CheckId, evidence: Evidence<'_>, observed_at_ms: u64) -> Assessment {
     let (classification, economic_effect) = match (check, evidence) {
         (CheckId::DuplicateReplicaTierPremium, Evidence::DuplicateReplica(evidence)) => {

@@ -62,6 +62,7 @@ impl DagLayout {
         Self::place_grid(graph, grid)
     }
 
+    #[must_use]
     pub fn grid(graph: &DagGraph) -> Self {
         let nodes = graph.nodes().len().min(MAX_LAYOUT_NODES);
         let columns = nodes.div_ceil(GRID_MAX_ROWS).max(1);

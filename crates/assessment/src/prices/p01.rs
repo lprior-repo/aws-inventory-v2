@@ -219,6 +219,7 @@ impl Currency {
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(code => ensures code@ == self.code_view()))]
+    #[must_use]
     pub const fn code(self) -> [u8; 3] {
         self.0
     }
@@ -245,12 +246,14 @@ impl Currency {
 impl DecimalScaled {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result.0 == value,))]
+    #[must_use]
     pub const fn from_scaled(value: i128) -> Self {
         Self(value)
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.units(),))]
+    #[must_use]
     pub const fn scaled_units(self) -> i128 {
         self.0
     }
@@ -293,18 +296,21 @@ verus! {
 impl Money {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == Self::from_parts(minor, currency),))]
+    #[must_use]
     pub const fn new(minor: i128, currency: Currency) -> Self {
         Self { minor, currency }
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.minor,))]
+    #[must_use]
     pub const fn scaled_units(self) -> i128 {
         self.minor
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.denomination(),))]
+    #[must_use]
     pub const fn currency(self) -> Currency {
         self.currency
     }

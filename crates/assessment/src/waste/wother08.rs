@@ -14,6 +14,7 @@ pub enum CheckId {
 }
 
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::ExpiredSandboxStack => "other.expired_sandbox_stack",
@@ -44,6 +45,7 @@ pub enum StackState {
 
 impl StackState {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == is_terminal_spec(*self),))]
+    #[must_use]
     pub const fn is_terminal(&self) -> bool {
         matches!(
             self,
@@ -276,6 +278,7 @@ pub open spec fn classify_spec(evidence: StackEvidence, grace: i128) -> Classifi
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(evidence, policy.grace_seconds),
 ))]
+#[must_use]
 pub fn classify(evidence: StackEvidence, policy: PolicyRow) -> Classification {
     match evidence.environment {
         None => Classification::NotAssessed(NotAssessedReason::MissingEnvironmentTag),
@@ -314,6 +317,7 @@ pub fn classify(evidence: StackEvidence, policy: PolicyRow) -> Classification {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == conflict_outcome_spec(conflicting, actionable),
 ))]
+#[must_use]
 pub fn conflict_outcome(conflicting: bool, actionable: bool) -> Option<Classification> {
     if !conflicting {
         None
@@ -330,6 +334,7 @@ pub fn conflict_outcome(conflicting: bool, actionable: bool) -> Option<Classific
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == overlay_spec(classification, inventory_failure),
 ))]
+#[must_use]
 pub fn overlay(
     classification: Classification,
     inventory_failure: Option<NotAssessedReason>,
@@ -351,6 +356,7 @@ fn is_actionable(evidence: StackEvidence) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == owner_outcome_spec(owner),
 ))]
+#[must_use]
 pub fn owner_outcome(owner: OwnerEvidence) -> Option<NotAssessedReason> {
     match owner {
         OwnerEvidence::Missing => Some(NotAssessedReason::MissingStackOwnerEvidence),
@@ -369,6 +375,7 @@ pub fn owner_outcome(owner: OwnerEvidence) -> Option<NotAssessedReason> {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == inventory_outcome_spec(scope_ok, completeness, owner),
 ))]
+#[must_use]
 pub fn inventory_outcome(
     scope_ok: bool,
     completeness: InventoryCompleteness,
@@ -436,6 +443,7 @@ impl<'a> Group<'a> {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn assess<'a>(records: &[Record<'a>]) -> Vec<Assessment<'a>> {
     try_assess(records).unwrap_or_default()
 }

@@ -14,11 +14,13 @@ pub struct Window {
     clippy::arithmetic_side_effects,
     reason = "The quotient is at most usize::MAX / CHIP_SLOTS, so adding one page for a remainder cannot overflow; the strict Flux contract proves this"
 )]
+#[must_use]
 pub fn page_count(total: usize) -> usize {
     total / CHIP_SLOTS + usize::from(!total.is_multiple_of(CHIP_SLOTS))
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[must_use]
 pub fn page_of(index: usize) -> usize {
     index / CHIP_SLOTS
 }
@@ -32,6 +34,7 @@ pub fn page_of(index: usize) -> usize {
     clippy::arithmetic_side_effects,
     reason = "The page is clamped to the last page, so page * CHIP_SLOTS is below total and total - start cannot wrap; the strict Flux contract proves both"
 )]
+#[must_use]
 pub fn chip_window(total: usize, page: usize) -> Window {
     let pages = page_count(total);
     let last = if pages == 0 { 0 } else { pages - 1 };

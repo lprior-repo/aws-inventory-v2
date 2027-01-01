@@ -10,6 +10,7 @@ pub struct CleanupFailure {
 pub struct CleanupFailures(Arc<Mutex<Vec<CleanupFailure>>>);
 
 impl CleanupFailures {
+    #[must_use]
     pub fn failures(&self) -> Vec<CleanupFailure> {
         self.lock().clone()
     }

@@ -45,6 +45,7 @@ record! {
     }
 }
 
+#[must_use]
 pub fn classify_stack_coverage<'a>(
     region: &'a Region,
     evidence: StackListEvidence<'_>,

@@ -43,6 +43,7 @@ pub struct Definition {
 }
 
 impl Definition {
+    #[must_use]
     pub fn ours(binary: PathBuf) -> Self {
         Self {
             name: "ours".into(),
@@ -111,6 +112,7 @@ impl Definition {
                 .map_or_else(|| "endpoint/private CA and free plugin availability unverified; failure defers comparison to J3".into(), str::to_owned) })
     }
 
+    #[must_use]
     pub fn scope<'a>(&'a self, requested: &'a [String]) -> &'a [String] {
         match &self.services {
             Some(services) => services,
@@ -575,6 +577,7 @@ fn remaining_group_members(pid: rustix::process::Pid) -> Result<bool, HarnessErr
         .map(|found| found == Some(true))
 }
 
+#[must_use]
 pub fn variables(context: &Context<'_>) -> BTreeMap<String, String> {
     let mut configured = Command::new("environment");
     context.stack.configure(&mut configured);

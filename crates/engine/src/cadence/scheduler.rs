@@ -8,10 +8,12 @@ pub const MAX_PROFILES: usize = 64;
 pub struct Millis(u64);
 
 impl Millis {
+    #[must_use]
     pub const fn new(value: u64) -> Self {
         Self(value)
     }
 
+    #[must_use]
     pub const fn get(self) -> u64 {
         self.0
     }
@@ -200,10 +202,12 @@ impl Scheduler {
         self.phase = Phase::Stopped;
     }
 
+    #[must_use]
     pub fn last_completed(&self) -> &[Option<Millis>] {
         &self.last_completed
     }
 
+    #[must_use]
     pub fn passes(&self) -> u64 {
         self.passes
     }

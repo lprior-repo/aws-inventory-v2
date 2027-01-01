@@ -35,6 +35,7 @@ impl ParquetFamilyStatistics {
         const_value row_count: usize;
     }
 
+    #[must_use]
     pub fn columns(&self) -> &[ColumnStatistics] {
         match self.columns.get(..self.column_count) {
             Some(columns) => columns,
@@ -53,10 +54,12 @@ pub struct ParquetReportPlan {
 }
 
 impl ParquetReportPlan {
+    #[must_use]
     pub const fn schema_version(&self) -> ParquetSchemaVersion {
         self.schema_version
     }
 
+    #[must_use]
     pub const fn statistics(&self, family: SchemaFamily) -> &ParquetFamilyStatistics {
         match family {
             SchemaFamily::Resource => &self.resource,
@@ -66,6 +69,7 @@ impl ParquetReportPlan {
         }
     }
 
+    #[must_use]
     pub const fn schema(&self, family: SchemaFamily) -> Schema<'static> {
         self.schema_version.spec().schema(family)
     }

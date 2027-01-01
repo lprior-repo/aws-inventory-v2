@@ -15,6 +15,7 @@ pub open spec fn checked_product_fits(quantity: i128, rate: i128) -> bool {
     (result is Some) == checked_product_fits(quantity, rate),
     (result is Some) ==> result->Some_0 as int == quantity as int * rate as int,
 ))]
+#[must_use]
 pub fn checked_monthly_micros(quantity: i128, rate: i128) -> Option<i128> {
     flux_core::checked_monthly_micros(quantity, rate)
 }
@@ -80,6 +81,7 @@ impl VolumeApiName {
 
 #[cfg(not(inventory_verus))]
 impl MonthlyRateEvidence {
+    #[must_use]
     pub fn from_resolved(
         resolved: crate::prices::rate::ResolvedRate<'_>,
         region: &Region,
@@ -129,6 +131,7 @@ impl MonthlyRateEvidence {
         })
     }
 
+    #[must_use]
     pub fn volume_api_name(self) -> VolumeApiName {
         self.volume_api_name
     }
@@ -500,6 +503,7 @@ pub const UNCLAIMED_RULE: Rule = Rule {
 pub const RULES: [Rule; 2] = [STOPPED_RULE, UNCLAIMED_RULE];
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub const fn rule(check: CheckId) -> &'static Rule {
     match check {
         CheckId::StoppedInstanceRetention => &STOPPED_RULE,

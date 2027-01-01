@@ -265,14 +265,17 @@ impl<'catalog> Services<'catalog> {
         Ok(services)
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.slots.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.slots.is_empty()
     }
 
+    #[must_use]
     pub fn contains(&self, service: &str) -> bool {
         self.by_name.contains_key(service)
     }
@@ -281,6 +284,7 @@ impl<'catalog> Services<'catalog> {
         Ok(&self.found(service)?.compiled()?.service)
     }
 
+    #[must_use]
     pub const fn requires_gate(&self) -> bool {
         self.require_gate
     }

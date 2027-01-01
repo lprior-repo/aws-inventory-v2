@@ -21,6 +21,7 @@ impl QuotaCode {
         Ok(Self(value.to_owned()))
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -37,6 +38,7 @@ impl QuotaUnit {
         Ok(Self(value.to_owned()))
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -122,11 +124,13 @@ impl QuotaQuantity {
     }
 
     #[cfg_attr(inventory_verus, verus_spec(value => ensures value == self.repr().0))]
+    #[must_use]
     pub fn coefficient(&self) -> u128 {
         self.coefficient
     }
 
     #[cfg_attr(inventory_verus, verus_spec(value => ensures value == self.repr().1))]
+    #[must_use]
     pub fn scale(&self) -> u8 {
         self.scale
     }

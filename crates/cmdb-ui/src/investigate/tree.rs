@@ -206,6 +206,7 @@ impl InvestigationRecord {
         })
     }
 
+    #[must_use]
     pub fn visible_nodes(&self, search: &str, expanded: &BTreeSet<String>) -> Vec<VisibleNode> {
         let Some(value) = self.value.as_ref() else {
             return Vec::new();
@@ -267,6 +268,7 @@ impl InvestigationRecord {
         rows
     }
 
+    #[must_use]
     pub fn value_at(&self, path: &str) -> Option<&Value> {
         let root = self.value.as_ref()?;
         if path == "$" || path.is_empty() {
@@ -301,14 +303,17 @@ impl InvestigationRecord {
         Some(current)
     }
 
+    #[must_use]
     pub fn pretty_record(&self) -> Option<String> {
         json_value(self.value.as_ref()?, &self.fields)
     }
 
+    #[must_use]
     pub fn pretty_value(&self, path: &str) -> Option<String> {
         json_value(self.value_at(path)?, &self.fields)
     }
 
+    #[must_use]
     pub fn display_path(&self, path: &str) -> String {
         let mut output = String::from("$");
         let Some(segments) = path.strip_prefix("$/") else {

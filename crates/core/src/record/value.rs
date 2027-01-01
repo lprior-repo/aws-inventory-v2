@@ -15,6 +15,7 @@ impl FieldId {
         Ok(Self(value))
     }
 
+    #[must_use]
     pub fn value(&self) -> u32 {
         self.0
     }
@@ -24,6 +25,7 @@ impl FieldId {
 pub struct Float(u64);
 
 impl Float {
+    #[must_use]
     pub fn new(value: f64) -> Self {
         Self(if value.is_nan() {
             0x7FF8_0000_0000_0000
@@ -32,10 +34,12 @@ impl Float {
         })
     }
 
+    #[must_use]
     pub fn bits(&self) -> u64 {
         self.0
     }
 
+    #[must_use]
     pub fn to_f64(&self) -> f64 {
         f64::from_bits(self.0)
     }
@@ -61,10 +65,12 @@ impl Time {
         })
     }
 
+    #[must_use]
     pub fn seconds(&self) -> i64 {
         self.seconds
     }
 
+    #[must_use]
     pub fn nanoseconds(&self) -> u32 {
         self.nanoseconds
     }
@@ -85,6 +91,7 @@ pub enum KeyRef<'a> {
 }
 
 impl KeyRef<'_> {
+    #[must_use]
     pub fn to_key(self) -> Key {
         match self {
             KeyRef::Field(f) => Key::Field(f),
@@ -161,6 +168,7 @@ impl ValueRef<'_> {
         self.to_value_at_depth(0)
     }
 
+    #[must_use]
     pub fn kind(&self) -> ValueKind {
         match self {
             Self::Null => ValueKind::Null,

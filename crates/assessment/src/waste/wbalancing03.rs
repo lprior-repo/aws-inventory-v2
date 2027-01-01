@@ -283,6 +283,7 @@ pub const POLICIES: [Policy; 2] = [
 ];
 
 impl CheckId {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::UnattachedTargetGroup => "balancing.unattached_target_group",
@@ -292,6 +293,7 @@ impl CheckId {
 }
 
 impl AwsSource {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Elbv2DescribeTargetGroups => {
@@ -306,6 +308,7 @@ impl AwsSource {
 }
 
 impl Unit {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::TargetGroupHours => "target-group-hours",
@@ -316,6 +319,7 @@ impl Unit {
 }
 
 impl Signal {
+    #[must_use]
     pub const fn kind(self) -> ResourceKind {
         match self {
             Self::TargetGroup { .. } => ResourceKind::TargetGroup,
@@ -325,6 +329,7 @@ impl Signal {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[must_use]
 pub const fn policy(check: CheckId) -> Policy {
     let [target_group, load_balancer] = POLICIES;
     match check {

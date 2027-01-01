@@ -8,6 +8,7 @@ use http::Uri;
 pub struct ResponseBodyEof(Arc<OnceLock<Instant>>);
 
 impl ResponseBodyEof {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -16,11 +17,13 @@ impl ResponseBodyEof {
         self.0.get_or_init(Instant::now);
     }
 
+    #[must_use]
     pub fn completed_at(&self) -> Option<Instant> {
         self.0.get().copied()
     }
 }
 
+#[must_use]
 pub fn drops_endpoint_prefix(service: &str, prefix: &str, endpoint: &str) -> bool {
     fixed_prefix(service, prefix) && loopback_https_override(endpoint)
 }
@@ -69,6 +72,7 @@ fn fixed_prefix(service: &str, prefix: &str) -> bool {
     )
 }
 
+#[must_use]
 pub fn local_control_uri(endpoint: &str, request: &str, account: &str) -> Option<String> {
     if account.len() != 12
         || !account.bytes().all(|byte| byte.is_ascii_digit())

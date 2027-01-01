@@ -415,14 +415,17 @@ impl EstateClassifier {
         Ok(())
     }
 
+    #[must_use]
     pub fn row_count(&self) -> usize {
         self.observed.rows
     }
 
+    #[must_use]
     pub fn input_bytes(&self) -> usize {
         self.observed.bytes
     }
 
+    #[must_use]
     pub fn evidence(&self) -> &Evidence {
         &self.evidence
     }

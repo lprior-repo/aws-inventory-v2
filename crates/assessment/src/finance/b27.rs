@@ -70,9 +70,11 @@ record! {
 }
 
 impl Cur2ReadResult {
+    #[must_use]
     pub const fn ledger(&self) -> Option<&Cur2Ledger> {
         self.ledger.as_ref()
     }
+    #[must_use]
     pub const fn cost_evidence(&self) -> Option<&Cur2CostEvidence> {
         self.cost_evidence.as_ref()
     }
@@ -124,12 +126,15 @@ record! {
 }
 
 impl Cur2Total {
+    #[must_use]
     pub fn payer_account(&self) -> &str {
         &self.payer_account
     }
+    #[must_use]
     pub fn usage_account(&self) -> Option<&str> {
         self.usage_account.as_deref()
     }
+    #[must_use]
     pub fn resource_id(&self) -> Option<&str> {
         self.resource_id.as_deref()
     }
@@ -166,6 +171,7 @@ pub struct ReadBounds {
 }
 
 impl ReadBounds {
+    #[must_use]
     pub const fn standard() -> Self {
         Self {
             max_shards: MAX_CUR2_SHARDS,
@@ -249,9 +255,11 @@ impl CurManifest {
         Ok(manifest)
     }
 
+    #[must_use]
     pub fn billing_period(&self) -> &str {
         &self.period
     }
+    #[must_use]
     pub fn shard_count(&self) -> usize {
         self.shards.len()
     }
@@ -431,6 +439,7 @@ impl ReadPlan {
     pub fn selected_partitions(&self) -> impl Iterator<Item = &str> {
         self.shards.iter().map(|shard| shard.partition.as_str())
     }
+    #[must_use]
     pub fn billing_period(&self) -> &str {
         &self.period
     }

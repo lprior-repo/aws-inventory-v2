@@ -4,6 +4,7 @@ use inventory_core::catalog::Catalog;
 use sha2::{Digest, Sha256};
 use std::io::{self, BufRead, Write};
 
+#[must_use]
 pub fn catalog_digest(bytes: &[u8]) -> String {
     base16ct::lower::encode_string(&Sha256::digest(bytes))
 }
@@ -35,22 +36,27 @@ pub struct SpoolBudget {
 }
 
 impl SpoolBudget {
+    #[must_use]
     pub const fn new(limit: u64) -> Self {
         Self { limit, written: 0 }
     }
 
+    #[must_use]
     pub const fn unlimited() -> Self {
         Self::new(u64::MAX)
     }
 
+    #[must_use]
     pub const fn limit(&self) -> u64 {
         self.limit
     }
 
+    #[must_use]
     pub const fn written(&self) -> u64 {
         self.written
     }
 
+    #[must_use]
     pub const fn remaining(&self) -> u64 {
         self.limit.saturating_sub(self.written)
     }

@@ -25,6 +25,7 @@ pub struct ArtifactFile<'a> {
 pub struct StackArtifactId(String);
 
 impl StackArtifactId {
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -34,6 +35,7 @@ impl StackArtifactId {
 pub struct ArtifactPath(String);
 
 impl ArtifactPath {
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }

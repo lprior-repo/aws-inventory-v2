@@ -73,6 +73,7 @@ pub struct ReportConsumer {
     resources: BTreeMap<(PolicyId, Option<u64>), ResourceKey>,
 }
 impl ReportConsumer {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }

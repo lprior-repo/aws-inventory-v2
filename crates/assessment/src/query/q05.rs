@@ -52,10 +52,12 @@ impl<'a> PeriodId<'a> {
         Ok(Self { raw: value, bytes })
     }
 
+    #[must_use]
     pub const fn as_str(self) -> &'a str {
         self.raw
     }
 
+    #[must_use]
     pub const fn bytes(self) -> &'a [u8; 7] {
         self.bytes
     }
@@ -88,6 +90,7 @@ pub struct ResourceRow<'a> {
 }
 
 impl<'a> ResourceRow<'a> {
+    #[must_use]
     pub const fn new(key: &'a ResourceKey, provenance: SourceProvenance<'a>) -> Self {
         Self { key, provenance }
     }

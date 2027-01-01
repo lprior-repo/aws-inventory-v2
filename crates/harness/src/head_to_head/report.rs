@@ -48,6 +48,7 @@ pub fn median(values: &[f64]) -> Option<f64> {
     Some(lower / 2.0 + upper / 2.0)
 }
 
+#[must_use]
 pub fn common_kinds(samples: &[Sample], names: &[String]) -> BTreeSet<String> {
     if names.is_empty()
         || names
@@ -104,6 +105,7 @@ fn scopes_agree(names: &[String], evidence: &Evidence) -> bool {
         })
 }
 
+#[must_use]
 pub fn build(names: &[String], samples: &[Sample], evidence: &Evidence) -> Value {
     let checked: Vec<_> = samples
         .iter()
@@ -169,6 +171,7 @@ fn sample_seed_failure(sample: &Sample, seeded: &Counts) -> Option<String> {
     }
 }
 
+#[must_use]
 pub fn seeded_count_failure(counts: &Counts, seeded: &Counts) -> Option<String> {
     seeded.iter().find_map(|(kind, expected)| {
         let extras_allowed = matches!(kind.as_str(), "AWS::EC2::VPC" | "AWS::EC2::Subnet");

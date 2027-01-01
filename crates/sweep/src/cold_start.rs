@@ -2,6 +2,7 @@ use inventory_core::catalog::runtime::{CallablePlan, PlanScope};
 
 const MAX_WEIGHTED_DEPENDENTS: usize = 8;
 
+#[must_use]
 pub fn cold_start_cost(plan: &CallablePlan<'_>, dependents: usize) -> u64 {
     let pagination = if plan.pagination().tokens.is_empty() {
         0

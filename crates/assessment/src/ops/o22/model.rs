@@ -39,6 +39,7 @@ impl OrganizationHealthQuery {
         borrow region: &Region;
         value operation: OrganizationHealthOperation;
     }
+    #[must_use]
     pub fn event_arn(&self) -> Option<&str> {
         self.event_arn.as_deref()
     }
@@ -51,6 +52,7 @@ pub enum OrganizationHealthOperation {
 }
 
 impl OrganizationHealthOperation {
+    #[must_use]
     pub fn service_operation(self) -> &'static str {
         match self {
             Self::Events => EVENTS_OPERATION,

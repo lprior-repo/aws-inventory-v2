@@ -55,38 +55,47 @@ pub struct DataLink<'a> {
 }
 
 impl<'a> DataLink<'a> {
+    #[must_use]
     pub fn source(&self) -> Endpoint<'a> {
         self.outcome.from()
     }
 
+    #[must_use]
     pub fn target(&self) -> &Reference<'a> {
         self.outcome.target()
     }
 
+    #[must_use]
     pub fn relation(&self) -> DataRelation {
         self.relation
     }
 
+    #[must_use]
     pub fn relation_name(&self) -> &str {
         self.outcome.relation()
     }
 
+    #[must_use]
     pub fn provenance(&self) -> inventory_core::inventory::EdgeSource {
         self.outcome.provenance()
     }
 
+    #[must_use]
     pub fn evidence_keys(&self) -> &[&'a str] {
         self.outcome.evidence_keys()
     }
 
+    #[must_use]
     pub fn resolution(&self) -> &DataLinkResolution<'a> {
         &self.resolution
     }
 
+    #[must_use]
     pub fn resolution_status(&self) -> ResolutionStatus {
         self.outcome.resolution()
     }
 
+    #[must_use]
     pub fn typed_edge(&self) -> Option<EvidenceEdge<'a>> {
         match &self.resolution {
             DataLinkResolution::Evidence(edge) => Some(*edge),
@@ -143,13 +152,16 @@ impl<'a> DataView<'a> {
         project_data(graph, catalog)
     }
 
+    #[must_use]
     pub fn coverage(&self) -> SnapshotCoverage {
         self.coverage
     }
 
+    #[must_use]
     pub fn relationship_coverage(&self) -> SnapshotCoverage {
         self.coverage
     }
+    #[must_use]
     pub fn relationships_complete(&self) -> bool {
         self.coverage == SnapshotCoverage::Complete
     }
@@ -641,6 +653,7 @@ impl<'a> DataPublication<'a> {
         Ok(())
     }
 
+    #[must_use]
     pub fn get(&self) -> Option<&DataView<'a>> {
         self.view.as_ref()
     }

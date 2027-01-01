@@ -75,6 +75,7 @@ impl SchemaRegistry {
         })
     }
 
+    #[must_use]
     pub fn schemas(&self) -> &[Arc<KindSchema>] {
         &self.schemas
     }
@@ -133,6 +134,7 @@ impl SchemaRegistry {
             )?)
         }
     }
+    #[must_use]
     pub fn digest(&self) -> &[u8; 32] {
         &self.digest
     }

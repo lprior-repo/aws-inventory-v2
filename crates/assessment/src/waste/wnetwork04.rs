@@ -25,6 +25,7 @@ mod tests;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl CheckId {
+    #[must_use]
     pub const fn stable_id(self) -> &'static str {
         match self {
             Self::FirewallEndpoint => "aws-inventory-v2-aiwnetwork04/firewall-endpoint",
@@ -32,6 +33,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn short_id(self) -> &'static str {
         match self {
             Self::FirewallEndpoint => "firewall-endpoint",
@@ -49,6 +51,7 @@ impl CheckId {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl NetworkKind {
+    #[must_use]
     pub const fn aws_kind(self) -> &'static str {
         match self {
             Self::FirewallEndpoint => "AWS::NetworkFirewall::VpcEndpointAssociation",
@@ -60,6 +63,7 @@ impl NetworkKind {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl Policy {
+    #[must_use]
     pub const fn sources(self) -> &'static [&'static str] {
         match self.id {
             CheckId::FirewallEndpoint => &[
@@ -78,6 +82,7 @@ impl Policy {
         }
     }
 
+    #[must_use]
     pub const fn unit(self) -> &'static str {
         match self.id {
             CheckId::FirewallEndpoint => "endpoint-hours",
@@ -85,6 +90,7 @@ impl Policy {
         }
     }
 
+    #[must_use]
     pub const fn evidenced_signal(self) -> &'static str {
         match self.id {
             CheckId::FirewallEndpoint => {
@@ -96,6 +102,7 @@ impl Policy {
         }
     }
 
+    #[must_use]
     pub const fn dependency_scope(self) -> &'static str {
         match self.id {
             CheckId::FirewallEndpoint => {
@@ -105,6 +112,7 @@ impl Policy {
         }
     }
 
+    #[must_use]
     pub const fn exclusions(self) -> &'static [&'static str] {
         match self.id {
             CheckId::FirewallEndpoint => &[
@@ -122,6 +130,7 @@ impl Policy {
         }
     }
 
+    #[must_use]
     pub const fn remediation(self) -> &'static str {
         match self.id {
             CheckId::FirewallEndpoint => {

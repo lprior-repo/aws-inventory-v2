@@ -21,11 +21,13 @@ pub closed spec fn within_tolerance_view(decision: DeltaDecision) -> bool {
 
 impl DeltaDecision {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result as int == delta_view(self),))]
+    #[must_use]
     pub const fn delta(self) -> i128 {
         self.delta
     }
 
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == within_tolerance_view(self),))]
+    #[must_use]
     pub const fn within_tolerance(self) -> bool {
         self.within_tolerance
     }

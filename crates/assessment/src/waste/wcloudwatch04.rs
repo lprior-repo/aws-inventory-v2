@@ -58,6 +58,7 @@ pub enum CheckId {
 #[cfg_attr(inventory_verus, verus_verify)]
 impl CheckId {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == check_resource_kind_spec(self)))]
+    #[must_use]
     pub const fn resource_kind(self) -> ResourceKind {
         match self {
             CheckId::DormantDashboard => ResourceKind::Dashboard,
@@ -66,6 +67,7 @@ impl CheckId {
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn rule(self) -> &'static CloudWatchRule {
         match self {
             CheckId::DormantDashboard => &DASHBOARD_RULE,
@@ -74,6 +76,7 @@ impl CheckId {
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         self.rule().id
     }
@@ -398,6 +401,7 @@ pub enum ResourceKind {
 }
 
 impl ResourceKind {
+    #[must_use]
     pub const fn aws_kind(self) -> &'static str {
         match self {
             ResourceKind::Dashboard => "AWS::CloudWatch::Dashboard",
@@ -427,6 +431,7 @@ pub struct CloudWatchPolicy {
 #[cfg_attr(inventory_verus, verus_verify)]
 impl CloudWatchPolicy {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == default_policy_spec()))]
+    #[must_use]
     pub fn default_policy() -> Self {
         Self {
             dashboard_lookback_days: 90,
@@ -472,6 +477,7 @@ verus! {
 #[cfg_attr(inventory_verus, verus_verify)]
 impl StreamRates {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures stream_rates_model(result) == (None, false)))]
+    #[must_use]
     pub const fn unresolved() -> Self {
         Self {
             per_1000_records_month: None,
@@ -505,6 +511,7 @@ impl StreamRates {
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub fn resolve(
         index: &PriceIndex,
         resource: &ResourceKey,
@@ -620,6 +627,7 @@ impl StreamRates {
     same_utc_date && publication_second_of_day <= observation_second_of_day ==> result,
     !same_utc_date || publication_second_of_day > observation_second_of_day ==> !result,
 ))]
+#[must_use]
 pub fn publication_time_available(
     same_utc_date: bool,
     publication_second_of_day: u32,
@@ -912,6 +920,7 @@ impl CloudWatchAssessment {
         value classification: Classification;
     }
 
+    #[must_use]
     pub fn amount(&self) -> Option<&str> {
         self.amount.as_deref()
     }
@@ -1070,6 +1079,7 @@ fn format_micros(micros: i128) -> Result<String, CloudWatchAssessmentError> {
     check == CheckId::UnusedMetricStream && ev.resource_kind == ResourceKind::MetricStream && ev.last_delivery_days_ago == Some(8i128) && ev.monthly_metric_records == Some(34_000i128) && ev.cleanup_protected_or_retained == Some(false) && policy.stream_lookback_days == 7i128 && policy.stream_flag_threshold == 102_000_000i128 && stream_rates_model(rates).1 && stream_rates_model(rates).0 == Some(3_000_000i128) ==> result == (Classification::Priced { monthly_savings: 102_000_000i128 }),
     check == CheckId::UnusedMetricStream && ev.resource_kind == ResourceKind::MetricStream && ev.last_delivery_days_ago == Some(7i128) && ev.monthly_metric_records.is_some() && ev.cleanup_protected_or_retained == Some(false) && policy.stream_lookback_days == 7i128 && policy.stream_flag_threshold == 100_000_000i128 ==> result == Classification::NotEligible,
 ))]
+#[must_use]
 pub fn classify(
     check: CheckId,
     ev: CloudWatchResourceEvidence,
@@ -1210,6 +1220,7 @@ pub(super) fn stream_monthly_cost(
     !(cost > 0 && cost >= threshold) ==>
         result == (Classification::BelowThreshold { monthly_cost: cost }),
 ))]
+#[must_use]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
     if flux_core::stream_threshold_met(cost, threshold) {
         Classification::Priced {

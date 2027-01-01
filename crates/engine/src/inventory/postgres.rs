@@ -47,6 +47,7 @@ pub struct PgStoreProbe {
 }
 
 impl PgStoreProbe {
+    #[must_use]
     pub fn is_ready(&self) -> bool {
         self.ready
     }

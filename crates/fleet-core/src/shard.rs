@@ -31,12 +31,15 @@ impl Shard {
         }
         Ok(Self { index, count })
     }
+    #[must_use]
     pub fn index(self) -> u16 {
         self.index
     }
+    #[must_use]
     pub fn count(self) -> u16 {
         self.count
     }
+    #[must_use]
     pub fn contains(self, target: &Target) -> bool {
         target.account_number().checked_rem(u64::from(self.count)) == Some(u64::from(self.index))
     }

@@ -44,6 +44,7 @@ pub enum CloudKeyError {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(len: usize) -> bool{value: value == (len > 0 && len <= 4096)}))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (len > 0 && len <= 4096)))]
+#[must_use]
 pub fn id_len_ok(len: usize) -> bool {
     len > 0 && len <= 4096
 }
@@ -96,6 +97,7 @@ fn text_matches(value: &str, expected: &str) -> bool {
 }
 
 impl CloudProvider {
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Aws => "aws",

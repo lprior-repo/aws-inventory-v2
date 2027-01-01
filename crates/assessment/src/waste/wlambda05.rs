@@ -15,6 +15,7 @@ pub enum CheckId {
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::ArchPriceDelta => "lambda.architecture_price_delta",
@@ -22,6 +23,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn source_unit(&self) -> (&'static str, &'static str) {
         match self {
             CheckId::ArchPriceDelta => ("lambda:GetFunctionConfiguration+CUR", "GB-second"),
@@ -72,6 +74,7 @@ pub struct LambdaPolicy;
 
 #[cfg(not(inventory_verus))]
 impl LambdaPolicy {
+    #[must_use]
     pub const fn default_policy() -> Self {
         Self
     }
@@ -464,6 +467,7 @@ impl LambdaRates {
         })
     }
 
+    #[must_use]
     pub const fn unpriced() -> Self {
         Self {
             x86_rate_per_gb_second: None,
@@ -471,6 +475,7 @@ impl LambdaRates {
         }
     }
 
+    #[must_use]
     pub const fn resolved(x86: i128, arm: i128) -> Self {
         Self {
             x86_rate_per_gb_second: Some(x86),
@@ -844,6 +849,7 @@ fn classify_with_price_result(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, ev, policy, rates)
 ))]
+#[must_use]
 pub fn classify_with_rates(
     check: CheckId,
     ev: FunctionEvidence,
@@ -854,6 +860,7 @@ pub fn classify_with_rates(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn classify(
     check: CheckId,
     evidence: FunctionEvidence,

@@ -255,6 +255,7 @@ impl Authority {
     }
 }
 
+#[must_use]
 pub fn admits_reference(rule: &RelationshipPlan, reference: &UnresolvedReference) -> bool {
     matches_reference(rule, reference)
 }

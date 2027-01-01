@@ -488,11 +488,13 @@ impl CloudFormationSnapshotPageSet {
         Self::parse_pages(region, evidence)
     }
 
+    #[must_use]
     pub fn region(&self) -> &Region {
         &self.region
     }
 
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result@ == self.pages@,))]
+    #[must_use]
     pub fn pages(&self) -> &[StackListPage] {
         &self.pages
     }
@@ -502,21 +504,25 @@ impl CloudFormationSnapshotPageSet {
     }
 
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.evidence_count,))]
+    #[must_use]
     pub fn evidence_count(&self) -> usize {
         self.evidence_count
     }
 
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.terminal_page,))]
+    #[must_use]
     pub fn terminal_page(&self) -> Option<usize> {
         self.terminal_page
     }
 
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.failed_page,))]
+    #[must_use]
     pub fn failed_page(&self) -> Option<usize> {
         self.failed_page
     }
 
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.coverage,))]
+    #[must_use]
     pub fn coverage(&self) -> ScopeOutcome {
         self.coverage
     }

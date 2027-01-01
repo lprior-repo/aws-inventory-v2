@@ -23,6 +23,7 @@ pub enum CheckId {
 }
 
 impl CheckId {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::InfiniteLogRetention => "cloudwatch.infinite_log_retention",
@@ -30,6 +31,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn all() -> [Self; 2] {
         [Self::InfiniteLogRetention, Self::StaleBilledLogStorage]
     }
@@ -404,6 +406,7 @@ fn matched_quote(evidence: &LogGroupEvidence) -> Option<&PriceQuote> {
         .then_some(quote)
 }
 
+#[must_use]
 pub fn evaluate_infinite_log_retention(evidence: &LogGroupEvidence) -> CheckResult {
     let id = CheckId::InfiniteLogRetention;
     if evidence.log_group_source != LOG_GROUP_SOURCE {
@@ -511,6 +514,7 @@ fn stale_storage_economic_effect(
     })
 }
 
+#[must_use]
 pub fn evaluate_stale_billed_log_storage(evidence: &LogGroupEvidence) -> CheckResult {
     let id = CheckId::StaleBilledLogStorage;
     if evidence.log_group_source != LOG_GROUP_SOURCE {

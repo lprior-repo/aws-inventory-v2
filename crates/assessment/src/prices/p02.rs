@@ -94,18 +94,22 @@ pub struct EffectiveInterval {
 }
 
 impl EffectiveInterval {
+    #[must_use]
     pub const fn starts_at(self) -> PriceInstant {
         self.dates.starts_on()
     }
 
+    #[must_use]
     pub const fn ends_at(self) -> Option<PriceInstant> {
         self.dates.ends_before()
     }
 
+    #[must_use]
     pub const fn starts_on(self) -> PriceDate {
         self.starts_at().date()
     }
 
+    #[must_use]
     pub const fn ends_before(self) -> Option<PriceDate> {
         match self.ends_at() {
             Some(end) => Some(end.date()),
@@ -113,6 +117,7 @@ impl EffectiveInterval {
         }
     }
 
+    #[must_use]
     pub fn contains(self, date: PriceDate) -> bool {
         self.contains_instant(PriceInstant::midnight(date))
     }
@@ -161,10 +166,12 @@ impl IndexedRate {
             && self.amount == other.amount
     }
 
+    #[must_use]
     pub fn rate_code(&self) -> &str {
         &self.dimension_code
     }
 
+    #[must_use]
     pub fn fixed_fee(&self) -> Option<Money> {
         (!self.shared
             && self.applies_to.is_empty()
@@ -175,6 +182,7 @@ impl IndexedRate {
         .then_some(self.amount)
     }
 
+    #[must_use]
     pub fn as_rate(&self) -> Option<Rate> {
         if self.shared
             || !matches!(self.term_type.as_str(), "OnDemand" | "Reserved")
@@ -195,10 +203,12 @@ impl IndexedRate {
         &self.identity
     }
 
+    #[must_use]
     pub const fn effective_interval(&self) -> EffectiveInterval {
         self.effective
     }
 
+    #[must_use]
     pub const fn amount(&self) -> Money {
         self.amount
     }
@@ -262,14 +272,17 @@ impl PartialEq for SkuOffer {
 impl Eq for SkuOffer {}
 
 impl SkuOffer {
+    #[must_use]
     pub fn sku(&self) -> &str {
         &self.sku
     }
 
+    #[must_use]
     pub fn product_family(&self) -> Option<&str> {
         self.product_family.as_deref()
     }
 
+    #[must_use]
     pub fn rate_metadata(&self, position: usize) -> Option<RateMetadata<'_>> {
         self.rate_groups.metadata(self.rates.get(position)?)
     }
@@ -309,6 +322,7 @@ record! {
 }
 
 impl PriceIndex {
+    #[must_use]
     pub fn sku(&self, sku: &str, dimensions: &[(&str, &str)]) -> Option<&SkuOffer> {
         if sku.len() > MAX_SKU_BYTES || dimensions.len() > MAX_DIMENSIONS_PER_PRODUCT {
             return None;

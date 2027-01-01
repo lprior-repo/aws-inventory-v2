@@ -47,14 +47,17 @@ impl HealthEventPage {
         Ok(Self { number, total })
     }
 
+    #[must_use]
     pub fn number(self) -> u32 {
         self.number.get()
     }
 
+    #[must_use]
     pub fn total(self) -> u32 {
         self.total
     }
 
+    #[must_use]
     pub fn is_partial(self) -> bool {
         self.total > 1
     }
@@ -195,18 +198,22 @@ impl ScheduledChange {
         Ok(Self(change))
     }
 
+    #[must_use]
     pub fn event_arn(&self) -> &str {
         &self.0.arn
     }
 
+    #[must_use]
     pub fn source_id(&self) -> &str {
         &self.0.source
     }
 
+    #[must_use]
     pub fn category(&self) -> HealthEventCategory {
         HealthEventCategory::ScheduledChange
     }
 
+    #[must_use]
     pub fn status(&self) -> HealthEventStatus {
         self.0.status.0
     }
@@ -217,22 +224,27 @@ impl ScheduledChange {
         self
     }
 
+    #[must_use]
     pub fn delivery(&self) -> HealthEventDelivery {
         self.0.status.1
     }
 
+    #[must_use]
     pub fn affected_resources(&self) -> Option<&[ResourceKey]> {
         self.0.targets.as_deref()
     }
 
+    #[must_use]
     pub fn region(&self) -> &Region {
         &self.0.region
     }
 
+    #[must_use]
     pub fn start(&self) -> EpochMillis {
         self.0.start
     }
 
+    #[must_use]
     pub fn end(&self) -> Option<EpochMillis> {
         self.0.end
     }

@@ -34,6 +34,7 @@ pub enum RdsPricingError {
 }
 
 impl RdsEvidence {
+    #[must_use]
     pub fn evidence_reference(self, check: CheckId, resource: &ResourceKey) -> EvidenceReference {
         let mut hash =
             blake3::Hasher::new_derive_key("aws-inventory-v2 RDS measurement observation v1");
@@ -299,10 +300,12 @@ impl RdsResult {
         value check: CheckId;
     }
 
+    #[must_use]
     pub fn check_id(&self) -> &'static str {
         self.check.as_str()
     }
 
+    #[must_use]
     pub fn subject_id(&self) -> &str {
         self.binding.resource.id.as_str()
     }
@@ -312,10 +315,12 @@ impl RdsResult {
         value classification: Classification;
     }
 
+    #[must_use]
     pub fn policy(&self) -> &'static super::RdsPolicy {
         rds_policy(self.check)
     }
 
+    #[must_use]
     pub fn priced_monthly_savings_micros(&self) -> Option<i128> {
         match self.classification {
             Classification::Priced { monthly_savings } if monthly_savings > 0 => {
@@ -325,6 +330,7 @@ impl RdsResult {
         }
     }
 
+    #[must_use]
     pub fn unpriced_reason(&self) -> Option<NotAssessedReason> {
         match self.classification {
             Classification::NotAssessed(reason) => Some(reason),
@@ -332,6 +338,7 @@ impl RdsResult {
         }
     }
 
+    #[must_use]
     pub fn remediation(&self) -> Option<&'static str> {
         match self.classification {
             Classification::Priced { .. } => Some(self.policy().remediation),
@@ -470,6 +477,7 @@ fn classify_observation<'a>(
     (result, BindingState::Accepted(input))
 }
 
+#[must_use]
 pub fn classify_batch(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> Vec<RdsResult> {
     crate::waste::bindings::fold_bindings(
         inputs,
@@ -487,6 +495,7 @@ pub fn classify_batch(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> Vec<Rds
     )
 }
 
+#[must_use]
 pub fn assess_rds(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> RdsAssessment {
     let mut items = classify_batch(view, inputs);
     let mut priced_total_monthly_savings = 0_i128;
@@ -534,15 +543,18 @@ live_consumer::impl_outcome_from_classification!(Classification, SavingsOutcome)
 live_consumer::impl_savings_recommendation_accessors!(SavingsRecommendation);
 
 impl<'view> SavingsRecommendation<'view> {
+    #[must_use]
     pub fn outcome(&self) -> SavingsOutcome {
         self.outcome
     }
 
+    #[must_use]
     pub fn priced_monthly_savings_micros(&self) -> Option<i128> {
         live_consumer::priced_micros(&self.outcome)
     }
 }
 
+#[must_use]
 pub fn recommendations<'view>(
     view: &'view AssessmentView<'view>,
     assessment: &RdsAssessment,
@@ -567,6 +579,7 @@ pub fn recommendations<'view>(
         .collect()
 }
 
+#[must_use]
 pub fn current_recommendations<'view>(
     view: &'view AssessmentView<'view>,
     assessment: &RdsAssessment,

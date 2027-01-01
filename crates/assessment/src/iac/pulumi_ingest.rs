@@ -97,18 +97,22 @@ record! {
 }
 
 impl<'artifact, 'source, 'inventory> PulumiImport<'artifact, 'source, 'inventory> {
+    #[must_use]
     pub fn export(&self) -> &super::pulumi_export::PulumiExport {
         self.parsed.export()
     }
 
+    #[must_use]
     pub fn artifact_file(&self) -> ArtifactFile<'artifact> {
         self.parsed.artifact_file()
     }
 
+    #[must_use]
     pub fn source(&self) -> SourceKey<'artifact> {
         self.parsed.source()
     }
 
+    #[must_use]
     pub fn declaration(&self, index: usize) -> Option<&PulumiResource> {
         self.export().resources().get(index)
     }
@@ -120,6 +124,7 @@ impl<'artifact, 'source, 'inventory> PulumiImport<'artifact, 'source, 'inventory
         visit_parsed_pulumi_associations(&self.parsed, visit);
     }
 
+    #[must_use]
     pub fn provenance(&self) -> Option<&'source SourceProvenance<'source>> {
         self.parsed.provenance()
     }
@@ -134,6 +139,7 @@ pub enum PulumiImportOutcome<'artifact, 'source, 'inventory> {
 }
 
 impl PulumiImportOutcome<'_, '_, '_> {
+    #[must_use]
     pub fn coverage(&self) -> ScopeOutcome {
         match self {
             Self::Unobserved => ScopeOutcome::Unobserved,
@@ -178,6 +184,7 @@ impl<'artifact, 'source, 'inventory> Default
 }
 
 impl<'artifact, 'source, 'inventory> PulumiImportPublication<'artifact, 'source, 'inventory> {
+    #[must_use]
     pub fn outcome(&self) -> &PulumiImportOutcome<'artifact, 'source, 'inventory> {
         &self.outcome
     }
@@ -192,6 +199,7 @@ impl<'artifact, 'source, 'inventory> PulumiImportPublication<'artifact, 'source,
     }
 }
 
+#[must_use]
 pub fn ingest_pulumi_export<'artifact, 'source, 'inventory>(
     evidence: PulumiExportEvidence<'artifact, 'source>,
     graph: &CanonicalGraph<'inventory>,

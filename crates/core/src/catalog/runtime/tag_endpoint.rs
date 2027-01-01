@@ -15,6 +15,7 @@ pub struct TagEndpointParentPlan {
 }
 
 impl TagEndpointParentPlan {
+    #[must_use]
     pub fn accepts_kind(&self, kind: &Kind) -> bool {
         self.accepted_kinds.binary_search(kind).is_ok()
     }

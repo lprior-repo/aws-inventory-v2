@@ -429,6 +429,7 @@ fn validate_provenance(source_id: &str) -> Result<(), AssessmentInputError> {
         (None, Some(_)) => false,
     },
 ))]
+#[must_use]
 pub fn extended_start(standard_end: Option<CalendarDate>) -> Option<CalendarDate> {
     standard_end.and_then(|date| date.checked_add(Duration::DAY))
 }
@@ -441,6 +442,7 @@ pub fn extended_start(standard_end: Option<CalendarDate>) -> Option<CalendarDate
         (None, Some(_)) => false,
     },
 ))]
+#[must_use]
 pub fn extended_exclusive_end(extended_end: Option<CalendarDate>) -> Option<CalendarDate> {
     extended_end.and_then(|date| date.checked_add(Duration::DAY))
 }
@@ -450,6 +452,7 @@ pub fn extended_exclusive_end(extended_end: Option<CalendarDate>) -> Option<Cale
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == (outer_start <= start && start < end && end <= outer_end),
 ))]
+#[must_use]
 pub fn interval_covers(start: i64, end: i64, outer_start: i64, outer_end: i64) -> bool {
     decision::interval_covers(start, end, outer_start, outer_end)
 }

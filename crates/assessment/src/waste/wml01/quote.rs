@@ -18,6 +18,7 @@ pub(super) fn pricing_scope_digest(region: &str, service_code: &str) -> [u8; 32]
     *hasher.finalize().as_bytes()
 }
 
+#[must_use]
 pub fn instance_type_digest(instance_type: &str) -> [u8; 32] {
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"aws-inventory/wml01-instance-type/v1\0");

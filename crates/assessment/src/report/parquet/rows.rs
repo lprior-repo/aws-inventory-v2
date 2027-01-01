@@ -88,10 +88,12 @@ pub struct ParquetPrivateRowsBatch<'data> {
 }
 
 impl<'data> ParquetPrivateRowsBatch<'data> {
+    #[must_use]
     pub const fn schema_version(&self) -> ParquetSchemaVersion {
         self.version
     }
 
+    #[must_use]
     pub const fn schema(&self, family: SchemaFamily) -> Schema<'static> {
         self.version.spec().schema(family)
     }

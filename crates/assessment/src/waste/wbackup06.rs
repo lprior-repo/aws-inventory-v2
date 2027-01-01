@@ -13,6 +13,7 @@ pub enum CheckId {
 #[cfg(not(inventory_verus))]
 impl CheckId {
     pub const ALL: [Self; 2] = [Self::TemporaryMigrationBackup, Self::ExpiredAmiArchive];
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             Self::TemporaryMigrationBackup => "backup.temporary_migration_backup",
@@ -211,6 +212,7 @@ fn check_kind_matches(check: CheckId, kind: Option<BackupKind>) -> bool {
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_spec))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, ev, _threshold, lookback)))]
+#[must_use]
 pub fn classify(
     check: CheckId,
     ev: BackupEvidence,
@@ -729,11 +731,13 @@ pub struct Assessment {
 }
 #[cfg(not(inventory_verus))]
 impl Assessment {
+    #[must_use]
     pub const fn all(&self) -> [Finding; 2] {
         [self.temporary_migration_backup, self.expired_ami_archive]
     }
 }
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn assess(ev: BackupEvidence, threshold: i128, lookback: i128) -> Assessment {
     Assessment {
         resource_key_digest: ev.resource_key_digest,
@@ -839,6 +843,7 @@ pub fn project_unpriced_finding(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn consume_subjects(
     rows: &[BackupEvidence],
     threshold: i128,
@@ -923,6 +928,7 @@ fn assess_one(check: CheckId, ev: BackupEvidence, threshold: i128, lookback: i12
     }
 }
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn priced_component(finding: &Finding) -> Option<i128> {
     match finding {
         Finding::Match {

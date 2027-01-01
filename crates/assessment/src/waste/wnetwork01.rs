@@ -46,6 +46,7 @@ const NAT_METADATA: PolicyMetadata = PolicyMetadata {
     remediation: "owner review, then delete only after route and dependency review permits",
 };
 
+#[must_use]
 pub const fn metadata_for(check: CheckId) -> &'static PolicyMetadata {
     match check {
         CheckId::UnassociatedElasticIp => &EIP_METADATA,
@@ -53,6 +54,7 @@ pub const fn metadata_for(check: CheckId) -> &'static PolicyMetadata {
     }
 }
 
+#[must_use]
 pub const fn stable_id(check: CheckId) -> &'static str {
     metadata_for(check).stable_id
 }

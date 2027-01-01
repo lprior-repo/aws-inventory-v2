@@ -368,6 +368,7 @@ pub const GP3_INCLUDED_THROUGHPUT_MBPS: i128 = 125;
 pub const GP3_INCLUDED_IOPS: i128 = 3000;
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn guidance_for(protection: ProtectionState) -> Guidance {
     match protection {
         ProtectionState::Unprotected => Guidance::Available,
@@ -430,6 +431,7 @@ fn classify_metric(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn classify(check: CheckId, ev: &Gp3VolumeEvidence) -> Disposition {
     if ev.volume_type != VolumeType::Gp3 {
         return Disposition::NotEligible;
@@ -482,6 +484,7 @@ fn economic_effect_for(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn evaluate_webs03(volumes: &[Gp3VolumeEvidence]) -> Vec<Finding> {
     try_evaluate_webs03(volumes).unwrap_or_default()
 }

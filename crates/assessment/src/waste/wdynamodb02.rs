@@ -15,6 +15,7 @@ pub enum CheckId {
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::ExcessReadUnits => "wdynamodb02.excess_read_units",
@@ -22,6 +23,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn source_unit(&self) -> (&'static str, &'static str) {
         match self {
             CheckId::ExcessReadUnits => ("cloudwatch:GetMetricStatistics", "RCU-hour"),
@@ -29,6 +31,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn finding_rule_id(&self) -> &'static [u8] {
         match self {
             CheckId::ExcessReadUnits => b"wdynamodb02.excess_read_units",
@@ -65,10 +68,12 @@ pub struct DynamoDbRates {
 
 #[cfg(any(test, kani))]
 impl DynamoDbRates {
+    #[must_use]
     pub const fn resolved(usd_micros_per_unit_hour: i128) -> Self {
         Self::resolved_dimensions(usd_micros_per_unit_hour, usd_micros_per_unit_hour)
     }
 
+    #[must_use]
     pub const fn resolved_dimensions(read: i128, write: i128) -> Self {
         Self {
             usd_micros_per_rcu_hour: Some(read),
@@ -365,6 +370,7 @@ const fn outcome_from_classification(classification: Classification) -> SavingsO
 
 #[cfg(not(inventory_verus))]
 impl SavingsRecommendation<'_> {
+    #[must_use]
     pub const fn priced_monthly_savings_micros(&self) -> Option<i128> {
         match self.outcome {
             SavingsOutcome::Priced {
@@ -376,6 +382,7 @@ impl SavingsRecommendation<'_> {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn recommendations<'view>(
     view: &'view AssessmentView<'view>,
     assessment: &DynamoDbAssessment,
@@ -405,6 +412,7 @@ pub fn recommendations<'view>(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn current_recommendations<'view>(
     view: &'view AssessmentView<'view>,
     assessment: &DynamoDbAssessment,
@@ -474,6 +482,7 @@ where
     result == threshold_classification_spec(cost, threshold),
     (cost == 0 && threshold == 0) ==> result == (Classification::BelowThreshold { monthly_cost: 0 }),
 ))]
+#[must_use]
 pub const fn threshold_classification(cost: i128, threshold: i128) -> Classification {
     let result = if micros::meets_threshold(cost, threshold) {
         Classification::Priced {
@@ -495,6 +504,7 @@ pub const fn threshold_classification(cost: i128, threshold: i128) -> Classifica
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, e, rates, threshold),
 ))]
+#[must_use]
 pub fn classify(
     check: CheckId,
     e: DynamoDbEvidence,
@@ -620,6 +630,7 @@ fn classify_dimension(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn classify_batch(
     view: Option<&AssessmentView<'_>>,
     inputs: &[DynamoDbInput],
@@ -694,6 +705,7 @@ pub fn classify_batch(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn assess_dynamodb(view: &AssessmentView<'_>, request: &DynamoDbRequest) -> DynamoDbAssessment {
     let mut items = classify_batch(
         Some(view),

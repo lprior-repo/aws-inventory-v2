@@ -19,6 +19,7 @@ impl CheckId {
             CheckId::UnusedSecondaryIndex => "wdynamodb01.unused_secondary_index"@,
         },
     ))]
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             Self::IdleProvisionedTable => "wdynamodb01.idle_provisioned_table",
@@ -27,6 +28,7 @@ impl CheckId {
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn source_unit(&self) -> (&'static str, &'static str) {
         match self {
             Self::IdleProvisionedTable => {
@@ -81,6 +83,7 @@ pub struct DynamoDbPolicy {
 
 #[cfg(not(inventory_verus))]
 impl DynamoDbPolicy {
+    #[must_use]
     pub const fn default_policy() -> Self {
         Self {
             idle_read_threshold: 0,
@@ -203,6 +206,7 @@ pub struct DynamoDbRates {
 }
 
 impl DynamoDbRates {
+    #[must_use]
     pub const fn unpriced() -> Self {
         Self {
             read_rate_per_unit_hour: None,
@@ -227,6 +231,7 @@ impl DynamoDbRates {
 #[cfg(all(not(inventory_verus), any(test, kani)))]
 impl DynamoDbRates {
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn resolved(rate_per_unit_hour: i128) -> Self {
         Self {
             read_rate_per_unit_hour: Some(rate_per_unit_hour),
@@ -536,6 +541,7 @@ pub open spec fn classify_spec(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == threshold_classification_spec(cost, threshold),
 ))]
+#[must_use]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
     let result = if super::micros::meets_threshold(cost, threshold) {
         Classification::Priced {
@@ -839,6 +845,7 @@ fn quantities_valid_native(ev: DynamoDbEvidence) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, ev, policy, rates),
 ))]
+#[must_use]
 pub fn classify(
     check: CheckId,
     ev: DynamoDbEvidence,

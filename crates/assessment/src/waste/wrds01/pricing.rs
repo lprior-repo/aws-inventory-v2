@@ -243,6 +243,7 @@ impl RdsRates {
         })
     }
 
+    #[must_use]
     pub const fn unresolved() -> Self {
         Self {
             rate_per_unit: None,
@@ -251,6 +252,7 @@ impl RdsRates {
         }
     }
 
+    #[must_use]
     pub fn applies_to_instance_class(
         &self,
         resource: &ResourceKey,
@@ -265,6 +267,7 @@ impl RdsRates {
             })
     }
 
+    #[must_use]
     pub fn applies_to(&self, resource: &ResourceKey) -> bool {
         let Some(authority) = self.authority.as_ref() else {
             return false;
@@ -289,6 +292,7 @@ impl RdsRates {
             && authority.index_sha256.iter().any(|byte| *byte != 0)
     }
 
+    #[must_use]
     pub fn authority(&self) -> Option<&RdsPriceAuthority> {
         self.authority.as_ref()
     }

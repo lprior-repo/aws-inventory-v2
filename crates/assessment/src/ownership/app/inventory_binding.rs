@@ -15,6 +15,7 @@ record! {
 }
 
 impl InventoryBoundApplicationGrouping {
+    #[must_use]
     pub fn evaluated_resources(&self) -> &[ResourceKey] {
         self.outcome.evaluated_resources()
     }

@@ -120,18 +120,22 @@ record! {
 }
 
 impl<'a> FindingView<'a> {
+    #[must_use]
     pub fn stable_id(&self) -> super::fact::StableId {
         self.finding.stable_id()
     }
 
+    #[must_use]
     pub fn amount_basis(&self) -> super::fact::AmountBasis {
         self.finding.envelope().amount_basis()
     }
 
+    #[must_use]
     pub fn coverage_class(&self) -> super::fact::CoverageClass {
         self.finding.envelope().coverage_class()
     }
 
+    #[must_use]
     pub fn next_action(&self) -> super::fact::NextAction {
         self.finding.envelope().next_action()
     }
@@ -146,6 +150,7 @@ record! {
 }
 
 impl<'a> FindingResourceBinding<'a> {
+    #[must_use]
     pub fn new(finding: &'a Finding, resource: &'a ResourceKey) -> Self {
         Self { finding, resource }
     }
@@ -198,32 +203,38 @@ impl<'a> ResourceCoverageEvidence<'a> {
         value.kind.as_str()@ == self.resource.kind.as_str()@,
         value.id.as_str()@ == self.resource.id.as_str()@,
     ))]
+    #[must_use]
     pub fn resource(&self) -> &'a ResourceKey {
         self.resource
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(value => ensures value == self.eligibility,))]
+    #[must_use]
     pub fn eligibility(&self) -> Eligibility {
         self.eligibility
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(value => ensures value == self.observed,))]
+    #[must_use]
     pub fn observed(&self) -> bool {
         self.observed
     }
 
+    #[must_use]
     pub fn evidence_source(&self) -> &'a [u8] {
         self.evidence_source
     }
 }
 
 impl<'a> SourceLink<'a> {
+    #[must_use]
     pub fn resource(&self) -> &'a ResourceKey {
         self.key
     }
 
+    #[must_use]
     pub fn evidence_source(&self) -> &'a [u8] {
         self.evidence_source
     }
@@ -253,30 +264,36 @@ record! {
 }
 
 impl<'a> SectionView<'a> {
+    #[must_use]
     pub fn id(&self) -> &'a str {
         self.id
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(status => ensures status == self.status,))]
+    #[must_use]
     pub fn status(&self) -> SectionStatus {
         self.status
     }
 
+    #[must_use]
     pub fn observed_resources(&self) -> Option<u32> {
         self.eligible_resources.counts().1
     }
 
+    #[must_use]
     pub fn default_resources(&self) -> ResourceDenominator {
         self.default_resources
     }
 
+    #[must_use]
     pub fn observed_default_resources(&self) -> Option<u32> {
         self.default_resources.counts().1
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(coverage => ensures coverage@ == self.resource_coverage@,))]
+    #[must_use]
     pub fn resource_coverage(&self) -> &[ResourceCoverageEvidence<'a>] {
         &self.resource_coverage
     }
@@ -302,6 +319,7 @@ impl<'a> SectionView<'a> {
             .filter(|explanation| explanation.outcome == ScopeOutcome::Partial)
     }
 
+    #[must_use]
     pub fn observed_at_ms(&self) -> u64 {
         self.observed_at_ms
     }
@@ -320,6 +338,7 @@ impl<'a> SectionView<'a> {
         flux,
         flux::sig(fn(&self) -> bool{green: !green || (self.status == SectionStatus::Complete && self.evidence_complete && self.unknown_resources == 0)})
     )]
+    #[must_use]
     pub fn is_green(&self) -> bool {
         decision::render_green(
             self.status,
@@ -328,6 +347,7 @@ impl<'a> SectionView<'a> {
         )
     }
 
+    #[must_use]
     pub fn coverage_complete(&self) -> bool {
         match (
             self.eligible_resources.counts(),
@@ -375,10 +395,12 @@ pub struct ViewBuilder<'a> {
 }
 
 impl<'a> ViewBuilder<'a> {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
+    #[must_use]
     pub fn section(&self, id: &str) -> Option<&SectionView<'a>> {
         self.sections
             .binary_search_by(|section| section.id.cmp(id))
@@ -833,6 +855,7 @@ impl<'a> ViewBuilder<'a> {
         Ok(())
     }
 
+    #[must_use]
     pub fn finish(self) -> AssessmentView<'a> {
         AssessmentView {
             identity: Arc::new(()),
@@ -1215,22 +1238,27 @@ impl<'a> AssessmentView<'a> {
         &self.identity
     }
 
+    #[must_use]
     pub fn sections(&self) -> &[SectionView<'a>] {
         &self.sections
     }
 
+    #[must_use]
     pub fn finance_attribution(&self) -> Option<&FinanceAttributionReport<'a>> {
         self.finance_attribution.as_ref()
     }
 
+    #[must_use]
     pub fn compute_finance_attribution(&self) -> Option<&FinanceAttributionReport<'a>> {
         self.compute_finance_attribution.as_ref()
     }
 
+    #[must_use]
     pub fn historical_sections(&self) -> &[SectionView<'a>] {
         &self.history
     }
 
+    #[must_use]
     pub fn section(&self, id: &str) -> Option<&SectionView<'a>> {
         self.sections
             .binary_search_by(|section| section.id.cmp(id))

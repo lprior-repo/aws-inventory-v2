@@ -237,10 +237,12 @@ pub struct CallablePlan<'a> {
 }
 
 impl<'a> CallablePlan<'a> {
+    #[must_use]
     pub fn explicit_quota_group(&self) -> Option<&str> {
         self.parts.quota_group.as_deref()
     }
 
+    #[must_use]
     pub fn quota_group(&self) -> &str {
         self.parts
             .quota_group
@@ -248,10 +250,12 @@ impl<'a> CallablePlan<'a> {
             .unwrap_or(&self.parts.service_name)
     }
 
+    #[must_use]
     pub fn skips(&self) -> &[Box<str>] {
         &self.parts.skips
     }
 
+    #[must_use]
     pub const fn excluded_members(&self) -> crate::record::MemberExclusions {
         self.parts.excluded_members
     }
@@ -290,6 +294,7 @@ impl<'a> CallablePlan<'a> {
             .chain(branch.into_iter().flat_map(|stage| stage.bindings.iter()))
     }
 
+    #[must_use]
     pub fn effective_emission(&self, branch: Option<&ExecutionBranch>) -> Emission {
         branch
             .and_then(|stage| stage.emission)
@@ -299,6 +304,7 @@ impl<'a> CallablePlan<'a> {
         Self { parts }
     }
 
+    #[must_use]
     pub const fn facet_precedence(&self) -> u16 {
         self.parts.facet_precedence
     }
@@ -324,56 +330,70 @@ impl<'a> CallablePlan<'a> {
         Ok(())
     }
 
+    #[must_use]
     pub const fn routing(&self) -> &RequestRouting {
         &self.parts.routing
     }
 
+    #[must_use]
     pub const fn branches(&self) -> &[ExecutionBranch] {
         &self.parts.branches
     }
 
+    #[must_use]
     pub const fn projection(&self) -> Option<&ResourceProjectionPlan> {
         self.parts.projection.as_ref()
     }
 
+    #[must_use]
     pub const fn classification(&self) -> Option<&KindClassificationPlan> {
         self.parts.classification.as_ref()
     }
 
+    #[must_use]
     pub const fn emission(&self) -> Emission {
         self.parts.emission
     }
+    #[must_use]
     pub const fn resource_emissions(&self) -> &ResourceEmissions {
         &self.parts.resources
     }
+    #[must_use]
     pub const fn row_policy(&self) -> &RowPolicyPlan {
         &self.parts.row_policy
     }
 
+    #[must_use]
     pub const fn context_projection(&self) -> &ContextProjectionPlan {
         &self.parts.context_projection
     }
 
+    #[must_use]
     pub const fn service(&self) -> crate::catalog::Service<'a> {
         self.parts.service
     }
 
+    #[must_use]
     pub const fn operation(&self) -> crate::catalog::Operation<'a> {
         self.parts.operation
     }
 
+    #[must_use]
     pub const fn kind(&self) -> &Kind {
         &self.parts.kind
     }
 
+    #[must_use]
     pub const fn scope(&self) -> PlanScope {
         self.parts.scope
     }
 
+    #[must_use]
     pub const fn items(&self) -> &ItemPlan {
         &self.parts.items
     }
 
+    #[must_use]
     pub const fn identity(&self) -> &IdentityPlan {
         &self.parts.identity
     }
@@ -390,30 +410,37 @@ impl<'a> CallablePlan<'a> {
             .ok_or(RuntimeCatalogError::Capability)
     }
 
+    #[must_use]
     pub const fn tags(&self) -> Option<&TagPlan> {
         self.parts.tags.as_ref()
     }
 
+    #[must_use]
     pub const fn bindings(&self) -> &[BindingPlan] {
         &self.parts.bindings
     }
 
+    #[must_use]
     pub const fn pagination(&self) -> &PagePlan {
         &self.parts.pagination
     }
 
+    #[must_use]
     pub const fn hash_exclusions(&self) -> &Exclusions {
         &self.parts.exclusions
     }
 
+    #[must_use]
     pub const fn review(&self) -> &ReviewProvenance {
         &self.parts.review
     }
 
+    #[must_use]
     pub const fn purpose(&self) -> &PlanPurpose {
         &self.parts.purpose
     }
 
+    #[must_use]
     pub const fn protocol(&self) -> RuntimeProtocol {
         self.parts.protocol
     }
@@ -432,29 +459,36 @@ impl<'a> CallablePlan<'a> {
     ) -> Result<ResolvedEndpoint, RuntimeCatalogError> {
         self.parts.endpoint.resolve(region, scope)
     }
+    #[must_use]
     pub const fn signing_mode(&self) -> SigningMode {
         self.parts.endpoint.signing_mode
     }
+    #[must_use]
     pub fn endpoint_signing_name(&self) -> &str {
         &self.parts.endpoint.signing_name
     }
 
+    #[must_use]
     pub const fn payload_header_policy(&self) -> PayloadHeaderPolicy {
         self.parts.endpoint.payload_header_policy
     }
 
+    #[must_use]
     pub const fn endpoint_path_mode(&self) -> EndpointPathMode {
         self.parts.endpoint.path_mode
     }
 
+    #[must_use]
     pub const fn endpoint_class(&self) -> EndpointClass {
         self.parts.endpoint.class
     }
 
+    #[must_use]
     pub fn service_name(&self) -> &str {
         &self.parts.service_name
     }
 
+    #[must_use]
     pub fn operation_name(&self) -> &str {
         &self.parts.operation_name
     }

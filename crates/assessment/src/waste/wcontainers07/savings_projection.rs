@@ -21,10 +21,12 @@ pub struct ProjectedSavingsAssessment<'a> {
 }
 
 impl<'a> ProjectedSavingsAssessment<'a> {
+    #[must_use]
     pub fn classification(&self) -> Classification {
         self.classification
     }
 
+    #[must_use]
     pub fn recommendation(&self) -> SavingsRecommendationInput<'a> {
         self.recommendation
     }

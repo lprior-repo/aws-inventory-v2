@@ -37,6 +37,7 @@ impl SweepCursorMarker {
 }
 
 impl<'a> SweepCursor<'a> {
+    #[must_use]
     pub fn decode(bytes: &'a [u8]) -> Self {
         if !matches!(bytes.first(), Some(0xa0..=0xbf)) {
             return Self::Opaque;

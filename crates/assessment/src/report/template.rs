@@ -31,6 +31,7 @@ impl SectionId {
         SectionId::Actions,
     ];
 
+    #[must_use]
     pub fn parse(name: &str) -> Option<SectionId> {
         let code = Self::discriminant_of(name);
         if admits_section(code) {
@@ -40,6 +41,7 @@ impl SectionId {
         }
     }
 
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             SectionId::Executive => "executive",
@@ -49,6 +51,7 @@ impl SectionId {
         }
     }
 
+    #[must_use]
     pub fn discriminant(self) -> u8 {
         match self {
             SectionId::Executive => DISC_EXECUTIVE,
@@ -86,20 +89,24 @@ impl Template {
         Ok(Self { sections })
     }
 
+    #[must_use]
     pub fn empty() -> Self {
         Self {
             sections: Vec::new(),
         }
     }
 
+    #[must_use]
     pub fn sections(&self) -> &[SectionId] {
         &self.sections
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.sections.is_empty()
     }
 
+    #[must_use]
     pub fn canonical_order(&self) -> bool {
         match self.sections.as_slice() {
             [a, b, c, d] => decision::canonical_order(

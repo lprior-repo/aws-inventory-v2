@@ -76,14 +76,17 @@ impl SdkServiceError {
         }
     }
 
+    #[must_use]
     pub fn service_message(&self) -> &str {
         self.service_message.as_deref().unwrap_or(&self.message)
     }
 
+    #[must_use]
     pub fn decode_ns(&self) -> Option<u64> {
         self.decode_ns
     }
 
+    #[must_use]
     pub fn with_decode_ns(mut self, decode_ns: Option<u64>) -> Self {
         self.decode_ns = decode_ns;
         self
@@ -97,6 +100,7 @@ impl SdkServiceError {
         Self::from_api_error(ApiError::Permanent(message.into()))
     }
 
+    #[must_use]
     pub fn from_api_error(error: ApiError) -> Self {
         let (kind, message, retry_after) = match error {
             ApiError::Throttled(message) => (SdkErrorKind::Throttled, message, None),
@@ -138,10 +142,12 @@ impl SdkServiceError {
         }
     }
 
+    #[must_use]
     pub fn from_record_error(error: inventory_core::record::RecordError) -> Self {
         Self::invalid_input(error.to_string())
     }
 
+    #[must_use]
     pub fn into_api_error(self) -> ApiError {
         let Some(retry_after) = self.retry_after else {
             return match self.kind {
@@ -472,6 +478,7 @@ fn credential_provider_throttled(error: &(dyn Error + 'static)) -> bool {
     false
 }
 
+#[must_use]
 pub fn exact_f64(value: i64) -> Option<f64> {
     if !fits_significand(value, f64::MANTISSA_DIGITS) {
         return None;
@@ -495,6 +502,7 @@ fn fits_significand(value: i64, digits: u32) -> bool {
         .is_none_or(|odd| odd >> digits == 0)
 }
 
+#[must_use]
 pub fn narrow_f32(value: f64) -> Option<f32> {
     if !value.is_finite() {
         return None;

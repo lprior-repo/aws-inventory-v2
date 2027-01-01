@@ -19,6 +19,7 @@ pub fn age_days(created: u64, deleted: u64) -> u64 {
     inventory_verus,
     verus_spec(result => ensures result == deleted.saturating_sub(created))
 )]
+#[must_use]
 pub fn age_days(created: u64, deleted: u64) -> u64 {
     deleted.saturating_sub(created)
 }
@@ -32,6 +33,7 @@ pub fn age_days(created: u64, deleted: u64) -> u64 {
     inventory_verus,
     verus_spec(result => ensures result == (age < minimum))
 )]
+#[must_use]
 pub fn before_minimum_age(age: u64, minimum: u64) -> bool {
     age < minimum
 }
@@ -57,6 +59,7 @@ pub fn charge_usd_micros(charge_minor: i128) -> Option<u64> {
         result.is_some() ==> result->Some_0 as int == charge_minor as int * 10000,
     )
 )]
+#[must_use]
 pub fn charge_usd_micros(charge_minor: i128) -> Option<u64> {
     if !(0..=1_844_674_407_370_955).contains(&charge_minor) {
         return None;

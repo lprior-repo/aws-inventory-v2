@@ -9,6 +9,7 @@ pub enum CheckId {
 }
 
 impl CheckId {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::StaleGlobalReplica => "wdynamodb04.stale_global_replica",
@@ -16,6 +17,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn source_unit(self) -> (&'static str, &'static str) {
         match self {
             Self::StaleGlobalReplica => (
@@ -157,6 +159,7 @@ pub fn standard_policy_thresholds()
 
 #[cfg(not(inventory_verus))]
 impl Policy {
+    #[must_use]
     pub const fn standard() -> Self {
         Self {
             stale_latency_ms: 900_000,
@@ -165,14 +168,17 @@ impl Policy {
         }
     }
 
+    #[must_use]
     pub const fn stale_latency_ms(self) -> i128 {
         self.stale_latency_ms
     }
 
+    #[must_use]
     pub const fn lookback_ms(self) -> i128 {
         self.lookback_ms
     }
 
+    #[must_use]
     pub const fn stream_retention_ms(self) -> i128 {
         self.stream_retention_ms
     }
@@ -360,6 +366,7 @@ pub fn classify_unconsumed_stream_retention_input(input: StreamDecisionInput) ->
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_spec))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, evidence, policy)))]
+#[must_use]
 pub fn classify(check: CheckId, evidence: DynamoDbEvidence, policy: Policy) -> Classification {
     match check {
         CheckId::StaleGlobalReplica => classify_stale_global_replica_input(ReplicaDecisionInput {

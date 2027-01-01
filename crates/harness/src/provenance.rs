@@ -18,12 +18,14 @@ pub fn file_sha256(path: &Path) -> Result<String, HarnessError> {
     Ok(sha256_hex(&bytes))
 }
 
+#[must_use]
 pub fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::Digest;
     let digest = sha2::Sha256::digest(bytes);
     format!("{:x}", base16ct::HexDisplay(&digest))
 }
 
+#[must_use]
 pub fn canonical_sha256(value: &Value) -> String {
     sha256_hex(canonical(value, true).as_bytes())
 }

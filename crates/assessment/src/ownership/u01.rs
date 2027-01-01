@@ -45,6 +45,7 @@ impl StrategyPriority {
         }
     }
 
+    #[must_use]
     pub const fn rank(self) -> u8 {
         self.0
     }
@@ -72,6 +73,7 @@ impl TeamKey {
         Ok(Self(decision::preserve_key(value)))
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -114,6 +116,7 @@ pub struct StrategyEvidence<'a> {
 }
 
 impl<'a> StrategyEvidence<'a> {
+    #[must_use]
     pub const fn not_provided(strategy: OwnershipStrategy) -> Self {
         Self {
             strategy,
@@ -121,6 +124,7 @@ impl<'a> StrategyEvidence<'a> {
         }
     }
 
+    #[must_use]
     pub const fn unknown(strategy: OwnershipStrategy) -> Self {
         Self {
             strategy,
@@ -128,6 +132,7 @@ impl<'a> StrategyEvidence<'a> {
         }
     }
 
+    #[must_use]
     pub const fn absent(strategy: OwnershipStrategy) -> Self {
         Self {
             strategy,
@@ -135,6 +140,7 @@ impl<'a> StrategyEvidence<'a> {
         }
     }
 
+    #[must_use]
     pub const fn claim(
         strategy: OwnershipStrategy,
         source: Option<&'a str>,
@@ -205,6 +211,7 @@ impl<'a> OwnershipEvidence<'a> {
         })
     }
 
+    #[must_use]
     pub const fn empty() -> Self {
         Self {
             entries: [
@@ -384,6 +391,7 @@ impl OwnershipPolicy {
         Ok(())
     }
 
+    #[must_use]
     pub fn precedence(&self) -> &[OrderedStrategy; 8] {
         Self::precedence_for_evaluation()
     }
@@ -402,10 +410,12 @@ impl OwnershipPolicy {
         &PRECEDENCE
     }
 
+    #[must_use]
     pub fn team_key(&self) -> &TeamKey {
         &self.team_key
     }
 
+    #[must_use]
     pub fn team_tag<'a>(&self, observation: &'a TagObservation) -> TeamTagEvidence<'a> {
         Self::select(
             self.team_key.as_str(),
@@ -505,6 +515,7 @@ impl OwnershipPolicy {
         Ok(Self::select(team_key, observation, evidence))
     }
 
+    #[must_use]
     pub fn rank_of(&self, strategy: OwnershipStrategy) -> Option<StrategyPriority> {
         Some(StrategyPriority(strategy.fixed_rank()))
     }

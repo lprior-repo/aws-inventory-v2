@@ -33,10 +33,12 @@ pub fn check_key(key: &str) -> Result<(), InventoryError> {
 }
 
 impl Tag {
+    #[must_use]
     pub fn key(&self) -> &str {
         &self.key
     }
 
+    #[must_use]
     pub fn value(&self) -> &str {
         &self.value
     }
@@ -51,6 +53,7 @@ pub enum TagCoverage {
 }
 
 impl TagCoverage {
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Complete => "complete",
@@ -68,6 +71,7 @@ pub enum TagSource {
 }
 
 impl TagSource {
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Inline => "inline",
@@ -129,18 +133,22 @@ impl TagObservation {
         })
     }
 
+    #[must_use]
     pub fn resource(&self) -> &ResourceKey {
         &self.resource
     }
 
+    #[must_use]
     pub fn coverage(&self) -> TagCoverage {
         self.coverage
     }
 
+    #[must_use]
     pub fn source(&self) -> TagSource {
         self.source
     }
 
+    #[must_use]
     pub fn tags(&self) -> &[Tag] {
         &self.tags
     }
@@ -153,15 +161,18 @@ impl TagObservation {
         Ok(self)
     }
 
+    #[must_use]
     pub fn observed_at_ms(&self) -> Option<i64> {
         self.observed_at_ms
     }
 
+    #[must_use]
     pub fn with_observed_sweep(mut self, sweep: ResourceId) -> Self {
         self.observed_sweep = Some(sweep);
         self
     }
 
+    #[must_use]
     pub fn observed_sweep(&self) -> Option<&ResourceId> {
         self.observed_sweep.as_ref()
     }

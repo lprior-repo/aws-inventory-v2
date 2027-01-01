@@ -37,6 +37,7 @@ impl Question {
             Question::MissingDetails => 5u32,
         },
     ))]
+    #[must_use]
     pub const fn ordinal(self) -> u32 {
         match self {
             Self::Identifiers => 1,
@@ -220,6 +221,7 @@ pub enum IdentityRepeat {
     }),
 ))]
 #[cfg_attr(flux, flux::sig(fn(same_identity: bool, same_payload: bool) -> IdentityRepeat))]
+#[must_use]
 pub fn classify_identity_repeat(same_identity: bool, same_payload: bool) -> IdentityRepeat {
     if !same_identity {
         IdentityRepeat::New
@@ -236,6 +238,7 @@ pub fn classify_identity_repeat(same_identity: bool, same_payload: bool) -> Iden
         && identity_consistent && detail_supported),
 ))]
 #[cfg_attr(flux, flux::sig(fn(subject_match: bool, contract_valid: bool, coverage_complete: bool, identity_consistent: bool, detail_supported: bool) -> bool[subject_match && contract_valid && coverage_complete && identity_consistent && detail_supported]))]
+#[must_use]
 pub fn projection_is_safe(
     subject_match: bool,
     contract_valid: bool,

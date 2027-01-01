@@ -87,6 +87,7 @@ pub enum Classification {
 }
 
 #[cfg_attr(flux, flux::sig(fn(scaled: i128[@s]) -> Option<i128[if s >= 0 && s % PRICE_SCALE_TO_MICROS == 0 { s / PRICE_SCALE_TO_MICROS } else { 0 }]>[s >= 0 && s % PRICE_SCALE_TO_MICROS == 0]))]
+#[must_use]
 pub fn monthly_rate_micros(scaled: i128) -> Option<i128> {
     if scaled < 0 || scaled % PRICE_SCALE_TO_MICROS != 0 {
         return None;
@@ -95,6 +96,7 @@ pub fn monthly_rate_micros(scaled: i128) -> Option<i128> {
 }
 
 #[cfg_attr(flux, flux::sig(fn(delta: i128[@d], threshold: i128[@t]) -> Classification[if d > 0 && d >= t { 1 } else { 2 }, d]))]
+#[must_use]
 pub fn threshold_classification(delta: i128, threshold: i128) -> Classification {
     if delta > 0 && delta >= threshold {
         Classification::Priced {

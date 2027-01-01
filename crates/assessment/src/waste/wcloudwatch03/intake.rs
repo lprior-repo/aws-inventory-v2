@@ -17,6 +17,7 @@ use crate::waste::wcloudwatch03::{
     CheckId, Classification, CloudWatchEvidence, CloudWatchPolicy, NotAssessedReason, classify,
 };
 
+#[must_use]
 pub fn cloudwatch_subject_key(resource: &ResourceKey) -> &[u8] {
     resource.id.as_str().as_bytes()
 }
@@ -312,6 +313,7 @@ pub fn record_cloudwatch_observation(
     })
 }
 
+#[must_use]
 pub fn cloudwatch_subject_findings(log: &FindingLog, resource: &ResourceKey) -> Vec<Finding> {
     let subject_key = cloudwatch_subject_key(resource);
     let scope = cloudwatch_scope(resource);
@@ -522,6 +524,7 @@ where
     Ok(recommendations)
 }
 
+#[must_use]
 pub fn observation_amount(observation: &CloudWatchObservation<'_>) -> Option<u64> {
     match classified_amount_basis(observation) {
         Ok(AmountBasis::Gross { usd_micros }) => Some(usd_micros),
@@ -629,6 +632,7 @@ pub fn cloudwatch_resource_key(
     })
 }
 
+#[must_use]
 pub fn rule_id_for(check: CheckId) -> &'static [u8] {
     match check {
         CheckId::UnusedCustomMetrics => METRIC_RULE_ID,

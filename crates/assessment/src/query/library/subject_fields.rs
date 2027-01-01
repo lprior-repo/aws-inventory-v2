@@ -14,6 +14,7 @@ pub enum StateField {
     EipAssociation([&'static [&'static str]; 3]),
 }
 
+#[must_use]
 pub const fn state_field(subject: Subject) -> StateField {
     match subject {
         Subject::Instances => StateField::Text(&["State", "Name"]),

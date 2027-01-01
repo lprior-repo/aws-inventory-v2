@@ -45,6 +45,7 @@ pub struct HoodEdge {
 }
 
 impl Hood {
+    #[must_use]
     pub fn from_loaded(graph: &Graph) -> Option<Self> {
         Some(Self::for_root(graph, graph.tag_root.as_deref()?))
     }
@@ -204,6 +205,7 @@ pub struct NeighbourGroup {
 }
 
 impl ExploreGraph {
+    #[must_use]
     pub fn node_count(&self) -> usize {
         self.nodes
             .values()
@@ -212,10 +214,12 @@ impl ExploreGraph {
             .saturating_add(self.stacks.len())
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.node_count() == 0
     }
 
+    #[must_use]
     pub fn any_truncated(&self) -> bool {
         self.truncated || self.query_truncated
     }
@@ -226,6 +230,7 @@ impl ExploreGraph {
         self.tags_truncated |= hood.tags_truncated;
     }
 
+    #[must_use]
     pub fn at_limit(&self) -> bool {
         self.at_limit
     }
@@ -250,6 +255,7 @@ impl ExploreGraph {
         self.nodes.get(id).map_or("", |node| node.name.as_str())
     }
 
+    #[must_use]
     pub fn visible(&self) -> View {
         let mut nodes: Vec<ViewNode> = self
             .nodes
@@ -306,6 +312,7 @@ impl ExploreGraph {
         }
     }
 
+    #[must_use]
     pub fn legend(&self) -> Legend {
         let kinds = tally(self.nodes.values().map(|node| node.kind.as_str()))
             .into_iter()
@@ -336,6 +343,7 @@ impl ExploreGraph {
         }
     }
 
+    #[must_use]
     pub fn find(&self, query: &str) -> Vec<String> {
         let needle = query.to_lowercase();
         self.nodes
@@ -351,6 +359,7 @@ impl ExploreGraph {
             .collect()
     }
 
+    #[must_use]
     pub fn neighbours(&self, id: &str) -> Vec<NeighbourGroup> {
         let mut groups: BTreeMap<(String, bool, String), Vec<String>> = BTreeMap::new();
         for edge in &self.edges {
@@ -405,18 +414,22 @@ impl ExploreGraph {
         }
     }
 
+    #[must_use]
     pub fn trail(&self) -> &[String] {
         &self.trail
     }
 
+    #[must_use]
     pub fn contains(&self, id: &str) -> bool {
         self.stored(id)
     }
 
+    #[must_use]
     pub fn root(&self) -> Option<&str> {
         self.root.as_deref()
     }
 
+    #[must_use]
     pub fn name(&self, id: &str) -> &str {
         self.name_of(id)
     }
@@ -452,6 +465,7 @@ fn ranked(mut rows: Vec<LegendRow>) -> Vec<LegendRow> {
     rows
 }
 
+#[must_use]
 pub fn source_words(source: &str) -> &'static str {
     match source {
         "model" => "Stated by the AWS API model",

@@ -30,6 +30,7 @@ pub enum PageChargeError {
 }
 
 impl PageChargeError {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             Self::Bounds => "page exceeds storage bounds",

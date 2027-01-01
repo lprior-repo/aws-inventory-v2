@@ -12,12 +12,14 @@ pub struct CurChargeAssessment<'row, 'data> {
 }
 
 impl<'row, 'data> CurChargeAssessment<'row, 'data> {
+    #[must_use]
     pub const fn line(self) -> &'row Cur2Line<'data> {
         self.line
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(category => ensures category == self.category,))]
+    #[must_use]
     pub const fn category(self) -> ChargeCategory {
         self.category
     }
@@ -30,6 +32,7 @@ impl<'row, 'data> CurChargeAssessment<'row, 'data> {
         line.reservation_arn().is_some(),
     ),
 ))]
+#[must_use]
 pub fn classify_cur_line<'row, 'data>(
     line: &'row Cur2Line<'data>,
 ) -> CurChargeAssessment<'row, 'data> {

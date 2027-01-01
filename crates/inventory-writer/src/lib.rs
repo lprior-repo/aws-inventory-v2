@@ -76,9 +76,11 @@ impl Writer {
         };
         Ok(Self { owner, handle })
     }
+    #[must_use]
     pub fn handle(&self) -> WriterHandle {
         self.handle.clone()
     }
+    #[must_use]
     pub fn statistics(&self) -> WriterStats {
         self.handle.statistics()
     }

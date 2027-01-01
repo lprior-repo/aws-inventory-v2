@@ -104,12 +104,15 @@ impl AccountOutcome {
             report,
         })
     }
+    #[must_use]
     pub fn target(&self) -> TargetId {
         self.target
     }
+    #[must_use]
     pub fn report(&self) -> &AccountReport {
         &self.report
     }
+    #[must_use]
     pub fn into_report(self) -> AccountReport {
         self.report
     }
@@ -145,6 +148,7 @@ pub struct FleetTotals {
 }
 
 impl FleetTotals {
+    #[must_use]
     pub fn new(plan: &FleetPlan) -> Self {
         Self {
             plan: Some(*plan.fingerprint()),
@@ -197,6 +201,7 @@ impl FleetTotals {
         Ok(())
     }
 
+    #[must_use]
     pub fn reported_accounts(&self) -> usize {
         self.reported
     }
@@ -228,6 +233,7 @@ impl FleetTotals {
         }
     }
 
+    #[must_use]
     pub fn is_complete(&self, expected: usize) -> bool {
         self.reported == expected
             && self.accounts_complete == u64::try_from(expected).unwrap_or(u64::MAX)

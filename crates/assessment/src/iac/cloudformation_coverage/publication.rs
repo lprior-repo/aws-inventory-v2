@@ -56,6 +56,7 @@ pub struct SnapshotStackListPublication {
 }
 
 impl SnapshotStackListPublication {
+    #[must_use]
     pub fn new(region: Region) -> Self {
         Self {
             region,
@@ -77,6 +78,7 @@ impl SnapshotStackListPublication {
         }
     }
 
+    #[must_use]
     pub fn coverage(&self) -> StackCoverage<'_> {
         let region = &self.region;
         match self.snapshot.as_ref() {
@@ -111,10 +113,12 @@ impl SnapshotStackListPublication {
         self.snapshot.iter().flat_map(|snapshot| snapshot.stacks())
     }
 
+    #[must_use]
     pub fn snapshot(&self) -> Option<&CloudFormationSnapshotPageSet> {
         self.snapshot.as_ref()
     }
 
+    #[must_use]
     pub fn failure(&self) -> Option<&CloudFormationIngestError> {
         self.failure.as_ref()
     }

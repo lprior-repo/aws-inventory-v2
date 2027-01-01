@@ -470,6 +470,7 @@ pub fn group_application_facets(
     })
 }
 
+#[must_use]
 pub fn aws_snapshot(
     observations: &[TagObservation],
     scopes: &BTreeMap<String, ScopeOutcome>,
@@ -626,6 +627,7 @@ pub fn group_aws_applications(
     group_application_facets(aws_snapshot(observations, scopes), application_tag_key)
 }
 
+#[must_use]
 pub fn tags_from_json(
     provider: CloudProvider,
     raw: Option<&Value>,

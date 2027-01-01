@@ -25,6 +25,7 @@ verus! {
 #[cfg_attr(flux, flux::sig(fn(status: SectionStatus) -> bool[status == SectionStatus::Complete]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(value => ensures value == section_is_complete(status)))]
+#[must_use]
 pub fn section_is_complete_runtime(status: SectionStatus) -> bool {
     matches!(status, SectionStatus::Complete)
 }
@@ -32,6 +33,7 @@ pub fn section_is_complete_runtime(status: SectionStatus) -> bool {
 #[cfg_attr(flux, flux::sig(fn(status: SectionStatus) -> bool[status == SectionStatus::Unavailable]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(value => ensures value == section_is_unavailable(status)))]
+#[must_use]
 pub fn section_is_unavailable_runtime(status: SectionStatus) -> bool {
     matches!(status, SectionStatus::Unavailable)
 }

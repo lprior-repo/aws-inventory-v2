@@ -5,6 +5,7 @@ use super::model::ExploreGraph;
 use super::{Hood, HoodNode, Merge, PAGE_SIZE, PageRequest};
 
 impl ExploreGraph {
+    #[must_use]
     pub fn held(&self) -> usize {
         self.nodes.len()
     }
@@ -18,10 +19,12 @@ impl ExploreGraph {
             .len()
     }
 
+    #[must_use]
     pub fn held_full(&self) -> bool {
         self.held() >= MAX_HELD
     }
 
+    #[must_use]
     pub fn page_refused(&self, stack_id: &str) -> bool {
         let Some(stack) = self.stacks.get(stack_id) else {
             return false;
@@ -30,6 +33,7 @@ impl ExploreGraph {
         stack.members.is_empty() && more && self.held_full()
     }
 
+    #[must_use]
     pub fn next_page(&self, stack_id: &str) -> Option<PageRequest> {
         let stack = self.stacks.get(stack_id)?;
         let total = stack.total?;

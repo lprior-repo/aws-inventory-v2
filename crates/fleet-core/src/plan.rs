@@ -30,6 +30,7 @@ pub struct TargetSpec {
 pub struct TargetId(u32);
 
 impl TargetId {
+    #[must_use]
     pub fn ordinal(self) -> u32 {
         self.0
     }
@@ -43,27 +44,35 @@ pub struct Target {
 }
 
 impl Target {
+    #[must_use]
     pub fn id(&self) -> TargetId {
         self.id
     }
+    #[must_use]
     pub fn account(&self) -> &str {
         &self.spec.account
     }
+    #[must_use]
     pub fn account_number(&self) -> u64 {
         self.number
     }
+    #[must_use]
     pub fn home_region(&self) -> &str {
         &self.spec.home_region
     }
+    #[must_use]
     pub fn partition(&self) -> Partition {
         self.spec.partition
     }
+    #[must_use]
     pub fn regions(&self) -> Option<&[String]> {
         self.spec.regions.as_deref()
     }
+    #[must_use]
     pub fn credentials(&self) -> &CredentialSpec {
         &self.spec.credentials
     }
+    #[must_use]
     pub fn spec(&self) -> &TargetSpec {
         &self.spec
     }
@@ -136,21 +145,27 @@ impl FleetPlan {
         })
     }
 
+    #[must_use]
     pub fn targets(&self) -> &[Target] {
         &self.targets
     }
+    #[must_use]
     pub fn services(&self) -> &[String] {
         &self.services
     }
+    #[must_use]
     pub fn budget(&self) -> &Budget {
         &self.budget
     }
+    #[must_use]
     pub fn fingerprint(&self) -> &[u8; 32] {
         &self.fingerprint
     }
+    #[must_use]
     pub fn fingerprint_hex(&self) -> String {
         blake3::Hash::from(self.fingerprint).to_hex().to_string()
     }
+    #[must_use]
     pub fn target(&self, id: TargetId) -> Option<&Target> {
         usize::try_from(id.0)
             .ok()
@@ -161,9 +176,11 @@ impl FleetPlan {
             .iter()
             .filter(move |target| shard.contains(target))
     }
+    #[must_use]
     pub fn selected_count(&self, shard: Shard) -> usize {
         self.selected(shard).count()
     }
+    #[must_use]
     pub fn spec(&self) -> PlanSpec {
         PlanSpec {
             version: bounds::PLAN_VERSION,

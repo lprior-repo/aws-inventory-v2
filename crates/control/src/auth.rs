@@ -23,6 +23,7 @@ impl fmt::Debug for AuthToken {
 }
 
 impl AuthToken {
+    #[must_use]
     pub fn generate() -> Self {
         let mut token = [0_u8; 32];
         for (out, value) in token.iter_mut().zip(

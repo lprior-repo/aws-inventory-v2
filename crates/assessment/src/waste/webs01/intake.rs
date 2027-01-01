@@ -17,6 +17,7 @@ use crate::waste::webs01::{
     classify,
 };
 
+#[must_use]
 pub fn volume_subject_key(resource: &ResourceKey) -> Vec<u8> {
     resource.id.as_str().as_bytes().to_vec()
 }
@@ -727,22 +728,27 @@ impl<'owner, 'finding> Webs01SavingsRecommendation<'finding> {
         .map_err(|_| Webs01ProjectionError::NoPricedAmount)
     }
 
+    #[must_use]
     pub fn amount(&self) -> Option<SavingsAmount<'_>> {
         SavingsAmount::new(&self.amount).ok()
     }
 
+    #[must_use]
     pub fn currency(&self) -> CurrencyCode<'static> {
         self.currency
     }
 
+    #[must_use]
     pub fn billing_period(&self) -> BillingPeriod {
         self.billing_period
     }
 
+    #[must_use]
     pub fn evidence_period(&self) -> u64 {
         self.finding.finding().period()
     }
 
+    #[must_use]
     pub fn finding_id(&self) -> crate::evidence::fact::StableId {
         self.finding.stable_id()
     }

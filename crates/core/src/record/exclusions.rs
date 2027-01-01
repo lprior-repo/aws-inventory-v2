@@ -22,10 +22,12 @@ impl MapKeyExclusion {
         })
     }
 
+    #[must_use]
     pub fn path(&self) -> &[FieldId] {
         &self.path
     }
 
+    #[must_use]
     pub fn key(&self) -> &str {
         &self.key
     }
@@ -38,6 +40,7 @@ pub struct Exclusions {
 }
 
 impl Exclusions {
+    #[must_use]
     pub fn none() -> Self {
         Self::default()
     }
@@ -58,6 +61,7 @@ impl Exclusions {
         })
     }
 
+    #[must_use]
     pub fn paths(&self) -> &[Box<[FieldId]>] {
         match &self.paths {
             Some(paths) => paths,
@@ -82,6 +86,7 @@ impl Exclusions {
         Ok(self)
     }
 
+    #[must_use]
     pub fn map_keys(&self) -> &[MapKeyExclusion] {
         match &self.map_keys {
             Some(map_keys) => map_keys,

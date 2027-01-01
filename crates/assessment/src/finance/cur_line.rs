@@ -192,6 +192,7 @@ impl<'a> CurLine<'a> {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.billing_period_model(),))]
     #[cfg_attr(inventory_verus, verifier::when_used_as_spec(billing_period_model))]
+    #[must_use]
     pub const fn billing_period(&self) -> BillingPeriod<'a> {
         self.0.period
     }
@@ -199,12 +200,14 @@ impl<'a> CurLine<'a> {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.payer_projection(),))]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.payer_projection()))]
+    #[must_use]
     pub const fn payer_account(&self) -> &'a str {
         self.0.payer_account
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.usage_account_projection(),))]
+    #[must_use]
     pub const fn usage_account(&self) -> Option<&'a str> {
         self.0.usage_account
     }
@@ -212,6 +215,7 @@ impl<'a> CurLine<'a> {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.region_projection(),))]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.region_projection()))]
+    #[must_use]
     pub const fn region(&self) -> &'a str {
         self.0.region
     }
@@ -219,6 +223,7 @@ impl<'a> CurLine<'a> {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.service_projection(),))]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.service_projection()))]
+    #[must_use]
     pub const fn service(&self) -> &'a str {
         self.0.service
     }
@@ -226,18 +231,21 @@ impl<'a> CurLine<'a> {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.usage_projection(),))]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.usage_projection()))]
+    #[must_use]
     pub const fn usage(&self) -> &'a str {
         self.0.usage
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.period_projection(),))]
+    #[must_use]
     pub const fn period(&self) -> &'a str {
         self.0.period.raw
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.amount_projection(),))]
+    #[must_use]
     pub const fn amount(&self) -> Money {
         Money::new(self.0.units, self.0.currency)
     }
@@ -245,6 +253,7 @@ impl<'a> CurLine<'a> {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.resource_projection(),))]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.resource_projection()))]
+    #[must_use]
     pub const fn resource_id(&self) -> Option<&'a str> {
         self.0.resource_id
     }
@@ -283,6 +292,7 @@ impl<'a> BillingPeriod<'a> {
         decision::period_parts(self.raw.as_bytes()) == Some((self.year, self.month))
     }
 
+    #[must_use]
     pub const fn as_str(&self) -> &'a str {
         self.raw
     }

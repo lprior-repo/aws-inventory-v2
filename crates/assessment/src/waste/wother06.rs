@@ -220,6 +220,7 @@ pub open spec fn classify_spec(id: CheckId, ev: Evidence) -> Classification {
     result.lookback_days == LOOKBACK_DAYS,
 ))]
 #[cfg_attr(flux, flux::sig(fn(id: CheckId) -> Rule))]
+#[must_use]
 pub const fn rule_for(id: CheckId) -> Rule {
     match id {
         CheckId::UnusedMqBroker => Rule {
@@ -248,6 +249,7 @@ pub const RULES: [Rule; 2] = [
     rule_for(CheckId::IdleDocumentDbCluster),
 ];
 
+#[must_use]
 pub fn cleanup_guidance(check: CheckId, evidence: &Evidence) -> Option<&'static str> {
     if evidence.protected || !matches!(classify(check, *evidence), Classification::FindingUnpriced)
     {
@@ -261,6 +263,7 @@ pub fn cleanup_guidance(check: CheckId, evidence: &Evidence) -> Option<&'static 
     }
 }
 
+#[must_use]
 pub const fn rules() -> &'static [Rule; 2] {
     &RULES
 }
@@ -353,6 +356,7 @@ fn signal_matches_for_check(rule: Rule, ev: Evidence) -> bool {
     result == classify_spec(id, ev),
 ))]
 #[cfg_attr(flux, flux::sig(fn(id: CheckId, ev: Evidence) -> Classification))]
+#[must_use]
 pub fn classify(id: CheckId, ev: Evidence) -> Classification {
     let rule = rule_for(id);
     #[cfg(all(inventory_verus, not(flux)))]
@@ -379,16 +383,19 @@ pub fn classify(id: CheckId, ev: Evidence) -> Classification {
     }
 }
 impl Classification {
+    #[must_use]
     pub const fn is_unpriced_finding(self) -> bool {
         matches!(self, Classification::FindingUnpriced)
     }
 
+    #[must_use]
     pub const fn is_not_assessed(self) -> bool {
         matches!(self, Classification::NotAssessed(_))
     }
 }
 
 impl CheckId {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::UnusedMqBroker => "wother06.unused_mq_broker",
@@ -396,6 +403,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn eligible_kinds(self) -> &'static [&'static str] {
         match self {
             Self::UnusedMqBroker => &["AWS::AmazonMQ::Broker"],
@@ -403,6 +411,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn evidenced_signal(self) -> &'static str {
         match self {
             Self::UnusedMqBroker => "AWS/AmazonMQ CurrentConnectionsCount Maximum (Count)",

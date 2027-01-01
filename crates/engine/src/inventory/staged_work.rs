@@ -43,6 +43,7 @@ pub struct StagedWork {
 }
 
 impl StagedWork {
+    #[must_use]
     pub fn new(account: AccountId, sweep: SweepId, limits: StageLimits) -> Self {
         Self {
             account,
@@ -138,6 +139,7 @@ pub struct PreparedStage<'a> {
 }
 
 impl PreparedStage<'_> {
+    #[must_use]
     pub fn item(&self) -> &WorkCommit {
         &self.item
     }

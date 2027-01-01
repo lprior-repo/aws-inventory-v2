@@ -98,6 +98,7 @@ pub struct PublishedReport {
 }
 
 impl PublishedReport {
+    #[must_use]
     pub fn file_name(&self) -> &str {
         &self.file_name
     }
@@ -689,6 +690,7 @@ fn publish_handle_relative(
 ) -> Result<FileIdentity, DeliveryError> {
     Err(DeliveryError::Path(PathError::UnsupportedPlatform))
 }
+#[must_use]
 pub fn entry_name_valid(name: &str) -> bool {
     !is_absolute_path(name)
         && !name.contains(['/', '\\'])

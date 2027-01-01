@@ -38,6 +38,7 @@ pub(super) fn workload_matches_check(check: CheckId, kind: WorkloadKind) -> bool
 }
 impl WorkloadKind {
     #[cfg_attr(flux, flux::sig(fn(kind: WorkloadKind[@kind_code]) -> &str))]
+    #[must_use]
     pub const fn indexed(self) -> &'static str {
         match self {
             Self::ServerlessCluster => "AWS::RDS::DBCluster",

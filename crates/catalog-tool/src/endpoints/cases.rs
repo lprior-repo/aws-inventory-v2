@@ -50,30 +50,38 @@ pub struct CaseFailure {
 }
 
 impl CaseFailure {
+    #[must_use]
     pub fn index(&self) -> usize {
         self.index
     }
+    #[must_use]
     pub fn reason(&self) -> &str {
         &self.reason
     }
 }
 
 impl<'a> CaseRun<'a> {
+    #[must_use]
     pub fn in_scope(&self) -> usize {
         self.in_scope
     }
+    #[must_use]
     pub fn passed(&self) -> usize {
         self.passed
     }
+    #[must_use]
     pub fn failed(&self) -> usize {
         self.failed
     }
+    #[must_use]
     pub fn skipped(&self) -> &BTreeMap<SkipReason, usize> {
         &self.skipped
     }
+    #[must_use]
     pub fn unsupported(&self) -> &[UnsupportedCase] {
         &self.unsupported
     }
+    #[must_use]
     pub fn failures(&self) -> &[CaseFailure] {
         &self.failures
     }

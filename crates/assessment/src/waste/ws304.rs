@@ -12,6 +12,7 @@ pub enum CheckId {
 }
 
 impl CheckId {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::ColdIaObjects => "s3.cold_ia_objects",
@@ -187,6 +188,7 @@ pub const MAX_WS304_OBJECTS: usize = 512;
 pub const REQUIRED_ACCESS_LOG_DAYS: u8 = 90;
 pub const COLD_IA_MINIMUM_AGE_DAYS: u32 = 30;
 
+#[must_use]
 pub const fn row_for(check: CheckId) -> PolicyRow {
     match check {
         CheckId::ColdIaObjects => COLD_IA_ROW,
@@ -1132,6 +1134,7 @@ fn assess_archive(evidence: ObjectEvidence) -> CheckResult {
         && evidence.minimum_duration_days == Some(90u32)
         ==> result.disposition == Disposition::NoFinding(NoFindingReason::PredicateFalse)),
 ))]
+#[must_use]
 pub fn evaluate_check(check: CheckId, evidence: ObjectEvidence) -> CheckResult {
     match check {
         CheckId::ColdIaObjects => assess_cold_ia(evidence),

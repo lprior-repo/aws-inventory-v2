@@ -38,6 +38,7 @@ impl EncodeError {
         Self::Invalid(message.into())
     }
 
+    #[must_use]
     pub fn shape(shape: &ShapeIr) -> Self {
         Self::Invalid(shape.name.to_string())
     }
@@ -46,6 +47,7 @@ impl EncodeError {
         Self::Invalid(format!("missing required field {}", member.name))
     }
 
+    #[must_use]
     pub fn into_service_error(self) -> SdkServiceError {
         match self {
             Self::Invalid(message) => SdkServiceError::invalid_input(message),

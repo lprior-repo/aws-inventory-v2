@@ -60,6 +60,7 @@ impl<'a> EndpointEvidenceSet<'a> {
 }
 
 impl<'a> EndpointEvidence<'a> {
+    #[must_use]
     pub fn unknown_context(observation: &'a Observation) -> Self {
         Self {
             observation,

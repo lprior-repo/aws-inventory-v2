@@ -63,15 +63,18 @@ impl ResourceEmissions {
         })
     }
 
+    #[must_use]
     pub fn primary(&self) -> &ResourceEmissionPlan {
         &self.primary
     }
     pub fn iter(&self) -> impl Iterator<Item = &ResourceEmissionPlan> {
         std::iter::once(&self.primary).chain(self.additional.iter())
     }
+    #[must_use]
     pub fn len(&self) -> usize {
         self.additional.len().saturating_add(1)
     }
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         false
     }

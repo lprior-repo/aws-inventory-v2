@@ -82,18 +82,21 @@ verus! {
 impl<'declaration, 'source, D> SourceLinkedDeclaration<'declaration, 'source, D> {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.payload().0,))]
+    #[must_use]
     pub fn declaration(&self) -> &'declaration D {
         self.declaration
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.payload().1,))]
+    #[must_use]
     pub fn source(&self) -> SourceKey<'source> {
         self.source
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.payload().2,))]
+    #[must_use]
     pub fn kind(&self) -> SourceKind {
         self.kind
     }

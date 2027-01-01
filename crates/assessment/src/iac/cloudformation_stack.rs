@@ -40,6 +40,7 @@ impl StackId {
     }
 
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result@ == self.text(),))]
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -210,12 +211,14 @@ pub struct StackEvidence {
 impl StackEvidence {
     #[cfg_attr(flux, flux::sig(fn(&Self) -> CapturedField[0]))]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.fields().0,))]
+    #[must_use]
     pub fn stack_id(&self) -> CapturedField {
         self.stack_id
     }
 
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.fields().1,))]
     #[cfg_attr(flux, flux::sig(fn(&Self) -> CapturedField[0]))]
+    #[must_use]
     pub fn status(&self) -> CapturedField {
         self.status
     }
@@ -259,21 +262,25 @@ impl<R> StackRecord<R> {
 
 impl StackRecord {
     #[cfg_attr(flux, flux::sig(fn(&Self) -> &StackId))]
+    #[must_use]
     pub fn stack_id(&self) -> &StackId {
         &self.stack_id
     }
 
     #[cfg_attr(flux, flux::sig(fn(&Self) -> &Region))]
+    #[must_use]
     pub fn region(&self) -> &Region {
         &self.region
     }
 
     #[cfg_attr(flux, flux::sig(fn(&Self) -> &StackStatus))]
+    #[must_use]
     pub fn status(&self) -> &StackStatus {
         &self.status
     }
 
     #[cfg_attr(flux, flux::sig(fn(&Self) -> &StackEvidence))]
+    #[must_use]
     pub fn evidence(&self) -> &StackEvidence {
         &self.evidence
     }
@@ -342,10 +349,12 @@ impl StackListPage {
         (self.records, self.next_token)
     }
 
+    #[must_use]
     pub fn records(&self) -> &[StackRecord] {
         &self.records
     }
 
+    #[must_use]
     pub fn next_token(&self) -> Option<&str> {
         self.next_token.as_deref()
     }

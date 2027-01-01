@@ -5,6 +5,7 @@ use std::collections::TryReserveError;
 pub struct PlanId(pub(super) u32);
 
 impl PlanId {
+    #[must_use]
     pub fn ordinal(self) -> u32 {
         self.0
     }
@@ -24,6 +25,7 @@ impl PlanId {
 pub struct StageId(pub(super) u32);
 
 impl StageId {
+    #[must_use]
     pub fn ordinal(self) -> u32 {
         self.0
     }
@@ -105,26 +107,32 @@ pub struct ExecutionStage<'a> {
 }
 
 impl<'a> ExecutionStage<'a> {
+    #[must_use]
     pub fn id(&self) -> StageId {
         self.id
     }
 
+    #[must_use]
     pub fn plan_id(&self) -> PlanId {
         self.plan
     }
 
+    #[must_use]
     pub fn branch(&self) -> Option<&'a ExecutionBranch> {
         self.branch
     }
 
+    #[must_use]
     pub fn scope(&self) -> PlanScope {
         self.scope
     }
 
+    #[must_use]
     pub fn depth(&self) -> u16 {
         self.depth
     }
 
+    #[must_use]
     pub fn requires_parent(&self) -> bool {
         self.dependent
     }

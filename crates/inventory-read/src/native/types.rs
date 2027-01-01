@@ -100,6 +100,7 @@ impl NativeFilter {
         Ok(())
     }
 
+    #[must_use]
     pub fn permits_key(&self, key: &ResourceKey) -> bool {
         self.account
             .as_ref()

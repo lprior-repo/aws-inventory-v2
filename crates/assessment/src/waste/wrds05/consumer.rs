@@ -108,6 +108,7 @@ impl DbObservation {
         })
     }
 
+    #[must_use]
     pub fn for_deployed_resource(
         resource: &ResourceKey,
         check: CheckId,
@@ -123,6 +124,7 @@ impl DbObservation {
         }
     }
 
+    #[must_use]
     pub const fn evidence_reference(&self) -> EvidenceReference {
         self.reference
     }
@@ -211,42 +213,55 @@ impl RateAuthority {
             && effective_interval_matches
     }
 
+    #[must_use]
     pub const fn source_sha256(self) -> [u8; 32] {
         self.source_sha256
     }
+    #[must_use]
     pub const fn source_date(self) -> PriceDate {
         self.source_date
     }
+    #[must_use]
     pub const fn rate_date(self) -> PriceDate {
         self.rate_date
     }
+    #[must_use]
     pub const fn quoted_at(self) -> PriceDate {
         self.quoted_at
     }
+    #[must_use]
     pub const fn region_sha256(self) -> [u8; 32] {
         self.region_sha256
     }
+    #[must_use]
     pub const fn sku_sha256(self) -> [u8; 32] {
         self.sku_sha256
     }
+    #[must_use]
     pub const fn dimension_sha256(self) -> [u8; 32] {
         self.dimension_sha256
     }
+    #[must_use]
     pub const fn offer_term_sha256(self) -> [u8; 32] {
         self.offer_term_sha256
     }
+    #[must_use]
     pub const fn rate_identity_sha256(self) -> [u8; 32] {
         self.rate_identity_sha256
     }
+    #[must_use]
     pub const fn effective_start(self) -> PriceDate {
         self.effective_start
     }
+    #[must_use]
     pub const fn effective_end(self) -> Option<PriceDate> {
         self.effective_end
     }
+    #[must_use]
     pub const fn currency(self) -> Currency {
         self.currency
     }
+    #[must_use]
     pub const fn unit(self) -> Unit {
         self.unit
     }
@@ -356,6 +371,7 @@ fn resolve_component_rate(
 }
 
 impl Rates {
+    #[must_use]
     pub fn from_price_index(
         index: &PriceIndex,
         throughput: Option<RateSpecification<'_>>,

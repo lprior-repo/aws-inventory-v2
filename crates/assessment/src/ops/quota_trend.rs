@@ -149,6 +149,7 @@ verus! {
     valid_samples(samples@),
     ensures summarizes(samples@, result),
 ))]
+#[must_use]
 pub fn summarize_quota_trend(samples: &[Option<QuotaQuantity>]) -> Option<QuotaTrend> {
     let mut endpoints = None;
     let mut minimum = None;

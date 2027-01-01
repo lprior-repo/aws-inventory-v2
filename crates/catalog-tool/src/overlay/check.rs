@@ -111,18 +111,23 @@ pub struct Violation {
 }
 
 impl Violation {
+    #[must_use]
     pub fn service(&self) -> &str {
         &self.service
     }
+    #[must_use]
     pub fn operation(&self) -> &str {
         &self.operation
     }
+    #[must_use]
     pub fn key(&self) -> &str {
         &self.key
     }
+    #[must_use]
     pub fn value(&self) -> &str {
         &self.value
     }
+    #[must_use]
     pub fn rule(&self) -> ViolationRule {
         self.rule
     }
@@ -138,19 +143,24 @@ pub struct CallableOperation {
 }
 
 impl CallableOperation {
+    #[must_use]
     pub fn origin(&self) -> super::Origin {
         self.origin
     }
 
+    #[must_use]
     pub fn service(&self) -> &str {
         &self.service
     }
+    #[must_use]
     pub fn operation(&self) -> &str {
         &self.operation
     }
+    #[must_use]
     pub fn class(&self) -> EffectiveClass {
         self.class
     }
+    #[must_use]
     pub fn plan(&self) -> &super::OperationOverlay {
         &self.plan
     }
@@ -176,10 +186,12 @@ pub struct ReviewedDecision {
 }
 
 impl ReviewedDecision {
+    #[must_use]
     pub fn operation(&self) -> &str {
         &self.operation
     }
 
+    #[must_use]
     pub fn disposition(&self) -> &ReviewDisposition {
         &self.disposition
     }
@@ -196,26 +208,32 @@ pub struct ReviewedService {
 }
 
 impl ReviewedService {
+    #[must_use]
     pub fn evidence(&self) -> &ReviewEvidence {
         &self.evidence
     }
 
+    #[must_use]
     pub fn service(&self) -> &str {
         &self.service
     }
 
+    #[must_use]
     pub fn reviewer(&self) -> &str {
         &self.reviewer
     }
 
+    #[must_use]
     pub fn reviewed(&self) -> &str {
         &self.reviewed
     }
 
+    #[must_use]
     pub fn callable(&self) -> &[CallableOperation] {
         &self.callable
     }
 
+    #[must_use]
     pub fn decisions(&self) -> &[ReviewedDecision] {
         &self.decisions
     }
@@ -228,9 +246,11 @@ pub struct CheckedOverlays {
 }
 
 impl CheckedOverlays {
+    #[must_use]
     pub fn services(&self) -> &[ReviewedService] {
         &self.services
     }
+    #[must_use]
     pub fn report(&self) -> &str {
         &self.report
     }

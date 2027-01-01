@@ -265,6 +265,7 @@ impl CheckId {
     ];
 
     #[cfg(all(not(inventory_verus), not(flux)))]
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::VaultLockExcludedCleanup => "backup.vault_lock_cleanup_excluded",
@@ -277,6 +278,7 @@ impl CheckId {
         inventory_verus,
         verus_spec(result => ensures result == eligible_kind_spec(self),)
     )]
+    #[must_use]
     pub fn eligible_kind(self) -> BackupKind {
         match self {
             Self::VaultLockExcludedCleanup => BackupKind::RecoveryPoint,
@@ -810,6 +812,7 @@ fn rate_matches_fields_exec(
     verus_spec(result => ensures result == rate_matches_evidence_spec(rate, evidence),)
 )]
 #[cfg_attr(flux, flux::sig(fn(rate: ScopedMonthlyRate, evidence: BackupEvidence) -> bool))]
+#[must_use]
 pub fn rate_matches_evidence(rate: ScopedMonthlyRate<'_>, evidence: BackupEvidence<'_>) -> bool {
     match (evidence.dependency_scope, evidence.observation_interval) {
         (Some(scope), Some(interval)) => rate_matches_fields_exec(rate, scope, interval),
@@ -823,6 +826,7 @@ pub fn rate_matches_evidence(rate: ScopedMonthlyRate<'_>, evidence: BackupEviden
     verus_spec(result => ensures result == interval_covers_spec(interval, lookback_days),)
 )]
 #[cfg_attr(flux, flux::sig(fn(interval: ObservationInterval, lookback_days: i128) -> bool))]
+#[must_use]
 pub fn observation_interval_covers(interval: ObservationInterval, lookback_days: i128) -> bool {
     if lookback_days <= 0 || lookback_days > 106_751_991_167 {
         return false;
@@ -840,6 +844,7 @@ pub fn observation_interval_covers(interval: ObservationInterval, lookback_days:
     verus_spec(result => ensures result == threshold_spec(monthly_cost, threshold),)
 )]
 #[cfg_attr(flux, flux::sig(fn(monthly_cost: i128, threshold: i128) -> Classification[if monthly_cost > 0 && monthly_cost >= threshold { 0 } else { 1 }, if monthly_cost > 0 && monthly_cost >= threshold { monthly_cost } else { 0 }]))]
+#[must_use]
 pub fn classify_threshold(monthly_cost: i128, threshold: i128) -> Classification {
     if meets_threshold(monthly_cost, threshold) {
         Classification::Priced {
@@ -923,6 +928,7 @@ verus_spec(result => ensures
             result == Classification::BelowThreshold
         }),
 ))]
+#[must_use]
 pub fn classify(
     check: CheckId,
     evidence: BackupEvidence<'_>,
@@ -1151,6 +1157,7 @@ pub fn classify(
     inventory_verus,
     verus_spec(result => ensures result == priced_spec(outcome),)
 )]
+#[must_use]
 pub fn priced_classification(outcome: Classification) -> Option<i128> {
     match outcome {
         Classification::Priced { monthly_savings } => Some(monthly_savings),
@@ -1215,6 +1222,7 @@ pub const ORPHANED_CLUSTER_POLICY: BackupPolicy = BackupPolicy {
 pub const POLICY_TABLE: [&BackupPolicy; 2] = [&VAULT_LOCK_POLICY, &ORPHANED_CLUSTER_POLICY];
 
 #[cfg(all(not(inventory_verus), not(flux)))]
+#[must_use]
 pub const fn policy(check: CheckId) -> &'static BackupPolicy {
     match check {
         CheckId::VaultLockExcludedCleanup => &VAULT_LOCK_POLICY,
@@ -1327,6 +1335,7 @@ fn assess_one(
 }
 
 #[cfg(all(not(inventory_verus), not(flux)))]
+#[must_use]
 pub fn assess(evidence: BackupEvidence<'_>, threshold: i128, lookback_days: i128) -> Assessment {
     Assessment {
         resource: None,
@@ -1348,6 +1357,7 @@ pub fn assess(evidence: BackupEvidence<'_>, threshold: i128, lookback_days: i128
 }
 
 #[cfg(all(not(inventory_verus), not(flux)))]
+#[must_use]
 pub fn priced_component(finding: &Finding) -> Option<i128> {
     priced_classification(finding.outcome)
 }

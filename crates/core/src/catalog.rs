@@ -136,6 +136,7 @@ impl<'a> Catalog<'a> {
         Ok(None)
     }
 
+    #[must_use]
     pub fn field_registry_digest(self) -> [u8; 32] {
         let mut hash = blake3::Hasher::new_derive_key("aws-inventory catalog field registry v1");
         hash.update(blake3::hash(self.field_offsets).as_bytes());

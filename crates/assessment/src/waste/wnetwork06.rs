@@ -106,6 +106,7 @@ fn hourly_quote_applies(id: PolicyId) -> bool {
     matches!(id, PolicyId::UnreferencedResolverEndpoint)
 }
 
+#[must_use]
 pub fn assess(observation: &NetworkObservation) -> Assessment {
     let preliminary = evaluate(observation.policy_id, observation.evidence, None);
     if preliminary.decision == Decision::Match
@@ -157,6 +158,7 @@ mod tests {
     }
 }
 
+#[must_use]
 pub fn assess_many(observations: &[NetworkObservation]) -> Vec<Assessment> {
     let mut grouped: BTreeMap<(u8, u8, u64), (NetworkObservation, bool)> = BTreeMap::new();
     for observation in observations {

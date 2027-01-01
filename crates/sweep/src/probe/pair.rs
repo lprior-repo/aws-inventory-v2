@@ -51,6 +51,7 @@ impl<'a, 'catalog> ProbeSession<'a, 'catalog> {
         })
     }
 
+    #[must_use]
     pub fn for_branches(
         mut self,
         parent: Option<&'a ExecutionBranch>,
@@ -61,6 +62,7 @@ impl<'a, 'catalog> ProbeSession<'a, 'catalog> {
         self
     }
 
+    #[must_use]
     pub fn is_bound_child(&self, child: &CallablePlan<'_>) -> bool {
         validate_child(&self.probe, self.parent_branch, self.child_branch, child).is_ok()
     }

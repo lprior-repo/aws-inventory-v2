@@ -13,6 +13,7 @@ pub enum CheckId {
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             Self::IdleEksNodeGroup => "wcontainers01.idle_eks_node_group",
@@ -108,6 +109,7 @@ pub const LOOKBACK_HOURS: i128 = 720;
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (desired_nodes > 0 && max_non_system_pods_in_window == 0)))]
 #[cfg_attr(flux, flux::sig(fn(desired_nodes: i128, max_non_system_pods_in_window: i128) -> bool{v: v == (desired_nodes > 0 && max_non_system_pods_in_window == 0)}))]
+#[must_use]
 pub const fn idle_node_group_has_no_workload(
     desired_nodes: i128,
     max_non_system_pods_in_window: i128,
@@ -118,6 +120,7 @@ pub const fn idle_node_group_has_no_workload(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (requested_cpu_millicores > 0 && p95_cpu_millicores >= 0 && p95_cpu_millicores <= requested_cpu_millicores / 5)))]
 #[cfg_attr(flux, flux::sig(fn(requested_cpu_millicores: i128, p95_cpu_millicores: i128) -> bool[requested_cpu_millicores > 0 && p95_cpu_millicores >= 0 && p95_cpu_millicores <= requested_cpu_millicores / 5]))]
+#[must_use]
 pub const fn requested_cpu_is_underutilized(
     requested_cpu_millicores: i128,
     p95_cpu_millicores: i128,
@@ -130,6 +133,7 @@ pub const fn requested_cpu_is_underutilized(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (low_cpu_check && headroom_excluded && underutilized)))]
 #[cfg_attr(flux, flux::sig(fn(low_cpu_check: bool, headroom_excluded: bool, underutilized: bool) -> bool[low_cpu_check && headroom_excluded && underutilized]))]
+#[must_use]
 pub const fn cpu_headroom_exclusion_applies(
     low_cpu_check: bool,
     headroom_excluded: bool,
@@ -141,6 +145,7 @@ pub const fn cpu_headroom_exclusion_applies(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (hours == 720)))]
 #[cfg_attr(flux, flux::sig(fn(hours: i128) -> bool[hours == 720]))]
+#[must_use]
 pub fn lookback_hours_valid(hours: i128) -> bool {
     hours == 720
 }
@@ -209,6 +214,7 @@ verus! {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, ev, _threshold)))]
+#[must_use]
 pub fn classify(check: CheckId, ev: ContainersEvidence, _threshold: i128) -> Classification {
     let Some(subject_kind) = ev.subject_kind else {
         return Classification::NotAssessed(NotAssessedReason::MissingSubjectKind);

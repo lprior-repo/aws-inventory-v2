@@ -39,6 +39,7 @@ impl<'a> Counts<'a> {
         Ok(counts)
     }
 
+    #[must_use]
     pub fn get(&self, name: &str) -> Option<usize> {
         if FIELDS.contains(&name) {
             Some(self.count(name))

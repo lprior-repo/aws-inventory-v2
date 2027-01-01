@@ -27,6 +27,7 @@ pub struct Item<'a> {
     pub tags: Option<(TagCoverage, &'a [(&'a str, &'a str)])>,
 }
 
+#[must_use]
 pub const fn plain(id: &str, padding: usize) -> Item<'_> {
     Item {
         id,
@@ -35,6 +36,7 @@ pub const fn plain(id: &str, padding: usize) -> Item<'_> {
     }
 }
 
+#[must_use]
 pub const fn bare(id: &str, padding: usize) -> Item<'_> {
     Item {
         id,
@@ -43,6 +45,7 @@ pub const fn bare(id: &str, padding: usize) -> Item<'_> {
     }
 }
 
+#[must_use]
 pub const fn tagged<'a>(
     id: &'a str,
     padding: usize,

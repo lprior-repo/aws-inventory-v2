@@ -276,6 +276,7 @@ impl PgStore {
 }
 
 impl StoreError {
+    #[must_use]
     pub fn is_retryable_transaction_abort(&self) -> bool {
         let Self::Postgres(sqlx::Error::Database(error)) = self else {
             return false;

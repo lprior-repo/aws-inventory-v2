@@ -26,6 +26,7 @@ pub enum FieldIdentity<'a> {
 }
 
 impl<'a> FieldIdentity<'a> {
+    #[must_use]
     pub fn as_str(self) -> &'a str {
         match self {
             Self::Tags => TAGS_FIELD,
@@ -227,6 +228,7 @@ pub enum AbsenceDecision {
     Unknown(AbsenceReason),
 }
 
+#[must_use]
 pub fn classify_item_absence(
     resource: &ResourceKey,
     expected_scope: &ScopeKey,
@@ -263,6 +265,7 @@ pub fn classify_item_absence(
     AbsenceDecision::Permit
 }
 
+#[must_use]
 pub fn classify_absence(query: AbsenceQuery<'_, '_, '_>) -> AbsenceDecision {
     let AbsenceQuery {
         eligibility,

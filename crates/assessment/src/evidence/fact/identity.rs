@@ -13,6 +13,7 @@ fact_codes! {
 pub struct StableId([u8; STABLE_ID_BYTES]);
 
 impl StableId {
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8; STABLE_ID_BYTES] {
         &self.0
     }
@@ -26,10 +27,12 @@ pub struct ObservationKey {
 }
 
 impl ObservationKey {
+    #[must_use]
     pub fn stable_id(&self) -> StableId {
         StableId(self.stable_id)
     }
 
+    #[must_use]
     pub fn period(&self) -> u64 {
         self.period
     }
@@ -55,6 +58,7 @@ verus! {
 #[cfg_attr(inventory_verus, verus_spec(equal => ensures
     equal == (observation_key_fields(left) == observation_key_fields(right)),
 ))]
+#[must_use]
 pub fn observation_keys_match(left: ObservationKey, right: ObservationKey) -> bool {
     observation_key_eq(
         same_bytes(&left.stable_id, &right.stable_id),
@@ -79,6 +83,7 @@ pub struct ScopeId {
 }
 
 impl ScopeId {
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         prefix(&self.bytes, usize::from(self.len))
     }
@@ -99,6 +104,7 @@ pub struct EvidenceContext {
 }
 
 impl EvidenceContext {
+    #[must_use]
     pub fn unknown_scope(eligibility: Eligibility) -> Self {
         Self {
             eligibility,
@@ -117,10 +123,12 @@ impl EvidenceContext {
 pub struct EvidenceReference([u8; STABLE_ID_BYTES]);
 
 impl EvidenceReference {
+    #[must_use]
     pub fn from_bytes(bytes: [u8; STABLE_ID_BYTES]) -> Self {
         Self(bytes)
     }
 
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8; STABLE_ID_BYTES] {
         &self.0
     }
@@ -137,20 +145,24 @@ pub struct EvidenceProvenance {
 
 impl EvidenceProvenance {
     #[cfg_attr(inventory_verus, verus_spec(source => ensures source@ == self.source_model(),))]
+    #[must_use]
     pub fn source(&self) -> &[u8] {
         prefix(&self.source, usize::from(self.source_len))
     }
 
+    #[must_use]
     pub fn evidence_reference(&self) -> EvidenceReference {
         self.evidence_reference
     }
 
     #[cfg_attr(inventory_verus, verus_spec(context => ensures *context == self.context_model(),))]
+    #[must_use]
     pub fn context(&self) -> &EvidenceContext {
         &self.observation.0.context
     }
 
     #[cfg_attr(inventory_verus, verus_spec(result => ensures *result == self.observation_model(),))]
+    #[must_use]
     pub fn observation(&self) -> &SnapshotEnvelope {
         &self.observation
     }
@@ -288,10 +300,12 @@ envelope_accessors!(Envelope);
 envelope_accessors!(SnapshotEnvelope);
 
 impl Envelope {
+    #[must_use]
     pub fn observed_at_ms(&self) -> u64 {
         self.0.observed_at_ms
     }
 
+    #[must_use]
     pub fn amount_basis(&self) -> AmountBasis {
         self.0.amount_basis
     }
@@ -299,11 +313,13 @@ impl Envelope {
 
 impl SnapshotEnvelope {
     #[cfg_attr(inventory_verus, verus_spec(time => ensures time == self.observed_at_model(),))]
+    #[must_use]
     pub fn observed_at_ms(&self) -> u64 {
         self.0.observed_at_ms
     }
 
     #[cfg_attr(inventory_verus, verus_spec(basis => ensures basis == self.amount_basis_model(),))]
+    #[must_use]
     pub fn amount_basis(&self) -> AmountBasis {
         self.0.amount_basis
     }
@@ -386,20 +402,24 @@ verus! {
 
 impl Finding {
     #[cfg_attr(inventory_verus, verus_spec(field => ensures field@ == finding_key(*self).1,))]
+    #[must_use]
     pub fn rule_id(&self) -> &[u8] {
         prefix(&self.rule_id, usize::from(self.rule_id_len))
     }
 
     #[cfg_attr(inventory_verus, verus_spec(field => ensures field@ == finding_key(*self).2,))]
+    #[must_use]
     pub fn rule_version(&self) -> &[u8] {
         prefix(&self.rule_version, usize::from(self.rule_version_len))
     }
 
     #[cfg_attr(inventory_verus, verus_spec(field => ensures field@ == finding_key(*self).3,))]
+    #[must_use]
     pub fn subject_key(&self) -> &[u8] {
         prefix(&self.subject_key, usize::from(self.subject_key_len))
     }
 
+    #[must_use]
     pub fn evidence_source(&self) -> &[u8] {
         self.selected_provenance().source()
     }
@@ -407,34 +427,41 @@ impl Finding {
     #[cfg_attr(inventory_verus, verus_spec(selected => ensures
         *selected == self.selected_provenance_model(),
     ))]
+    #[must_use]
     pub fn selected_provenance(&self) -> &EvidenceProvenance {
         &self.provenance[0]
     }
 
+    #[must_use]
     pub fn selected_context(&self) -> EvidenceContext {
         *self.selected_provenance().context()
     }
 
     #[cfg_attr(inventory_verus, verus_spec(retained => ensures retained@ == self.provenance_model(),))]
+    #[must_use]
     pub fn provenance(&self) -> &[EvidenceProvenance] {
         prefix(&self.provenance, usize::from(self.provenance_len))
     }
 
+    #[must_use]
     pub fn stable_id(&self) -> StableId {
         StableId(self.stable_id)
     }
 
     #[cfg_attr(inventory_verus, verus_spec(period => ensures period == finding_key(*self).0,))]
+    #[must_use]
     pub fn period(&self) -> u64 {
         self.period
     }
 
     #[cfg_attr(inventory_verus, verus_spec(envelope => ensures *envelope == self.envelope_model(),))]
+    #[must_use]
     pub fn envelope(&self) -> &SnapshotEnvelope {
         &self.envelope
     }
 
     #[cfg_attr(inventory_verus, verus_spec(key => ensures key == self.observation_key_model(),))]
+    #[must_use]
     pub fn observation_key(&self) -> ObservationKey {
         ObservationKey {
             stable_id: self.identity_id,

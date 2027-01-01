@@ -27,6 +27,7 @@ pub enum Wec206Check {
 impl Wec206Check {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result@ == check_key_spec(*self)))]
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             Wec206Check::StaleLaunchTemplate => "ec2.stale_launch_template_resources",
@@ -35,6 +36,7 @@ impl Wec206Check {
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn policy(self) -> &'static Wec206Policy {
         match self {
             Self::StaleLaunchTemplate => &WEC206_STALE_LAUNCH_TEMPLATE_POLICY,
@@ -318,6 +320,7 @@ pub use specs::{
     result == stale_lt_signal_spec(age_days, total_versions),
 ))]
 #[cfg_attr(flux, flux::sig(fn(age_days: i128, total_versions: i128) -> bool[flux_core::stale_lt_signal(true, age_days, total_versions, false)]))]
+#[must_use]
 pub fn stale_lt_signal(age_days: i128, total_versions: i128) -> bool {
     #[cfg(not(inventory_verus))]
     {
@@ -350,6 +353,7 @@ fn underused_is_signal(peak_milli: i128, windows: i128) -> bool {
     result == price_or_unprice_spec(flagged, rate_micros, proven_quantity),
 ))]
 #[cfg_attr(flux, flux::sig(fn(flagged: bool, rate_micros: Option<i128>, proven_quantity: i128) -> Wec206Classification[price_or_unprice_spec(flagged, rate_micros, proven_quantity)]))]
+#[must_use]
 pub fn price_or_unprice(
     flagged: bool,
     rate_micros: Option<i128>,
@@ -382,6 +386,7 @@ pub fn price_or_unprice(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, evidence, rates),
 ))]
+#[must_use]
 pub fn classify(
     check: Wec206Check,
     evidence: Wec206Evidence,
@@ -450,6 +455,7 @@ pub fn classify(
         Wec206Rates { stale_version_monthly_micros: None,
                       underused_storage_monthly_micros: None }),
 ))]
+#[must_use]
 pub fn classify_intake(check: Wec206Check, evidence: Wec206Evidence) -> Wec206Classification {
     classify(
         check,
@@ -465,6 +471,7 @@ pub fn classify_intake(check: Wec206Check, evidence: Wec206Evidence) -> Wec206Cl
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.is_some() == priced_amount_is_some(classification),
 ))]
+#[must_use]
 pub fn priced_amount_decimal(classification: Wec206Classification) -> Option<String> {
     match classification {
         Wec206Classification::Priced { monthly_micros } if monthly_micros > 0 => {

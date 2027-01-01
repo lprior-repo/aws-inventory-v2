@@ -32,6 +32,7 @@ pub struct SourceCoverage<'source, 'data> {
 }
 
 impl<'source, 'data> SourceCoverage<'source, 'data> {
+    #[must_use]
     pub const fn new(periods: &'source [CoverageEvidence<'data>]) -> Self {
         Self { periods }
     }

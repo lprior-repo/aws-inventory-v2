@@ -20,6 +20,7 @@ pub struct Webs06Identity<'a> {
 }
 
 impl<'a> Webs06Identity<'a> {
+    #[must_use]
     pub fn new(
         check: CheckId,
         _rule_version: &'a [u8],
@@ -34,6 +35,7 @@ impl<'a> Webs06Identity<'a> {
         }
     }
 
+    #[must_use]
     pub fn matches(&self, finding: &FindingView<'_>) -> bool {
         let finding = finding.finding();
         finding.rule_id() == self.rule_id
@@ -118,6 +120,7 @@ pub fn write_amount_text(micros: u64, out: &mut String) -> Option<()> {
     Some(())
 }
 
+#[must_use]
 pub fn amount_text(micros: u64) -> Option<String> {
     let mut out = String::with_capacity(MAX_AMOUNT_TEXT_BYTES);
     write_amount_text(micros, &mut out)?;

@@ -173,6 +173,7 @@ pub enum Assessment {
 
 #[cfg(not(inventory_verus))]
 impl PolicyId {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::UnnecessaryCrossZoneNatBytes => "unnecessary_cross_zone_nat_bytes",
@@ -182,6 +183,7 @@ impl PolicyId {
 
 #[cfg(not(inventory_verus))]
 impl EvidenceSource {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::AwsVpcFlowLogs => "AWS::VPC::FlowLogs",
@@ -192,6 +194,7 @@ impl EvidenceSource {
 
 #[cfg(not(inventory_verus))]
 impl Unit {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Bytes => "bytes",
@@ -202,6 +205,7 @@ impl Unit {
 
 #[cfg(not(inventory_verus))]
 impl Currency {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Usd => "USD",
@@ -212,6 +216,7 @@ impl Currency {
 
 #[cfg(not(inventory_verus))]
 impl PriceSource {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::AwsPriceList => "AWS Price List",
@@ -222,6 +227,7 @@ impl PriceSource {
 
 #[cfg(not(inventory_verus))]
 impl Remediation {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::ReviewCrossZoneRouting => {
@@ -693,6 +699,7 @@ pub fn assess(
 
 #[cfg(not(inventory_verus))]
 impl Assessment {
+    #[must_use]
     pub const fn subject(&self) -> Option<u64> {
         match self {
             Self::Priced { finding, .. } | Self::Unpriced { finding, .. } => Some(finding.subject),
@@ -703,6 +710,7 @@ impl Assessment {
         }
     }
 
+    #[must_use]
     pub const fn priced_amount(&self) -> Option<i128> {
         match self {
             Self::Priced { price, .. } => Some(price.amount_minor),
@@ -710,6 +718,7 @@ impl Assessment {
         }
     }
 
+    #[must_use]
     pub const fn finding(&self) -> Option<&Finding> {
         match self {
             Self::Priced { finding, .. } | Self::Unpriced { finding, .. } => Some(finding),
@@ -717,6 +726,7 @@ impl Assessment {
         }
     }
 
+    #[must_use]
     pub const fn remediation(&self) -> Option<Remediation> {
         match self.finding() {
             Some(finding) => finding.remediation,

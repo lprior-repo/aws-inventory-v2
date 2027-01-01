@@ -58,6 +58,7 @@ impl ServiceKind {
         )
     }
 
+    #[must_use]
     pub fn source_kind(self) -> &'static str {
         match self {
             Self::Ec2Instance => "AWS::EC2::Instance",
@@ -122,6 +123,7 @@ pub struct ProjectedField<'a> {
 }
 
 impl ProjectedField<'_> {
+    #[must_use]
     pub fn as_text(&self) -> Option<&str> {
         match self.value {
             FieldValue::Text(value) => value,
@@ -129,6 +131,7 @@ impl ProjectedField<'_> {
         }
     }
 
+    #[must_use]
     pub fn as_integer(&self) -> Option<i64> {
         match self.value {
             FieldValue::Integer(value) => value,
@@ -182,6 +185,7 @@ pub struct ServiceViewRequest<'a> {
 }
 
 impl ServiceRow<'_> {
+    #[must_use]
     pub fn field(&self, name: &str) -> Option<&ProjectedField<'_>> {
         self.fields.iter().find(|field| field.name == name)
     }

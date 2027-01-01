@@ -1,5 +1,6 @@
 use serde_json::Value;
 
+#[must_use]
 pub fn canonical(value: &Value, ensure_ascii: bool) -> String {
     let mut out = String::new();
     write_value(&mut out, value, ensure_ascii);

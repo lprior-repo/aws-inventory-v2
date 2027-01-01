@@ -102,36 +102,44 @@ pub struct MemoryTrace {
 }
 
 impl MemoryTrace {
+    #[must_use]
     pub const fn account(&self) -> &AccountId {
         &self.account
     }
 
+    #[must_use]
     pub const fn sweep(&self) -> &SweepId {
         &self.sweep
     }
 
+    #[must_use]
     pub const fn started_at_ms(&self) -> i64 {
         self.started_at_ms
     }
 
+    #[must_use]
     pub const fn catalog_digest(&self) -> &[u8; 32] {
         &self.catalog_digest
     }
 
+    #[must_use]
     pub const fn summary(&self) -> SweepSummary {
         self.summary
     }
 
+    #[must_use]
     pub fn work(&self) -> &[WorkCommit] {
         &self.work
     }
 
+    #[must_use]
     pub fn seeds(&self) -> &[MemorySeed] {
         &self.seeds
     }
 }
 
 impl MemorySeed {
+    #[must_use]
     pub fn work(&self) -> &[WorkSpec] {
         &self.work
     }
@@ -167,6 +175,7 @@ impl MemorySweep {
         Active::start_at(&mut state, sweep, account, plan, self.limits, started_at_ms)
     }
 
+    #[must_use]
     pub const fn new(
         account: AccountId,
         registry: SchemaRegistry,

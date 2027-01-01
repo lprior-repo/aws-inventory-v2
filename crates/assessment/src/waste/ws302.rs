@@ -117,6 +117,7 @@ pub struct PolicyFindingReportProjection<'a> {
 
 #[cfg(not(inventory_verus))]
 impl<'a> PolicyFindingReportProjection<'a> {
+    #[must_use]
     pub fn rows(&self) -> &[PolicyFindingReportRow<'a>] {
         &self.rows
     }

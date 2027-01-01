@@ -68,6 +68,7 @@ pub enum SchemaError {
 }
 
 impl SnapshotSchema {
+    #[must_use]
     pub fn empty() -> Self {
         Self {
             relations: Vec::new(),
@@ -99,10 +100,12 @@ impl SnapshotSchema {
         Ok(Self { relations })
     }
 
+    #[must_use]
     pub fn relations(&self) -> &[RelationSchema] {
         &self.relations
     }
 
+    #[must_use]
     pub fn relation(&self, name: &str) -> Option<&RelationSchema> {
         self.relations
             .iter()
@@ -268,9 +271,11 @@ impl SnapshotTables {
         })
     }
 
+    #[must_use]
     pub fn schema(&self) -> &SnapshotSchema {
         self.schema.as_ref()
     }
+    #[must_use]
     pub fn tables(&self) -> &[SnapshotTable] {
         self.tables.as_ref()
     }

@@ -6,6 +6,7 @@ pub struct Exceptions {
 }
 
 impl Exceptions {
+    #[must_use]
     pub fn builtin() -> Self {
         const ENTRIES: &[(&str, &str)] = &[
             ("ACMPCA", "acm_pca"),
@@ -28,6 +29,7 @@ impl Exceptions {
         }
     }
 
+    #[must_use]
     pub fn none() -> Self {
         Self {
             entries: Vec::new(),

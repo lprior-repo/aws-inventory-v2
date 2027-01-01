@@ -95,16 +95,19 @@ impl<'a> RdsDeployment<'a> {
     }
 
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.resource))]
+    #[must_use]
     pub fn resource(&self) -> &'a ResourceKey {
         self.resource
     }
 
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.engine))]
+    #[must_use]
     pub fn engine(&self) -> &'a EngineId {
         self.engine
     }
 
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.version))]
+    #[must_use]
     pub fn version(&self) -> &'a EngineVersion {
         self.version
     }
@@ -242,6 +245,7 @@ pub struct RdsExposureReport<'resource, 'calendar> {
                     horizon_end(as_of, horizon_days),
                 ),
 ))]
+#[must_use]
 pub fn assess_rds_exposure<'resource, 'calendar>(
     resources: &'resource [RdsDeployment<'resource>],
     calendar: &'calendar [RdsMilestone],

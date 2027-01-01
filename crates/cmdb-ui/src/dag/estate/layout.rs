@@ -165,6 +165,7 @@ fn unit(key: &str) -> f64 {
 }
 
 impl EstateLayout {
+    #[must_use]
     pub fn compute(keys: &[&str], service_of: &[usize], edges: &[(usize, usize)]) -> Self {
         Self::compute_bounded(keys, keys.len(), service_of, edges)
     }
@@ -417,10 +418,12 @@ impl EstateLayout {
         f64::from(self.radii.get(node).copied().unwrap_or(DOT_RADIUS))
     }
 
+    #[must_use]
     pub fn degree(&self, node: usize) -> usize {
         self.neighbours_of(node).len()
     }
 
+    #[must_use]
     pub fn neighbours_of(&self, node: usize) -> &[usize] {
         let start = self.offsets.get(node).copied().unwrap_or(0);
         let end = self
@@ -431,14 +434,17 @@ impl EstateLayout {
         self.neighbours.get(start..end).unwrap_or_default()
     }
 
+    #[must_use]
     pub fn point(&self, node: usize) -> Option<[f32; 2]> {
         self.points.get(node).copied()
     }
 
+    #[must_use]
     pub fn radius(&self, node: usize) -> f32 {
         self.radii.get(node).copied().unwrap_or(DOT_RADIUS)
     }
 
+    #[must_use]
     pub fn points(&self) -> &[[f32; 2]] {
         &self.points
     }
@@ -456,46 +462,57 @@ impl EstateLayout {
             .map(|(edges, _)| edges)
     }
 
+    #[must_use]
     pub fn edges(&self) -> &[EstateEdge] {
         &self.edges
     }
 
+    #[must_use]
     pub fn groups(&self) -> &[Group] {
         &self.groups
     }
 
+    #[must_use]
     pub const fn node_count(&self) -> usize {
         self.points.len()
     }
 
+    #[must_use]
     pub const fn connected_groups(&self) -> usize {
         self.connected_groups
     }
 
+    #[must_use]
     pub const fn standalone(&self) -> usize {
         self.standalone
     }
 
+    #[must_use]
     pub const fn dropped_nodes(&self) -> usize {
         self.dropped_nodes
     }
 
+    #[must_use]
     pub const fn dropped_edges(&self) -> usize {
         self.dropped_edges
     }
 
+    #[must_use]
     pub const fn pair_checks(&self) -> usize {
         self.pair_checks
     }
 
+    #[must_use]
     pub const fn width(&self) -> f32 {
         self.width
     }
 
+    #[must_use]
     pub const fn height(&self) -> f32 {
         self.height
     }
 
+    #[must_use]
     pub fn hit_test(&self, x: f32, y: f32, slop: f32) -> Option<usize> {
         self.pick(x, y, slop, 0.0)
     }

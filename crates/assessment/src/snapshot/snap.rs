@@ -63,6 +63,7 @@ impl<'a> Snapshot<'a> {
         }
         Ok(())
     }
+    #[must_use]
     pub fn manifest(&self) -> SnapshotManifest<'_, 'a> {
         SnapshotManifest {
             major: SNAPSHOT_MAJOR,
@@ -75,6 +76,7 @@ impl<'a> Snapshot<'a> {
         }
     }
 
+    #[must_use]
     pub fn section(&self, kind: s01::SectionKind) -> Option<VerifiedSection<'a>> {
         self.sections
             .get(usize::from(kind.byte()))
@@ -117,6 +119,7 @@ impl<'a> Snapshot<'a> {
         }))
     }
 
+    #[must_use]
     pub fn sweep_id(&self) -> &ResourceId {
         self.sweep.identity().sweep_id()
     }

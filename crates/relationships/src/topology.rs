@@ -382,6 +382,7 @@ impl Directory {
         self.members.get(kind).map_or(&[], Vec::as_slice)
     }
 
+    #[must_use]
     pub fn pairs(&self, relation: &KindRelation) -> &[(Endpoint, Endpoint)] {
         self.relations
             .iter()

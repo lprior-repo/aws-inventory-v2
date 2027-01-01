@@ -104,19 +104,24 @@ impl Budget {
         })
     }
 
+    #[must_use]
     pub fn spec(&self) -> &BudgetSpec {
         &self.spec
     }
+    #[must_use]
     pub fn page_memory(&self) -> PageMemory {
         self.page_memory
     }
+    #[must_use]
     pub fn page_reservation_bytes(&self) -> u64 {
         self.page_reservation
     }
+    #[must_use]
     pub fn effective_page_slots(&self) -> u64 {
         self.effective_page_slots
     }
 
+    #[must_use]
     pub fn effective_account_execution_workers(&self) -> usize {
         self.account_execution_workers
     }

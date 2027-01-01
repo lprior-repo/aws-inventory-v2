@@ -65,6 +65,7 @@ pub struct DeclaredDiscountAllocations {
 }
 
 impl DeclaredDiscountAllocations {
+    #[must_use]
     pub fn outcomes(&self) -> &[DeclaredDiscountOutcome] {
         &self.outcomes
     }

@@ -317,10 +317,12 @@ pub struct PageSizeBinding {
 }
 
 impl PageSizeBinding {
+    #[must_use]
     pub fn value(&self) -> crate::record::Value {
         self.capped(None)
     }
 
+    #[must_use]
     pub fn capped(&self, cap: Option<u32>) -> crate::record::Value {
         let size = cap.map_or(self.max, |cap| self.max.min(cap));
         match self.value_type {

@@ -38,6 +38,7 @@ pub struct Report {
 }
 
 impl Report {
+    #[must_use]
     pub fn passed(&self) -> bool {
         self.unexplained_seeded == 0 && self.not_comparable_seeded == 0
     }

@@ -268,6 +268,7 @@ pub enum CheckId {
 
 impl CheckId {
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::ExpiredTemporaryClone => "rds.expired_temporary_clone",
@@ -580,6 +581,7 @@ verus! {
 #[cfg_attr(inventory_verus, verus_spec(admitted => ensures
     admitted == price_admission_admitted_spec(facts),
 ))]
+#[must_use]
 pub fn price_admission_admitted(facts: PriceAdmissionFacts) -> bool {
     facts.resource_present
         && facts.region_present
@@ -966,6 +968,7 @@ impl PriceEvidence {
         result
     }
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn source_digest(self) -> [u8; 32] {
         self.source_digest
     }
@@ -984,10 +987,12 @@ impl PriceEvidence {
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn resource_digest(self) -> [u8; 32] {
         self.resource_digest
     }
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn region_digest(self) -> [u8; 32] {
         self.region_digest
     }
@@ -995,6 +1000,7 @@ impl PriceEvidence {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result == self.scope_digest_spec(),
     ))]
+    #[must_use]
     pub fn scope_digest(self) -> [u8; 32] {
         let result = self.scope_digest;
         #[cfg(inventory_verus)]
@@ -1044,19 +1050,23 @@ impl PriceEvidence {
         result
     }
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn source_date(self) -> (u16, u8, u8) {
         self.source_date
     }
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn effective_date(self) -> (u16, u8, u8) {
         self.effective_date
     }
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn effective_at(self) -> i64 {
         self.effective_at
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn effective_until(self) -> Option<i64> {
         self.effective_until
     }
@@ -1074,18 +1084,22 @@ impl PriceEvidence {
         result
     }
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn currency(self) -> [u8; 3] {
         self.currency
     }
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn storage_type(self) -> StorageType {
         self.storage_type
     }
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn database_engine(self) -> DatabaseEngine {
         self.database_engine
     }
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn deployment(self) -> Deployment {
         self.deployment
     }
@@ -1103,10 +1117,12 @@ impl PriceEvidence {
         result
     }
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn unit(self) -> PriceUnit {
         self.unit
     }
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn usd_micros_per_unit(self) -> Option<i128> {
         self.usd_micros_per_unit
     }
@@ -1115,6 +1131,7 @@ impl PriceEvidence {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result == resource_bound_spec(self, evidence),
     ))]
+    #[must_use]
     pub fn resource_bound_to(self, evidence: RdsEvidence) -> bool {
         let result = match evidence.resource_digest {
             Some(digest) => array_equals(digest, self.resource_digest),
@@ -1134,6 +1151,7 @@ impl PriceEvidence {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result == region_bound_spec(self, evidence),
     ))]
+    #[must_use]
     pub fn region_bound_to(self, evidence: RdsEvidence) -> bool {
         let result = match evidence.region_digest {
             Some(digest) => array_equals(digest, self.region_digest),
@@ -1179,6 +1197,7 @@ impl PriceEvidence {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result == scope_bound_spec(self, evidence),
     ))]
+    #[must_use]
     pub fn exact_scope_bound_to(self, evidence: RdsEvidence) -> bool {
         match evidence.dependency_scope {
             Some(scope) => {
@@ -1205,6 +1224,7 @@ impl PriceEvidence {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result == self.effective_at_observation_spec(observed_at),
     ))]
+    #[must_use]
     pub fn effective_at_observation(self, observed_at: i64) -> bool {
         self.effective_at <= observed_at
             && match self.effective_until {
@@ -1216,6 +1236,7 @@ impl PriceEvidence {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result == quote_metadata_valid_spec(self),
     ))]
+    #[must_use]
     pub fn quote_metadata_valid(self) -> bool {
         let identity_valid = self.identity_verified_for_verus();
         let currency = self.currency_for_verus();
@@ -1701,6 +1722,7 @@ pub enum Classification {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result == classify_trusted_price_evidence_spec(evidence, price),
 ))]
+#[must_use]
 pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classification {
     match evidence.kind {
         ResourceKind::TemporaryRdsClone => {}
@@ -2486,6 +2508,7 @@ pub struct AssessmentInput {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn assess_batch(inputs: &[AssessmentInput]) -> Vec<AssessmentItem> {
     super::live_consumer::collect_bindings(
         inputs,
@@ -2536,6 +2559,7 @@ impl ConsumerAssessment {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn project_consumer(inputs: &[AssessmentInput]) -> ConsumerAssessment {
     let items = assess_batch(inputs);
     let mut publication = Vec::new();
@@ -2549,6 +2573,7 @@ pub fn project_consumer(inputs: &[AssessmentInput]) -> ConsumerAssessment {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn assess_resolved_observation(
     evidence: RdsEvidence,
     region: &Region,

@@ -9,9 +9,11 @@ pub struct VerifiedEndpoint {
 }
 
 impl VerifiedEndpoint {
+    #[must_use]
     pub fn endpoint(&self) -> &DerivedEndpoint {
         &self.service.endpoint
     }
+    #[must_use]
     pub fn exceptions(&self) -> &[EndpointException] {
         &self.service.exceptions
     }
@@ -134,9 +136,11 @@ pub struct DerivedService {
 }
 
 impl DerivedService {
+    #[must_use]
     pub fn endpoint(&self) -> &DerivedEndpoint {
         &self.endpoint
     }
+    #[must_use]
     pub fn exceptions(&self) -> &[EndpointException] {
         &self.exceptions
     }

@@ -30,6 +30,7 @@ pub enum SweepPartition {
 }
 
 impl SweepPartition {
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Aws => "aws",
@@ -162,26 +163,32 @@ impl SweepSelection {
         Ok(selection)
     }
 
+    #[must_use]
     pub fn mode(&self) -> SweepSelectionMode {
         self.mode
     }
 
+    #[must_use]
     pub fn partition(&self) -> SweepPartition {
         self.partition
     }
 
+    #[must_use]
     pub fn selected_accounts(&self) -> &[AccountId] {
         &self.selected_accounts
     }
 
+    #[must_use]
     pub fn selected_regions(&self) -> &[Region] {
         &self.selected_regions
     }
 
+    #[must_use]
     pub fn selected_services(&self) -> &[ServiceId] {
         &self.selected_services
     }
 
+    #[must_use]
     pub fn selected_operations(&self) -> &[OperationId] {
         &self.selected_operations
     }
@@ -260,22 +267,27 @@ impl SweepPlan {
         })
     }
 
+    #[must_use]
     pub fn selection(&self) -> &SweepSelection {
         &self.selection
     }
 
+    #[must_use]
     pub fn catalog_digest(&self) -> &[u8; 32] {
         &self.catalog_digest
     }
 
+    #[must_use]
     pub fn planned_count(&self) -> usize {
         self.scopes.len()
     }
 
+    #[must_use]
     pub fn authority_fingerprint(&self) -> [u8; 32] {
         self.authority_fingerprint
     }
 
+    #[must_use]
     pub fn encoded_scopes(&self) -> &[Vec<u8>] {
         &self.scopes
     }

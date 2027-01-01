@@ -41,6 +41,7 @@ impl<'a> HtmlPathSelection<'a> {
         self.graph
     }
 
+    #[must_use]
     pub fn result(&self) -> Option<&PathSearch<'a>> {
         match &self.outcome {
             SelectionOutcome::InvalidSelection(_) => None,
@@ -48,6 +49,7 @@ impl<'a> HtmlPathSelection<'a> {
         }
     }
 
+    #[must_use]
     pub fn endpoints(&self) -> Option<(&'a ResourceKey, &'a ResourceKey)> {
         match &self.outcome {
             SelectionOutcome::InvalidSelection(_) => None,
@@ -55,6 +57,7 @@ impl<'a> HtmlPathSelection<'a> {
         }
     }
 
+    #[must_use]
     pub fn invalid_endpoint(&self) -> Option<PathEndpoint> {
         match &self.outcome {
             SelectionOutcome::InvalidSelection(endpoint) => Some(*endpoint),
@@ -134,6 +137,7 @@ impl<'a> HtmlPathPublication<'a> {
         Ok(())
     }
 
+    #[must_use]
     pub fn get(&self) -> Option<&HtmlPathSelection<'a>> {
         self.selection.as_ref()
     }

@@ -22,6 +22,7 @@ impl OwnerId {
         Ok(Self(value.to_owned()))
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -42,6 +43,7 @@ impl SourceRef {
         Ok(Self(value.to_owned()))
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -61,6 +63,7 @@ impl TagKey {
         Ok(Self(value.to_owned()))
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -111,6 +114,7 @@ impl Confidence {
         Ok(Self(value))
     }
 
+    #[must_use]
     pub const fn value(self) -> u8 {
         self.0
     }

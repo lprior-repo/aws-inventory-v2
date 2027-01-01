@@ -30,6 +30,7 @@ pub fn cost_to_decimal(value: f64) -> Result<Decimal, ConvError> {
     Ok(decimal)
 }
 
+#[must_use]
 pub fn round_shortest(text: &str) -> Decimal {
     let bytes = text.as_bytes();
     let (negative, body) = match bytes.split_first() {
@@ -103,6 +104,7 @@ fn canonical(negative: bool, int: &[u8], frac: &[u8], rounded: bool) -> Decimal 
     Decimal { text, rounded }
 }
 
+#[must_use]
 pub fn exceeds_line_bound(text: &str) -> bool {
     match scaled_magnitude(text) {
         Some(units) => units > MAX_LINE_UNITS,
@@ -110,6 +112,7 @@ pub fn exceeds_line_bound(text: &str) -> bool {
     }
 }
 
+#[must_use]
 pub fn scaled_magnitude(text: &str) -> Option<u128> {
     let body = text.strip_prefix('-').unwrap_or(text);
     let (int, frac) = body.split_once('.').unwrap_or((body, ""));
@@ -160,6 +163,7 @@ impl TimeUnit {
     }
 }
 
+#[must_use]
 pub fn timestamp_text(value: i64, unit: TimeUnit) -> Option<String> {
     let per_second = unit.per_second();
     let seconds = value.checked_div_euclid(per_second)?;
@@ -183,6 +187,7 @@ pub fn timestamp_text(value: i64, unit: TimeUnit) -> Option<String> {
     Some(text)
 }
 
+#[must_use]
 pub fn civil_from_days(days: i64) -> Option<(i64, i64, i64)> {
     let shifted = days.checked_add(719_468)?;
     let era = shifted.checked_div_euclid(146_097)?;

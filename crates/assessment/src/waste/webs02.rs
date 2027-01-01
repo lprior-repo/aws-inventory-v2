@@ -297,6 +297,7 @@ pub struct ClassRates {
 
 #[cfg(all(not(inventory_verus), any(test, kani)))]
 impl ClassRates {
+    #[must_use]
     pub const fn fully_proven() -> Self {
         Self {
             gp2_per_gib_month: Some(10),
@@ -320,6 +321,7 @@ pub struct Gp3Baseline {
 
 #[cfg(not(inventory_verus))]
 impl Gp3Baseline {
+    #[must_use]
     pub const fn aws_default() -> Self {
         Self {
             included_iops: 3000,
@@ -329,6 +331,7 @@ impl Gp3Baseline {
         }
     }
 
+    #[must_use]
     pub const fn with_excess_rates(self, iops_rate: i128, throughput_rate: i128) -> Self {
         Self {
             excess_iops_rate_per_unit: Some(iops_rate),
@@ -464,6 +467,7 @@ pub fn io1_to_io2_delta(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn classify(
     check: CheckId,
     vol: VolumeEvidence,
@@ -556,6 +560,7 @@ fn validate_baseline(baseline: Gp3Baseline) -> Result<(), NotAssessedReason> {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn threshold_classification(delta: i128, threshold: i128) -> Classification {
     if super::micros::meets_threshold(delta, threshold) {
         Classification::Priced {

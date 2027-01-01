@@ -289,6 +289,7 @@ fn quantities_valid(e: LambdaEvidence) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, e, min_lookback_days),
 ))]
+#[must_use]
 pub fn classify(check: CheckId, e: LambdaEvidence, min_lookback_days: i128) -> Classification {
     if !quantities_valid(e) {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);

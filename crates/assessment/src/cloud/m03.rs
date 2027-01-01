@@ -170,6 +170,7 @@ fn hex_digit(nibble: u8) -> char {
     }
 }
 
+#[must_use]
 pub fn plan_gcp_http(
     selected: &[String],
     responses: &[GcpHttpResponse],
@@ -253,6 +254,7 @@ fn collect_project_http<E>(
     }
 }
 
+#[must_use]
 pub fn parse_gcp_asset_page(project_number: &str, body: &[u8]) -> GcpAssetPage {
     if !decision::project_number_valid(project_number) || body.len() > MAX_ASSET_RESPONSE_BYTES {
         return GcpAssetPage {
@@ -319,6 +321,7 @@ where
     serde_json::Value::deserialize(deserializer).map(Some)
 }
 
+#[must_use]
 pub fn plan_gcp(
     selected: &[String],
     pages: &[GcpAssetPage],

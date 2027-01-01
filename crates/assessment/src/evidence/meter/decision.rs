@@ -547,6 +547,7 @@ pub(crate) fn scratch_matches(expected: usize, actual: usize) -> bool {
     idx == exact_bucket_index(ts, start, bucket_ms, count as int),
     idx == -1 || 0 <= idx < count,
 ))]
+#[must_use]
 pub fn bucket_index(ts: i64, start: i64, bucket_ms: i64, count: u32) -> i64 {
     bounded_bucket(ts, start, bucket_ms, i64::from(count))
 }

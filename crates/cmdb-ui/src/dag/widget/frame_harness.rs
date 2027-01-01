@@ -118,6 +118,7 @@ impl DagView {
         self.selection == Some(index) && self.selected_id() == Some(expected_id.as_str())
     }
 
+    #[must_use]
     pub fn harness_scene(&self) -> Scene {
         Scene {
             nodes: self.node_count(),
@@ -126,6 +127,7 @@ impl DagView {
         }
     }
 
+    #[must_use]
     pub fn harness_drawn(&self) -> bool {
         !self.needs_fit && self.rect.size.x >= 1.0 && self.rect.size.y >= 1.0
     }

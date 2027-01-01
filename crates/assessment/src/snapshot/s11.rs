@@ -54,6 +54,7 @@ record! {
 }
 
 impl ReadStatus {
+    #[must_use]
     pub fn new(snapshot_id: u64, outcome: ScopeOutcome) -> Self {
         Self {
             snapshot_id,
@@ -63,6 +64,7 @@ impl ReadStatus {
 }
 
 impl ReadStatus {
+    #[must_use]
     pub const fn complete(snapshot_id: u64) -> Self {
         Self {
             snapshot_id,
@@ -101,12 +103,14 @@ impl Cursor {
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(source => ensures source == self.source_id))]
+    #[must_use]
     pub fn source_id(&self) -> u64 {
         self.source_id
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(edge => ensures edge == self.edge_id))]
+    #[must_use]
     pub fn edge_id(&self) -> u64 {
         self.edge_id
     }
@@ -115,6 +119,7 @@ impl Cursor {
     #[cfg_attr(inventory_verus, verus_spec(equal => ensures
         equal == (self.source_id == other.source_id),
     ))]
+    #[must_use]
     pub fn same_source(&self, other: &Self) -> bool {
         decision::source_ids_equal(self.source_id, other.source_id)
     }
@@ -125,6 +130,7 @@ impl Cursor {
             || (self.source_id == previous.source_id
                 && self.edge_id > previous.edge_id)),
     ))]
+    #[must_use]
     pub fn is_after(&self, previous: &Self) -> bool {
         decision::cursor_advances(
             previous.source_id,
@@ -329,12 +335,14 @@ impl EdgeFrame {
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(snapshot => ensures snapshot == self.snapshot_id))]
+    #[must_use]
     pub fn snapshot_id(&self) -> u64 {
         self.snapshot_id
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(rows => ensures rows@ == self.rows@))]
+    #[must_use]
     pub fn rows(&self) -> &[(Cursor, Edge)] {
         &self.rows
     }

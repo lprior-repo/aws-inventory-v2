@@ -73,6 +73,7 @@ pub struct Assessment<'a> {
     pub outcome: Outcome,
 }
 
+#[must_use]
 pub fn assess(_id: CheckId, evidence: &Evidence<'_>) -> Outcome {
     if let Some(reason) = evidence.exclusion {
         return Outcome::NotAssessed(match reason {
@@ -142,6 +143,7 @@ pub fn assess(_id: CheckId, evidence: &Evidence<'_>) -> Outcome {
     }
 }
 
+#[must_use]
 pub fn assess_all<'a>(evidence: &'a Evidence<'a>) -> [Assessment<'a>; 1] {
     [Assessment {
         id: CheckId::UnscopedSavingsPlanCoverage,

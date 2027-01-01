@@ -37,6 +37,7 @@ impl SnapshotId {
         Ok(Self(value))
     }
 
+    #[must_use]
     pub const fn value(self) -> u64 {
         self.0
     }
@@ -64,6 +65,7 @@ impl FixedOffset {
         })
     }
 
+    #[must_use]
     pub const fn seconds_east_of_utc(self) -> i32 {
         self.seconds_east_of_utc
     }
@@ -213,6 +215,7 @@ impl HistoryIndex {
         })
     }
 
+    #[must_use]
     pub const fn policy(&self) -> HistoryPolicy {
         self.policy
     }

@@ -214,6 +214,7 @@ fn decide(
     })
 }
 
+#[must_use]
 pub fn lambda_alias_parent<'a>(
     arn: &'a str,
     name: &str,

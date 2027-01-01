@@ -57,10 +57,12 @@ impl<'a> SelectedOwner<'a> {
         }
     }
 
+    #[must_use]
     pub fn confidence(&self) -> Option<Confidence> {
         self.direct_candidate.map(|candidate| candidate.confidence)
     }
 
+    #[must_use]
     pub fn supporting_facts(&self) -> &'a [SupportingFact] {
         self.direct_candidate
             .map_or(&[], |candidate| candidate.facts.as_ref())
@@ -96,6 +98,7 @@ pub struct OperationalOwner<'a> {
 }
 
 impl<'a> OperationalOwner<'a> {
+    #[must_use]
     pub const fn new(outcome: &'a InheritanceOutcome) -> Self {
         Self { outcome }
     }
@@ -118,6 +121,7 @@ impl<'a> OperationalOwner<'a> {
         )
     }
 
+    #[must_use]
     pub fn status(&self) -> OperationalOwnerStatus {
         match self.status_code() {
             decision::OPERATIONAL_ASSIGNED => OperationalOwnerStatus::Assigned,
@@ -128,6 +132,7 @@ impl<'a> OperationalOwner<'a> {
         }
     }
 
+    #[must_use]
     pub fn owner(&self) -> Option<&'a OwnerId> {
         if decision::owner_exposure_admitted(self.status_code()) {
             self.selected().map(|selected| selected.owner)
@@ -136,6 +141,7 @@ impl<'a> OperationalOwner<'a> {
         }
     }
 
+    #[must_use]
     pub fn selected(&self) -> Option<SelectedOwner<'a>> {
         match self.explanation() {
             OwnerExplanation::Assigned(selected) => Some(selected),
@@ -143,6 +149,7 @@ impl<'a> OperationalOwner<'a> {
         }
     }
 
+    #[must_use]
     pub fn explanation(&self) -> OwnerExplanation<'a> {
         match self.outcome {
             InheritanceOutcome::Owner {

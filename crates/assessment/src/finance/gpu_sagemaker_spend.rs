@@ -28,6 +28,7 @@ pub enum ComputeService {
 }
 
 impl ComputeService {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Ec2 => "AmazonEC2",
@@ -99,6 +100,7 @@ record! {
 }
 
 impl ComputeAttributionCoverage {
+    #[must_use]
     pub const fn is_provisional(self) -> bool {
         true
     }

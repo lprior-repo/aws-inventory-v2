@@ -37,6 +37,7 @@ pub enum Estimate {
 }
 
 impl Estimate {
+    #[must_use]
     pub fn amount(self) -> Money {
         match self {
             Self::Gross(amount) | Self::Incremental(amount) | Self::Uncertain(amount) => amount,
@@ -207,6 +208,7 @@ impl VerifiedAccumulator {
 }
 
 impl Assessment {
+    #[must_use]
     pub fn amounts(&self) -> &[DeduplicatedAmount] {
         &self.amounts
     }
@@ -283,6 +285,7 @@ impl Assessment {
             verified_uncertain: verified_uncertain.finish()?,
         })
     }
+    #[must_use]
     pub fn estimate_basis(&self) -> EstimateBasis {
         let mut basis = None;
         for amount in self.amounts.iter() {

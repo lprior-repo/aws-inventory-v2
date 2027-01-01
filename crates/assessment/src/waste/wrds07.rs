@@ -37,6 +37,7 @@ pub struct ReservedDbScope {
     pub continuously_unmatched: Option<bool>,
 }
 
+#[must_use]
 pub fn assess_deployed(
     deployed: &[DeployedDb],
     reservations: &[ReservedDbScope],
@@ -230,6 +231,7 @@ fn cleanup_guidance(
     }
 }
 
+#[must_use]
 pub fn assess(inputs: &[Input]) -> Assessment {
     let mut assessment = assess_all(inputs);
     assessment

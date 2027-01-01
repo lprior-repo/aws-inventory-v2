@@ -49,6 +49,7 @@ pub struct FieldRequirement {
 }
 
 impl FieldRequirement {
+    #[must_use]
     pub const fn new(kind: Kind, field: FieldId) -> Self {
         Self { kind, field }
     }

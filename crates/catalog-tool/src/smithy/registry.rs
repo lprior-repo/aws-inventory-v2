@@ -48,14 +48,17 @@ impl Registry {
             })
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.names.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.names.is_empty()
     }
 
+    #[must_use]
     pub fn id(&self, name: &str) -> Option<FieldId> {
         self.ids.get(name).copied()
     }
@@ -113,6 +116,7 @@ impl Registry {
             })
     }
 
+    #[must_use]
     pub fn render(&self) -> String {
         self.names.iter().fold(String::new(), |mut text, name| {
             text.push_str(name);

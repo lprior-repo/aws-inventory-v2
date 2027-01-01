@@ -141,6 +141,7 @@ impl StateExtractor {
 }
 
 impl SubjectFieldPath {
+    #[must_use]
     pub fn new(subject: Subject, path: Vec<FieldId>) -> Self {
         Self {
             subject,
@@ -149,10 +150,12 @@ impl SubjectFieldPath {
         }
     }
 
+    #[must_use]
     pub fn queue_fifo(path: Vec<FieldId>) -> Self {
         Self::string_label(Subject::Queues, path, "true", "fifo", "false", "standard")
     }
 
+    #[must_use]
     pub fn queue_fifo_attribute(parent_map_path: Vec<FieldId>) -> Self {
         Self {
             subject: Subject::Queues,
@@ -168,6 +171,7 @@ impl SubjectFieldPath {
         }
     }
 
+    #[must_use]
     pub fn topic_fifo_attribute(parent_map_path: Vec<FieldId>) -> Self {
         Self {
             subject: Subject::Topics,
@@ -204,6 +208,7 @@ impl SubjectFieldPath {
         }
     }
 
+    #[must_use]
     pub fn eip_association(
         association_id: Vec<FieldId>,
         instance_id: Vec<FieldId>,
@@ -323,12 +328,14 @@ impl CoverageReport {
         Ok(Self { scopes })
     }
 
+    #[must_use]
     pub fn scopes(&self) -> &[ScopeCoverage] {
         &self.scopes
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(flux, flux::reflect)]
+    #[must_use]
     pub fn is_complete_for(
         &self,
         subject: Subject,
@@ -345,12 +352,15 @@ pub struct Projection {
 }
 
 impl Projection {
+    #[must_use]
     pub const fn tables(&self) -> &SnapshotTables {
         &self.pair.tables
     }
+    #[must_use]
     pub const fn coverage(&self) -> &CoverageReport {
         &self.pair.coverage
     }
+    #[must_use]
     pub fn into_parts(self) -> BoundProjection {
         self.pair
     }

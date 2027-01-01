@@ -102,10 +102,12 @@ impl ProfileCredentials {
         })
     }
 
+    #[must_use]
     pub fn region(&self) -> &str {
         &self.inner.region
     }
 
+    #[must_use]
     pub fn source_config(&self) -> SdkConfig {
         self.inner
             .config
@@ -128,6 +130,7 @@ impl ProfileCredentials {
         self.refresh().await
     }
 
+    #[must_use]
     pub fn credentials_provider(&self) -> SharedCredentialsProvider {
         SharedCredentialsProvider::new(self.clone())
     }

@@ -7,11 +7,13 @@ pub use decision::{
 };
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn region_binding(region: &Region) -> [u8; 32] {
     *blake3::hash(region.as_str().as_bytes()).as_bytes()
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn resolve_published_rate(
     index: &PriceIndex,
     partition: Partition,
@@ -147,6 +149,7 @@ record! {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn classify_batch(
     view: &AssessmentView<'_>,
     inputs: &[LambdaInput],
@@ -247,6 +250,7 @@ fn reconcile_pair(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn assess_lambda(view: &AssessmentView<'_>, request: &LambdaRequest) -> LambdaAssessment {
     let mut items = classify_batch(view, &request.inputs, request.policy, request.rate);
     let (priced_total_monthly_savings, publication) = live_consumer::publish_checked(
@@ -293,6 +297,7 @@ fn outcome_from_classification(classification: Classification) -> SavingsOutcome
 live_consumer::impl_savings_recommendation_accessors!(SavingsRecommendation);
 
 impl<'view> SavingsRecommendation<'view> {
+    #[must_use]
     pub fn priced_monthly_savings_micros(&self) -> Option<i128> {
         match self.outcome {
             SavingsOutcome::Priced {

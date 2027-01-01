@@ -380,6 +380,7 @@ pub struct SavingsProjectionInput<'a, 'view> {
 }
 
 impl<'a, 'view> SavingsProjectionInput<'a, 'view> {
+    #[must_use]
     pub fn new(row: SavingsProjectionRow<'a, 'view>) -> Self {
         let (check, finding, evidence, queries, threshold) = row;
         Self {

@@ -52,6 +52,7 @@ verus! {
 
 #[cfg(not(inventory_verus))]
 impl TaskDefinitionFamily {
+    #[must_use]
     pub fn new(name: &str) -> Option<Self> {
         let bytes = name.as_bytes();
         if bytes.is_empty() || bytes.len() > 255 || !bytes.is_ascii() {
@@ -67,6 +68,7 @@ impl TaskDefinitionFamily {
         })
     }
 
+    #[must_use]
     pub fn from_single_ascii(byte: u8) -> Option<Self> {
         if byte == 0 || byte > 127 {
             return None;
@@ -155,6 +157,7 @@ verus! {
 
 #[cfg(not(inventory_verus))]
 impl ObservedFamily {
+    #[must_use]
     pub fn known(family: TaskDefinitionFamily) -> Self {
         Self {
             state: ObservedFamilyState::Known,
@@ -162,6 +165,7 @@ impl ObservedFamily {
         }
     }
 
+    #[must_use]
     pub fn missing() -> Self {
         Self {
             state: ObservedFamilyState::Missing,
@@ -172,6 +176,7 @@ impl ObservedFamily {
         }
     }
 
+    #[must_use]
     pub fn partial() -> Self {
         Self {
             state: ObservedFamilyState::Partial,
@@ -733,6 +738,7 @@ labels! { CheckId(&self)
     check == CheckId::UnscheduledReservedCapacity && ev.kind == ResourceKind::EcsService
         ==> result == res_classification_model(ev),
 ))]
+#[must_use]
 pub fn classify(check: CheckId, ev: ContainerEvidence) -> Classification {
     match (check, ev.kind) {
         (CheckId::LowRequestedMemory, ResourceKind::EcsTaskDefinition) => {

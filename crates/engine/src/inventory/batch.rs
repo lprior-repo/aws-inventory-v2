@@ -30,6 +30,7 @@ impl BatchCommit {
 }
 
 impl PageCommit {
+    #[must_use]
     pub fn page_charge(&self) -> PageCharge<'_, WorkSpec> {
         PageCharge {
             lease: LeaseCharge {
@@ -177,14 +178,17 @@ impl BatchCounts {
         })
     }
 
+    #[must_use]
     pub const fn pages(&self) -> usize {
         self.pages
     }
 
+    #[must_use]
     pub const fn items(&self) -> usize {
         self.items
     }
 
+    #[must_use]
     pub const fn payload_bytes(&self) -> usize {
         self.payload
     }
@@ -254,6 +258,7 @@ impl BatchFailure {
         Self { items, error }
     }
 
+    #[must_use]
     pub fn into_parts(self) -> (Vec<BatchCommit>, StoreError) {
         (self.items, self.error)
     }

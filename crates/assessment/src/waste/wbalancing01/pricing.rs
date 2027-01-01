@@ -43,6 +43,7 @@ record! {
 }
 
 impl<'index, 'spec> ScopedPrice<'index, 'spec> {
+    #[must_use]
     pub const fn price(&self) -> Price<ObservationKey> {
         self.price
     }
@@ -51,10 +52,12 @@ impl<'index, 'spec> ScopedPrice<'index, 'spec> {
         &self.original
     }
 
+    #[must_use]
     pub const fn resource(&self) -> &'spec ResourceKey {
         self.resource
     }
 
+    #[must_use]
     pub fn period(&self) -> u64 {
         self.original.period()
     }

@@ -71,6 +71,7 @@ record! {
     }
 }
 impl<'a> CostExplorerQuery<'a> {
+    #[must_use]
     pub const fn is_complete(&self) -> bool {
         matches!(self.page_coverage, PageCoverage::Complete)
             && matches!(self.range_coverage, RangeCoverage::Complete)

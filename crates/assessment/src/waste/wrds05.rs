@@ -466,6 +466,7 @@ pub use flux_core::{
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::ExcessThroughput => "wrds05.excess_throughput",
@@ -473,6 +474,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn finding_rule_id(&self) -> &'static [u8] {
         match self {
             CheckId::ExcessThroughput => b"wrds05.excess_throughput",
@@ -482,6 +484,7 @@ impl CheckId {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn check_from_finding_rule(rule_id: &[u8]) -> Option<CheckId> {
     match rule_id {
         b"wrds05.excess_throughput" => Some(CheckId::ExcessThroughput),
@@ -501,6 +504,7 @@ pub struct Rates {
 
 #[cfg(not(inventory_verus))]
 impl Rates {
+    #[must_use]
     pub const fn unresolved() -> Self {
         Self {
             storage_per_gib_month: None,
@@ -510,6 +514,7 @@ impl Rates {
         }
     }
 
+    #[must_use]
     pub const fn rate(&self, check: CheckId) -> Option<i128> {
         match check {
             CheckId::ExcessThroughput => self.throughput_per_mbps_month,
@@ -517,6 +522,7 @@ impl Rates {
         }
     }
 
+    #[must_use]
     pub const fn authority(&self, check: CheckId) -> Option<consumer::RateAuthority> {
         match check {
             CheckId::ExcessThroughput => self.throughput_authority,
@@ -527,6 +533,7 @@ impl Rates {
 
 #[cfg(all(not(inventory_verus), any(test, kani)))]
 impl Rates {
+    #[must_use]
     pub const fn fully_proven() -> Self {
         Self {
             storage_per_gib_month: Some(1),
@@ -586,6 +593,7 @@ pub struct CleanupGuards {
 
 #[cfg(not(inventory_verus))]
 impl CleanupGuards {
+    #[must_use]
     pub const fn blocks_cleanup(self) -> bool {
         self.deletion_protection || self.retention_locked
     }
@@ -628,6 +636,7 @@ pub struct AssessmentInput {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn assess_batch(inputs: &[AssessmentInput]) -> Vec<AssessmentRow> {
     super::live_consumer::collect_bindings(
         inputs,
@@ -672,6 +681,7 @@ pub fn assess_batch(inputs: &[AssessmentInput]) -> Vec<AssessmentRow> {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn classify(check: CheckId, db: DbEvidence, rates: Rates, threshold: i128) -> Classification {
     flux_core::classify_with_rate(check, db, rates.rate(check), threshold)
 }

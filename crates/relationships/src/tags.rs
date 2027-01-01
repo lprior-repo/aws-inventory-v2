@@ -15,20 +15,24 @@ pub struct TagPair<'a> {
 }
 
 impl<'a> TagPair<'a> {
+    #[must_use]
     pub fn hub_id(self) -> String {
         format!("{HUB_PREFIX}{}:{}{}", self.key.len(), self.key, self.value)
     }
 
+    #[must_use]
     pub fn from_hub_id(id: &'a str) -> Option<Self> {
         let (size, pair) = id.strip_prefix(HUB_PREFIX)?.split_once(':')?;
         let (key, value) = pair.split_at_checked(size.parse().ok()?)?;
         Some(Self { key, value })
     }
 
+    #[must_use]
     pub fn kind(self) -> String {
         format!("{TAG_KIND_PREFIX}{}={}", escaped_key(self.key), self.value)
     }
 
+    #[must_use]
     pub fn label(self) -> String {
         let value = if self.value.is_empty() {
             "\"\""
@@ -43,10 +47,12 @@ impl<'a> TagPair<'a> {
 pub struct TagQuery(String);
 
 impl TagQuery {
+    #[must_use]
     pub fn new(query: &str) -> Self {
         Self(query.trim().to_lowercase())
     }
 
+    #[must_use]
     pub fn matches(&self, tag: TagPair<'_>) -> bool {
         if self.0.is_empty() {
             return true;
@@ -70,10 +76,12 @@ impl TagQuery {
     }
 }
 
+#[must_use]
 pub fn escaped_key(key: &str) -> String {
     key.replace('%', "%25").replace('=', "%3D")
 }
 
+#[must_use]
 pub fn split_tag_kind(kind: &str) -> Option<(String, &str)> {
     let (key, value) = kind.strip_prefix(TAG_KIND_PREFIX)?.split_once('=')?;
     Some((key.replace("%3D", "=").replace("%25", "%"), value))

@@ -27,14 +27,17 @@ pub struct Generated {
 }
 
 impl Generated {
+    #[must_use]
     pub fn files(&self) -> &BTreeMap<String, String> {
         &self.files
     }
 
+    #[must_use]
     pub fn report(&self) -> &str {
         &self.report
     }
 
+    #[must_use]
     pub fn policies(&self) -> &[ServiceOverlay] {
         &self.policies
     }
@@ -83,6 +86,7 @@ impl Generator {
         })
     }
 
+    #[must_use]
     pub fn values(&self) -> &BTreeMap<String, Value> {
         &self.values
     }

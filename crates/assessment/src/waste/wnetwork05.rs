@@ -38,6 +38,7 @@ pub enum PolicyId {
 }
 
 impl PolicyId {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::UnassociatedIpamAllocationCost => "network.unassociated_ipam_allocation_cost",
@@ -45,6 +46,7 @@ impl PolicyId {
         }
     }
 
+    #[must_use]
     pub const fn rank(self) -> u8 {
         match self {
             Self::UnassociatedIpamAllocationCost => 0,
@@ -119,6 +121,7 @@ pub enum Remediation {
 }
 
 impl Remediation {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::ReviewAndReleaseIpamAllocation => {
@@ -182,6 +185,7 @@ pub const POLICIES: [PolicySpec; 2] = [IPAM_POLICY, ENDPOINT_POLICY];
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures *result == policy_spec_spec(id),))]
+#[must_use]
 pub const fn policy_spec(id: PolicyId) -> &'static PolicySpec {
     match id {
         PolicyId::UnassociatedIpamAllocationCost => &IPAM_POLICY,
@@ -208,22 +212,27 @@ pub struct ProvenQuantity<'a> {
 }
 
 impl<'a> ProvenQuantity<'a> {
+    #[must_use]
     pub const fn subject(self) -> &'a str {
         self.subject
     }
 
+    #[must_use]
     pub const fn value(self) -> u64 {
         self.value
     }
 
+    #[must_use]
     pub const fn unit(self) -> Unit {
         self.unit
     }
 
+    #[must_use]
     pub const fn source(self) -> AwsSource {
         self.source
     }
 
+    #[must_use]
     pub const fn provenance(self) -> Provenance {
         self.provenance
     }
@@ -251,6 +260,7 @@ pub struct EndpointPriceComponents {
 }
 
 impl EndpointPriceComponents {
+    #[must_use]
     pub const fn hourly(eni_hourly: Option<PriceQuote>) -> Self {
         Self {
             eni_hourly,
@@ -260,22 +270,27 @@ impl EndpointPriceComponents {
 }
 
 impl PriceQuote {
+    #[must_use]
     pub const fn unit(self) -> Unit {
         self.unit
     }
 
+    #[must_use]
     pub const fn micro_usd_per_unit_hour(self) -> u64 {
         self.micro_usd_per_unit_hour
     }
 
+    #[must_use]
     pub const fn queried_at_ms(self) -> u64 {
         self.queried_at_ms
     }
 
+    #[must_use]
     pub const fn effective_start_ms(self) -> u64 {
         self.effective_start_ms
     }
 
+    #[must_use]
     pub const fn effective_end_ms(self) -> Option<u64> {
         self.effective_end_ms
     }
@@ -1040,12 +1055,14 @@ pub enum Assessment<'a> {
 }
 
 impl<'a> Assessment<'a> {
+    #[must_use]
     pub const fn id(&self) -> PolicyId {
         match self {
             Self::Match { id, .. } | Self::Unknown { id, .. } | Self::NoMatch { id, .. } => *id,
         }
     }
 
+    #[must_use]
     pub fn subject(&self) -> Option<&'a str> {
         match self {
             Self::Match { evidence, .. } => Some(evidence.subject),
@@ -1053,6 +1070,7 @@ impl<'a> Assessment<'a> {
         }
     }
 
+    #[must_use]
     pub const fn amount_micro_usd(&self) -> Option<u64> {
         match self {
             Self::Match {
@@ -1067,6 +1085,7 @@ impl<'a> Assessment<'a> {
         }
     }
 
+    #[must_use]
     pub fn is_priced(&self) -> bool {
         matches!(
             self,
@@ -2101,6 +2120,7 @@ verus! {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(interval_hours_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == interval_hours_spec(interval),))]
+#[must_use]
 pub fn interval_hours(interval: Interval) -> Option<u64> {
     interval_hours_detailed(interval).ok()
 }
@@ -2111,6 +2131,7 @@ pub fn interval_hours(interval: Interval) -> Option<u64> {
     verifier::when_used_as_spec(price_covers_interval_spec)
 )]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == price_covers_interval_spec(price, interval),))]
+#[must_use]
 pub fn price_covers_interval(price: PriceQuote, interval: Interval) -> bool {
     price.effective_start_ms <= price.queried_at_ms
         && price.queried_at_ms <= interval.start_ms
@@ -2259,6 +2280,7 @@ fn is_zero_digest(digest: [u8; 32]) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(priced_amount_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == priced_amount_spec(quantity, hours, price),))]
+#[must_use]
 pub fn priced_amount(quantity: u64, hours: u64, price: u64) -> Option<u64> {
     let unit_hours = quantity.checked_mul(hours)?;
     let amount = unit_hours.checked_mul(price)?;
@@ -2269,6 +2291,7 @@ pub fn priced_amount(quantity: u64, hours: u64, price: u64) -> Option<u64> {
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(threshold_met_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_met_spec(amount),))]
 #[cfg_attr(flux, flux::sig(fn(amount: u64) -> bool[amount >= 1000000]))]
+#[must_use]
 pub fn threshold_met(amount: u64) -> bool {
     amount >= MIN_SAVINGS_MICRO_USD
 }
@@ -2276,6 +2299,7 @@ pub fn threshold_met(amount: u64) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(assess_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == assess_spec(observation),))]
+#[must_use]
 pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
     let id = observation.id;
     let spec = policy_spec(id);

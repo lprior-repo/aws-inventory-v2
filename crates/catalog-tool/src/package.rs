@@ -38,6 +38,7 @@ pub struct PackageReceipt {
 }
 
 impl PackageReceipt {
+    #[must_use]
     pub fn to_json(&self) -> Value {
         let mut map = Map::new();
         map.insert("path".to_string(), Value::String(self.path.clone()));

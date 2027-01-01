@@ -39,6 +39,7 @@ pub struct FreshnessPanel {
     pub truncated: bool,
 }
 
+#[must_use]
 pub fn format_age(age_ms: u64) -> String {
     let seconds = Duration::from_millis(age_ms).as_secs();
     if seconds < SECONDS_PER_MINUTE {

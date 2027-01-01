@@ -111,15 +111,18 @@ impl<'a> Relation<'a> {
         self.provenance.get(range)
     }
 
+    #[must_use]
     pub fn provenance(&self) -> &[Provenance<'a>] {
         &self.provenance
     }
 
+    #[must_use]
     pub fn tags_for(&self, resource: &ResourceRow<'_>) -> Option<&[Tag<'a>]> {
         let resource = self.relation_row(resource)?;
         self.tags.get(resource.tag_range.clone())
     }
 
+    #[must_use]
     pub fn provenance_for(&self, resource: &ResourceRow<'_>) -> Option<&[Provenance<'a>]> {
         let resource = self.relation_row(resource)?;
         self.provenance.get(resource.provenance_range.clone())

@@ -27,6 +27,7 @@ pub enum BedrockModel<'a> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl<'a> BedrockModel<'a> {
+    #[must_use]
     pub const fn model_id(self) -> Option<&'a str> {
         match self {
             Self::Unknown => None,
@@ -34,6 +35,7 @@ impl<'a> BedrockModel<'a> {
         }
     }
 
+    #[must_use]
     pub const fn is_unknown(self) -> bool {
         matches!(self, Self::Unknown)
     }
@@ -66,10 +68,12 @@ impl<'row, 'data> BedrockModelEvidence<'row, 'data, 'data> {
         Ok(Self { line, model_id })
     }
 
+    #[must_use]
     pub const fn row_number(self) -> usize {
         self.line.row_number()
     }
 
+    #[must_use]
     pub const fn model_id(self) -> &'data str {
         self.model_id
     }
@@ -118,6 +122,7 @@ impl<'a, 'model> BedrockSpendTotal<'a, 'model> {
         borrow sources: &[BedrockSpendSource<'a>];
     }
 
+    #[must_use]
     pub const fn source_count(&self) -> usize {
         self.sources.len()
     }
@@ -126,6 +131,7 @@ impl<'a, 'model> BedrockSpendTotal<'a, 'model> {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result == matches!(self.key.model, BedrockModel::Known(_)),
     ))]
+    #[must_use]
     pub const fn usage_model_known(&self) -> bool {
         matches!(self.key.model, BedrockModel::Known(_))
     }
@@ -160,10 +166,12 @@ pub struct BedrockSpendReport<'a, 'model> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl<'a, 'model> BedrockSpendReport<'a, 'model> {
+    #[must_use]
     pub fn totals(&self) -> &[BedrockSpendTotal<'a, 'model>] {
         &self.totals
     }
 
+    #[must_use]
     pub fn has_unknown_model(&self) -> bool {
         self.totals.iter().any(|total| total.key.model.is_unknown())
     }
@@ -180,10 +188,12 @@ pub struct BedrockSpendOutcome<'a, 'model> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl<'a, 'model> BedrockSpendOutcome<'a, 'model> {
+    #[must_use]
     pub const fn is_complete(&self) -> bool {
         self.complete
     }
 
+    #[must_use]
     pub const fn report(&self) -> &BedrockSpendReport<'a, 'model> {
         &self.report
     }

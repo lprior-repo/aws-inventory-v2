@@ -66,10 +66,12 @@ fn workspace() -> Workspace {
     })
 }
 
+#[must_use]
 pub fn deployed_only() -> bool {
     workspace().records == Records::DeployedOnly
 }
 
+#[must_use]
 pub fn start_view() -> StartView {
     workspace().view
 }

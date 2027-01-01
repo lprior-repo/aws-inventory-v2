@@ -32,6 +32,7 @@ pub enum WarmTierEvidence {
 impl CheckId {
     pub const ALL: [CheckId; 2] = [CheckId::UnneededWarmTier, CheckId::LegalHoldExcludedCleanup];
 
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             CheckId::UnneededWarmTier => "wbackup04.unneeded_warm_tier",
@@ -490,6 +491,7 @@ fn classify_legal_hold(ev: WarmTierEvidence, protection: Protection) -> Classifi
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, ev, warm_rate, protection, lookback_days, threshold),
 ))]
+#[must_use]
 pub fn classify(
     check: CheckId,
     ev: WarmTierEvidence,
@@ -514,6 +516,7 @@ pub fn classify(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == publication_classification_spec(check, ev, warm_rate, protection, lookback_days, threshold),
 ))]
+#[must_use]
 pub fn classify_for_publication(
     check: CheckId,
     ev: WarmTierEvidence,
@@ -546,6 +549,7 @@ pub fn classify_for_publication(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == publication_monthly_savings_spec(classification),
 ))]
+#[must_use]
 pub fn publication_monthly_savings(classification: Classification) -> Option<i128> {
     match classification {
         Classification::Priced { monthly_savings } if monthly_savings > 0 => Some(monthly_savings),

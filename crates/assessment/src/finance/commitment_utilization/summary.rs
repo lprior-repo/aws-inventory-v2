@@ -117,6 +117,7 @@ impl CommitmentUtilizationSummary {
         })
     }
 
+    #[must_use]
     pub fn complete_ratio(&self) -> Option<super::ExactRatio> {
         if self.source_coverage != CommitmentSourceCoverage::Complete {
             return None;

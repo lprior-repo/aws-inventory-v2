@@ -56,6 +56,7 @@ impl<'r, 'text> RuleRegistry<'r, 'text> {
         self.rules.iter().copied()
     }
 
+    #[must_use]
     pub fn rule(&self, id: &str) -> Option<&RuleDefinition<'text>> {
         self.rules
             .binary_search_by(|definition| definition.id.cmp(id))
@@ -87,10 +88,12 @@ impl<'r, 'text> RuleRegistry<'r, 'text> {
         Ok(RuleSelection { rules: selected })
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.rules.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.rules.is_empty()
     }
@@ -114,6 +117,7 @@ record! {
 }
 
 impl<'p, 'data> RuleFinding<'p, 'data> {
+    #[must_use]
     pub fn shares_fact_with(&self, other: &Self) -> bool {
         std::ptr::eq(self.fact, other.fact)
     }
@@ -130,10 +134,12 @@ record! {
 }
 
 impl<'p, 'data> RuleNonMatch<'p, 'data> {
+    #[must_use]
     pub fn subject_key(&self) -> &ResourceKey {
         self.fact.key
     }
 
+    #[must_use]
     pub fn eligibility(&self) -> ResourceEligibility {
         self.fact.eligibility
     }
@@ -172,10 +178,12 @@ record! {
 }
 
 impl<'p, 'data> RuleEvaluation<'p, 'data> {
+    #[must_use]
     pub fn not_matched(&self) -> &[RuleNonMatch<'p, 'data>] {
         &self.non_matches
     }
 
+    #[must_use]
     pub fn skips(&self) -> &[RuleSkip<'p, 'data>] {
         &self.skips
     }
@@ -190,6 +198,7 @@ record! {
 }
 
 impl<'p, 'data> Evaluation<'p, 'data> {
+    #[must_use]
     pub fn rule(&self, id: &str) -> Option<&RuleEvaluation<'p, 'data>> {
         self.rules
             .binary_search_by(|result| result.rule_id.cmp(id))
@@ -218,10 +227,12 @@ pub struct RuleSelection<'r, 'text> {
 }
 
 impl<'r, 'text> RuleSelection<'r, 'text> {
+    #[must_use]
     pub fn len(&self) -> usize {
         self.rules.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.rules.is_empty()
     }

@@ -54,6 +54,7 @@ pub struct Rates {
 
 #[cfg(not(inventory_verus))]
 impl Rates {
+    #[must_use]
     pub const fn unresolved() -> Self {
         let result = Self {
             noncurrent_per_gib_month: None,
@@ -471,6 +472,7 @@ fn validate_rates(rates: Rates) -> Result<(), NotAssessedReason> {
 #[cfg_attr(flux, flux::sig(fn(delta: i128, threshold: i128) -> Classification[
     if delta > 0 && delta >= threshold { 0 } else { 1 }
 ]))]
+#[must_use]
 pub fn threshold_classification(delta: i128, threshold: i128) -> Classification {
     if meets_threshold(delta, threshold) {
         Classification::Priced {
@@ -543,6 +545,7 @@ fn price_version_accumulation(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_version_accumulation_spec(evidence, rates, count_threshold, savings_threshold),
 ))]
+#[must_use]
 pub fn classify_version_accumulation(
     evidence: BucketEvidence,
     rates: Rates,
@@ -649,6 +652,7 @@ pub fn classify_version_accumulation(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_cold_standard_objects_spec(evidence, rates, days_threshold, savings_threshold),
 ))]
+#[must_use]
 pub fn classify_cold_standard_objects(
     evidence: BucketEvidence,
     rates: Rates,
@@ -724,6 +728,7 @@ pub fn classify_cold_standard_objects(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, evidence, rates, count_threshold, days_threshold, savings_threshold),
 ))]
+#[must_use]
 pub fn classify(
     check: CheckId,
     evidence: BucketEvidence,
@@ -777,6 +782,7 @@ pub const LOOKBACK_DAYS: i128 = 90;
 pub const SAVINGS_THRESHOLD: i128 = 1;
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn policy_for(check: CheckId) -> PolicyEntry {
     match check {
         CheckId::S3VersionAccumulation => PolicyEntry {

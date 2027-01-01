@@ -129,6 +129,7 @@ impl std::fmt::Display for Field {
 }
 
 impl Field {
+    #[must_use]
     pub const fn max_bytes(self) -> usize {
         match self {
             Field::RuleId => MAX_RULE_ID_BYTES,
@@ -408,6 +409,7 @@ impl Default for FindingLog {
 
 impl FindingLog {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures decision::unique_finding_keys(result.entries@),))]
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -587,14 +589,17 @@ impl FindingLog {
         Ok(())
     }
 
+    #[must_use]
     pub fn entries(&self) -> &[Finding] {
         &self.entries
     }
 
+    #[must_use]
     pub const fn len(&self) -> usize {
         self.entries.len()
     }
 
+    #[must_use]
     pub const fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }

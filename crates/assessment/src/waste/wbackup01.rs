@@ -1171,6 +1171,7 @@ pub struct PreviousPublication {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_old_manual_spec(created, window_end, manual, protection)))]
+#[must_use]
 pub fn classify_old_manual(
     created: Observed<i64>,
     window_end: Observed<i64>,
@@ -1223,6 +1224,7 @@ pub fn classify_old_manual(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_unreferenced_ebs_spec(created, window_end, scope_complete, ami_referenced, volume_referenced, protection)))]
+#[must_use]
 pub fn classify_unreferenced_ebs(
     created: Observed<i64>,
     window_end: Observed<i64>,
@@ -1297,6 +1299,7 @@ pub fn classify_unreferenced_ebs(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == decide_spec(check, facts)))]
+#[must_use]
 pub fn decide(check: CheckId, facts: EvidenceFacts) -> CoreOutcome {
     match check {
         CheckId::OldManualDbSnapshot => classify_old_manual(
@@ -1397,6 +1400,7 @@ fn evidence_facts_equal(previous: EvidenceFacts, current: EvidenceFacts) -> bool
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == duplicate_decision_spec(previous, current, already_conflicting)))]
+#[must_use]
 pub fn decide_duplicate(
     previous: EvidenceFacts,
     current: EvidenceFacts,
@@ -1749,6 +1753,7 @@ fn observation_interval_mismatch(ev: &Wbackup01Evidence) -> Option<NotAssessedRe
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn classify(check: CheckId, ev: &Wbackup01Evidence) -> CheckResult {
     let gate = classification_gate(
         check,
@@ -1797,6 +1802,7 @@ pub fn classify(check: CheckId, ev: &Wbackup01Evidence) -> CheckResult {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn evaluate_wbackup01(ev: &Wbackup01Evidence) -> CheckResult {
     classify(check_for_kind(ev.kind), ev)
 }

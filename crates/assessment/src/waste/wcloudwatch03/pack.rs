@@ -60,6 +60,7 @@ pub struct Finding {
 }
 
 impl Finding {
+    #[must_use]
     pub fn cleanup_blocked(&self, classification: Classification) -> bool {
         matches!(
             classification,
@@ -91,6 +92,7 @@ fn classified_amount(classification: Classification) -> Option<i128> {
     }
 }
 
+#[must_use]
 pub fn evaluate_pack(inputs: &[PackInput], policy: CloudWatchPolicy) -> PackOutcome {
     if inputs.len() > MAX_PACK_ITEMS {
         return PackOutcome::Rejected(PackRejection::TooManyItems);

@@ -12,6 +12,7 @@ pub enum Partition {
 }
 
 impl Partition {
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Aws => "aws",
@@ -20,6 +21,7 @@ impl Partition {
         }
     }
 
+    #[must_use]
     pub fn accepts_region(self, region: &str) -> bool {
         if !bounds::region(region) {
             return false;
@@ -114,6 +116,7 @@ impl CredentialSpec {
         }
     }
 
+    #[must_use]
     pub fn source_profile(&self) -> Option<&str> {
         match self {
             Self::Default => None,

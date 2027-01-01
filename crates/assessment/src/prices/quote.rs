@@ -87,14 +87,17 @@ record! {
 }
 
 impl<'index, 'query> ResolvedItemRate<'index, 'query> {
+    #[must_use]
     pub const fn source(self) -> &'index PriceIndex {
         self.resolved.source()
     }
 
+    #[must_use]
     pub const fn offer(self) -> &'index SkuOffer {
         self.resolved.offer()
     }
 
+    #[must_use]
     pub const fn rate(self) -> &'index IndexedRate {
         self.resolved.rate()
     }
@@ -122,14 +125,17 @@ pub struct PricedItemRate<'index, 'query> {
 }
 
 impl<'index, 'query> PricedItemRate<'index, 'query> {
+    #[must_use]
     pub const fn selected(self) -> ResolvedItemRate<'index, 'query> {
         self.selected
     }
 
+    #[must_use]
     pub const fn source(self) -> &'index PriceIndex {
         self.selected.source()
     }
 
+    #[must_use]
     pub const fn priced(self) -> PricedAmount {
         self.priced
     }
@@ -159,14 +165,17 @@ pub struct PricedItemTiers<'index, 'query> {
 }
 
 impl<'index, 'query> PricedItemTiers<'index, 'query> {
+    #[must_use]
     pub const fn selected(&self) -> ResolvedItemRate<'index, 'query> {
         self.selected
     }
 
+    #[must_use]
     pub const fn source(&self) -> &'index PriceIndex {
         self.selected.source()
     }
 
+    #[must_use]
     pub const fn priced(&self) -> &TieredPrice<'index> {
         &self.priced
     }

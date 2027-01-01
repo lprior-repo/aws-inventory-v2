@@ -57,6 +57,7 @@ pub struct AzureCoverage {
 }
 
 impl AzureCoverage {
+    #[must_use]
     pub fn is_complete(&self) -> bool {
         let complete_scopes = self
             .scopes
@@ -157,6 +158,7 @@ struct AdapterRun {
     failures: BTreeMap<String, AzureAdapterError>,
 }
 
+#[must_use]
 pub fn plan_azure(
     selected: &[String],
     pages: &[AzurePage],
@@ -493,6 +495,7 @@ fn printable_scope_key(scope: &str) -> bool {
         && !scope.starts_with("unselected#")
 }
 
+#[must_use]
 pub fn parse_azure_graph_page(subscription: &str, body: &[u8]) -> AzurePage {
     parse_response(subscription, body).page
 }

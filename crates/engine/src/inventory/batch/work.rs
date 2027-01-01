@@ -33,6 +33,7 @@ pub enum WorkCommit {
 }
 
 impl WorkCommit {
+    #[must_use]
     pub fn lease(&self) -> &WorkLease {
         match self {
             Self::Page(item) | Self::PageWithExpectedChildren { item, .. } => &item.page.lease,
@@ -66,10 +67,12 @@ pub struct WorkBatchFailure {
 }
 
 impl WorkBatchFailure {
+    #[must_use]
     pub fn new(items: Vec<WorkCommit>, error: StoreError) -> Self {
         Self { items, error }
     }
 
+    #[must_use]
     pub fn into_parts(self) -> (Vec<WorkCommit>, StoreError) {
         (self.items, self.error)
     }

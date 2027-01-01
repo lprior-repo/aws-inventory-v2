@@ -20,6 +20,7 @@ pub enum NodeKind {
 }
 
 impl NodeKind {
+    #[must_use]
     pub fn from_facet(facet: &str) -> Self {
         let service = crate::dag::estate::model::service_of(facet);
         match service.to_ascii_lowercase().as_str() {
@@ -31,6 +32,7 @@ impl NodeKind {
         }
     }
 
+    #[must_use]
     pub const fn accent(self) -> u32 {
         match self {
             Self::Account => 0x8f98a8,
@@ -45,6 +47,7 @@ impl NodeKind {
         }
     }
 
+    #[must_use]
     pub const fn is_resource(self) -> bool {
         matches!(
             self,
@@ -63,22 +66,27 @@ pub struct DagNode {
 }
 
 impl DagNode {
+    #[must_use]
     pub fn id(&self) -> &str {
         &self.id
     }
 
+    #[must_use]
     pub fn accent(&self) -> u32 {
         self.accent.unwrap_or_else(|| self.kind.accent())
     }
 
+    #[must_use]
     pub fn label(&self) -> &str {
         &self.label
     }
 
+    #[must_use]
     pub fn kind(&self) -> NodeKind {
         self.kind
     }
 
+    #[must_use]
     pub fn recently_changed(&self) -> bool {
         self.recently_changed
     }
@@ -112,6 +120,7 @@ impl DagGraph {
         self.grid_layout = grid;
     }
 
+    #[must_use]
     pub fn grid_layout(&self) -> bool {
         self.grid_layout
     }
@@ -120,6 +129,7 @@ impl DagGraph {
         self.center_kind = self.index_of(kind);
     }
 
+    #[must_use]
     pub fn kind_center(&self) -> Option<usize> {
         self.center_kind
     }
@@ -128,6 +138,7 @@ impl DagGraph {
         self.quiet_edges = quiet;
     }
 
+    #[must_use]
     pub fn quiet_edges(&self) -> bool {
         self.quiet_edges
     }
@@ -245,41 +256,50 @@ impl DagGraph {
         }
     }
 
+    #[must_use]
     pub fn index_of(&self, id: &str) -> Option<usize> {
         self.index.get(id).copied()
     }
 
+    #[must_use]
     pub fn node(&self, index: usize) -> Option<&DagNode> {
         self.nodes.get(index)
     }
 
+    #[must_use]
     pub fn nodes(&self) -> &[DagNode] {
         &self.nodes
     }
 
+    #[must_use]
     pub fn edges(&self) -> &[DagEdge] {
         &self.edges
     }
 
     #[cfg(test)]
+    #[must_use]
     pub fn len(&self) -> usize {
         self.nodes.len()
     }
 
     #[cfg(test)]
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.nodes.is_empty()
     }
 
+    #[must_use]
     pub fn dropped_nodes(&self) -> usize {
         self.dropped_nodes
     }
 
+    #[must_use]
     pub fn dropped_edges(&self) -> usize {
         self.dropped_edges
     }
 }
 
+#[must_use]
 pub fn truncate_label(text: &str) -> String {
     if text.chars().count() <= MAX_LABEL_CHARS {
         return text.to_owned();

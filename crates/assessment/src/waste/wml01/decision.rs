@@ -15,6 +15,7 @@ impl CheckId {
             CheckId::OversizedInferenceMinimum => "ml.oversized_inference_minimum"@,
         },
     ))]
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             Self::IdleEndpoint => "ml.idle_sagemaker_endpoint",
@@ -22,6 +23,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn finding_rule_id(&self) -> &'static [u8] {
         self.as_str().as_bytes()
     }
@@ -75,6 +77,7 @@ pub(super) fn replica_hours(replicas: u64) -> Option<i128> {
 }
 
 impl QuoteBinding {
+    #[must_use]
     pub fn new(
         resource_digest: [u8; 32],
         finding_id: [u8; 32],
@@ -108,6 +111,7 @@ pub struct RateQuote {
 }
 
 impl RateQuote {
+    #[must_use]
     pub const fn unbound(
         baseline_usd_micros: Option<i128>,
         alternative_usd_micros: Option<i128>,
@@ -210,6 +214,7 @@ pub fn complete_daily_p95(samples: &[Option<i128>; OBSERVATION_DAYS]) -> Option<
     clippy::arithmetic_side_effects,
     clippy::manual_range_contains
 )]
+#[must_use]
 pub fn required_minimum_replicas(p95_concurrent_requests: i128) -> Option<u64> {
     if p95_concurrent_requests < 0 || p95_concurrent_requests > 14_757_395_258_967_641_292 {
         return None;
@@ -273,6 +278,7 @@ fn paired_delta(
 }
 
 #[allow(clippy::manual_range_contains)]
+#[must_use]
 pub fn classify(check: CheckId, evidence: &EndpointEvidence, quote: RateQuote) -> Classification {
     if evidence.deployed_digest.is_none() {
         return Classification::NotAssessed(NotAssessedReason::MissingDeployedEndpoint);

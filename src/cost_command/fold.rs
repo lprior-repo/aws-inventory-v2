@@ -6,6 +6,7 @@ pub struct Sum {
     pub lines: usize,
 }
 
+#[must_use]
 pub fn add(total: Sum, units: i128, lines: usize) -> Option<Sum> {
     Some(Sum {
         units: total.units.checked_add(units)?,
@@ -26,6 +27,7 @@ pub struct CandidateCounts {
     pub unmatched: usize,
 }
 
+#[must_use]
 pub fn count_verdicts(verdicts: &[Verdict]) -> CandidateCounts {
     let matched = verdicts
         .iter()

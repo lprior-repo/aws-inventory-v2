@@ -28,6 +28,7 @@ pub enum CheckId {
 }
 
 impl CheckId {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::FsxStaleCapacity => FSX_STALE_CAPACITY_ID,
@@ -128,10 +129,12 @@ pub struct AssessmentBatch<'a> {
 }
 
 impl<'a> AssessmentBatch<'a> {
+    #[must_use]
     pub fn view(&self) -> &AssessmentView<'a> {
         &self.view
     }
 
+    #[must_use]
     pub fn captures(&self) -> &[AssessedCapture<'a>] {
         &self.captures
     }
@@ -143,14 +146,17 @@ pub struct Wother03Report<'a> {
 }
 
 impl<'a> Wother03Report<'a> {
+    #[must_use]
     pub fn view(&self) -> &AssessmentView<'a> {
         self.batch.view()
     }
 
+    #[must_use]
     pub fn captures(&self) -> &[AssessedCapture<'a>] {
         self.batch.captures()
     }
 
+    #[must_use]
     pub fn savings_csv(&self) -> &str {
         &self.savings_csv
     }
@@ -423,15 +429,18 @@ pub struct Assessment {
 }
 
 impl Assessment {
+    #[must_use]
     pub const fn outcome(&self) -> Outcome {
         self.outcome
     }
 
+    #[must_use]
     pub const fn check_id(&self) -> CheckId {
         self.check_id
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
+    #[must_use]
     pub const fn price_component(&self) -> PriceComponent {
         match self.check_id {
             CheckId::FsxStaleCapacity => match self.outcome {
@@ -478,14 +487,17 @@ pub struct SavingsProjection<'a> {
 }
 
 impl<'a> SavingsProjection<'a> {
+    #[must_use]
     pub const fn assessment(&self) -> Assessment {
         self.assessment
     }
 
+    #[must_use]
     pub const fn check_id(&self) -> CheckId {
         self.assessment.check_id()
     }
 
+    #[must_use]
     pub fn evidence_reference(&self) -> EvidenceReference {
         self.finding
             .finding()
@@ -493,18 +505,22 @@ impl<'a> SavingsProjection<'a> {
             .evidence_reference()
     }
 
+    #[must_use]
     pub fn resource_key(&self) -> &'a inventory_core::inventory::ResourceKey {
         self.finding.resource()
     }
 
+    #[must_use]
     pub fn stable_id(&self) -> crate::evidence::fact::StableId {
         self.finding.stable_id()
     }
 
+    #[must_use]
     pub fn period(&self) -> u64 {
         self.finding.finding().period()
     }
 
+    #[must_use]
     pub const fn unpriced_reason(&self) -> Option<UnknownReason> {
         self.unpriced_reason
     }
@@ -676,6 +692,7 @@ pub fn encode_current_savings_csv<'view, 'data>(
         .map_err(CurrentSavingsError::Csv)
 }
 
+#[must_use]
 pub fn savings_projection<'data>(
     current_view: &AssessmentView<'data>,
     observation: Observation<'data>,
@@ -696,6 +713,7 @@ pub fn savings_projection<'data>(
     }
 }
 
+#[must_use]
 pub fn assess(observation: Observation<'_>) -> Assessment {
     let resource = observation.finding.resource();
     let mut result = Assessment {

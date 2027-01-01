@@ -2,6 +2,7 @@ use super::{CallablePlan, ExecutionBranch, PlanPurpose};
 use crate::catalog::runtime::{BindingSource, decode::producers};
 
 impl CallablePlan<'_> {
+    #[must_use]
     pub fn has_exclusive_skip_bindings(
         &self,
         parent: &CallablePlan<'_>,

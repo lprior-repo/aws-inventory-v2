@@ -61,10 +61,12 @@ pub fn service_error(
     }
 }
 
+#[must_use]
 pub fn forced(service: &ServiceIr, body: &[u8]) -> bool {
     service.no_error_wrapping && xml::rooted_at_error(body)
 }
 
+#[must_use]
 pub fn verdict(service: &ServiceIr, operation: &OperationIr, reply: &Reply<'_>) -> Verdict {
     let generated = legacy_dialect(service);
     let meta = if generated {

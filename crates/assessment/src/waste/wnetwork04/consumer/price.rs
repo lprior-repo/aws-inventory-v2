@@ -36,6 +36,7 @@ fn rejection(error: crate::prices::p01::PriceError) -> PriceRejection {
 }
 
 impl<'a> PriceEvidence<'a> {
+    #[must_use]
     pub fn from_production(
         check_id: CheckId,
         subject: Subject<'a>,

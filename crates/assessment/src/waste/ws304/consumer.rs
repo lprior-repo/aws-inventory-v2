@@ -127,6 +127,7 @@ pub struct SavingsPublication {
     pub total_amount_micros: u64,
 }
 
+#[must_use]
 pub fn publish_ws304_savings(items: &[Ws304Item]) -> SavingsPublication {
     if items.len() > MAX_WS304_OBJECTS * 2 {
         return SavingsPublication::default();

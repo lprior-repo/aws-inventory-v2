@@ -38,6 +38,7 @@ record! {
 }
 
 impl Assessment {
+    #[must_use]
     pub fn subject_key(&self) -> &[u8] {
         let (subject, _) = self.subject_key.split_at(usize::from(self.subject_key_len));
         subject

@@ -165,15 +165,19 @@ impl RateDate {
         inventory_verus,
         verus_spec(result => ensures result.year == year && result.month == month && result.day == day)
     )]
+    #[must_use]
     pub const fn new(year: u16, month: u8, day: u8) -> Self {
         Self { year, month, day }
     }
+    #[must_use]
     pub const fn year(self) -> u16 {
         self.year
     }
+    #[must_use]
     pub const fn month(self) -> u8 {
         self.month
     }
+    #[must_use]
     pub const fn day(self) -> u8 {
         self.day
     }
@@ -213,6 +217,7 @@ impl RegionBinding {
         })
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         self.bytes
             .get(..usize::from(self.length))
@@ -365,6 +370,7 @@ fn region_binding_eq(left: RegionBinding, right: RegionBinding) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (left == right)))]
+#[must_use]
 pub fn configuration_eq(left: LoadBalancerConfiguration, right: LoadBalancerConfiguration) -> bool {
     let scheme_eq = matches!(
         (left.scheme, right.scheme),
@@ -528,6 +534,7 @@ verus! {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == interval_dates_spec(*interval)))]
+#[must_use]
 pub fn interval_dates(interval: &Interval) -> Option<(RateDate, RateDate)> {
     if interval.start_ms < 0 || interval.end_ms <= interval.start_ms {
         return None;
@@ -817,6 +824,7 @@ impl CheckId {
         Self::DuplicateOverlappingLoadBalancer,
     ];
 
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::UnreferencedSharedListener => "balancing.unreferenced_shared_listener",
@@ -826,6 +834,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn policy(self) -> Policy {
         let [listener, duplicate] = POLICIES;
         match self {
@@ -846,6 +855,7 @@ impl CheckId {
         result.lookback_ms as int == policy_core_spec(self).lookback_ms as int,
         result.price_unit == policy_core_spec(self).price_unit,
     ))]
+    #[must_use]
     pub const fn core(self) -> PolicyCore {
         match self {
             Self::UnreferencedSharedListener => PolicyCore {

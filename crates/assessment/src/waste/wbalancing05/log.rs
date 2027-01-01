@@ -43,6 +43,7 @@ pub struct BalancingLog {
 }
 
 impl BalancingLog {
+    #[must_use]
     pub fn new(account: AccountId, region: Region) -> Self {
         Self {
             account,
@@ -51,22 +52,27 @@ impl BalancingLog {
         }
     }
 
+    #[must_use]
     pub fn account(&self) -> &AccountId {
         &self.account
     }
 
+    #[must_use]
     pub fn region(&self) -> &Region {
         &self.region
     }
 
+    #[must_use]
     pub fn entries(&self) -> &[Finding] {
         self.findings.entries()
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.findings.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.findings.is_empty()
     }

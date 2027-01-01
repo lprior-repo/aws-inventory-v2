@@ -11,6 +11,7 @@ pub enum ReportFormat {
 }
 
 impl ReportFormat {
+    #[must_use]
     pub fn code(self) -> i16 {
         match self {
             Self::Json => 1,
@@ -59,15 +60,19 @@ impl Report {
         let encoded = serde_json::to_writer(&mut writer, value).map_err(Error::from);
         writer.finish(ReportFormat::Json, encoded)
     }
+    #[must_use]
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }
+    #[must_use]
     pub fn sha256(&self) -> &[u8; 32] {
         &self.sha256
     }
+    #[must_use]
     pub fn format(&self) -> ReportFormat {
         self.format
     }
+    #[must_use]
     pub fn into_bytes(self) -> Vec<u8> {
         self.bytes
     }

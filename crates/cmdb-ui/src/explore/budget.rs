@@ -6,6 +6,7 @@ pub const MAX_HELD: usize = 10_000;
     clippy::arithmetic_side_effects,
     reason = "The branch only subtracts when held is below cap; the strict Flux contract proves the difference and the bound"
 )]
+#[must_use]
 pub fn admit(held: usize, incoming: usize, cap: usize) -> usize {
     if held >= cap {
         0

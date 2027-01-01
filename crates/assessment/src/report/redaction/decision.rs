@@ -134,14 +134,17 @@ impl AppliedRedactions {
         }
     }
 
+    #[must_use]
     pub const fn category_mask(self) -> u8 {
         self.mask
     }
 
+    #[must_use]
     pub fn includes(self, category: RedactionCategory) -> bool {
         contains_category(self.mask, category.bit())
     }
 
+    #[must_use]
     pub const fn categories(self) -> AppliedCategoryIter {
         AppliedCategoryIter {
             mask: self.mask,
@@ -158,6 +161,7 @@ pub enum RedactionCategory {
 }
 
 impl RedactionCategory {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::AccountIdentifier => "account_identifier",

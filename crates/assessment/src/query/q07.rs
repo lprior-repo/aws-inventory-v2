@@ -27,6 +27,7 @@ impl QueryId {
         }
     }
 
+    #[must_use]
     pub const fn get(self) -> u32 {
         self.0
     }
@@ -51,6 +52,7 @@ impl RelationId {
     pub fn new(value: impl Into<String>) -> Self {
         Self(value.into())
     }
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -69,6 +71,7 @@ impl Region {
         }
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -87,6 +90,7 @@ impl ParameterName {
     pub fn new(value: impl Into<String>) -> Self {
         Self(value.into())
     }
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -157,6 +161,7 @@ impl NamedQueryExample {
         }
     }
 
+    #[must_use]
     pub fn bindings(&self) -> &[NamedValue] {
         &self.bindings
     }
@@ -199,16 +204,19 @@ impl NamedQueryInput {
         }
     }
 
+    #[must_use]
     pub fn with_parameters(mut self, parameters: Vec<ParameterDefinition>) -> Self {
         self.parameters = parameters;
         self
     }
 
+    #[must_use]
     pub fn with_required_relations(mut self, required_relations: Vec<RelationId>) -> Self {
         self.required_relations = required_relations;
         self
     }
 
+    #[must_use]
     pub fn with_examples(mut self, examples: Vec<NamedQueryExample>) -> Self {
         self.examples = examples;
         self
@@ -274,6 +282,7 @@ impl NamedQueryDefinition {
         borrow examples: &[NamedQueryExample];
         borrow sql: &str;
     }
+    #[must_use]
     pub fn plan_hash(&self) -> [u8; 32] {
         self.template.fingerprint()
     }
@@ -291,6 +300,7 @@ pub struct QueryCatalog<'a> {
 }
 
 impl<'a> QueryCatalog<'a> {
+    #[must_use]
     pub fn new(definitions: &'a [NamedQueryDefinition], schema: &'a SnapshotSchema) -> Self {
         Self {
             definitions,
@@ -298,6 +308,7 @@ impl<'a> QueryCatalog<'a> {
         }
     }
 
+    #[must_use]
     pub fn definitions(&self) -> &[NamedQueryDefinition] {
         self.definitions
     }
@@ -329,6 +340,7 @@ impl<'a> ValidatedQueryCatalog<'a> {
         Ok(())
     }
 
+    #[must_use]
     pub fn definitions(&self) -> &[NamedQueryDefinition] {
         &self.definitions
     }
@@ -395,21 +407,27 @@ pub struct ValidatedNamedQuery<'a> {
 }
 
 impl ValidatedNamedQuery<'_> {
+    #[must_use]
     pub fn id(&self) -> QueryId {
         self.definition.id
     }
+    #[must_use]
     pub fn version(&self) -> u16 {
         self.definition.version
     }
+    #[must_use]
     pub fn name(&self) -> &str {
         &self.definition.name
     }
+    #[must_use]
     pub fn plan_hash(&self) -> [u8; 32] {
         self.definition.plan_hash()
     }
+    #[must_use]
     pub fn required_relations(&self) -> &[RelationId] {
         &self.definition.required_relations
     }
+    #[must_use]
     pub fn sql(&self) -> &str {
         self.definition.sql()
     }
