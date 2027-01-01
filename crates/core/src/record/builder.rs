@@ -6,7 +6,7 @@ const _: () = assert!(MAP_INDEX_THRESHOLD.is_power_of_two());
 
 mod bounds;
 mod encoding;
-use bounds::{entry_buffer_size, key_size, key_size_ref, owned_key, validate_limits};
+use bounds::{key_size_ref, owned_key, validate_limits};
 
 #[cfg(test)]
 mod tests;
@@ -25,13 +25,15 @@ pub enum BuildError {
 
 struct Entry {
     key: Option<Key>,
-    bytes: Vec<u8>,
+    range: std::ops::Range<usize>,
 }
 
 struct Frame {
     map: bool,
     parent_key: Option<Key>,
     entries: Vec<Entry>,
+    arena: Vec<u8>,
+    initial_buffered: usize,
     dense_fields: bool,
     #[cfg(test)]
     comparisons: usize,
@@ -120,10 +122,16 @@ impl RecordBuilder {
         self.count_node()?;
         self.frames.try_reserve(1)?;
         self.buffered = next_buffered;
+        let mut entries = Vec::new();
+        entries.try_reserve_exact(self.max_nodes.min(16))?;
+        let mut arena = Vec::new();
+        arena.try_reserve_exact(self.max_bytes.min(192))?;
         self.frames.push(Frame {
             map,
             parent_key,
-            entries: Vec::new(),
+            entries,
+            arena,
+            initial_buffered: next_buffered,
             dense_fields: map,
             #[cfg(test)]
             comparisons: 0,
@@ -143,38 +151,61 @@ impl RecordBuilder {
         self.validate_position(key, false)?;
         self.check_value_depth(value)?;
         let key_bytes = key_size_ref(key)?;
-        self.check_buffer(key_bytes)?;
+        let existing = self.check_buffer(key_bytes)?;
         self.count_node()?;
         let owned = owned_key(key)?;
-        let existing = self
-            .buffered
-            .checked_add(key_bytes)
-            .ok_or(BuildError::Limit("buffer"))?;
-        let bytes = encoding::scalar(value, self.max_bytes, self.buffer_limit, existing)?;
-        self.attach_entry(Entry { key: owned, bytes })
+        let frame = self
+            .frames
+            .last_mut()
+            .ok_or(BuildError::State("missing frame"))?;
+        let start = frame.arena.len();
+        encoding::scalar(
+            &mut frame.arena,
+            value,
+            self.max_bytes,
+            self.buffer_limit,
+            existing,
+        )?;
+        self.buffered = frame.attach(owned, start, existing)?;
+        Ok(())
     }
+
     fn close_container(&mut self) -> Result<(), BuildError> {
         self.ensure_active()?;
-        let frame = self
+        let mut frame = self
             .frames
             .pop()
             .ok_or(BuildError::State("no container to close"))?;
-        let Frame {
-            map,
-            parent_key,
-            entries,
-            ..
-        } = frame;
-        let key_bytes = key_size(parent_key.as_ref())?;
-        let encoded = self.encode_frame(map, entries)?;
-        self.buffered = self
+        if frame.map && !frame.dense_fields {
+            frame
+                .entries
+                .sort_unstable_by(|left, right| left.key.cmp(&right.key));
+        }
+        let payload = self
             .buffered
-            .checked_sub(key_bytes)
+            .checked_sub(frame.initial_buffered)
             .ok_or(BuildError::State("buffer accounting"))?;
-        self.attach_entry(Entry {
-            key: parent_key,
-            bytes: encoded,
-        })
+        let mut root = Vec::new();
+        let mut parent = self.frames.last_mut();
+        let output = match parent {
+            Some(ref mut p) => &mut p.arena,
+            None => &mut root,
+        };
+        let start = output.len();
+        encoding::container(
+            output,
+            &frame,
+            payload,
+            self.max_bytes,
+            self.buffer_limit,
+            self.buffered,
+        )?;
+        if let Some(parent) = parent {
+            self.buffered = parent.attach(frame.parent_key, start, frame.initial_buffered)?;
+        } else {
+            self.root = Some(root);
+        }
+        Ok(())
     }
 
     fn ensure_active(&self) -> Result<(), BuildError> {
@@ -234,26 +265,33 @@ impl RecordBuilder {
         self.nodes = next;
         Ok(())
     }
+}
 
-    fn attach_entry(&mut self, entry: Entry) -> Result<(), BuildError> {
-        if let Some(frame) = self.frames.last_mut() {
-            Self::validate_entry(frame, &entry)?;
-        }
-        let added = entry
-            .bytes
-            .len()
-            .checked_add(key_size(entry.key.as_ref())?)
-            .ok_or(BuildError::Limit("buffer"))?;
-        let next = self.check_buffer(added)?;
-        if let Some(frame) = self.frames.last_mut() {
-            frame.entries.try_reserve(1)?;
-            frame.entries.push(entry);
-            frame.index_last_entry()?;
-            self.buffered = next;
-            return Ok(());
-        }
-        self.store_root(entry)
+impl Frame {
+    #[inline]
+    fn attach(
+        &mut self,
+        key: Option<Key>,
+        start: usize,
+        existing: usize,
+    ) -> Result<usize, BuildError> {
+        let end = self.arena.len();
+        let length = end
+            .checked_sub(start)
+            .ok_or(BuildError::State("buffer accounting"))?;
+        let entry = Entry {
+            key,
+            range: start..end,
+        };
+        Self::validate_entry(self, &entry)?;
+        self.entries.try_reserve(1)?;
+        self.entries.push(entry);
+        self.index_last_entry()?;
+        existing
+            .checked_add(length)
+            .ok_or(BuildError::Limit("buffer"))
     }
+
     fn validate_entry(frame: &mut Frame, entry: &Entry) -> Result<(), BuildError> {
         if frame.map != entry.key.is_some() {
             return Err(BuildError::State("child key does not match container"));
@@ -278,40 +316,6 @@ impl RecordBuilder {
         Ok(())
     }
 
-    fn store_root(&mut self, entry: Entry) -> Result<(), BuildError> {
-        if entry.key.is_some() || self.root.is_some() {
-            return Err(BuildError::State("invalid root value"));
-        }
-        if entry.bytes.len() > self.max_bytes {
-            return Err(BuildError::Limit("bytes"));
-        }
-        self.root = Some(entry.bytes);
-        Ok(())
-    }
-
-    fn encode_frame(&mut self, map: bool, mut entries: Vec<Entry>) -> Result<Vec<u8>, BuildError> {
-        if map {
-            entries.sort_unstable_by(|left, right| left.key.cmp(&right.key));
-        }
-        let frame = Frame {
-            map,
-            parent_key: None,
-            entries,
-            dense_fields: false,
-            #[cfg(test)]
-            comparisons: 0,
-        };
-        let bytes = encoding::container(&frame, self.max_bytes, self.buffer_limit, self.buffered)?;
-        let removed = entry_buffer_size(&frame.entries)?;
-        self.buffered = self
-            .buffered
-            .checked_sub(removed)
-            .ok_or(BuildError::State("buffer accounting"))?;
-        Ok(bytes)
-    }
-}
-
-impl Frame {
     fn index_last_entry(&mut self) -> Result<(), BuildError> {
         let count = self.entries.len();
         if !self.map || self.dense_fields || count < MAP_INDEX_THRESHOLD || !count.is_multiple_of(2)

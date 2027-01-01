@@ -1,37 +1,37 @@
-use super::{BuildError, Entry, Frame};
+use super::{BuildError, Frame};
 use crate::record::{Key, Time, ValueRef};
 use minicbor::{Encoder, encode::Write};
 
-struct Bounded {
-    bytes: Vec<u8>,
+struct Bounded<'a> {
+    bytes: &'a mut Vec<u8>,
+    start: usize,
     limit: usize,
     aggregate_limit: usize,
     existing: usize,
 }
 
-impl Bounded {
-    fn new(limit: usize, aggregate_limit: usize, existing: usize) -> Self {
+impl<'a> Bounded<'a> {
+    fn new(bytes: &'a mut Vec<u8>, limit: usize, aggregate_limit: usize, existing: usize) -> Self {
         Self {
-            bytes: Vec::new(),
+            start: bytes.len(),
+            bytes,
             limit,
             aggregate_limit,
             existing,
         }
     }
-
-    fn finish(self) -> Vec<u8> {
-        self.bytes
-    }
 }
 
-impl Write for Bounded {
+impl Write for Bounded<'_> {
     type Error = BuildError;
 
+    #[inline]
     fn write_all(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
         let next = self
             .bytes
             .len()
-            .checked_add(bytes.len())
+            .checked_sub(self.start)
+            .and_then(|n| n.checked_add(bytes.len()))
             .filter(|size| *size <= self.limit)
             .ok_or(BuildError::Limit("bytes"))?;
         self.existing
@@ -44,13 +44,15 @@ impl Write for Bounded {
     }
 }
 
+#[inline]
 pub(super) fn scalar(
+    output: &mut Vec<u8>,
     value: ValueRef<'_>,
     max_bytes: usize,
     buffer_limit: usize,
     buffered: usize,
-) -> Result<Vec<u8>, BuildError> {
-    let mut encoder = Encoder::new(Bounded::new(max_bytes, buffer_limit, buffered));
+) -> Result<(), BuildError> {
+    let mut encoder = Encoder::new(Bounded::new(output, max_bytes, buffer_limit, buffered));
     match value {
         ValueRef::Null => encode(encoder.null())?,
         ValueRef::Bool(item) => encode(encoder.bool(item))?,
@@ -63,54 +65,50 @@ pub(super) fn scalar(
             return Err(BuildError::State("container passed as scalar"));
         }
     }
-    Ok(encoder.into_writer().finish())
+    Ok(())
 }
 
 pub(super) fn container(
+    output: &mut Vec<u8>,
     frame: &Frame,
+    payload: usize,
     max_bytes: usize,
     aggregate_limit: usize,
     existing: usize,
-) -> Result<Vec<u8>, BuildError> {
-    let mut encoder = Encoder::new(Bounded::new(max_bytes, aggregate_limit, existing));
+) -> Result<(), BuildError> {
+    let size = payload
+        .checked_add(header_size(frame.entries.len()))
+        .ok_or(BuildError::Limit("bytes"))?;
+    if size <= max_bytes
+        && existing
+            .checked_add(size)
+            .is_some_and(|n| n <= aggregate_limit)
+    {
+        output.try_reserve(size)?;
+    }
+    let mut encoder = Encoder::new(Bounded::new(output, max_bytes, aggregate_limit, existing));
     let count = u64::try_from(frame.entries.len()).map_err(|_| BuildError::Limit("nodes"))?;
     if frame.map {
         encode(encoder.map(count))?;
-        write_entries(&mut encoder, &frame.entries)?;
     } else {
         encode(encoder.array(count))?;
-        write_values(&mut encoder, &frame.entries)?;
     }
-    Ok(encoder.into_writer().finish())
-}
-
-fn write_entries(encoder: &mut Encoder<Bounded>, entries: &[Entry]) -> Result<(), BuildError> {
-    for entry in entries {
+    for entry in &frame.entries {
         match entry.key.as_ref() {
             Some(Key::Field(field)) => encode(encoder.u32(field.value()))?,
             Some(Key::Name(name)) => encode(encoder.str(name))?,
-            None => return Err(BuildError::State("map entry has no key")),
+            None => (),
         }
-        raw(encoder, &entry.bytes)?;
+        let bytes = frame
+            .arena
+            .get(entry.range.clone())
+            .ok_or(BuildError::State("invalid entry range"))?;
+        encoder.writer_mut().write_all(bytes)?;
     }
     Ok(())
 }
 
-fn write_values(encoder: &mut Encoder<Bounded>, entries: &[Entry]) -> Result<(), BuildError> {
-    for entry in entries {
-        if entry.key.is_some() {
-            return Err(BuildError::State("list entry has a key"));
-        }
-        raw(encoder, &entry.bytes)?;
-    }
-    Ok(())
-}
-
-fn raw(encoder: &mut Encoder<Bounded>, bytes: &[u8]) -> Result<(), BuildError> {
-    encoder.writer_mut().write_all(bytes)
-}
-
-fn write_time(encoder: &mut Encoder<Bounded>, time: Time) -> Result<(), BuildError> {
+fn write_time(encoder: &mut Encoder<Bounded<'_>>, time: Time) -> Result<(), BuildError> {
     encode(encoder.tag(minicbor::data::Tag::new(1)))?;
     encode(encoder.array(2))?;
     encode(encoder.i64(time.seconds()))?;
