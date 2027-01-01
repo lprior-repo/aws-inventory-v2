@@ -135,7 +135,18 @@ fn unsupported(failure: WireError) -> SdkServiceError {
         WireError::UnknownOperation { service, operation } => SdkServiceError::invalid_input(
             format!("unsupported operation {operation} for {service}"),
         ),
-        other => SdkServiceError::from(other),
+        WireError::Catalog(_)
+        | WireError::ShapeReference { .. }
+        | WireError::Uri { .. }
+        | WireError::Header { .. }
+        | WireError::Default { .. }
+        | WireError::Capacity
+        | WireError::Request { .. }
+        | WireError::Endpoint { .. }
+        | WireError::BucketAddressing { .. }
+        | WireError::SigningName { .. }
+        | WireError::MissingEndpoint
+        | WireError::UngatedOperation { .. } => SdkServiceError::from(failure),
     }
 }
 
@@ -216,15 +227,8 @@ fn convert(
     let shape = decoder
         .shape(operation.output)
         .map_err(|failure| SdkServiceError::internal(failure.to_string()))?;
-    defaults::fill_except(decoder, shape, &mut fields, 0, absent).map_err(
-        |failure| match failure {
-            DecodeError::Record(record_failure) => {
-                SdkServiceError::from_record_error(record_failure)
-            }
-            DecodeError::Wire(wire_failure) => SdkServiceError::from(wire_failure),
-            other => SdkServiceError::invalid_input(other.to_string()),
-        },
-    )?;
+    defaults::fill_except(decoder, shape, &mut fields, 0, absent)
+        .map_err(DecodeError::into_input_error)?;
     Record::encode(&Value::Map(fields)).map_err(SdkServiceError::from_record_error)
 }
 

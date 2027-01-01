@@ -462,42 +462,42 @@ fn assess_cloudformation(
                 .is_some_and(|id| id.as_str() == key.id.as_str());
             match &matched.identity {
                 DeclarationIdentity::Linked(linked) if linked == *key => {
-                    if matched.relationship == RelationshipEvidence::Verified {
-                        let native_id = declaration
-                            .physical_id
-                            .as_ref()
-                            .filter(|_| id_matches)
-                            .ok_or(ImportSuggestionError::InvalidNativeEvidence)?;
-                        ownership.offer(DeclarationMatch::Exact);
-                        let preview_matches = preview_match_count(
+                    if matched.relationship != RelationshipEvidence::Verified {
+                        ownership.offer(DeclarationMatch::Unverified);
+                        target.offer_adverse(ImportIdentityEvidence::Unverified);
+                        continue;
+                    }
+                    let native_id = declaration
+                        .physical_id
+                        .as_ref()
+                        .filter(|_| id_matches)
+                        .ok_or(ImportSuggestionError::InvalidNativeEvidence)?;
+                    ownership.offer(DeclarationMatch::Exact);
+                    let preview_matches = preview_match_count(
+                        previews,
+                        format,
+                        declaration.logical_id.as_str(),
+                        artifact_id,
+                    );
+                    let target_name = match artifact_id {
+                        Some(artifact) => {
+                            join_declaration(artifact, declaration.logical_id.as_str())?
+                        }
+                        None => copy_string(declaration.logical_id.as_str())?,
+                    };
+                    let mut candidate = TargetAssessment::exact(
+                        format,
+                        OwnedTarget::Declaration(target_name),
+                        copy_string(native_id.as_str())?,
+                    );
+                    candidate.format_supported = preview_matches == 1
+                        && preview_source_matches(
                             previews,
                             format,
                             declaration.logical_id.as_str(),
                             artifact_id,
                         );
-                        let target_name = match artifact_id {
-                            Some(artifact) => {
-                                join_declaration(artifact, declaration.logical_id.as_str())?
-                            }
-                            None => copy_string(declaration.logical_id.as_str())?,
-                        };
-                        let mut candidate = TargetAssessment::exact(
-                            format,
-                            OwnedTarget::Declaration(target_name),
-                            copy_string(native_id.as_str())?,
-                        );
-                        candidate.format_supported = preview_matches == 1
-                            && preview_source_matches(
-                                previews,
-                                format,
-                                declaration.logical_id.as_str(),
-                                artifact_id,
-                            );
-                        target.offer_exact(candidate);
-                    } else {
-                        ownership.offer(DeclarationMatch::Unverified);
-                        target.offer_adverse(ImportIdentityEvidence::Unverified);
-                    }
+                    target.offer_exact(candidate);
                 }
                 DeclarationIdentity::Linked(_) => {}
                 DeclarationIdentity::Unresolved(_) if id_matches => {
@@ -653,16 +653,8 @@ fn assess_pulumi<'a>(
     })
 }
 
-fn assess_pulumi_match(
-    import: &PulumiImport<'_, '_, '_>,
-    matched: &PulumiImportMatch<'_>,
-    key: &ResourceKey,
-    provider_scopes: &[PulumiProviderScope<'_>],
-    previews: &[DeclaredConfigPreview],
-    ownership: &mut OwnershipScan,
-    target: &mut TargetScan,
-) -> Result<(), ImportSuggestionError> {
-    let (declaration_index, linked) = match matched {
+fn pulumi_link<'a>(matched: &PulumiImportMatch<'a>) -> (usize, Option<&'a ResourceKey>) {
+    match matched {
         PulumiImportMatch::Linked {
             declaration_index,
             inventory_resource,
@@ -674,7 +666,19 @@ fn assess_pulumi_match(
         | PulumiImportMatch::NonCloud {
             declaration_index, ..
         } => (*declaration_index, None),
-    };
+    }
+}
+
+fn assess_pulumi_match(
+    import: &PulumiImport<'_, '_, '_>,
+    matched: &PulumiImportMatch<'_>,
+    key: &ResourceKey,
+    provider_scopes: &[PulumiProviderScope<'_>],
+    previews: &[DeclaredConfigPreview],
+    ownership: &mut OwnershipScan,
+    target: &mut TargetScan,
+) -> Result<(), ImportSuggestionError> {
+    let (declaration_index, linked) = pulumi_link(matched);
     let Some(declaration) = import.declaration(declaration_index) else {
         return Err(ImportSuggestionError::InvalidNativeEvidence);
     };
@@ -683,50 +687,11 @@ fn assess_pulumi_match(
         if present_linked != key {
             return Ok(());
         }
-        let native_id = declaration
-            .id()
-            .filter(|_| id_matches)
-            .ok_or(ImportSuggestionError::InvalidNativeEvidence)?;
-        ownership.offer(DeclarationMatch::Exact);
-        let provider_count = declaration.provider().map_or(0, |provider| {
-            provider_scopes
-                .iter()
-                .filter(|scope| {
-                    scope.provider == provider
-                        && scope.account == &key.account
-                        && scope.region == &key.region
-                })
-                .count()
-        });
-        if provider_count != 1 {
-            target.offer_adverse(ImportIdentityEvidence::Unverified);
-            return Ok(());
+        if !id_matches {
+            return Err(ImportSuggestionError::InvalidNativeEvidence);
         }
-        let preview_count = previews
-            .iter()
-            .filter(|preview| preview.declaration_id() == declaration.urn().as_str())
-            .count();
-        let custom_preview = previews.iter().any(|preview| {
-            preview.declaration_id() == declaration.urn().as_str()
-                && preview.source() == DeclaredConfigSource::PulumiCustom
-        });
-        let name = declaration
-            .urn()
-            .as_str()
-            .rsplit("::")
-            .next()
-            .ok_or(ImportSuggestionError::InvalidNativeEvidence)?;
-        let mut candidate = TargetAssessment::exact(
-            DeclaredConfigSource::PulumiCustom,
-            OwnedTarget::Pulumi {
-                resource_type: copy_string(declaration.resource_type())?,
-                name: copy_string(name)?,
-            },
-            copy_string(native_id)?,
-        );
-        candidate.format_supported = preview_count == 1 && custom_preview;
-        target.offer_exact(candidate);
-        return Ok(());
+        ownership.offer(DeclarationMatch::Exact);
+        return offer_linked_pulumi(declaration, key, provider_scopes, previews, target);
     }
     if !id_matches {
         return Ok(());
@@ -738,29 +703,85 @@ fn assess_pulumi_match(
             target.offer_adverse(ImportIdentityEvidence::Unsupported);
         }
         PulumiImportMatch::Unresolved { reason, .. } => {
-            let declaration_match = match reason {
-                PulumiUnresolvedReason::AmbiguousProviderScope
-                | PulumiUnresolvedReason::AmbiguousInventoryIdentity => DeclarationMatch::Ambiguous,
-                PulumiUnresolvedReason::UnknownId | PulumiUnresolvedReason::MissingId => {
-                    DeclarationMatch::None
-                }
-                _ => DeclarationMatch::Unverified,
-            };
-            ownership.offer(declaration_match);
-            target.offer_adverse(match reason {
-                PulumiUnresolvedReason::AmbiguousProviderScope
-                | PulumiUnresolvedReason::AmbiguousInventoryIdentity => {
-                    ImportIdentityEvidence::Ambiguous
-                }
-                PulumiUnresolvedReason::UnsupportedResourceType
-                | PulumiUnresolvedReason::TypeMismatch => ImportIdentityEvidence::Unsupported,
-                PulumiUnresolvedReason::UnknownId | PulumiUnresolvedReason::MissingId => {
-                    ImportIdentityEvidence::Missing
-                }
-                _ => ImportIdentityEvidence::Unverified,
-            });
+            let (claim, identity) = unresolved_pulumi_evidence(*reason);
+            ownership.offer(claim);
+            target.offer_adverse(identity);
         }
     }
+    Ok(())
+}
+
+fn unresolved_pulumi_evidence(
+    reason: PulumiUnresolvedReason,
+) -> (DeclarationMatch, ImportIdentityEvidence) {
+    match reason {
+        PulumiUnresolvedReason::AmbiguousProviderScope
+        | PulumiUnresolvedReason::AmbiguousInventoryIdentity => (
+            DeclarationMatch::Ambiguous,
+            ImportIdentityEvidence::Ambiguous,
+        ),
+        PulumiUnresolvedReason::UnknownId | PulumiUnresolvedReason::MissingId => {
+            (DeclarationMatch::None, ImportIdentityEvidence::Missing)
+        }
+        PulumiUnresolvedReason::UnsupportedResourceType | PulumiUnresolvedReason::TypeMismatch => (
+            DeclarationMatch::Unverified,
+            ImportIdentityEvidence::Unsupported,
+        ),
+        PulumiUnresolvedReason::MissingProvider
+        | PulumiUnresolvedReason::MissingProviderScope
+        | PulumiUnresolvedReason::UnverifiedEvidence
+        | PulumiUnresolvedReason::IncompleteInventory => (
+            DeclarationMatch::Unverified,
+            ImportIdentityEvidence::Unverified,
+        ),
+    }
+}
+
+fn offer_linked_pulumi(
+    declaration: &crate::iac::pulumi_export::PulumiResource,
+    key: &ResourceKey,
+    provider_scopes: &[PulumiProviderScope<'_>],
+    previews: &[DeclaredConfigPreview],
+    target: &mut TargetScan,
+) -> Result<(), ImportSuggestionError> {
+    let provider_count = declaration.provider().map_or(0, |provider| {
+        provider_scopes
+            .iter()
+            .filter(|scope| {
+                scope.provider == provider
+                    && scope.account == &key.account
+                    && scope.region == &key.region
+            })
+            .count()
+    });
+    if provider_count != 1 {
+        target.offer_adverse(ImportIdentityEvidence::Unverified);
+        return Ok(());
+    }
+    let preview_count = previews
+        .iter()
+        .filter(|preview| preview.declaration_id() == declaration.urn().as_str())
+        .count();
+    let custom_preview = previews.iter().any(|preview| {
+        preview.declaration_id() == declaration.urn().as_str()
+            && preview.source() == DeclaredConfigSource::PulumiCustom
+    });
+    let name = declaration
+        .urn()
+        .as_str()
+        .rsplit("::")
+        .next()
+        .ok_or(ImportSuggestionError::InvalidNativeEvidence)?;
+    let mut candidate = TargetAssessment::exact(
+        DeclaredConfigSource::PulumiCustom,
+        OwnedTarget::Pulumi {
+            resource_type: copy_string(declaration.resource_type())?,
+            name: copy_string(name)?,
+        },
+        copy_string(key.id.as_str())?,
+    );
+    candidate.format_supported = preview_count == 1 && custom_preview;
+    target.offer_exact(candidate);
     Ok(())
 }
 
@@ -774,25 +795,13 @@ fn assess_terraform<'a>(
     if mappings.len() > MAX_NATIVE_MAPPINGS {
         return Err(ImportSuggestionError::InvalidNativeEvidence);
     }
-    let bytes = match state {
-        StateFileEvidence::Readable(bytes) => Some(bytes),
-        _ => None,
-    };
     let outcome = classify_state_source(state);
     let coverage = SourceCoverage::from_terraform(&outcome);
-    let capture = match &outcome {
-        TerraformCoverage::Complete(capture) => Some(capture),
-        TerraformCoverage::Unobserved(_) | TerraformCoverage::Failed(_) => None,
+    let resources = match &outcome {
+        TerraformCoverage::Complete(capture) => capture.state().resources(),
+        TerraformCoverage::Unobserved(_) | TerraformCoverage::Failed(_) => &[],
     };
-    let previews = match bytes {
-        Some(present_bytes) => preview_declared_configurations(match format {
-            DeclaredConfigSource::Terraform => DeclaredConfigPreviewInput::Terraform(present_bytes),
-            DeclaredConfigSource::OpenTofu => DeclaredConfigPreviewInput::OpenTofu(present_bytes),
-            _ => return Err(ImportSuggestionError::InvalidNativeEvidence),
-        })
-        .map_err(|_| ImportSuggestionError::InvalidNativeEvidence)?,
-        None => Vec::new().into_boxed_slice(),
-    };
+    let previews = terraform_previews(format, &state)?;
     let index = CfnInventoryIndex::build(graph, scopes)
         .map_err(|_| ImportSuggestionError::InvalidNativeEvidence)?;
     let mut nodes =
@@ -800,63 +809,22 @@ fn assess_terraform<'a>(
     for key in graph.nodes() {
         let mut ownership = OwnershipScan::default();
         let mut target = TargetScan::new();
-        if let Some(present_capture) = capture {
-            for resource in present_capture.state().resources() {
-                let Some(native_id) = resource.id().map(String::as_str) else {
-                    continue;
-                };
-                if resource.mode() != TfMode::Managed
-                    || resource.deposed().is_some()
-                    || native_id != key.id.as_str()
-                {
-                    continue;
-                }
-                match native_mapping(mappings, resource.resource_type(), key) {
-                    NativeMapping::Ambiguous => {
-                        ownership.offer(DeclarationMatch::Ambiguous);
-                        target.offer_adverse(ImportIdentityEvidence::Ambiguous);
-                    }
-                    NativeMapping::Unsupported => {
-                        ownership.offer(DeclarationMatch::Unverified);
-                        target.offer_adverse(ImportIdentityEvidence::Unsupported);
-                    }
-                    NativeMapping::One => {
-                        let verified = graph.coverage() == SnapshotCoverage::Complete
-                            && index.has_verified_target_relationship(key);
-                        if verified {
-                            ownership.offer(DeclarationMatch::Exact);
-                            let preview_count = previews
-                                .iter()
-                                .filter(|preview| {
-                                    preview.declaration_id() == resource.address().as_str()
-                                })
-                                .count();
-                            let source_matches = previews.iter().any(|preview| {
-                                preview.declaration_id() == resource.address().as_str()
-                                    && preview.source() == format
-                            });
-                            let mut candidate = TargetAssessment::exact(
-                                format,
-                                OwnedTarget::Address(copy_string(resource.address().as_str())?),
-                                copy_string(native_id)?,
-                            );
-                            candidate.provider = if terraform_provider_supported(
-                                format,
-                                resource.provider().as_str(),
-                            ) {
-                                ImportProviderEvidence::Supported
-                            } else {
-                                ImportProviderEvidence::Unsupported
-                            };
-                            candidate.format_supported = preview_count == 1 && source_matches;
-                            target.offer_exact(candidate);
-                        } else {
-                            ownership.offer(DeclarationMatch::Unverified);
-                            target.offer_adverse(ImportIdentityEvidence::Unverified);
-                        }
-                    }
-                }
+        for resource in resources {
+            let Some(native_id) = managed_id(resource, key) else {
+                continue;
+            };
+            let mapping = native_mapping(mappings, resource.resource_type(), key);
+            if let Some((claim, identity)) = mapping.adverse_evidence(|| {
+                graph.coverage() == SnapshotCoverage::Complete
+                    && index.has_verified_target_relationship(key)
+            }) {
+                ownership.offer(claim);
+                target.offer_adverse(identity);
+                continue;
             }
+            ownership.offer(DeclarationMatch::Exact);
+            let candidate = terraform_candidate(format, resource, native_id, &previews)?;
+            target.offer_exact(candidate);
         }
         nodes.push(NodeAssessment {
             ownership: ownership.finish(),
@@ -872,11 +840,97 @@ fn assess_terraform<'a>(
     })
 }
 
+fn terraform_previews(
+    format: DeclaredConfigSource,
+    state: &StateFileEvidence<'_>,
+) -> Result<Box<[DeclaredConfigPreview]>, ImportSuggestionError> {
+    let bytes = match state {
+        StateFileEvidence::Readable(bytes) => Some(bytes),
+        StateFileEvidence::NotSupplied
+        | StateFileEvidence::Absent
+        | StateFileEvidence::Unreadable => None,
+    };
+    Ok(match bytes {
+        Some(present_bytes) => preview_declared_configurations(match format {
+            DeclaredConfigSource::Terraform => DeclaredConfigPreviewInput::Terraform(present_bytes),
+            DeclaredConfigSource::OpenTofu => DeclaredConfigPreviewInput::OpenTofu(present_bytes),
+            DeclaredConfigSource::CloudFormation
+            | DeclaredConfigSource::Cdk
+            | DeclaredConfigSource::Pulumi
+            | DeclaredConfigSource::PulumiCustom
+            | DeclaredConfigSource::PulumiComponent => {
+                return Err(ImportSuggestionError::InvalidNativeEvidence);
+            }
+        })
+        .map_err(|_| ImportSuggestionError::InvalidNativeEvidence)?,
+        None => Vec::new().into_boxed_slice(),
+    })
+}
+
+fn terraform_candidate(
+    format: DeclaredConfigSource,
+    resource: &crate::iac::terraform_state::TfResource,
+    native_id: &str,
+    previews: &[DeclaredConfigPreview],
+) -> Result<TargetAssessment, ImportSuggestionError> {
+    let preview_count = previews
+        .iter()
+        .filter(|preview| preview.declaration_id() == resource.address().as_str())
+        .count();
+    let source_matches = previews.iter().any(|preview| {
+        preview.declaration_id() == resource.address().as_str() && preview.source() == format
+    });
+    let mut candidate = TargetAssessment::exact(
+        format,
+        OwnedTarget::Address(copy_string(resource.address().as_str())?),
+        copy_string(native_id)?,
+    );
+    candidate.provider = if terraform_provider_supported(format, resource.provider().as_str()) {
+        ImportProviderEvidence::Supported
+    } else {
+        ImportProviderEvidence::Unsupported
+    };
+    candidate.format_supported = preview_count == 1 && source_matches;
+    Ok(candidate)
+}
+
 #[derive(Clone, Copy)]
 enum NativeMapping {
     One,
     Ambiguous,
     Unsupported,
+}
+
+impl NativeMapping {
+    fn adverse_evidence(
+        self,
+        verified: impl FnOnce() -> bool,
+    ) -> Option<(DeclarationMatch, ImportIdentityEvidence)> {
+        match self {
+            Self::Ambiguous => Some((
+                DeclarationMatch::Ambiguous,
+                ImportIdentityEvidence::Ambiguous,
+            )),
+            Self::Unsupported => Some((
+                DeclarationMatch::Unverified,
+                ImportIdentityEvidence::Unsupported,
+            )),
+            Self::One if verified() => None,
+            Self::One => Some((
+                DeclarationMatch::Unverified,
+                ImportIdentityEvidence::Unverified,
+            )),
+        }
+    }
+}
+
+fn managed_id<'a>(
+    resource: &'a crate::iac::terraform_state::TfResource,
+    key: &ResourceKey,
+) -> Option<&'a str> {
+    let id = resource.id()?.as_str();
+    (resource.mode() == TfMode::Managed && resource.deposed().is_none() && id == key.id.as_str())
+        .then_some(id)
 }
 
 fn native_mapping(
@@ -904,7 +958,11 @@ fn terraform_provider_supported(format: DeclaredConfigSource, provider: &str) ->
     match format {
         DeclaredConfigSource::Terraform => provider == "registry.terraform.io/hashicorp/aws",
         DeclaredConfigSource::OpenTofu => provider == "registry.opentofu.org/hashicorp/aws",
-        _ => false,
+        DeclaredConfigSource::CloudFormation
+        | DeclaredConfigSource::Cdk
+        | DeclaredConfigSource::Pulumi
+        | DeclaredConfigSource::PulumiCustom
+        | DeclaredConfigSource::PulumiComponent => false,
     }
 }
 

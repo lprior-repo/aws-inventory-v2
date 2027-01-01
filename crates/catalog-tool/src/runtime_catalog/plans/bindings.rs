@@ -46,10 +46,7 @@ pub(super) fn binding_value(
         return encode::map([
             (1, encode::path(services, path.as_str())?),
             (2, Value::Int(9)),
-            (
-                3,
-                plain_binding_value(service, path, inner_binding, services)?,
-            ),
+            (3, sources::encode(service, path, inner_binding, services)?),
             (4, Value::Text(prefix.clone())),
         ]);
     }
@@ -64,10 +61,7 @@ pub(super) fn binding_value(
         return encode::map([
             (1, encode::path(services, path.as_str())?),
             (2, Value::Int(15)),
-            (
-                3,
-                plain_binding_value(service, path, inner_binding, services)?,
-            ),
+            (3, sources::encode(service, path, inner_binding, services)?),
             (4, Value::Text(filter_name.clone())),
             (5, Value::Int(i64::from(services.field_id("Name")?.value()))),
             (
@@ -76,7 +70,7 @@ pub(super) fn binding_value(
             ),
         ]);
     }
-    plain_binding_value(service, path, binding, services)
+    sources::encode(service, path, binding, services)
 }
 
 pub(in crate::runtime_catalog) fn valid_filter_transform(
@@ -108,24 +102,6 @@ pub(in crate::runtime_catalog) fn valid_transform(binding: &Binding, prefix: &st
         )
 }
 
-fn plain_binding_value(
-    service: &str,
-    path: &MemberPath,
-    binding: &Binding,
-    services: &super::super::ServiceIndex<'_>,
-) -> Result<Value, RuntimeCatalogCompileError> {
-    match binding {
-        Binding::Account => binding_record(path, 0, nulls(), services),
-        Binding::AccountList => binding_record(path, 14, nulls(), services),
-        Binding::Region => binding_record(path, 1, nulls(), services),
-        Binding::RegionList => binding_record(path, 11, nulls(), services),
-        Binding::FromAny(alternatives) => {
-            binding_alternatives::encode(service, path, alternatives, services)
-        }
-        _ => sources::encode(service, path, binding, services),
-    }
-}
-
 fn nulls() -> (Value, Value, Value) {
     (Value::Null, Value::Null, Value::Null)
 }
@@ -150,26 +126,6 @@ fn operation_binding(
             selected_path(services, source.as_str())?,
         ),
         services,
-    )
-}
-
-fn resource_binding(
-    service: &str,
-    target: &MemberPath,
-    binding: &Binding,
-    services: &super::super::ServiceIndex<'_>,
-) -> Result<Value, RuntimeCatalogCompileError> {
-    let (tag, operation, path, tail) = sources::resource_parts(binding, target)?;
-    encode::map(
-        [
-            (1, encode::path(services, target.as_str())?),
-            (2, Value::Int(tag)),
-            (3, Value::Text(service.to_owned())),
-            (4, Value::Text(operation.to_string())),
-            (5, selected_path(services, path.as_str())?),
-        ]
-        .into_iter()
-        .chain(tail.into_iter().flatten()),
     )
 }
 

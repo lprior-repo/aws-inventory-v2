@@ -306,7 +306,12 @@ fn visit_nested_path<'a>(
                 append_nested_members(values, index, &mut pending, &mut traversed)?;
             }
             ValueRef::Null => {}
-            _ => {
+            ValueRef::Bool(_)
+            | ValueRef::Int(_)
+            | ValueRef::Float(_)
+            | ValueRef::Text(_)
+            | ValueRef::Bytes(_)
+            | ValueRef::Time(_) => {
                 return Err(SweepError::Operation(
                     "relationship source path intermediate is not modeled structure",
                 ));
@@ -334,8 +339,14 @@ fn append_nested_members<'a>(
     for member in values.iter()? {
         match member? {
             ValueRef::Null => {}
-            member @ ValueRef::Map(_) => pending.push((member, index)),
-            _ => {
+            structure @ ValueRef::Map(_) => pending.push((structure, index)),
+            ValueRef::Bool(_)
+            | ValueRef::Int(_)
+            | ValueRef::Float(_)
+            | ValueRef::Text(_)
+            | ValueRef::Bytes(_)
+            | ValueRef::Time(_)
+            | ValueRef::List(_) => {
                 return Err(SweepError::Operation(
                     "relationship source list element is not modeled structure",
                 ));
@@ -374,7 +385,13 @@ fn text(value: ValueRef<'_>, source: RelationSource) -> Result<Option<Cow<'_, st
         ValueRef::Int(int_value) if source == RelationSource::SelectedOutput => {
             Ok(Some(Cow::Owned(int_value.to_string())))
         }
-        _ => Err(SweepError::Operation(
+        ValueRef::Bool(_)
+        | ValueRef::Int(_)
+        | ValueRef::Float(_)
+        | ValueRef::Bytes(_)
+        | ValueRef::Time(_)
+        | ValueRef::List(_)
+        | ValueRef::Map(_) => Err(SweepError::Operation(
             "relationship source is not modeled reference text",
         )),
     }

@@ -234,7 +234,11 @@ impl CaseRun<'_> {
 fn diagnostic_reason(error: Error) -> String {
     match error {
         Error::Model { kind, .. } => kind.to_string(),
-        other => other.to_string(),
+        Error::Input(_)
+        | Error::Source(_)
+        | Error::Io { .. }
+        | Error::Report(_)
+        | Error::Formatting(_) => error.to_string(),
     }
 }
 fn outside_partition(case: &Case) -> bool {

@@ -1,4 +1,9 @@
-use super::*;
+use super::ResourceTable;
+use makepad_widgets::{
+    Cx, Cx2d, DrawStep, DrawStepApi, Event, LabelWidgetRefExt, LiveId, PortalList,
+    PortalListWidgetRefExt, Scope, ScriptApply, ScriptMod, ViewWidgetRefExt, Walk, Widget, id, ids,
+    script_apply_eval,
+};
 
 pub(super) fn item_count(visible_len: usize) -> usize {
     visible_len.max(1)

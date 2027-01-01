@@ -120,6 +120,31 @@ pub enum SnapshotError {
     InvalidCheckpoint,
 }
 
+impl SnapshotError {
+    fn checkpoint_failure<T>(self, allocation: T, invalid: T) -> T {
+        match self {
+            Self::Allocation => allocation,
+            Self::TooManyChildren
+            | Self::ChildPlanUnavailable
+            | Self::SourceMismatch
+            | Self::CursorMismatch
+            | Self::InvalidShape
+            | Self::PageLimit
+            | Self::InvalidCursor
+            | Self::InvalidPagePlan
+            | Self::CursorLoop
+            | Self::RetryExhausted
+            | Self::ChildMismatch
+            | Self::ChildLimit
+            | Self::AlreadyFinished
+            | Self::PublicationNotPending
+            | Self::PublicationScopeConflict
+            | Self::Blocked
+            | Self::InvalidCheckpoint => invalid,
+        }
+    }
+}
+
 struct ChildState {
     key: ScopeKey,
     readiness: ChildReadiness,
@@ -291,9 +316,11 @@ impl SnapshotCheckpoint {
                     digest,
                     self.request_tokens.as_ref(),
                 )
-                .map_err(|error| match error {
-                    SnapshotError::Allocation => SnapshotError::Allocation,
-                    _ => SnapshotError::InvalidCheckpoint,
+                .map_err(|error| {
+                    error.checkpoint_failure(
+                        SnapshotError::Allocation,
+                        SnapshotError::InvalidCheckpoint,
+                    )
                 })?;
                 if u32::try_from(accepted_pages).ok() != Some(verified_pages) {
                     return Err(SnapshotError::InvalidCheckpoint);
@@ -854,7 +881,12 @@ fn validate_unplanned_request_map(map: MapRef<'_>, depth: usize) -> Result<usize
                     child,
                     depth.checked_add(1).ok_or(SnapshotError::InvalidCursor)?,
                 )?,
-                _ => return Err(SnapshotError::InvalidCursor),
+                ValueRef::Null
+                | ValueRef::Text(_)
+                | ValueRef::Float(_)
+                | ValueRef::Bytes(_)
+                | ValueRef::Time(_)
+                | ValueRef::List(_) => return Err(SnapshotError::InvalidCursor),
             };
             leaves.checked_add(next).ok_or(SnapshotError::InvalidCursor)
         })
@@ -961,7 +993,32 @@ fn sweep_checkpoint_request(checkpoint: &[u8]) -> Option<(u32, &[u8])> {
 fn checkpoint_error(error: RecordError) -> SnapshotError {
     match error {
         RecordError::Allocation => SnapshotError::Allocation,
-        _ => SnapshotError::InvalidCursor,
+        RecordError::NotMap
+        | RecordError::DepthLimit
+        | RecordError::SizeLimit
+        | RecordError::NotOneItem { .. }
+        | RecordError::Missing { .. }
+        | RecordError::Malformed { .. }
+        | RecordError::UnsignedOutOfRange { .. }
+        | RecordError::SignedOutOfRange { .. }
+        | RecordError::FloatType { .. }
+        | RecordError::KeyType { .. }
+        | RecordError::KeyOutOfOrder { .. }
+        | RecordError::DuplicateKey { .. }
+        | RecordError::ValueType { .. }
+        | RecordError::FieldIdZero { .. }
+        | RecordError::NanosOutOfRange { .. }
+        | RecordError::NotUtf8 { .. }
+        | RecordError::Tag { .. }
+        | RecordError::IndefiniteLength { .. }
+        | RecordError::TimeShape { .. }
+        | RecordError::NegativeNanos { .. }
+        | RecordError::Encode
+        | RecordError::ExclusionPath { .. }
+        | RecordError::ExclusionKey { .. }
+        | RecordError::ExclusionCount { .. }
+        | RecordError::DuplicateExclusion
+        | RecordError::KindMismatch { .. } => SnapshotError::InvalidCursor,
     }
 }
 

@@ -1,7 +1,13 @@
-use super::*;
+use super::{App, DataWorker, Filter, ResourceTable, ViewMode, WorkerConfig};
 use crate::chrome::{CHANGED_CHIPS, FACET_CONTROLS};
 use crate::frame_time::FrameTimeRecorder;
 use crate::table::{SelectionStep, SortKey, caret_pose};
+use makepad_widgets::{
+    Actions, AppMain, Area, ButtonRef, ButtonWidgetRefExt, CheckBoxWidgetRefExt, Cx, Event,
+    KeyCode, LiveId, MatchEvent, MenuLayerWidgetRefExt, NextFrame, Scope, ScriptApply, ScriptMod,
+    ScriptValue, ScriptVm, SelectWidgetRefExt, TextInputWidgetRefExt, TimerEvent, ViewWidgetRefExt,
+    ids, script_apply_eval, script_eval,
+};
 
 const SORT_HEADS: [(&[LiveId], SortKey, &str); 5] = [
     (ids!(sort_name), SortKey::Name, "NAME"),

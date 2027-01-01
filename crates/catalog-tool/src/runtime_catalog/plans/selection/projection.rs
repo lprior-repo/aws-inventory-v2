@@ -143,92 +143,73 @@ fn encode_paths_map(
 
 fn binding_paths(
     paths: &mut Paths,
-    service: &str,
+    producer_service: &str,
     operation: &str,
     consumer_service: &str,
     binding: &Binding,
 ) -> Result<(), RuntimeCatalogCompileError> {
-    let inner = binding_inner(binding)?;
-    match inner {
-        Binding::FromAny(alternatives) if consumer_service == service => {
-            from_any_paths(paths, operation, alternatives);
-        }
-        Binding::From {
-            operation: source,
-            path,
-        }
-        | Binding::FromArn {
-            operation: source,
-            path,
-            ..
-        }
-        | Binding::FromUrl {
-            operation: source,
-            path,
-            ..
-        } if consumer_service == service && source.as_str() == operation => {
-            paths.selected.insert(path.to_string());
-        }
-        Binding::FromService {
-            service: source_service,
-            operation: source,
-            path,
-        } if source_service == service && source.as_str() == operation => {
-            paths.selected.insert(path.to_string());
-        }
-        other => other_binding_paths(paths, service, operation, consumer_service, other),
+    let inner = if let Binding::Transformed {
+        binding: wrapped, ..
+    } = binding
+    {
+        wrapped.as_ref()
+    } else {
+        binding
+    };
+    let source_service = if let Binding::FromService { service, .. } = inner {
+        service.as_str()
+    } else {
+        consumer_service
+    };
+    if matches!(inner, Binding::Transformed { .. }) {
+        return Err(RuntimeCatalogCompileError::path(
+            "binding transform nesting",
+        ));
+    }
+    if source_service == producer_service {
+        operation_paths(paths, operation, inner);
     }
     Ok(())
 }
 
-fn other_binding_paths(
-    paths: &mut Paths,
-    service: &str,
-    operation: &str,
-    consumer_service: &str,
-    binding: &Binding,
-) {
-    match binding {
+fn operation_paths(paths: &mut Paths, producer_operation: &str, binding: &Binding) {
+    let (source, namespace, path) = match binding {
+        Binding::FromAny(alternatives) => {
+            from_any_paths(paths, producer_operation, alternatives);
+            return;
+        }
+        Binding::From { operation, path }
+        | Binding::FromBranch {
+            operation, path, ..
+        }
+        | Binding::FromArn {
+            operation, path, ..
+        }
+        | Binding::FromUrl {
+            operation, path, ..
+        }
+        | Binding::FromService {
+            operation, path, ..
+        } => (operation, ContextSource::SelectedItem, path),
         Binding::Context {
-            operation: source,
-            source: namespace,
+            operation,
+            source,
             path,
-        } if consumer_service == service && source.as_str() == operation => {
-            insert(paths, *namespace, path.as_str())
         }
-        Binding::FromBranch {
-            operation: source,
-            path,
-            ..
-        } if consumer_service == service && source.as_str() == operation => {
-            paths.selected.insert(path.to_string());
-        }
-        Binding::ContextFromBranch {
-            operation: source,
-            source: namespace,
+        | Binding::ContextFromBranch {
+            operation,
+            source,
             path,
             ..
-        } if consumer_service == service && source.as_str() == operation => {
-            insert(paths, *namespace, path.as_str())
-        }
-        _ => {}
-    }
-}
-
-fn binding_inner(binding: &Binding) -> Result<&Binding, RuntimeCatalogCompileError> {
-    match binding {
-        Binding::Transformed {
-            binding: matched_binding,
-            ..
-        } => {
-            if matches!(matched_binding.as_ref(), Binding::Transformed { .. }) {
-                return Err(RuntimeCatalogCompileError::path(
-                    "binding transform nesting",
-                ));
-            }
-            Ok(matched_binding.as_ref())
-        }
-        matched_binding => Ok(matched_binding),
+        } => (operation, *source, path),
+        Binding::Account
+        | Binding::AccountList
+        | Binding::Region
+        | Binding::RegionList
+        | Binding::Transformed { .. } => return,
+    };
+    if source.as_str() == producer_operation {
+        insert(paths, namespace, path.as_str());
     }
 }
 

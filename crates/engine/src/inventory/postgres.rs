@@ -57,19 +57,19 @@ impl PgStoreProbe {
         catalog: &crate::inventory::CompleteCatalog<'_>,
     ) -> Result<PgStore, StoreError> {
         if self.ready {
-            return PgStore::open_pool(self.pool, self.config, catalog).await;
+            return PgStore::open_pool(self.pool, &self.config, catalog).await;
         }
         let registry = SchemaRegistry::from_complete(catalog)?;
-        PgStore::initialize(self.pool, registry, self.config).await
+        PgStore::initialize(self.pool, registry, &self.config).await
     }
 }
 
 impl PgStore {
-    fn from_pool(pool: PgPool, registry: SchemaRegistry, config: PgWriteConfig) -> Self {
+    fn from_pool(pool: PgPool, registry: SchemaRegistry, config: &PgWriteConfig) -> Self {
         Self {
             pool,
             registry,
-            config,
+            config: *config,
             statistics: work::statistics::Statistics::default(),
         }
     }
@@ -78,7 +78,7 @@ impl PgStore {
         url: &DatabaseUrl,
         config: PgWriteConfig,
     ) -> Result<PgStoreProbe, StoreError> {
-        let pool = connection::connect(url, config).await?;
+        let pool = connection::connect(url, &config).await?;
         let state = match schema::state(&pool).await {
             Ok(state) => state,
             Err(error) => {
@@ -103,7 +103,7 @@ impl PgStore {
             probe.pool.close().await;
             return Ok(None);
         }
-        Self::open_pool(probe.pool, config, local_catalog)
+        Self::open_pool(probe.pool, &config, local_catalog)
             .await
             .map(Some)
     }
@@ -113,13 +113,13 @@ impl PgStore {
         registry: SchemaRegistry,
         config: PgWriteConfig,
     ) -> Result<Self, StoreError> {
-        Self::initialize(connection::connect(url, config).await?, registry, config).await
+        Self::initialize(connection::connect(url, &config).await?, registry, &config).await
     }
 
     async fn initialize(
         pool: PgPool,
         registry: SchemaRegistry,
-        config: PgWriteConfig,
+        config: &PgWriteConfig,
     ) -> Result<Self, StoreError> {
         match schema::initialize(&pool, &registry).await {
             Ok(()) => Ok(Self::from_pool(pool, registry, config)),
@@ -135,9 +135,9 @@ impl PgStore {
         registry: SchemaRegistry,
         config: PgWriteConfig,
     ) -> Result<Self, StoreError> {
-        let pool = connection::connect(url, config).await?;
+        let pool = connection::connect(url, &config).await?;
         match schema::create_fresh(&pool, &registry).await {
-            Ok(()) => Ok(Self::from_pool(pool, registry, config)),
+            Ok(()) => Ok(Self::from_pool(pool, registry, &config)),
             Err(error) => {
                 pool.close().await;
                 Err(error)
@@ -151,8 +151,8 @@ impl PgStore {
         local_catalog: &RuntimeCatalog<'_>,
     ) -> Result<Self, StoreError> {
         Self::open_pool(
-            connection::connect(url, config).await?,
-            config,
+            connection::connect(url, &config).await?,
+            &config,
             local_catalog,
         )
         .await
@@ -160,7 +160,7 @@ impl PgStore {
 
     async fn open_pool(
         pool: PgPool,
-        config: PgWriteConfig,
+        config: &PgWriteConfig,
         local_catalog: &RuntimeCatalog<'_>,
     ) -> Result<Self, StoreError> {
         let registry = match reopen(&pool, local_catalog).await {

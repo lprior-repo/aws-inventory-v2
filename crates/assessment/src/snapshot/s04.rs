@@ -285,12 +285,13 @@ fn decode_coverage_source(
 
 fn decode_timestamps(decoder: &mut Decoder<'_>) -> Result<(i64, Option<i64>), TagCodecError> {
     let observed_at_ms = decoder.i64().map_err(|_| TagCodecError::Malformed)?;
-    let last_complete_at_ms = match decoder.datatype().map_err(|_| TagCodecError::Malformed)? {
-        minicbor::data::Type::Null => {
-            decoder.null().map_err(|_| TagCodecError::Malformed)?;
-            None
-        }
-        _ => Some(decoder.i64().map_err(|_| TagCodecError::Malformed)?),
+    let last_complete_at_ms = if decoder.datatype().map_err(|_| TagCodecError::Malformed)?
+        == minicbor::data::Type::Null
+    {
+        decoder.null().map_err(|_| TagCodecError::Malformed)?;
+        None
+    } else {
+        Some(decoder.i64().map_err(|_| TagCodecError::Malformed)?)
     };
     Ok((observed_at_ms, last_complete_at_ms))
 }

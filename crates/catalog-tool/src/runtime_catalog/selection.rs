@@ -42,12 +42,14 @@ pub(crate) fn target(
             "string" | "enum" | "byte" | "short" | "integer" | "long" | "boolean",
         ) => Ok(selected),
         (SelectionKind::List, "list") => model_path::list_element(service, selected),
-        (SelectionKind::MapKeys, "map") => shape(service, selected)?
+        (SelectionKind::MapKeys, "map") => model_path::resolve_shape(service, selected, "shape")?
             .map_key()?
             .ok_or_else(|| RuntimeCatalogCompileError::path(path_str)),
-        (SelectionKind::MapEntries | SelectionKind::MapValues, "map") => shape(service, selected)?
-            .map_value()?
-            .ok_or_else(|| RuntimeCatalogCompileError::path(path_str)),
+        (SelectionKind::MapEntries | SelectionKind::MapValues, "map") => {
+            model_path::resolve_shape(service, selected, "shape")?
+                .map_value()?
+                .ok_or_else(|| RuntimeCatalogCompileError::path(path_str))
+        }
         _ => Err(RuntimeCatalogCompileError::path(path_str)),
     }
 }
@@ -73,16 +75,4 @@ fn nested_target(
         });
     }
     model_path::list_element(service, item_list)
-}
-
-fn shape<'a>(
-    service: Service<'a>,
-    target: Target,
-) -> Result<inventory_core::catalog::Shape<'a>, RuntimeCatalogCompileError> {
-    match target {
-        Target::Shape(index) => service
-            .shape(index)?
-            .ok_or_else(|| RuntimeCatalogCompileError::path("shape")),
-        _ => Err(RuntimeCatalogCompileError::path("shape")),
-    }
 }

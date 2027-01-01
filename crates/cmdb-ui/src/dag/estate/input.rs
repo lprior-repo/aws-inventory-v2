@@ -1,4 +1,7 @@
-use makepad_widgets::*;
+use makepad_widgets::{
+    Area, Cx, DVec2, Event, FingerUpEvent, Hit, KeyCode, MouseCursor, Rect, Vec2Index,
+    WidgetActionCxExt, WidgetNode,
+};
 
 use super::layout::EstateLayout;
 use super::model::EstateModel;

@@ -22,7 +22,14 @@ use state::{
 };
 use widget::{draw_empty, item_count, kind_pill_hugs};
 
-use makepad_widgets::*;
+use makepad_widgets::{
+    Actions, Apply, Area, ButtonWidgetRefExt, Cx, Cx2d, DVec2, DrawQuad, LabelWidgetRefExt, LiveId,
+    NextFrame, PortalList, PortalListWidgetExt, Rect, Scope, Script, ScriptApply,
+    ScriptDeriveMarker, ScriptHook, ScriptMod, ScriptNew, ScriptObject, ScriptTypeId,
+    ScriptTypeProps, ScriptValue, ScriptVm, ScriptVmCx, TooltipPosition, Vec2d, View,
+    ViewWidgetRefExt, Walk, Widget, WidgetNode, WidgetRef, WidgetRegister, WidgetUid, dvec2, id,
+    ids, live_id, register_widget, script_proto_build_c, script_proto_inner, script_type_check_c,
+};
 
 use crate::dag::motion::{Fade, frame_step};
 use crate::dag::view::f32_of;
@@ -81,7 +88,7 @@ pub(crate) fn step_position(
 
 const HOVER_RATE: f64 = 12.0;
 
-script_mod! {
+makepad_widgets::script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 

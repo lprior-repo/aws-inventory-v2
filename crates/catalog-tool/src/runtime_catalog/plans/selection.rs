@@ -57,7 +57,9 @@ pub(super) fn identity(
             }
             encode::map(fields)
         }
-        _ => Err(RuntimeCatalogCompileError::path("identity value")),
+        Identity::Arn(_) | Identity::Template(_) | Identity::Key(_) => {
+            Err(RuntimeCatalogCompileError::path("identity value"))
+        }
     }
 }
 
@@ -189,27 +191,18 @@ fn field_value(
     service: &str,
     services: &ServiceIndex<'_>,
 ) -> Result<Value, RuntimeCatalogCompileError> {
+    let path_field = |tag, path: &crate::overlay::MemberPath| {
+        encode::map([
+            (1, Value::Int(tag)),
+            (2, selected_path(services, path.as_str())?),
+        ])
+    };
     match field {
-        IdentityField::Selected(path)
-        | IdentityField::SelectedDigest(path)
-        | IdentityField::Request(path) => {
-            let tag = field_selected_tag(field);
-            encode::map([
-                (1, Value::Int(tag)),
-                (2, selected_path(services, path.as_str())?),
-            ])
-        }
-        IdentityField::SelectedArn(path) | IdentityField::RequestArn(path) => {
-            let tag = if matches!(field, IdentityField::SelectedArn(_)) {
-                8
-            } else {
-                9
-            };
-            encode::map([
-                (1, Value::Int(tag)),
-                (2, selected_path(services, path.as_str())?),
-            ])
-        }
+        IdentityField::Selected(path) => path_field(0, path),
+        IdentityField::SelectedDigest(path) => path_field(1, path),
+        IdentityField::Request(path) => path_field(4, path),
+        IdentityField::SelectedArn(path) => path_field(8, path),
+        IdentityField::RequestArn(path) => path_field(9, path),
         IdentityField::SelectedInteger {
             path,
             minimum,
@@ -241,14 +234,6 @@ fn field_value(
             (2, selected_path(services, path.as_str())?),
             (3, Value::Text(key.clone())),
         ]),
-    }
-}
-
-fn field_selected_tag(field: &IdentityField) -> i64 {
-    match field {
-        IdentityField::Selected(_) => 0,
-        IdentityField::SelectedDigest(_) => 1,
-        _ => 4,
     }
 }
 

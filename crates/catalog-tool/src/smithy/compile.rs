@@ -141,7 +141,7 @@ pub fn compile(
         ReportMode::Check if original.as_deref() != Some(inner_bytes.as_slice()) => {
             return Err(CompileError::Stale.into());
         }
-        _ => {}
+        ReportMode::Print | ReportMode::Check => {}
     }
     if mode != ReportMode::Print {
         crate::report::publish(

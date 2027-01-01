@@ -325,7 +325,9 @@ fn identity_for_class<'a>(
             Err(RegionAllocationError::InvalidRegion)
         }
         decision::RegionClass::Unallocated => Err(RegionAllocationError::InvalidRegion),
-        _ => Ok(identity_for_bill_class(class)),
+        decision::RegionClass::Global
+        | decision::RegionClass::Regional(_)
+        | decision::RegionClass::Unknown => Ok(identity_for_bill_class(class)),
     }
 }
 

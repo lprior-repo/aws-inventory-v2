@@ -53,7 +53,11 @@ impl<'a> IndexBudget<'a> {
                     _ => return Ok(()),
                 }
             }
-            _ => return Ok(()),
+            Value::Null
+            | Value::Bool(_)
+            | Value::String(_)
+            | Value::Array(_)
+            | Value::Object(_) => return Ok(()),
         };
         self.charge(
             self.decoded
@@ -250,7 +254,12 @@ fn parse_step<'a>(
                 _ => Err(DeclaredConfigPreviewError::MalformedSource),
             }
         }
-        _ => Err(DeclaredConfigPreviewError::MalformedSource),
+        Value::Null
+        | Value::Bool(_)
+        | Value::Number(_)
+        | Value::String(_)
+        | Value::Object(_)
+        | Value::Array(_) => Err(DeclaredConfigPreviewError::MalformedSource),
     }
 }
 

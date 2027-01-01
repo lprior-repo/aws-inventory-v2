@@ -1,7 +1,15 @@
 use super::{Bookmark, EMPTY_NAME_REASON, SaveOutcome, SavedView, Workspace, compare};
 use crate::data::{Filter, Row};
 use cmdb_ui::investigate::remember_slot;
-use makepad_widgets::*;
+use makepad_widgets::{
+    Actions, Apply, Area, ButtonWidgetExt, ButtonWidgetRefExt, Cx, Cx2d, DVec2, DrawStep,
+    DrawStepApi, Event, LabelWidgetExt, LabelWidgetRefExt, LiveId, PortalList, PortalListWidgetExt,
+    PortalListWidgetRefExt, Scope, Script, ScriptApply, ScriptDeriveMarker, ScriptHook, ScriptMod,
+    ScriptNew, ScriptObject, ScriptTypeId, ScriptTypeProps, ScriptValue, ScriptVm, ScriptVmCx,
+    TextInputWidgetExt, Vec2d, View, ViewRef, ViewWidgetRefExt, Walk, Widget, WidgetNode,
+    WidgetRef, WidgetRegister, WidgetUid, id, ids, live_id, register_widget, script_apply_eval,
+    script_proto_build_c, script_proto_inner, script_type_check_c,
+};
 
 const ROW_HEIGHT: f64 = 64.0;
 const MAX_VISIBLE_ROWS: u32 = 4;
@@ -13,7 +21,7 @@ pub enum WorkflowAction {
     OpenResource(Bookmark),
 }
 
-script_mod! {
+makepad_widgets::script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
     let PanelAction = mod.widgets.InspectorAction{

@@ -83,11 +83,18 @@ pub(super) enum ShapeKind {
 }
 
 impl Shape {
+    pub(super) fn aggregate_members(&self) -> Option<&BTreeMap<String, Member>> {
+        let (ShapeKind::Structure { members } | ShapeKind::Union { members }) = &self.kind else {
+            return None;
+        };
+        Some(members)
+    }
+
     pub fn into_members(self) -> BTreeMap<String, Member> {
-        match self.kind {
-            ShapeKind::Structure { members } | ShapeKind::Union { members } => members,
-            _ => BTreeMap::new(),
-        }
+        let (ShapeKind::Structure { members } | ShapeKind::Union { members }) = self.kind else {
+            return BTreeMap::new();
+        };
+        members
     }
 }
 

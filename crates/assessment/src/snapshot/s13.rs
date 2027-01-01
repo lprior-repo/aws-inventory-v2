@@ -391,14 +391,7 @@ impl<'a> QueueState<'a> {
             if !manifest.addresses.contains(&address) {
                 return Err(SweepError::CheckpointMismatch);
             }
-            queue
-                .restore_scope(checkpoint)
-                .map_err(|error| match error {
-                    SweepError::HistoryLimit | SweepError::ByteLimit => {
-                        SweepError::CheckpointMismatch
-                    }
-                    other => other,
-                })?;
+            queue.restore_scope(checkpoint).map_err(restore_error)?;
         }
         if queue.tokens != manifest.history_len
             || queue.bytes != manifest.logical_bytes
@@ -448,14 +441,7 @@ impl<'a> QueueState<'a> {
             if checkpoint.identity.source.is_some() || !manifest.scopes.contains(scope) {
                 return Err(SweepError::CheckpointMismatch);
             }
-            queue
-                .restore_scope(checkpoint)
-                .map_err(|error| match error {
-                    SweepError::HistoryLimit | SweepError::ByteLimit => {
-                        SweepError::CheckpointMismatch
-                    }
-                    other => other,
-                })?;
+            queue.restore_scope(checkpoint).map_err(restore_error)?;
         }
         if queue.tokens != manifest.history_len
             || queue.bytes != manifest.logical_bytes
@@ -1109,6 +1095,28 @@ pub struct LeaseIdentity<'a> {
     pub context: &'a [u8],
     pub generation: i64,
     pub token: Option<&'a [u8]>,
+}
+
+fn restore_error(error: SweepError) -> SweepError {
+    match error {
+        SweepError::HistoryLimit | SweepError::ByteLimit => SweepError::CheckpointMismatch,
+        SweepError::Shape
+        | SweepError::TokenBytes
+        | SweepError::Clock
+        | SweepError::Stale
+        | SweepError::Interval
+        | SweepError::Deadline
+        | SweepError::Generation
+        | SweepError::IdentityBytes
+        | SweepError::DuplicateScope
+        | SweepError::Snapshot(_)
+        | SweepError::ScopeLimit
+        | SweepError::Drained
+        | SweepError::HistoryAllocation
+        | SweepError::InvalidCheckpoint
+        | SweepError::CheckpointMismatch
+        | SweepError::ChildLimit => error,
+    }
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]

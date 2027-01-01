@@ -95,7 +95,7 @@ pub(in crate::inventory) fn decode_target(
             "typed reference term count exceeds bounds",
         ));
     }
-    let mut terms_iter = terms.iter()?.map(|term| decode_term(term?));
+    let mut terms_iter = terms.iter()?.map(|term| decode_term(&term?));
     let primary = terms_iter.next().ok_or(StoreError::Invalid(
         "typed reference primary term is absent",
     ))??;
@@ -116,7 +116,7 @@ pub(in crate::inventory) fn decode_target(
     .with_components(components)?)
 }
 
-fn decode_term(value: ValueRef<'_>) -> Result<ReferenceComponent, StoreError> {
+fn decode_term(value: &ValueRef<'_>) -> Result<ReferenceComponent, StoreError> {
     let ValueRef::List(list) = value else {
         return Err(StoreError::Invalid("typed reference term is not a list"));
     };
@@ -137,15 +137,15 @@ fn decode_term(value: ValueRef<'_>) -> Result<ReferenceComponent, StoreError> {
     }
     let inner_path = path
         .iter()?
-        .map(|field| match field? {
-            ValueRef::Int(int_field) => {
-                Ok(FieldId::new(u32::try_from(int_field).map_err(|_| {
-                    StoreError::Invalid("typed reference field exceeds bounds")
-                })?)?)
-            }
-            _ => Err(StoreError::Invalid(
-                "typed reference field is not an integer",
-            )),
+        .map(|field| {
+            let ValueRef::Int(int_field) = field? else {
+                return Err(StoreError::Invalid(
+                    "typed reference field is not an integer",
+                ));
+            };
+            Ok(FieldId::new(u32::try_from(int_field).map_err(|_| {
+                StoreError::Invalid("typed reference field exceeds bounds")
+            })?)?)
         })
         .collect::<Result<Vec<_>, StoreError>>()?;
     Ok(ReferenceComponent {

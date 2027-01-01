@@ -3,6 +3,7 @@ use crate::inventory::StoreError;
 use inventory_core::inventory::{Column, Observation, ScalarType};
 use inventory_core::record::ValueRef;
 use sqlx::{Postgres, QueryBuilder, postgres::types::PgInterval};
+use std::borrow::Borrow;
 
 pub(super) enum Array<'a> {
     Bool(Vec<Option<bool>>),
@@ -19,9 +20,11 @@ impl<'a> Array<'a> {
             ScalarType::Bool => collect(rows, column, boolean).map(Self::Bool),
             ScalarType::Integer => collect(rows, column, integer).map(Self::Integer),
             ScalarType::Real => collect(rows, column, real).map(Self::Real),
-            ScalarType::Text => collect(rows, column, text).map(Self::Text),
+            ScalarType::Text => collect(rows, column, |value| text(value)).map(Self::Text),
             ScalarType::Blob => collect(rows, column, blob).map(Self::Blob),
-            ScalarType::Timestamp => collect(rows, column, timestamp).map(Self::Timestamp),
+            ScalarType::Timestamp => {
+                collect(rows, column, |value| timestamp(value)).map(Self::Timestamp)
+            }
         }
     }
 
@@ -40,10 +43,10 @@ impl<'a> Array<'a> {
 fn collect<'a, T>(
     rows: &[&'a Prepared],
     column: &Column,
-    parse: impl Fn(ValueRef<'a>) -> Result<T, StoreError>,
+    parse: impl Fn(&ValueRef<'a>) -> Result<T, StoreError>,
 ) -> Result<Vec<Option<T>>, StoreError> {
     rows.iter()
-        .map(|row| match value(&row.aggregate.observation, column)? {
+        .map(|row| match &value(&row.aggregate.observation, column)? {
             None | Some(ValueRef::Null) => Ok(None),
             Some(value) => parse(value).map(Some),
         })
@@ -70,48 +73,50 @@ pub(super) fn mismatch() -> StoreError {
     StoreError::Invalid("record scalar does not match column schema")
 }
 
-fn boolean(value: ValueRef<'_>) -> Result<bool, StoreError> {
-    match value {
-        ValueRef::Bool(bool_value) => Ok(bool_value),
-        _ => Err(mismatch()),
-    }
+fn boolean(value: &ValueRef<'_>) -> Result<bool, StoreError> {
+    let &ValueRef::Bool(bool_value) = value else {
+        return Err(mismatch());
+    };
+    Ok(bool_value)
 }
 
-fn integer(value: ValueRef<'_>) -> Result<i64, StoreError> {
-    match value {
-        ValueRef::Int(int_value) => Ok(int_value),
-        _ => Err(mismatch()),
-    }
+fn integer(value: &ValueRef<'_>) -> Result<i64, StoreError> {
+    let &ValueRef::Int(int_value) = value else {
+        return Err(mismatch());
+    };
+    Ok(int_value)
 }
 
-fn real(value: ValueRef<'_>) -> Result<f64, StoreError> {
-    match value {
-        ValueRef::Float(float_value) => Ok(float_value.to_f64()),
-        _ => Err(mismatch()),
-    }
+fn real(value: &ValueRef<'_>) -> Result<f64, StoreError> {
+    let ValueRef::Float(float_value) = value else {
+        return Err(mismatch());
+    };
+    Ok(float_value.to_f64())
 }
 
 pub(super) fn nul_text() -> StoreError {
     StoreError::Invalid("record text contains NUL, which PostgreSQL text cannot store")
 }
 
-fn text(value: ValueRef<'_>) -> Result<&str, StoreError> {
-    match value {
-        ValueRef::Text(text_value) if text_value.contains('\0') => Err(nul_text()),
-        ValueRef::Text(text_value) => Ok(text_value),
-        _ => Err(mismatch()),
+fn text<'a>(value: impl Borrow<ValueRef<'a>>) -> Result<&'a str, StoreError> {
+    let &ValueRef::Text(text_value) = value.borrow() else {
+        return Err(mismatch());
+    };
+    if text_value.contains('\0') {
+        return Err(nul_text());
     }
+    Ok(text_value)
 }
 
-fn blob(value: ValueRef<'_>) -> Result<&[u8], StoreError> {
-    match value {
-        ValueRef::Bytes(bytes_value) => Ok(bytes_value),
-        _ => Err(mismatch()),
-    }
+fn blob<'a>(value: &ValueRef<'a>) -> Result<&'a [u8], StoreError> {
+    let &ValueRef::Bytes(bytes) = value else {
+        return Err(mismatch());
+    };
+    Ok(bytes)
 }
 
-fn timestamp(value: ValueRef<'_>) -> Result<PgInterval, StoreError> {
-    let ValueRef::Time(time_value) = value else {
+fn timestamp<'a>(value: impl Borrow<ValueRef<'a>>) -> Result<PgInterval, StoreError> {
+    let &ValueRef::Time(time_value) = value.borrow() else {
         return Err(mismatch());
     };
     Ok(PgInterval {

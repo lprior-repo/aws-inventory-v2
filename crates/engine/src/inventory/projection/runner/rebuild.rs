@@ -14,9 +14,10 @@ pub(super) fn validate(graph: &str, endpoint: &str, limit: u16) -> Result<(), Pr
 }
 
 pub(super) fn entry_graph_error(error: GraphError) -> EntryError {
-    match error {
-        GraphError::Transport(_) | GraphError::Timeout => EntryError::Offline,
-        matched_error => EntryError::Projection(matched_error.into()),
+    if matches!(error, GraphError::Transport(_) | GraphError::Timeout) {
+        EntryError::Offline
+    } else {
+        EntryError::Projection(error.into())
     }
 }
 

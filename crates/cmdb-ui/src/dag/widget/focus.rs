@@ -1,4 +1,4 @@
-use makepad_widgets::*;
+use makepad_widgets::{Cx, WidgetNode};
 
 use super::DagView;
 use super::paint::{RELATIONSHIP_SAME_TIER_BEND, SAME_TIER_BEND};

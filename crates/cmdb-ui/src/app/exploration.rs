@@ -1,4 +1,4 @@
-use super::*;
+use super::{App, ResourceTable, ViewMode};
 use crate::dag::widget::{DagEdgeAction, DagView, EdgeDetail};
 use crate::data::{Graph, Row};
 use crate::explore::canvas::{self, Marks, NodeAction, Totals};
@@ -6,6 +6,10 @@ use crate::explore::panel::{self, LEGEND_ROWS, NEIGHBOUR_ROWS};
 use crate::explore::pending::Purpose;
 use crate::explore::{ExploreGraph, Hood, LegendRow, NeighbourRow, PageRequest, source_words};
 use crate::table::badge::badge_colour;
+use makepad_widgets::{
+    Actions, ButtonWidgetRefExt, Cx, LabelWidgetRefExt, LiveId, ScriptApply, ScriptMod,
+    TextInputWidgetRefExt, TooltipPosition, ViewWidgetRefExt, ids, script_apply_eval,
+};
 
 const CRUMBS: usize = 8;
 const CRUMB_CHARS: usize = 18;

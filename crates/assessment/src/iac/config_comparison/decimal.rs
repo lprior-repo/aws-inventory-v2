@@ -135,21 +135,19 @@ impl<'a> Decimal<'a> {
         let mut first_digit = None;
         let mut last_digit = None;
         for (index, byte) in mantissa.iter().enumerate() {
-            if *byte == b'.' {
-                if decimal_point {
-                    return None;
-                }
+            if *byte == b'.' && !decimal_point {
                 decimal_point = true;
-            } else if byte.is_ascii_digit() {
-                if decimal_point {
-                    fractional_digits = fractional_digits.checked_add(1)?;
-                }
-                if *byte != b'0' {
-                    first_digit.get_or_insert(index);
-                    last_digit = Some(index);
-                }
-            } else {
+                continue;
+            }
+            if !byte.is_ascii_digit() {
                 return None;
+            }
+            if decimal_point {
+                fractional_digits = fractional_digits.checked_add(1)?;
+            }
+            if *byte != b'0' {
+                first_digit.get_or_insert(index);
+                last_digit = Some(index);
             }
         }
         let Some(present_first_digit) = first_digit else {

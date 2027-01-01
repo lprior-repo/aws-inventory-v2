@@ -1,7 +1,7 @@
 use super::TagsPanel;
-use makepad_widgets::*;
+use makepad_widgets::{ScriptApply, ScriptMod, ScriptValue, ScriptVm, WidgetRegister};
 
-script_mod! {
+makepad_widgets::script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 

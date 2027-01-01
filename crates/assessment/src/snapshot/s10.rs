@@ -120,7 +120,13 @@ fn map_read_error(error: NativeReadError, budget: usize) -> NativePageError {
     match error {
         NativeReadError::ResourceBudget => NativePageError::Budget { budget },
         NativeReadError::Contract => NativePageError::Incomplete,
-        other => NativePageError::Native(other),
+        other @ (NativeReadError::Options
+        | NativeReadError::Backend
+        | NativeReadError::Filter
+        | NativeReadError::PageBudget
+        | NativeReadError::SnapshotExpired
+        | NativeReadError::View(_)
+        | NativeReadError::Sql(_)) => NativePageError::Native(other),
     }
 }
 

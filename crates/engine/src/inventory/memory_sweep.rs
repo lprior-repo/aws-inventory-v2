@@ -419,7 +419,7 @@ impl Active {
         Ok(summary)
     }
 
-    fn seed(&mut self, works: &[WorkSpec], limits: MemorySweepLimits) -> Result<(), StoreError> {
+    fn seed(&mut self, works: &[WorkSpec], limits: &MemorySweepLimits) -> Result<(), StoreError> {
         let count = self
             .seed_items
             .checked_add(works.len())

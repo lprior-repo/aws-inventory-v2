@@ -26,7 +26,7 @@ pub(in crate::inventory) fn decode(
     list(record, 2)?
         .iter()?
         .map(|entry| {
-            let values = values(entry?)?;
+            let values = values(&entry?)?;
             let authority = match values.get(7) {
                 Some(ValueRef::Bytes(bytes)) => <[u8; 32]>::try_from(*bytes).map_err(|_| {
                     StoreError::Invalid("checked facet source authority is not 32 bytes")
@@ -115,9 +115,11 @@ fn candidate_kinds(
         }
     };
     list.iter()?
-        .map(|value| match value? {
-            ValueRef::Text(kind) => Ok(inventory_core::inventory::Kind::parse(kind)?),
-            _ => Err(StoreError::Invalid("facet reference candidate is invalid")),
+        .map(|value| {
+            let ValueRef::Text(kind) = value? else {
+                return Err(StoreError::Invalid("facet reference candidate is invalid"));
+            };
+            Ok(inventory_core::inventory::Kind::parse(kind)?)
         })
         .collect::<Result<Vec<_>, StoreError>>()
         .map(Some)
@@ -209,11 +211,11 @@ fn list(record: &Record, field: u32) -> Result<inventory_core::record::ListRef<'
         _ => Err(StoreError::Invalid("facet relations list is absent")),
     }
 }
-fn values(value: ValueRef<'_>) -> Result<Vec<ValueRef<'_>>, StoreError> {
-    match value {
-        ValueRef::List(list) => Ok(list.iter()?.collect::<Result<Vec<_>, _>>()?),
-        _ => Err(StoreError::Invalid("facet relation is not a list")),
-    }
+fn values<'a>(value: &ValueRef<'a>) -> Result<Vec<ValueRef<'a>>, StoreError> {
+    let ValueRef::List(list) = value else {
+        return Err(StoreError::Invalid("facet relation is not a list"));
+    };
+    Ok(list.iter()?.collect::<Result<Vec<_>, _>>()?)
 }
 fn key(values: &[ValueRef<'_>]) -> Result<ResourceKey, StoreError> {
     match values.first() {

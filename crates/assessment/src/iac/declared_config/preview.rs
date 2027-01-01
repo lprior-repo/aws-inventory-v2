@@ -399,7 +399,9 @@ fn remaining_projected_cdk_nodes(value: &Value, depth: usize, remaining: usize) 
         Value::Object(values) if encoded_unknown(values, Encoding::CloudFormation).is_none() => {
             values.values().try_fold(resolved_remaining, charge_child)
         }
-        _ => Some(resolved_remaining),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Object(_) => {
+            Some(resolved_remaining)
+        }
     }
 }
 
@@ -634,7 +636,7 @@ fn preview_pulumi(
         DecodeError::DuplicateField => {
             DeclaredConfigPreviewError::Pulumi(PulumiError::DuplicateField)
         }
-        other => other.into(),
+        other @ (DecodeError::InputLimitExceeded | DecodeError::Malformed) => other.into(),
     })?;
     let root = decoded.root();
     let export = parse_pulumi_export_value(root).map_err(DeclaredConfigPreviewError::Pulumi)?;
@@ -1068,7 +1070,7 @@ fn inspect_plaintext_children<'a>(
         Ok(match inspect(value)? {
             child @ Unknown(UnknownReason::NestingLimitExceeded) => child,
             child @ Unknown(_) if matches!(evidence, NonNull) => child,
-            _ => evidence,
+            PlaintextEvidence::Null | NonNull | Unknown(_) => evidence,
         })
     })
 }

@@ -1,6 +1,12 @@
 use crate::dag::motion::ease_out_cubic;
 use crate::dag::view::f32_of;
-use makepad_widgets::*;
+use makepad_widgets::{
+    Apply, Area, Cx, Cx2d, DrawQuad, DrawStep, DrawStepApi, Layout, LiveId, Scope, Script,
+    ScriptApply, ScriptDeriveMarker, ScriptHook, ScriptNew, ScriptObject, ScriptObjectRef,
+    ScriptTypeId, ScriptTypeProps, ScriptValue, ScriptVm, ScriptVmCx, Vec2f, Vec4f, Walk, Widget,
+    WidgetNode, WidgetRef, WidgetRegister, WidgetUid, live_id, register_widget,
+    script_proto_build_c, script_proto_inner, script_type_check_c, vec2, vec4,
+};
 
 pub(crate) const OUTCOME_SEGMENTS: usize = 6;
 pub(crate) const SWEEP_SECONDS: f64 = 0.6;

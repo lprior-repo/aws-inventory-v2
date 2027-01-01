@@ -35,10 +35,7 @@ pub(super) fn encode(
 }
 
 fn base_fields(id: &str, shape: &Shape) -> Result<Vec<(CatalogKey, Value)>, CompileError> {
-    let wire_kind = match &shape.kind {
-        ShapeKind::String if shape.traits.contains_key("smithy.api#enum") => "enum",
-        otherwise => kind(otherwise)?,
-    };
+    let wire_kind = kind(shape)?;
     let code = kind_code(wire_kind).ok_or(CompileError::Kind)?;
     let mut fields = vec![
         (CatalogKey::Name, name(id)),
@@ -70,9 +67,8 @@ fn members(
     indexes: &BTreeMap<&str, usize>,
     all_shapes: &BTreeMap<String, Shape>,
 ) -> Result<Vec<Value>, CompileError> {
-    let source = match &shape.kind {
-        ShapeKind::Structure { members } | ShapeKind::Union { members } => members,
-        _ => return Ok(Vec::new()),
+    let Some(source) = shape.aggregate_members() else {
+        return Ok(Vec::new());
     };
     let ordered = source
         .iter()
@@ -115,19 +111,16 @@ fn targets(
     indexes: &BTreeMap<&str, usize>,
     all_shapes: &BTreeMap<String, Shape>,
 ) -> Result<Vec<(CatalogKey, Value)>, CompileError> {
-    match kind {
-        ShapeKind::List { member } => {
-            let mut fields = vec![(CatalogKey::Element, reference(&member.target, indexes)?)];
-            fields.push(metadata::pseudo_field(
-                member,
-                CatalogKey::ElementWire,
-                all_shapes,
-            )?);
-            Ok(fields)
-        }
-        ShapeKind::Map { key, value } => map_targets(key, value, indexes, all_shapes),
-        _ => Ok(Vec::new()),
+    if let ShapeKind::Map { key, value } = kind {
+        return map_targets(key, value, indexes, all_shapes);
     }
+    let ShapeKind::List { member } = kind else {
+        return Ok(Vec::new());
+    };
+    Ok(vec![
+        (CatalogKey::Element, reference(&member.target, indexes)?),
+        metadata::pseudo_field(member, CatalogKey::ElementWire, all_shapes)?,
+    ])
 }
 
 fn map_targets(
@@ -153,10 +146,11 @@ fn map_targets(
     Ok(fields)
 }
 
-fn kind(kind: &ShapeKind) -> Result<&'static str, CompileError> {
-    match kind {
+fn kind(shape: &Shape) -> Result<&'static str, CompileError> {
+    match &shape.kind {
         ShapeKind::Blob => Ok("blob"),
         ShapeKind::Boolean => Ok("boolean"),
+        ShapeKind::String if shape.traits.contains_key("smithy.api#enum") => Ok("enum"),
         ShapeKind::String => Ok("string"),
         ShapeKind::Byte => Ok("byte"),
         ShapeKind::Short => Ok("short"),
@@ -168,12 +162,6 @@ fn kind(kind: &ShapeKind) -> Result<&'static str, CompileError> {
         ShapeKind::BigDecimal => Ok("bigDecimal"),
         ShapeKind::Timestamp => Ok("timestamp"),
         ShapeKind::Document => Ok("document"),
-        _ => aggregate_kind(kind),
-    }
-}
-
-fn aggregate_kind(kind: &ShapeKind) -> Result<&'static str, CompileError> {
-    match kind {
         ShapeKind::Structure { .. } => Ok("structure"),
         ShapeKind::Union { .. } => Ok("union"),
         ShapeKind::List { .. } => Ok("list"),
@@ -183,7 +171,7 @@ fn aggregate_kind(kind: &ShapeKind) -> Result<&'static str, CompileError> {
         ShapeKind::Service => Ok("service"),
         ShapeKind::Operation { .. } => Ok("operation"),
         ShapeKind::Resource { .. } => Ok("resource"),
-        _ => Err(CompileError::Kind),
+        ShapeKind::Other => Err(CompileError::Kind),
     }
 }
 

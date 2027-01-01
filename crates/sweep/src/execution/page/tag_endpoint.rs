@@ -71,7 +71,10 @@ fn endpoint<'a>(
 ) -> Result<&'a inventory_core::catalog::runtime::TagEndpointPlan, SweepError> {
     match plan.purpose() {
         PlanPurpose::TagEndpoint(endpoint) => Ok(endpoint),
-        _ => Err(SweepError::Operation(
+        PlanPurpose::Enumeration
+        | PlanPurpose::AccountIdentity { .. }
+        | PlanPurpose::RegionDiscovery { .. }
+        | PlanPurpose::EndpointDiscovery => Err(SweepError::Operation(
             "tag endpoint has no reviewed purpose",
         )),
     }

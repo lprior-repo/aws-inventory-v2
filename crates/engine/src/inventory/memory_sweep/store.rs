@@ -25,7 +25,7 @@ impl InventoryStore for MemorySweep {
                 "work scope is not in immutable catalog",
             ));
         }
-        self.active(first.sweep(), |active| active.seed(works, self.limits))
+        self.active(first.sweep(), |active| active.seed(works, &self.limits))
     }
 
     async fn claim(

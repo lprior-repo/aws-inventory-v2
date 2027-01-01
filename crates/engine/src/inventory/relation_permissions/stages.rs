@@ -94,7 +94,9 @@ fn stage(plan: &CallablePlan<'_>, branch: Option<&ExecutionBranch>) -> Result<St
         match plan.purpose() {
             PlanPurpose::TagEndpoint(_) => Output::Tags,
             PlanPurpose::EndpointDiscovery => Output::None,
-            _ => Output::Metadata,
+            PlanPurpose::Enumeration
+            | PlanPurpose::AccountIdentity { .. }
+            | PlanPurpose::RegionDiscovery { .. } => Output::Metadata,
         }
     };
     Ok(Stage {

@@ -114,15 +114,11 @@ fn with_side(
     side: &'static str,
     result: Result<(), RuntimeCatalogCompileError>,
 ) -> Result<(), RuntimeCatalogCompileError> {
-    result.map_err(|error| match error {
-        RuntimeCatalogCompileError::KindContext { kind, path, reason } => {
-            RuntimeCatalogCompileError::KindContext {
-                kind,
-                path,
-                reason: relation_reason(side, reason),
-            }
+    result.map_err(|mut error| {
+        if let RuntimeCatalogCompileError::KindContext { reason, .. } = &mut error {
+            *reason = relation_reason(side, reason);
         }
-        matched_error => matched_error,
+        error
     })
 }
 

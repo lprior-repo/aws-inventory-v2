@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 use std::ops::Range;
 
-use makepad_widgets::*;
+use makepad_widgets::{Cx2d, DVec2, Layout, Rect, Size, Vec4f, Walk, dvec2, vec2, vec4};
 
 use super::EstateMap;
 use super::layout::{EstateEdge, EstateLayout};

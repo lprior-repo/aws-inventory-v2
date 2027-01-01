@@ -1,6 +1,6 @@
-use makepad_widgets::*;
+use makepad_widgets::{ScriptMod, ScriptValue, ScriptVm};
 
-script_mod! {
+makepad_widgets::script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 

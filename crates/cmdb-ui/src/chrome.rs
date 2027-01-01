@@ -1,4 +1,7 @@
-use makepad_widgets::*;
+use makepad_widgets::{
+    ButtonWidgetRefExt, Cx, LabelWidgetRefExt, LiveId, ScriptApply, ScriptMod, ViewWidgetRefExt,
+    WidgetRef, ids, script_apply_eval, script_eval,
+};
 
 use crate::data::{Counts, Facet, Filter, Row};
 use crate::table::{ChangedWithin, ResourceTable, now_ms, relative_age};

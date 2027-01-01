@@ -1,5 +1,10 @@
-use super::*;
+use super::{App, Filter, ResourceTable, ViewMode};
 use inventory_read::model::TagFilter;
+use makepad_widgets::{
+    Actions, ButtonWidgetRefExt, Cx, Event, LiveId, MenuAction, MenuLayerWidgetRefExt, MenuPlace,
+    MenuRow, MouseButton, MouseDownEvent, MouseUpEvent, Rect, Scope, TextInputWidgetRefExt, Vec2d,
+    WindowId, dvec2, ids, live_id, menu_actions, menu_picked,
+};
 
 pub(super) fn hub_filter(id: &str) -> Option<TagFilter> {
     let inventory_relationships::tags::TagPair { key, value } =

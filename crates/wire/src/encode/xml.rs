@@ -91,12 +91,12 @@ pub fn encode_payload(
     {
         let mut writer = XmlWriter::new(&mut document);
         let root = qualified(writer.start_el(name), namespace);
-        match &target.kind {
-            ShapeKind::Structure => {
-                encoding.fields(&super::structure(target, value)?, root, false, 0)?;
-            }
-            ShapeKind::Union => encoding.union(target, value, root, 0)?,
-            _ => return Err(unsupported(target)),
+        if matches!(target.kind, ShapeKind::Structure) {
+            encoding.fields(&super::structure(target, value)?, root, false, 0)?;
+        } else if matches!(target.kind, ShapeKind::Union) {
+            encoding.union(target, value, root, 0)?;
+        } else {
+            return Err(unsupported(target));
         }
     }
     out.extend_from_slice(document.as_bytes());
@@ -228,12 +228,28 @@ impl Encoding<'_> {
                 let mut inner = qualified(scope.start_el(element.name), element.namespace).finish();
                 self.entries(&mut inner, MAP_ENTRY, map, target, value, deeper)
             }
-            _ => {
+            ShapeKind::Blob
+            | ShapeKind::Boolean
+            | ShapeKind::String
+            | ShapeKind::Byte
+            | ShapeKind::Short
+            | ShapeKind::Integer
+            | ShapeKind::Long
+            | ShapeKind::Float
+            | ShapeKind::Double
+            | ShapeKind::Timestamp
+            | ShapeKind::Enum
+            | ShapeKind::IntEnum => {
                 let text = self.scalar(element.format, target, value)?;
                 let mut inner = qualified(scope.start_el(element.name), element.namespace).finish();
                 inner.data(&text);
                 Ok(())
             }
+            ShapeKind::BigInteger
+            | ShapeKind::BigDecimal
+            | ShapeKind::Document
+            | ShapeKind::Unit
+            | ShapeKind::Other => Err(unsupported(target)),
         }
     }
 
@@ -288,7 +304,15 @@ impl Encoding<'_> {
                     .fmt(inner_format)
                     .map_err(|error| EncodeError::invalid(error.to_string()))?
             }
-            _ => return Err(unsupported(target)),
+            ShapeKind::BigInteger
+            | ShapeKind::BigDecimal
+            | ShapeKind::Document
+            | ShapeKind::Unit
+            | ShapeKind::Structure
+            | ShapeKind::Union
+            | ShapeKind::List(_)
+            | ShapeKind::Map(_)
+            | ShapeKind::Other => return Err(unsupported(target)),
         })
     }
 }

@@ -3,7 +3,14 @@ mod slots;
 mod ui;
 
 use cmdb_ui::naming::{grouped, write_friendly_kind};
-use makepad_widgets::*;
+use makepad_widgets::{
+    Actions, Apply, Area, ButtonWidgetExt, Cx, Cx2d, DVec2, DrawQuad, DrawStep, DrawStepApi, Event,
+    LabelWidgetExt, Layout, LiveId, NextFrame, Scope, Script, ScriptApply, ScriptDeriveMarker,
+    ScriptHook, ScriptNew, ScriptObject, ScriptObjectRef, ScriptTypeId, ScriptTypeProps,
+    ScriptValue, ScriptVm, ScriptVmCx, Vec2d, Vec4f, View, Walk, Widget, WidgetNode, WidgetRef,
+    WidgetRegister, WidgetUid, ids, live_id, register_widget, script_proto_build_c,
+    script_proto_inner, script_type_check_c, vec4,
+};
 
 use crate::dag::motion::ease_out_cubic;
 use crate::dag::view::f32_of;

@@ -227,7 +227,12 @@ impl std::error::Error for SharedCostError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Amount(error) => Some(error),
-            _ => None,
+            Self::EmptyLedger
+            | Self::TooManyLines
+            | Self::TooManyAssignments
+            | Self::MissingResourceId
+            | Self::OwnershipScopeMismatch
+            | Self::AllocationFailure => None,
         }
     }
 }
@@ -252,6 +257,10 @@ pub fn classify_cost(state: OwnershipState, amount: Money) -> ClassifiedCost {
     }
 }
 
+fn owner_value_state(value: &str) -> OwnershipState {
+    decision::classify_owner_value(value, value.trim().is_empty())
+}
+
 fn ownership_state(evidence: &TeamTagEvidence<'_>) -> OwnershipState {
     if !matches!(evidence.coverage(), TagCoverage::Complete) {
         return OwnershipState::Incomplete;
@@ -262,7 +271,7 @@ fn ownership_state(evidence: &TeamTagEvidence<'_>) -> OwnershipState {
                 disposition, value, ..
             } => match disposition {
                 EvidenceDisposition::Fresh => {
-                    return decision::classify_owner_value(value, value.trim().is_empty());
+                    return owner_value_state(value);
                 }
                 EvidenceDisposition::Retained | EvidenceDisposition::Unknown => {
                     return OwnershipState::Incomplete;
@@ -281,9 +290,7 @@ fn ownership_state(evidence: &TeamTagEvidence<'_>) -> OwnershipState {
                         return state
                             .tag()
                             .map(Tag::value)
-                            .map_or(OwnershipState::Incomplete, |value| {
-                                decision::classify_owner_value(value, value.trim().is_empty())
-                            });
+                            .map_or(OwnershipState::Incomplete, owner_value_state);
                     }
                     EvidenceDisposition::Retained | EvidenceDisposition::Unknown => {
                         return OwnershipState::Incomplete;

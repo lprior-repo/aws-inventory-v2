@@ -46,21 +46,18 @@ pub(super) fn compute_stats(model: &ModelFile) -> Result<ModelStats, Error> {
         stats.arn_templates = stats
             .arn_templates
             .saturating_add(usize::from(shape.traits.contains_key("aws.api#arn")));
-        match &shape.kind {
-            ShapeKind::Operation { input, .. } => {
-                let (name, has_required) = operation_input(
-                    model,
-                    id,
-                    input.as_ref().map(|item_input| item_input.target.as_str()),
-                )
-                .map_err(Error::InputResolution)?;
-                count_metrics(&mut stats, name, shape, has_required);
-            }
-            ShapeKind::Resource { .. } => stats.resources = stats.resources.saturating_add(1),
-            ShapeKind::Structure { members } | ShapeKind::Union { members } => {
-                stats.members = stats.members.saturating_add(members.len());
-            }
-            _ => {}
+        if let ShapeKind::Operation { input, .. } = &shape.kind {
+            let (name, has_required) = operation_input(
+                model,
+                id,
+                input.as_ref().map(|item_input| item_input.target.as_str()),
+            )
+            .map_err(Error::InputResolution)?;
+            count_metrics(&mut stats, name, shape, has_required);
+        } else if matches!(shape.kind, ShapeKind::Resource { .. }) {
+            stats.resources = stats.resources.saturating_add(1);
+        } else if let Some(members) = shape.aggregate_members() {
+            stats.members = stats.members.saturating_add(members.len());
         }
     }
     Ok(stats)

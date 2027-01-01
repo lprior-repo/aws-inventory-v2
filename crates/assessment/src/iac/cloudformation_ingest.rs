@@ -133,6 +133,21 @@ mod bounded_retention_tests {
     }
 
     #[test]
+    fn cursor_limit_counts_scalars_independently_of_utf8_width() {
+        for scalar in ["t", "é", "雪", "🦀"] {
+            for length in [0, 1, 255, 256, 257, 512, 1023, 1024, 1025, 4097] {
+                let input = Value::String(scalar.repeat(length));
+                let parsed = super::parse_next_token(Some(&input));
+                if (1..=1024).contains(&length) {
+                    assert_eq!(parsed, Ok(input.as_str()));
+                } else {
+                    assert_eq!(parsed, Err(StackParseError::InvalidNextToken));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn invalid_tokens_never_enter_cycle_detection() -> Result<(), Box<dyn std::error::Error>> {
         let region = Region::parse("us-east-1")?;
         for token in ["a".repeat(1025), "é".repeat(1025), "🦀".repeat(1025)] {

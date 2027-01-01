@@ -1,4 +1,4 @@
-use makepad_widgets::*;
+use makepad_widgets::{Vec4f, vec4};
 
 const PALETTE: [u32; 8] = [
     0x4ea1ff, 0x55d9cb, 0xf0b429, 0xc792ea, 0xff7a90, 0x7bd88f, 0xffa261, 0x9aa7ff,

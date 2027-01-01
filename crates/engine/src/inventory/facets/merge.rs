@@ -14,7 +14,7 @@ pub(in crate::inventory) fn fields(record: &Record) -> Result<Fields, StoreError
             let Some((path, value)) = item_pending.pop() else {
                 return std::ops::ControlFlow::Break(Ok(result));
             };
-            let step = visit(&mut item_pending, &mut result, path, value);
+            let step = visit(&mut item_pending, &mut result, path, &value);
             match step {
                 Ok(()) => std::ops::ControlFlow::Continue((item_pending, result)),
                 Err(error) => std::ops::ControlFlow::Break(Err(error)),
@@ -40,7 +40,7 @@ fn visit<'a>(
     pending: &mut Vec<(Path, ValueRef<'a>)>,
     result: &mut Fields,
     path: Path,
-    value: ValueRef<'a>,
+    value: &ValueRef<'a>,
 ) -> Result<(), StoreError> {
     let ValueRef::Map(map) = value else {
         result.insert(path, value.to_value()?);
@@ -141,7 +141,15 @@ fn decode_paths(record: &Record, allow_root: bool) -> Result<BTreeSet<Path>, Sto
                         )?)?))
                     }
                     ValueRef::Text(value) => Ok(Key::Name(value.to_owned())),
-                    _ => Err(StoreError::Invalid("facet path component is invalid")),
+                    ValueRef::Null
+                    | ValueRef::Bool(_)
+                    | ValueRef::Float(_)
+                    | ValueRef::Bytes(_)
+                    | ValueRef::Time(_)
+                    | ValueRef::List(_)
+                    | ValueRef::Map(_) => {
+                        Err(StoreError::Invalid("facet path component is invalid"))
+                    }
                 })
                 .collect::<Result<Vec<_>, StoreError>>()?;
             if (!allow_root && inner_path.is_empty())
@@ -209,19 +217,15 @@ pub(in crate::inventory) fn record(fields: Fields) -> Result<Record, StoreError>
             let key = path
                 .pop()
                 .ok_or(StoreError::Invalid("facet has an empty field path"))?;
-            match nodes
+            let Value::Map(parent) = nodes
                 .entry(path)
                 .or_insert_with(|| Value::Map(BTreeMap::new()))
-            {
-                Value::Map(parent) => {
-                    parent.insert(key, inner_value);
-                }
-                _ => {
-                    return Err(StoreError::Invalid(
-                        "facet has conflicting container fields",
-                    ));
-                }
-            }
+            else {
+                return Err(StoreError::Invalid(
+                    "facet has conflicting container fields",
+                ));
+            };
+            parent.insert(key, inner_value);
             Ok(())
         })?;
     let root = match nodes.remove(&Vec::new()) {

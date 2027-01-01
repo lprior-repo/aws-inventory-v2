@@ -142,7 +142,23 @@ impl<'a> Writer<'a, '_> {
             }
             ShapeKind::List(list) => self.list(slot, list, target, value, deeper),
             ShapeKind::Map(map) => self.map(slot, map, target, value, deeper),
-            _ => self.write_scalar(slot.format, target, value),
+            ShapeKind::Blob
+            | ShapeKind::Boolean
+            | ShapeKind::String
+            | ShapeKind::Byte
+            | ShapeKind::Short
+            | ShapeKind::Integer
+            | ShapeKind::Long
+            | ShapeKind::Float
+            | ShapeKind::Double
+            | ShapeKind::Timestamp
+            | ShapeKind::Enum
+            | ShapeKind::IntEnum => self.write_scalar(slot.format, target, value),
+            ShapeKind::BigInteger
+            | ShapeKind::BigDecimal
+            | ShapeKind::Document
+            | ShapeKind::Unit
+            | ShapeKind::Other => Err(unsupported(target)),
         }
     }
 
@@ -268,7 +284,15 @@ impl<'a> Writer<'a, '_> {
                     .map_err(|error| EncodeError::invalid(error.to_string()))?;
                 self.param(&encoded);
             }
-            _ => return Err(unsupported(target)),
+            ShapeKind::BigInteger
+            | ShapeKind::BigDecimal
+            | ShapeKind::Document
+            | ShapeKind::Unit
+            | ShapeKind::Structure
+            | ShapeKind::Union
+            | ShapeKind::List(_)
+            | ShapeKind::Map(_)
+            | ShapeKind::Other => return Err(unsupported(target)),
         }
         Ok(())
     }

@@ -3,7 +3,15 @@ use crate::palette::{contains_search, search_key};
 use crate::table::{ChangedWithin, ResourceTable};
 use cmdb_ui::naming::{grouped, items};
 use inventory_read::model::TagFilter;
-use makepad_widgets::*;
+use makepad_widgets::{
+    Actions, Animate, Apply, Area, ButtonAction, ButtonWidgetExt, CheckBoxWidgetExt, Cx, Cx2d,
+    DVec2, DrawStep, DrawStepApi, Event, LabelWidgetExt, LabelWidgetRefExt, LiveId,
+    PortalListWidgetExt, PortalListWidgetRefExt, Scope, Script, ScriptApply, ScriptDeriveMarker,
+    ScriptHook, ScriptNew, ScriptObject, ScriptTypeId, ScriptTypeProps, ScriptValue, ScriptVm,
+    ScriptVmCx, TextInputWidgetExt, Vec2d, View, Walk, Widget, WidgetActionsApi, WidgetNode,
+    WidgetRef, WidgetRegister, WidgetUid, id, ids, live_id, register_widget, script_proto_build_c,
+    script_proto_inner, script_type_check_c,
+};
 use std::collections::HashMap;
 
 mod ui;

@@ -49,26 +49,7 @@ impl<'a> ReferenceSection<'a> {
             compact.append(&mut entries);
             entries = compact;
         }
-        if let Some(first) = entries.iter().find_map(|entry| entry.verified.as_ref()) {
-            let mut budget = ScanBudget::new();
-            let mut requires_census = false;
-            for entry in &entries {
-                if matches!(entry.claimed_resolution(), Resolution::Unresolved) {
-                    requires_census = true;
-                    continue;
-                }
-                let proof = entry.verified.as_ref().ok_or(CodecError::Resolution)?;
-                if !proof.standalone || proof.authority != first.authority {
-                    return Err(CodecError::Resolution);
-                }
-                budget.debit(proof.scan_bytes)?;
-            }
-            if requires_census {
-                for entry in &mut entries {
-                    entry.verified = None;
-                }
-            }
-        }
+        Self::validate_proofs(&mut entries)?;
         let mut section = Self {
             entries,
             encoded_size: 0,
@@ -77,6 +58,31 @@ impl<'a> ReferenceSection<'a> {
         section.write(&mut size).map_err(|_| CodecError::Bound)?;
         section.encoded_size = size.into_writer().0;
         Ok(section)
+    }
+
+    fn validate_proofs(entries: &mut [ReferenceOutcome<'a>]) -> Result<(), CodecError> {
+        let Some(first) = entries.iter().find_map(|entry| entry.verified.as_ref()) else {
+            return Ok(());
+        };
+        let mut budget = ScanBudget::new();
+        let mut requires_census = false;
+        for entry in entries.iter() {
+            if matches!(entry.claimed_resolution(), Resolution::Unresolved) {
+                requires_census = true;
+                continue;
+            }
+            let proof = entry.verified.as_ref().ok_or(CodecError::Resolution)?;
+            if !proof.standalone || proof.authority != first.authority {
+                return Err(CodecError::Resolution);
+            }
+            budget.debit(proof.scan_bytes)?;
+        }
+        if requires_census {
+            for entry in entries.iter_mut() {
+                entry.verified = None;
+            }
+        }
+        Ok(())
     }
 
     #[must_use]

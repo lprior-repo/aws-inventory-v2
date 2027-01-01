@@ -35,12 +35,7 @@ pub(super) fn compile(
     value: &FixedValue,
     path: &str,
 ) -> Result<Value, RuntimeCatalogCompileError> {
-    compile_value(service, target, value).map_err(|error| match error {
-        RuntimeCatalogCompileError::Capability | RuntimeCatalogCompileError::Path { .. } => {
-            RuntimeCatalogCompileError::path(path)
-        }
-        matched_error => matched_error,
-    })
+    super::super::model_path::map_path_error(path, compile_value(service, target, value))
 }
 
 fn compile_value(

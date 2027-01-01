@@ -1,6 +1,10 @@
-use super::*;
+use super::{App, PANEL_ROWS, RELATION_ROWS, Row, Selection, count};
 use inventory_relationships::neighborhood::page;
 use inventory_relationships::topology::Browse;
+use makepad_widgets::{
+    Actions, ButtonWidgetRefExt, Cx, LabelWidgetRefExt, LiveId, TextInputWidgetRefExt,
+    ViewWidgetRefExt, WidgetRef, dvec2, ids,
+};
 use std::num::NonZeroUsize;
 use std::ops::Range;
 
