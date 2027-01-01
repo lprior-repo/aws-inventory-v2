@@ -87,7 +87,7 @@ pub struct Search<'a> {
 
 impl<'a> Search<'a> {
     #[must_use]
-    pub fn new(goal: Goal) -> Self {
+    pub const fn new(goal: Goal) -> Self {
         Self {
             goal,
             adjacency: BTreeMap::new(),
@@ -113,7 +113,7 @@ impl<'a> Search<'a> {
         ));
     }
 
-    fn neighbor(&self, step: &Step) -> usize {
+    const fn neighbor(&self, step: &Step) -> usize {
         match self.goal {
             Goal::Directed(_) => step.to,
             Goal::Incoming => step.from,

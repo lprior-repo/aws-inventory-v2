@@ -11,7 +11,12 @@ struct Bounded<'a> {
 }
 
 impl<'a> Bounded<'a> {
-    fn new(bytes: &'a mut Vec<u8>, limit: usize, aggregate_limit: usize, existing: usize) -> Self {
+    const fn new(
+        bytes: &'a mut Vec<u8>,
+        limit: usize,
+        aggregate_limit: usize,
+        existing: usize,
+    ) -> Self {
         Self {
             start: bytes.len(),
             bytes,
@@ -126,7 +131,7 @@ fn encode<T>(result: Result<T, minicbor::encode::Error<BuildError>>) -> Result<(
         BuildError::Record(crate::record::RecordError::Encode)
     })
 }
-pub(super) fn header_size(length: usize) -> usize {
+pub(super) const fn header_size(length: usize) -> usize {
     match length {
         0..=23 => 1,
         24..=255 => 2,
@@ -136,7 +141,7 @@ pub(super) fn header_size(length: usize) -> usize {
     }
 }
 
-pub(super) fn unsigned_size(value: u32) -> usize {
+pub(super) const fn unsigned_size(value: u32) -> usize {
     match value {
         0..=23 => 1,
         24..=255 => 2,

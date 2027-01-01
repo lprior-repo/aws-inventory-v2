@@ -105,7 +105,7 @@ impl RecordBuilder {
         Ok(Record::from_bytes(bytes)?)
     }
 
-    fn terminal<T>(&mut self, result: Result<T, BuildError>) -> Result<T, BuildError> {
+    const fn terminal<T>(&mut self, result: Result<T, BuildError>) -> Result<T, BuildError> {
         if result.is_err() {
             self.failed = true;
         }
@@ -203,7 +203,7 @@ impl RecordBuilder {
         Ok(())
     }
 
-    fn ensure_active(&self) -> Result<(), BuildError> {
+    const fn ensure_active(&self) -> Result<(), BuildError> {
         if self.failed {
             return Err(BuildError::State("builder is terminally failed"));
         }

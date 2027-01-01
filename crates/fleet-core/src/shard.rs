@@ -32,11 +32,11 @@ impl Shard {
         Ok(Self { index, count })
     }
     #[must_use]
-    pub fn index(self) -> u16 {
+    pub const fn index(self) -> u16 {
         self.index
     }
     #[must_use]
-    pub fn count(self) -> u16 {
+    pub const fn count(self) -> u16 {
         self.count
     }
     #[must_use]

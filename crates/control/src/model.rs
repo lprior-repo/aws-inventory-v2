@@ -110,7 +110,7 @@ impl Contract {
         Ok(Self(hash.finalize().into()))
     }
     #[must_use]
-    pub fn bytes(self) -> [u8; 32] {
+    pub const fn bytes(self) -> [u8; 32] {
         self.0
     }
     #[must_use]
@@ -146,10 +146,10 @@ pub enum JobState {
 
 impl JobState {
     #[must_use]
-    pub fn terminal(self) -> bool {
+    pub const fn terminal(self) -> bool {
         !matches!(self, Self::Queued | Self::Running)
     }
-    pub(crate) fn code(self) -> i16 {
+    pub(crate) const fn code(self) -> i16 {
         match self {
             Self::Queued => 0,
             Self::Running => 1,
@@ -159,7 +159,7 @@ impl JobState {
             Self::Failed => 5,
         }
     }
-    pub(crate) fn from_code(code: i16) -> Result<Self> {
+    pub(crate) const fn from_code(code: i16) -> Result<Self> {
         match code {
             0 => Ok(Self::Queued),
             1 => Ok(Self::Running),

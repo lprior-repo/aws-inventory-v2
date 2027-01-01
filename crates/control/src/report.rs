@@ -12,13 +12,13 @@ pub enum ReportFormat {
 
 impl ReportFormat {
     #[must_use]
-    pub fn code(self) -> i16 {
+    pub const fn code(self) -> i16 {
         match self {
             Self::Json => 1,
             Self::Cbor => 2,
         }
     }
-    pub fn from_code(code: i16) -> Result<Self> {
+    pub const fn from_code(code: i16) -> Result<Self> {
         match code {
             1 => Ok(Self::Json),
             2 => Ok(Self::Cbor),
@@ -65,11 +65,11 @@ impl Report {
         &self.bytes
     }
     #[must_use]
-    pub fn sha256(&self) -> &[u8; 32] {
+    pub const fn sha256(&self) -> &[u8; 32] {
         &self.sha256
     }
     #[must_use]
-    pub fn format(&self) -> ReportFormat {
+    pub const fn format(&self) -> ReportFormat {
         self.format
     }
     #[must_use]

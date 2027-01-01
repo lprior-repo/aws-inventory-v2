@@ -37,7 +37,7 @@ pub(crate) fn environment(value: &str) -> bool {
         && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
 
-pub(crate) fn target(index: usize, valid: bool, field: &'static str) -> Result<()> {
+pub(crate) const fn target(index: usize, valid: bool, field: &'static str) -> Result<()> {
     if valid {
         Ok(())
     } else {

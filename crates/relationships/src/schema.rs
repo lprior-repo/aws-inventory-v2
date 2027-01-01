@@ -64,7 +64,7 @@ impl SchemaFold {
     }
 
     #[must_use]
-    pub fn edges_scanned(&self) -> usize {
+    pub const fn edges_scanned(&self) -> usize {
         self.edges_scanned
     }
 
@@ -148,10 +148,10 @@ fn service_of(kind: &str) -> &str {
     if kind.starts_with(crate::tags::TAG_KIND_PREFIX) {
         return "Tags";
     }
-    match kind.strip_prefix("AWS::ApiOnly::") {
-        Some(rest) => rest.split("::").next().unwrap_or(""),
-        None => kind.split("::").nth(1).unwrap_or(""),
-    }
+    kind.strip_prefix("AWS::ApiOnly::").map_or_else(
+        || kind.split("::").nth(1).unwrap_or(""),
+        |rest| rest.split("::").next().unwrap_or(""),
+    )
 }
 
 #[cfg(test)]

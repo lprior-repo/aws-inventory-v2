@@ -83,14 +83,11 @@ impl HostMemory {
 
 #[must_use]
 pub fn machine_parallelism() -> Parallelism {
-    match std::thread::available_parallelism() {
-        Ok(cpus) => Parallelism::Measured(cpus),
-        Err(_) => Parallelism::Unavailable,
-    }
+    std::thread::available_parallelism().map_or(Parallelism::Unavailable, Parallelism::Measured)
 }
 
 #[must_use]
-pub fn resolve_account_workers(requested: Option<usize>, machine: Parallelism) -> usize {
+pub const fn resolve_account_workers(requested: Option<usize>, machine: Parallelism) -> usize {
     match (requested, machine) {
         (Some(workers), _) => workers,
         (None, Parallelism::Measured(cpus)) => cpus.get(),
@@ -102,7 +99,7 @@ fn read_optional(path: &std::path::Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
-fn headroom(bytes: u64, source: MemorySource) -> HostMemory {
+const fn headroom(bytes: u64, source: MemorySource) -> HostMemory {
     HostMemory {
         bytes: bytes.saturating_div(4).saturating_mul(3),
         source,
@@ -123,13 +120,12 @@ fn cgroup_v2_path(cgroup: &str) -> Option<&str> {
 
 fn cgroup_room(max: Option<&str>, current: Option<&str>) -> Option<u64> {
     let parsed_max = max?.trim().parse::<u64>().ok()?;
-    let room = match current {
-        Some(present_current) => present_current
+    let room = current.map_or(parsed_max, |present_current| {
+        present_current
             .trim()
             .parse::<u64>()
-            .map_or(parsed_max, |used| parsed_max.saturating_sub(used)),
-        None => parsed_max,
-    };
+            .map_or(parsed_max, |used| parsed_max.saturating_sub(used))
+    });
     Some(room)
 }
 

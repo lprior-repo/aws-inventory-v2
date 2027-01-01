@@ -61,7 +61,7 @@ impl ResourceEmissions {
     }
 
     #[must_use]
-    pub fn primary(&self) -> &ResourceEmissionPlan {
+    pub const fn primary(&self) -> &ResourceEmissionPlan {
         &self.primary
     }
     pub fn iter(&self) -> impl Iterator<Item = &ResourceEmissionPlan> {
@@ -72,7 +72,7 @@ impl ResourceEmissions {
         self.additional.len().saturating_add(1)
     }
     #[must_use]
-    pub fn is_empty(&self) -> bool {
+    pub const fn is_empty(&self) -> bool {
         false
     }
 }

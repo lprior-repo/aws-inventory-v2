@@ -181,7 +181,7 @@ fn text_bound(length: usize, bytes: &mut usize) -> Result<(), RuntimeCatalogErro
         Ok(())
     }
 }
-fn collection(length: usize) -> Result<(), RuntimeCatalogError> {
+const fn collection(length: usize) -> Result<(), RuntimeCatalogError> {
     if length > BindingValue::MAX_COLLECTION {
         Err(RuntimeCatalogError::Bounds)
     } else {

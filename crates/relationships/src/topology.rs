@@ -167,7 +167,7 @@ pub fn memberships<'a, R: Resource>(
     for node in projection.nodes {
         match node {
             Node::Resource(resource) => {
-                aggregate.include(resource.kind(), Node::Resource(resource))
+                aggregate.include(resource.kind(), Node::Resource(resource));
             }
             Node::Hub(tag) => {
                 hubs.insert(tag, tag.kind());
@@ -210,14 +210,14 @@ pub struct Entry {
 }
 
 impl Entry {
-    fn resource(source: usize) -> Self {
+    const fn resource(source: usize) -> Self {
         Self {
             source,
             destination: None,
         }
     }
 
-    fn pair((from, to): &(Endpoint, Endpoint)) -> Option<Self> {
+    const fn pair((from, to): &(Endpoint, Endpoint)) -> Option<Self> {
         let Endpoint::Resource(source) = *from else {
             return None;
         };
@@ -294,7 +294,7 @@ enum Direction {
     Destinations,
 }
 
-fn resource(endpoint: &Endpoint) -> Option<Entry> {
+const fn resource(endpoint: &Endpoint) -> Option<Entry> {
     match *endpoint {
         Endpoint::Resource(index) => Some(Entry::resource(index)),
         Endpoint::Tag => None,

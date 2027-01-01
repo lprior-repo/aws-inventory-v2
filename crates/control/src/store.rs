@@ -35,11 +35,11 @@ pub struct Lease {
 
 impl Lease {
     #[must_use]
-    pub fn service(&self) -> &ServiceName {
+    pub const fn service(&self) -> &ServiceName {
         &self.name
     }
     #[must_use]
-    pub fn epoch(&self) -> i64 {
+    pub const fn epoch(&self) -> i64 {
         self.epoch
     }
 }
@@ -119,15 +119,15 @@ impl ControlStore {
     }
 
     #[must_use]
-    pub fn name(&self) -> &ServiceName {
+    pub const fn name(&self) -> &ServiceName {
         &self.name
     }
     #[must_use]
-    pub fn contract(&self) -> Contract {
+    pub const fn contract(&self) -> Contract {
         self.contract
     }
     #[must_use]
-    pub fn options(&self) -> Options {
+    pub const fn options(&self) -> Options {
         self.options
     }
     pub async fn close(&self) {
@@ -182,8 +182,7 @@ impl ControlStore {
         .await;
         let schema_unlocked = release_advisory_lock(&mut lock_connection, 1).await;
         match (schema_initialized, schema_unlocked) {
-            (Err(error), _) => Err(error),
-            (Ok(()), Err(error)) => Err(error),
+            (Err(error), _) | (Ok(()), Err(error)) => Err(error),
             (Ok(()), Ok(true)) => Ok(lock_connection),
             (Ok(()), Ok(false)) => Err(Error::Invalid("control schema lock was not held")),
         }

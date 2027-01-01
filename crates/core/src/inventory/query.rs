@@ -13,7 +13,7 @@ impl PageSize {
     }
 
     #[must_use]
-    pub fn value(self) -> u16 {
+    pub const fn value(self) -> u16 {
         self.0.get()
     }
 }

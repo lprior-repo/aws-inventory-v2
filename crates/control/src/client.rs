@@ -79,7 +79,7 @@ impl Client {
         maximum: Duration,
         cancel: &CancellationToken,
     ) -> Result<Job> {
-        if maximum.is_zero() || maximum > Duration::from_secs(604_800) {
+        if maximum.is_zero() || maximum > Duration::from_hours(168) {
             return Err(Error::Invalid("wait duration"));
         }
         tokio::time::timeout(maximum, self.poll_until_terminal(id, cancel))

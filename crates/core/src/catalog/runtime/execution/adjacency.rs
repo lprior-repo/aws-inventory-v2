@@ -39,7 +39,7 @@ impl<T: Copy + Ord> Adjacency<T> {
             .unwrap_or(&[])
     }
 
-    pub(super) fn len(&self) -> usize {
+    pub(super) const fn len(&self) -> usize {
         self.entries.len()
     }
 }

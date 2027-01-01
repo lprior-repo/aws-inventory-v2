@@ -8,7 +8,7 @@ pub enum IamPrincipalKind {
 
 impl IamPrincipalKind {
     #[must_use]
-    pub fn canonical_kind(self) -> &'static str {
+    pub const fn canonical_kind(self) -> &'static str {
         match self {
             Self::Role => "AWS::IAM::Role",
             Self::User => "AWS::IAM::User",

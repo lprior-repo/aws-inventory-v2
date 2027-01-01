@@ -68,7 +68,7 @@ fn name<'a>(plan: &'a CallablePlan<'_>) -> Name<'a> {
     (plan.service_name(), plan.operation_name())
 }
 
-fn bootstrap(plan: &CallablePlan<'_>) -> bool {
+const fn bootstrap(plan: &CallablePlan<'_>) -> bool {
     matches!(
         plan.purpose(),
         PlanPurpose::AccountIdentity { .. }

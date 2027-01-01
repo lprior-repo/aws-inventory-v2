@@ -4,7 +4,7 @@ use super::{
 };
 use crate::record::{Key, KeyRef, MAX_DEPTH, MAX_RECORD_BYTES};
 
-pub(super) fn validate_limits(
+pub(super) const fn validate_limits(
     max_bytes: usize,
     max_nodes: usize,
     max_depth: usize,

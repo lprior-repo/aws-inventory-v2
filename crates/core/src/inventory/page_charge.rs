@@ -276,7 +276,7 @@ struct Size {
 }
 
 impl Size {
-    fn new(limit: usize) -> Self {
+    const fn new(limit: usize) -> Self {
         Self { bytes: 0, limit }
     }
 

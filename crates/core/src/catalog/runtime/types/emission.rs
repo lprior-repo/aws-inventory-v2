@@ -39,31 +39,31 @@ impl ResourceEmissionPlan {
         &self.key
     }
     #[must_use]
-    pub fn kind(&self) -> &Kind {
+    pub const fn kind(&self) -> &Kind {
         &self.kind
     }
     #[must_use]
-    pub fn items(&self) -> &ItemPlan {
+    pub const fn items(&self) -> &ItemPlan {
         &self.items
     }
     #[must_use]
-    pub fn identity(&self) -> &IdentityPlan {
+    pub const fn identity(&self) -> &IdentityPlan {
         &self.identity
     }
     #[must_use]
-    pub fn tags(&self) -> Option<&TagPlan> {
+    pub const fn tags(&self) -> Option<&TagPlan> {
         self.tags.as_ref()
     }
     #[must_use]
-    pub fn hash_exclusions(&self) -> &Exclusions {
+    pub const fn hash_exclusions(&self) -> &Exclusions {
         &self.exclusions
     }
     #[must_use]
-    pub fn projection(&self) -> Option<&ResourceProjectionPlan> {
+    pub const fn projection(&self) -> Option<&ResourceProjectionPlan> {
         self.projection.as_ref()
     }
     #[must_use]
-    pub fn classification(&self) -> Option<&KindClassificationPlan> {
+    pub const fn classification(&self) -> Option<&KindClassificationPlan> {
         self.classification.as_ref()
     }
     #[must_use]

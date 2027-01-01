@@ -64,12 +64,12 @@ impl AuthToken {
     /// are read. Same-user processes are within the local control trust boundary.
     #[cfg(unix)]
     pub fn load(path: &Path) -> Result<Self> {
+        use rustix::fs::{Mode, OFlags, open};
         use std::os::unix::fs::MetadataExt;
         let before = std::fs::symlink_metadata(path)?;
         if !before.is_file() {
             return Err(Error::Invalid("control token must be a regular file"));
         }
-        use rustix::fs::{Mode, OFlags, open};
         let file = std::fs::File::from(
             open(
                 path,

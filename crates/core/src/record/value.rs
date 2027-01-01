@@ -8,7 +8,7 @@ use super::containers::{ListRef, MapRef};
 pub struct FieldId(u32);
 
 impl FieldId {
-    pub fn new(value: u32) -> Result<Self, RecordError> {
+    pub const fn new(value: u32) -> Result<Self, RecordError> {
         if value == 0 {
             return Err(RecordError::FieldIdZero { offset: 0 });
         }
@@ -16,7 +16,7 @@ impl FieldId {
     }
 
     #[must_use]
-    pub fn value(&self) -> u32 {
+    pub const fn value(&self) -> u32 {
         self.0
     }
 }
@@ -26,7 +26,7 @@ pub struct Float(u64);
 
 impl Float {
     #[must_use]
-    pub fn new(value: f64) -> Self {
+    pub const fn new(value: f64) -> Self {
         Self(if value.is_nan() {
             0x7FF8_0000_0000_0000
         } else {
@@ -35,12 +35,12 @@ impl Float {
     }
 
     #[must_use]
-    pub fn bits(&self) -> u64 {
+    pub const fn bits(&self) -> u64 {
         self.0
     }
 
     #[must_use]
-    pub fn to_f64(&self) -> f64 {
+    pub const fn to_f64(&self) -> f64 {
         f64::from_bits(self.0)
     }
 }
@@ -66,12 +66,12 @@ impl Time {
     }
 
     #[must_use]
-    pub fn seconds(&self) -> i64 {
+    pub const fn seconds(&self) -> i64 {
         self.seconds
     }
 
     #[must_use]
-    pub fn nanoseconds(&self) -> u32 {
+    pub const fn nanoseconds(&self) -> u32 {
         self.nanoseconds
     }
 }
@@ -164,7 +164,7 @@ pub enum ValueKind {
 }
 
 impl<'a> ValueRef<'a> {
-    pub(crate) fn as_text(self) -> Option<&'a str> {
+    pub(crate) const fn as_text(self) -> Option<&'a str> {
         if let Self::Text(value) = self {
             Some(value)
         } else {
@@ -172,7 +172,7 @@ impl<'a> ValueRef<'a> {
         }
     }
 
-    pub(crate) fn as_bytes(self) -> Option<&'a [u8]> {
+    pub(crate) const fn as_bytes(self) -> Option<&'a [u8]> {
         if let Self::Bytes(value) = self {
             Some(value)
         } else {
@@ -180,7 +180,7 @@ impl<'a> ValueRef<'a> {
         }
     }
 
-    pub(crate) fn as_int(self) -> Option<i64> {
+    pub(crate) const fn as_int(self) -> Option<i64> {
         if let Self::Int(value) = self {
             Some(value)
         } else {
@@ -188,7 +188,7 @@ impl<'a> ValueRef<'a> {
         }
     }
 
-    pub(crate) fn as_map(self) -> Option<MapRef<'a>> {
+    pub(crate) const fn as_map(self) -> Option<MapRef<'a>> {
         if let Self::Map(value) = self {
             Some(value)
         } else {
@@ -196,7 +196,7 @@ impl<'a> ValueRef<'a> {
         }
     }
 
-    pub(crate) fn as_list(self) -> Option<ListRef<'a>> {
+    pub(crate) const fn as_list(self) -> Option<ListRef<'a>> {
         if let Self::List(value) = self {
             Some(value)
         } else {
@@ -211,7 +211,7 @@ impl ValueRef<'_> {
     }
 
     #[must_use]
-    pub fn kind(&self) -> ValueKind {
+    pub const fn kind(&self) -> ValueKind {
         match self {
             Self::Null => ValueKind::Null,
             Self::Bool(_) => ValueKind::Bool,

@@ -179,7 +179,7 @@ fn frame_encoded_len(frame: &DiscoveryFrame) -> Result<usize, ContextError> {
     })
 }
 
-fn argument_len(value: u64) -> usize {
+const fn argument_len(value: u64) -> usize {
     match value {
         0..=23 => 1,
         24..=255 => 2,

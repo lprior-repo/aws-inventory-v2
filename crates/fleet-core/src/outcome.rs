@@ -105,11 +105,11 @@ impl AccountOutcome {
         })
     }
     #[must_use]
-    pub fn target(&self) -> TargetId {
+    pub const fn target(&self) -> TargetId {
         self.target
     }
     #[must_use]
-    pub fn report(&self) -> &AccountReport {
+    pub const fn report(&self) -> &AccountReport {
         &self.report
     }
     #[must_use]
@@ -177,9 +177,10 @@ impl FleetTotals {
         }
 
         let ordinal = outcome.target.ordinal();
-        let word = usize::try_from(ordinal / 64).map_err(|_| Error::Overflow("result bitset"))?;
+        let (word, remainder) = (ordinal.div_euclid(64), ordinal.rem_euclid(64));
+        let word = usize::try_from(word).map_err(|_| Error::Overflow("result bitset"))?;
         let mask = 1_u64
-            .checked_shl(ordinal % 64)
+            .checked_shl(remainder)
             .ok_or(Error::Overflow("result bitset"))?;
         if self
             .recorded
@@ -215,7 +216,7 @@ impl FleetTotals {
     }
 
     #[must_use]
-    pub fn reported_accounts(&self) -> usize {
+    pub const fn reported_accounts(&self) -> usize {
         self.reported
     }
 

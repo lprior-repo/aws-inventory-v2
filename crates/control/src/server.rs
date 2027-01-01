@@ -100,10 +100,7 @@ impl Server {
                 failure = Some(Error::Task);
             }
         }
-        match failure {
-            Some(error) => Err(error),
-            None => Ok(()),
-        }
+        failure.map_or_else(|| Ok(()), Err)
     }
 }
 

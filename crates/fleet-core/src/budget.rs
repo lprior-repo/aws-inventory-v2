@@ -52,7 +52,7 @@ pub enum PageMemory {
 
 impl PageMemory {
     #[must_use]
-    pub fn bytes(self) -> u64 {
+    pub const fn bytes(self) -> u64 {
         match self {
             Self::Configured(bytes) => bytes,
             Self::Host(memory) => memory.bytes,
@@ -80,10 +80,9 @@ impl Budget {
             .checked_mul(u64::from(spec.response_working_factor))
             .and_then(|value| value.checked_add(65_536))
             .ok_or(Error::Overflow("page reservation"))?;
-        let page_memory = match spec.page_memory_bytes {
-            Some(bytes) => PageMemory::Configured(bytes),
-            None => PageMemory::Host(host.memory),
-        };
+        let page_memory = spec
+            .page_memory_bytes
+            .map_or(PageMemory::Host(host.memory), PageMemory::Configured);
         let effective_page_slots = page_memory
             .bytes()
             .checked_div(page_reservation)
@@ -105,24 +104,24 @@ impl Budget {
     }
 
     #[must_use]
-    pub fn spec(&self) -> &BudgetSpec {
+    pub const fn spec(&self) -> &BudgetSpec {
         &self.spec
     }
     #[must_use]
-    pub fn page_memory(&self) -> PageMemory {
+    pub const fn page_memory(&self) -> PageMemory {
         self.page_memory
     }
     #[must_use]
-    pub fn page_reservation_bytes(&self) -> u64 {
+    pub const fn page_reservation_bytes(&self) -> u64 {
         self.page_reservation
     }
     #[must_use]
-    pub fn effective_page_slots(&self) -> u64 {
+    pub const fn effective_page_slots(&self) -> u64 {
         self.effective_page_slots
     }
 
     #[must_use]
-    pub fn effective_account_execution_workers(&self) -> usize {
+    pub const fn effective_account_execution_workers(&self) -> usize {
         self.account_execution_workers
     }
 }

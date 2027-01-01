@@ -62,7 +62,7 @@ impl Options {
         Ok(Self(spec))
     }
     #[must_use]
-    pub fn spec(self) -> OptionsSpec {
+    pub const fn spec(self) -> OptionsSpec {
         self.0
     }
     #[must_use]
@@ -71,7 +71,7 @@ impl Options {
     }
     #[must_use]
     pub fn heartbeat_interval(self) -> Duration {
-        Duration::from_millis(u64::from(self.0.lease_ms / 3))
+        Duration::from_millis(u64::from(self.0.lease_ms.div_euclid(3)))
     }
     #[must_use]
     pub fn poll_interval(self) -> Duration {

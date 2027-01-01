@@ -17,7 +17,7 @@ pub enum ScalarType {
 
 impl ScalarType {
     #[must_use]
-    pub fn physical_columns(self) -> usize {
+    pub const fn physical_columns(self) -> usize {
         match self {
             Self::Real | Self::Timestamp => 2,
             Self::Bool | Self::Integer | Self::Text | Self::Blob => 1,
@@ -66,7 +66,7 @@ impl Column {
         &self.path
     }
     #[must_use]
-    pub fn scalar(&self) -> ScalarType {
+    pub const fn scalar(&self) -> ScalarType {
         self.scalar
     }
 }
@@ -88,11 +88,11 @@ impl KindSchema {
     }
 
     #[must_use]
-    pub fn kind(&self) -> &Kind {
+    pub const fn kind(&self) -> &Kind {
         &self.kind
     }
     #[must_use]
-    pub fn table(&self) -> &SqlName {
+    pub const fn table(&self) -> &SqlName {
         &self.table
     }
     #[must_use]

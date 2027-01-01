@@ -44,7 +44,7 @@ impl<'a, const N: usize> IndexedFields<'a, N> {
         })
     }
 
-    pub(super) fn map(self) -> MapRef<'a> {
+    pub(super) const fn map(self) -> MapRef<'a> {
         self.map
     }
 
@@ -321,7 +321,7 @@ fn decisions_match_plan_keys(decisions: &[ReviewDecision], plan_keys: &[(&str, &
         && plan_key_set == callable_keys
 }
 
-fn decision_key(value: &ReviewDecision) -> (&str, &str) {
+const fn decision_key(value: &ReviewDecision) -> (&str, &str) {
     (value.service.as_str(), value.operation.as_str())
 }
 

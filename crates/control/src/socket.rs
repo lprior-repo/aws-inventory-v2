@@ -59,7 +59,7 @@ pub(super) async fn bind(path: &Path) -> Result<(UnixListener, SocketGuard, u32)
     Ok((listener, guard, metadata.uid()))
 }
 
-fn require_socket_directory_owner(owner: u32, effective_uid: u32) -> Result<()> {
+const fn require_socket_directory_owner(owner: u32, effective_uid: u32) -> Result<()> {
     if owner != effective_uid {
         return Err(Error::Invalid("socket directory owner"));
     }

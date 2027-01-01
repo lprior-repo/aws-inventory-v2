@@ -7,7 +7,7 @@ pub(super) enum Admission {
     EvictOldestTerminal,
 }
 
-pub(super) fn admission_decision(
+pub(super) const fn admission_decision(
     accepting: bool,
     pending: i64,
     retained: i64,

@@ -46,7 +46,7 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
     }
 
     #[must_use]
-    pub fn catalog(&self) -> &'a RuntimeCatalog<'catalog> {
+    pub const fn catalog(&self) -> &'a RuntimeCatalog<'catalog> {
         self.catalog
     }
 
@@ -125,7 +125,7 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
     }
 
     #[must_use]
-    pub fn bootstrap(&self) -> &BootstrapPlans {
+    pub const fn bootstrap(&self) -> &BootstrapPlans {
         &self.stages.bootstrap
     }
 

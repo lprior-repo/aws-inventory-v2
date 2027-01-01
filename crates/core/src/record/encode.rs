@@ -35,7 +35,7 @@ struct Bounded {
 }
 
 impl Bounded {
-    fn new(limit: usize) -> Self {
+    const fn new(limit: usize) -> Self {
         Self {
             bytes: Vec::new(),
             limit,

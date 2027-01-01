@@ -120,7 +120,7 @@ impl<'a> RuntimeCatalog<'a> {
         })
     }
 
-    pub fn catalog(&self) -> Catalog<'a> {
+    pub const fn catalog(&self) -> Catalog<'a> {
         self.catalog
     }
 
@@ -128,7 +128,7 @@ impl<'a> RuntimeCatalog<'a> {
         &self.services
     }
 
-    pub fn source_provenance(&self) -> &CatalogSourceProvenance {
+    pub const fn source_provenance(&self) -> &CatalogSourceProvenance {
         &self.provenance
     }
 
@@ -174,7 +174,7 @@ impl<'a> RuntimeCatalog<'a> {
         &self.decisions
     }
 
-    pub fn raw_bytes(&self) -> &'a [u8] {
+    pub const fn raw_bytes(&self) -> &'a [u8] {
         self.bytes
     }
 

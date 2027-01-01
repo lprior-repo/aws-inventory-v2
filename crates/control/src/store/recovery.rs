@@ -42,7 +42,7 @@ pub(super) fn classify_recovery(cancelled: bool, attempt: i16, budget: u8) -> Re
     }
 }
 
-pub(super) fn recovery_receipt(decision: &RecoveryDecision) -> (&'static str, &'static str) {
+pub(super) const fn recovery_receipt(decision: &RecoveryDecision) -> (&'static str, &'static str) {
     match decision {
         RecoveryDecision::Cancelled => ("recovered_cancelled", "cancelled"),
         RecoveryDecision::Exhausted => ("recovery_exhausted", "recovery_exhausted"),

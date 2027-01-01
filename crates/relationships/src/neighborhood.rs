@@ -102,7 +102,7 @@ pub struct Page {
 #[must_use]
 pub fn page(total: usize, requested: usize, size: NonZeroUsize) -> Page {
     let width = size.get();
-    let index = requested.min(total.saturating_sub(1) / size);
+    let index = requested.min(total.saturating_sub(1).div_euclid(size.get()));
     let start = index.saturating_mul(width);
     let end = start.saturating_add(width).min(total);
     Page {

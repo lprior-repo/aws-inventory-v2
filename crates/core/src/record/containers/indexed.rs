@@ -82,7 +82,7 @@ impl<'a> MapRef<'a> {
     }
 }
 
-fn validate_key_order(order: std::cmp::Ordering, offset: usize) -> Result<(), RecordError> {
+const fn validate_key_order(order: std::cmp::Ordering, offset: usize) -> Result<(), RecordError> {
     use std::cmp::Ordering;
     match order {
         Ordering::Equal => Err(RecordError::DuplicateKey { offset }),

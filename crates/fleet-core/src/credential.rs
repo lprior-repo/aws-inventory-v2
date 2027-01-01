@@ -13,7 +13,7 @@ pub enum Partition {
 
 impl Partition {
     #[must_use]
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Aws => "aws",
             Self::AwsCn => "aws-cn",
@@ -64,7 +64,7 @@ pub enum CredentialSpec {
 fn session_name() -> String {
     "inventory-fleet".into()
 }
-fn duration() -> u16 {
+const fn duration() -> u16 {
     3_600
 }
 

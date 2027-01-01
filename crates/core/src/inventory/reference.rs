@@ -12,7 +12,7 @@ pub struct ReferenceComponent {
     pub value: ResourceId,
 }
 
-fn valid_path(mode: RelationTargetMode, path: &[FieldId]) -> bool {
+const fn valid_path(mode: RelationTargetMode, path: &[FieldId]) -> bool {
     match mode {
         RelationTargetMode::SelectedFields | RelationTargetMode::BoundContextFields => {
             !path.is_empty() && path.len() <= 8
@@ -77,7 +77,7 @@ impl ReferenceTarget {
     }
 
     #[must_use]
-    pub fn mode(&self) -> RelationTargetMode {
+    pub const fn mode(&self) -> RelationTargetMode {
         self.mode
     }
     #[must_use]
@@ -123,15 +123,15 @@ impl ReferenceTarget {
     }
 
     #[must_use]
-    pub fn account(&self) -> &AccountId {
+    pub const fn account(&self) -> &AccountId {
         &self.account
     }
     #[must_use]
-    pub fn region(&self) -> &Region {
+    pub const fn region(&self) -> &Region {
         &self.region
     }
     #[must_use]
-    pub fn kind(&self) -> &Kind {
+    pub const fn kind(&self) -> &Kind {
         &self.kind
     }
     pub fn with_candidate_kinds(mut self, mut kinds: Vec<Kind>) -> Result<Self, InventoryError> {
@@ -166,7 +166,7 @@ impl ReferenceTarget {
         &self.path
     }
     #[must_use]
-    pub fn value(&self) -> &ResourceId {
+    pub const fn value(&self) -> &ResourceId {
         &self.value
     }
 }

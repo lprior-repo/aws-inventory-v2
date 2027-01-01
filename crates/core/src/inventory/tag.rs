@@ -57,7 +57,7 @@ pub enum TagCoverage {
 
 impl TagCoverage {
     #[must_use]
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Complete => "complete",
             Self::Partial => "partial",
@@ -75,7 +75,7 @@ pub enum TagSource {
 
 impl TagSource {
     #[must_use]
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Inline => "inline",
             Self::Dedicated => "dedicated",
@@ -137,17 +137,17 @@ impl TagObservation {
     }
 
     #[must_use]
-    pub fn resource(&self) -> &ResourceKey {
+    pub const fn resource(&self) -> &ResourceKey {
         &self.resource
     }
 
     #[must_use]
-    pub fn coverage(&self) -> TagCoverage {
+    pub const fn coverage(&self) -> TagCoverage {
         self.coverage
     }
 
     #[must_use]
-    pub fn source(&self) -> TagSource {
+    pub const fn source(&self) -> TagSource {
         self.source
     }
 
@@ -165,7 +165,7 @@ impl TagObservation {
     }
 
     #[must_use]
-    pub fn observed_at_ms(&self) -> Option<i64> {
+    pub const fn observed_at_ms(&self) -> Option<i64> {
         self.observed_at_ms
     }
 
@@ -176,7 +176,7 @@ impl TagObservation {
     }
 
     #[must_use]
-    pub fn observed_sweep(&self) -> Option<&ResourceId> {
+    pub const fn observed_sweep(&self) -> Option<&ResourceId> {
         self.observed_sweep.as_ref()
     }
 }

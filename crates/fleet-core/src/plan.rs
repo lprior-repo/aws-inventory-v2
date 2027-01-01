@@ -31,7 +31,7 @@ pub struct TargetId(u32);
 
 impl TargetId {
     #[must_use]
-    pub fn ordinal(self) -> u32 {
+    pub const fn ordinal(self) -> u32 {
         self.0
     }
 }
@@ -45,7 +45,7 @@ pub struct Target {
 
 impl Target {
     #[must_use]
-    pub fn id(&self) -> TargetId {
+    pub const fn id(&self) -> TargetId {
         self.id
     }
     #[must_use]
@@ -53,7 +53,7 @@ impl Target {
         &self.spec.account
     }
     #[must_use]
-    pub fn account_number(&self) -> u64 {
+    pub const fn account_number(&self) -> u64 {
         self.number
     }
     #[must_use]
@@ -61,7 +61,7 @@ impl Target {
         &self.spec.home_region
     }
     #[must_use]
-    pub fn partition(&self) -> Partition {
+    pub const fn partition(&self) -> Partition {
         self.spec.partition
     }
     #[must_use]
@@ -69,11 +69,11 @@ impl Target {
         self.spec.regions.as_deref()
     }
     #[must_use]
-    pub fn credentials(&self) -> &CredentialSpec {
+    pub const fn credentials(&self) -> &CredentialSpec {
         &self.spec.credentials
     }
     #[must_use]
-    pub fn spec(&self) -> &TargetSpec {
+    pub const fn spec(&self) -> &TargetSpec {
         &self.spec
     }
 }
@@ -158,11 +158,11 @@ impl FleetPlan {
         &self.services
     }
     #[must_use]
-    pub fn budget(&self) -> &Budget {
+    pub const fn budget(&self) -> &Budget {
         &self.budget
     }
     #[must_use]
-    pub fn fingerprint(&self) -> &[u8; 32] {
+    pub const fn fingerprint(&self) -> &[u8; 32] {
         &self.fingerprint
     }
     #[must_use]

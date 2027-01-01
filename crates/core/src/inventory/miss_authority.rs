@@ -125,7 +125,7 @@ verus! {
     result == completion_is_new_spec(has_last, last, next),
 ))]
 #[must_use]
-pub fn completion_is_new(has_last: bool, last: u64, next: u64) -> bool {
+pub const fn completion_is_new(has_last: bool, last: u64, next: u64) -> bool {
     next > 0 && (!has_last || last < next)
 }
 
@@ -135,7 +135,7 @@ pub fn completion_is_new(has_last: bool, last: u64, next: u64) -> bool {
     next == next_state_spec(state, relation, observation),
 ))]
 #[must_use]
-pub fn next_state(
+pub const fn next_state(
     state: MissState,
     relation: SweepRelation,
     observation: ResourceObservation,
@@ -158,7 +158,7 @@ pub fn next_state(
     result == completed_evidence_state_spec(state, evidence),
 ))]
 #[must_use]
-pub fn completed_evidence_state(
+pub const fn completed_evidence_state(
     state: MissState,
     evidence: Option<(SweepRelation, ResourceObservation)>,
 ) -> MissState {
@@ -174,7 +174,7 @@ pub fn completed_evidence_state(
     equal == (left_generation == right_generation && prefixes_match),
 ))]
 #[must_use]
-pub fn authority_is_comparable(
+pub const fn authority_is_comparable(
     left_generation: u64,
     right_generation: u64,
     prefixes_match: bool,

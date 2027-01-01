@@ -9,7 +9,7 @@ macro_rules! catalog_keys {
         }
 
         impl CatalogKey {
-            fn number(self) -> u32 {
+            const fn number(self) -> u32 {
                 match self {
                     $(Self::$key => $field,)+
                 }
@@ -122,7 +122,7 @@ catalog_keys! {
 }
 
 impl CatalogKey {
-    pub fn field(self) -> Result<FieldId, RecordError> {
+    pub const fn field(self) -> Result<FieldId, RecordError> {
         FieldId::new(self.number())
     }
 }

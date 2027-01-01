@@ -75,7 +75,7 @@ fn column(value: &ValueRef<'_>) -> Result<Column, RuntimeCatalogError> {
     Ok(Column::new(path.into_vec(), scalar)?)
 }
 
-fn scalar(value: i64) -> Result<ScalarType, RuntimeCatalogError> {
+const fn scalar(value: i64) -> Result<ScalarType, RuntimeCatalogError> {
     match value {
         0 => Ok(ScalarType::Bool),
         1 => Ok(ScalarType::Integer),

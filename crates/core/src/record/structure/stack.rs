@@ -14,7 +14,7 @@ pub(super) enum Frames<'a, 'scratch> {
 }
 
 impl<'a, 'scratch> Frames<'a, 'scratch> {
-    pub(super) fn inline(
+    pub(super) const fn inline(
         slots: &'scratch mut [Option<Frame<'a>>; MAX_DEPTH],
         limit: usize,
     ) -> Result<Self, RecordError> {
@@ -28,7 +28,7 @@ impl<'a, 'scratch> Frames<'a, 'scratch> {
         })
     }
 
-    pub(super) fn dynamic() -> Self {
+    pub(super) const fn dynamic() -> Self {
         Self::Dynamic(Vec::new())
     }
 

@@ -193,7 +193,7 @@ fn schedule<'scope, T: Send + 'scope>(
     }
 }
 
-fn validate_version(version: i64) -> Result<(), RuntimeCatalogError> {
+const fn validate_version(version: i64) -> Result<(), RuntimeCatalogError> {
     if version == super::RUNTIME_METADATA_VERSION || version == super::RUNTIME_METADATA_VERSION - 1
     {
         Ok(())

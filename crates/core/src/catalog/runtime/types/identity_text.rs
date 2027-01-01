@@ -178,7 +178,7 @@ impl<'a> IdentityTextPlan<'a> {
     }
 }
 
-fn source_order(source: ContextSource) -> u8 {
+const fn source_order(source: ContextSource) -> u8 {
     match source {
         ContextSource::SelectedItem => 0,
         ContextSource::Request => 1,
