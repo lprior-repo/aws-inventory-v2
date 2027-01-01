@@ -30,7 +30,15 @@ impl CredentialError {
                 | CredentialsError::CredentialsNotLoaded(_),
             ) => false,
             Self::Provider(_) | Self::Timeout | Self::Busy | Self::Expired => true,
-            _ => false,
+            Self::InvalidProfile
+            | Self::InvalidRegion
+            | Self::InvalidCacheOptions
+            | Self::InvalidRoleOptions
+            | Self::UnresolvedRegion
+            | Self::MissingProvider
+            | Self::MissingTimeSource
+            | Self::CacheUnavailable
+            | Self::InvalidCredentials => false,
         }
     }
 
@@ -132,6 +140,7 @@ pub(super) enum Failure {
     Provider { retryable: bool },
     Throttled,
     Timeout,
+    Busy,
     Expired,
     InvalidCredentials,
     Cache,
@@ -145,9 +154,17 @@ impl Failure {
                 retryable: error.is_retryable(),
             },
             CredentialError::Timeout => Self::Timeout,
+            CredentialError::Busy => Self::Busy,
             CredentialError::Expired => Self::Expired,
             CredentialError::InvalidCredentials => Self::InvalidCredentials,
-            _ => Self::Cache,
+            CredentialError::InvalidProfile
+            | CredentialError::InvalidRegion
+            | CredentialError::InvalidCacheOptions
+            | CredentialError::InvalidRoleOptions
+            | CredentialError::UnresolvedRegion
+            | CredentialError::MissingProvider
+            | CredentialError::MissingTimeSource
+            | CredentialError::CacheUnavailable => Self::Cache,
         }
     }
 
@@ -165,6 +182,7 @@ impl Failure {
                 ))
             }
             Self::Timeout => CredentialError::Timeout,
+            Self::Busy => CredentialError::Busy,
             Self::Expired => CredentialError::Expired,
             Self::InvalidCredentials => CredentialError::InvalidCredentials,
             Self::Cache => CredentialError::CacheUnavailable,

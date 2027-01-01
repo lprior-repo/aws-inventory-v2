@@ -580,6 +580,67 @@ fn given_invalid_options_when_configuring_then_no_provider_work_is_possible() ->
 }
 
 #[test]
+fn publication_rechecks_both_clocks_before_returning_a_signing_identity() -> TestResult {
+    let now = cache::Now {
+        wall: SystemTime::UNIX_EPOCH,
+        monotonic: tokio::time::Instant::now(),
+    };
+    let options = CredentialCacheOptions {
+        refresh_before_expiry: Duration::from_secs(10),
+        ..Default::default()
+    };
+    let ttl = Duration::from_secs(1);
+    let expiry = now
+        .wall
+        .checked_add(Duration::from_secs(11))
+        .ok_or("wall expiry")?;
+    for published_at in [
+        cache::Now {
+            wall: now.wall.checked_add(ttl).ok_or("wall deadline")?,
+            ..now
+        },
+        cache::Now {
+            monotonic: now.monotonic.checked_add(ttl).ok_or("monotonic deadline")?,
+            ..now
+        },
+    ] {
+        let value = cache::Cached::new(credentials(Some(expiry)), now, options)?;
+        let store = cache::Cache::default();
+        assert!(matches!(
+            store.publish(Ok(value), published_at, ttl),
+            Err(CredentialError::Expired)
+        ));
+        assert!(matches!(
+            store.read(published_at, |_| ()),
+            Err(CredentialError::Expired)
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn cached_busy_remains_retryable_until_backoff_ends() -> TestResult {
+    let now = cache::Now::capture();
+    let backoff = Duration::from_secs(1);
+    let store = cache::Cache::default();
+    assert!(matches!(
+        store.publish(Err(CredentialError::Busy), now, backoff),
+        Err(CredentialError::Busy)
+    ));
+    let Err(error) = store.read(now, |_| ()) else {
+        return Err("missing cached overload".into());
+    };
+    assert!(matches!(error, CredentialError::Busy));
+    assert!(error.is_retryable());
+    let retry = cache::Now {
+        monotonic: now.monotonic.checked_add(backoff).ok_or("retry deadline")?,
+        ..now
+    };
+    assert!(store.read(retry, |_| ())?.is_none());
+    Ok(())
+}
+
+#[test]
 fn given_published_credentials_when_they_lapse_at_once_then_the_publisher_still_gets_them()
 -> TestResult {
     let now = cache::Now {

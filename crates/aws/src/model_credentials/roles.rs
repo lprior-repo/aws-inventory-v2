@@ -77,7 +77,7 @@ impl ProfileCredentials {
             base.to_builder()
                 .region(Region::new(role.sts_region.clone()))
                 .build(),
-            options,
+            &options,
         );
         let mut builder = AssumeRoleProvider::builder(&role.role_arn)
             .configure(&config)

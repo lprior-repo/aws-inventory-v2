@@ -66,7 +66,7 @@ impl ProfileCredentials {
         region.map(options::validate_region).transpose()?;
         let config = timeout(
             options.configuration_timeout,
-            load_config(profile, region, options),
+            load_config(profile, region, &options),
         )
         .await
         .map_err(|_| CredentialError::Timeout)?;
@@ -91,7 +91,7 @@ impl ProfileCredentials {
         Ok(Self {
             inner: Arc::new(Inner {
                 provider,
-                config: bounded_config(config, options),
+                config: bounded_config(config, &options),
                 region: region_ref,
                 options,
                 cache: cache::Cache::default(),
@@ -245,7 +245,7 @@ impl inventory_sweep::CredentialSource for ProfileCredentials {
 async fn load_config(
     profile: Option<&str>,
     region: Option<&str>,
-    options: CredentialCacheOptions,
+    options: &CredentialCacheOptions,
 ) -> SdkConfig {
     let mut loader = aws_config::defaults(BehaviorVersion::latest())
         .retry_config(RetryConfig::standard().with_max_attempts(1))
@@ -259,7 +259,7 @@ async fn load_config(
     loader.load().await
 }
 
-fn bounded_config(config: SdkConfig, options: CredentialCacheOptions) -> SdkConfig {
+fn bounded_config(config: SdkConfig, options: &CredentialCacheOptions) -> SdkConfig {
     let timeouts = options.timeouts(config.timeout_config());
     let mut builder = config
         .to_builder()
