@@ -18,6 +18,18 @@ impl Now {
     }
 }
 
+pub(super) trait Clock {
+    fn sample(&self) -> Now;
+}
+
+pub(super) struct SystemClock;
+
+impl Clock for SystemClock {
+    fn sample(&self) -> Now {
+        Now::capture()
+    }
+}
+
 pub(super) struct Cached {
     pub raw: aws_credential_types::Credentials,
     refresh_at: Instant,
@@ -99,13 +111,14 @@ enum State {
 impl Cache {
     pub(super) fn read<T>(
         &self,
-        now: Now,
+        clock: impl Clock,
         select: impl FnOnce(&Cached) -> T,
     ) -> Result<Option<T>, CredentialError> {
         let state = self
             .state
             .read()
             .map_err(|_| CredentialError::CacheUnavailable)?;
+        let now = clock.sample();
         match &*state {
             State::Ready(value) if value.fresh(&now) => Ok(Some(select(value))),
             State::Failed { failure, retry_at } if now.monotonic < *retry_at => {
@@ -118,13 +131,14 @@ impl Cache {
     pub(super) fn publish(
         &self,
         result: Result<Cached, CredentialError>,
-        now: Now,
+        clock: impl Clock,
         backoff: Duration,
     ) -> Result<aws_credential_types::Credentials, CredentialError> {
         let mut state = self
             .state
             .write()
             .map_err(|_| CredentialError::CacheUnavailable)?;
+        let now = clock.sample();
         let error = match result {
             Ok(value) if value.fresh(&now) => {
                 let raw = value.raw.clone();
@@ -143,5 +157,57 @@ impl Cache {
             retry_at,
         };
         Err(error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Cache, Clock, CredentialError, Duration, Now};
+    use std::cell::Cell;
+    use std::sync::TryLockError;
+
+    impl Clock for Now {
+        fn sample(&self) -> Now {
+            *self
+        }
+    }
+
+    struct LockProbe<'a> {
+        cache: &'a Cache,
+        sampled: &'a Cell<bool>,
+        time: Now,
+    }
+
+    impl Clock for LockProbe<'_> {
+        fn sample(&self) -> Now {
+            assert!(matches!(
+                self.cache.state.try_write(),
+                Err(TryLockError::WouldBlock)
+            ));
+            assert!(!self.sampled.replace(true));
+            self.time
+        }
+    }
+
+    #[test]
+    fn cache_samples_read_and_publication_time_after_acquiring_the_lock() {
+        let cache = Cache::default();
+        let sampled = Cell::new(false);
+        let time = Now::capture();
+        let probe = || LockProbe {
+            cache: &cache,
+            sampled: &sampled,
+            time,
+        };
+        assert!(matches!(
+            cache.publish(Err(CredentialError::Busy), probe(), Duration::from_secs(60)),
+            Err(CredentialError::Busy)
+        ));
+        assert!(sampled.replace(false));
+        assert!(matches!(
+            cache.read(probe(), |_| ()),
+            Err(CredentialError::Busy)
+        ));
+        assert!(sampled.get());
     }
 }
