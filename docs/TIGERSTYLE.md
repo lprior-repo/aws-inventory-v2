@@ -33,6 +33,16 @@ Clippy pass for the migration rules. It does **not** run the application test su
 second command uses the PostgreSQL fixture. Run the feature-specific and native suites
 separately when their paths change. Do not count ignored tests as passes.
 
+The sweep dependency check resolves Cargo metadata offline. On a fresh machine, run
+`cargo fetch --locked` first to cache dependencies for other platforms too. If parallel
+sweep tests exhaust the fixture's PostgreSQL connections (`53300`), rerun the whole
+target with fewer test threads rather than increasing the server limit:
+
+```sh
+cargo run --locked -p inventory-harness --bin inventory-harness -- postgres fixture -- \
+  cargo test --locked -p inventory-sweep --lib -- --test-threads=4
+```
+
 | Layer | Scope | Failure condition |
 | --- | --- | --- |
 | Release profile | Root workspace release and inherited fast profile | Integer overflow checks remain active. Invalid inputs must be handled before an overflow trap. |
