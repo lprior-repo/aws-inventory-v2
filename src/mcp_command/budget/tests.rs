@@ -112,7 +112,8 @@ fn search_page_budget_converts_valid_rows_and_rejects_overflow() {
 #[test]
 fn fits_and_enforce_result_bytes_match_serialized_length_boundary() -> anyhow::Result<()> {
     let value = json!({"status": "complete", "rows": [["i-1"]]});
-    let len = serde_json::to_vec(&value)?.len();
+    let len =
+        serde_json::to_vec(&json!({"content":[{"type":"text","text":value.to_string()}]}))?.len();
     anyhow::ensure!(fits_result_bytes(&value, len)?);
     anyhow::ensure!(!fits_result_bytes(&value, len.saturating_sub(1))?);
     anyhow::ensure!(!fits_result_bytes(&value, 0)?);
@@ -171,8 +172,8 @@ proptest! {
     fn fits_result_bytes_is_exact_at_serialized_json_length(
         items in proptest::collection::vec("[a-zA-Z0-9 _-]{0,20}", 0..16),
     ) {
-        let value = json!({"items": items});
-        let encoded = serde_json::to_vec(&value);
+        let value = json!({"items": items, "special": "\"\\\n\té"});
+        let encoded = serde_json::to_vec(&json!({"content":[{"type":"text","text":value.to_string()}]}));
         prop_assert!(encoded.is_ok());
         if let Ok(bytes) = encoded {
             let len = bytes.len();

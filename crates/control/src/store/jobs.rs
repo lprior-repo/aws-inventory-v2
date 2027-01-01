@@ -161,7 +161,7 @@ impl ControlStore {
     }
 
     async fn retire_exhausted(&self, tx: &mut Transaction<'_, Postgres>) -> Result<bool> {
-        let row=sqlx::query("UPDATE inventory.fleet_control_jobs SET state=5,finished_ms=(extract(epoch FROM clock_timestamp())*1000)::bigint,error_code='recovery_exhausted' WHERE sequence=(SELECT sequence FROM inventory.fleet_control_jobs WHERE service=$1 AND state=0 AND attempt>=$2 ORDER BY sequence LIMIT 1) RETURNING id,attempt")
+        let row=sqlx::query("UPDATE inventory.fleet_control_jobs SET state=5,finished_ms=GREATEST(started_ms,(extract(epoch FROM clock_timestamp())*1000)::bigint),error_code='recovery_exhausted' WHERE sequence=(SELECT sequence FROM inventory.fleet_control_jobs WHERE service=$1 AND state=0 AND attempt>=$2 ORDER BY sequence LIMIT 1) RETURNING id,attempt")
             .bind(self.name.as_str()).bind(i16::from(self.options.spec().max_attempts)).fetch_optional(&mut **tx).await?;
         let Some(present_row) = row else {
             return Ok(false);
@@ -199,7 +199,7 @@ impl ControlStore {
             return Err(Error::LeaseLost);
         }
         let sql = rows::job_sql!(
-            "UPDATE inventory.fleet_control_jobs SET state=CASE WHEN cancellation_requested THEN 4 ELSE $6 END,owner=NULL,owner_epoch=NULL,finished_ms=(extract(epoch FROM clock_timestamp())*1000)::bigint,error_code=CASE WHEN cancellation_requested THEN 'cancelled' ELSE $7 END,report=CASE WHEN cancellation_requested THEN NULL ELSE $8 END,report_hash=CASE WHEN cancellation_requested THEN NULL ELSE $9 END,report_bytes=CASE WHEN cancellation_requested THEN 0 ELSE $10 END,report_format=CASE WHEN cancellation_requested THEN 1 ELSE $11 END WHERE service=$1 AND id=$2 AND state=1 AND owner=$3 AND owner_epoch=$4 AND attempt=$5 RETURNING ",
+            "UPDATE inventory.fleet_control_jobs SET state=CASE WHEN cancellation_requested THEN 4 ELSE $6 END,owner=NULL,owner_epoch=NULL,finished_ms=GREATEST(started_ms,(extract(epoch FROM clock_timestamp())*1000)::bigint),error_code=CASE WHEN cancellation_requested THEN 'cancelled' ELSE $7 END,report=CASE WHEN cancellation_requested THEN NULL ELSE $8 END,report_hash=CASE WHEN cancellation_requested THEN NULL ELSE $9 END,report_bytes=CASE WHEN cancellation_requested THEN 0 ELSE $10 END,report_format=CASE WHEN cancellation_requested THEN 1 ELSE $11 END WHERE service=$1 AND id=$2 AND state=1 AND owner=$3 AND owner_epoch=$4 AND attempt=$5 RETURNING ",
             ""
         );
         let row = sqlx::query(sql)
@@ -248,7 +248,7 @@ impl ControlStore {
             return Ok(before);
         }
         let next_sql = rows::job_sql!(
-            "UPDATE inventory.fleet_control_jobs SET cancellation_requested=true,state=CASE WHEN state=0 THEN 4 ELSE state END,finished_ms=CASE WHEN state=0 THEN (extract(epoch FROM clock_timestamp())*1000)::bigint ELSE finished_ms END,error_code=CASE WHEN state=0 THEN 'cancelled' ELSE error_code END WHERE service=$1 AND id=$2 RETURNING ",
+            "UPDATE inventory.fleet_control_jobs SET cancellation_requested=true,state=CASE WHEN state=0 THEN 4 ELSE state END,finished_ms=CASE WHEN state=0 THEN GREATEST(started_ms,(extract(epoch FROM clock_timestamp())*1000)::bigint) ELSE finished_ms END,error_code=CASE WHEN state=0 THEN 'cancelled' ELSE error_code END WHERE service=$1 AND id=$2 RETURNING ",
             ""
         );
         let next_row = sqlx::query(next_sql)
@@ -269,7 +269,7 @@ impl ControlStore {
     }
 
     pub async fn cancellation_requested(&self, claim: &Claim) -> Result<bool> {
-        let value: Option<bool> = sqlx::query_scalar("SELECT cancellation_requested FROM inventory.fleet_control_jobs WHERE service=$1 AND id=$2 AND state=1 AND owner=$3 AND owner_epoch=$4 AND attempt=$5")
+        let value: Option<bool> = sqlx::query_scalar("SELECT j.cancellation_requested FROM inventory.fleet_control_jobs j JOIN inventory.fleet_control_services s ON s.name=j.service AND s.owner=j.owner AND s.epoch=j.owner_epoch AND s.lease_until>clock_timestamp() WHERE j.service=$1 AND j.id=$2 AND j.state=1 AND j.owner=$3 AND j.owner_epoch=$4 AND j.attempt=$5")
             .bind(self.name.as_str()).bind(claim.job.id.as_str()).bind(claim.owner.as_str()).bind(claim.epoch).bind(i16::from(claim.job.attempt)).fetch_optional(&self.pool).await?;
         value.ok_or(Error::LeaseLost)
     }

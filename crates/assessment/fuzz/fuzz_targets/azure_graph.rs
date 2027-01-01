@@ -24,7 +24,10 @@ fuzz_target!(|data: &[u8]| {
                     &row.kind,
                     &row.id,
                 );
-                assert!(matches!(key, Ok(_) | Err(CloudKeyError::Location | CloudKeyError::Kind | CloudKeyError::Id)));
+                assert!(matches!(
+                    key,
+                    Ok(_) | Err(CloudKeyError::Location | CloudKeyError::Kind | CloudKeyError::Id)
+                ));
             }
         }
     }

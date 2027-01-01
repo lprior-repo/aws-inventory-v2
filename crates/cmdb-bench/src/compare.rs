@@ -159,7 +159,9 @@ fn direction(name: &str) -> Worse {
         | "P4.cold_sdk_request_errors"
         | "proxy.throttle_ppm_after_30s"
         | "proxy.ms_to_90_percent_of_limit" => Worse::Higher,
-        "P9.cold_writer_rows_per_second" | "proxy.steady_requests_per_second" => Worse::Lower,
+        "P9.cold_writer_rows_per_second"
+        | "proxy.peak_admissions_10s"
+        | "proxy.steady_requests_per_second" => Worse::Lower,
         _ => match name.split('.').next() {
             Some("P1" | "P2" | "P3" | "P6" | "P7" | "P8" | "P10") => Worse::Higher,
             Some("P5") => Worse::Lower,
@@ -248,7 +250,25 @@ fn proxy_measurement(table: &Table) -> Option<&str> {
 }
 
 pub(crate) fn compare(before: &Table, after: &Table, options: &Options) -> Result<Report, String> {
+    let is_sweep = |table: &Table| {
+        table.rows.iter().any(|row| {
+            row.name.split_once('.').is_some_and(|(prefix, _)| {
+                matches!(
+                    prefix,
+                    "proxy" | "P1" | "P2" | "P3" | "P4" | "P5" | "P6" | "P7" | "P8" | "P9" | "P10"
+                )
+            })
+        })
+    };
     for (label, table) in [("before", before), ("after", after)] {
+        if is_sweep(table)
+            && !table
+                .headers
+                .iter()
+                .any(|(key, _)| key == "collector.success")
+        {
+            return Err(format!("{label} missing collector.success"));
+        }
         if let Some((_, status)) = table
             .headers
             .iter()
@@ -261,14 +281,6 @@ pub(crate) fn compare(before: &Table, after: &Table, options: &Options) -> Resul
         return Err("proxy measurement semantics differ between reports".into());
     }
     let mut report = Report::default();
-    let is_sweep = |table: &Table| {
-        table.rows.iter().any(|row| {
-            matches!(
-                row.name.as_str(),
-                "P1.cold_wall_ms" | "P9.cold_store_commits"
-            )
-        })
-    };
     let evidence = |table: &Table| {
         table
             .headers
@@ -347,6 +359,12 @@ pub(crate) fn compare(before: &Table, after: &Table, options: &Options) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn verified_table(body: &str) -> Result<Table, String> {
+        parse_table(&format!(
+            "# collector.success\tyes\n# seed_fixture_parity\tverified\n# publishable\tyes\n{body}"
+        ))
+    }
     fn row(name: &str, min: u64, median: u64, max: u64) -> Row {
         Row {
             name: name.into(),
@@ -355,7 +373,8 @@ mod tests {
     }
     #[test]
     fn different_proxy_quota_definitions_cannot_be_compared() -> Result<(), String> {
-        let receipt = "measurement\tmin\tmedian\tmax\nproxy.rate\t1\t1\t1\n";
+        let receipt =
+            "# collector.success\tyes\nmeasurement\tmin\tmedian\tmax\nproxy.rate\t1\t1\t1\n";
         let legacy = parse_table(receipt)?;
         let mut current = parse_table(receipt)?;
         current.headers.push((
@@ -369,6 +388,16 @@ mod tests {
             };
             assert!(compare(&legacy, &current, &options).is_err());
             assert!(compare(&current, &current, &options).is_ok());
+        }
+        Ok(())
+    }
+    #[test]
+    fn partial_sweep_tables_require_collector_evidence() -> Result<(), String> {
+        for metric in ["P2.hot_wall_ms", "P10.rate", "proxy.rate"] {
+            let table = parse_table(&format!(
+                "measurement\tmin\tmedian\tmax\n{metric}\t1\t1\t1\n"
+            ))?;
+            assert!(compare(&table, &table, &Options::default()).is_err());
         }
         Ok(())
     }
@@ -478,8 +507,9 @@ mod tests {
     #[test]
     fn settings_and_missing_measurements_are_refused() -> Result<(), String> {
         let before =
-            parse_table("# profile\tthin\nmeasurement\tmin\tmedian\tmax\nP1.x\t1\t1\t1\n")?;
-        let after = parse_table("# profile\tfull\nmeasurement\tmin\tmedian\tmax\nP2.x\t1\t1\t1\n")?;
+            verified_table("# profile\tthin\nmeasurement\tmin\tmedian\tmax\nP1.x\t1\t1\t1\n")?;
+        let after =
+            verified_table("# profile\tfull\nmeasurement\tmin\tmedian\tmax\nP2.x\t1\t1\t1\n")?;
         assert!(compare(&before, &after, &Options::default()).is_err());
         assert!(
             compare(
@@ -493,7 +523,7 @@ mod tests {
             .is_err()
         );
         let mut same =
-            parse_table("# profile\tfull\nmeasurement\tmin\tmedian\tmax\nP1.x\t1\t1\t1\n")?;
+            verified_table("# profile\tfull\nmeasurement\tmin\tmedian\tmax\nP1.x\t1\t1\t1\n")?;
         let allowed = Options {
             allow_different_server: true,
             band_percent: None,
@@ -512,10 +542,10 @@ mod tests {
     }
     #[test]
     fn changed_server_setting_requires_override() -> Result<(), String> {
-        let before = parse_table(
+        let before = verified_table(
             "# server.shared_buffers\t128MB\nmeasurement\tmin\tmedian\tmax\nP1.ms\t100\t100\t100\n",
         )?;
-        let after = parse_table(
+        let after = verified_table(
             "# server.shared_buffers\t256MB\nmeasurement\tmin\tmedian\tmax\nP1.ms\t100\t100\t100\n",
         )?;
         let error = compare(&before, &after, &Options::default())
@@ -555,7 +585,7 @@ mod tests {
         .into_iter()
         .try_for_each(|key| {
             let table = |value| {
-                parse_table(&format!(
+                verified_table(&format!(
                     "# {key}\t{value}\nmeasurement\tmin\tmedian\tmax\nP1.ms\t100\t100\t100\n"
                 ))
             };
@@ -589,10 +619,10 @@ mod tests {
     }
     #[test]
     fn missing_after_measurement_is_named() -> Result<(), String> {
-        let before = parse_table(
+        let before = verified_table(
             "measurement\tmin\tmedian\tmax\nP1.ms\t1\t1\t1\nP5.resources_per_second\t2\t2\t2\n",
         )?;
-        let after = parse_table("measurement\tmin\tmedian\tmax\nP1.ms\t1\t1\t1\n")?;
+        let after = verified_table("measurement\tmin\tmedian\tmax\nP1.ms\t1\t1\t1\n")?;
         let error = compare(&before, &after, &Options::default())
             .err()
             .ok_or("missing measurement accepted")?;
@@ -645,10 +675,10 @@ mod tests {
     #[test]
     fn build_and_measured_protocol_are_comparison_settings() -> Result<(), String> {
         ["build", "protocol"].iter().try_for_each(|key| {
-            let before = parse_table(&format!(
+            let before = verified_table(&format!(
                 "# {key}\tfirst\nmeasurement\tmin\tmedian\tmax\nP1.x\t1\t1\t1\n"
             ))?;
-            let after = parse_table(&format!(
+            let after = verified_table(&format!(
                 "# {key}\tsecond\nmeasurement\tmin\tmedian\tmax\nP1.x\t1\t1\t1\n"
             ))?;
             assert!(
@@ -674,11 +704,11 @@ mod tests {
     }
     #[test]
     fn unavailable_ranges_round_trip_but_are_not_compared() -> Result<(), String> {
-        let unavailable = parse_table(
+        let unavailable = verified_table(
             "measurement\tmin\tmedian\tmax\nP5.x\tunavailable\tunavailable\tunavailable\n",
         )?;
         assert_eq!(unavailable.rows.first().ok_or("missing row")?.range, None);
-        let numeric = parse_table("measurement\tmin\tmedian\tmax\nP5.x\t1\t1\t1\n")?;
+        let numeric = verified_table("measurement\tmin\tmedian\tmax\nP5.x\t1\t1\t1\n")?;
         assert!(
             compare(&unavailable, &numeric, &Options::default())
                 .err()
@@ -691,7 +721,9 @@ mod tests {
                 .ok_or("unavailable compared")?
                 .contains("P5.x unavailable in after")
         );
-        assert!(parse_table("measurement\tmin\tmedian\tmax\nP5.x\tunavailable\t1\t1\n").is_err());
+        assert!(
+            verified_table("measurement\tmin\tmedian\tmax\nP5.x\tunavailable\t1\t1\n").is_err()
+        );
         Ok(())
     }
 }

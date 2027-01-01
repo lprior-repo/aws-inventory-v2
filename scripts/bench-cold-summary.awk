@@ -2,9 +2,10 @@
 function seconds(value, seen) {
     return seen ? sprintf("%.1f", value) : "NA"
 }
+NF != 3 || $1 !~ /^[0-9]+(\.[0-9]+)?$/ || $2 !~ /^[0-9]+$/ { next }
 {
     t = $1 - t0
-    n = $2
+    n = $2 + 0
     if (t <= 12) {
         at12 = n
         seen_at12 = 1

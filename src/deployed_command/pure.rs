@@ -157,7 +157,11 @@ pub fn filter_deployed_bytes(
     digest: &str,
 ) -> Result<(Counts, Vec<u8>)> {
     let observed = snapshot_evidence(input, catalog, digest)?;
-    let mut staged = BoundedSpool::new(Vec::new(), SpoolBudget::unlimited());
+    const MAX_MEMORY_BYTES: u64 = 64 << 20;
+    let mut staged = BoundedSpool::new(
+        Vec::new(),
+        SpoolBudget::new(MAX_MEMORY_BYTES.min(u64::try_from(input.len())?)),
+    );
     let counts = select(input, &mut staged, catalog, &observed, digest)?;
     staged.flush()?;
     let (output, budget) = staged.into_inner();

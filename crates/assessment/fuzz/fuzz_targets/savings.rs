@@ -5,7 +5,7 @@ use libfuzzer_sys::fuzz_target;
 use std::str;
 
 use inventory_assessment::report::csv::savings::{
-    CurrencyCode, MAX_SAVINGS_AMOUNT_BYTES, SavingsAmount,
+    BillingPeriod, CurrencyCode, MAX_SAVINGS_AMOUNT_BYTES, SavingsAmount,
 };
 
 const MAX_SAVINGS_INPUT_BYTES: usize = MAX_SAVINGS_AMOUNT_BYTES * 2;
@@ -17,6 +17,26 @@ fn inspect(input: &[u8]) {
     let Ok(value) = str::from_utf8(bounded) else {
         return;
     };
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    let valid_amount = value.len() <= MAX_SAVINGS_AMOUNT_BYTES
+        && value
+            .split_once('.')
+            .map_or_else(|| digits(value), |(a, b)| digits(a) && digits(b));
+    assert_eq!(SavingsAmount::new(value).is_ok(), valid_amount);
+    assert_eq!(
+        CurrencyCode::new(value).is_ok(),
+        value.len() == 3 && value.bytes().all(|b| b.is_ascii_uppercase())
+    );
+    for (period, name) in [
+        (BillingPeriod::Hourly, "hourly"),
+        (BillingPeriod::Daily, "daily"),
+        (BillingPeriod::Weekly, "weekly"),
+        (BillingPeriod::Monthly, "monthly"),
+        (BillingPeriod::Quarterly, "quarterly"),
+        (BillingPeriod::Annual, "annual"),
+    ] {
+        assert_eq!(period.as_str(), name);
+    }
     if let Ok(amount) = SavingsAmount::new(value) {
         let bytes = amount.as_str().as_bytes();
         assert!(!bytes.is_empty());

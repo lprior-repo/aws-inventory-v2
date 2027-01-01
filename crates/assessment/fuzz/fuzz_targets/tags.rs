@@ -1,10 +1,17 @@
 #![no_main]
 #![forbid(unsafe_code)]
 
-use inventory_assessment::snapshot::s04::TagHistory;
+use inventory_assessment::snapshot::s04::{MAX_TAG_CODEC_BYTES, TagCodecError, TagHistory};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
+    if data.len() > MAX_TAG_CODEC_BYTES {
+        assert!(matches!(
+            TagHistory::decode(data),
+            Err(TagCodecError::Bytes)
+        ));
+        return;
+    }
     let Ok(history) = TagHistory::decode(data) else {
         return;
     };

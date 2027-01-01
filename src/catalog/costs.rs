@@ -4,7 +4,6 @@ use inventory_core::catalog::runtime::{CallablePlan, ExecutionIndex, ExecutionSt
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
-    fs::File,
     io::{BufRead, BufReader, Read},
     path::Path,
 };
@@ -181,9 +180,10 @@ fn estimate(
 
 fn read_trace<'a>(catalog: &'a RuntimeCatalog<'_>, path: &Path) -> Result<TraceMetrics<'a>> {
     let mut metrics = vec![Measured::default(); catalog.plans().len()];
-    let mut input = BufReader::new(File::open(path)?);
+    let mut input = BufReader::new(super::open_regular(path)?);
     let mut line = String::new();
     let mut remaining = input.get_ref().metadata()?.len();
+    ensure!(remaining <= 1 << 30, "trace exceeds 1 GiB");
     while remaining != 0 {
         line.clear();
         let size = (&mut input)

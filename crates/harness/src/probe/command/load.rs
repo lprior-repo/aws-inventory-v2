@@ -1,5 +1,5 @@
 use super::super::ProbeError;
-use std::{fs::File, io::Read, path::Path};
+use std::{io::Read, path::Path};
 
 const MAX_CATALOG_BYTES: u64 = 67_108_864;
 const MAX_CATALOG_READ_BYTES: u64 = 67_108_865;
@@ -14,7 +14,7 @@ pub(super) fn load(catalog: &Path, ca_bundle: &Path) -> Result<(Vec<u8>, Vec<u8>
 }
 
 fn read_bounded(path: &Path, limit: u64, read_limit: u64) -> Result<Vec<u8>, ProbeError> {
-    let file = File::open(path)?;
+    let file = crate::files::regular_input(path)?;
     let length = file.metadata()?.len();
     if length > limit {
         return Err(ProbeError::Invalid(

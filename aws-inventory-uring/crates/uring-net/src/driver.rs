@@ -190,7 +190,10 @@ impl DriverShared {
     #[cfg(unix)]
     fn wake(&self) -> io::Result<()> {
         let mut wake = self.wake_tx.lock().unwrap_or_else(PoisonError::into_inner);
-        wake.write_all(&[1])
+        match wake.write_all(&[1]) {
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(()),
+            result => result,
+        }
     }
 
     #[cfg(windows)]
@@ -216,6 +219,8 @@ impl UringDriver {
         let (cmd_tx, cmd_rx) = channel::<Command>();
         #[cfg(unix)]
         let (wake_tx, wake_rx) = UnixStream::pair()?;
+        #[cfg(unix)]
+        wake_tx.set_nonblocking(true)?;
         #[cfg(unix)]
         let wake_fd: OwnedStream = wake_rx.into();
         let counters = Arc::new(Counters {
@@ -500,6 +505,7 @@ struct DriverState {
     #[cfg(unix)]
     wake_conn: ConnId,
     conns: HashMap<ConnId, DriverConn>,
+    closing: HashMap<ConnId, [Option<OpId>; 2]>,
     pending_replies: HashMap<ConnId, ConnectReply>,
     starved_reads: VecDeque<ConnId>,
     starved_sends: VecDeque<ConnId>,
@@ -576,6 +582,7 @@ fn build_driver_state(
         #[cfg(unix)]
         wake_conn,
         conns: HashMap::new(),
+        closing: HashMap::new(),
         pending_replies: HashMap::new(),
         starved_reads: VecDeque::new(),
         starved_sends: VecDeque::new(),
@@ -679,14 +686,20 @@ impl DriverState {
             ReadState::Armed(op) => Some(op),
             _ => None,
         };
-        for op in [receive, dc.send.and_then(|send| send.op)]
-            .into_iter()
-            .flatten()
-        {
+        let pending = [receive, dc.send.and_then(|send| send.op)];
+        if pending.iter().all(Option::is_none) {
+            self.close_reaped(conn);
+            return;
+        }
+        self.closing.insert(conn, pending);
+        for op in pending.into_iter().flatten() {
             if let Err(err) = self.reactor.submit_cancel(op) {
                 self.fatal = Some(io_error_kind(&err));
             }
         }
+    }
+
+    fn close_reaped(&mut self, conn: ConnId) {
         if let Err(err) = self.reactor.submit_close(conn) {
             self.fatal = Some(io_error_kind(&err));
         }
@@ -788,6 +801,19 @@ impl DriverState {
     }
 
     fn handle_completion(&mut self, completion: Completion) {
+        if let CompletionKind::Recv { conn, .. } | CompletionKind::Send { conn, .. } =
+            &completion.kind
+            && let Some(pending) = self.closing.get_mut(conn)
+        {
+            if let Some(op) = pending.iter_mut().find(|op| **op == Some(completion.op_id)) {
+                *op = None;
+            }
+            if pending.iter().all(Option::is_none) {
+                self.closing.remove(conn);
+                self.close_reaped(*conn);
+            }
+            return;
+        }
         match completion.kind {
             CompletionKind::Connect { conn, result } => self.finish_connect(conn, result),
             CompletionKind::Recv { conn, buf, result } => self.finish_recv(conn, buf, result),
@@ -806,6 +832,11 @@ impl DriverState {
             return;
         };
         match result {
+            Ok(()) if reply.sender.is_closed() => {
+                if let Err(err) = self.reactor.submit_close(conn) {
+                    self.fatal = Some(io_error_kind(&err));
+                }
+            }
             Ok(()) => {
                 let peer_addr = self
                     .reactor

@@ -146,9 +146,16 @@ pub(super) async fn publish(table: &Table, out: Option<&std::path::Path>) -> Res
         .any(|(key, value)| key == "collector.success" && value == "yes")
         && let Some(path) = out
     {
-        tokio::fs::write(path, &output)
-            .await
-            .map_err(|error| error.to_string())?;
+        use std::io::Write;
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(std::path::Path::new("."));
+        let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+        temp.write_all(output.as_bytes())
+            .map_err(|e| e.to_string())?;
+        temp.as_file().sync_all().map_err(|e| e.to_string())?;
+        temp.persist_noclobber(path).map_err(|e| e.to_string())?;
     }
     print!("{output}");
     Ok(())

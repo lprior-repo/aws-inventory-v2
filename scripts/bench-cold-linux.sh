@@ -11,12 +11,13 @@ label=$3
 profile=$4
 [[ -x $bin && -f $bin && $label =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$ ]] || exit 2
 ROOT=$(cd -- "$(dirname -- "$0")/.." && pwd)
+[[ ! -L $2 ]] || exit 2
 mkdir -p -- "$2"
 D=$(realpath -e -- "$2")
 [[ $D =~ ^/[a-zA-Z0-9_./-]+$ && -O $D && ! -L $2 && ! -L $D/socket ]] || exit 2
 out="$D/$label"
 unit="inventory-cold-$label"
-if [[ $(cut -d: -f3 /proc/self/cgroup) != */"$unit".scope ]]; then
+if [[ $(awk '/^0::/ {sub(/^0::/, ""); print; exit}' /proc/self/cgroup) != */"$unit".scope ]]; then
   exec systemd-run --user --scope --quiet --unit="$unit" -p MemoryMax=16G -p MemorySwapMax=0 \
     /usr/bin/bash "$ROOT/scripts/bench-cold-linux.sh" "$bin" "$D" "$label" "$profile"
 fi
@@ -73,10 +74,12 @@ finish() {
   shutdown
 }
 trap finish EXIT
-trap "exit 130" INT TERM HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 taskset -c 0-3 pg_ctl -D "$data" -l "$out/postgres.log" -w start >/dev/null
 pgpid=$(head -1 "$data/postmaster.pid")
-cg=$(cut -d: -f3 /proc/"$pgpid"/cgroup)
+cg=$(awk '/^0::/ {sub(/^0::/, ""); print; exit}' /proc/"$pgpid"/cgroup)
 cgfs=/sys/fs/cgroup$cg
 case "$cg" in */"$unit".scope) ;; *) echo "PostgreSQL is not in the run scope: $cg"; exit 6 ;; esac
 test "$(cat "$cgfs/memory.max")" = 17179869184
@@ -85,19 +88,29 @@ db=sweep
 createdb "$db"
 export INVENTORY_SWEEP_DATABASE="postgresql://inventory@localhost/$db?host=$D/socket&sslmode=disable"
 nstat -az >"$out/nstat-before.txt"
-iface=$(ip route get 1.1.1.1 | sed -n 's/.* dev \([^ ]*\).*/\1/p')
-tx0=$(cat "/sys/class/net/$iface/statistics/tx_bytes")
-rx0=$(cat "/sys/class/net/$iface/statistics/rx_bytes")
+iface=$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="dev"){print $(i+1); exit}}' || true)
+read_counter() {
+  local value
+  if [[ -n $iface ]] && value=$(cat "/sys/class/net/$iface/statistics/$1_bytes" 2>/dev/null) && [[ $value =~ ^[0-9]+$ ]]; then
+    echo "$value"
+  else
+    echo NA
+  fi
+}
+tx0=$(read_counter tx)
+rx0=$(read_counter rx)
 t0=$EPOCHREALTIME
 (
-  test "$(cut -d: -f3 /proc/self/cgroup)" = "$cg"
+  test "$(awk '/^0::/ {sub(/^0::/, ""); print; exit}' /proc/self/cgroup)" = "$cg"
   exec setsid taskset -c 0-3 env NO_COLOR=1 "${instrument[@]}" /usr/bin/time -f 'client_wall_s=%e client_user_s=%U client_sys_s=%S client_peak_rss_kb=%M' -o "$out/time.txt" "$bin" sweep --profile "$profile"
 ) >"$out/cli.log" 2>"$out/cli.err" &
 cli=$!
 (
   while [[ ! -e "$out/finished" ]]; do
-    n=$(psql -XqAt -d "$db" -c "select count(*) from inventory.resources" 2>/dev/null || true)
-    echo "$EPOCHREALTIME ${n:-0} $(cat "/sys/class/net/$iface/statistics/tx_bytes")"
+    if ! n=$(psql -XqAt -d "$db" -c "select count(*) from inventory.resources" 2>/dev/null) || [[ ! $n =~ ^[0-9]+$ ]]; then
+      n=NA
+    fi
+    echo "$EPOCHREALTIME $n $(read_counter tx)"
     sleep 0.2
   done
 ) >"$out/samples.txt" &
@@ -107,14 +120,14 @@ wait "$cli" || rc=$?
 t1=$EPOCHREALTIME
 unset cli
 touch "$out/finished"
-wait "$sampler"
+wait "$sampler" || echo "sampling interrupted" >&2
 unset sampler
 nstat -az >"$out/nstat-after.txt"
-tx1=$(cat "/sys/class/net/$iface/statistics/tx_bytes")
-rx1=$(cat "/sys/class/net/$iface/statistics/rx_bytes")
+tx1=$(read_counter tx)
+rx1=$(read_counter rx)
 cpu=$(awk '$1 == "usage_usec" { printf "%.1f", $2 / 1e6 }' "$cgfs/cpu.stat")
 if ! final=$(psql -XqAt -d "$db" -c "select count(*) from inventory.resources"); then
-  cat "$out/time.txt" >&2
+  cat "$out/time.txt" >&2 || true
   if ((rc != 0)); then exit "$rc"; fi
   exit 1
 fi
@@ -147,14 +160,16 @@ shutdown
   echo "$versions"
   echo "$settled"
   awk -v t0="$t0" -v final="$final" -f "$ROOT/scripts/bench-cold-summary.awk" "$out/samples.txt"
-  awk -v t0="$t0" 'NR > 1 { s = int($1 - t0); tx[s] += $3 - p } { p = $3 } END { printf "tx_MB_by_second:"; for (i = 0; i <= s; i++) printf " %.1f", tx[i] / 1e6; print "" }' "$out/samples.txt"
-  awk -v a="$tx0" -v b="$tx1" -v c="$rx0" -v d="$rx1" 'BEGIN { printf "wire_tx_MB=%.1f wire_rx_MB=%.1f\n", (b - a) / 1e6, (d - c) / 1e6 }'
+  awk -v t0="$t0" -f "$ROOT/scripts/bench-cold-wire.awk" "$out/samples.txt"
+  awk -v a="$tx0" -v b="$tx1" -v c="$rx0" -v d="$rx1" '
+    function delta(x,y) {return x=="NA" || y=="NA" || y<x ? "NA" : sprintf("%.1f",(y-x)/1e6)}
+    BEGIN { printf "wire_tx_MB=%s wire_rx_MB=%s\n", delta(a,b), delta(c,d) }'
   for k in TcpActiveOpens TcpRetransSegs TcpOutSegs TcpExtTCPTimeouts TcpExtTCPSynRetrans; do
     awk -v k="$k" 'FNR == NR { if ($1 == k) a = $2; next } $1 == k { printf "%s=%d ", k, $2 - a }' "$out/nstat-before.txt" "$out/nstat-after.txt"
   done
   echo
   grep -E '^(resource_writes_scope=|metrics |phase_wall_ms )' "$out/cli.log" "$out/cli.err" | cut -d: -f2- || true
-  cat "$out/time.txt"
+  cat "$out/time.txt" || echo "timing=NA"
   echo "cgroup_cpu_s=$cpu"
 } | tee "$out/summary.txt"
 [[ $after == "$final" ]] || { echo 'Row count changed after restart' >&2; exit 1; }

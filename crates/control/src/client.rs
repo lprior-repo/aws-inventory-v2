@@ -118,7 +118,13 @@ impl Client {
                 Response::Error { code } => return Err(Error::Remote(code)),
                 _ => return Err(Error::Protocol("report header")),
             };
-            if bytes == 0 || bytes > self.options.maximum_report_bytes || hash.len() != 64 {
+            if bytes == 0
+                || bytes > self.options.maximum_report_bytes
+                || hash.len() != 64
+                || !hash
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            {
                 return Err(Error::ReportLimit);
             }
             receive_report(&mut stream, writer, bytes, &hash, deadline).await?;
@@ -139,6 +145,17 @@ async fn report_step<T>(deadline: Duration, work: impl Future<Output = Result<T>
 }
 
 async fn receive_report(
+    stream: &mut (impl AsyncRead + Unpin),
+    writer: &mut (impl AsyncWrite + Unpin),
+    bytes: u32,
+    hash: &str,
+    deadline: Duration,
+) -> Result<()> {
+    let limit = deadline.saturating_mul(12).min(Duration::from_secs(3600));
+    report_step(limit, stream_report(stream, writer, bytes, hash, deadline)).await
+}
+
+async fn stream_report(
     stream: &mut (impl AsyncRead + Unpin),
     writer: &mut (impl AsyncWrite + Unpin),
     bytes: u32,
@@ -203,6 +220,31 @@ mod tests {
         received?;
         assert_eq!(output, b"abcd");
         Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn trickling_frames_hit_the_total_deadline() {
+        let (mut sender, mut receiver) = tokio::io::duplex(1024);
+        let send = async {
+            for _ in 0..32 {
+                tokio::time::sleep(Duration::from_millis(6)).await;
+                protocol::write(&mut sender, protocol::Kind::Data, b"a").await?;
+            }
+            protocol::write(&mut sender, protocol::Kind::End, b"").await
+        };
+        let mut output = Vec::new();
+        let (_, received) = tokio::join!(
+            send,
+            receive_report(
+                &mut receiver,
+                &mut output,
+                32,
+                "",
+                Duration::from_millis(10)
+            )
+        );
+        assert!(matches!(received, Err(Error::Deadline)));
+        assert!(!output.is_empty() && output.len() < 32);
     }
 
     #[tokio::test(start_paused = true)]

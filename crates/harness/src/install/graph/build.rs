@@ -17,6 +17,9 @@ pub(super) fn compile(source: &OwnedDirectory, jobs: usize) -> Result<(), Harnes
     let started = Instant::now();
     TARGETS.into_iter().try_for_each(|target| {
         let remaining = BUILD_TIMEOUT.saturating_sub(started.elapsed());
+        if remaining.is_zero() {
+            return Err(HarnessError::invalid("graph build timed out"));
+        }
         run_compile(compile_command(source, jobs, target), remaining)
     })
 }
@@ -24,6 +27,8 @@ pub(super) fn compile(source: &OwnedDirectory, jobs: usize) -> Result<(), Harnes
 fn compile_command(source: &OwnedDirectory, jobs: usize, target: &str) -> Command {
     let mut command = Command::new("make");
     command
+        .env_remove("MAKEFLAGS")
+        .env_remove("MFLAGS")
         .arg("-C")
         .arg(source.anchor())
         .arg(format!("-j{jobs}"))

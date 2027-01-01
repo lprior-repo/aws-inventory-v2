@@ -57,10 +57,17 @@ fn assert_projection<'artifact, 'source, 'inventory>(
     assert_pulumi_export(bytes, None, import.export());
     assert_eq!(import.matches().len(), import.export().resources().len());
     for (index, actual) in import.matches().iter().enumerate() {
-        assert_eq!(import.declaration(index), import.export().resources().get(index));
+        assert_eq!(
+            import.declaration(index),
+            import.export().resources().get(index)
+        );
         let declaration_index = match actual {
-            PulumiImportMatch::Linked { declaration_index, .. }
-            | PulumiImportMatch::Unresolved { declaration_index, .. }
+            PulumiImportMatch::Linked {
+                declaration_index, ..
+            }
+            | PulumiImportMatch::Unresolved {
+                declaration_index, ..
+            }
             | PulumiImportMatch::NonCloud { declaration_index } => *declaration_index,
         };
         assert_eq!(declaration_index, index);
@@ -98,13 +105,8 @@ pub(super) fn seed() {
         return;
     };
     let source = provenance.key();
-    let expected = parse_pulumi_export(VALID_EXPORT)
-        .expect("fixed Pulumi fuzz seed is valid");
-    let complete = ingest_pulumi_export(
-        evidence(VALID_EXPORT, &provenance),
-        &graph,
-        &[],
-    );
+    let expected = parse_pulumi_export(VALID_EXPORT).expect("fixed Pulumi fuzz seed is valid");
+    let complete = ingest_pulumi_export(evidence(VALID_EXPORT, &provenance), &graph, &[]);
     assert_complete_projection(&complete, VALID_EXPORT, source);
 
     let partial_graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
@@ -114,11 +116,7 @@ pub(super) fn seed() {
         evidence: &[],
     })
     .expect("empty partial graph is valid");
-    let partial = ingest_pulumi_export(
-        evidence(VALID_EXPORT, &provenance),
-        &partial_graph,
-        &[],
-    );
+    let partial = ingest_pulumi_export(evidence(VALID_EXPORT, &provenance), &partial_graph, &[]);
     assert_partial_projection(&partial, VALID_EXPORT, source);
     if let PulumiImportOutcome::Partial(import) = partial {
         assert_eq!(import.export().resources(), expected.resources());
@@ -148,7 +146,7 @@ pub(super) fn check(bytes: &[u8]) {
                 PulumiImportOutcome::Complete(import) => {
                     assert_projection(import, bytes, source);
                 }
-                _ => assert!(false),
+                _ => panic!("unexpected Pulumi ingestion outcome"),
             }
             publication.replace(evidence(MALFORMED, &provenance), &graph, &[]);
             assert!(matches!(
@@ -161,7 +159,7 @@ pub(super) fn check(bytes: &[u8]) {
                 PulumiImportOutcome::Complete(import) => {
                     assert_projection(import, bytes, source);
                 }
-                _ => assert!(false),
+                _ => panic!("unexpected Pulumi ingestion outcome"),
             }
         }
         Err(_) => {

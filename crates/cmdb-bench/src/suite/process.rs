@@ -237,15 +237,15 @@ async fn execute(
         Ok(result) => result,
         Err(error) => empty(entry.clone(), Status::Failed, &error.to_string()),
     };
+    if let Err(error) = validate_worker_result(entry, options, &result) {
+        result = empty(entry.clone(), Status::Failed, &error.to_string());
+    }
     if let Err(error) = cleaned {
         result.status = Status::Failed;
         result.error = Some(format!(
             "{}; cleanup: {error}",
             result.error.as_deref().unwrap_or("worker completed")
         ));
-    }
-    if let Err(error) = validate_worker_result(entry, options, &result) {
-        result = empty(entry.clone(), Status::Failed, &error.to_string());
     }
     result.process_wall_ns = u64::try_from(started.elapsed().as_nanos())?;
     result.diagnostics = Some(scratch.to_string_lossy().into_owned());
@@ -497,10 +497,39 @@ async fn observe(workload: &Workload, context: &RunContext) -> SuiteResult<Obser
 }
 
 fn redact(reason: &str, admin: Option<&str>) -> String {
-    let text = match admin {
-        Some(present_admin) => reason.replace(present_admin, "[redacted PostgreSQL URL]"),
-        None => reason.to_owned(),
+    let Some(admin) = admin.filter(|value| !value.is_empty()) else {
+        return reason.chars().take(1_024).collect();
     };
+    let Ok(url) = url::Url::parse(admin) else {
+        return "invalid PostgreSQL URL".into();
+    };
+    let mut text = reason
+        .replace(admin, "[redacted PostgreSQL URL]")
+        .replace(url.as_str(), "[redacted PostgreSQL URL]");
+    if let Some(authority) = url.as_str().split_once("://").map(|(_, value)| value)
+        && let Some((userinfo, _)) = authority
+            .split(['/', '?', '#'])
+            .next()
+            .and_then(|host| host.rsplit_once('@'))
+        && !userinfo.is_empty()
+    {
+        let decoded = percent_encoding::percent_decode_str(userinfo).decode_utf8_lossy();
+        for value in [userinfo, decoded.as_ref()] {
+            text = text.replace(&format!("{value}@"), "[redacted]@");
+        }
+    }
+    if let Some(password) = url.password().filter(|value| !value.is_empty()) {
+        let decoded = percent_encoding::percent_decode_str(password).decode_utf8_lossy();
+        text = text
+            .replace(password, "[redacted]")
+            .replace(decoded.as_ref(), "[redacted]");
+    }
+    for (_, value) in url
+        .query_pairs()
+        .filter(|(name, value)| name == "password" && !value.is_empty())
+    {
+        text = text.replace(value.as_ref(), "[redacted]");
+    }
     text.chars().take(1_024).collect()
 }
 
@@ -513,4 +542,12 @@ fn limitations() -> Vec<String> {
      "Fresh pools and fresh databases do not imply cold DNS, cold filesystem caches or a cold CPU cache.",
      "A complete account scrape, credential refresh, service-specific SDK serialization and external graph projection require the existing cmdb-bench sweep and fastpath lanes; component cases do not establish an account wall-time bound."]
         .map(str::to_owned).into()
+}
+
+#[test]
+fn database_errors_hide_decoded_passwords() {
+    let url = "postgres://worker:test%21secret@localhost/db";
+    let text = redact("worker:test!secret@localhost test%21secret", Some(url));
+    assert!(!text.contains("secret"));
+    assert!(!text.contains("worker"));
 }

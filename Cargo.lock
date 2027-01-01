@@ -320,6 +320,7 @@ dependencies = [
  "parquet",
  "proptest",
  "rcgen",
+ "rustix",
  "rustls-pki-types",
  "self_cell",
  "serde",
@@ -1206,6 +1207,7 @@ dependencies = [
  "inventory-read",
  "inventory-sdk-runtime",
  "inventory-writer",
+ "percent-encoding",
  "rcgen",
  "redis",
  "rustls-pki-types",
@@ -1219,6 +1221,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "turmoil",
+ "url",
 ]
 
 [[package]]

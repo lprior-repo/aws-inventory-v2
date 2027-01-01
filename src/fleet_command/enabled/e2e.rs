@@ -41,13 +41,18 @@ async fn run_owned(options: FleetE2eArgs) -> Result<ExitCode> {
     if result.is_ok() {
         report.failed_phase = None;
     }
-    files::finish(&prepared.directory, &report).await?;
-    crate::command_output::write_report(&report)?;
+    let saved = files::finish(&prepared.directory, &report).await;
+    let printed = crate::command_output::write_report(&report);
+    let published = crate::command_output::settle(saved, printed);
     if let Err(error) = result
         && !cancel.is_cancelled()
     {
-        return Err(error.context("end-to-end run failed; e2e.cbor contains completed phases"));
+        return crate::command_output::settle(
+            Err(error.context("end-to-end run failed")),
+            published,
+        );
     }
+    published?;
     Ok(match report.status {
         Status::Complete => ExitCode::SUCCESS,
         Status::Partial => ExitCode::from(2),

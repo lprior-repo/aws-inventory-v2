@@ -77,12 +77,12 @@ impl Owner {
         self.drained = unsettled_workers == 0;
         let statistics = self.producer.statistics();
         if expired || failures > 0 {
-            return Err(WriterError::Shutdown {
-                deadline_exceeded: expired,
-                failed_workers: failures,
+            return Err(shutdown_report(
+                expired,
+                failures,
                 unsettled_workers,
-                statistics: Box::new(statistics),
-            });
+                statistics,
+            ));
         }
         Ok(statistics)
     }
@@ -112,6 +112,20 @@ impl Owner {
     }
 }
 
+fn shutdown_report(
+    deadline_exceeded: bool,
+    failed_workers: u8,
+    unsettled_workers: usize,
+    statistics: WriterStats,
+) -> WriterError {
+    WriterError::Shutdown {
+        deadline_exceeded,
+        failed_workers,
+        unsettled_workers,
+        statistics: Box::new(statistics),
+    }
+}
+
 impl Drop for Owner {
     fn drop(&mut self) {
         if !self.drained {
@@ -125,6 +139,41 @@ impl Drop for Owner {
 mod tests {
     use super::*;
     use crate::tests::{Mode, TestResult, actor, options};
+
+    #[test]
+    fn shutdown_report_preserves_statistics_and_message() -> TestResult {
+        let statistics = WriterStats {
+            accepted_pages: 12,
+            committed_pages: 7,
+            queued_commands: 5,
+            ..WriterStats::default()
+        };
+        let report = shutdown_report(true, 3, 2, statistics);
+        check_eq!(
+            report.to_string(),
+            "group writer shutdown failed: deadline_exceeded=true, failed_workers=3, unsettled_workers=2"
+        );
+        match report {
+            WriterError::Shutdown {
+                deadline_exceeded,
+                failed_workers,
+                unsettled_workers,
+                statistics: reported,
+            } => {
+                check!(deadline_exceeded);
+                check_eq!(failed_workers, 3);
+                check_eq!(unsettled_workers, 2);
+                check_eq!(*reported, statistics);
+            }
+            _ => return Err("expected shutdown report".into()),
+        }
+        let report = shutdown_report(false, u8::MAX, 0, statistics);
+        check_eq!(
+            report.to_string(),
+            "group writer shutdown failed: deadline_exceeded=false, failed_workers=255, unsettled_workers=0"
+        );
+        Ok(())
+    }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn shutdown_reports_a_worker_still_inside_poll_at_the_deadline() -> TestResult {

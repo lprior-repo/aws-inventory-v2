@@ -325,34 +325,38 @@ impl InvestigationRecord {
 
     #[must_use]
     pub fn display_path(&self, path: &str) -> String {
-        let mut output = String::from("$");
-        let Some(segments) = path.strip_prefix("$/") else {
-            return if path == "$" || path.is_empty() {
-                output
-            } else {
-                path.to_owned()
-            };
-        };
-        for segment in segments.split('/') {
-            let (tag, rest) = (segment.get(..2), segment.get(2..).unwrap_or_default());
-            match tag {
-                Some("f:") => match rest
-                    .parse::<u32>()
-                    .ok()
-                    .and_then(|id| FieldId::new(id).ok())
-                {
-                    Some(id) => push_member(&self.fields.label(id), &mut output),
-                    None => push_member(rest, &mut output),
-                },
-                Some("n:") => push_member(&unescape_path(rest), &mut output),
-                Some("i:") => {
-                    write!(output, "[{rest}]").unwrap_or_default();
-                }
-                _ => push_member(segment, &mut output),
-            }
-        }
-        output
+        display_path(path, &self.fields)
     }
+}
+
+fn display_path(path: &str, fields: &FieldLabels) -> String {
+    let mut output = String::from("$");
+    let Some(segments) = path.strip_prefix("$/") else {
+        return if path == "$" || path.is_empty() {
+            output
+        } else {
+            path.to_owned()
+        };
+    };
+    for segment in segments.split('/') {
+        let (tag, rest) = (segment.get(..2), segment.get(2..).unwrap_or_default());
+        match tag {
+            Some("f:") => match rest
+                .parse::<u32>()
+                .ok()
+                .and_then(|id| FieldId::new(id).ok())
+            {
+                Some(id) => push_member(&fields.label(id), &mut output),
+                None => push_member(rest, &mut output),
+            },
+            Some("n:") => push_member(&unescape_path(rest), &mut output),
+            Some("i:") => {
+                write!(output, "[{rest}]").unwrap_or_default();
+            }
+            _ => push_member(segment, &mut output),
+        }
+    }
+    output
 }
 
 fn push_member(name: &str, output: &mut String) {
@@ -417,7 +421,8 @@ fn flatten(
             || search_contains(&path, search, search_scratch)
             || search_contains(&preview, search, search_scratch)
             || search_contains(kind, search, search_scratch)
-            || matches!(value, Value::Text(text) if search_contains(text, search, search_scratch)));
+            || matches!(value, Value::Text(text) if search_contains(text, search, search_scratch))
+            || search_contains(&display_path(&path, walk.fields), search, search_scratch));
     let search_here = search.is_empty() || direct_search_hit;
     let row_index = output.rows.len();
     output.rows.push(VisibleNode {
@@ -810,6 +815,28 @@ mod tree_tests {
         assert!(json.contains("\"apiKeyVersion\": \"4\""), "{json}");
         assert!(json.contains("\"burstLimit\": 5000"), "{json}");
         assert!(!json.contains("Field "), "{json}");
+    }
+
+    #[test]
+    fn search_matches_displayed_and_encoded_paths() {
+        let names = FieldNames::from_names(["apiKeyVersion", "throttleSettings", "burstLimit"]);
+        assert!(names.is_some());
+        let Some(names) = names.map(Arc::new) else {
+            return;
+        };
+        let record = record(api_gateway_account(), FieldLabels::Resolved(names));
+        for query in ["$.throttleSettings.burstLimit", "$/f:2/f:3"] {
+            let rows = record.visible_nodes(query, &BTreeSet::new());
+            let labels: Vec<_> = rows.iter().map(|row| row.label.as_str()).collect();
+            let hits: Vec<_> = rows.iter().map(|row| row.direct_search_hit).collect();
+            assert_eq!(labels, ["Record", "throttleSettings", "burstLimit"]);
+            assert_eq!(hits, [false, false, true]);
+        }
+        let rows = record.visible_nodes("$[\"aws:tag/key\"][0]", &BTreeSet::new());
+        let labels: Vec<_> = rows.iter().map(|row| row.label.as_str()).collect();
+        let hits: Vec<_> = rows.iter().map(|row| row.direct_search_hit).collect();
+        assert_eq!(labels, ["Record", "aws:tag/key", "[0]"]);
+        assert_eq!(hits, [false, false, true]);
     }
 
     #[test]

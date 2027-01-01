@@ -1,6 +1,7 @@
 #![no_main]
 #![forbid(unsafe_code)]
 
+use bytes::Bytes;
 use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, EvidenceContext, EvidenceReference, Finding,
     FindingLog, ObservationInput, ReasonCode,
@@ -11,9 +12,9 @@ use inventory_assessment::evidence::view::{
 };
 use inventory_assessment::report::json::{AssessmentJson, CoverageState, decode, encode};
 use inventory_assessment::report::parquet::{
-    ColumnType, ParquetResourceMetadata, ResourceIdentityMetadata, ResourceLifecycleMetadata,
-    SchemaError, SchemaFamily, MAX_PARQUET_BATCH_ROWS,
-    project_rows_for_audience_with_resource_metadata, ParquetRowsAudience, ParquetRowsError,
+    ColumnType, MAX_PARQUET_BATCH_ROWS, ParquetResourceMetadata, ParquetRowsAudience,
+    ParquetRowsError, ResourceIdentityMetadata, ResourceLifecycleMetadata, SchemaError,
+    SchemaFamily, project_rows_for_audience_with_resource_metadata,
 };
 use inventory_core::inventory::{
     AccountId, Kind, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ScopeOutcome,
@@ -28,7 +29,6 @@ use parquet::file::writer::SerializedRowGroupWriter;
 use parquet::record::RowAccessor;
 use parquet::schema::parser::parse_message_type;
 use serde_json::Value;
-use bytes::Bytes;
 use std::error::Error;
 use std::io::{Cursor, Write};
 use std::sync::Arc;
@@ -362,23 +362,23 @@ fn count_unknown_scopes(scopes: &[Value]) -> u64 {
 }
 
 fn assert_raw_extensions_match(left: &AssessmentJson, right: &AssessmentJson) {
-    assert_eq!(left.raw_extensions().count(), right.raw_extensions().count());
+    assert_eq!(
+        left.raw_extensions().count(),
+        right.raw_extensions().count()
+    );
     assert_eq!(
         left.raw_extension_numbers().count(),
         right.raw_extension_numbers().count(),
     );
     for (key, raw) in left.raw_extensions() {
         let Some(roundtrip_raw) = right.raw_extension(key) else {
-            assert!(false, "roundtrip extension is missing");
-            return;
+            panic!("roundtrip extension is missing");
         };
         let Ok(left_value) = serde_json::from_str::<Value>(raw.get()) else {
-            assert!(false, "source raw extension must remain valid JSON");
-            return;
+            panic!("source raw extension must remain valid JSON");
         };
         let Ok(right_value) = serde_json::from_str::<Value>(roundtrip_raw.get()) else {
-            assert!(false, "roundtrip raw extension must remain valid JSON");
-            return;
+            panic!("roundtrip raw extension must remain valid JSON");
         };
         assert_eq!(left_value, right_value);
     }
@@ -401,7 +401,11 @@ fn parquet_message(schema: inventory_assessment::report::parquet::Schema<'_>) ->
         .columns()
         .iter()
         .map(|column| {
-            let repetition = if column.is_nullable() { "OPTIONAL" } else { "REQUIRED" };
+            let repetition = if column.is_nullable() {
+                "OPTIONAL"
+            } else {
+                "REQUIRED"
+            };
             let (physical, logical) = match column.data_type() {
                 ColumnType::Utf8 => ("BINARY", " (UTF8)"),
                 ColumnType::Binary => ("BINARY", ""),
@@ -417,7 +421,6 @@ fn parquet_message(schema: inventory_assessment::report::parquet::Schema<'_>) ->
         .join(" ");
     format!("message report_resource {{ {fields} }}")
 }
-
 
 fn write_optional_strings<W: Write + Send>(
     group: &mut SerializedRowGroupWriter<'_, W>,
@@ -455,7 +458,8 @@ fn write_optional_u64s<W: Write + Send>(
     let mut column = group
         .next_column()?
         .ok_or_else(|| ParquetError::General("missing integer column".into()))?;
-    column.typed::<parquet::data_type::Int64Type>()
+    column
+        .typed::<parquet::data_type::Int64Type>()
         .write_batch(&encoded, Some(&definitions), None)?;
     column.close()
 }
@@ -463,10 +467,24 @@ fn write_optional_bytes<W: Write + Send>(
     group: &mut SerializedRowGroupWriter<'_, W>,
     values: &[Option<Vec<u8>>],
 ) -> Result<(), ParquetError> {
-    let encoded = values.iter().filter_map(|value| value.as_ref().map(|bytes| ByteArray::from(bytes.as_slice()))).collect::<Vec<_>>();
-    let definitions = values.iter().map(|value| i16::from(value.is_some())).collect::<Vec<_>>();
-    let mut column = group.next_column()?.ok_or_else(|| ParquetError::General("missing byte column".into()))?;
-    column.typed::<ByteArrayType>().write_batch(&encoded, Some(&definitions), None)?;
+    let encoded = values
+        .iter()
+        .filter_map(|value| {
+            value
+                .as_ref()
+                .map(|bytes| ByteArray::from(bytes.as_slice()))
+        })
+        .collect::<Vec<_>>();
+    let definitions = values
+        .iter()
+        .map(|value| i16::from(value.is_some()))
+        .collect::<Vec<_>>();
+    let mut column = group
+        .next_column()?
+        .ok_or_else(|| ParquetError::General("missing byte column".into()))?;
+    column
+        .typed::<ByteArrayType>()
+        .write_batch(&encoded, Some(&definitions), None)?;
     column.close()
 }
 
@@ -474,9 +492,16 @@ fn write_required_bytes<W: Write + Send>(
     group: &mut SerializedRowGroupWriter<'_, W>,
     values: &[&[u8]],
 ) -> Result<(), ParquetError> {
-    let encoded = values.iter().map(|value| ByteArray::from(*value)).collect::<Vec<_>>();
-    let mut column = group.next_column()?.ok_or_else(|| ParquetError::General("missing byte column".into()))?;
-    column.typed::<ByteArrayType>().write_batch(&encoded, None, None)?;
+    let encoded = values
+        .iter()
+        .map(|value| ByteArray::from(*value))
+        .collect::<Vec<_>>();
+    let mut column = group
+        .next_column()?
+        .ok_or_else(|| ParquetError::General("missing byte column".into()))?;
+    column
+        .typed::<ByteArrayType>()
+        .write_batch(&encoded, None, None)?;
     column.close()
 }
 
@@ -484,9 +509,16 @@ fn write_required_fixed32<W: Write + Send>(
     group: &mut SerializedRowGroupWriter<'_, W>,
     values: &[[u8; 32]],
 ) -> Result<(), ParquetError> {
-    let encoded = values.iter().map(|value| FixedLenByteArray::from(value.to_vec())).collect::<Vec<_>>();
-    let mut column = group.next_column()?.ok_or_else(|| ParquetError::General("missing fixed binary column".into()))?;
-    column.typed::<parquet::data_type::FixedLenByteArrayType>().write_batch(&encoded, None, None)?;
+    let encoded = values
+        .iter()
+        .map(|value| FixedLenByteArray::from(value.to_vec()))
+        .collect::<Vec<_>>();
+    let mut column = group
+        .next_column()?
+        .ok_or_else(|| ParquetError::General("missing fixed binary column".into()))?;
+    column
+        .typed::<parquet::data_type::FixedLenByteArrayType>()
+        .write_batch(&encoded, None, None)?;
     column.close()
 }
 
@@ -494,9 +526,16 @@ fn write_required_u16<W: Write + Send>(
     group: &mut SerializedRowGroupWriter<'_, W>,
     values: &[u16],
 ) -> Result<(), ParquetError> {
-    let encoded = values.iter().map(|value| i32::from(*value)).collect::<Vec<_>>();
-    let mut column = group.next_column()?.ok_or_else(|| ParquetError::General("missing integer column".into()))?;
-    column.typed::<Int32Type>().write_batch(&encoded, None, None)?;
+    let encoded = values
+        .iter()
+        .map(|value| i32::from(*value))
+        .collect::<Vec<_>>();
+    let mut column = group
+        .next_column()?
+        .ok_or_else(|| ParquetError::General("missing integer column".into()))?;
+    column
+        .typed::<Int32Type>()
+        .write_batch(&encoded, None, None)?;
     column.close()
 }
 
@@ -504,9 +543,16 @@ fn write_required_u64<W: Write + Send>(
     group: &mut SerializedRowGroupWriter<'_, W>,
     values: &[u64],
 ) -> Result<(), ParquetError> {
-    let encoded = values.iter().map(|value| i64::from_ne_bytes(value.to_ne_bytes())).collect::<Vec<_>>();
-    let mut column = group.next_column()?.ok_or_else(|| ParquetError::General("missing integer column".into()))?;
-    column.typed::<parquet::data_type::Int64Type>().write_batch(&encoded, None, None)?;
+    let encoded = values
+        .iter()
+        .map(|value| i64::from_ne_bytes(value.to_ne_bytes()))
+        .collect::<Vec<_>>();
+    let mut column = group
+        .next_column()?
+        .ok_or_else(|| ParquetError::General("missing integer column".into()))?;
+    column
+        .typed::<parquet::data_type::Int64Type>()
+        .write_batch(&encoded, None, None)?;
     column.close()
 }
 
@@ -540,7 +586,10 @@ fn parquet_wire_fields(report: &Value) -> Result<ParquetWireFields<'_>, Box<dyn 
         extend_resource_wire_fields(section, &mut resources)?;
         extend_finding_wire_fields(section, &mut findings)?;
     }
-    Ok(ParquetWireFields { resources, findings })
+    Ok(ParquetWireFields {
+        resources,
+        findings,
+    })
 }
 
 fn extend_resource_wire_fields<'a>(
@@ -581,7 +630,9 @@ fn extend_finding_wire_fields<'a>(
         output.push(FindingWireFields {
             section_id,
             eligibility: encoded_eligibility(
-                envelope.get("context").ok_or("missing encoded finding context")?,
+                envelope
+                    .get("context")
+                    .ok_or("missing encoded finding context")?,
                 "eligibility",
             )?,
             coverage_class: encoded_string(envelope, "coverage")?,
@@ -599,10 +650,7 @@ fn encoded_string<'a>(value: &'a Value, field: &str) -> Result<&'a str, Box<dyn 
         .and_then(Value::as_str)
         .ok_or_else(|| format!("missing encoded string field {field}").into())
 }
-fn encoded_eligibility(
-    value: &Value,
-    field: &str,
-) -> Result<Option<&'static str>, Box<dyn Error>> {
+fn encoded_eligibility(value: &Value, field: &str) -> Result<Option<&'static str>, Box<dyn Error>> {
     match encoded_string(value, field)? {
         "unknown" => Ok(None),
         "eligible" => Ok(Some("eligible")),
@@ -644,30 +692,140 @@ fn write_finding_columns<W: Write + Send>(
     wire_fields: &[FindingWireFields<'_>],
 ) -> Result<(), ParquetError> {
     if rows.len() != wire_fields.len()
-        || rows.iter().zip(wire_fields).any(|(row, wire)| row.section_id() != wire.section_id)
+        || rows
+            .iter()
+            .zip(wire_fields)
+            .any(|(row, wire)| row.section_id() != wire.section_id)
     {
-        return Err(ParquetError::General("finding wire oracle row mismatch".into()));
+        return Err(ParquetError::General(
+            "finding wire oracle row mismatch".into(),
+        ));
     }
-    write_optional_strings(group, &rows.iter().map(|row| Some(row.resource_account_id())).collect::<Vec<_>>())?;
-    write_optional_strings(group, &rows.iter().map(|row| Some(row.resource_region())).collect::<Vec<_>>())?;
-    write_optional_strings(group, &rows.iter().map(|row| Some(row.resource_kind())).collect::<Vec<_>>())?;
-    write_optional_strings(group, &rows.iter().map(|row| Some(row.resource_id())).collect::<Vec<_>>())?;
-    write_required_bytes(group, &rows.iter().map(|row| row.rule_id()).collect::<Vec<_>>())?;
-    write_required_bytes(group, &rows.iter().map(|row| row.rule_version()).collect::<Vec<_>>())?;
-    write_required_bytes(group, &rows.iter().map(|row| row.subject_key()).collect::<Vec<_>>())?;
-    write_required_fixed32(group, &rows.iter().map(|row| row.stable_id()).collect::<Vec<_>>())?;
-    write_required_u64(group, &rows.iter().map(|row| row.period()).collect::<Vec<_>>())?;
-    write_required_strings(group, &wire_fields.iter().map(|wire| wire.coverage_class).collect::<Vec<_>>())?;
-    write_required_strings(group, &wire_fields.iter().map(|wire| wire.reason_code).collect::<Vec<_>>())?;
-    write_required_u16(group, &rows.iter().map(|row| row.confidence_permille()).collect::<Vec<_>>())?;
-    write_required_strings(group, &wire_fields.iter().map(|wire| wire.amount_basis).collect::<Vec<_>>())?;
-    write_optional_u64s(group, &rows.iter().map(|row| row.amount_micros()).collect::<Vec<_>>())?;
-    write_optional_strings(group, &wire_fields.iter().map(|wire| wire.eligibility).collect::<Vec<_>>())?;
-    write_optional_bytes(group, &rows.iter().map(|row| row.scope_id().map(|scope| scope.as_bytes().to_vec())).collect::<Vec<_>>())?;
-    write_required_bytes(group, &rows.iter().map(|row| row.evidence_source()).collect::<Vec<_>>())?;
-    write_required_u64(group, &rows.iter().map(|row| row.observed_at_ms()).collect::<Vec<_>>())?;
-    write_required_strings(group, &wire_fields.iter().map(|wire| wire.next_action).collect::<Vec<_>>())?;
-    write_required_strings(group, &rows.iter().map(|row| row.section_id()).collect::<Vec<_>>())
+    write_optional_strings(
+        group,
+        &rows
+            .iter()
+            .map(|row| Some(row.resource_account_id()))
+            .collect::<Vec<_>>(),
+    )?;
+    write_optional_strings(
+        group,
+        &rows
+            .iter()
+            .map(|row| Some(row.resource_region()))
+            .collect::<Vec<_>>(),
+    )?;
+    write_optional_strings(
+        group,
+        &rows
+            .iter()
+            .map(|row| Some(row.resource_kind()))
+            .collect::<Vec<_>>(),
+    )?;
+    write_optional_strings(
+        group,
+        &rows
+            .iter()
+            .map(|row| Some(row.resource_id()))
+            .collect::<Vec<_>>(),
+    )?;
+    write_required_bytes(
+        group,
+        &rows.iter().map(|row| row.rule_id()).collect::<Vec<_>>(),
+    )?;
+    write_required_bytes(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.rule_version())
+            .collect::<Vec<_>>(),
+    )?;
+    write_required_bytes(
+        group,
+        &rows.iter().map(|row| row.subject_key()).collect::<Vec<_>>(),
+    )?;
+    write_required_fixed32(
+        group,
+        &rows.iter().map(|row| row.stable_id()).collect::<Vec<_>>(),
+    )?;
+    write_required_u64(
+        group,
+        &rows.iter().map(|row| row.period()).collect::<Vec<_>>(),
+    )?;
+    write_required_strings(
+        group,
+        &wire_fields
+            .iter()
+            .map(|wire| wire.coverage_class)
+            .collect::<Vec<_>>(),
+    )?;
+    write_required_strings(
+        group,
+        &wire_fields
+            .iter()
+            .map(|wire| wire.reason_code)
+            .collect::<Vec<_>>(),
+    )?;
+    write_required_u16(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.confidence_permille())
+            .collect::<Vec<_>>(),
+    )?;
+    write_required_strings(
+        group,
+        &wire_fields
+            .iter()
+            .map(|wire| wire.amount_basis)
+            .collect::<Vec<_>>(),
+    )?;
+    write_optional_u64s(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.amount_micros())
+            .collect::<Vec<_>>(),
+    )?;
+    write_optional_strings(
+        group,
+        &wire_fields
+            .iter()
+            .map(|wire| wire.eligibility)
+            .collect::<Vec<_>>(),
+    )?;
+    write_optional_bytes(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.scope_id().map(|scope| scope.as_bytes().to_vec()))
+            .collect::<Vec<_>>(),
+    )?;
+    write_required_bytes(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.evidence_source())
+            .collect::<Vec<_>>(),
+    )?;
+    write_required_u64(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.observed_at_ms())
+            .collect::<Vec<_>>(),
+    )?;
+    write_required_strings(
+        group,
+        &wire_fields
+            .iter()
+            .map(|wire| wire.next_action)
+            .collect::<Vec<_>>(),
+    )?;
+    write_required_strings(
+        group,
+        &rows.iter().map(|row| row.section_id()).collect::<Vec<_>>(),
+    )
 }
 
 fn assert_finding_rows_roundtrip(
@@ -722,11 +880,16 @@ fn write_required_strings<W: Write + Send>(
     group: &mut SerializedRowGroupWriter<'_, W>,
     values: &[&str],
 ) -> Result<(), ParquetError> {
-    let encoded = values.iter().map(|value| ByteArray::from(*value)).collect::<Vec<_>>();
+    let encoded = values
+        .iter()
+        .map(|value| ByteArray::from(*value))
+        .collect::<Vec<_>>();
     let mut column = group
         .next_column()?
         .ok_or_else(|| ParquetError::General("missing string column".into()))?;
-    column.typed::<ByteArrayType>().write_batch(&encoded, None, None)?;
+    column
+        .typed::<ByteArrayType>()
+        .write_batch(&encoded, None, None)?;
     column.close()
 }
 
@@ -737,10 +900,11 @@ fn write_required_bools<W: Write + Send>(
     let mut column = group
         .next_column()?
         .ok_or_else(|| ParquetError::General("missing boolean column".into()))?;
-    column.typed::<parquet::data_type::BoolType>().write_batch(values, None, None)?;
+    column
+        .typed::<parquet::data_type::BoolType>()
+        .write_batch(values, None, None)?;
     column.close()
 }
-
 
 fn write_resource_roundtrip(
     batch: &inventory_assessment::report::parquet::ParquetPrivateRowsBatch<'_>,
@@ -776,30 +940,54 @@ fn write_resource_columns<W: Write + Send>(
     wire_fields: &[ResourceWireFields<'_>],
 ) -> Result<(), ParquetError> {
     if rows.len() != wire_fields.len()
-        || rows.iter().zip(wire_fields).any(|(row, wire)| row.section_id() != wire.section_id)
+        || rows
+            .iter()
+            .zip(wire_fields)
+            .any(|(row, wire)| row.section_id() != wire.section_id)
     {
-        return Err(ParquetError::General("resource wire oracle row mismatch".into()));
+        return Err(ParquetError::General(
+            "resource wire oracle row mismatch".into(),
+        ));
     }
     for index in 0..9 {
         if index == 7 {
-            write_optional_u64s(group, &rows.iter().map(|row| row.lifecycle_observed_at_ms()).collect::<Vec<_>>())?;
+            write_optional_u64s(
+                group,
+                &rows
+                    .iter()
+                    .map(|row| row.lifecycle_observed_at_ms())
+                    .collect::<Vec<_>>(),
+            )?;
         } else {
-            let values = rows.iter().zip(wire_fields).map(|(row, wire)| match index {
-                0 => Some(row.account_id()),
-                1 => Some(row.region()),
-                2 => Some(row.kind()),
-                3 => Some(row.id()),
-                4 => row.owner(),
-                5 => row.ownership_status(),
-                6 => row.lifecycle_status(),
-                8 => wire.eligibility,
-                _ => None,
-            }).collect::<Vec<_>>();
+            let values = rows
+                .iter()
+                .zip(wire_fields)
+                .map(|(row, wire)| match index {
+                    0 => Some(row.account_id()),
+                    1 => Some(row.region()),
+                    2 => Some(row.kind()),
+                    3 => Some(row.id()),
+                    4 => row.owner(),
+                    5 => row.ownership_status(),
+                    6 => row.lifecycle_status(),
+                    8 => wire.eligibility,
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
             write_optional_strings(group, &values)?;
         }
     }
-    write_required_bools(group, &rows.iter().map(|row| row.observed()).collect::<Vec<_>>())?;
-    write_required_strings(group, &wire_fields.iter().map(|wire| wire.section_id).collect::<Vec<_>>())
+    write_required_bools(
+        group,
+        &rows.iter().map(|row| row.observed()).collect::<Vec<_>>(),
+    )?;
+    write_required_strings(
+        group,
+        &wire_fields
+            .iter()
+            .map(|wire| wire.section_id)
+            .collect::<Vec<_>>(),
+    )
 }
 
 fn assert_resource_rows_roundtrip(
@@ -876,7 +1064,9 @@ fn reject_mismatched_metadata_if_selected(
                 &invalid_metadata,
                 ParquetRowsAudience::Private
             ),
-            Err(ParquetRowsError::Schema(SchemaError::ResourceMetadataMismatch))
+            Err(ParquetRowsError::Schema(
+                SchemaError::ResourceMetadataMismatch
+            ))
         ));
     }
     Ok(())
@@ -886,25 +1076,52 @@ fn exercise_parquet_roundtrip(input: &[u8]) -> Result<(), Box<dyn Error>> {
     let unknown_key = fixture_unknown_resource();
     let finding = fixture_finding();
     let findings = [&finding];
-    let known_coverage = [ResourceCoverageEvidence::new(&key, Eligibility::Eligible, true, SOURCE)];
-    let unknown_coverage = [ResourceCoverageEvidence::new(&unknown_key, Eligibility::Unknown, false, SOURCE)];
+    let known_coverage = [ResourceCoverageEvidence::new(
+        &key,
+        Eligibility::Eligible,
+        true,
+        SOURCE,
+    )];
+    let unknown_coverage = [ResourceCoverageEvidence::new(
+        &unknown_key,
+        Eligibility::Unknown,
+        false,
+        SOURCE,
+    )];
     let known_links = [(&key, SOURCE)];
     let unknown_links = [(&unknown_key, SOURCE)];
     let mut builder = ViewBuilder::new();
     builder.add_section(SectionInput {
-        id: "parquet-fuzz", status: SectionStatus::Complete, findings: &findings,
-        eligible_resources: ResourceDenominator::Known { eligible: 1, observed: 1 },
-        default_resources: ResourceDenominator::Known { eligible: 0, observed: 0 },
-        resource_coverage: &known_coverage, expected_scopes: ScopeDenominator::Known { expected: 0 },
-        scope_outcomes: &[], source_links: &known_links, scope_explanations: &[], observed_at_ms: OBSERVED_AT_MS,
+        id: "parquet-fuzz",
+        status: SectionStatus::Complete,
+        findings: &findings,
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: &known_coverage,
+        expected_scopes: ScopeDenominator::Known { expected: 0 },
+        scope_outcomes: &[],
+        source_links: &known_links,
+        scope_explanations: &[],
+        observed_at_ms: OBSERVED_AT_MS,
     })?;
     builder.add_section(SectionInput {
-        id: "unknown-fuzz", status: SectionStatus::Unknown, findings: &[],
+        id: "unknown-fuzz",
+        status: SectionStatus::Unknown,
+        findings: &[],
         eligible_resources: ResourceDenominator::Unknown,
         default_resources: ResourceDenominator::Unknown,
         resource_coverage: &unknown_coverage,
         expected_scopes: ScopeDenominator::Unknown,
-        scope_outcomes: &[], source_links: &unknown_links, scope_explanations: &[], observed_at_ms: OBSERVED_AT_MS,
+        scope_outcomes: &[],
+        source_links: &unknown_links,
+        scope_explanations: &[],
+        observed_at_ms: OBSERVED_AT_MS,
     })?;
     let view = builder.finish();
     let owner: String = input
@@ -915,8 +1132,22 @@ fn exercise_parquet_roundtrip(input: &[u8]) -> Result<(), Box<dyn Error>> {
     let valid_metadata = [
         ParquetResourceMetadata::new(
             &key,
-        ResourceIdentityMetadata::new(Some(key.account.as_str()), Some(key.region.as_str()), Some(key.kind.as_str()), Some(key.id.as_str())),
-            ResourceLifecycleMetadata::new(Some(if owner.is_empty() { "fuzz-owner" } else { &owner }), Some("owned"), Some("active"), Some(OBSERVED_AT_MS)),
+            ResourceIdentityMetadata::new(
+                Some(key.account.as_str()),
+                Some(key.region.as_str()),
+                Some(key.kind.as_str()),
+                Some(key.id.as_str()),
+            ),
+            ResourceLifecycleMetadata::new(
+                Some(if owner.is_empty() {
+                    "fuzz-owner"
+                } else {
+                    &owner
+                }),
+                Some("owned"),
+                Some("active"),
+                Some(OBSERVED_AT_MS),
+            ),
         ),
         ParquetResourceMetadata::new(
             &unknown_key,
@@ -924,11 +1155,19 @@ fn exercise_parquet_roundtrip(input: &[u8]) -> Result<(), Box<dyn Error>> {
             ResourceLifecycleMetadata::new(None, None, None, None),
         ),
     ];
-    let accepted = project_rows_for_audience_with_resource_metadata(&view, &valid_metadata, ParquetRowsAudience::Private)?;
+    let accepted = project_rows_for_audience_with_resource_metadata(
+        &view,
+        &valid_metadata,
+        ParquetRowsAudience::Private,
+    )?;
     assert_eq!(accepted.resource_rows().len(), 2);
     let [_, unknown_metadata] = valid_metadata;
     reject_mismatched_metadata_if_selected(&view, &key, unknown_metadata, input)?;
-    let recovered = project_rows_for_audience_with_resource_metadata(&view, &valid_metadata, ParquetRowsAudience::Private)?;
+    let recovered = project_rows_for_audience_with_resource_metadata(
+        &view,
+        &valid_metadata,
+        ParquetRowsAudience::Private,
+    )?;
     assert_eq!(recovered.resource_rows().len(), 2);
     assert_eq!(recovered.finding_rows().len(), 1);
     let encoded = encode(&view)?;
@@ -943,7 +1182,11 @@ fn exercise(input: &[u8]) {
     if input.len() > MAX_INPUT_BYTES {
         return;
     }
-    exercise_parquet_roundtrip(input).expect("bounded fixture must roundtrip through Parquet");
+    if let Some((&0, payload)) = input.split_first() {
+        exercise_parquet_roundtrip(payload)
+            .expect("bounded fixture must roundtrip through Parquet");
+        return;
+    }
     let Ok(text) = std::str::from_utf8(input) else {
         return;
     };
@@ -952,12 +1195,10 @@ fn exercise(input: &[u8]) {
     };
     assert_decoded_report(&report);
     let Ok(canonical) = report.clone().into_json_string() else {
-        assert!(false, "decoded report must serialize");
-        return;
+        panic!("decoded report must serialize");
     };
     let Ok(roundtrip) = decode(&canonical) else {
-        assert!(false, "serialized decoded report must decode");
-        return;
+        panic!("serialized decoded report must decode");
     };
     assert_decoded_report(&roundtrip);
     assert_reports_match(&report, &roundtrip);
@@ -965,19 +1206,18 @@ fn exercise(input: &[u8]) {
     let published = publication.republish(text);
     assert_eq!(published.ok(), Some(&report));
     let Some(publication_wire) = publication.published_json() else {
-        assert!(false, "successful publication must expose canonical JSON");
-        return;
+        panic!("successful publication must expose canonical JSON");
     };
     assert_eq!(publication_wire, canonical);
     let Ok(publication_roundtrip) = decode(publication_wire) else {
-        assert!(false, "published canonical report must decode");
-        return;
+        panic!("published canonical report must decode");
     };
     let Some(published) = publication.published() else {
-        assert!(false, "successful publication must retain decoded report");
-        return;
+        panic!("successful publication must retain decoded report");
     };
     assert_reports_match(published, &publication_roundtrip);
+    assert!(publication.republish("{").is_err());
+    assert!(publication.published_json().is_none() && publication.published().is_none());
     if report.is_green() {
         assert!(!report.sections().is_empty());
         assert!(report.sections().iter().all(|section| {

@@ -160,6 +160,14 @@ fn exact_currency_amounts(
     keys: &[BillKeyCoverage<'_>],
     currency: Currency,
 ) -> Result<(i128, i128, i128), AttributionCoverageError> {
+    if keys.iter().any(|key| {
+        key.observed.currency() == currency
+            && (key.matched.currency() != currency || key.unresolved.currency() != currency)
+    }) {
+        return Err(AttributionCoverageError::Amount(
+            PriceError::CurrencyMismatch,
+        ));
+    }
     let exact = |amount: fn(&BillKeyCoverage<'_>) -> Money| {
         exact_signed_sum(
             keys.iter()

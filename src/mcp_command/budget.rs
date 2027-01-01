@@ -45,7 +45,7 @@ pub(super) fn topology_deadline(budget: q09::ToolBudget) -> Duration {
 
 pub(super) fn fits_result_bytes(value: &Value, maximum: usize) -> Result<bool, serde_json::Error> {
     let mut counter = BoundedSize {
-        bytes: 0,
+        bytes: br#"{"content":[{"type":"text","text":""}]}"#.len(),
         maximum,
         exceeded: false,
     };
@@ -72,7 +72,15 @@ struct BoundedSize {
 
 impl std::io::Write for BoundedSize {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        let Some(total) = self.bytes.checked_add(bytes.len()) else {
+        let escaped = bytes
+            .iter()
+            .filter(|&&byte| matches!(byte, b'"' | b'\\'))
+            .count();
+        let Some(total) = self
+            .bytes
+            .checked_add(bytes.len())
+            .and_then(|n| n.checked_add(escaped))
+        else {
             self.exceeded = true;
             return Err(std::io::Error::other("result byte count overflow"));
         };

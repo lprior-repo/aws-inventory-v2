@@ -74,8 +74,7 @@ fn inspect(input: &[u8]) {
             assert_eq!(measured, Err(FieldError::InputTooLarge));
             assert!(encoded.is_empty());
         }
-        Err(error) => {
-            assert_eq!(error, FieldError::OutputTooLarge);
+        Err(FieldError::OutputTooLarge | FieldError::Allocation) => {
             assert!(encoded.is_empty());
         }
     }

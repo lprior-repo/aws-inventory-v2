@@ -338,7 +338,7 @@ impl<'a> Waste<'a> {
                     key.account.as_str(),
                     key.region.as_str(),
                     key.kind.as_str(),
-                    key.id.as_str()
+                    super::render::pdf_value(key.id.as_str())
                 )
             });
             let inner_age = age.map_or_else(String::new, |days| format!(" ({days} days)"));

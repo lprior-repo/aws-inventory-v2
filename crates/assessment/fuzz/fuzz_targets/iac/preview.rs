@@ -68,8 +68,9 @@ enum Mutation {
 
 pub(super) fn seed() {
     exercise(&[1, 4, 3]);
-    let accepted = preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(VALID_PULUMI_EXPORT))
-        .expect("valid Pulumi configuration preview was rejected");
+    let accepted =
+        preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(VALID_PULUMI_EXPORT))
+            .expect("valid Pulumi configuration preview was rejected");
     let [preview] = accepted.as_ref() else {
         panic!("valid Pulumi preview did not return one declaration");
     };
@@ -78,12 +79,19 @@ pub(super) fn seed() {
         preview.configuration().property("name"),
         Ok(DeclaredPropertyValue::Known(DeclaredValue::String(value))) if value == "bucket"
     ));
-    let empty = preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(EMPTY_PULUMI_EXPORT))
-        .expect("empty Pulumi preview was rejected");
+    let empty =
+        preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(EMPTY_PULUMI_EXPORT))
+            .expect("empty Pulumi preview was rejected");
     assert!(empty.is_empty());
-    assert!(preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(MALFORMED_PULUMI_EXPORT)).is_err());
-    let recovered = preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(VALID_PULUMI_EXPORT))
-        .expect("Pulumi preview was not recoverable after malformed input");
+    assert!(
+        preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(
+            MALFORMED_PULUMI_EXPORT
+        ))
+        .is_err()
+    );
+    let recovered =
+        preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(VALID_PULUMI_EXPORT))
+            .expect("Pulumi preview was not recoverable after malformed input");
     assert_eq!(recovered, accepted);
 }
 
@@ -92,7 +100,13 @@ pub(super) fn exercise(data: &[u8]) {
     let enabled = data.first().is_some_and(|byte| byte & 1 == 1);
     let count = data.first().copied().unwrap_or_default() % 251;
     for source in SOURCES {
-        assert_preview(preview(source, &name, enabled, count, None), source, &name, enabled, count);
+        assert_preview(
+            preview(source, &name, enabled, count, None),
+            source,
+            &name,
+            enabled,
+            count,
+        );
     }
     let source = SOURCES[usize::from(data.get(1).copied().unwrap_or_default()) % SOURCES.len()];
     let mutation = mutation(data.get(2).copied().unwrap_or_default());
@@ -101,7 +115,13 @@ pub(super) fn exercise(data: &[u8]) {
         source,
         mutation,
     );
-    assert_preview(preview(source, &name, enabled, count, None), source, &name, enabled, count);
+    assert_preview(
+        preview(source, &name, enabled, count, None),
+        source,
+        &name,
+        enabled,
+        count,
+    );
     if let Some(source) = source.config_source() {
         assert_explicit_configuration(source, enabled, count);
     }
@@ -109,7 +129,11 @@ pub(super) fn exercise(data: &[u8]) {
 
 fn payload_text(data: &[u8]) -> String {
     let mut text = String::from("x");
-    text.extend(data.iter().take(32).map(|byte| char::from(b' ' + byte % 95)));
+    text.extend(
+        data.iter()
+            .take(32)
+            .map(|byte| char::from(b' ' + byte % 95)),
+    );
     text
 }
 
@@ -200,8 +224,14 @@ fn preview(
         }
         Source::Cdk => {
             let manifest = br#"{"artifacts":{"App":{"type":"aws:cloudformation:stack","properties":{"templateFile":"template.json"}}}}"#;
-            let files = [ArtifactFile { path: "template.json", bytes: &bytes }];
-            preview_declared_configurations(DeclaredConfigPreviewInput::Cdk { manifest, files: &files })
+            let files = [ArtifactFile {
+                path: "template.json",
+                bytes: &bytes,
+            }];
+            preview_declared_configurations(DeclaredConfigPreviewInput::Cdk {
+                manifest,
+                files: &files,
+            })
         }
         Source::Terraform => {
             preview_declared_configurations(DeclaredConfigPreviewInput::Terraform(&bytes))
@@ -235,7 +265,10 @@ fn mutate(source: Source, root: &mut Value, mutation: Mutation) {
                     value
                 }
                 Source::Pulumi => Value::Object(Map::from_iter([
-                    (SIGNATURE_KEY.to_owned(), Value::String(COMPUTED_SIGNATURE.to_owned())),
+                    (
+                        SIGNATURE_KEY.to_owned(),
+                        Value::String(COMPUTED_SIGNATURE.to_owned()),
+                    ),
                     (String::from("known"), Value::Bool(false)),
                 ])),
             };
@@ -247,17 +280,31 @@ fn mutate(source: Source, root: &mut Value, mutation: Mutation) {
                     .pointer_mut("/resources/0/instances/0")
                     .and_then(Value::as_object_mut)
                 {
-                    instance.insert("sensitive_attributes".to_owned(), json!([[{"type":"get_attr","value":"name"}]]));
+                    instance.insert(
+                        "sensitive_attributes".to_owned(),
+                        json!([[{"type":"get_attr","value":"name"}]]),
+                    );
                 }
-                set_property(source, root, "name", Value::String(SECRET_SENTINEL.to_owned()));
+                set_property(
+                    source,
+                    root,
+                    "name",
+                    Value::String(SECRET_SENTINEL.to_owned()),
+                );
             }
             Source::Pulumi => set_property(
                 source,
                 root,
                 "name",
                 Value::Object(Map::from_iter([
-                    (SIGNATURE_KEY.to_owned(), Value::String(SECRET_SIGNATURE.to_owned())),
-                    (String::from("plaintext"), Value::String(format!("\"{SECRET_SENTINEL}\""))),
+                    (
+                        SIGNATURE_KEY.to_owned(),
+                        Value::String(SECRET_SIGNATURE.to_owned()),
+                    ),
+                    (
+                        String::from("plaintext"),
+                        Value::String(format!("\"{SECRET_SENTINEL}\"")),
+                    ),
                 ])),
             ),
             Source::CloudFormation | Source::Cdk => {
@@ -306,7 +353,10 @@ fn inject_duplicate_field(bytes: &mut Vec<u8>, enabled: bool) {
     } else {
         b"\"enabled\":false".as_slice()
     };
-    let Some(position) = bytes.windows(field.len()).position(|window| window == field) else {
+    let Some(position) = bytes
+        .windows(field.len())
+        .position(|window| window == field)
+    else {
         return;
     };
     let Some(end) = position.checked_add(field.len()) else {
@@ -353,15 +403,23 @@ fn assert_preview(
         ));
         assert_eq!(
             configuration.property("enabled"),
-            Ok(DeclaredPropertyValue::Known(&DeclaredValue::Boolean(enabled)))
+            Ok(DeclaredPropertyValue::Known(&DeclaredValue::Boolean(
+                enabled
+            )))
         );
         assert!(matches!(
             configuration.property("count"),
             Ok(DeclaredPropertyValue::Known(DeclaredValue::Number(value)))
                 if value.as_u64() == Some(u64::from(count))
         ));
-        assert_eq!(configuration.property("nullable"), Ok(DeclaredPropertyValue::ExplicitNull));
-        assert_eq!(configuration.property("omitted"), Ok(DeclaredPropertyValue::Absent));
+        assert_eq!(
+            configuration.property("nullable"),
+            Ok(DeclaredPropertyValue::ExplicitNull)
+        );
+        assert_eq!(
+            configuration.property("omitted"),
+            Ok(DeclaredPropertyValue::Absent)
+        );
         assert!(matches!(
             configuration.property("tags"),
             Ok(DeclaredPropertyValue::Known(DeclaredValue::Array(values)))
@@ -379,8 +437,14 @@ fn assert_mutation(
     source: Source,
     mutation: Mutation,
 ) {
-    if matches!(mutation, Mutation::Malformed | Mutation::Truncated | Mutation::TrailingFragment) {
-        assert!(result.is_err(), "malformed preview input was accepted: {mutation:?}");
+    if matches!(
+        mutation,
+        Mutation::Malformed | Mutation::Truncated | Mutation::TrailingFragment
+    ) {
+        assert!(
+            result.is_err(),
+            "malformed preview input was accepted: {mutation:?}"
+        );
         return;
     }
     if matches!(mutation, Mutation::DuplicateField) {
@@ -391,15 +455,26 @@ fn assert_mutation(
         panic!("valid mutated preview was rejected: {result:?}");
     };
     let [preview] = previews.as_ref() else {
-        panic!("expected one mutated declaration preview, got {}", previews.len());
+        panic!(
+            "expected one mutated declaration preview, got {}",
+            previews.len()
+        );
     };
     match mutation {
         Mutation::Null => {
-            let expected = if source.config_source().is_some() { UNKNOWN } else { DeclaredPropertyValue::ExplicitNull };
+            let expected = if source.config_source().is_some() {
+                UNKNOWN
+            } else {
+                DeclaredPropertyValue::ExplicitNull
+            };
             assert_eq!(preview.configuration().property("name"), Ok(expected));
         }
         Mutation::Omitted => {
-            let expected = if source.config_source().is_some() { UNKNOWN } else { DeclaredPropertyValue::Absent };
+            let expected = if source.config_source().is_some() {
+                UNKNOWN
+            } else {
+                DeclaredPropertyValue::Absent
+            };
             assert_eq!(preview.configuration().property("name"), Ok(expected));
         }
         Mutation::Unsupported => assert_eq!(preview.configuration().property("name"), Ok(UNKNOWN)),
@@ -410,7 +485,10 @@ fn assert_mutation(
             ),
             _ => assert_eq!(preview.configuration().property("name"), Ok(UNKNOWN)),
         },
-        Mutation::Malformed | Mutation::Truncated | Mutation::DuplicateField | Mutation::TrailingFragment => {}
+        Mutation::Malformed
+        | Mutation::Truncated
+        | Mutation::DuplicateField
+        | Mutation::TrailingFragment => {}
     }
     assert!(!format!("{previews:?}").contains(SECRET_SENTINEL));
 }
@@ -449,10 +527,22 @@ fn assert_explicit_configuration(source: DeclaredConfigSource, enabled: bool, co
         source,
         "aws_s3_bucket",
         BTreeMap::from([
-            ("enabled".to_owned(), inventory_assessment::iac::declared_config::RawValue::boolean(enabled)),
-            ("count".to_owned(), inventory_assessment::iac::declared_config::RawValue::number(count.into())),
-            ("nullable".to_owned(), inventory_assessment::iac::declared_config::RawValue::null()),
-            ("unsupported".to_owned(), inventory_assessment::iac::declared_config::RawValue::unsupported_expression()),
+            (
+                "enabled".to_owned(),
+                inventory_assessment::iac::declared_config::RawValue::boolean(enabled),
+            ),
+            (
+                "count".to_owned(),
+                inventory_assessment::iac::declared_config::RawValue::number(count.into()),
+            ),
+            (
+                "nullable".to_owned(),
+                inventory_assessment::iac::declared_config::RawValue::null(),
+            ),
+            (
+                "unsupported".to_owned(),
+                inventory_assessment::iac::declared_config::RawValue::unsupported_expression(),
+            ),
         ]),
     );
     let Ok(configuration) = configuration else {
@@ -461,14 +551,22 @@ fn assert_explicit_configuration(source: DeclaredConfigSource, enabled: bool, co
     assert_eq!(configuration.resource_type(), "aws_s3_bucket");
     assert_eq!(
         configuration.property("enabled"),
-        Ok(DeclaredPropertyValue::Known(&DeclaredValue::Boolean(enabled)))
+        Ok(DeclaredPropertyValue::Known(&DeclaredValue::Boolean(
+            enabled
+        )))
     );
     assert!(matches!(
         configuration.property("count"),
         Ok(DeclaredPropertyValue::Known(DeclaredValue::Number(value)))
             if value.as_u64() == Some(u64::from(count))
     ));
-    assert_eq!(configuration.property("nullable"), Ok(DeclaredPropertyValue::ExplicitNull));
-    assert_eq!(configuration.property("omitted"), Ok(DeclaredPropertyValue::Absent));
+    assert_eq!(
+        configuration.property("nullable"),
+        Ok(DeclaredPropertyValue::ExplicitNull)
+    );
+    assert_eq!(
+        configuration.property("omitted"),
+        Ok(DeclaredPropertyValue::Absent)
+    );
     assert_eq!(configuration.property("unsupported"), Ok(UNKNOWN));
 }

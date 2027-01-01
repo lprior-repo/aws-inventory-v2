@@ -4,13 +4,10 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 #[tokio::test]
 async fn given_expired_caller_deadline_when_waiting_then_collector_is_killed_and_reaped()
 -> TestResult {
-    let mut child = Command::new("sleep")
-        .arg("3600")
-        .kill_on_drop(true)
-        .spawn()?;
+    let mut child = super::CollectorChild::spawn(Command::new("sleep").arg("3600"))?;
     let result = wait(&mut child, Duration::ZERO).await;
     assert!(result.is_err());
-    assert!(child.try_wait()?.is_some());
+    assert!(child.0.try_wait()?.is_some());
     if let Err(error) = result {
         assert!(error.to_string().contains("exceeded 0ns"));
     }

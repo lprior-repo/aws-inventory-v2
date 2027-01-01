@@ -68,14 +68,23 @@ fn overflow_does_not_partially_mutate_totals_or_consume_account()
     let plan = plan()?;
     let id = plan.targets().first().ok_or("missing target")?.id();
     let outcome = AccountOutcome::new(&plan, id, report("111111111111"))?;
-    let mut totals = FleetTotals::new(&plan);
-    totals.rows = u64::MAX;
-    assert!(totals.record(&outcome).is_err());
-    assert_eq!(totals.rows, u64::MAX);
-    assert_eq!(totals.accounts_complete, 0);
-    assert_eq!(totals.reported_accounts(), 0);
-    totals.rows = 0;
-    totals.record(&outcome)?;
+    let second = plan.targets().get(1).ok_or("missing second target")?.id();
+    let mut full = report("222222222222");
+    full.rows = u64::MAX;
+    let initial = AccountOutcome::new(&plan, second, full)?;
+    let mut empty = report("111111111111");
+    empty.rows = 0;
+    empty.resource_writes = 0;
+    let retry = AccountOutcome::new(&plan, id, empty)?;
+    for mut totals in [FleetTotals::new(&plan), FleetTotals::default()] {
+        totals.record(&initial)?;
+        assert!(totals.record(&outcome).is_err());
+        assert_eq!(totals.rows, u64::MAX);
+        assert_eq!(totals.accounts_complete, 1);
+        assert_eq!(totals.reported_accounts(), 1);
+        totals.record(&retry)?;
+        assert!(totals.is_complete(2));
+    }
     Ok(())
 }
 

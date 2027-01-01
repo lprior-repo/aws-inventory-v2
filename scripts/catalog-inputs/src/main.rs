@@ -73,6 +73,7 @@ fn git(args: &[&str], op: Operation) -> Result<Vec<u8>> {
 
 fn safe_path(path: &str) -> bool {
     !path.is_empty()
+        && !path.contains(['\\', ':'])
         && !Path::new(path).is_absolute()
         && path.split('/').all(|part| {
             !matches!(part, "" | "." | "..") && part.bytes().all(|byte| !byte.is_ascii_control())

@@ -119,7 +119,17 @@ pub fn run(service: &str, catalog: &Path, output: Option<&Path>) -> Result<(), S
     let runtime = RuntimeCatalog::from_bytes(&bytes)?;
     let text = generate(&runtime, service)?;
     match output {
-        Some(path) => std::fs::write(path, text)?,
+        Some(path) => {
+            let parent = path
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new("."));
+            let mut staged = tempfile::NamedTempFile::new_in(parent)?;
+            staged.write_all(text.as_bytes())?;
+            staged.as_file().sync_all()?;
+            validate_output(path)?;
+            staged.persist(path).map_err(|e| e.error)?;
+        }
         None => std::io::stdout().lock().write_all(text.as_bytes())?,
     }
     Ok(())
@@ -167,6 +177,9 @@ fn validate_output(path: &Path) -> Result<(), SeedError> {
         ));
     }
     if metadata.is_some() {
+        if metadata.is_some_and(|m| !m.is_file()) {
+            return Err(SeedError::Invalid("draft output must be a regular file"));
+        }
         rejects_shared_seed_inode(&destination, &seeds)?;
     }
     Ok(())
@@ -181,19 +194,25 @@ fn rejects_shared_seed_inode(destination: &Path, seeds: &Path) -> Result<(), See
         let metadata = std::fs::metadata(destination)?;
         let identity = (metadata.dev(), metadata.ino());
         let mut scanned = 0_usize;
-        for entry in std::fs::read_dir(seeds)? {
-            let resolved_entry = entry?;
-            let other = std::fs::metadata(resolved_entry.path())?;
-            if (other.dev(), other.ino()) == identity {
-                return Err(SeedError::Invalid(
-                    "draft output shares an inode with a checked-in seed",
-                ));
-            }
-            scanned = scanned.saturating_add(1);
-            if scanned > SEED_SCAN_BOUND {
-                return Err(SeedError::Invalid(
-                    "seeds directory exceeds the shared-inode scan bound",
-                ));
+        let mut pending = vec![seeds.to_owned()];
+        while let Some(directory) = pending.pop() {
+            for entry in std::fs::read_dir(directory)? {
+                let entry = entry?;
+                let other = entry.metadata()?;
+                if other.is_dir() {
+                    pending.push(entry.path());
+                }
+                if (other.dev(), other.ino()) == identity {
+                    return Err(SeedError::Invalid(
+                        "draft output shares an inode with a checked-in seed",
+                    ));
+                }
+                scanned = scanned.saturating_add(1);
+                if scanned > SEED_SCAN_BOUND {
+                    return Err(SeedError::Invalid(
+                        "seeds directory exceeds the shared-inode scan bound",
+                    ));
+                }
             }
         }
     }
@@ -678,7 +697,7 @@ fn write_step(text: &mut String, step: Table, reason: Option<&str>) -> Result<()
         return Ok(());
     };
     text.push_str("# Disabled: ");
-    text.push_str(present_reason);
+    text.push_str(&present_reason.replace(char::is_control, " "));
     text.push('\n');
     for line in encoded.lines() {
         text.push('#');

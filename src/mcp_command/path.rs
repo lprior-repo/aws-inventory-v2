@@ -49,7 +49,7 @@ impl PathSearch {
     ) -> Result<Self, String> {
         let mut steps = Vec::new();
         steps
-            .try_reserve_exact(max_rows.saturating_add(1))
+            .try_reserve_exact(max_rows.saturating_add(1).min(64))
             .map_err(|error| error.to_string())?;
         steps.push(PathStep {
             key: from_key.clone(),
@@ -67,6 +67,10 @@ impl PathSearch {
             max_rows,
             incomplete: false,
         })
+    }
+
+    pub(super) fn is_incomplete(&self) -> bool {
+        self.incomplete
     }
 
     pub(super) fn take_frontier(&mut self) -> Option<Vec<usize>> {

@@ -21,6 +21,14 @@ use library_run::LibraryAnswer;
 use select::{LibraryRequest, Target};
 
 pub(super) async fn execute(command: QueryCommand) -> anyhow::Result<(String, ExitCode)> {
+    let cancel = CancellationToken::new();
+    crate::signal_watcher::supervise(&cancel, execute_with_cancel(command, &cancel)).await
+}
+
+async fn execute_with_cancel(
+    command: QueryCommand,
+    cancel: &CancellationToken,
+) -> anyhow::Result<(String, ExitCode)> {
     let local = q08::LocalQueryCatalog::bundled()?;
     let schema = inventory_snapshot_schema()?;
     let library = InventoryLibrary::new(&schema)?;
@@ -44,11 +52,7 @@ pub(super) async fn execute(command: QueryCommand) -> anyhow::Result<(String, Ex
                     .resolve_selector(&selector)
                     .map_err(render::LocalQueryCliError::from)?;
                 let outcome = local
-                    .execute(
-                        query.id(),
-                        dispatch::offline_budget(),
-                        &CancellationToken::new(),
-                    )
+                    .execute(query.id(), dispatch::offline_budget(), cancel)
                     .await
                     .map_err(render::LocalQueryCliError::from)?;
                 render::render_outcome(&query, outcome).map_err(anyhow::Error::from)
@@ -74,7 +78,7 @@ pub(super) async fn execute(command: QueryCommand) -> anyhow::Result<(String, Ex
                     &url,
                     CLI_READ_OPTIONS,
                     q03::QueryBudget::default(),
-                    &CancellationToken::new(),
+                    cancel,
                 )
                 .await?;
                 match answer {
@@ -114,10 +118,14 @@ pub(crate) async fn execute_library(
         Ok(plan) => plan,
         Err(reason) => return Ok(Err(reason)),
     };
-    let Ok(reader) = NativeReader::open(url, options).await else {
-        return Ok(Err(Reason::DbUnavailable));
+    let reader = match NativeReader::open(url, options).await {
+        Ok(reader) => reader,
+        Err(error) => {
+            warn_database("open", &error);
+            return Ok(Err(Reason::DbUnavailable));
+        }
     };
-    let read = read_capture(&reader, catalog, request, &plan).await;
+    let read = read_capture(&reader, catalog, request, &plan, cancel).await;
     reader.close().await;
     let (contract, observed, resources) = match read? {
         Ok(resolved_read) => resolved_read,
@@ -154,52 +162,86 @@ type Read = (
     )>,
 );
 
+fn warn_database(stage: &str, error: &inventory_read::native::NativeReadError) {
+    use inventory_read::native::NativeReadError;
+    let category = match error {
+        NativeReadError::Sql(sql) | NativeReadError::View(inventory_read::StoreError::Sql(sql)) => {
+            match sql {
+                sqlx::Error::Tls(_) => "tls",
+                sqlx::Error::PoolTimedOut => "timeout",
+                sqlx::Error::Io(_) => "io",
+                sqlx::Error::Database(db) if db.code().is_some_and(|c| c.starts_with("28")) => {
+                    "authentication"
+                }
+                _ => "postgres",
+            }
+        }
+        _ => "reader",
+    };
+    tracing::warn!(stage, category, "database read failed");
+}
+
 async fn read_capture(
     reader: &NativeReader,
     catalog: &RuntimeCatalog<'_>,
     request: &LibraryRequest,
     plan: &dispatch::LibraryExecutionPlan,
+    cancel: &CancellationToken,
 ) -> anyhow::Result<Result<Read, Reason>> {
-    let Ok(mut snapshot) = reader.snapshot().await else {
-        return Ok(Err(Reason::DbUnavailable));
+    let mut snapshot = match reader.snapshot().await {
+        Ok(snapshot) => snapshot,
+        Err(error) => {
+            warn_database("snapshot", &error);
+            return Ok(Err(Reason::DbUnavailable));
+        }
     };
-    if !capture::catalog_matches(snapshot.contract(), catalog) {
-        return Ok(Err(Reason::CatalogMismatch));
+    let result = cancel
+        .run_until_cancelled(async {
+            if !capture::catalog_matches(snapshot.contract(), catalog) {
+                return Ok(Err(Reason::CatalogMismatch));
+            }
+            let rows = match plan.operations.as_deref() {
+                None => Vec::new(),
+                Some(operations) => match capture::read_scopes(
+                    &mut snapshot,
+                    operations,
+                    request.account.as_ref(),
+                    request.region.as_ref(),
+                )
+                .await
+                {
+                    Ok(Ok(rows)) => rows,
+                    Ok(Err(reason)) => return Ok(Err(reason)),
+                    Err(error) => return dispatch::classify_read_error(error),
+                },
+            };
+            let observed = capture::captured_coverage(&rows, &plan.planned, &plan.kind);
+            if let Some(reason) = capture::early_gate(&observed) {
+                return Ok(Err(reason));
+            }
+            let resources = match capture::read_resources(
+                &mut snapshot,
+                &plan.kind,
+                request.account.as_ref(),
+                request.region.as_ref(),
+            )
+            .await
+            {
+                Ok(Ok(resources)) => resources,
+                Ok(Err(reason)) => return Ok(Err(reason)),
+                Err(error) => return dispatch::classify_read_error(error),
+            };
+            let contract = snapshot.contract().clone();
+            Ok(Ok((contract, observed, resources)))
+        })
+        .await;
+    let finished = snapshot.finish().await;
+    let result = result.ok_or_else(|| anyhow::anyhow!(crate::signal_watcher::INTERRUPTED))?;
+    if let Err(error) = finished {
+        if matches!(result, Ok(Ok(_))) {
+            return dispatch::classify_read_error(error);
+        }
+        warn_database("finish", &error);
     }
-    let rows = match plan.operations.as_deref() {
-        None => Vec::new(),
-        Some(operations) => match capture::read_scopes(
-            &mut snapshot,
-            operations,
-            request.account.as_ref(),
-            request.region.as_ref(),
-        )
-        .await
-        {
-            Ok(Ok(rows)) => rows,
-            Ok(Err(reason)) => return Ok(Err(reason)),
-            Err(error) => return dispatch::classify_read_error(error),
-        },
-    };
-    let observed = capture::captured_coverage(&rows, &plan.planned, &plan.kind);
-    if let Some(reason) = capture::early_gate(&observed) {
-        return Ok(Err(reason));
-    }
-    let resources = match capture::read_resources(
-        &mut snapshot,
-        &plan.kind,
-        request.account.as_ref(),
-        request.region.as_ref(),
-    )
-    .await
-    {
-        Ok(Ok(resources)) => resources,
-        Ok(Err(reason)) => return Ok(Err(reason)),
-        Err(error) => return dispatch::classify_read_error(error),
-    };
-    let contract = snapshot.contract().clone();
-    if let Err(error) = snapshot.finish().await {
-        return dispatch::classify_read_error(error);
-    }
-    Ok(Ok((contract, observed, resources)))
+    result
 }

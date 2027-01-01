@@ -557,7 +557,7 @@ fn own_files(
         ),
     ];
     if let Some(cost) = report.cost {
-        files.push(("cost.csv", cost::render_csv(cost).into_bytes()));
+        files.push(("cost.csv", cost::render_csv(cost)?.into_bytes()));
     }
     if let Some(entries) = report.queries {
         files.push((
@@ -608,7 +608,7 @@ pub(crate) fn prepare(
     }
 }
 
-fn pdf_value(value: &str) -> String {
+pub(super) fn pdf_value(value: &str) -> String {
     let mut text = String::with_capacity(value.len());
     let mut characters = value.chars().peekable();
     let mut after_space = true;
@@ -639,7 +639,7 @@ fn estate_lines(report: &Report<'_>) -> Vec<String> {
             item.key.account.as_str(),
             item.key.region.as_str(),
             item.key.kind.as_str(),
-            item.key.id.as_str(),
+            pdf_value(item.key.id.as_str()),
             disposition_name(item.disposition),
             reason_name(item.reason)
         )
@@ -690,6 +690,7 @@ fn cost_lines(cost: &cost::Report) -> Vec<String> {
         "Basis: validated CUR 2.0 rows read from the export manifest; the source is not authenticated, totals are per currency with no conversion, and candidate matches are not attested attribution.".to_owned(),
     ];
     for (currency, totals) in &cost.currencies {
+        let currency = pdf_value(currency);
         lines.push(String::new());
         lines.push(format!(
             "{currency}: total {} over {} lines ({} rounded)",
@@ -699,6 +700,7 @@ fn cost_lines(cost: &cost::Report) -> Vec<String> {
         ));
         for (label, map) in [("account", &totals.accounts), ("region", &totals.regions)] {
             for (key, sum) in map {
+                let key = pdf_value(key);
                 lines.push(format!(
                     "  {label} {key}: {} ({} lines)",
                     cost::money_text(sum.units),
@@ -707,6 +709,7 @@ fn cost_lines(cost: &cost::Report) -> Vec<String> {
             }
         }
         for (key, sum) in &totals.categories {
+            let key = pdf_value(key);
             lines.push(format!(
                 "  category {key}: {} ({} lines)",
                 cost::money_text(sum.units),

@@ -97,8 +97,7 @@ async fn execute(
     let writer = match start_writer(&store, &options) {
         Ok(writer) => writer,
         Err(error) => {
-            close_store(store, grace).await?;
-            return Err(error);
+            return crate::command_output::settle(Err(error), close_store(store, grace).await);
         }
     };
     let handle = writer.as_ref().map(Writer::handle);
@@ -134,10 +133,11 @@ async fn settle(
     let closed = close_store(store, remaining).await;
     timings.store_close_ms = elapsed_ms(started);
     timings.store_close_complete = closed.is_ok();
-    let mut report = result?;
-    report.writer = drained?;
-    closed?;
-    Ok(report)
+    let result = result.and_then(|mut report| {
+        report.writer = drained?;
+        Ok(report)
+    });
+    crate::command_output::settle(result, closed)
 }
 
 fn elapsed_ms(started: std::time::Instant) -> u64 {
@@ -304,8 +304,7 @@ async fn with_signal<T: Send>(
         |error| tracing::warn!(%error, "signal watcher failed"),
     );
     let result = work.await;
-    watcher.finish("joining fleet signal watcher").await?;
-    result
+    crate::command_output::settle(result, watcher.finish("joining fleet signal watcher").await)
 }
 
 async fn projection_snapshot(

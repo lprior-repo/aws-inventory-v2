@@ -1,5 +1,14 @@
 pub(super) const TIP_REST: f64 = 0.3;
 
+pub(super) fn single_line(text: &str) -> String {
+    text.replace(
+        [
+            '\r', '\n', '\u{000b}', '\u{000c}', '\u{0085}', '\u{2028}', '\u{2029}',
+        ],
+        " ",
+    )
+}
+
 pub(super) fn tip_text(name: &str, kind: &str, account: &str, region: &str) -> String {
     let details: Vec<&str> = [kind, account, region]
         .into_iter()

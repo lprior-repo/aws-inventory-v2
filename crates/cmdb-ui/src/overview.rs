@@ -205,7 +205,7 @@ impl OverviewPanel {
             (ids!(overview_metadata_count), totals.map(|t| t.excluded)),
             (
                 ids!(overview_without_benchmarks),
-                totals.map(|t| t.deployed.saturating_sub(t.benchmarks)),
+                totals.and_then(|t| t.deployed.checked_sub(t.benchmarks)),
             ),
             (ids!(overview_benchmark_count), totals.map(|t| t.benchmarks)),
         ];

@@ -109,7 +109,7 @@ fn assert_expected_policy(policy: &OwnershipPolicy, team_key: &str) {
         evidence.ordered_evidence()[3],
         OrderedTagEvidence::TagObservation {
             strategy: OwnershipStrategy::Tags,
-            rank: StrategyPriority::new(3).unwrap_or(StrategyPriority::new(0).unwrap()),
+            rank: StrategyPriority::new(3).expect("fixed rank must be valid"),
             coverage: TagCoverage::Partial,
             state: evidence.configured_claim(),
         }
@@ -345,7 +345,7 @@ fn exercise_arbitrary_team_key(configuration: &[ConfiguredStrategy], team_key: &
             assert_expected_policy(&policy, team_key);
         }
         Err(error) => {
-            assert_eq!(error, expected.unwrap_err());
+            assert_eq!(Err(error), expected);
         }
     }
 }

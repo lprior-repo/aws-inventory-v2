@@ -152,18 +152,21 @@ pub(super) fn fingerprint(path: &Path) -> SuiteResult<String> {
     let mut buffer = Vec::new();
     buffer.try_reserve_exact(BUFFER_SIZE)?;
     buffer.resize(BUFFER_SIZE, 0_u8);
-    for _ in 0..=16_384 {
+    let mut remaining = 1_073_741_824usize;
+    loop {
         let count = reader.read(&mut buffer)?;
         if count == 0 {
             return Ok(base16ct::lower::encode_string(&hash.finalize()));
         }
+        remaining = remaining
+            .checked_sub(count)
+            .ok_or("fingerprint input grew beyond limit")?;
         hash.update(
             buffer
                 .get(..count)
                 .ok_or("fingerprint read exceeds buffer")?,
         );
     }
-    Err("fingerprint input grew beyond limit".into())
 }
 
 pub(super) fn environment() -> Environment {

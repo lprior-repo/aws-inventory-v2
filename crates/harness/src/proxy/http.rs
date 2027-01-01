@@ -82,9 +82,16 @@ pub(crate) async fn head<R: AsyncRead + Unpin>(
     reader: &mut BufReader<R>,
 ) -> Result<Option<Vec<u8>>, ProxyError> {
     let mut bytes = Vec::new();
-    super::reserve(&mut bytes, MAX_HEAD_BYTES)?;
+    super::reserve(&mut bytes, MAX_HEAD_BYTES.min(4096))?;
+    let end = tokio::time::Instant::now()
+        .checked_add(super::IDLE_TIMEOUT)
+        .ok_or(ProxyError::Timeout)?;
     for _ in 0..MAX_HEAD_BYTES {
-        match deadline(reader.read_u8()).await {
+        match tokio::time::timeout_at(end, reader.read_u8())
+            .await
+            .map_err(|_| ProxyError::Timeout)?
+            .map_err(ProxyError::Io)
+        {
             Ok(byte) => push_head_byte(&mut bytes, byte)?,
             Err(ProxyError::Io(e))
                 if e.kind() == std::io::ErrorKind::UnexpectedEof && bytes.is_empty() =>
@@ -104,14 +111,25 @@ pub(crate) async fn fixed<R: AsyncRead + Unpin>(
     reader: &mut BufReader<R>,
     size: usize,
 ) -> Result<Vec<u8>, ProxyError> {
+    let mut bytes = Vec::new();
+    append_fixed(reader, size, &mut bytes).await?;
+    Ok(bytes)
+}
+
+async fn append_fixed<R: AsyncRead + Unpin>(
+    reader: &mut BufReader<R>,
+    size: usize,
+    bytes: &mut Vec<u8>,
+) -> Result<(), ProxyError> {
     if size > MAX_BODY_BYTES {
         return Err(ProxyError::Limit("body"));
     }
-    let mut bytes = Vec::new();
-    super::reserve(&mut bytes, size)?;
-    bytes.resize(size, 0);
-    deadline(reader.read_exact(&mut bytes)).await?;
-    Ok(bytes)
+    super::reserve(bytes, size.min(8192))?;
+    let limit = u64::try_from(size).map_err(|_| ProxyError::Allocation)?;
+    if deadline(reader.take(limit).read_to_end(bytes)).await? != size {
+        return Err(ProxyError::Io(std::io::ErrorKind::UnexpectedEof.into()));
+    }
+    Ok(())
 }
 
 pub(crate) async fn request<R: AsyncRead + Unpin>(
@@ -166,7 +184,7 @@ fn request_body_length(headers: &[httparse::Header<'_>]) -> Result<usize, ProxyE
     Ok(size)
 }
 
-fn push_head_byte(bytes: &mut Vec<u8>, byte: u8) -> Result<(), ProxyError> {
+pub(super) fn push_head_byte(bytes: &mut Vec<u8>, byte: u8) -> Result<(), ProxyError> {
     if (byte == b'\n' && bytes.last() != Some(&b'\r'))
         || (bytes.last() == Some(&b'\r') && byte != b'\n')
     {
@@ -213,14 +231,9 @@ async fn finish_request<R: AsyncRead + Unpin>(
     mut bytes: Vec<u8>,
     metadata: Metadata,
 ) -> RequestResult<Option<Request>> {
-    let body = match fixed(reader, metadata.size).await {
-        Ok(body) => body,
-        Err(error) => return Err(metadata.reject(error)),
-    };
-    if let Err(error) = super::reserve(&mut bytes, body.len()) {
+    if let Err(error) = append_fixed(reader, metadata.size, &mut bytes).await {
         return Err(metadata.reject(error));
     }
-    bytes.extend_from_slice(&body);
     Ok(Some(Request {
         bytes,
         scope: metadata.scope,

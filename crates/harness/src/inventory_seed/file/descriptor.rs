@@ -188,7 +188,11 @@ fn validate_ids(steps: &[RawStep<'_>]) -> Result<(), SeedError> {
     steps
         .iter()
         .try_fold(BTreeSet::new(), |mut seen, step| {
-            if step.id.is_empty() || step.id.len() > 128 || !seen.insert(step.id) {
+            if step.id.is_empty()
+                || step.id.chars().any(char::is_control)
+                || step.id.len() > 128
+                || !seen.insert(step.id)
+            {
                 return Err(SeedError::Invalid(
                     "seed step id is empty, oversized or duplicated",
                 ));

@@ -133,7 +133,7 @@ async fn check_type(
     };
     let inner_listed = match listed {
         Listed::Identities(identities) => identities,
-        Listed::NotListable => return Ok(not_listable(&target.type_name)),
+        Listed::NotListable => return Ok(not_listable(&target.type_name, seeded)),
     };
     let stored = reader
         .identities(&target.kind, &args.region, args.account.as_deref())
@@ -150,11 +150,11 @@ async fn check_type(
     render(&target.type_name, &comparison, rules)
 }
 
-fn not_listable(type_name: &str) -> Report {
+fn not_listable(type_name: &str, seeded: bool) -> Report {
     Report {
         text: format!("{type_name}\tnot listable\n"),
         unexplained_seeded: 0,
-        not_comparable_seeded: 0,
+        not_comparable_seeded: usize::from(seeded),
     }
 }
 

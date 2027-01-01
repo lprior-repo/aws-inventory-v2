@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from dataclasses import dataclass
@@ -13,8 +14,8 @@ from typing import NoReturn
 
 CAPTIONS = ("Complete", "Partial", "Inaccessible", "Unsupported", "Failed", "Unobserved")
 COUNTS = {caption: "2" if caption == "Unobserved" else "1" for caption in CAPTIONS}
-BUTTON = re.compile(r'^#\S+ button(?: "([^"]*)")? focusable(?:,focused)? (\d+),(\d+) (\d+)x(\d+)')
-TEXT = re.compile(r'^#\S+ static_text "([^"]*)" (\d+),(\d+) (\d+)x(\d+)')
+BUTTON = re.compile(r'^#\S+ button(?: "((?:[^"\\]|\\.)*)")? [\w-]+(?:,[\w-]+)* (\d+),(\d+) (\d+)x(\d+)$')
+TEXT = re.compile(r'^#\S+ static_text "((?:[^"\\]|\\.)*)" (\d+),(\d+) (\d+)x(\d+)$')
 WINDOW = re.compile(r'^#\S+ window .* (\d+)x(\d+)$')
 
 
@@ -65,10 +66,10 @@ def verify(
     for line in lines:
         if match := BUTTON.match(line):
             name, *coords = match.groups()
-            buttons.append((name, Box(*map(int, coords))))
+            buttons.append((json.loads(f'"{name}"') if name is not None else None, Box(*map(int, coords))))
         elif match := TEXT.match(line):
             label, *coords = match.groups()
-            texts.append((label, Box(*map(int, coords))))
+            texts.append((json.loads(f'"{label}"'), Box(*map(int, coords))))
 
     viewport = Box(0, 0, *expected_size)
     for caption in CAPTIONS:
@@ -103,7 +104,7 @@ def verify(
                 and first.y < second.bottom and second.y < first.bottom):
             fail(path, "collection metric buttons overlap")
 
-    if any("hidden-sentinel" in line for line in lines):
+    if any("hidden-sentinel" in line.lower() for line in lines):
         fail(path, "raw provider detail leaked into the operations snapshot")
 
     def visible_text(value: str) -> Box:
@@ -118,7 +119,7 @@ def verify(
         if len(matches) != 1 or not viewport.contains(matches[0]):
             fail(path, f"expected a single visible {name!r} control")
         controls.append(matches[0])
-    left, right = controls
+    left, right = sorted(controls, key=lambda box: box.x)
     if left.right > right.x or abs(left.y - right.y) > 2:
         fail(path, "endpoint and DNS filters must sit side by side without overlap")
     if max(left.bottom, right.bottom) > visible_text(status).y:
@@ -127,7 +128,7 @@ def verify(
     title = visible_text(title_text)
     issue = visible_text(issue_text)
     meta = visible_text("Never completed · sweep-24")
-    if title.bottom > issue.y or abs(issue.y - meta.y) > 2 or issue.right >= meta.x:
+    if title.bottom > issue.y or abs(issue.y - meta.y) > 2 or issue.right > meta.x:
         fail(path, "failure hint must sit beside the sweep details below the check name")
 
     print(f"{path.name}: all six collection metrics and the inline failure hint fit")

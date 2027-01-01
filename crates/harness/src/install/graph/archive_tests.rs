@@ -292,7 +292,7 @@ fn given_replaced_source_after_claim_when_extracted_then_only_owned_tree_is_writ
 }
 
 #[test]
-fn given_replaced_source_when_extraction_fails_then_cleanup_stays_on_owned_tree() -> TestResult {
+fn given_replaced_source_when_extraction_fails_then_both_trees_are_preserved() -> TestResult {
     let members = [
         member("redis-8.10.3/a", b"one"),
         member("redis-8.10.3/a", b"two"),
@@ -308,7 +308,7 @@ fn given_replaced_source_when_extraction_fails_then_cleanup_stays_on_owned_tree(
     std::os::unix::fs::symlink(&foreign, &source)?;
     let when = extract_claimed(&mut input, owned);
     assert!(when.is_err());
-    assert!(!moved.join("claimed").try_exists()?);
+    assert_eq!(std::fs::read(moved.join("claimed"))?, b"remove");
     assert_eq!(std::fs::read(foreign.join("claimed"))?, b"keep");
     assert_eq!(std::fs::read_link(&source)?, foreign);
     Ok(())

@@ -477,12 +477,21 @@ fn money_text_is_exact_and_minimal() {
 }
 
 #[test]
-fn csv_fields_are_quoted_only_when_needed() {
-    assert_eq!(csv_field("us-east-1"), "us-east-1");
-    assert_eq!(csv_field("a,b"), "\"a,b\"");
-    assert_eq!(csv_field("say \"hi\""), "\"say \"\"hi\"\"\"");
-    assert_eq!(csv_field("a\nb"), "\"a\nb\"");
-    assert_eq!(csv_field("a\rb"), "\"a\rb\"");
+fn csv_fields_are_quoted_only_when_needed()
+-> Result<(), inventory_assessment::report::csv::field::FieldError> {
+    for (raw, expected) in [
+        ("us-east-1", "us-east-1"),
+        ("a,b", "\"a,b\""),
+        ("say \"hi\"", "\"say \"\"hi\"\"\""),
+        ("a\nb", "\"a\nb\""),
+        ("a\rb", "\"a\rb\""),
+        ("=1", "'=1"),
+    ] {
+        let mut text = String::new();
+        inventory_assessment::report::csv::field::append_field(&mut text, raw)?;
+        assert_eq!(text, expected);
+    }
+    Ok(())
 }
 
 #[test]
@@ -495,7 +504,7 @@ fn renderings_are_deterministic_and_agree() -> Result<(), Refusal> {
         credit,
     ]];
     let report = run(&parts, Some(&BTreeSet::new()))?;
-    let csv = render_csv(&report);
+    let csv = render_csv(&report).map_err(|_| overflow())?;
     assert_eq!(
         csv,
         "section,currency,key,total,lines\n\
@@ -529,7 +538,11 @@ fn renderings_are_deterministic_and_agree() -> Result<(), Refusal> {
     assert_eq!(json["candidate_match"]["unmatched"], 3);
     assert!(render_json(&report).ends_with("}\n"));
     let absent = run(&parts, None)?;
-    assert!(render_csv(&absent).ends_with("candidate_match,,absent,,\n"));
+    assert!(
+        render_csv(&absent)
+            .map_err(|_| overflow())?
+            .ends_with("candidate_match,,absent,,\n")
+    );
     assert!(render_json(&absent).contains("\"candidate_match\": null"));
     Ok(())
 }

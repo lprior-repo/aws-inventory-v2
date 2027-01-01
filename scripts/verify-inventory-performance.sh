@@ -1,8 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd -- "$(dirname -- "$0")/.."
 export PROPTEST_CASES=1024
 export INVENTORY_TEST_PG_STAT_STATEMENTS=1
+
+valid=false
+case ${1:-} in
+    '') (( $# == 0 )) && valid=true ;;
+    --fixture|--focused) (( $# == 1 )) && valid=true ;;
+    --paired|--emulator) (( $# == 3 )) && valid=true ;;
+    --paired-db) (( $# == 3 || $# == 4 )) && valid=true ;;
+esac
+if ! "$valid"; then
+    echo "Usage: $0 [--fixture|--focused|--paired BIN OUT|--paired-db BIN OUT [FILTER]|--emulator BIN OUT]" >&2
+    exit 2
+fi
 
 case ${1:-} in
     --paired-db)

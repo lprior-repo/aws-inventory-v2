@@ -151,6 +151,7 @@ impl Service<'_> {
             Retry::Read
         };
         let mut token = None;
+        let mut seen = std::collections::BTreeSet::new();
         for _ in 0..50 {
             let output = call(
                 self.stop,
@@ -174,13 +175,16 @@ impl Service<'_> {
                 return Ok(Some(owned));
             }
             match output.next_token() {
-                Some(next) if !next.is_empty() && Some(next) != token.as_deref() => {
+                Some(next) if !next.is_empty() => {
+                    if !seen.insert(next.to_owned()) {
+                        return Err(CallError::Pagination);
+                    }
                     token = Some(next.to_owned())
                 }
                 _ => return Ok(None),
             }
         }
-        Ok(None)
+        Err(CallError::Pagination)
     }
 }
 

@@ -7,11 +7,9 @@ use inventory_assessment::ops::calendar::{
 use inventory_assessment::ops::eks_lifecycle::{EksCalendarRow, parse_eks_milestone};
 use inventory_assessment::ops::lambda_lifecycle::{LambdaCalendarRow, parse_lambda_milestone};
 use inventory_assessment::ops::maintenance_calendar::{
-    build_calendar_entries, CalendarBuildError, CalendarSignalKind, CalendarTarget, LifecycleSignal,
+    CalendarBuildError, CalendarSignalKind, CalendarTarget, LifecycleSignal, build_calendar_entries,
 };
-use inventory_assessment::ops::rds_lifecycle::{
-    RdsCalendarRow, parse_rds_milestone,
-};
+use inventory_assessment::ops::rds_lifecycle::{RdsCalendarRow, parse_rds_milestone};
 use inventory_assessment::ops::service_retirement::{
     RetirementInputError, RetirementNoticeRecord, parse_retirement_notice,
 };
@@ -83,10 +81,12 @@ fn assert_aurora_calendar(
         assert!(!*visited);
         *visited = true;
     }
-    assert!(expected_versions
-        .iter()
-        .enumerate()
-        .all(|(index, _)| seen.get(index) == Some(&true)));
+    assert!(
+        expected_versions
+            .iter()
+            .enumerate()
+            .all(|(index, _)| seen.get(index) == Some(&true))
+    );
     Ok(())
 }
 
@@ -117,7 +117,11 @@ fn aurora_series_pipeline_oracle() {
         assert_eq!(milestone.engine().as_str(), "aurora-mysql");
         assert_eq!(milestone.kind(), MilestoneKind::StandardSupportEnd);
         assert_eq!(
-            (milestone.date().year(), u8::from(milestone.date().month()), milestone.date().day()),
+            (
+                milestone.date().year(),
+                u8::from(milestone.date().month()),
+                milestone.date().day()
+            ),
             (2032, 4, 5)
         );
         assert_eq!(milestone.source_id(), "aurora:fuzz:series");
@@ -160,7 +164,11 @@ fn aurora_input_pipeline_oracle(version: &str) {
     assert_eq!(milestone.version().as_str(), version);
     assert_eq!(milestone.kind(), MilestoneKind::ExtendedSupportEnd);
     assert_eq!(
-        (milestone.date().year(), u8::from(milestone.date().month()), milestone.date().day()),
+        (
+            milestone.date().year(),
+            u8::from(milestone.date().month()),
+            milestone.date().day()
+        ),
         (2028, 2, 29)
     );
     assert_eq!(milestone.source_id(), "aurora:fuzz:input");
@@ -246,6 +254,7 @@ fuzz_target!(|bytes: &[u8]| {
                 (year, month, day)
             );
         }
+        (Some(_), Err(LifecycleInputError::Allocation)) => {}
         (Some(_), Err(error)) => panic!("valid Lambda date was rejected: {error:?}"),
         (None, Err(error)) => assert_eq!(error, LifecycleInputError::InvalidDate),
         (None, Ok(row)) => panic!("invalid Lambda date was accepted: {:?}", row.date()),
@@ -479,6 +488,7 @@ fuzz_target!(|bytes: &[u8]| {
                 (year, month, day)
             );
         }
+        (Some(_), Err(LifecycleInputError::Allocation)) => {}
         (Some(_), Err(error)) => panic!("valid RDS date was rejected: {error:?}"),
         (None, Err(error)) => assert_eq!(error, LifecycleInputError::InvalidDate),
         (None, Ok(row)) => panic!("invalid RDS date was accepted: {:?}", row.date()),

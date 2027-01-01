@@ -103,6 +103,23 @@ impl Worker {
 impl Drop for Worker {
     fn drop(&mut self) {
         drop(self.keep.take());
+        if let Ok(runtime) = tokio::runtime::Handle::try_current()
+            && let Some(thread) = self.thread.take()
+        {
+            let failures = self.failures.clone();
+            let name = self.name.clone();
+            let pending = failures.track();
+            drop(runtime.spawn_blocking(move || {
+                let _pending = pending;
+                if thread.join().is_err() {
+                    failures.record(
+                        &name,
+                        HarnessError::invalid("PostgreSQL database worker failed"),
+                    );
+                }
+            }));
+            return;
+        }
         if let Err(error) = self.join() {
             self.failures.record(&self.name, &error);
             eprintln!(

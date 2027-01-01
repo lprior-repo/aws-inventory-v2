@@ -99,7 +99,7 @@ fn configure_request(stack: &Stack, command: &mut Command, endpoint: &str) {
     command.args(["--profile", "default", "--region", "us-east-1"]);
     command.args(["--endpoint", endpoint]);
     command.arg("--ca-bundle").arg(stack.emulator().ca_bundle());
-    command.args(["--graph-url", stack.graph().url()]);
+    command.env("INVENTORY_SWEEP_GRAPH_URL", stack.graph().url());
     command.args(["--graph-name", "aws_inventory_e2e"]);
     command.args(["--max-pages", "100000"]);
 }
@@ -119,7 +119,7 @@ pub async fn execute_with_timeout(
         .stdout(Stdio::from(file.try_clone()?))
         .stderr(Stdio::from(file))
         .kill_on_drop(true);
-    let mut child = command.spawn()?;
+    let mut child = CollectorChild::spawn(&mut command)?;
     let status = wait(&mut child, timeout).await?;
     let summary = super::verify::read_text(log)?;
     let outcome = super::verify::outcome(&summary);
@@ -130,14 +130,65 @@ pub async fn execute_with_timeout(
     Ok(summary)
 }
 
+pub struct CollectorChild(tokio::process::Child);
+
+impl CollectorChild {
+    pub fn spawn(command: &mut Command) -> std::io::Result<Self> {
+        command
+            .process_group(0)
+            .kill_on_drop(true)
+            .spawn()
+            .map(Self)
+    }
+
+    pub async fn wait(&mut self) -> std::io::Result<std::process::ExitStatus> {
+        self.0.wait().await
+    }
+
+    fn signal(&mut self) -> std::io::Result<()> {
+        use rustix::process::{Pid, Signal, kill_process_group};
+        if let Some(group) = self
+            .0
+            .id()
+            .and_then(|id| i32::try_from(id).ok())
+            .and_then(Pid::from_raw)
+        {
+            match kill_process_group(group, Signal::KILL) {
+                Ok(()) | Err(rustix::io::Errno::SRCH) => return Ok(()),
+                Err(error) => {
+                    self.0.start_kill()?;
+                    return Err(error.into());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn stop(&mut self) -> std::io::Result<()> {
+        let signalled = self.signal();
+        tokio::time::timeout(Duration::from_secs(15), self.wait())
+            .await
+            .map_err(|_| std::io::Error::from(std::io::ErrorKind::TimedOut))??;
+        signalled
+    }
+}
+
+impl Drop for CollectorChild {
+    fn drop(&mut self) {
+        if let Err(error) = self.signal() {
+            eprintln!("collector group cleanup failed: {error}");
+        }
+    }
+}
+
 async fn wait(
-    child: &mut tokio::process::Child,
+    child: &mut CollectorChild,
     timeout: Duration,
 ) -> Result<std::process::ExitStatus, HarnessError> {
     match tokio::time::timeout(timeout, child.wait()).await {
         Ok(status) => Ok(status?),
         Err(_) => {
-            child.kill().await?;
+            child.stop().await?;
             Err(HarnessError::invalid(format!(
                 "collector exceeded {timeout:?}; child stopped"
             )))

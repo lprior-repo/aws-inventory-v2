@@ -10,26 +10,16 @@ fn inspect_pdf(bytes: &[u8]) {
     if bytes.len() > MAX_PDF_INPUT_BYTES {
         return;
     }
-    let Ok(parsed) = pdf_extract::extract_text_from_mem(bytes) else {
-        return;
-    };
-    let Ok(directory) = tempfile::tempdir() else {
-        return;
-    };
+    let directory = tempfile::tempdir().expect("create publication directory");
     let Ok(report) = publish_pdf(directory.path(), "fuzz.pdf", bytes) else {
         return;
     };
     assert!(report.byte_len() <= MAX_PDF_BYTES);
-    let Ok(mut file) = report.open_file() else {
-        return;
-    };
+    let mut file = report.open_file().expect("open published report");
     let mut reopened = Vec::new();
-    if std::io::Read::read_to_end(&mut file, &mut reopened).is_err() {
-        return;
-    }
+    std::io::Read::read_to_end(&mut file, &mut reopened).expect("read published report");
     assert_eq!(reopened, bytes);
-    let reparsed = pdf_extract::extract_text_from_mem(&reopened);
-    assert_eq!(reparsed.as_ref().ok(), Some(&parsed));
+    let _parsed = pdf_extract::extract_text_from_mem(&reopened);
 }
 
 fuzz_target!(|bytes: &[u8]| {

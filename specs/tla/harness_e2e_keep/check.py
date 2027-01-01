@@ -1,6 +1,7 @@
 """Compare exact-source native, TLC, and verified keep-finalization receipts."""
 from hashlib import sha256
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -41,7 +42,7 @@ def main():
                 shutil.copyfile(p, work/p.name)
         require(checked(["rustc", "--version"], work).startswith("rustc 1.100.0 "), "wrong Rust")
         (work/"receipt.rs").write_bytes((HERE/"receipt-prefix").read_bytes()+body+(HERE/"receipt-suffix").read_bytes())
-        checked(["rustc", "--edition=2024", "receipt.rs", "-o", "native"], work)
+        checked(["rustc", "--edition=2024", "-Dwarnings", "receipt.rs", "-o", "native"], work)
         native = checked(["./native"], work)
         (work/"receipt.log").write_text(native)
         proof=(ROOT/"specs/verus/harness_e2e_keep/e2e_keep.rs").read_text()
@@ -69,7 +70,7 @@ def main():
         require(proof.count(old)==1,"mutation anchor changed")
         (work/"mutant.rs").write_text(proof.replace(old,"let retain = waited;"))
         result=checked([v,"mutant.rs"],work,1,env)
-        require("postcondition not satisfied" in result and "1 errors" in result,result)
+        require("postcondition not satisfied" in result and re.search(r"\b0 verified, 1 errors\b", result), result)
         print("32 exact Rust/Verus receipts, 18 TLC terminal receipts, four controls matched.")
 
 if __name__=="__main__":

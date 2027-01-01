@@ -334,6 +334,15 @@ fn given_invalid_caller_context_when_parsed_then_account_or_partition_cannot_be_
     );
     assert!(identity::caller_identity("123456789012", "arn::iam::123456789012:user/test").is_err());
     assert!(identity::caller_identity("123456789012", "not-an-arn").is_err());
+    assert!(
+        identity::caller_identity(
+            "123456789012",
+            "arn:aws:sts::123456789012:assumed-role/r/session"
+        )
+        .is_ok()
+    );
+    assert!(identity::caller_identity("123456789012", "arn:aws:s3::123456789012:bucket").is_err());
+    assert!(identity::caller_identity("123456789012", "arn:aws:iam::123456789012:").is_err());
     Ok(())
 }
 

@@ -14,7 +14,7 @@ use inventory_windows::{
 };
 
 const PREFIX: &str = r"\\.\pipe\";
-const MAX_NAME_BYTES: usize = 256;
+const MAX_NAME_UNITS: usize = 256;
 const ERROR_ACCESS_DENIED: i32 = 5;
 const ERROR_PIPE_BUSY: i32 = 231;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -27,7 +27,10 @@ pub(crate) fn validate(name: &OsStr) -> Result<()> {
     let leaf = text
         .strip_prefix(PREFIX)
         .ok_or(Error::Invalid(r"named pipe must start with \\.\pipe\"))?;
-    if leaf.is_empty() || text.len() > MAX_NAME_BYTES || leaf.contains(['\\', '\0']) {
+    if leaf.is_empty()
+        || text.encode_utf16().count() > MAX_NAME_UNITS
+        || leaf.contains(['\\', '/', '\0'])
+    {
         return Err(Error::Invalid("named pipe name"));
     }
     Ok(())
@@ -74,7 +77,7 @@ impl Listener {
         let next = create_instance(&self.name, &self.owner, false)?;
         let connected = std::mem::replace(&mut *slot, next);
         drop(slot);
-        if pipe_client_user_sid(&connected)? != self.sid {
+        if pipe_client_user_sid(&connected).map_err(|_| Error::Unauthorized)? != self.sid {
             return Err(Error::Unauthorized);
         }
         Ok(connected)
@@ -112,8 +115,8 @@ pub(crate) async fn connect(name: &OsStr) -> Result<NamedPipeClient> {
     let expected = current_user_sid()?;
     let opened: io::Result<NamedPipeClient> = match tokio::time::timeout(CONNECT_TIMEOUT, async {
         loop {
-            match ClientOptions::new().open(name) {
-                Err(error) if error.raw_os_error() == Some(ERROR_PIPE_BUSY) => {
+            match ClientOptions::new().security_qos_flags(0x10000).open(name) {
+                Err(error) if matches!(error.raw_os_error(), Some(ERROR_PIPE_BUSY | 2)) => {
                     tokio::time::sleep(BUSY_RETRY).await;
                 }
                 result => break result,

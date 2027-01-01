@@ -8,6 +8,11 @@ toolchain = "TRUSTED: Linux runner, native and verifier Rust toolchains, Java ru
 tsv_arithmetic_contracts = "TRUSTED: the upstream usize::saturating_add specifications in Verus vstd and Flux flux_core metadata. Neither lane proves those library specifications."
 
 [tool_pins]
+"verus-rust/bin/rustc" = "4b5fa0c9e8728ad557ac46724cfeee63b8e5849dd3c3e93f9f21ff32967730df"
+"verus-rust/lib/librustc_driver-4f6ebaf8368ebbbd.so" = "c6941304064840a050225a7df1a20e3b062cfeea40d6ce87ab28781bc321c56f"
+"verus-rust/lib/libLLVM-23-rust-1.100.1-stable.so" = "cbcb12bc4569bce1731f4a3b398e9f7c672cf5b6529b10dbdec20ba005463f85"
+"verus-rust/lib/libLLVM.so.23.1-rust-1.100.1-stable" = "7d5cd9f79fcf598d034c8aaac6814505aa2b8c55040871f63a0b6c93584f6ea4"
+"verus-rust/target-libs" = "48d054f02aea458a2de089ecbf7173546ccca93b9dc3fa7bb983a5fe7b3455b4"
 "tlc.jar" = "28db9aefb82351b746c3d87cfab58a9c82ae704ebcc9ee7544b79e68462d6f1b"
 "verus/libverus_builtin.rlib" = "9aad910b04c23de56037d23e1f19aeff5d2fbafbe3849335f3a48a4bc6b4f1e3"
 "verus/libverus_builtin_macros.so" = "9febc6886a6560fb711138f2db8a2a5e4cf428af8f763e4bec0727846b387e8b"

@@ -81,9 +81,13 @@ pub(super) fn outcome_json(
         .iter()
         .map(|row| row.0.iter().map(scalar_json).collect::<Vec<_>>())
         .collect::<Vec<_>>();
+    let id_column = columns
+        .iter()
+        .position(|column| column.name == "resource_id")
+        .or_else(|| columns.iter().position(|column| column.name == "id"));
     let evidence_ids = values
         .iter()
-        .filter_map(|row| row.first().and_then(Value::as_str))
+        .filter_map(|row| row.get(id_column?).and_then(Value::as_str))
         .collect::<Vec<_>>();
     let mut result = json!({
         "status": status,

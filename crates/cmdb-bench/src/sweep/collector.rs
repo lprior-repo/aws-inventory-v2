@@ -43,13 +43,12 @@ pub(crate) async fn sweep_target(
         .stderr(Stdio::from(file))
         .kill_on_drop(true);
     let started = Instant::now();
-    let mut child = command
-        .spawn()
+    let mut child = inventory_harness::e2e::collector::CollectorChild::spawn(&mut command)
         .map_err(|error| format!("start collector: {error}"))?;
     let waited = tokio::select! {
         biased;
         () = cancel.cancelled() => {
-            child.kill().await.map_err(|error| format!("kill cancelled collector: {error}"))?;
+            child.stop().await.map_err(|error| format!("kill cancelled collector: {error}"))?;
             return Err("collector cancelled and reaped".into());
         }
         status = tokio::time::timeout(Duration::from_secs(3600), child.wait()) => status,
@@ -58,7 +57,7 @@ pub(crate) async fn sweep_target(
         Ok(status) => status.map_err(|error| format!("wait for collector: {error}"))?,
         Err(_) => {
             child
-                .kill()
+                .stop()
                 .await
                 .map_err(|error| format!("kill timed-out collector: {error}"))?;
             return Err(format!(

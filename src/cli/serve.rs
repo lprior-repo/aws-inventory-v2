@@ -10,7 +10,7 @@ pub struct ServeArgs {
         hide_env_values = true,
         help = "PostgreSQL inventory database URL: postgres:// or postgresql://"
     )]
-    pub database: String,
+    pub database: super::SecretUrl,
     #[arg(
         long,
         default_value = "catalog/aws-api.catalog",
@@ -19,7 +19,7 @@ pub struct ServeArgs {
     pub catalog: PathBuf,
     #[arg(
         long,
-        help = "AWS profile name to sweep. Omit for the default profile; pass `default` explicitly for the same result. At least one profile is required"
+        help = "Comma-separated AWS profile names to sweep. Omit to use the default profile"
     )]
     pub profile: Option<String>,
     #[arg(
@@ -52,6 +52,7 @@ pub struct ServeArgs {
     #[arg(
         long,
         env = "INVENTORY_SWEEP_IDLE_TIMEOUT_MS",
+        value_parser = clap::value_parser!(u64).range(1..=90_000),
         help = "Idle lifetime for pooled connections in milliseconds (default: 90000)"
     )]
     pub idle_timeout_ms: Option<u64>,

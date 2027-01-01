@@ -4,6 +4,16 @@ use std::{path::PathBuf, str::FromStr};
 #[derive(Clone, PartialEq, Eq)]
 pub struct SecretUrl(String);
 
+pub(crate) fn parse_partition(value: &str) -> anyhow::Result<inventory_fleet_core::Partition> {
+    use inventory_fleet_core::Partition;
+    match value {
+        "aws" => Ok(Partition::Aws),
+        "aws-cn" => Ok(Partition::AwsCn),
+        "aws-us-gov" => Ok(Partition::AwsUsGov),
+        _ => anyhow::bail!("invalid partition"),
+    }
+}
+
 impl SecretUrl {
     pub fn as_str(&self) -> &str {
         &self.0
@@ -26,7 +36,7 @@ impl FromStr for SecretUrl {
     type Err = &'static str;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
-        if value.is_empty() {
+        if value.trim().is_empty() {
             return Err("URL must not be empty");
         }
         Ok(Self(value.to_owned()))

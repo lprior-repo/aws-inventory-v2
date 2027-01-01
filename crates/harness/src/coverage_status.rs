@@ -490,8 +490,12 @@ pub(super) fn publish(
     evidence: &Evidence,
     selection: Selection<'_>,
 ) -> Result<(), HarnessError> {
-    std::fs::write(path, render(plans, evidence, selection)?)?;
-    require_kinds(path, plans)
+    let text = render(plans, evidence, selection)?;
+    crate::files::publish_file(path, |file| {
+        use std::io::Write;
+        file.write_all(text.as_bytes())?;
+        require_kinds(file.path(), plans)
+    })
 }
 
 pub(super) fn publish_strict(

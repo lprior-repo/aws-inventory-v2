@@ -139,6 +139,22 @@ impl DagView {
                 .is_some_and(|hovered| hovered == from || hovered == to)
     }
 
+    pub(super) fn edge_highlighted(&self, from: usize, to: usize, center: Option<usize>) -> bool {
+        self.highlight_pair == Some((from, to))
+            && (center.is_none() || self.selected_edge.is_none())
+    }
+
+    pub(super) fn edge_render_emphasized(
+        &self,
+        from: usize,
+        to: usize,
+        chosen: bool,
+        on_path: bool,
+        highlighted: bool,
+    ) -> bool {
+        chosen || on_path || highlighted || self.edge_selected_or_hovered(from, to)
+    }
+
     fn focus_mix(&self) -> f32 {
         as_f32(self.focus_fade.value)
     }
@@ -158,9 +174,10 @@ impl DagView {
                 continue;
             };
             let (start, end, forward, bend) = self.routed_anchors(edge.source, from, to);
+            let curve = edge_hit::curve(start, end, bend);
             let edge_hit::EdgeCurve {
                 control1, control2, ..
-            } = edge_hit::curve(start, end, bend);
+            } = curve;
             if !bezier_box(start, control1, control2, end).intersects(visible) {
                 continue;
             }
@@ -172,8 +189,7 @@ impl DagView {
                 .node(edge.to)
                 .is_some_and(|node| node.kind() == crate::dag::graph::NodeKind::Tag);
             let chosen = self.selected_edge == Some(slot);
-            let highlighted = self.highlight_pair == Some((edge.from, edge.to))
-                && (center.is_none() || self.selected_edge.is_none());
+            let highlighted = self.edge_highlighted(edge.from, edge.to, center);
             let accent_neighbor = selected_neighbor
                 .or(self.hover)
                 .is_some_and(|node| Some(node) != center && (node == edge.from || node == edge.to));
@@ -192,10 +208,8 @@ impl DagView {
                 style
             };
             let (alpha, on_path) = self.edge_emphasis(edge.from, edge.to);
-            let emphasized = chosen
-                || on_path
-                || highlighted
-                || self.edge_selected_or_hovered(edge.from, edge.to);
+            let emphasized =
+                self.edge_render_emphasized(edge.from, edge.to, chosen, on_path, highlighted);
             let quiet = self.graph.quiet_edges() && !emphasized;
             let glow = if on_path { self.focus_mix() } else { 0.0 };
             let paint = if emphasized || on_path {
@@ -240,29 +254,15 @@ impl DagView {
                 style_width + glow * 0.9
             };
             let next_color = vec4(paint[0], paint[1], paint[2], inner_alpha);
-            let chord = (end - start).length();
-            let complexity = chord + bend.abs() * 0.55;
-            let steps = if self.detailed_cards || center.is_some() {
-                16_u32
-            } else if overview && !emphasized {
-                4_u32
-            } else if overview {
-                8
-            } else if complexity < 260.0 {
-                3
-            } else if complexity < 416.0 {
-                6
-            } else {
-                10
-            };
-            let point_at = |step: u32| {
-                let t = f64::from(step) / f64::from(steps);
-                let u = 1.0 - t;
-                start * (u * u * u)
-                    + control1 * (3.0 * u * u * t)
-                    + control2 * (3.0 * u * t * t)
-                    + end * (t * t * t)
-            };
+            let steps = edge_hit::rendered_steps(
+                (end - start).length(),
+                bend,
+                self.detailed_cards || center.is_some(),
+                overview,
+                emphasized,
+            );
+            let point_at =
+                |step: u32| edge_hit::bezier_point(&curve, f64::from(step) / f64::from(steps));
             self.draw_line.phase = self.flow_phase;
             self.draw_line.flow = if can_flow {
                 self.edge_flow(edge.from, edge.to)

@@ -545,6 +545,49 @@ fn given_a_dot_single_click_on_the_estate_tab_then_it_only_selects() -> TestResu
 }
 
 #[test]
+fn estate_chip_wrappers_follow_visible_services_on_every_page() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    load_estate(&mut app, &mut cx, Estate::default(), None);
+    click(&mut app, &mut cx, ids!(estate_tab));
+    for (_, _, row_id) in super::ESTATE_CHIPS {
+        assert!(!app.ui.widget(&mut cx, row_id).visible());
+    }
+    let nodes: Vec<_> = (0..13)
+        .map(|index| {
+            let mut entry = row(&format!("resource-{index}"));
+            entry.kind = format!("AWS::Service{index:02}::Thing");
+            entry
+        })
+        .collect();
+    load_estate(
+        &mut app,
+        &mut cx,
+        Estate {
+            nodes: nodes.into(),
+            ..Estate::default()
+        },
+        None,
+    );
+    for (_, _, row_id) in super::ESTATE_CHIPS {
+        assert!(app.ui.widget(&mut cx, row_id).visible());
+    }
+    click(&mut app, &mut cx, ids!(estate_service_next));
+    for (index, (chip_id, _, row_id)) in super::ESTATE_CHIPS.iter().enumerate() {
+        assert_eq!(app.ui.widget(&mut cx, row_id).visible(), index == 0);
+        assert_eq!(app.ui.widget(&mut cx, chip_id).visible(), index == 0);
+    }
+    click(&mut app, &mut cx, ids!(estate_service_prev));
+    for (_, _, row_id) in super::ESTATE_CHIPS {
+        assert!(app.ui.widget(&mut cx, row_id).visible());
+    }
+    load_estate(&mut app, &mut cx, Estate::default(), None);
+    for (_, _, row_id) in super::ESTATE_CHIPS {
+        assert!(!app.ui.widget(&mut cx, row_id).visible());
+    }
+    Ok(())
+}
+
+#[test]
 fn given_a_service_chip_when_clicked_then_the_map_scopes_to_it_and_clicking_it_again_clears_it()
 -> TestResult {
     let (mut cx, mut app) = app()?;

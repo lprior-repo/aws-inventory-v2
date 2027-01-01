@@ -142,7 +142,7 @@ async fn library_query(
         cancel,
     )
     .await
-    .map_err(|error| error.to_string())?
+    .map_err(|_| "PostgreSQL read failed".to_owned())?
     .map_err(render::refused_message)?;
     let query =
         crate::query_command::library_query(call.library, call.schema, call.subject, call.question)
@@ -161,9 +161,16 @@ async fn search(
     cancel: CancellationToken,
     connection: &ReadConnectionArgs,
 ) -> Result<Value, String> {
+    let cursor = match arguments.get("next") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(token)) => {
+            Some(inventory_read::Cursor::parse(token).map_err(|_| "invalid search cursor")?)
+        }
+        Some(_) => return Err("invalid search cursor".to_owned()),
+    };
     let spec = parse::parse_search_spec(&arguments);
     let reader = open_reader_cancelled(connection, budget, &cancel).await?;
-    let result = search_reader(&reader, spec, budget, &cancel).await;
+    let result = search_reader(&reader, spec, cursor.as_ref(), budget, &cancel).await;
     reader.close().await;
     result
 }
@@ -171,6 +178,7 @@ async fn search(
 async fn search_reader(
     reader: &Reader,
     spec: QuerySpec,
+    cursor: Option<&inventory_read::Cursor>,
     budget: q09::ToolBudget,
     cancel: &CancellationToken,
 ) -> Result<Value, String> {
@@ -180,9 +188,9 @@ async fn search_reader(
     let query = reader.prepare(spec).map_err(|error| error.to_string())?;
     let page_budget = budget::search_page_budget(budget)?;
     let page = reader
-        .live_page(&query, None, page_budget, cancel)
+        .live_page(&query, cursor, page_budget, cancel)
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|_| "PostgreSQL read failed".to_owned())?;
     if cancel.is_cancelled() {
         return Err(render::cancelled_error());
     }
@@ -195,9 +203,6 @@ async fn history(
     cancel: CancellationToken,
     connection: &ReadConnectionArgs,
 ) -> Result<Value, String> {
-    if parse::has_as_of_ms(&arguments) {
-        return render::unavailable_as_of();
-    }
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|error| error.to_string())?;
@@ -211,7 +216,7 @@ async fn history(
     let result = reader
         .scope_freshness_matching(now_ms, budget.max_rows, &query, &cancel)
         .await
-        .map_err(|error| error.to_string());
+        .map_err(|_| "PostgreSQL read failed".to_owned());
     if cancel.is_cancelled() {
         reader.close().await;
         return Err(render::cancelled_error());
@@ -226,14 +231,28 @@ async fn path(
     cancel: CancellationToken,
     connection: &ReadConnectionArgs,
 ) -> Result<Value, String> {
+    tokio::time::timeout(
+        budget::topology_deadline(budget),
+        path_with_deadline(arguments, budget, cancel, connection),
+    )
+    .await
+    .map_err(|_| "topology deadline exceeded".to_owned())?
+}
+
+async fn path_with_deadline(
+    arguments: Value,
+    budget: q09::ToolBudget,
+    cancel: CancellationToken,
+    connection: &ReadConnectionArgs,
+) -> Result<Value, String> {
     let (from, to) = parse::parse_path_endpoints(&arguments)?;
-    let url = std::env::var(&connection.database_env)
-        .map_err(|_| render::missing_database_env(&connection.database_env))?;
+    let url = parse::non_empty_env(std::env::var(&connection.database_env))
+        .ok_or_else(|| render::missing_database_env(&connection.database_env))?;
     let database = tokio::select! {
         biased;
         () = cancel.cancelled() => return Err(render::cancelled_error()),
         result = inventory_read::pg::Database::open_topology(&url, budget::topology_deadline(budget)) => {
-            result.map_err(|error| error.to_string())?
+            result.map_err(|_| "PostgreSQL read failed".to_owned())?
         }
     };
     if cancel.is_cancelled() {
@@ -248,16 +267,15 @@ async fn path(
         }
         result = database.snapshot() => match result {
             Ok(snapshot) => snapshot,
-            Err(error) => {
+            Err(_) => {
                 database.close().await;
-                return Err(error.to_string());
+                return Err("PostgreSQL read failed".to_owned());
             }
         }
     };
     if cancel.is_cancelled() {
-        let finish = snapshot.finish().await.map_err(|error| error.to_string());
+        let _finished = snapshot.finish().await;
         database.close().await;
-        finish?;
         return Err(render::cancelled_error());
     }
     let outcome = tokio::select! {
@@ -265,10 +283,14 @@ async fn path(
         () = cancel.cancelled() => Err(render::cancelled_error()),
         result = search_path(&mut snapshot, &from, &to, budget, &cancel) => result,
     };
-    let finish = snapshot.finish().await.map_err(|error| error.to_string());
+    let finish = snapshot
+        .finish()
+        .await
+        .map_err(|_| "PostgreSQL read failed".to_owned());
     database.close().await;
+    let value = outcome?;
     finish?;
-    outcome
+    Ok(value)
 }
 
 async fn search_path(
@@ -283,7 +305,7 @@ async fn search_path(
     let exists = !snapshot
         .rows_for_keys(std::slice::from_ref(&from_key))
         .await
-        .map_err(|error| error.to_string())?
+        .map_err(|_| "PostgreSQL read failed".to_owned())?
         .is_empty();
     if from_key == to_key {
         return Ok(render::same_node_path_response(from, exists));
@@ -313,7 +335,7 @@ async fn walk_path(
             if snapshot
                 .rows_for_keys(std::slice::from_ref(&node))
                 .await
-                .map_err(|error| error.to_string())?
+                .map_err(|_| "PostgreSQL read failed".to_owned())?
                 .is_empty()
             {
                 return Ok(render::empty_path_response("incomplete"));
@@ -345,7 +367,10 @@ async fn expand_path_frontier(
                 return Err(render::cancelled_error());
             }
             if let Some(found) = search.expand_slot(*index, slot, &pages, &mut expansion)? {
-                return Ok(Some((found, expansion.incomplete)));
+                return Ok(Some((
+                    found,
+                    search.is_incomplete() || expansion.incomplete,
+                )));
             }
         }
     }
@@ -365,7 +390,7 @@ async fn read_frontier(
     let result = snapshot
         .edge_frontier(nodes, MAX_FRONTIER_EDGES, direction)
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|_| "PostgreSQL read failed".to_owned())?;
     if cancel.is_cancelled() {
         return Err(render::cancelled_error());
     }
@@ -393,11 +418,11 @@ async fn open_reader(
     connection: &ReadConnectionArgs,
     budget: q09::ToolBudget,
 ) -> Result<Reader, String> {
-    let url = std::env::var(&connection.database_env)
-        .map_err(|_| render::missing_database_env(&connection.database_env))?;
+    let url = parse::non_empty_env(std::env::var(&connection.database_env))
+        .ok_or_else(|| render::missing_database_env(&connection.database_env))?;
     Reader::open(&url, budget::reader_options(connection, budget))
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|_| "PostgreSQL read failed".to_owned())
 }
 
 #[cfg(test)]

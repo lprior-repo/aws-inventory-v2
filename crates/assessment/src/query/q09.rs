@@ -11,7 +11,7 @@ pub use decision::{
     MAX_NAMED_QUERY_DEADLINE_MS, MAX_NAMED_QUERY_ROWS, MAX_PATH_BYTES, MAX_PATH_DEADLINE_MS,
     MAX_PATH_ROWS, MAX_SEARCH_BYTES, MAX_SEARCH_DEADLINE_MS, MAX_SEARCH_ROWS,
 };
-pub use stdio::{McpError, decode_request_frame, serve_stdio};
+pub use stdio::{McpError, McpFrameError, decode_request_frame, serve_stdio};
 
 pub const MAX_REQUEST_FRAME_BYTES: usize = 1_048_576;
 pub const MAX_RESPONSE_BYTES: usize = decision::MAX_RESPONSE_BYTES;

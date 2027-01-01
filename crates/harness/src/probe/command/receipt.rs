@@ -18,8 +18,17 @@ pub(super) async fn publish(
                 source,
             })?;
             let staged = stage(&report, &text)?;
-            write(&path, &contents).map_err(|source| ProbeError::Receipt { path, source })?;
-            staged.persist(&report).map_err(|error| error.error)?;
+            let receipt = write(&path, &contents).map_err(|source| ProbeError::Receipt {
+                path: path.clone(),
+                source,
+            })?;
+            if let Err(error) = staged.persist(&report) {
+                let owned = same_file::Handle::from_file(receipt)?;
+                if same_file::Handle::from_path(&path).is_ok_and(|current| current == owned) {
+                    std::fs::remove_file(&path)?;
+                }
+                return Err(error.error.into());
+            }
             print!("{contents}");
         } else {
             stage(&report, &text)?
@@ -56,12 +65,12 @@ fn stage(path: &Path, contents: &str) -> io::Result<tempfile::NamedTempFile> {
         .unwrap_or_else(|| Path::new("."));
     let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
     temporary.write_all(contents.as_bytes())?;
+    temporary.as_file().sync_all()?;
     Ok(temporary)
 }
 
-fn write(path: &Path, contents: &str) -> io::Result<()> {
+fn write(path: &Path, contents: &str) -> io::Result<std::fs::File> {
     stage(path, contents)?
         .persist_noclobber(path)
-        .map_err(|error| error.error)?;
-    Ok(())
+        .map_err(|error| error.error)
 }

@@ -1,10 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-root="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$root"
+root="$(cd -- "$(dirname -- "$0")/.." && pwd)"
+cd -- "$root"
+for path in "$@"; do
+    if [[ $path == --bounded && $# == 1 ]]; then
+        break
+    fi
+    if [[ $path == -* || ( ! -d $path && ! -f $path ) ]]; then
+        echo "Usage: $0 [--bounded | PATH ...]" >&2
+        exit 2
+    fi
+done
 if [[ -n ${TLA2TOOLS_JAR:-} ]]; then
-    jar=$(realpath -e "$TLA2TOOLS_JAR")
+    jar=$(realpath -e -- "$TLA2TOOLS_JAR")
     run_tlc=(java -cp "$jar" tlc2.TLC)
 else
     command -v tlc >/dev/null || { echo "verify-tla: tlc not on PATH" >&2; exit 2; }
@@ -74,7 +83,7 @@ paths=$(find "$@" -maxdepth 1 -type f -name '*.cfg' | LC_ALL=C sort -u)
 
 failed=0
 while IFS= read -r cfg; do
-    dir=$(dirname "$cfg")
+    dir=$(dirname -- "$cfg")
     base=$(basename "$cfg" .cfg)
     key="${dir##*/}/$base.cfg"
     if ! module=$(module_for "$dir" "$base") || [[ ! -f "$dir/$module.tla" ]]; then

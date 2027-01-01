@@ -153,18 +153,8 @@ fn cleanup_restore_replacement(
     name: &CStr,
     quarantine: &CStr,
 ) -> Result<(), HarnessError> {
-    match rustix::fs::statat(fd, name, rustix::fs::AtFlags::SYMLINK_NOFOLLOW) {
-        Ok(_) => {
-            rustix::fs::renameat_with(fd, quarantine, fd, name, rustix::fs::RenameFlags::EXCHANGE)
-                .map_err(std::io::Error::from)?;
-            rustix::fs::unlinkat(fd, quarantine, rustix::fs::AtFlags::empty())
-                .map_err(std::io::Error::from)?;
-        }
-        Err(error) if error == rustix::io::Errno::NOENT => {
-            rustix::fs::renameat(fd, quarantine, fd, name).map_err(std::io::Error::from)?;
-        }
-        Err(error) => return Err(std::io::Error::from(error).into()),
-    }
+    rustix::fs::renameat_with(fd, quarantine, fd, name, rustix::fs::RenameFlags::NOREPLACE)
+        .map_err(std::io::Error::from)?;
     Ok(())
 }
 

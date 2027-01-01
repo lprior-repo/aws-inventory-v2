@@ -327,6 +327,7 @@ impl PooledConn {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct DialPermit {
+    _reservation: Arc<()>,
     origin: OriginKey,
 }
 
@@ -359,15 +360,18 @@ struct OriginSlot {
     h2_conn: Option<PooledConn>,
     h1_idle: VecDeque<PooledConn>,
     h1_checked_out: usize,
-    in_flight_dials: usize,
+    reservations: Arc<()>,
 }
 
 impl OriginSlot {
+    fn in_flight_dials(&self) -> usize {
+        Arc::strong_count(&self.reservations).saturating_sub(1)
+    }
     fn total_h1_slots(&self) -> usize {
         self.h1_idle
             .len()
             .saturating_add(self.h1_checked_out)
-            .saturating_add(self.in_flight_dials)
+            .saturating_add(self.in_flight_dials())
     }
 }
 
@@ -428,9 +432,9 @@ impl OriginPool {
         }
 
         if slot.protocol == Some(WireProtocol::Http2) {
-            if slot.in_flight_dials == 0 {
-                slot.in_flight_dials = 1;
+            if slot.in_flight_dials() == 0 {
                 return CheckoutResult::NeedDial(DialPermit {
+                    _reservation: Arc::clone(&slot.reservations),
                     origin: origin.clone(),
                 });
             }
@@ -445,9 +449,9 @@ impl OriginPool {
         }
 
         if slot.protocol.is_none() {
-            if slot.in_flight_dials == 0 {
-                slot.in_flight_dials = 1;
+            if slot.in_flight_dials() == 0 {
                 return CheckoutResult::NeedDial(DialPermit {
+                    _reservation: Arc::clone(&slot.reservations),
                     origin: origin.clone(),
                 });
             }
@@ -455,8 +459,8 @@ impl OriginPool {
         }
 
         if slot.total_h1_slots() < h1_cap {
-            slot.in_flight_dials = slot.in_flight_dials.saturating_add(1);
             CheckoutResult::NeedDial(DialPermit {
+                _reservation: Arc::clone(&slot.reservations),
                 origin: origin.clone(),
             })
         } else {
@@ -474,7 +478,6 @@ impl OriginPool {
         self.next_conn_id = self.next_conn_id.saturating_add(1);
 
         let slot = self.origins.entry(origin.clone()).or_default();
-        slot.in_flight_dials = slot.in_flight_dials.saturating_sub(1);
         slot.protocol = Some(protocol);
 
         match protocol {
@@ -492,9 +495,7 @@ impl OriginPool {
     }
 
     pub fn release_dial_permit(&mut self, permit: DialPermit) {
-        if let Some(slot) = self.origins.get_mut(&permit.origin) {
-            slot.in_flight_dials = slot.in_flight_dials.saturating_sub(1);
-        }
+        drop(permit);
     }
 
     pub fn checkin_h1(&mut self, mut conn: PooledConn) {
@@ -524,7 +525,7 @@ impl OriginPool {
                 h2_active: slot.h2_conn.is_some(),
                 h1_idle: slot.h1_idle.len(),
                 h1_checked_out: slot.h1_checked_out,
-                in_flight_dials: slot.in_flight_dials,
+                in_flight_dials: slot.in_flight_dials(),
             },
             None => OriginStats::default(),
         }
@@ -545,6 +546,20 @@ mod tests {
         let gate = Arc::new(DialGate::new());
         let tls = Arc::new(TlsConfig::new(&uring_net::tls::TlsConfigOptions::default()).unwrap());
         OriginPool::new(gate, tls)
+    }
+
+    #[test]
+    fn dropped_dial_frees_capacity() {
+        let mut pool = test_pool();
+        let origin = OriginKey::https("ec2.us-east-1.amazonaws.com", 443);
+        let first = pool.checkout(&origin);
+        assert!(matches!(first, CheckoutResult::NeedDial(_)));
+        assert!(matches!(pool.checkout(&origin), CheckoutResult::AtCapacity));
+        drop(first);
+        assert!(matches!(
+            pool.checkout(&origin),
+            CheckoutResult::NeedDial(_)
+        ));
     }
 
     #[test]

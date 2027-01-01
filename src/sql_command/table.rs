@@ -11,6 +11,13 @@ thread_local! {
 }
 
 pub(crate) fn render(result: &SqlResult, max_bytes: usize) -> anyhow::Result<String> {
+    anyhow::ensure!(
+        result
+            .rows
+            .iter()
+            .all(|row| row.len() == result.columns.len()),
+        "SQL row width does not match column count"
+    );
     let mut remaining = max_bytes;
     let headers = result
         .columns

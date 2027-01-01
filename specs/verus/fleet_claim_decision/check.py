@@ -3,6 +3,11 @@ from collections import Counter
 from hashlib import sha256
 from itertools import product
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import pinned_inputs as pins
+
 import os
 import json
 import re
@@ -23,8 +28,8 @@ def require(ok, detail):
         raise RuntimeError(detail)
 
 
-def run(cwd, command, expected=0):
-    result = subprocess.run(command, cwd=cwd, text=True, stdout=subprocess.PIPE,
+def run(cwd, command, expected=0, env=None):
+    result = subprocess.run(command, cwd=cwd, env=env, text=True, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, timeout=120, check=False)
     require(result.returncode == expected,
             f"{command[0]} exited {result.returncode}, expected {expected}\n{result.stdout}")
@@ -51,7 +56,8 @@ def production():
 def install(cwd, native, tla, proof):
     for file in ("oracle.rs", MODULE + ".cfg"):
         shutil.copyfile(HERE / file, cwd / file)
-    path = json.dumps(str(SOURCE.with_name("lease_expiry.rs")), ensure_ascii=False)
+    (cwd / "lease_expiry.rs").write_bytes(pins.verified_bytes(SOURCE.with_name("lease_expiry.rs"), "3b0d91ae73d66186249111c46f650643a9fd4458ec2f0d35d9c02f92f29f8640"))
+    path = json.dumps(str(cwd / "lease_expiry.rs"), ensure_ascii=False)
     oracle = (cwd / "oracle.rs").read_text()
     (cwd / "oracle.rs").write_text(
         f'#[path = {path}]\nmod lease_expiry;\nuse lease_expiry::lease_is_live;\n' + oracle)
@@ -91,7 +97,7 @@ def native(cwd):
 
 def verus(cwd, expected=0):
     args = [] if expected else ["--compile"]
-    result = run(cwd, [os.environ["VERUS_BIN"], *args, "claim_verus.rs"], expected)
+    result = run(cwd, [os.environ["VERUS_BIN"], *args, "claim_verus.rs"], expected, env=pins.verus_env(os.environ["VERUS_BIN"]))
     if expected:
         require("postcondition not satisfied" in result and "0 verified, 1 errors" in result, result)
         return None
@@ -100,6 +106,9 @@ def verus(cwd, expected=0):
 
 
 def main():
+    pins.native_pin()
+    pins.check_jar(os.environ["TLA2TOOLS_JAR"])
+    os.environ["VERUS_BIN"] = str(Path(os.environ["VERUS_BIN"]).resolve(strict=True))
     exact = production()
     model = (HERE / (MODULE + ".tla")).read_text()
     proof = (HERE / "claim_verus.rs").read_text()

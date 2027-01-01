@@ -21,10 +21,10 @@ mod cloudformation_ingest;
 mod declarations;
 #[path = "iac/preview.rs"]
 mod preview;
-#[path = "iac/terraform.rs"]
-mod terraform;
 #[path = "iac/pulumi_ingest.rs"]
 mod pulumi_ingest;
+#[path = "iac/terraform.rs"]
+mod terraform;
 
 const STACK_REGION: &str = "us-east-1";
 const FIRST_STACK_ID: &str = "arn:aws:cloudformation:us-east-1:111122223333:stack/worker/first";

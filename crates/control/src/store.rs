@@ -142,7 +142,7 @@ impl ControlStore {
         let schema_initialized = async {
 
             let installed: bool = sqlx::query_scalar(
-                "SELECT to_regclass('inventory.fleet_control_event_service') IS NOT NULL",
+                "SELECT to_regclass('inventory.fleet_control_services') IS NOT NULL AND to_regclass('inventory.fleet_control_jobs') IS NOT NULL AND to_regclass('inventory.fleet_control_events') IS NOT NULL AND to_regclass('inventory.fleet_control_event_service') IS NOT NULL",
             )
             .fetch_one(&mut *lock_connection)
             .await?;
@@ -151,18 +151,20 @@ impl ControlStore {
                 sqlx::raw_sql(include_str!("store/schema.sql"))
                     .execute(&mut *tx)
                     .await?;
-            } else {
-                sqlx::raw_sql(
-                    "ALTER TABLE inventory.fleet_control_jobs ADD COLUMN IF NOT EXISTS report_format smallint NOT NULL DEFAULT 1",
-                )
-                .execute(&mut *tx)
-                .await?;
-                sqlx::raw_sql(
-                    "DO $control_report_format$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fleet_control_jobs_report_format' AND conrelid = 'inventory.fleet_control_jobs'::regclass) THEN ALTER TABLE inventory.fleet_control_jobs ADD CONSTRAINT fleet_control_jobs_report_format CHECK (report_format IN (1,2)); END IF; END $control_report_format$;",
-                )
-                .execute(&mut *tx)
-                .await?;
             }
+            sqlx::raw_sql(
+                "ALTER TABLE inventory.fleet_control_jobs ADD COLUMN IF NOT EXISTS report_format smallint NOT NULL DEFAULT 1",
+            )
+            .execute(&mut *tx)
+            .await?;
+            sqlx::raw_sql(
+                "DO $control_report_format$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fleet_control_jobs_report_format' AND conrelid = 'inventory.fleet_control_jobs'::regclass) THEN ALTER TABLE inventory.fleet_control_jobs ADD CONSTRAINT fleet_control_jobs_report_format CHECK (report_format IN (1,2)); END IF; END $control_report_format$;",
+            )
+            .execute(&mut *tx)
+            .await?;
+            sqlx::raw_sql(include_str!("store/job_constraints.sql"))
+                .execute(&mut *tx)
+                .await?;
             sqlx::query("INSERT INTO inventory.fleet_control_services(name,contract) VALUES($1,$2) ON CONFLICT(name) DO NOTHING")
                 .bind(self.name.as_str()).bind(self.contract.bytes().as_slice()).execute(&mut *tx).await?;
             let found: Vec<u8> = sqlx::query_scalar(

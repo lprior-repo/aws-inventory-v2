@@ -58,7 +58,7 @@ pub fn compress_session_token_enabled() -> bool {
                 || v.eq_ignore_ascii_case("no")
                 || v.eq_ignore_ascii_case("off"))
         }
-        Err(_) => true,
+        Err(_) => false,
     })
 }
 
@@ -1768,7 +1768,8 @@ impl H2Connection {
             FrameType::Headers => self.handle_headers(hdr, payload, events),
             FrameType::Continuation => self.handle_continuation(hdr, payload, events),
             FrameType::Data => self.handle_data(hdr, payload, events),
-            FrameType::Priority | FrameType::PushPromise | FrameType::Unknown(_) => Ok(()),
+            FrameType::PushPromise => Err(H2Error::MalformedFrame("server push disabled")),
+            FrameType::Priority | FrameType::Unknown(_) => Ok(()),
         }
     }
 
@@ -1792,7 +1793,8 @@ impl H2Connection {
             match id {
                 SETTINGS_HEADER_TABLE_SIZE => {
                     self.remote_settings.header_table_size = val;
-                    self.hpack_encoder.set_max_table_size(val as usize);
+                    self.hpack_encoder
+                        .set_max_table_size((val as usize).min(DEFAULT_HEADER_TABLE_SIZE));
                 }
                 SETTINGS_ENABLE_PUSH => {
                     self.remote_settings.enable_push = val != 0;
@@ -2051,7 +2053,22 @@ impl H2Connection {
             .ok_or(H2Error::MalformedFrame("DATA slice out of bounds"))?;
         let data_len = data.len();
 
-        let flow_consumed = payload.len() as i32;
+        let flow_consumed =
+            i32::try_from(payload.len()).map_err(|_| H2Error::FlowControlOverflow)?;
+        let stream = self
+            .streams
+            .get_mut(&hdr.stream_id)
+            .ok_or(H2Error::StreamClosed(hdr.stream_id))?;
+        if !matches!(
+            stream.state,
+            StreamState::Open | StreamState::HalfClosedLocal
+        ) {
+            return Err(H2Error::StreamClosed(hdr.stream_id));
+        }
+        if flow_consumed > self.recv_window || flow_consumed > stream.recv_window {
+            return Err(H2Error::FlowControlOverflow);
+        }
+        stream.recv_window = stream.recv_window.saturating_sub(flow_consumed);
         self.recv_window = self.recv_window.saturating_sub(flow_consumed);
         let half_target = (TARGET_RECV_WINDOW / 2) as i32;
         if self.recv_window < half_target {
@@ -2091,7 +2108,6 @@ impl H2Connection {
                 stream.state = StreamState::Closed;
                 events.push(H2Event::StreamComplete(hdr.stream_id));
             } else {
-                stream.recv_window = stream.recv_window.saturating_sub(flow_consumed);
                 if stream.recv_window < half_target {
                     let replenish = (TARGET_RECV_WINDOW as i32).saturating_sub(stream.recv_window);
                     if replenish > 0 {
@@ -2120,6 +2136,28 @@ impl H2Connection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn data_cannot_overdraw_either_window() {
+        let mut conn = H2Connection::new();
+        for (connection, stream) in [(1, 2), (2, 1)] {
+            conn.recv_window = connection;
+            conn.streams.insert(1, H2Stream::new(1, 100, stream));
+            let hdr = FrameHeader {
+                length: 2,
+                frame_type: FrameType::Data,
+                flags: FLAG_END_STREAM,
+                stream_id: 1,
+            };
+            let before = conn.send_buf.len();
+            assert!(matches!(
+                conn.handle_data(hdr, b"xx", &mut Vec::new()),
+                Err(H2Error::FlowControlOverflow)
+            ));
+            assert_eq!(conn.recv_window, connection);
+            assert_eq!(conn.send_buf.len(), before);
+        }
+    }
 
     #[test]
     fn hpack_indexes_session_token_across_reused_connection() {

@@ -202,8 +202,8 @@ fn oracle_kinds(text: &str) -> Result<BTreeSet<String>, HarnessError> {
 
 pub(super) fn bounded(path: &Path, limit: u64) -> Result<Vec<u8>, HarnessError> {
     let converted_limit = usize::try_from(limit).map_err(message)?;
-    crate::files::read_limited(std::fs::File::open(path)?, converted_limit).map_err(|error| {
-        match error {
+    crate::files::read_limited(crate::files::regular_input(path)?, converted_limit).map_err(
+        |error| match error {
             crate::files::ReadError::Io(io_error) => HarnessError::Io(io_error),
             crate::files::ReadError::TooLarge => {
                 HarnessError::invalid("Cloud Control input byte bound exceeded")
@@ -211,8 +211,8 @@ pub(super) fn bounded(path: &Path, limit: u64) -> Result<Vec<u8>, HarnessError> 
             crate::files::ReadError::InvalidBudget => {
                 HarnessError::invalid("Cloud Control input byte bound is not representable")
             }
-        }
-    })
+        },
+    )
 }
 
 fn message(error: impl std::fmt::Display) -> HarnessError {

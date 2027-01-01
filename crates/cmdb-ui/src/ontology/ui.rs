@@ -241,12 +241,14 @@ pub(crate) fn centered_schema(
             .map_or_else(
                 || node_label(node, details.get(&node.kind).copied().unwrap_or_default()),
                 |members| {
-                    format!(
-                        "{}
-{} of {} linked",
-                        friendly_kind(&node.kind),
-                        count(members.len()),
-                        count(node.resources)
+                    with_counts(
+                        format!(
+                            "{}\n{} of {} linked",
+                            friendly_kind(&node.kind),
+                            count(members.len()),
+                            count(node.resources)
+                        ),
+                        details.get(&node.kind).copied().unwrap_or_default(),
                     )
                 },
             );
@@ -311,14 +313,23 @@ pub(crate) fn link_caption(relation: &str) -> String {
     }
 }
 
+pub(crate) fn with_counts(mut text: String, details: KindDetails) -> String {
+    for (total, label) in [
+        (details.metadata, "Metadata"),
+        (details.unclassified, "Unclassified"),
+        (details.unreadable, "Unreadable"),
+        (details.hidden, "Hidden"),
+    ] {
+        if total > 0 {
+            text.push_str(&format!(" · {label}: {}", count(total)));
+        }
+    }
+    text
+}
+
 fn node_label(node: &KindNode, details: KindDetails) -> String {
     let caption = if node.resources > 0 {
-        let mut text = member_count(node);
-        if details.metadata > 0 {
-            text.push_str(" · Metadata: ");
-            text.push_str(&count(details.metadata));
-        }
-        text
+        with_counts(member_count(node), details)
     } else if details.metadata > 0 {
         format!("Metadata · {}", count(details.metadata))
     } else if details.unclassified > 0 {

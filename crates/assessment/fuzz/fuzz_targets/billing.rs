@@ -4,10 +4,6 @@
 use inventory_assessment::finance::cur_line::{
     CurField, CurParseError, MAX_AMOUNT_BYTES, MAX_IDENTITY_BYTES, RawCurLine, parse_cur_line,
 };
-use inventory_assessment::finance::cur2_adapter::{
-    Cur2AdapterError, Cur2ExportRow, MAX_CUR2_AMOUNT_BYTES,
-    adapt_cur2_rows,
-};
 use inventory_assessment::prices::p01::{
     DecimalScaled, MAX_DECIMAL_BYTES, Money, PriceDate, PriceError, Rate, Unit, UsageQuantity,
     add_money, parse_decimal, price_quantity,
@@ -209,7 +205,7 @@ fuzz_target!(|input: &str| {
     if let Some(fields) = input.strip_prefix("CUR\0") {
         let mut fields = fields.splitn(9, '\0');
         let payer_account = fields.next().map_or("", |field| field);
-        let usage_account = fields.next().map_or("", |field| field);
+        let usage_account = fields.next();
         let region = fields.next().map_or("", |field| field);
         let service = fields.next().map_or("", |field| field);
         let usage = fields.next().map_or("", |field| field);

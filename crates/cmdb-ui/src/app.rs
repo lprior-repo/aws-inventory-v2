@@ -621,6 +621,11 @@ impl App {
                 // A new classification replaces the one behind the cached type map.
                 self.ontology.requested = false;
                 self.ontology.refresh_pending = false;
+                self.ontology.model = None;
+                self.ontology.details.clear();
+                self.ontology.directory = None;
+                self.ontology.samples.clear();
+                self.ontology.prune_selection();
             }
         }
         if self.view_mode == ViewMode::Estate {

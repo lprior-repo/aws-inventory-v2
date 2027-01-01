@@ -48,7 +48,7 @@ fn serve_cli_requires_database() {
 #[test]
 fn serve_cli_debug_output_redacts_the_database_url() -> anyhow::Result<()> {
     let args = serve_args(&[])?;
-    assert_eq!(args.database, DATABASE);
+    assert!(args.database.as_str() == DATABASE);
     let rendered = format!("{args:?}");
     assert!(!rendered.contains(DATABASE), "Debug leaked: {rendered}");
     assert!(rendered.contains("<redacted>"));
@@ -56,27 +56,15 @@ fn serve_cli_debug_output_redacts_the_database_url() -> anyhow::Result<()> {
 }
 
 #[cfg(feature = "sweep")]
-#[tokio::test]
-async fn given_zero_idle_timeout_when_serve_starts_then_it_fails_before_opening_the_store()
--> anyhow::Result<()> {
-    let args = serve_args(&[
-        "--catalog",
-        "missing.catalog",
-        "--idle-timeout-ms",
-        "0",
-        "--pool-idle-per-host",
-        "1",
-    ])?;
-
-    let result = crate::serve_command::run(args).await;
-    assert_eq!(
-        result.err().map(|error| error.to_string()).as_deref(),
-        Some(
-            "invalid sweep configuration: --idle-timeout-ms (INVENTORY_SWEEP_IDLE_TIMEOUT_MS) \
-             was 0; allowed range is 1..=90000 ms"
-        )
-    );
-    Ok(())
+#[test]
+fn serve_rejects_idle_timeouts_outside_the_supported_range() {
+    for value in ["0", "90001"] {
+        let error = serve_args(&["--idle-timeout-ms", value]).err();
+        assert!(error.is_some_and(|e| e.to_string().contains("--idle-timeout-ms")));
+    }
+    for value in ["1", "90000"] {
+        assert!(serve_args(&["--idle-timeout-ms", value]).is_ok());
+    }
 }
 
 #[cfg(feature = "sweep")]

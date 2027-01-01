@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import json
 import tomllib
 
 HERE = Path(__file__).resolve().parent
@@ -66,17 +67,23 @@ def lock_ids(path, *, strict=False):
 
 
 def setup_native(work, env):
-    manifest = (ROOT / "Cargo.toml").read_text()
-    package = re.search(r'(?ms)^\[workspace.package\]\n.*?(?=^\[)', manifest)
-    require(package is not None, "cannot locate workspace package table")
-    deps = []
+    workspace = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]
+
+    def encode(value):
+        if isinstance(value, dict):
+            return "{ " + ", ".join(f"{json.dumps(k)} = {encode(v)}" for k, v in value.items()) + " }"
+        if isinstance(value, list):
+            return "[" + ", ".join(map(encode, value)) + "]"
+        return json.dumps(value, ensure_ascii=False)
+
+    lines = ['[workspace]', 'members=["core"]', 'resolver="3"', '[workspace.package]']
+    lines.extend(f"{json.dumps(k)} = {encode(v)}" for k, v in workspace["package"].items())
+    lines.append("[workspace.dependencies]")
     for name in ("serde_json", "thiserror", "minicbor", "blake3", "sha2", "proptest"):
-        decl = re.search(rf"(?m)^{name} = .+$", manifest)
-        require(decl is not None, f"cannot locate workspace dependency {name}")
-        deps.append(decl.group())
-    (work / "Cargo.toml").write_text('[workspace]\nmembers=["core"]\nresolver="3"\n'
-        + package.group() + "\n[workspace.dependencies]\n" + "\n".join(deps)
-        + '\n[workspace.lints.rust]\nunsafe_code="forbid"\n')
+        require(name in workspace["dependencies"], f"cannot locate workspace dependency {name}")
+        lines.append(f"{name} = {encode(workspace['dependencies'][name])}")
+    lines.extend(['[workspace.lints.rust]', 'unsafe_code="forbid"'])
+    (work / "Cargo.toml").write_text("\n".join(lines) + "\n")
     shutil.copytree(ROOT / "crates/core", work / "core")
     shutil.copyfile(ROOT / "Cargo.lock", work / "Cargo.lock")
     tests = work / "core/src/catalog/tests"
@@ -99,7 +106,7 @@ def main():
     check_sha(verus, "e3ae645e2621ca57ad29425dbd440fde8ea6e9616b051daf8d08951849530cb8")
     check_sha(verus.with_name("rust_verify"), "b98bc7e0cc83d8e4586dd16698966779d66b8a8db39a72d9976b888477d25900")
     verus_home = os.environ.get("VERUS_RUSTUP_HOME")
-    require(verus_home, "set VERUS_RUSTUP_HOME to the isolated Rust 1.100.1 toolchain home")
+    require(verus_home and Path(verus_home).is_absolute() and Path(verus_home).is_dir(), "set VERUS_RUSTUP_HOME to the isolated Rust 1.100.1 toolchain home")
     env = dict(os.environ, CARGO_BUILD_JOBS="1", CARGO_INCREMENTAL="0", CARGO_PROFILE_DEV_DEBUG="0")
     require(run(["rustc", "--version"], ROOT, env=env).startswith("rustc 1.100.0 "), "native Rust 1.100.0 required")
     venv = dict(os.environ, RUSTUP_HOME=verus_home, RUSTUP_TOOLCHAIN="1.100.1")
@@ -140,7 +147,7 @@ def main():
         old = "    if bad_e { return 5; }\n"
         entry = "    if e == 2 { return 1; }"
         require(src.count(old) == src.count(entry) == 1, "Verus mutation site drift")
-        (work / "early_wire_verus.rs").write_text(src.replace(old, "").replace(entry, old + entry))
+        (work / "early_wire_verus.rs").write_text(src.replace(old, "", 1).replace(entry, old + entry, 1))
         bad = run([verus, "early_wire_verus.rs"], work, wanted=1, env=venv)
         require("postcondition not satisfied" in bad and "0 verified, 1 errors" in bad,
                 "wrong Verus negative")

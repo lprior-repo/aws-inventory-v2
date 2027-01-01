@@ -360,6 +360,15 @@ mod tests {
     };
 
     #[test]
+    fn oversized_escape_cannot_stall_wrapping() {
+        let token = format!("\\u{{{}}}", "0".repeat(128));
+        assert!(matches!(
+            super::push_long_word(&mut Vec::new(), &mut String::new(), &token),
+            Err(super::PdfError::InvalidDocument)
+        ));
+    }
+
+    #[test]
     fn adjacent_literal_and_generated_space_markers_remain_distinct() -> Result<(), PdfError> {
         let mut lines = Vec::new();
         super::push_appendix_line(&mut lines, r"A\u{0020}   \u{0020}B")?;

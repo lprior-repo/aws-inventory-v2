@@ -76,7 +76,7 @@ fn given_real_unit_create_operation_when_request_identity_prepared_then_output_p
             "arn:{partition}:kms:{region}:{account}:{value}",
         )),
     };
-    let identity = identity::prepare(catalog, operation, &source)?;
+    let identity = identity::prepare(operation, &source)?;
     assert!(
         matches!(identity, PreparedIdentity::Request { input_field, template: Some(_) } if input_field.len() == 1)
     );
@@ -84,7 +84,7 @@ fn given_real_unit_create_operation_when_request_identity_prepared_then_output_p
         input_field: FieldPath::new(&["Missing"])?,
         template: None,
     };
-    assert!(identity::prepare(catalog, operation, &invalid).is_err());
+    assert!(identity::prepare(operation, &invalid).is_err());
     Ok(())
 }
 
@@ -98,7 +98,7 @@ fn given_nontext_modeled_request_identity_when_prepared_then_mutation_is_rejecte
         input_field: FieldPath::new(&["Attributes"])?,
         template: None,
     };
-    assert!(identity::prepare(catalog, operation, &source).is_err());
+    assert!(identity::prepare(operation, &source).is_err());
     Ok(())
 }
 
@@ -114,7 +114,7 @@ fn given_unpaginated_list_models_when_prepared_then_only_token_free_output_is_ac
         member: FieldPath::new(&["DataSetId"])?,
         count: 9,
     };
-    let rejection = identity::prepare(catalog, suspected, &list)
+    let rejection = identity::prepare(suspected, &list)
         .err()
         .ok_or("unmodeled paginator accepted")?;
     assert_eq!(
@@ -130,7 +130,7 @@ fn given_unpaginated_list_models_when_prepared_then_only_token_free_output_is_ac
         count: 1,
     };
     assert!(matches!(
-        identity::prepare(catalog, token_free, &next_list)?,
+        identity::prepare(token_free, &next_list)?,
         PreparedIdentity::ResponseList {
             token: None,
             count: 1,

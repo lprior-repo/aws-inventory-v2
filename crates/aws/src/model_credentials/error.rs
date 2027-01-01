@@ -149,7 +149,9 @@ pub(super) enum Failure {
 impl Failure {
     pub(super) fn capture(error: &CredentialError) -> Self {
         match error {
-            CredentialError::Provider(_) if error.sts_throttled() => Self::Throttled,
+            CredentialError::Provider(_) if error.is_retryable() && error.sts_throttled() => {
+                Self::Throttled
+            }
             CredentialError::Provider(_) => Self::Provider {
                 retryable: error.is_retryable(),
             },

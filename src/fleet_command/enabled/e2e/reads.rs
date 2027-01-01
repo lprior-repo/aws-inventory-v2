@@ -14,11 +14,12 @@ use super::{
 
 pub(super) async fn analyze(prepared: &Prepared, cancel: &CancellationToken) -> Result<()> {
     let mut connection = cancellable(cancel, async {
-        Ok(tokio::time::timeout(
+        tokio::time::timeout(
             prepared.reader.acquire_timeout,
             PgConnection::connect(&prepared.database_url),
         )
-        .await??)
+        .await?
+        .map_err(|_| anyhow::anyhow!("PostgreSQL statistics connection failed"))
     })
     .await?;
     let deadline = prepared

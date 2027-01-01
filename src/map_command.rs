@@ -24,8 +24,7 @@ async fn draw(options: MapArgs) -> Result<String> {
             let read = read_scope(&mut snapshot, &filter, usize::from(options.max_resources)).await;
             let finish = snapshot.finish().await;
             database.close().await;
-            finish?;
-            read?
+            crate::command_output::settle(read, finish.map_err(Into::into))?
         }
         Err(error) => {
             database.close().await;

@@ -229,6 +229,9 @@ pub(crate) fn build_capture(
 pub(crate) fn read_refusal(error: &NativeReadError) -> Option<Reason> {
     match error {
         NativeReadError::SnapshotExpired => Some(Reason::SnapshotExpired),
+        NativeReadError::Sql(_) | NativeReadError::View(inventory_read::StoreError::Sql(_)) => {
+            Some(Reason::DbUnavailable)
+        }
         NativeReadError::ResourceBudget => Some(Reason::TooLarge),
         _ => None,
     }
@@ -254,10 +257,13 @@ pub(crate) async fn read_scopes(
         let page = snapshot
             .latest_scope_outcomes(&filter, after.as_deref(), MAX_PAGE_LIMIT)
             .await?;
-        rows.extend(page.rows);
-        if decision::over(rows.len(), MAX_CAPTURED_SCOPES) {
+        if decision::over(
+            rows.len().saturating_add(page.rows.len()),
+            MAX_CAPTURED_SCOPES,
+        ) {
             return Ok(Err(Reason::TooManyScopes));
         }
+        rows.extend(page.rows);
         match page.next {
             Some(next) => after = Some(next),
             None => return Ok(Ok(rows)),
@@ -293,7 +299,12 @@ pub(crate) async fn read_resources(
             .await?;
         let keys = page.rows.into_iter().map(|row| row.key).collect::<Vec<_>>();
         let mut details = snapshot
-            .details(&filter, &keys, MAX_RESOURCE_BYTES, MAX_DETAIL_PAGE_BYTES)
+            .details(
+                &filter,
+                &keys,
+                MAX_RESOURCE_BYTES,
+                MAX_DETAIL_PAGE_BYTES.min(MAX_CAPTURED_BYTES.saturating_sub(bytes).max(1)),
+            )
             .await?;
         if details.len() != keys.len() {
             return Err(NativeReadError::View(inventory_read::StoreError::StoredRow));

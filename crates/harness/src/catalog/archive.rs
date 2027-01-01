@@ -9,7 +9,7 @@ use crate::HarnessError;
 use crate::catalog::json::Json;
 use crate::catalog::toml_doc;
 use crate::catalog::{ADDITIONS, ARCHIVE, ARCHIVE_SHA256};
-use crate::provenance::file_sha256;
+use crate::provenance::sha256_hex;
 
 pub(super) fn name() -> &'static str {
     ARCHIVE.rsplit('/').next().unwrap_or(ARCHIVE)
@@ -46,15 +46,21 @@ pub fn load(root: &Path) -> Result<Archive, HarnessError> {
     let mut entries = BTreeMap::new();
     let mut all_count = 0_usize;
     let mut eligible_count = 0_usize;
+    let mut remaining = 256_usize * 1024 * 1024;
     for index in 0..archive.len() {
-        let Some((name, entry)) = read_member(&mut archive, index)? else {
+        let Some((name, entry)) = read_member(&mut archive, index, remaining)? else {
             continue;
         };
+        remaining = remaining
+            .checked_sub(entry.raw.len())
+            .ok_or_else(|| HarnessError::invalid("schema archive exceeds 256 MiB"))?;
         all_count = all_count.saturating_add(1);
         if eligible(&entry.schema) {
             eligible_count = eligible_count.saturating_add(1);
         }
-        entries.insert(name, entry);
+        if entries.insert(name, entry).is_some() {
+            return Err(HarnessError::invalid("duplicate schema type name"));
+        }
     }
     Ok(Archive {
         entries,
@@ -64,10 +70,16 @@ pub fn load(root: &Path) -> Result<Archive, HarnessError> {
 }
 
 fn open_archive(path: &Path) -> Result<ZipArchive<Cursor<Vec<u8>>>, HarnessError> {
-    if file_sha256(path)? != ARCHIVE_SHA256 {
+    let mut raw = Vec::new();
+    std::fs::File::open(path)?
+        .take(67_108_865)
+        .read_to_end(&mut raw)?;
+    if raw.len() > 67_108_864 {
+        return Err(HarnessError::invalid("compressed archive exceeds 64 MiB"));
+    }
+    if sha256_hex(&raw) != ARCHIVE_SHA256 {
         return Err(HarnessError::invalid("upstream archive checksum mismatch"));
     }
-    let raw = std::fs::read(path)?;
     ZipArchive::new(Cursor::new(raw))
         .map_err(|error| HarnessError::invalid(format!("schema archive: {error}")))
 }
@@ -75,8 +87,9 @@ fn open_archive(path: &Path) -> Result<ZipArchive<Cursor<Vec<u8>>>, HarnessError
 fn read_member(
     archive: &mut ZipArchive<Cursor<Vec<u8>>>,
     index: usize,
+    remaining: usize,
 ) -> Result<Option<(String, Entry)>, HarnessError> {
-    let mut member = archive
+    let member = archive
         .by_index(index)
         .map_err(|error| HarnessError::invalid(format!("schema archive: {error}")))?;
     let file = member
@@ -87,7 +100,20 @@ fn read_member(
         return Ok(None);
     }
     let mut bytes = Vec::new();
-    member.read_to_end(&mut bytes)?;
+    const MAX_MEMBER: usize = 16 * 1024 * 1024;
+    let limit = u64::try_from(remaining.min(MAX_MEMBER))
+        .map_err(|_| HarnessError::invalid("archive limit"))?;
+    member
+        .take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > remaining {
+        return Err(HarnessError::invalid("schema archive exceeds 256 MiB"));
+    }
+    if bytes.len() > MAX_MEMBER {
+        return Err(HarnessError::invalid(
+            "schema archive member exceeds 16 MiB",
+        ));
+    }
     let schema: Value = serde_json::from_slice(&bytes)?;
     let name = schema_name(&schema, &file)?;
     let entry = Entry {

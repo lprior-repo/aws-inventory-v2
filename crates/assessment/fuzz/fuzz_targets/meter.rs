@@ -314,8 +314,7 @@ fuzz_target!(|bytes: &[u8]| {
         return;
     };
     let Ok(mut encoded) = encode_meter(&frame) else {
-        assert!(false, "decoded frames must encode");
-        return;
+        panic!("decoded frames must encode");
     };
     assert_eq!(decode_meter(&encoded).as_ref().ok(), Some(&frame));
     if let Some(truncated_len) = encoded.len().checked_sub(1) {
@@ -333,12 +332,10 @@ fuzz_target!(|bytes: &[u8]| {
                 continue;
             };
             let Ok(mutated_encoded) = encode_meter(&mutated_frame) else {
-                assert!(false, "mutated decoded frames must encode");
-                continue;
+                panic!("mutated decoded frames must encode");
             };
             let Ok(round_tripped) = decode_meter(&mutated_encoded) else {
-                assert!(false, "mutated encoded frames must decode");
-                continue;
+                panic!("mutated encoded frames must decode");
             };
             assert_eq!(round_tripped, mutated_frame);
             let before =

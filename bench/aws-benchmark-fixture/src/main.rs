@@ -133,15 +133,37 @@ fn write_manifest(args: Plan) -> Result<()> {
     )?;
     let mut contents = serde_json::to_vec_pretty(&plan)?;
     contents.push(b'\n');
+    let parent = args
+        .manifest
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let directory = tempfile::tempdir_in(parent)?;
+    let staged = directory.path().join("manifest");
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
-        .open(&args.manifest)
-        .with_context(|| format!("creating {} (will not overwrite)", args.manifest.display()))?;
+        .open(&staged)?;
     file.write_all(&contents)?;
     file.sync_all()?;
-    let ledger = ledger::seed(&args.manifest, &plan)?;
+    drop(file);
+    let seeded = ledger::seed(&staged, &plan)?;
+    let ledger = ledger::path_for(&args.manifest);
+    std::fs::hard_link(&seeded, &ledger).context("publishing fixture ledger without overwrite")?;
+    if let Err(error) = std::fs::hard_link(&staged, &args.manifest) {
+        use std::os::unix::fs::MetadataExt;
+        let owned = seeded.metadata()?;
+        if ledger
+            .symlink_metadata()
+            .is_ok_and(|m| (m.dev(), m.ino()) == (owned.dev(), owned.ino()))
+        {
+            std::fs::remove_file(&ledger)?;
+        }
+        return Err(error)
+            .with_context(|| format!("creating {} (will not overwrite)", args.manifest.display()));
+    }
+    File::open(parent)?.sync_all()?;
     println!(
         "{}: planned {} resources in {}",
         plan.id,

@@ -92,7 +92,16 @@ fn validate_arguments(arguments: &[String]) -> Result<(), SeedError> {
     Ok(())
 }
 
-fn validate_paths(args: &SeedRunArgs) -> Result<(), SeedError> {
+pub(super) fn validate_paths(args: &SeedRunArgs) -> Result<(), SeedError> {
+    for path in [&args.oracle, &args.matrix] {
+        match std::fs::symlink_metadata(path) {
+            Ok(meta) if !meta.is_file() => {
+                return Err(SeedError::Invalid("seed output must be a regular file"));
+            }
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
+    }
     reject_same_file(&args.oracle, &args.matrix)?;
     reject_same_file(&args.oracle, &args.catalog)?;
     reject_same_file(&args.matrix, &args.catalog)?;

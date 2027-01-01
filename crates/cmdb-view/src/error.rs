@@ -5,10 +5,6 @@ use thiserror::Error;
 pub enum ViewError {
     #[error(transparent)]
     Store(#[from] StoreError),
-    #[error(
-        "unsupported schema version {0}; expected 15, 16, or 17 (open with the writer to migrate schema 14/15/16)"
-    )]
-    Version(i64),
     #[error(transparent)]
     Backend(#[from] inventory_graph::GraphError),
     #[error("FalkorDB operation timed out")]

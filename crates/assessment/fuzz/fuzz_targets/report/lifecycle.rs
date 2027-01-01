@@ -52,9 +52,9 @@ fn resource() -> Option<ResourceKey> {
     })
 }
 
-fn expected_csv(state: &str) -> String {
+fn expected_csv(state: &str, timestamp: &str, coverage: &str) -> String {
     format!(
-        "resource_id,state,observed_at,coverage\r\n{RESOURCE_ID},{},0,partial\r\n",
+        "resource_id,state,observed_at,coverage\r\n{RESOURCE_ID},{},{timestamp},{coverage}\r\n",
         expected_field(state),
     )
 }
@@ -63,6 +63,15 @@ pub(super) fn inspect(input: &[u8]) {
     if input.len() > MAX_STATE_INPUT_BYTES {
         return;
     }
+    let Some((&mode, input)) = input.split_first() else {
+        return;
+    };
+    let source_time = u64::from(mode);
+    let (assertion, projected) = match mode % 3 {
+        0 => (LifecycleCoverageAssertion::Unknown, "unknown"),
+        1 => (LifecycleCoverageAssertion::Partial, "partial"),
+        _ => (LifecycleCoverageAssertion::Complete, "partial"),
+    };
     let Ok(state_text) = std::str::from_utf8(input) else {
         return;
     };
@@ -98,35 +107,34 @@ pub(super) fn inspect(input: &[u8]) {
             scope_outcomes: &[],
             source_links: &source_links,
             scope_explanations: &[],
-            observed_at_ms: 0,
+            observed_at_ms: source_time,
         })
         .is_err()
     {
-        return;
+        panic!("valid lifecycle section");
     }
-    let Ok(timestamp) = EpochMillis::new(0) else {
-        return;
-    };
-    let Ok(observation) = LifecycleObservation::new(
+    let timestamp =
+        (mode & 4 != 0).then(|| EpochMillis::new(i64::from(mode)).expect("bounded time"));
+    let time_text = timestamp
+        .map(|time| time.value().to_string())
+        .unwrap_or_default();
+    let observation = LifecycleObservation::new(
         &key,
         b"lifecycle-fuzz",
-        0,
+        source_time,
         Some(state),
-        Some(timestamp),
-        LifecycleCoverageAssertion::Partial,
-    ) else {
-        return;
-    };
+        timestamp,
+        assertion,
+    )
+    .expect("valid bounded observation");
     let observation = [observation];
     let view = builder.finish();
     let safe = share_view(&view, &RedactionPolicy::new(&[], &[], &[]));
     let Ok(safe) = safe else {
-        assert!(false, "valid share-safe lifecycle fixture must encode");
-        return;
+        panic!("valid share-safe lifecycle fixture must encode");
     };
     let Ok(actual) = encode_lifecycle_csv(&view, &observation, &safe) else {
-        assert!(false, "valid bounded lifecycle fixture must encode");
-        return;
+        panic!("valid bounded lifecycle fixture must encode");
     };
-    assert_eq!(actual, expected_csv(state_text));
+    assert_eq!(actual, expected_csv(state_text, &time_text, projected));
 }

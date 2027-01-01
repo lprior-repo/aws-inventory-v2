@@ -204,7 +204,7 @@ fn given_child_database_environment_when_parsed_then_database_argument_is_option
     const DATABASE: &str = "postgres://user:private-password@localhost/inventory";
     if std::env::var_os(MARKER).is_some() {
         let parsed = Options::try_parse_from(["test"])?;
-        assert_eq!(parsed.sweep.database, DATABASE);
+        assert!(parsed.sweep.database.as_str() == DATABASE);
         assert!(!format!("{:?}", parsed.sweep).contains("private-password"));
         return Ok(());
     }

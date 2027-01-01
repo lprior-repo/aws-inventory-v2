@@ -15,6 +15,8 @@ use worker::{InvestigationReader, ReaderEvent, RequestData};
 const TREE_INDENT_STEP: f64 = 18.0;
 const TREE_MAX_INDENT_LEVELS: usize = 8;
 const TREE_NAME_COLUMN: f64 = 242.0;
+const COMPARISON_INCOMPLETE_MESSAGE: &str =
+    "Comparison incomplete · field walk exceeded the path count or path size limit";
 
 mod ui;
 pub use ui::script_mod;
@@ -520,7 +522,7 @@ impl InvestigationPanel {
                 "Current record value exceeds the 256 KiB comparison limit".to_owned()
             }
             (Some(_), Some(_)) if !self.comparison_complete => {
-                "Comparison incomplete · field walk exceeds the 10,000 path limit".to_owned()
+                COMPARISON_INCOMPLETE_MESSAGE.to_owned()
             }
             (Some(_), Some(_)) => {
                 let added = self
@@ -1033,6 +1035,24 @@ mod tests {
     use std::sync::Arc;
 
     type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+    #[test]
+    fn comparison_incomplete_message_covers_path_count_and_size_limits() {
+        let path_budget = Value::Map(BTreeMap::from([(
+            Key::Name("n".repeat(60 * 1024)),
+            Value::List(vec![Value::Null; 40]),
+        )]));
+        let count_budget = Value::List(vec![Value::Null; 10_000]);
+        for value in [path_budget, count_budget] {
+            let result = compare_values(&value, &value);
+            assert!(!result.complete);
+            assert!(result.differences.is_empty());
+        }
+        assert_eq!(
+            COMPARISON_INCOMPLETE_MESSAGE,
+            "Comparison incomplete · field walk exceeded the path count or path size limit"
+        );
+    }
 
     fn record() -> InvestigationRecord {
         InvestigationRecord {

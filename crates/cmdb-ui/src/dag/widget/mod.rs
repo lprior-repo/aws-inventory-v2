@@ -498,6 +498,9 @@ impl DagView {
         if let Some(slot) = self.chip_at(abs) {
             return Some(slot);
         }
+        let center = self.graph.kind_center();
+        let detailed = self.detailed_cards || center.is_some();
+        let overview = self.overview_mode();
         let curves = self
             .dag
             .edges()
@@ -506,7 +509,19 @@ impl DagView {
             .filter_map(|(slot, edge)| {
                 let (from, to) = (self.dag.rect(edge.from)?, self.dag.rect(edge.to)?);
                 let (start, end, _, bend) = self.routed_anchors(edge.source, from, to);
-                Some((slot, edge_hit::curve(start, end, bend)))
+                let chosen = self.selected_edge == Some(slot);
+                let highlighted = self.edge_highlighted(edge.from, edge.to, center);
+                let (_, on_path) = self.edge_emphasis(edge.from, edge.to);
+                let emphasized =
+                    self.edge_render_emphasized(edge.from, edge.to, chosen, on_path, highlighted);
+                let steps = edge_hit::rendered_steps(
+                    end.distance(&start),
+                    bend,
+                    detailed,
+                    overview,
+                    emphasized,
+                );
+                Some((slot, edge_hit::curve(start, end, bend), steps))
             });
         edge_hit::nearest(abs, curves, 6.0)
     }

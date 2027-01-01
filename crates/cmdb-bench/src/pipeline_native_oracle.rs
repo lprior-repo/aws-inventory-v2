@@ -15,10 +15,11 @@ pub(super) fn rows(workload: &Workload, start: usize) -> BenchResult<Vec<NodeRow
     let kind = Kind::parse("AWS::DynamoDB::Table")?;
     (start..end)
         .map(|ordinal| -> BenchResult<NodeRow> {
-            let scope = super::super::pipeline_fixture::scope(
+            let scope = super::super::pipeline_fixture::workload_scope(
                 ordinal
                     .checked_div(per_scope)
                     .ok_or("scope index overflow")?,
+                workload.same_account,
             )?;
             let name = format!(
                 "bench-{:012}",
@@ -27,7 +28,8 @@ pub(super) fn rows(workload: &Workload, start: usize) -> BenchResult<Vec<NodeRow
                     .ok_or("scope slot overflow")?
             );
             let id = format!(
-                "arn:aws:dynamodb:us-east-1:{}:table/{name}",
+                "arn:aws:dynamodb:{}:{}:table/{name}",
+                scope.region().as_str(),
                 scope.account().as_str()
             );
             let key = ResourceKey {

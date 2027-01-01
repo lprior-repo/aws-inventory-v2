@@ -19,8 +19,14 @@ fn exercise(bytes: &[u8]) {
         assert_eq!(plan.billing_period(), period.as_str());
         assert!(plan.missing_shards() <= manifest.expected_shards());
         assert!(plan.selected_partitions().count() <= manifest.expected_shards());
-    } else if let Err(ReadPlanError::AllocationFailure) = result {
-        return;
+    } else if let Err(error) = result {
+        assert!(matches!(
+            error,
+            ReadPlanError::AllocationFailure
+                | ReadPlanError::TooManyShards
+                | ReadPlanError::SizeLimit
+                | ReadPlanError::InvalidPartitions
+        ));
     }
 }
 

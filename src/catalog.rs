@@ -22,12 +22,28 @@ pub fn read_catalog(path: &Path) -> Result<Vec<u8>> {
 }
 
 pub fn open_regular(path: &Path) -> Result<File> {
+    open_input(path, true)
+}
+
+pub fn open_query_file(path: &Path) -> Result<File> {
+    open_input(path, false)
+}
+
+fn open_input(path: &Path, follow_links: bool) -> Result<File> {
     let mut options = File::options();
     options.read(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY);
+        let nofollow = if follow_links { 0 } else { libc::O_NOFOLLOW };
+        options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY | nofollow);
+    }
+    #[cfg(not(unix))]
+    if !follow_links {
+        ensure!(
+            !path.symlink_metadata()?.is_symlink(),
+            "query file must not be a link"
+        );
     }
     let file = options
         .open(path)

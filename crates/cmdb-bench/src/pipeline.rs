@@ -6,7 +6,7 @@ use inventory_engine::inventory::{
     SweepId, WorkLease, WorkSpec,
 };
 use sha2::{Digest, Sha256};
-use sqlx::postgres::PgPoolOptions;
+use sqlx::{Connection, PgConnection};
 use std::{
     error::Error,
     fmt,
@@ -62,18 +62,37 @@ impl BenchDatabase {
         config: PgWriteConfig,
     ) -> BenchResult<PgStore> {
         let url = DatabaseUrl::parse(&self.dsn)?;
-        let lock_pool = PgPoolOptions::new()
-            .max_connections(1)
-            .connect(&self.dsn)
-            .await?;
-        let mut lock = lock_pool.acquire().await?;
-        sqlx::query(CREATE_LOCK_SQL).execute(&mut *lock).await?;
+        let mut lock = PgConnection::connect(&self.dsn).await?;
+        tokio::time::timeout(
+            Duration::from_secs(60),
+            sqlx::query(CREATE_LOCK_SQL).execute(&mut lock),
+        )
+        .await??;
         let created = PgStore::create_fresh(&url, registry, config).await;
-        let unlocked = sqlx::query(CREATE_UNLOCK_SQL).execute(&mut *lock).await;
-        drop(lock);
-        lock_pool.close().await;
-        unlocked?;
-        Ok(created?)
+        let released: BenchResult = async {
+            let unlocked: bool = tokio::time::timeout(
+                Duration::from_secs(10),
+                sqlx::query_scalar(CREATE_UNLOCK_SQL).fetch_one(&mut lock),
+            )
+            .await??;
+            if !unlocked {
+                return Err("benchmark creation lock was not held".into());
+            }
+            lock.close().await?;
+            Ok(())
+        }
+        .await;
+        match (created, released) {
+            (Ok(store), Ok(())) => Ok(store),
+            (Ok(store), Err(error)) => {
+                store.close().await;
+                Err(error)
+            }
+            (Err(error), Ok(())) => Err(error.into()),
+            (Err(error), Err(cleanup)) => {
+                Err(format!("{error}; unlocking benchmark database failed: {cleanup}").into())
+            }
+        }
     }
 }
 
@@ -267,7 +286,12 @@ async fn prepare_phase_works(
     let mut sweeps = Vec::with_capacity(workload.concurrency);
     for shard in 0..workload.concurrency {
         let sweep = phase.sweep(shard)?;
-        let work = WorkSpec::new(sweep.clone(), fixture::scope(shard)?, None, Vec::new())?;
+        let work = WorkSpec::new(
+            sweep.clone(),
+            fixture::workload_scope(shard, workload.same_account)?,
+            None,
+            Vec::new(),
+        )?;
         store.seed_works(&[work]).await?;
         sweeps.push(sweep);
     }

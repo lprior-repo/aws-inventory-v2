@@ -27,14 +27,17 @@ use windows_sys::Win32::{
         OWNER_SECURITY_INFORMATION, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
     },
     Storage::FileSystem::{
-        BY_HANDLE_FILE_INFORMATION, CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL,
-        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_DELETE_ON_CLOSE, FILE_FLAG_OPEN_REPARSE_POINT,
-        FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, GetFileInformationByHandle,
-        MOVEFILE_WRITE_THROUGH, MoveFileExW,
+        BY_HANDLE_FILE_INFORMATION, CREATE_NEW, CreateFileW, DELETE, FILE_ATTRIBUTE_NORMAL,
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO, FILE_FLAG_BACKUP_SEMANTICS,
+        FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+        FileDispositionInfo, GetFileInformationByHandle, MOVEFILE_WRITE_THROUGH, MoveFileExW,
+        SetFileInformationByHandle,
     },
     System::{
         Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId},
-        Threading::{GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_INFORMATION},
+        Threading::{
+            GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
+        },
     },
 };
 
@@ -67,10 +70,13 @@ impl Drop for LocalMemory {
 fn sid_string(sid: *mut c_void) -> io::Result<String> {
     let mut wide: *mut u16 = ptr::null_mut();
     check(unsafe { ConvertSidToStringSidW(sid, &mut wide) })?;
+    if wide.is_null() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
     let _memory = LocalMemory(wide.cast());
     let mut len = 0;
     while unsafe { *wide.add(len) } != 0 {
-        len += 1;
+        len = len.checked_add(1).ok_or(io::ErrorKind::InvalidData)?;
     }
     let units = unsafe { std::slice::from_raw_parts(wide, len) };
     Ok(String::from_utf16_lossy(units))
@@ -78,7 +84,7 @@ fn sid_string(sid: *mut c_void) -> io::Result<String> {
 
 fn token_user_sid(token: &OwnedHandle) -> io::Result<String> {
     let mut needed = 0u32;
-    unsafe {
+    let probe = unsafe {
         GetTokenInformation(
             token.as_raw_handle(),
             TokenUser,
@@ -87,10 +93,24 @@ fn token_user_sid(token: &OwnedHandle) -> io::Result<String> {
             &mut needed,
         )
     };
-    if needed == 0 {
-        return Err(io::Error::last_os_error());
+    let error = io::Error::last_os_error();
+    if probe != 0 {
+        return Err(io::ErrorKind::InvalidData.into());
     }
-    let mut buffer = vec![0u64; (needed as usize).div_ceil(8)];
+    if error.raw_os_error() != Some(122) {
+        return Err(error);
+    }
+    let minimum = u32::try_from(size_of::<TOKEN_USER>()).map_err(|_| io::ErrorKind::InvalidData)?;
+    if needed < minimum {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let capacity = needed;
+    let mut buffer = vec![
+        0u64;
+        usize::try_from(needed)
+            .map_err(|_| io::ErrorKind::InvalidData)?
+            .div_ceil(8)
+    ];
     check(unsafe {
         GetTokenInformation(
             token.as_raw_handle(),
@@ -100,6 +120,9 @@ fn token_user_sid(token: &OwnedHandle) -> io::Result<String> {
             &mut needed,
         )
     })?;
+    if needed < minimum || needed > capacity {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
     sid_string(unsafe { (*buffer.as_ptr().cast::<TOKEN_USER>()).User.Sid })
 }
 
@@ -110,7 +133,7 @@ pub fn current_user_sid() -> io::Result<String> {
 }
 
 pub fn process_user_sid(pid: u32) -> io::Result<String> {
-    let process = own(unsafe { OpenProcess(PROCESS_QUERY_INFORMATION, 0, pid) })?;
+    let process = own(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) })?;
     let mut token: HANDLE = ptr::null_mut();
     check(unsafe { OpenProcessToken(process.as_raw_handle(), TOKEN_QUERY, &mut token) })?;
     token_user_sid(&own(token)?)
@@ -134,6 +157,23 @@ pub struct OwnerOnly {
 
 impl OwnerOnly {
     pub fn new(sid: &str) -> io::Result<Self> {
+        let mut parts = sid
+            .strip_prefix("S-1-")
+            .ok_or(io::ErrorKind::InvalidInput)?
+            .split('-');
+        let numeric = |s: &str| {
+            !s.is_empty()
+                && (s == "0" || !s.starts_with('0'))
+                && s.bytes().all(|b| b.is_ascii_digit())
+        };
+        let authority = parts.next().ok_or(io::ErrorKind::InvalidInput)?;
+        if !numeric(authority)
+            || !authority.parse::<u64>().is_ok_and(|n| n < (1 << 48))
+            || !(1..=15).contains(&parts.clone().count())
+            || !parts.all(|part| numeric(part) && part.parse::<u32>().is_ok())
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         let sddl = format!("O:{sid}G:{sid}D:P(A;;GA;;;{sid})");
         let wide: Vec<u16> = OsStr::new(&sddl).encode_wide().chain(Some(0)).collect();
         let mut descriptor: *mut c_void = ptr::null_mut();
@@ -148,12 +188,13 @@ impl OwnerOnly {
         Ok(Self { descriptor })
     }
 
-    fn attributes(&self) -> SECURITY_ATTRIBUTES {
-        SECURITY_ATTRIBUTES {
-            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+    fn attributes(&self) -> io::Result<SECURITY_ATTRIBUTES> {
+        Ok(SECURITY_ATTRIBUTES {
+            nLength: u32::try_from(size_of::<SECURITY_ATTRIBUTES>())
+                .map_err(|_| io::ErrorKind::InvalidData)?,
             lpSecurityDescriptor: self.descriptor,
             bInheritHandle: 0,
-        }
+        })
     }
 }
 
@@ -171,23 +212,20 @@ pub fn owner_only_pipe_server(
     name: &OsStr,
     owner: &OwnerOnly,
 ) -> io::Result<NamedPipeServer> {
-    let mut attributes = owner.attributes();
+    let mut attributes = owner.attributes()?;
     unsafe {
-        options.create_with_security_attributes_raw(
-            name,
-            (&mut attributes as *mut SECURITY_ATTRIBUTES).cast(),
-        )
+        options.create_with_security_attributes_raw(name, ptr::from_mut(&mut attributes).cast())
     }
 }
 
 pub fn create_owner_only_file(path: &Path, owner: &OwnerOnly) -> io::Result<File> {
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-    let attributes = owner.attributes();
+    let wide = wide_path(path)?;
+    let attributes = owner.attributes()?;
     let handle = unsafe {
         CreateFileW(
             wide.as_ptr(),
             GENERIC_WRITE,
-            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            FILE_SHARE_READ,
             &attributes,
             CREATE_NEW,
             FILE_ATTRIBUTE_NORMAL,
@@ -214,16 +252,26 @@ pub fn is_owner_only(file: &File, sid: &str) -> io::Result<bool> {
         )
     };
     if status != ERROR_SUCCESS {
-        return Err(io::Error::from_raw_os_error(status as i32));
+        return Err(io::Error::from_raw_os_error(i32::from_ne_bytes(
+            status.to_ne_bytes(),
+        )));
     }
     let _memory = LocalMemory(descriptor);
-    if dacl.is_null() || sid_string(owner)? != sid {
+    if owner.is_null() || dacl.is_null() || sid_string(owner)? != sid {
         return Ok(false);
     }
     let count = unsafe { (*dacl).AceCount };
     for index in 0..count {
         let mut ace: *mut c_void = ptr::null_mut();
         check(unsafe { GetAce(dacl, u32::from(index), &mut ace) })?;
+        if ace.is_null() {
+            return Ok(false);
+        }
+        let header = unsafe { &*ace.cast::<windows_sys::Win32::Security::ACE_HEADER>() };
+        if usize::from(header.AceSize) < size_of::<ACCESS_ALLOWED_ACE>() || header.AceFlags & 8 != 0
+        {
+            return Ok(false);
+        }
         let allowed = ace.cast::<ACCESS_ALLOWED_ACE>();
         if u32::from(unsafe { (*allowed).Header.AceType }) != ACCESS_ALLOWED_ACE_TYPE {
             return Ok(false);
@@ -276,25 +324,50 @@ pub fn open_entry(path: &Path) -> io::Result<File> {
 }
 
 pub fn lock_file(path: &Path) -> io::Result<File> {
-    std::fs::OpenOptions::new()
+    use std::os::windows::fs::MetadataExt;
+    let file = std::fs::OpenOptions::new()
+        .access_mode(GENERIC_WRITE | DELETE)
         .write(true)
         .create(true)
         .truncate(false)
         .share_mode(0)
-        .custom_flags(FILE_FLAG_DELETE_ON_CLOSE)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
         .open(path)
         .map_err(|error| {
-            if matches!(error.raw_os_error(), Some(32 | 5)) {
-                io::ErrorKind::WouldBlock.into()
+            if matches!(error.raw_os_error(), Some(32)) {
+                io::Error::from(io::ErrorKind::WouldBlock)
             } else {
                 error
             }
-        })
+        })?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
+    let size = u32::try_from(size_of::<FILE_DISPOSITION_INFO>())
+        .map_err(|_| io::ErrorKind::InvalidInput)?;
+    check(unsafe {
+        SetFileInformationByHandle(
+            file.as_raw_handle(),
+            FileDispositionInfo,
+            ptr::from_ref(&disposition).cast(),
+            size,
+        )
+    })?;
+    Ok(file)
+}
+
+fn wide_path(path: &Path) -> io::Result<Vec<u16>> {
+    let mut units: Vec<_> = path.as_os_str().encode_wide().collect();
+    if units.contains(&0) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    units.push(0);
+    Ok(units)
 }
 
 pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
-    let wide =
-        |path: &Path| -> Vec<u16> { path.as_os_str().encode_wide().chain(Some(0)).collect() };
-    let (from, to) = (wide(from), wide(to));
+    let (from, to) = (wide_path(from)?, wide_path(to)?);
     check(unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_WRITE_THROUGH) })
 }

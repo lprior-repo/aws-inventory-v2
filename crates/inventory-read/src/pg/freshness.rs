@@ -344,25 +344,7 @@ impl Snapshot {
             }
         }
         let (total_scopes, matching_scopes, issue_counts) = totals.ok_or(StoreError::StoredRow)?;
-        let known_outcomes = [
-            counts.complete,
-            counts.partial,
-            counts.inaccessible,
-            counts.unsupported,
-            counts.failed,
-            counts.unobserved,
-        ]
-        .into_iter()
-        .try_fold(0_u64, |sum, count| {
-            sum.checked_add(count).ok_or(StoreError::StoredRow)
-        })?;
-        let listed = u64::try_from(scopes.len()).map_err(|_| StoreError::StoredRow)?;
-        if known_outcomes != total_scopes
-            || matching_scopes > total_scopes
-            || listed > matching_scopes
-        {
-            return Err(StoreError::StoredRow);
-        }
+        validate_report_counts(&counts, total_scopes, matching_scopes, scopes.len())?;
         Ok(ScopeFreshnessReport {
             now_ms,
             scopes,
@@ -372,6 +354,32 @@ impl Snapshot {
             issue_counts,
         })
     }
+}
+
+fn validate_report_counts(
+    counts: &ScopeOutcomeCounts,
+    total_scopes: u64,
+    matching_scopes: u64,
+    listed_scopes: usize,
+) -> Result<(), StoreError> {
+    let known_outcomes = [
+        counts.complete,
+        counts.partial,
+        counts.inaccessible,
+        counts.unsupported,
+        counts.failed,
+        counts.unobserved,
+    ]
+    .into_iter()
+    .try_fold(0_u64, |sum, count| {
+        sum.checked_add(count).ok_or(StoreError::StoredRow)
+    })?;
+    let listed = u64::try_from(listed_scopes).map_err(|_| StoreError::StoredRow)?;
+    if known_outcomes != total_scopes || matching_scopes > total_scopes || listed > matching_scopes
+    {
+        return Err(StoreError::StoredRow);
+    }
+    Ok(())
 }
 
 fn decode(row: PgRow, now_ms: i64) -> Result<ScopeFreshness, StoreError> {
@@ -475,6 +483,46 @@ pub(crate) fn outcome(value: &str) -> Result<ScopeOutcome, StoreError> {
 
 #[cfg(test)]
 mod tests {
+    use super::{ScopeOutcomeCounts, StoreError, validate_report_counts};
+
+    #[test]
+    fn report_counts_accept_empty_and_partially_listed_reports() {
+        assert!(validate_report_counts(&ScopeOutcomeCounts::default(), 0, 0, 0).is_ok());
+        let counts = ScopeOutcomeCounts {
+            complete: 1,
+            partial: 2,
+            inaccessible: 3,
+            unsupported: 4,
+            failed: 5,
+            unobserved: 6,
+        };
+        assert!(validate_report_counts(&counts, 21, 10, 4).is_ok());
+        assert!(validate_report_counts(&counts, 21, 21, 21).is_ok());
+    }
+
+    #[test]
+    fn report_counts_reject_inconsistent_totals_and_overflow() {
+        let counts = ScopeOutcomeCounts {
+            complete: 2,
+            ..ScopeOutcomeCounts::default()
+        };
+        for (total, matching, listed) in [(1, 1, 1), (3, 1, 1), (2, 3, 1), (2, 1, 2)] {
+            assert!(matches!(
+                validate_report_counts(&counts, total, matching, listed),
+                Err(StoreError::StoredRow)
+            ));
+        }
+        let overflowing = ScopeOutcomeCounts {
+            complete: u64::MAX,
+            partial: 1,
+            ..ScopeOutcomeCounts::default()
+        };
+        assert!(matches!(
+            validate_report_counts(&overflowing, u64::MAX, 0, 0),
+            Err(StoreError::StoredRow)
+        ));
+    }
+
     #[test]
     fn postgres_given_future_or_extreme_timestamps_when_computing_age_then_values_are_bounded()
     -> Result<(), std::num::TryFromIntError> {

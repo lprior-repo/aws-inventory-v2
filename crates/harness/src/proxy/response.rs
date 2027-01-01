@@ -53,7 +53,7 @@ async fn close_body<R: AsyncRead + Unpin>(
     reader: &mut BufReader<R>,
 ) -> Result<Vec<u8>, ProxyError> {
     let mut bytes = Vec::new();
-    super::reserve(&mut bytes, MAX_BODY_BYTES.saturating_add(1))?;
+    super::reserve(&mut bytes, 8192)?;
     let cap =
         u64::try_from(MAX_BODY_BYTES.saturating_add(1)).map_err(|_| ProxyError::Allocation)?;
     deadline(reader.take(cap).read_to_end(&mut bytes)).await?;
@@ -66,8 +66,15 @@ async fn close_body<R: AsyncRead + Unpin>(
 async fn line<R: AsyncRead + Unpin>(reader: &mut BufReader<R>) -> Result<Vec<u8>, ProxyError> {
     let mut line = Vec::new();
     super::reserve(&mut line, MAX_CHUNK_LINE)?;
+    let end = tokio::time::Instant::now()
+        .checked_add(super::IDLE_TIMEOUT)
+        .ok_or(ProxyError::Timeout)?;
     for _ in 0..MAX_CHUNK_LINE {
-        line.push(deadline(reader.read_u8()).await?);
+        let byte = tokio::time::timeout_at(end, reader.read_u8())
+            .await
+            .map_err(|_| ProxyError::Timeout)?
+            .map_err(ProxyError::Io)?;
+        http::push_head_byte(&mut line, byte)?;
         if line.ends_with(b"\r\n") {
             return Ok(line);
         }

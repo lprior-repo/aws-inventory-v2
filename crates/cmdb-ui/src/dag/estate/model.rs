@@ -276,7 +276,7 @@ impl EstateModel {
 }
 
 fn label_of(row: &crate::data::Row) -> String {
-    crate::naming::short_name(&row.name, &row.id).replace(['\r', '\n'], " ")
+    super::tip::single_line(crate::naming::short_name(&row.name, &row.id))
 }
 
 fn record_fingerprint(record: &inventory_assessment::evidence::estate::EstateRecord) -> u64 {

@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd -- "$(dirname -- "$0")/.."
+if (( $# > 1 )) || [[ ! ${1-all} =~ ^(all|engine|transport)$ ]]; then
+    echo "Usage: $0 [all|engine|transport]" >&2
+    exit 2
+fi
 export PROPTEST_CASES=1024
 out=${MUTATION_RESULTS:-$(mktemp -d "${TMPDIR:-/tmp}/inventory-mutations.XXXXXXXX")}
 echo "Mutation logs in $out"

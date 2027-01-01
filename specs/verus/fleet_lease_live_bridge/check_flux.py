@@ -2,6 +2,11 @@
 from hashlib import sha256
 import os
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import pinned_inputs as pins
+
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -39,7 +44,7 @@ def main():
     version = run([flux, "--version"], env)
     if version.returncode != 0 or "flux 6f28665 (2026-12-05)" not in version.stdout:
         raise ValueError("unexpected Flux version")
-    content = SOURCE.read_text()
+    content = pins.verified_bytes(SOURCE, "3b0d91ae73d66186249111c46f650643a9fd4458ec2f0d35d9c02f92f29f8640").decode()
     marker = "    deadline > now\n"
     if content.count(marker) != 1:
         raise ValueError("exact Flux negative-control site changed")

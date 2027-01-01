@@ -167,26 +167,27 @@ pub fn project<'a, R: TaggedResource>(
     let mut hubs = BTreeMap::new();
     let mut next_slot = 0usize;
     let mut match_tag = |tag| {
+        if !inner_query.matches(tag) {
+            return None;
+        }
         let mut new_hub = false;
-        let slot = (*hubs.entry(tag).or_insert_with(|| {
-            inner_query.matches(tag).then(|| {
-                new_hub = true;
-                let id = next_slot;
-                next_slot = next_slot.saturating_add(1);
-                id
-            })
-        }))?;
+        let slot = *hubs.entry(tag).or_insert_with(|| {
+            new_hub = true;
+            let id = next_slot;
+            next_slot = next_slot.saturating_add(1);
+            id
+        });
         Some((tag, slot, new_hub))
     };
     'rows: for (index, resource) in resources.iter().enumerate() {
+        if resource.coverage() == Coverage::Partial {
+            coverage = Coverage::Partial;
+        }
         let key = match resource.resource_key() {
             "" => ResourceKey::Anonymous(index),
             key if key.starts_with(HUB_PREFIX) => continue,
             key => ResourceKey::Stored(key),
         };
-        if resource.coverage() == Coverage::Partial {
-            coverage = Coverage::Partial;
-        }
         let mut matches = resource.tags().filter_map(&mut match_tag).peekable();
         if matches.peek().is_none() {
             continue;

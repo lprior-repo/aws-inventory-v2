@@ -38,7 +38,7 @@ for data in "$root"/*/pg; do
     if ! eligible "$run"; then
         printf 'KEEP %s\n' "$data"
     elif $apply; then
-        [[ ! -e $data/postmaster.pid && ! -L $data/postmaster.pid ]] || exit 1
+        [[ ! -L $run && ! -L $data && ! -e $data/postmaster.pid && ! -L $data/postmaster.pid ]] || exit 1
         rm -r --one-file-system --preserve-root=all -- "$data"
         printf 'REMOVED %s\n' "$data"
     else

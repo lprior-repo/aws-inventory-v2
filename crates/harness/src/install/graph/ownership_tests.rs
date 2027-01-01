@@ -181,7 +181,7 @@ fn given_replaced_source_when_cleanup_runs_then_concurrent_tree_survives() -> Te
     fs::write(source.join("concurrent"), b"concurrent")?;
     assert!(owned.remove_tree().is_err());
     assert_eq!(fs::read(source.join("concurrent"))?, b"concurrent");
-    assert!(!saved.join("original").exists());
+    assert_eq!(fs::read(saved.join("original"))?, b"original");
     Ok(())
 }
 #[test]

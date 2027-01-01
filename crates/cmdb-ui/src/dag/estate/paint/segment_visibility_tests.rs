@@ -253,3 +253,40 @@ fn hub_label_at_a_corner_stays_inside_the_canvas() -> Result<(), &'static str> {
     }
     Ok(())
 }
+
+#[test]
+fn dot_culling_uses_painted_minimum_and_ring_extents() {
+    let bounds = [0.0, 0.0, 100.0, 100.0];
+    assert!(super::dot_visible(
+        bounds,
+        [-7.0, 50.0],
+        0.15,
+        2.0,
+        false,
+        None
+    ));
+    assert!(super::dot_visible(
+        bounds,
+        [-8.0, 50.0],
+        1.0,
+        6.0,
+        true,
+        None
+    ));
+    assert!(super::dot_visible(
+        bounds,
+        [-8.0, 50.0],
+        1.0,
+        6.0,
+        false,
+        Some(9.5)
+    ));
+    assert!(!super::dot_visible(
+        bounds,
+        [-8.0, 50.0],
+        1.0,
+        6.0,
+        false,
+        None
+    ));
+}

@@ -299,10 +299,21 @@ impl ViewTransform {
 
 #[must_use]
 pub fn overflow_pan(canvas: f64, low: f64, high: f64, focus: f64, inset: f64) -> f64 {
-    if focus < (low + high) * 0.5 {
-        inset - low
+    let near = inset - low;
+    let far = canvas - high - inset;
+    let preferred = if focus < (low + high) * 0.5 {
+        near
     } else {
-        canvas - high - inset
+        far
+    };
+    if (inset..=canvas - inset).contains(&(focus + preferred)) {
+        return preferred;
+    }
+    let centered = canvas * 0.5 - focus;
+    if far <= near {
+        centered.max(far).min(near)
+    } else {
+        centered
     }
 }
 
@@ -334,6 +345,29 @@ mod tests {
     fn given_root_on_left_half_when_overflowing_then_left_edge_pins_to_canvas() {
         let offset = super::overflow_pan(930.0, 0.0, 1_400.0, 200.0, 24.0);
         assert!((offset - 24.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn middle_roots_stay_visible_when_dense_relationship_graph_overflows() {
+        for root_x in [2_850.0, 3_100.0] {
+            let view = ViewTransform::label_fit_extent(
+                screen(),
+                5_950.0,
+                100.0,
+                [20.0, 20.0, 5_930.0, 80.0],
+                Some((root_x, 50.0)),
+                super::LABEL_FIT_SCALE,
+            );
+            assert_eq!(view.scale, super::LABEL_FIT_SCALE);
+            let root = view.to_screen(screen(), root_x, 50.0);
+            assert!((root.x - 465.0).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn overflowing_focus_is_centered_when_canvas_is_narrower_than_two_insets() {
+        let offset = super::overflow_pan(20.0, 0.0, 1_000.0, 500.0, 24.0);
+        assert!((offset + 500.0 - 10.0).abs() < 1e-9);
     }
 
     #[test]

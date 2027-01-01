@@ -63,6 +63,56 @@ fn dag_widget() -> (makepad_widgets::test_cx::PooledCx, WidgetRef) {
 }
 
 #[test]
+fn evidence_overlay_requests_initial_frame_only_with_live_edges()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (reduced, with_edges) in [(false, true), (true, true), (false, false)] {
+        let (mut cx, root) = dag_widget();
+        let mut graph = chain();
+        if !with_edges {
+            graph.edges.clear();
+        }
+        let mut dag = root.borrow_mut::<DagView>().ok_or("missing graph")?;
+        dag.set_reduced_motion(&mut cx, true);
+        dag.set_reduced_motion(&mut cx, reduced);
+        assert_eq!(dag.next_frame, NextFrame::default());
+        dag.set_evidence(&mut cx, &graph);
+        let expected = !reduced && with_edges;
+        assert_eq!(dag.flow_edges_active(), expected);
+        assert_eq!(dag.next_frame != NextFrame::default(), expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn disabling_reduced_motion_resumes_only_live_edge_flow() -> Result<(), Box<dyn std::error::Error>>
+{
+    for (evidence, with_edges) in [(true, true), (true, false), (false, true)] {
+        let (mut cx, root) = dag_widget();
+        let mut graph = chain();
+        if !with_edges {
+            graph.edges.clear();
+        }
+        let mut dag = root.borrow_mut::<DagView>().ok_or("missing graph")?;
+        dag.set_reduced_motion(&mut cx, true);
+        if evidence {
+            dag.set_evidence(&mut cx, &graph);
+        } else {
+            dag.set_graph(&mut cx, &graph);
+        }
+        assert!(!dag.flow_edges_active());
+        assert_eq!(dag.next_frame, NextFrame::default());
+        dag.set_reduced_motion(&mut cx, false);
+        let expected = evidence && with_edges;
+        assert_eq!(dag.flow_edges_active(), expected);
+        assert_eq!(dag.next_frame != NextFrame::default(), expected);
+        let resumed = dag.next_frame;
+        dag.set_reduced_motion(&mut cx, false);
+        assert_eq!(dag.next_frame, resumed);
+    }
+    Ok(())
+}
+
+#[test]
 fn evidence_frames_both_endpoints_on_first_draw_and_keeps_user_pan_on_refresh()
 -> Result<(), Box<dyn std::error::Error>> {
     let (mut cx, root) = dag_widget();
