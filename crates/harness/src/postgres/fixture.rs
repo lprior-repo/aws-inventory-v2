@@ -57,18 +57,7 @@ pub(super) async fn run(program: &str, args: &[String]) -> Result<ExitCode, Harn
     let result = async {
         let port = start_server(root.path(), &data, requested_port).await?;
         let (mut url, ca) = fixture_address(root.path(), &password, port)?;
-        let mut command = Command::new(program);
-        command
-            .args(args)
-            .env_remove("PGSERVICE")
-            .env("PGHOST", "127.0.0.1")
-            .env("PGHOSTADDR", "127.0.0.1")
-            .env("PGPORT", port.to_string())
-            .env("PGUSER", "inventory")
-            .env("PGDATABASE", "inventory_test")
-            .env("PGSSLMODE", "verify-full")
-            .env("PGSSLROOTCERT", ca)
-            .env("PGPASSWORD", password);
+        let mut command = fixture_command(program, args, port, &ca, &password);
         tokio::select! {
             biased;
             code = &mut stopped => return Ok(ExitCode::from(code)),
@@ -89,6 +78,28 @@ pub(super) async fn run(program: &str, args: &[String]) -> Result<ExitCode, Harn
         return result.and(Err(error));
     }
     result
+}
+
+fn fixture_command(
+    program: &str,
+    args: &[String],
+    port: u16,
+    ca: &Path,
+    password: &str,
+) -> Command {
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .env_remove("PGSERVICE")
+        .env("PGHOST", "127.0.0.1")
+        .env("PGHOSTADDR", "127.0.0.1")
+        .env("PGPORT", port.to_string())
+        .env("PGUSER", "inventory")
+        .env("PGDATABASE", "inventory_test")
+        .env("PGSSLMODE", "verify-full")
+        .env("PGSSLROOTCERT", ca)
+        .env("PGPASSWORD", password);
+    command
 }
 
 async fn run_child(
