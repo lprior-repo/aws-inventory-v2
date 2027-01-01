@@ -15,6 +15,38 @@ fn options(database: &str) -> Result<SweepArgs> {
     Ok(Options::try_parse_from(["test", "--database", database])?.sweep)
 }
 
+#[test]
+fn owned_catalog_retains_one_buffer_until_the_last_handle_is_released() -> Result<()> {
+    let bytes = crate::catalog::embedded().to_vec();
+    let original = bytes.as_ptr();
+    let owner = Arc::new(owned_catalog::OwnedCatalog::try_new(bytes, |data| {
+        CompleteCatalog::from_bytes(data)
+    })?);
+    let worker = Arc::clone(&owner);
+    drop(owner);
+    assert_eq!(worker.borrow_dependent().raw_bytes().as_ptr(), original);
+    let cell = Arc::try_unwrap(worker)
+        .map_err(|_| anyhow::anyhow!("catalog still shared after handoff"))?;
+    let recovered = cell.into_owner();
+    assert_eq!(recovered.as_ptr(), original);
+    assert_eq!(recovered, crate::catalog::embedded());
+    Ok(())
+}
+
+#[test]
+fn rejected_catalog_returns_the_original_buffer() -> Result<()> {
+    let invalid = vec![0xff];
+    let original = invalid.as_ptr();
+    let (recovered, _) = owned_catalog::OwnedCatalog::try_new_or_recover(invalid, |data| {
+        CompleteCatalog::from_bytes(data)
+    })
+    .err()
+    .context("invalid catalog unexpectedly accepted")?;
+    assert_eq!(recovered.as_ptr(), original);
+    assert_eq!(recovered, [0xff]);
+    Ok(())
+}
+
 #[cfg(feature = "memory-shadow")]
 #[test]
 fn given_memory_shadow_without_bounds_when_parsed_then_defaults_are_valid() -> Result<()> {

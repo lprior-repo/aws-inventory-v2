@@ -44,11 +44,19 @@ impl SweepCredentials {
     }
 }
 
-self_cell::self_cell! {
-    struct OwnedCatalog {
-        owner: Vec<u8>,
-        #[covariant]
-        dependent: CompleteCatalog,
+#[expect(
+    clippy::mem_forget,
+    reason = "self_cell transfers the initialized owner into the cell and disarms its temporary drop guard"
+)]
+mod owned_catalog {
+    use super::CompleteCatalog;
+
+    self_cell::self_cell! {
+        pub(super) struct OwnedCatalog {
+            owner: Vec<u8>,
+            #[covariant]
+            dependent: CompleteCatalog,
+        }
     }
 }
 
@@ -100,7 +108,7 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
         Ok(result?)
     });
     let decode = std::time::Instant::now();
-    let full = Arc::new(OwnedCatalog::try_new(
+    let full = Arc::new(owned_catalog::OwnedCatalog::try_new(
         read_catalog(&options.catalog)?,
         |bytes| CompleteCatalog::from_bytes(bytes),
     )?);
