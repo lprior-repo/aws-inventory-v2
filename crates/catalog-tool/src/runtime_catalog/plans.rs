@@ -125,7 +125,7 @@ fn endpoint_value(
         signing_region,
     } = endpoint
         .operation_endpoint(operation)
-        .ok_or(RuntimeCatalogCompileError::path("endpoint resolution"))?
+        .ok_or_else(|| RuntimeCatalogCompileError::path("endpoint resolution"))?
     else {
         return Err(RuntimeCatalogCompileError::path("endpoint derivation"));
     };
@@ -135,7 +135,7 @@ fn endpoint_value(
     };
     let (disable_double_encoding, disable_normalize_path) = endpoint
         .operation_path_options(operation)
-        .ok_or(RuntimeCatalogCompileError::path("endpoint signing options"))?;
+        .ok_or_else(|| RuntimeCatalogCompileError::path("endpoint signing options"))?;
     let path_mode = endpoint_path_mode(routing, disable_double_encoding, disable_normalize_path);
     let payload_header_policy = payload_hash_header_policy(signing_name, routing);
     let exceptions = endpoint
@@ -432,7 +432,7 @@ fn protocol(
     ]
     .into_iter()
     .find_map(|(name, code)| protocols.contains(&name).then_some(code))
-    .ok_or(RuntimeCatalogCompileError::path("protocol"))
+    .ok_or_else(|| RuntimeCatalogCompileError::path("protocol"))
 }
 
 fn selected_path(

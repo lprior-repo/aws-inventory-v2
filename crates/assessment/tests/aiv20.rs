@@ -418,7 +418,7 @@ fn multiple_deflate_blocks_preserve_all_raster_rows() -> Result<(), Box<dyn std:
     );
     assert_eq!(
         (decoded.width, decoded.height),
-        (MAX_LAYOUT_COLUMNS as u32 * 40, 56)
+        (u32::try_from(MAX_LAYOUT_COLUMNS)? * 40, 56)
     );
     assert_eq!(decoded.data.len(), (MAX_LAYOUT_COLUMNS * 40 * 4 + 1) * 56);
     assert!(usize::try_from(decoded.width)? <= MAX_PNG_WIDTH);

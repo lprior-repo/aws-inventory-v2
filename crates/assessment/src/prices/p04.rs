@@ -441,16 +441,18 @@ fn hourly_anchor<'offer>(
             });
         }
     }
-    anchor_candidate.ok_or(if hourly_rate {
-        Ec2PriceError::Unpriced
-    } else if offer.rates().iter().any(|rate| {
-        rate.term_type() == EC2_TERM
-            && rate.amount().currency() == query.currency
-            && rate.effective_interval().contains_instant(query.at)
-    }) {
-        Ec2PriceError::UnitMismatch
-    } else {
-        Ec2PriceError::Unpriced
+    anchor_candidate.ok_or_else(|| {
+        if hourly_rate {
+            Ec2PriceError::Unpriced
+        } else if offer.rates().iter().any(|rate| {
+            rate.term_type() == EC2_TERM
+                && rate.amount().currency() == query.currency
+                && rate.effective_interval().contains_instant(query.at)
+        }) {
+            Ec2PriceError::UnitMismatch
+        } else {
+            Ec2PriceError::Unpriced
+        }
     })
 }
 

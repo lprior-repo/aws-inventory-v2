@@ -184,15 +184,15 @@ fn hex(byte: u8) -> Result<u8, Box<dyn Error>> {
     match byte {
         b'0'..=b'9' => byte
             .checked_sub(b'0')
-            .ok_or("invalid decimal escape".into()),
+            .ok_or_else(|| "invalid decimal escape".into()),
         b'A'..=b'F' => byte
             .checked_sub(b'A')
             .and_then(|digit| digit.checked_add(10))
-            .ok_or("invalid uppercase escape".into()),
+            .ok_or_else(|| "invalid uppercase escape".into()),
         b'a'..=b'f' => byte
             .checked_sub(b'a')
             .and_then(|digit| digit.checked_add(10))
-            .ok_or("invalid lowercase escape".into()),
+            .ok_or_else(|| "invalid lowercase escape".into()),
         _ => Err("invalid percent escape".into()),
     }
 }

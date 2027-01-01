@@ -253,16 +253,20 @@ mod tests {
             }
         });
         let model = Model::parse(&value, "sample")?;
-        let left = model.shape("n#LeftUnion").ok_or(Error::InvalidModel {
-            service: "sample".to_owned(),
-            operation: "union-compatibility".to_owned(),
-            detail: "left union shape missing",
-        })?;
-        let right = model.shape("n#RightUnion").ok_or(Error::InvalidModel {
-            service: "sample".to_owned(),
-            operation: "union-compatibility".to_owned(),
-            detail: "right union shape missing",
-        })?;
+        let left = model
+            .shape("n#LeftUnion")
+            .ok_or_else(|| Error::InvalidModel {
+                service: "sample".to_owned(),
+                operation: "union-compatibility".to_owned(),
+                detail: "left union shape missing",
+            })?;
+        let right = model
+            .shape("n#RightUnion")
+            .ok_or_else(|| Error::InvalidModel {
+                service: "sample".to_owned(),
+                operation: "union-compatibility".to_owned(),
+                detail: "right union shape missing",
+            })?;
         Ok(compatible(&model, &left, &right))
     }
 

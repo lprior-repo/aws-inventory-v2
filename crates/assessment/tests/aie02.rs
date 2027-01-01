@@ -969,7 +969,8 @@ fn detail_limit_accepts_the_exact_bound_and_rejects_the_adjacent_value() {
 
 #[test]
 fn required_field_limit_accepts_the_exact_bound_and_rejects_the_adjacent_value() {
-    let fields: Vec<_> = (1..=MAX_FIELDS as u32).map(field).map(required).collect();
+    let max_fields = u32::try_from(MAX_FIELDS).expect("MAX_FIELDS fits in u32");
+    let fields: Vec<_> = (1..=max_fields).map(field).map(required).collect();
     let rules = [RuleRequirements {
         rule_id: "limit",
         fields: &fields,
@@ -981,10 +982,7 @@ fn required_field_limit_accepts_the_exact_bound_and_rejects_the_adjacent_value()
     assert_eq!(plan.fields.first(), fields.first());
     assert_eq!(plan.fields.last(), fields.last());
 
-    let over_limit: Vec<_> = (1..=MAX_FIELDS as u32 + 1)
-        .map(field)
-        .map(required)
-        .collect();
+    let over_limit: Vec<_> = (1..=max_fields + 1).map(field).map(required).collect();
     let over_limit_rules = [RuleRequirements {
         rule_id: "limit",
         fields: &over_limit,

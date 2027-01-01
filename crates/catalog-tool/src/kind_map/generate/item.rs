@@ -63,7 +63,7 @@ fn selected<'a>(
         strip_suffix(name(item.id))
     } else {
         path.and_then(|path| path.rsplit('.').next())
-            .map_or(name(aggregate.id), |path| path)
+            .map_or_else(|| name(aggregate.id), |path| path)
     };
     Ok((item, resource))
 }

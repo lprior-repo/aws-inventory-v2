@@ -164,7 +164,7 @@ fn publish_validated(
         true,
     );
     let unlocked = unlock_directory(&directory, lock);
-    result.and(unlocked.map_err(PublishError::ReleaseFailed))
+    result.and_then(|()| unlocked.map_err(PublishError::ReleaseFailed))
 }
 
 fn publish_locked(

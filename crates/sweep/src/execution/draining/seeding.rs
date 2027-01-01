@@ -296,7 +296,10 @@ fn append_branch(
     if input::requires_parent_branch(plan, branch) {
         return Ok(());
     }
-    let scope = branch.map_or(plan.scope(), |branch| branch.scope);
+    let scope = match branch {
+        Some(branch) => branch.scope,
+        None => plan.scope(),
+    };
     for region in plan_regions(scope, regions, home) {
         if work.len() >= MAX_ROOT_SCOPES {
             return Err(SweepError::Operation(

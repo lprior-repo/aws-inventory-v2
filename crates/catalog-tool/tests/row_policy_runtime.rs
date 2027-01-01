@@ -427,7 +427,7 @@ fn map(value: &mut Value) -> TestResult<&mut BTreeMap<Key, Value>> {
 fn get(value: &mut Value, number: u32) -> TestResult<&mut Value> {
     map(value)?
         .get_mut(&key(number)?)
-        .ok_or("metadata field missing".into())
+        .ok_or_else(|| "metadata field missing".into())
 }
 
 fn corrupt(bytes: &[u8], mutation: usize) -> TestResult<Record> {

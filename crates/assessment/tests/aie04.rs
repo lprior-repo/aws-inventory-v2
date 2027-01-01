@@ -258,12 +258,12 @@ fn maximum_supported_age_policy_is_inclusive() {
             policy,
             AgeEvidence {
                 created_at_ms: Some(0),
-                evaluated_at_ms: maximum as i64
+                evaluated_at_ms: i64::try_from(maximum).expect("maximum age window fits in i64")
             }
         ),
         AgeDecision::Eligible {
             created_at_ms: 0,
-            evaluated_at_ms: maximum as i64
+            evaluated_at_ms: i64::try_from(maximum).expect("maximum age window fits in i64")
         }
     );
     assert_eq!(

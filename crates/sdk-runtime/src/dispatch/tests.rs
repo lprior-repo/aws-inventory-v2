@@ -103,7 +103,9 @@ async fn queue_in(
 }
 
 fn seen(order: &Order) -> Vec<&'static str> {
-    order.lock().map(|order| order.clone()).unwrap_or_default()
+    order
+        .lock()
+        .map_or_else(|_| Vec::new(), |order| order.clone())
 }
 
 type Held = (JoinHandle<()>, oneshot::Sender<Outcome>);

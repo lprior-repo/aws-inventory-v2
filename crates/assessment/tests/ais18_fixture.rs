@@ -727,9 +727,10 @@ fn committed_snapshot_with_sweep(
         authority,
         records,
     ];
+    let operation_count = u32::try_from(LAMBDA_FUNCTION_OPERATIONS.len())?;
     let counts = [
         1,
-        LAMBDA_FUNCTION_OPERATIONS.len() as u32,
+        operation_count,
         0,
         0,
         edge_count,

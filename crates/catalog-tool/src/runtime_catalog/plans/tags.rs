@@ -68,7 +68,7 @@ fn list(
     let element = shape(
         service,
         tags.element()?
-            .ok_or(RuntimeCatalogCompileError::path("tags list element"))?,
+            .ok_or_else(|| RuntimeCatalogCompileError::path("tags list element"))?,
     )?;
     if element.kind()? != "structure" {
         return Err(RuntimeCatalogCompileError::path("tags list element"));
@@ -107,7 +107,7 @@ fn tag_member<'a>(
 fn string(service: Service<'_>, target: Option<Target>) -> Result<(), RuntimeCatalogCompileError> {
     model_path::string_target(
         service,
-        target.ok_or(RuntimeCatalogCompileError::path("tags string target"))?,
+        target.ok_or_else(|| RuntimeCatalogCompileError::path("tags string target"))?,
     )
 }
 
@@ -118,7 +118,7 @@ fn shape<'a>(
     match target {
         Target::Shape(index) => service
             .shape(index)?
-            .ok_or(RuntimeCatalogCompileError::path("tags shape")),
+            .ok_or_else(|| RuntimeCatalogCompileError::path("tags shape")),
         _ => Err(RuntimeCatalogCompileError::path("tags shape")),
     }
 }

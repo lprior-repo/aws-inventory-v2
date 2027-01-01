@@ -64,7 +64,7 @@ async fn blocked_bulk_write_allows_chain_ack_and_scope_flush_while_global_flush_
     let options = Options::standalone(&[("example", "ListThings0")])?;
     check_eq!(options.lanes, 3);
     let backend = Controlled::new(Mode::BlockSequence(1), 0);
-    let owner = Owner::start(backend.clone(), options)?;
+    let owner = Owner::start(Arc::clone(&backend), options)?;
     let chain_lane = owner.producer.lane(chain.scope())?;
     let bulk_lane = owner.producer.lane(bulk.scope())?;
     check_eq!(chain_lane, 2);

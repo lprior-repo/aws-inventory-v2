@@ -756,8 +756,11 @@ proptest! {
 
         for kind in [EC2_KIND, S3_KIND] {
             let kind = Kind::parse(kind).map_err(|error| TestCaseError::fail(error.to_string()))?;
-            let count = |capture: &Capture| capture.resources.keys().filter(|key| key.kind == kind).count() as i64;
-            let change = count(&head) - count(&base);
+            let count = |capture: &Capture| -> Result<i64, TestCaseError> {
+                i64::try_from(capture.resources.keys().filter(|key| key.kind == kind).count())
+                    .map_err(|error| TestCaseError::fail(error.to_string()))
+            };
+            let change = count(&head)? - count(&base)?;
             let expected = if change == 0 { KindDelta::Unchanged } else { KindDelta::Changed(change) };
             prop_assert_eq!(delta.kinds.get(&kind).copied(), Some(expected));
         }

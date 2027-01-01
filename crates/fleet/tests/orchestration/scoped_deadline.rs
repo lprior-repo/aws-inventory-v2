@@ -62,7 +62,7 @@ async fn caller_cancellation_remains_distinct_during_a_scoped_join()
     let runner = std::sync::Arc::new(ScopedAccount::default());
     let parent = CancellationToken::new();
     let signal = parent.clone();
-    let watched = runner.clone();
+    let watched = std::sync::Arc::clone(&runner);
     let observer = tokio::spawn(async move {
         watched.entered.notified().await;
         signal.cancel();

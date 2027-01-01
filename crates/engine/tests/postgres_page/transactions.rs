@@ -128,7 +128,8 @@ async fn retiring_members_keeps_a_child_with_a_live_member() -> TestResult {
             page.children.push(live);
             store.commit_page(page).await?;
             for (index, expected_parent) in ["a", "b"].into_iter().enumerate() {
-                let lease = pages::claim(store, sweep, at + 2 + index as i64).await?;
+                let index = i64::try_from(index).expect("fixture index fits i64");
+                let lease = pages::claim(store, sweep, at + 2 + index).await?;
                 assert_eq!(
                     lease.scope().parent().map(|key| key.id.as_str()),
                     Some(expected_parent)
@@ -139,7 +140,7 @@ async fn retiring_members_keeps_a_child_with_a_live_member() -> TestResult {
                     Vec::new()
                 };
                 store
-                    .commit_page(pages::terminal_page(lease, rows, at + 3 + index as i64))
+                    .commit_page(pages::terminal_page(lease, rows, at + 3 + index))
                     .await?;
             }
             let children: Vec<String> = sqlx::query_scalar(

@@ -32,7 +32,8 @@ fn samples(values: &[u64]) -> Vec<Sample> {
         .iter()
         .enumerate()
         .map(|(day, value)| Sample {
-            timestamp_ms: START + day as i64 * 86_400_000,
+            timestamp_ms: START
+                + i64::try_from(day).expect("sample day index should fit in i64") * 86_400_000,
             reading: MetricReading::Count(*value),
         })
         .collect()
@@ -43,7 +44,8 @@ fn percent_samples(values: &[u32]) -> Vec<Sample> {
         .iter()
         .enumerate()
         .map(|(day, value)| Sample {
-            timestamp_ms: START + day as i64 * 86_400_000,
+            timestamp_ms: START
+                + i64::try_from(day).expect("sample day index should fit in i64") * 86_400_000,
             reading: MetricReading::PercentMilli(*value),
         })
         .collect()

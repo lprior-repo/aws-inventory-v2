@@ -574,14 +574,14 @@ fn accounts_snapshot(schema: q03::SnapshotSchema) -> TestResult<q03::SnapshotTab
 async fn catalog_definition_cap_is_enforced_at_and_above_boundary() -> TestResult {
     let schema = schema()?;
     let exact = (1..=q07::MAX_DEFINITIONS)
-        .map(|index| simple_definition(&schema, index as u32))
+        .map(|index| simple_definition(&schema, u32::try_from(index)?))
         .collect::<TestResult<Vec<_>>>()?;
     let catalog = q07::ValidatedQueryCatalog::new(exact, &schema)?;
     let snapshot = accounts_snapshot(schema.clone())?;
     let session = catalog.open_session(&snapshot)?;
     let result = session
         .run(
-            q07::QueryId::new(q07::MAX_DEFINITIONS as u32)?,
+            q07::QueryId::new(u32::try_from(q07::MAX_DEFINITIONS)?)?,
             &[],
             q03::QueryBudget::default(),
             &CancellationToken::new(),
@@ -590,7 +590,7 @@ async fn catalog_definition_cap_is_enforced_at_and_above_boundary() -> TestResul
     check!(matches!(result, q03::QueryOutcome::Complete { ref rows, .. } if rows.len() == 1));
 
     let over = (1..=q07::MAX_DEFINITIONS + 1)
-        .map(|index| simple_definition(&schema, index as u32))
+        .map(|index| simple_definition(&schema, u32::try_from(index)?))
         .collect::<TestResult<Vec<_>>>()?;
     check!(matches!(
         q07::ValidatedQueryCatalog::new(over, &schema),

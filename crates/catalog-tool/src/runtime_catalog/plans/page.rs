@@ -114,7 +114,8 @@ fn placement(
         (5 | 6, HttpBinding::Payload) if path.len() == 1 => Some((3, encode::field_path(&path))),
         _ => None,
     };
-    let (kind, value) = selected.ok_or(RuntimeCatalogCompileError::path("page placement"))?;
+    let (kind, value) =
+        selected.ok_or_else(|| RuntimeCatalogCompileError::path("page placement"))?;
     encode::map([(1, Value::Int(kind)), (2, value)])
 }
 

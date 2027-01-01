@@ -1539,7 +1539,7 @@ fn constrain_binary(
         constrain_expression(right, None, plan, types, conflicts);
         return;
     }
-    let expected = operator.operand_type().or(right_type.or(left_type));
+    let expected = operator.operand_type().or(right_type).or(left_type);
     constrain_expression(left, expected, plan, types, conflicts);
     constrain_expression(right, expected, plan, types, conflicts);
 }

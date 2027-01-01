@@ -377,7 +377,7 @@ async fn tag_count_limit_admits_100_and_rejects_101() -> TestResult {
     snapshot.finish().await?;
     reader.close().await;
 
-    add_tags(&fixture, "counted", MAX_RESOURCE_TAGS as i64, 1).await?;
+    add_tags(&fixture, "counted", i64::try_from(MAX_RESOURCE_TAGS)?, 1).await?;
     let reader = open(&fixture).await?;
     let mut snapshot = reader.snapshot().await?;
     let over = page(&mut snapshot, None, 10, BUDGET).await;

@@ -148,7 +148,7 @@ async fn given_pre_create_failure_when_creating_owned_database_then_returns_erro
         &failures,
         FailedCreate {
             failed_at: CreateFailure::Prepare,
-            removals: removals.clone(),
+            removals: Arc::clone(&removals),
         },
     )
     .await;
@@ -178,7 +178,7 @@ async fn given_lost_create_reply_when_backend_exits_then_run_reports_database_wi
             failed_at: CreateFailure::LostReply {
                 backend: Backend::Exited,
             },
-            removals: removals.clone(),
+            removals: Arc::clone(&removals),
         },
     )
     .await
@@ -226,7 +226,7 @@ async fn given_lost_create_reply_when_backend_exit_is_unconfirmed_then_cleanup_i
             failed_at: CreateFailure::LostReply {
                 backend: Backend::ExitUnconfirmed,
             },
-            removals: removals.clone(),
+            removals: Arc::clone(&removals),
         },
     )
     .await;

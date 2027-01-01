@@ -107,7 +107,7 @@ pub(super) fn assert_post(
     let encoded: Json = serde_json::from_slice(wire.body())?;
     let mut expected = serde_json::Map::new();
     if let Some(field) = json_binding(service, operation) {
-        let value = parent_id.ok_or(format!("missing parent for {service}.{operation}"))?;
+        let value = parent_id.ok_or_else(|| format!("missing parent for {service}.{operation}"))?;
         if service == "frauddetector" {
             let id = detector_id_from_arn(value)?;
             expected.insert(field.to_owned(), json!(id));

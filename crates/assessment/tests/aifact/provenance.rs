@@ -301,17 +301,18 @@ fn secondary_provenance_is_independent_of_ingestion_order() -> TestResult {
     let a = make(b"cost-explorer", 1)?;
     let b = make(b"cur", 2)?;
     let c = make(b"cur", 3)?;
-    for order in [
-        [a, b, c],
-        [a, c, b],
-        [b, a, c],
-        [b, c, a],
-        [c, a, b],
-        [c, b, a],
-    ] {
+    let orders = [
+        [&a, &b, &c],
+        [&a, &c, &b],
+        [&b, &a, &c],
+        [&b, &c, &a],
+        [&c, &a, &b],
+        [&c, &b, &a],
+    ];
+    for order in orders {
         let mut log = FindingLog::new();
         for entry in order {
-            log.record(&entry)?;
+            log.record(entry)?;
         }
         let stored = first_entry(&log)?;
         eq(

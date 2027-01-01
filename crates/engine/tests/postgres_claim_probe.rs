@@ -203,8 +203,8 @@ async fn compact_postgres_case(sweep_name: &str, limit: u16) -> TestResult {
         result
     }
     .await;
-    let cleanup = database.finish().await;
-    result.and(cleanup.map_err(Into::into))
+    let cleanup = database.finish().await.map_err(Into::into);
+    result.and(cleanup)
 }
 
 async fn compact_order_case(

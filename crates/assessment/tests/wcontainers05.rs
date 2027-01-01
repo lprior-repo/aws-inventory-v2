@@ -425,7 +425,9 @@ fn absent_sweep_inputs_are_published_as_unassessed_with_specific_reasons() {
                 .as_array()
                 .expect("explanation bytes")
                 .iter()
-                .map(|byte| byte.as_u64().expect("byte") as u8)
+                .map(|byte| {
+                    u8::try_from(byte.as_u64().expect("byte")).expect("fixture byte fits in u8")
+                })
                 .collect::<Vec<_>>();
             let reason = std::str::from_utf8(&reason_bytes).expect("UTF-8 explanation");
             assert!(reason.starts_with("NotAssessed:"));

@@ -164,9 +164,7 @@ async fn assert_adverse_capture_is_withheld_then_recovered(
     );
     assert_eq!(
         adverse.errors,
-        expected_row_error
-            .map(|error| vec![(S1.to_owned(), error)])
-            .unwrap_or_default()
+        expected_row_error.map_or_else(Vec::new, |error| vec![(S1.to_owned(), error)]),
     );
     assert!(!adverse.is_complete());
     assert!(adverse.captured_bodies.is_empty());

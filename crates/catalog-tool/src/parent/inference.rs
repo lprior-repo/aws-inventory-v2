@@ -75,15 +75,12 @@ fn cross_family(
     type_name: &str,
     global: &BTreeMap<String, Vec<String>>,
 ) -> (Option<String>, &'static str) {
-    let candidates: Vec<&String> = global
-        .get(key)
-        .map(|names| {
-            names
-                .iter()
-                .filter(|name| name.as_str() != type_name)
-                .collect()
-        })
-        .unwrap_or_default();
+    let candidates: Vec<&String> = global.get(key).map_or_else(Vec::new, |names| {
+        names
+            .iter()
+            .filter(|name| name.as_str() != type_name)
+            .collect()
+    });
     match candidates.as_slice() {
         [name] => (Some((*name).clone()), "medium"),
         [] => (None, "unmapped"),

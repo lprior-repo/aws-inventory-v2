@@ -74,15 +74,18 @@ fn finding(key: &ResourceKey, evidence: &[u8]) -> Result<Finding, Box<dyn Error>
     )?)
 }
 
-fn findings(keys: &[ResourceKey; 5], source: &[u8]) -> Result<[Finding; 5], Box<dyn Error>> {
+fn findings(keys: &[ResourceKey; 5], source: &[u8]) -> Result<Box<[Finding; 5]>, Box<dyn Error>> {
     let [first, second, third, fourth, fifth] = keys;
-    Ok([
+    Ok(vec![
         finding(first, source)?,
         finding(second, source)?,
         finding(third, source)?,
         finding(fourth, source)?,
         finding(fifth, source)?,
-    ])
+    ]
+    .into_boxed_slice()
+    .try_into()
+    .map_err(|_| "expected exactly five findings")?)
 }
 
 fn scopes(keys: &[ResourceKey; 5]) -> Result<[ScopeKey; 5], Box<dyn Error>> {

@@ -299,10 +299,10 @@ mod operation_option_tests {
 }
 
 fn verify(mut endpoint: DerivedEndpoint, cases: &[EndpointCase], name: &str) -> DerivedService {
-    let options = cases
-        .first()
-        .map(|case| (case.disable_double_encoding, case.disable_normalize_path))
-        .unwrap_or((false, false));
+    let options = match cases.first() {
+        Some(case) => (case.disable_double_encoding, case.disable_normalize_path),
+        None => (false, false),
+    };
     let unsupported_scheme = cases.iter().any(|case| !case.auth_scheme_supported);
     let inconsistent_options = cases
         .iter()

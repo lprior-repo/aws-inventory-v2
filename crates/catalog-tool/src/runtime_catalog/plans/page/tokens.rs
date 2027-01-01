@@ -147,7 +147,7 @@ fn validate_ancestors(
     path.match_indices('.').try_for_each(|(index, _)| {
         let prefix = path
             .get(..index)
-            .ok_or(RuntimeCatalogCompileError::path(path))?;
+            .ok_or_else(|| RuntimeCatalogCompileError::path(path))?;
         let (_, member) = model_path::terminal_member(service, target, prefix)?;
         let body = if matches!(protocol, 0..=2) {
             true

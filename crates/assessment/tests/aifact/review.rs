@@ -156,7 +156,7 @@ fn framing_rejects_empty_identity_without_writing_a_prefix() -> TestResult {
 
 #[test]
 fn worse_coverage_survives_regardless_of_arrival_order() -> TestResult {
-    let ordered = [
+    let ordered = vec![
         finding(9, env(Cov::Fresh, Why::None, 5, UNCERTAIN)?)?,
         finding(9, env(Cov::Partial, Why::PartialCoverage, 5, UNCERTAIN)?)?,
         finding(9, env(Cov::Stale, Why::StaleWindow, 900, UNCERTAIN)?)?,
@@ -165,7 +165,8 @@ fn worse_coverage_survives_regardless_of_arrival_order() -> TestResult {
             env(Cov::Unreadable, Why::SourceUnreadable, 850, UNCERTAIN)?,
         )?,
         finding(9, env(Cov::NoCoverage, Why::FieldAbsent, 0, ABSENT)?)?,
-    ];
+    ]
+    .into_boxed_slice();
     for (rank, worse) in ordered.iter().enumerate() {
         for better in ordered.iter().take(rank) {
             let key = worse.observation_key();

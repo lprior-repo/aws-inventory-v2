@@ -109,15 +109,13 @@ fn build_view<'a>(
             },
         )
     };
-    let scope_outcomes = scope
-        .map(|scope| {
-            vec![ScopeOutcomeEvidence::new(
-                scope,
-                ScopeOutcome::Complete,
-                b"scope-evidence",
-            )]
-        })
-        .unwrap_or_default();
+    let scope_outcomes = scope.map_or_else(Vec::new, |scope| {
+        vec![ScopeOutcomeEvidence::new(
+            scope,
+            ScopeOutcome::Complete,
+            b"scope-evidence",
+        )]
+    });
     let expected_scopes = if status == SectionStatus::Complete {
         ScopeDenominator::Known {
             expected: u32::try_from(scope_outcomes.len())?,

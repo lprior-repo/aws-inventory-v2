@@ -138,9 +138,7 @@ fn number(value: &Number, kind: Option<&str>) -> Result<Value, CompileError> {
         return Ok(Value::Int(value));
     }
     if let Some(value) = value.as_u64() {
-        return Ok(i64::try_from(value)
-            .map(Value::Int)
-            .unwrap_or_else(|_| Value::Text(value.to_string())));
+        return Ok(i64::try_from(value).map_or_else(|_| Value::Text(value.to_string()), Value::Int));
     }
     finite_or_text(value)
 }

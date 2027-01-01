@@ -1426,10 +1426,12 @@ fn exclusion_limits_accept_exact_and_reject_aggregate_excess()
     let adjacent = Observation::new(
         key.clone(),
         Record::encode(&Value::Map(BTreeMap::new()))?,
-        &Exclusions::new([vec![FieldId::new(MAX_MERGE_EXCLUSIONS as u32)?]])?,
+        &Exclusions::new([vec![FieldId::new(u32::try_from(MAX_MERGE_EXCLUSIONS)?)?]])?,
         None,
     )?;
-    let adjacent_fields = vec![vec![Key::Field(FieldId::new(MAX_MERGE_EXCLUSIONS as u32)?)]];
+    let adjacent_fields = vec![vec![Key::Field(FieldId::new(u32::try_from(
+        MAX_MERGE_EXCLUSIONS,
+    )?)?)]];
     let adjacent_grant =
         FacetGrant::new(&adjacent, b"source-adjacent", authority, adjacent_fields)?;
     let excess_facet = RecordFacet::new(&record, b"source", Some(&authority), &grant);
@@ -1552,7 +1554,7 @@ fn grant_bounds_accept_exact_limits_and_reject_adjacent_values()
     let key = resource()?;
     let empty = observation(&key, BTreeMap::new(), 0)?;
     let exact_observations = (0..MAX_FACETS)
-        .map(|index| observation(&key, BTreeMap::new(), index as u16))
+        .map(|index| observation(&key, BTreeMap::new(), u16::try_from(index)?))
         .collect::<Result<Vec<_>, _>>()?;
     let exact_sources = (0..MAX_FACETS)
         .map(|index| format!("source-{index:03}"))

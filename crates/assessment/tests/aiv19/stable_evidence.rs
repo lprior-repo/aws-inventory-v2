@@ -162,8 +162,7 @@ fn svg_is_stable_self_contained_and_preserves_typed_map_evidence()
     }) {
         let target = attributes
             .get("data-target-value")
-            .map(String::as_str)
-            .unwrap_or_default();
+            .ok_or("edge missing target value")?;
         assert!(parsed.texts.iter().any(|text| text.contains(target)));
     }
     let expected_resource_ids: BTreeSet<_> =

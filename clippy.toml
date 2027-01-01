@@ -1,0 +1,5 @@
+array-size-threshold = 16384
+stack-size-threshold = 262144
+allow-large-stack-frames-in-tests = false
+allow-unwrap-in-tests = false
+allow-indexing-slicing-in-tests = false

@@ -844,7 +844,7 @@ fn given_symlink_destinations_when_guarded_then_checked_in_seeds_are_never_targe
     ] {
         let link = root.path().join(name);
         std::os::unix::fs::symlink(target, &link)?;
-        let output = suffix.map_or(link.clone(), |suffix| link.join(suffix));
+        let output = suffix.map_or_else(|| link.clone(), |suffix| link.join(suffix));
         let error = validate_output(&output).err().ok_or("expected an error")?;
         assert_eq!(
             error.to_string(),

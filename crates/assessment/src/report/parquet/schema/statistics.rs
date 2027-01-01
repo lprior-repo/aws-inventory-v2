@@ -168,19 +168,22 @@ fn collect_statistics<T>(
                     column: column.name(),
                 });
             };
-            let known = is_known(&row, column.name()).ok_or(SchemaError::UnmappedColumn {
-                family,
-                column: column.name(),
-            })?;
+            let known =
+                is_known(&row, column.name()).ok_or_else(|| SchemaError::UnmappedColumn {
+                    family,
+                    column: column.name(),
+                })?;
             let count = if known {
                 &mut statistic.known_rows
             } else {
                 &mut statistic.null_rows
             };
-            *count = count.checked_add(1).ok_or(SchemaError::CountOverflow {
-                family,
-                column: column.name(),
-            })?;
+            *count = count
+                .checked_add(1)
+                .ok_or_else(|| SchemaError::CountOverflow {
+                    family,
+                    column: column.name(),
+                })?;
         }
     }
     Ok(ParquetFamilyStatistics {

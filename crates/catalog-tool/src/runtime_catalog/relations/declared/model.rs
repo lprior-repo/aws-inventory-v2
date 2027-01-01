@@ -177,9 +177,9 @@ fn append(
 ) -> Result<(), RuntimeCatalogCompileError> {
     for template in templates {
         let mut declaration = template.at(prefix);
-        declaration.invalid =
-            cut.or(declaration.invalid).or(container
-                .then_some("reference path traverses a container (requires E2.2 extraction)"));
+        declaration.invalid = cut.or(declaration.invalid).or_else(|| {
+            container.then_some("reference path traverses a container (requires E2.2 extraction)")
+        });
         push(declarations, declaration)?;
     }
     Ok(())

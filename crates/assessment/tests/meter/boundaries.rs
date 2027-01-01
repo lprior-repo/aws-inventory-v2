@@ -1890,7 +1890,9 @@ proptest! {
         let bucket_ms = match bucket_choice { 0 => 60_000i64, 1 => 300_000, _ => 1_800_000 };
         let start = 1_735_689_600_000i64;
         let count = 4u32;
-        let offset_ms = (offset_steps % (bucket_ms / 1000) as u32) * 1000;
+        let offset_ms = offset_steps % u32::try_from(bucket_ms / 1000)
+            .map_err(|_| TestCaseError::fail("fixture bucket step does not fit u32"))?;
+        let offset_ms = offset_ms * 1000;
         let ts = start + i64::from(bucket_idx) * bucket_ms + i64::from(offset_ms)
             + if seconds { 0 } else { subsecond_ms };
         let finite_value = if value.is_finite() && value.abs() <= 1.0e15 { value } else { 1.25 };

@@ -212,19 +212,13 @@ fn warm_job_limit_sampling_retains_zero_samples_while_cli_sampling_is_preserved(
         record_aws_limits(false, &retained, std::slice::from_ref(&sample))?;
     }
     assert_eq!(
-        retained
-            .lock()
-            .map(|samples| samples.len())
-            .unwrap_or(usize::MAX),
+        retained.lock().map_or(usize::MAX, |samples| samples.len()),
         0
     );
 
     record_aws_limits(true, &retained, std::slice::from_ref(&sample))?;
     assert_eq!(
-        retained
-            .lock()
-            .map(|samples| samples.len())
-            .unwrap_or(usize::MAX),
+        retained.lock().map_or(usize::MAX, |samples| samples.len()),
         1
     );
     Ok(())

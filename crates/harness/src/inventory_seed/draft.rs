@@ -132,7 +132,7 @@ fn validate_output(path: &Path) -> Result<(), SeedError> {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
-        .map_or(Path::new("."), |p| p)
+        .unwrap_or_else(|| Path::new("."))
         .canonicalize()?;
     if parent.starts_with(&seeds) {
         return Err(SeedError::Invalid(

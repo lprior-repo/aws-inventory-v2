@@ -156,7 +156,7 @@ fn validate_string_list(
     };
     let shape = service
         .shape(index)?
-        .ok_or(RuntimeCatalogCompileError::path(path.as_str()))?;
+        .ok_or_else(|| RuntimeCatalogCompileError::path(path.as_str()))?;
     if shape.kind()? != "list" {
         return Err(RuntimeCatalogCompileError::path(path.as_str()));
     }
@@ -164,7 +164,7 @@ fn validate_string_list(
         service,
         shape
             .element()?
-            .ok_or(RuntimeCatalogCompileError::path(path.as_str()))?,
+            .ok_or_else(|| RuntimeCatalogCompileError::path(path.as_str()))?,
     )
 }
 fn target(

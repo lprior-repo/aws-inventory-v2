@@ -151,7 +151,7 @@ fn duplicate_resource_findings_keep_section_attribution_in_parquet() -> Result<(
     assert_eq!(borrowed.schema_version(), version);
     assert_eq!(borrowed_metadata.schema_version(), version);
     assert_eq!(materialized.schema_version(), version);
-    for plan in [plan, plan_metadata] {
+    for plan in [&plan, &plan_metadata] {
         assert_eq!(plan.schema_version(), version);
         let finding_statistics = plan.statistics(SchemaFamily::Finding);
         assert_eq!(finding_statistics.row_count(), 2);

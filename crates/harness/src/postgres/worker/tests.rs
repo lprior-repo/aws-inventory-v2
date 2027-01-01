@@ -51,8 +51,8 @@ fn delayed() -> (DelayedCreate, mpsc::Receiver<()>, mpsc::SyncSender<()>) {
 async fn given_delayed_create_when_wait_times_out_then_cleanup_runs_after_creation_settles()
 -> TestResult {
     let (actions, started, release) = delayed();
-    let live = actions.live.clone();
-    let removals = actions.removals.clone();
+    let live = Arc::clone(&actions.live);
+    let removals = Arc::clone(&actions.removals);
     let failures = CleanupFailures::default();
     let (worker, ready) = Worker::start("delayed-database".into(), failures.clone(), actions)?;
     started.recv_timeout(std::time::Duration::from_secs(5))?;
@@ -84,8 +84,8 @@ async fn given_delayed_create_when_wait_times_out_then_cleanup_runs_after_creati
 async fn given_delayed_create_when_wait_is_cancelled_then_cleanup_runs_after_creation_settles()
 -> TestResult {
     let (actions, started, release) = delayed();
-    let live = actions.live.clone();
-    let removals = actions.removals.clone();
+    let live = Arc::clone(&actions.live);
+    let removals = Arc::clone(&actions.removals);
     let failures = CleanupFailures::default();
     let (worker, ready) = Worker::start("cancelled-database".into(), failures.clone(), actions)?;
     started.recv_timeout(std::time::Duration::from_secs(5))?;
@@ -128,7 +128,7 @@ async fn given_successful_create_when_owner_finishes_then_database_is_removed() 
         failures.clone(),
         CountsRemovals {
             close_error: None,
-            attempts: attempts.clone(),
+            attempts: Arc::clone(&attempts),
         },
     )?;
     ready.await??;
@@ -148,7 +148,7 @@ async fn given_successful_create_when_owner_keeps_then_database_is_not_removed()
         failures.clone(),
         CountsRemovals {
             close_error: None,
-            attempts: attempts.clone(),
+            attempts: Arc::clone(&attempts),
         },
     )?;
     ready.await??;
@@ -168,7 +168,7 @@ async fn given_acknowledged_create_when_connection_close_fails_then_database_is_
         failures.clone(),
         CountsRemovals {
             close_error: Some("connection close failed"),
-            attempts: attempts.clone(),
+            attempts: Arc::clone(&attempts),
         },
     )?;
     assert!(matches!(ready.await?, Err(HarnessError::Invalid(_))));
@@ -196,7 +196,7 @@ async fn given_failed_remove_when_finishing_owner_then_only_one_drop_is_attempte
     let (worker, ready) = Worker::start(
         "failed-database".into(),
         failures.clone(),
-        FailedRemove(attempts.clone()),
+        FailedRemove(Arc::clone(&attempts)),
     )?;
     ready.await??;
     let error = worker.finish().await.err().ok_or("expected an error")?;
@@ -302,7 +302,7 @@ async fn given_duplicate_create_when_owner_is_dropped_then_existing_database_is_
         failures.clone(),
         RejectedCreate {
             code: "42P04",
-            attempts: attempts.clone(),
+            attempts: Arc::clone(&attempts),
         },
     )?;
     let error = ready.await?.err().ok_or("expected duplicate error")?;
@@ -326,7 +326,7 @@ async fn given_catalog_unique_violation_when_owner_finishes_then_database_is_not
         failures.clone(),
         RejectedCreate {
             code: "23505",
-            attempts: attempts.clone(),
+            attempts: Arc::clone(&attempts),
         },
     )?;
     assert!(matches!(

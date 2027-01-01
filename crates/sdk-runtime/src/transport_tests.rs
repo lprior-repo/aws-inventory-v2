@@ -397,7 +397,7 @@ async fn idle_eviction_passes_on_to_remaining_waiter_when_permits_are_short() ->
         let connection = Arc::new(super::ConnectionState::new());
         registry.register_connection(pooled.clone(), &connection);
         connections.push(connection);
-        held.push(Some(permits.clone().try_acquire_owned()?));
+        held.push(Some(Arc::clone(&permits).try_acquire_owned()?));
     }
     let waiter_activities = [
         registry.begin_request(waiting.into()),
@@ -406,9 +406,9 @@ async fn idle_eviction_passes_on_to_remaining_waiter_when_permits_are_short() ->
     let mut waiters = Vec::new();
     for _ in 0..2 {
         waiters.push(tokio::spawn(super::acquire_permit(
-            permits.clone(),
-            registry.clone(),
-            telemetry.clone(),
+            Arc::clone(&permits),
+            Arc::clone(&registry),
+            Arc::clone(&telemetry),
             waiting,
             None,
         )));
@@ -796,7 +796,7 @@ async fn cancelled_admission_releases_its_waiter_without_leaking_a_permit() -> T
     use tokio::sync::Semaphore;
 
     let permits = Arc::new(Semaphore::new(1));
-    let held = permits.clone().try_acquire_owned()?;
+    let held = Arc::clone(&permits).try_acquire_owned()?;
     let idle = Arc::new(super::IdleRegistry::default());
     let telemetry = Arc::new(super::SocketTelemetry::default());
     let _activity = idle.begin_request("https://cancel.example".into());
@@ -833,7 +833,7 @@ async fn admission_capacity_matrix_returns_each_permit_once() -> TestResult {
         let waiting_activity = idle.begin_request("https://capacity.example".into());
         let mut held = Vec::with_capacity(capacity);
         for _ in 0..capacity {
-            held.push(permits.clone().try_acquire_owned()?);
+            held.push(Arc::clone(&permits).try_acquire_owned()?);
         }
         let waiter = tokio::spawn(super::acquire_permit(
             Arc::clone(&permits),

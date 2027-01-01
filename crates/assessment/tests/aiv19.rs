@@ -258,26 +258,15 @@ fn emits_every_canonical_relationship_and_only_verified_resource_links()
         })
         .map(|(_, attributes)| {
             (
-                attributes
-                    .get("data-source-id")
-                    .map(String::as_str)
-                    .unwrap_or_default(),
+                attributes.get("data-source-id").map_or("", String::as_str),
                 attributes
                     .get("data-target-value")
-                    .map(String::as_str)
-                    .unwrap_or_default(),
-                attributes
-                    .get("data-relation")
-                    .map(String::as_str)
-                    .unwrap_or_default(),
-                attributes
-                    .get("data-status")
-                    .map(String::as_str)
-                    .unwrap_or_default(),
+                    .map_or("", String::as_str),
+                attributes.get("data-relation").map_or("", String::as_str),
+                attributes.get("data-status").map_or("", String::as_str),
                 attributes
                     .get("data-target-kind")
-                    .map(String::as_str)
-                    .unwrap_or_default(),
+                    .map_or("", String::as_str),
             )
         })
         .collect();

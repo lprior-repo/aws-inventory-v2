@@ -68,9 +68,9 @@ pub fn reconcile_snapshot_history<'history, 'tags>(
         return Err(TagReconcileError::ResourceMismatch);
     }
     let same_sweep = dedicated.is_some_and(|(_, sweep)| sweep == listing_sweep);
-    let dedicated_at_ms = dedicated.map_or(listing.observed_at_ms(), |(history, _)| {
-        history.observed_at_ms()
-    });
+    let dedicated_at_ms = dedicated
+        .map(|(history, _)| history.observed_at_ms())
+        .unwrap_or_else(|| listing.observed_at_ms());
     let selection = decision::select_evidence_in_sweep(
         listing.source(),
         dedicated.map(|(history, _)| history.source()),

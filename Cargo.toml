@@ -39,11 +39,21 @@ minicbor = { version = "2.3.1", features = ["std"] }
 blake3 = "1.8.7"
 
 [workspace.lints.rust]
+non_ascii_idents = "deny"
 unsafe_code = "forbid"
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(inventory_verus)", "cfg(flux)", "cfg(kani)"] }
 unused_must_use = "deny"
 
 [workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+perf = { level = "deny", priority = -1 }
+await_holding_refcell_ref = "deny"
+unchecked_time_subtraction = "deny"
+infinite_loop = "deny"
+large_stack_frames = "deny"
+large_stack_arrays = "deny"
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"
 unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"
@@ -152,6 +162,7 @@ rcgen = { version = "0.14.10", default-features = false, features = ["aws_lc_rs"
 workspace = true
 
 [profile.release]
+overflow-checks = true
 opt-level = 3
 lto = "thin"
 codegen-units = 1

@@ -37,7 +37,7 @@ fn request_scope(native: &Json, root: bool) -> TestResult<&str> {
         return native
             .get("Scope")
             .and_then(Json::as_str)
-            .ok_or("root Scope missing".into());
+            .ok_or_else(|| "root Scope missing".into());
     }
     if let Some(name) = native.get("Name").and_then(Json::as_str) {
         return Ok(name);

@@ -160,19 +160,17 @@ pub(super) async fn xml(
     tags: Option<&[(&str, &str)]>,
     marker: Option<&str>,
 ) -> TestResult<call::DecodedResponse> {
-    let pairs = tags
-        .map(|pairs| {
-            format!(
-                "<Tags>{}</Tags>",
-                pairs
-                    .iter()
-                    .map(|(key, value)| format!(
-                        "<member><Key>{key}</Key><Value>{value}</Value></member>"
-                    ))
-                    .collect::<String>()
-            )
-        })
-        .unwrap_or_default();
+    let pairs = tags.map_or_else(String::new, |pairs| {
+        format!(
+            "<Tags>{}</Tags>",
+            pairs
+                .iter()
+                .map(|(key, value)| format!(
+                    "<member><Key>{key}</Key><Value>{value}</Value></member>"
+                ))
+                .collect::<String>()
+        )
+    });
     let token = marker.map_or_else(
         || "<IsTruncated>false</IsTruncated>".to_owned(),
         |token| format!("<IsTruncated>true</IsTruncated><Marker>{token}</Marker>"),

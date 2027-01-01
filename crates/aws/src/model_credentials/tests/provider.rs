@@ -76,7 +76,7 @@ impl ProvideCredentials for TestProvider {
         future::ProvideCredentials::new(async {
             self.calls.fetch_add(1, Ordering::SeqCst);
             self.active.fetch_add(1, Ordering::SeqCst);
-            let _active = Active(self.active.clone());
+            let _active = Active(Arc::clone(&self.active));
             self.started.notify_one();
             if self.blocked {
                 self.release
