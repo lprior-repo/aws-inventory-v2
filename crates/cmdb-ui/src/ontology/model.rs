@@ -39,7 +39,6 @@ pub(crate) type InventoryDetails = BTreeMap<String, KindDetails>;
 
 // Seed the graph with deployed types. Other types enter through actual links;
 // neither the number of edges nor the sample of endpoints is a record count.
-#[allow(clippy::arithmetic_side_effects)]
 pub(crate) fn inventory_by_kind(
     records: &[EstateRecord],
     class: RecordClass,
@@ -47,20 +46,19 @@ pub(crate) fn inventory_by_kind(
     let mut kinds = BTreeMap::<&str, (usize, KindDetails)>::new();
     for record in records {
         let (resources, details) = kinds.entry(&record.kind).or_default();
-        match record.disposition {
-            EstateDisposition::Deployed => {
+        let count = match record.disposition {
+            EstateDisposition::Deployed
                 if class == RecordClass::WithoutBenchmarks
-                    && !class.includes(record.disposition, &record.id)
-                {
-                    details.hidden += 1;
-                } else {
-                    *resources += 1;
-                }
+                    && !class.includes(record.disposition, &record.id) =>
+            {
+                &mut details.hidden
             }
-            EstateDisposition::Excluded => details.metadata += 1,
-            EstateDisposition::Unknown => details.unclassified += 1,
-            EstateDisposition::Unreadable => details.unreadable += 1,
-        }
+            EstateDisposition::Deployed => resources,
+            EstateDisposition::Excluded => &mut details.metadata,
+            EstateDisposition::Unknown => &mut details.unclassified,
+            EstateDisposition::Unreadable => &mut details.unreadable,
+        };
+        *count = count.saturating_add(1);
     }
     let mut deployed = Vec::new();
     let mut other = InventoryDetails::new();

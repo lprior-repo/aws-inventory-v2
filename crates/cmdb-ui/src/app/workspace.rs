@@ -1079,7 +1079,6 @@ impl App {
         }
     }
 
-    #[allow(clippy::as_conversions)]
     fn estate_service_explanation(&self, cx: &mut Cx, index: usize) -> Option<String> {
         let canvas = self.ui.widget(cx, ids!(estate_canvas));
         let map = canvas.borrow::<EstateMap>()?;
@@ -1097,7 +1096,7 @@ impl App {
             "{} · {} deployed · {} · {} unknown · {} unreadable",
             service.name,
             service.count,
-            crate::data::additional_records(service.excluded as u64),
+            crate::data::additional_records(u64::try_from(service.excluded).unwrap_or(u64::MAX)),
             service.unknown,
             service.unreadable,
         );

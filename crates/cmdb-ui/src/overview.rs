@@ -447,7 +447,6 @@ impl OverviewPanel {
         self.paint_deployments(cx, table.can_drill() && !table.more_pending());
     }
 
-    #[allow(clippy::arithmetic_side_effects)]
     fn paint_deployments(&self, cx: &mut Cx, ready: bool) {
         let totals = self.deployments.filter(|_| ready);
         let figures = [
@@ -455,7 +454,7 @@ impl OverviewPanel {
             (ids!(overview_metadata_count), totals.map(|t| t.excluded)),
             (
                 ids!(overview_without_benchmarks),
-                totals.map(|t| t.deployed - t.benchmarks),
+                totals.map(|t| t.deployed.saturating_sub(t.benchmarks)),
             ),
             (ids!(overview_benchmark_count), totals.map(|t| t.benchmarks)),
         ];
