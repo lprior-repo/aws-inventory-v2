@@ -101,6 +101,10 @@ and examples with all features enabled and treats warnings as errors:
 cargo clippy --locked --workspace --lib --bins --examples --all-features --no-deps -- -D warnings
 ```
 
+Before the first workspace test run or after a lockfile change, run
+`cargo fetch --locked`. The sweep dependency test reads Cargo metadata offline
+for all platforms, including dependencies the host build does not download.
+
 For tests that require a disposable PostgreSQL 18+ server, put `initdb` and
 `pg_ctl` on `PATH` and run the test command through the harness as a non-root
 user. The harness supplies a loopback `verify-full` TLS connection and shuts down
@@ -125,6 +129,7 @@ owned build VM:
 
 ```bash
 moon run aws-inventory:catalog-bootstrap  # Before the first check, or when catalog inputs change
+cargo fetch --locked
 moon run aws-inventory:check
 moon run aws-inventory:clippy               # Source safety rules and warnings
 moon run aws-inventory:test                # Workspace tests with disposable PostgreSQL
