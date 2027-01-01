@@ -102,6 +102,51 @@ fn embedded_line_breaks_cannot_push_the_estate_tip_details_off_screen() {
 }
 
 #[test]
+fn partial_ready_estate_keeps_verified_nodes_visible() {
+    use super::{EstateState, estate_message};
+
+    let partial = Estate {
+        nodes: vec![row("AWS::EC2::VPC", "vpc-a")].into(),
+        unclassified: 1,
+        unreadable: 2,
+        ..Estate::default()
+    };
+    let state = EstateState::ReadyWithUnverified {
+        unknown: 1,
+        unreadable: 2,
+    };
+
+    // The painter draws the graph only when the canvas message is empty.
+    // Unknown and unreadable counts remain visible in the workspace status.
+    assert_eq!(estate_message(state, &partial), "");
+    assert_eq!(estate_message(EstateState::Ready, &partial), "");
+
+    let empty = Estate {
+        nodes: Vec::new().into(),
+        ..partial
+    };
+    assert_eq!(
+        estate_message(state, &empty),
+        "No deployed resources verified in this snapshot · 1 unknown · 2 unreadable"
+    );
+    assert_eq!(
+        estate_message(EstateState::Loading, &empty),
+        "Loading estate…"
+    );
+    assert_eq!(
+        estate_message(
+            EstateState::FailedWithUnverified {
+                error: "Unavailable",
+                unknown: 1,
+                unreadable: 2,
+            },
+            &empty,
+        ),
+        "Unavailable · 1 unknown · 2 unreadable"
+    );
+}
+
+#[test]
 fn layout_ignores_input_order() {
     let forward = estate();
     let mut reversed = forward.clone();
