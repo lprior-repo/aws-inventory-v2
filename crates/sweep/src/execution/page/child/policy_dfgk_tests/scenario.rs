@@ -1,5 +1,7 @@
 use super::*;
 use crate::sdk_test_support::{ReplayResponse, SdkReplay, value_from_record};
+type PageProjection = (Vec<Observation>, Vec<WorkSpec>, Vec<UnresolvedReference>);
+
 fn fms_replay_body(operation: &str) -> TestResult<bytes::Bytes> {
     let mut encoder = minicbor::Encoder::new(Vec::new());
     match operation {
@@ -176,6 +178,44 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         }
     }
 
+    fn project_page(
+        &self,
+        catalog: &RuntimeCatalog<'_>,
+        plan: &CallablePlan<'_>,
+        lease: &WorkLease,
+        request: &Record,
+        response: &Record,
+    ) -> TestResult<PageProjection> {
+        let ancestry = crate::execution::page::preparation::ancestry(
+            lease.context(),
+            lease.scope().context(),
+        )?;
+        let context = Context::new(
+            plan,
+            &self.sweep,
+            &self.account,
+            &self.home,
+            &self.consumers,
+        );
+        let (observations, children) = project_children(
+            catalog,
+            &context,
+            lease.scope(),
+            request,
+            response,
+            &ancestry,
+        )?;
+        let references = projected_references(
+            catalog,
+            &context,
+            lease.scope(),
+            request,
+            response,
+            &observations,
+        )?;
+        Ok((observations, children, references))
+    }
+
     pub(super) async fn apply(
         &self,
         catalog: &RuntimeCatalog<'_>,
@@ -201,34 +241,12 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
                     vec![record::tag_observation(&response, owner, &endpoint.tags)?],
                 )
             }
-            _ => {
-                let ancestry = crate::execution::page::preparation::ancestry(
-                    lease.context(),
-                    lease.scope().context(),
-                )?;
-                let context = Context::new(
-                    plan,
-                    &self.sweep,
-                    &self.account,
-                    &self.home,
-                    &self.consumers,
-                );
-                let (observations, children) = project_children(
-                    catalog,
-                    &context,
-                    lease.scope(),
-                    request,
-                    &response,
-                    &ancestry,
-                )?;
-                let references = projected_references(
-                    catalog,
-                    &context,
-                    lease.scope(),
-                    request,
-                    &response,
-                    &observations,
-                )?;
+            PlanPurpose::Enumeration
+            | PlanPurpose::AccountIdentity { .. }
+            | PlanPurpose::RegionDiscovery { .. }
+            | PlanPurpose::EndpointDiscovery => {
+                let (observations, children, references) =
+                    self.project_page(catalog, plan, &lease, request, &response)?;
                 (observations, children, references, Vec::new())
             }
         };

@@ -280,9 +280,9 @@ pub fn search_paths<'a>(
         return Ok(truncated(graph, PathBound::Nodes, Vec::new(), Vec::new()));
     }
     if source_index == target_index {
-        return zero_length_result(graph, nodes, source_index, limits);
+        return zero_length_result(graph, nodes, source_index, &limits);
     }
-    let mut state = SearchState::new(graph, source_index, limits)?;
+    let mut state = SearchState::new(graph, source_index, &limits)?;
     state.run(target_index)
 }
 
@@ -290,7 +290,7 @@ impl<'g, 'a> SearchState<'g, 'a> {
     fn new(
         graph: &'g CanonicalGraph<'a>,
         source_index: usize,
-        limits: PathLimits,
+        &limits: &PathLimits,
     ) -> Result<Self, PathError> {
         let nodes = graph.nodes();
         let edges = graph.edges();
@@ -360,7 +360,7 @@ impl<'g, 'a> SearchState<'g, 'a> {
             .edge_visits
             .checked_add(1)
             .ok_or(PathError::Allocation)?;
-        let (current_index, edge_index) = self.next_edge(frame)?;
+        let (current_index, edge_index) = self.next_edge(&frame)?;
         let current = *self
             .graph
             .nodes()
@@ -380,7 +380,7 @@ impl<'g, 'a> SearchState<'g, 'a> {
         }
     }
 
-    fn next_edge(&mut self, frame: SearchFrame) -> Result<(usize, usize), PathError> {
+    fn next_edge(&mut self, frame: &SearchFrame) -> Result<(usize, usize), PathError> {
         let active = self
             .frames
             .last_mut()
@@ -404,7 +404,7 @@ impl<'g, 'a> SearchState<'g, 'a> {
             edge.resolution() == ResolutionStatus::VerifiedAmbiguous,
         ) {
             ClaimDecision::Resolved => match edge.claimed_resolution() {
-                Resolution::Resolved(endpoint) => *endpoint,
+                Resolution::Resolved(endpoint) => endpoint,
                 Resolution::Ambiguous(_) | Resolution::Unresolved => {
                     return Err(PathError::TraversalInvariant);
                 }
@@ -437,17 +437,6 @@ impl<'g, 'a> SearchState<'g, 'a> {
                 return Ok(());
             }
         };
-        self.visit_resolved(current, edge_index, edge, endpoint, target_index)
-    }
-
-    fn visit_resolved(
-        &mut self,
-        current: &'a ResourceKey,
-        edge_index: usize,
-        edge: &'a ReferenceOutcome<'a>,
-        endpoint: crate::snapshot::s05::Endpoint<'_>,
-        target_index: usize,
-    ) -> Result<(), PathError> {
         let Some(next_index) = find_endpoint(self.graph.nodes(), endpoint) else {
             self.record_unresolved(
                 current,
@@ -457,6 +446,15 @@ impl<'g, 'a> SearchState<'g, 'a> {
             )?;
             return Ok(());
         };
+        self.visit_resolved(edge, next_index, target_index)
+    }
+
+    fn visit_resolved(
+        &mut self,
+        edge: &'a ReferenceOutcome<'a>,
+        next_index: usize,
+        target_index: usize,
+    ) -> Result<(), PathError> {
         let next_node = *self
             .graph
             .nodes()
@@ -468,7 +466,7 @@ impl<'g, 'a> SearchState<'g, 'a> {
         let reaches_target = next_index == target_index;
         let (outgoing_start, outgoing_end) = outgoing_edge_range(self.graph.edges(), next_node);
         let cycle = self.node_path.contains(&next_node);
-        let action = decide_resolved_edge(decision::EdgeDecisionInput {
+        let action = decide_resolved_edge(&decision::EdgeDecisionInput {
             cycle,
             depth: self.edge_path.len(),
             max_depth: self.limits.max_depth,
@@ -692,7 +690,7 @@ fn zero_length_result<'a>(
     graph: &CanonicalGraph<'a>,
     nodes: &[&'a ResourceKey],
     source_index: usize,
-    limits: PathLimits,
+    limits: &PathLimits,
 ) -> Result<PathSearch<'a>, PathError> {
     if limits.max_nodes == 0 {
         return Ok(truncated(graph, PathBound::Nodes, Vec::new(), Vec::new()));
@@ -744,7 +742,7 @@ pub(super) fn find_node(nodes: &[&ResourceKey], selected: &ResourceKey) -> Optio
 
 fn find_endpoint(
     nodes: &[&ResourceKey],
-    endpoint: crate::snapshot::s05::Endpoint<'_>,
+    endpoint: &crate::snapshot::s05::Endpoint<'_>,
 ) -> Option<usize> {
     nodes
         .binary_search_by_key(&endpoint_identity(endpoint), |node| resource_identity(node))
@@ -752,7 +750,7 @@ fn find_endpoint(
 }
 
 fn route_identity_from_parts<'a>(
-    identity: (&'a str, &'a str, &'a str, &'a str),
+    identity: &(&'a str, &'a str, &'a str, &'a str),
 ) -> RouteIdentity<'a> {
     RouteIdentity {
         account: identity.0.as_bytes(),
@@ -771,8 +769,8 @@ fn route_step_matches(
         return false;
     };
     let route_edge = RouteEdge {
-        source: route_identity_from_parts(endpoint_identity(edge.from())),
-        target: route_identity_from_parts(endpoint_identity(*endpoint)),
+        source: route_identity_from_parts(&endpoint_identity(&edge.from())),
+        target: route_identity_from_parts(&endpoint_identity(endpoint)),
         relation: edge.relation(),
         provenance: edge.provenance().as_str(),
         evidence: edge.evidence_keys(),
@@ -780,12 +778,14 @@ fn route_step_matches(
     };
     validate_route_edge(
         route_edge,
-        route_identity_from_parts(resource_identity(source)),
-        route_identity_from_parts(resource_identity(target)),
+        route_identity_from_parts(&resource_identity(source)),
+        route_identity_from_parts(&resource_identity(target)),
     )
     .is_ok()
 }
-fn endpoint_identity(endpoint: crate::snapshot::s05::Endpoint<'_>) -> (&str, &str, &str, &str) {
+fn endpoint_identity<'a>(
+    endpoint: &crate::snapshot::s05::Endpoint<'a>,
+) -> (&'a str, &'a str, &'a str, &'a str) {
     (
         endpoint.account(),
         endpoint.region(),

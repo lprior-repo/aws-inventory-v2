@@ -44,7 +44,7 @@ pub(super) const fn within_limit(estimate: usize, limit: usize) -> bool {
 
 #[cfg_attr(
     flux,
-    flux::sig(fn(input: BudgetInput, limits: BudgetLimits) -> Result<BudgetEstimate, BudgetError>)
+    flux::sig(fn(input: &BudgetInput, limits: &BudgetLimits) -> Result<BudgetEstimate, BudgetError>)
 )]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(
@@ -112,8 +112,8 @@ pub(super) const fn within_limit(estimate: usize, limit: usize) -> bool {
     )
 )]
 pub(super) const fn estimate_budget(
-    input: BudgetInput,
-    limits: BudgetLimits,
+    input: &BudgetInput,
+    limits: &BudgetLimits,
 ) -> Result<BudgetEstimate, BudgetError> {
     if !within_limit(input.nodes, limits.max_nodes) {
         return Err(BudgetError::LimitExceeded {

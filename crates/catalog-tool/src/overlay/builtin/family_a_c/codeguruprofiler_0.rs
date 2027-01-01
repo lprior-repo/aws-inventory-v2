@@ -1,8 +1,8 @@
 service_policy! { "codeguruprofiler";
     calls plans [
-        ("DescribeProfilingGroup", arn_expanded_tagged("profilingGroup", "arn", None, &["arn"], ("profilingGroupName", "ListProfilingGroups", "name"), "tags")?),
+        ("DescribeProfilingGroup", arn_expanded_tagged("profilingGroup", "arn", &None, &["arn"], &("profilingGroupName", "ListProfilingGroups", "name"), "tags")?),
         ("ListProfilingGroups", project!(
-                super::regional_arn("profilingGroups", "arn", NEXT_TOKEN)?, ["arn"],
+                super::regional_arn("profilingGroups", "arn", &NEXT_TOKEN)?, ["arn"],
                 fixed: fixed_flag("includeDescription", true)?,
                 tags: Some(path("tags")?))),
     ]

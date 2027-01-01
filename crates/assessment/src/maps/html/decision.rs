@@ -45,44 +45,42 @@ pub(crate) enum LimitKind {
     Output,
 }
 
-#[allow(clippy::too_many_arguments)]
+#[cfg_attr(inventory_verus, verus_verify)]
+pub(crate) struct Dimensions {
+    pub nodes: usize,
+    pub edges: usize,
+    pub labels: usize,
+    pub output: usize,
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(
     inventory_verus,
     verus_spec(first_gate =>
         ensures first_gate ==
-            if !(nodes <= max_nodes) {
+            if !(actual.nodes <= limits.nodes) {
                 Some(LimitKind::Nodes)
-            } else if !(edges <= max_edges) {
+            } else if !(actual.edges <= limits.edges) {
                 Some(LimitKind::Edges)
-            } else if !(labels <= max_label_bytes) {
+            } else if !(actual.labels <= limits.labels) {
                 Some(LimitKind::Labels)
-            } else if !(output <= max_output_bytes) {
+            } else if !(actual.output <= limits.output) {
                 Some(LimitKind::Output)
             } else {
                 Option::None
             })
 )]
-pub(crate) fn first_exceeded_limit(
-    nodes: usize,
-    edges: usize,
-    labels: usize,
-    output: usize,
-    max_nodes: usize,
-    max_edges: usize,
-    max_label_bytes: usize,
-    max_output_bytes: usize,
-) -> Option<LimitKind> {
-    if !within_limit(nodes, max_nodes) {
+pub(crate) fn first_exceeded_limit(actual: &Dimensions, limits: &Dimensions) -> Option<LimitKind> {
+    if !within_limit(actual.nodes, limits.nodes) {
         return Some(LimitKind::Nodes);
     }
-    if !within_limit(edges, max_edges) {
+    if !within_limit(actual.edges, limits.edges) {
         return Some(LimitKind::Edges);
     }
-    if !within_limit(labels, max_label_bytes) {
+    if !within_limit(actual.labels, limits.labels) {
         return Some(LimitKind::Labels);
     }
-    if !within_limit(output, max_output_bytes) {
+    if !within_limit(actual.output, limits.output) {
         return Some(LimitKind::Output);
     }
     Option::None

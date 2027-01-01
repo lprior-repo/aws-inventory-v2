@@ -116,7 +116,7 @@ impl Scope {
     }
 }
 
-fn evidence_source(stored: Stored<'_>) -> EvidenceSource {
+fn evidence_source(stored: &Stored<'_>) -> EvidenceSource {
     EvidenceSource {
         account: stored.account.to_owned(),
         region: stored.region.to_owned(),
@@ -201,7 +201,7 @@ const fn vpc_state(sources: &VpcSources) -> VpcEvidenceState {
 impl Evidence {
     #[must_use]
     pub fn vpc_state(&self, stored: Stored<'_>, vpc: &str) -> VpcEvidenceState {
-        self.scope(stored).vpc_state(vpc)
+        self.scope(&stored).vpc_state(vpc)
     }
 
     pub fn provenance(&self, stored: Stored<'_>, catalog: Catalog<'_>) -> EvidenceProvenance {
@@ -213,30 +213,30 @@ impl Evidence {
             return result;
         };
         match stored.kind {
-            VPC => self.vpc_provenance(root, stored, catalog, &mut result),
+            VPC => self.vpc_provenance(root, &stored, &catalog, &mut result),
             "AWS::EC2::RouteTable" => {
-                self.route_table_provenance(root, stored, catalog, &mut result)
+                self.route_table_provenance(root, &stored, &catalog, &mut result)
             }
             "AWS::EC2::InternetGateway" => {
-                self.gateway_provenance(root, stored, catalog, &mut result)
+                self.gateway_provenance(root, &stored, &catalog, &mut result)
             }
-            SECURITY_GROUP => self.group_provenance(root, stored, catalog, &mut result),
+            SECURITY_GROUP => self.group_provenance(root, &stored, &catalog, &mut result),
             "AWS::ApiOnly::Ec2SecurityGroupRule" => {
                 linked_provenance(
-                    text(root, &["GroupId"], catalog),
-                    &self.scope(stored).security_groups,
+                    text(root, &["GroupId"], &catalog),
+                    &self.scope(&stored).security_groups,
                     &mut result,
                 );
             }
-            ROLE => self.role_provenance(root, stored, catalog, &mut result),
-            ALIAS => self.alias_provenance(root, stored, catalog, &mut result),
+            ROLE => self.role_provenance(root, &stored, &catalog, &mut result),
+            ALIAS => self.alias_provenance(root, &stored, &catalog, &mut result),
             "AWS::IAM::RolePolicy" => match components(stored.id) {
                 Some((role, _)) => {
-                    linked_provenance(Ok(Some(role)), &self.scope(stored).roles, &mut result)
+                    linked_provenance(Ok(Some(role)), &self.scope(&stored).roles, &mut result)
                 }
                 None => result.missing = true,
             },
-            "AWS::KMS::Key" => self.key_provenance(root, stored, catalog, &mut result),
+            "AWS::KMS::Key" => self.key_provenance(root, &stored, &catalog, &mut result),
             _ => {}
         }
         result.sources.sort_unstable_by(source_order);
@@ -246,8 +246,8 @@ impl Evidence {
     fn group_provenance(
         &self,
         root: MapRef<'_>,
-        stored: Stored<'_>,
-        catalog: Catalog<'_>,
+        stored: &Stored<'_>,
+        catalog: &Catalog<'_>,
         result: &mut EvidenceProvenance,
     ) {
         match text(root, &["GroupId"], catalog) {
@@ -262,8 +262,8 @@ impl Evidence {
     fn role_provenance(
         &self,
         root: MapRef<'_>,
-        stored: Stored<'_>,
-        catalog: Catalog<'_>,
+        stored: &Stored<'_>,
+        catalog: &Catalog<'_>,
         result: &mut EvidenceProvenance,
     ) {
         match super::role_name(root, catalog) {
@@ -275,8 +275,8 @@ impl Evidence {
     fn alias_provenance(
         &self,
         root: MapRef<'_>,
-        stored: Stored<'_>,
-        catalog: Catalog<'_>,
+        stored: &Stored<'_>,
+        catalog: &Catalog<'_>,
         result: &mut EvidenceProvenance,
     ) {
         match text(root, &["TargetKeyId"], catalog) {
@@ -289,8 +289,8 @@ impl Evidence {
     fn vpc_provenance(
         &self,
         root: MapRef<'_>,
-        stored: Stored<'_>,
-        catalog: Catalog<'_>,
+        stored: &Stored<'_>,
+        catalog: &Catalog<'_>,
         result: &mut EvidenceProvenance,
     ) {
         match text(root, &["VpcId"], catalog) {
@@ -308,8 +308,8 @@ impl Evidence {
     fn route_table_provenance(
         &self,
         root: MapRef<'_>,
-        stored: Stored<'_>,
-        catalog: Catalog<'_>,
+        stored: &Stored<'_>,
+        catalog: &Catalog<'_>,
         result: &mut EvidenceProvenance,
     ) {
         match text(root, &["VpcId"], catalog) {
@@ -317,7 +317,7 @@ impl Evidence {
             Ok(None) => result.missing = true,
             Err(_) => result.unresolved_field = true,
         }
-        let associations = match field(root, "Associations", &catalog) {
+        let associations = match field(root, "Associations", catalog) {
             Ok(Some(ValueRef::List(associations))) => associations,
             Ok(_) => {
                 result.incomplete_resource = true;
@@ -349,11 +349,11 @@ impl Evidence {
     fn gateway_provenance(
         &self,
         root: MapRef<'_>,
-        stored: Stored<'_>,
-        catalog: Catalog<'_>,
+        stored: &Stored<'_>,
+        catalog: &Catalog<'_>,
         result: &mut EvidenceProvenance,
     ) {
-        let attachments = match field(root, "Attachments", &catalog) {
+        let attachments = match field(root, "Attachments", catalog) {
             Ok(Some(ValueRef::List(attachments))) => attachments,
             Ok(_) => {
                 result.incomplete_resource = true;
@@ -385,8 +385,8 @@ impl Evidence {
     fn key_provenance(
         &self,
         root: MapRef<'_>,
-        stored: Stored<'_>,
-        catalog: Catalog<'_>,
+        stored: &Stored<'_>,
+        catalog: &Catalog<'_>,
         result: &mut EvidenceProvenance,
     ) {
         match text(root, &["KeyManager"], catalog) {
@@ -400,8 +400,8 @@ impl Evidence {
         }
     }
 
-    fn add_vpc_provenance(&self, stored: Stored<'_>, vpc: &str, result: &mut EvidenceProvenance) {
-        match self.vpc_state(stored, vpc) {
+    fn add_vpc_provenance(&self, stored: &Stored<'_>, vpc: &str, result: &mut EvidenceProvenance) {
+        match self.scope(stored).vpc_state(vpc) {
             VpcEvidenceState::Missing => result.missing = true,
             VpcEvidenceState::Default => result.default_vpc = true,
             VpcEvidenceState::OwnerCreated => result.owner_created_vpc = true,
@@ -437,53 +437,56 @@ impl Evidence {
         let root = MapRef::from_bytes(stored.record)?;
         match stored.kind {
             VPC => {
-                let id = text(root, &["VpcId"], catalog)?.unwrap_or(stored.id);
-                let default = flag(root, "IsDefault", catalog)?;
-                let scope = self.scope_mut(stored);
+                let id = match text(root, &["VpcId"], &catalog)? {
+                    Some(vpc_id) => vpc_id,
+                    None => stored.id,
+                };
+                let default = flag(root, "IsDefault", &catalog)?;
+                let scope = self.scope_mut(&stored);
                 let sources = scope.vpc_sources.entry(id.to_owned()).or_default();
-                sources.observe(default, evidence_source(stored));
+                sources.observe(default, evidence_source(&stored));
             }
             SECURITY_GROUP => {
                 if let (Some(id), Some(name)) = (
-                    text(root, &["GroupId"], catalog)?,
-                    text(root, &["GroupName"], catalog)?,
+                    text(root, &["GroupId"], &catalog)?,
+                    text(root, &["GroupName"], &catalog)?,
                 ) {
                     observe_linked(
-                        &mut self.scope_mut(stored).security_groups,
+                        &mut self.scope_mut(&stored).security_groups,
                         id,
                         name == "default",
-                        evidence_source(stored),
+                        evidence_source(&stored),
                     );
                 }
             }
             ROLE => {
-                if !super::identity::consistent(stored, root, catalog)? {
+                if !super::identity::consistent(&stored, root, &catalog)? {
                     return Ok(());
                 }
-                let name = super::role_name(root, catalog)?;
-                let Some(path) = text(root, &["Path"], catalog)?.filter(|path| !path.is_empty())
+                let name = super::role_name(root, &catalog)?;
+                let Some(path) = text(root, &["Path"], &catalog)?.filter(|path| !path.is_empty())
                 else {
                     return Ok(());
                 };
                 let aws = aws_role(name, path);
                 observe_linked(
-                    &mut self.scope_mut(stored).roles,
+                    &mut self.scope_mut(&stored).roles,
                     name,
                     aws,
-                    evidence_source(stored),
+                    evidence_source(&stored),
                 );
             }
             _ => {
                 if let (Some(alias), Some(key)) = (
-                    text(root, &["AliasName"], catalog)?,
-                    text(root, &["TargetKeyId"], catalog)?,
+                    text(root, &["AliasName"], &catalog)?,
+                    text(root, &["TargetKeyId"], &catalog)?,
                 ) {
                     let aws = alias.starts_with(AWS_ALIAS_PREFIX);
                     observe_linked(
-                        &mut self.scope_mut(stored).keys,
+                        &mut self.scope_mut(&stored).keys,
                         key,
                         aws,
-                        evidence_source(stored),
+                        evidence_source(&stored),
                     );
                 }
             }
@@ -491,14 +494,14 @@ impl Evidence {
         Ok(())
     }
 
-    pub(crate) fn scope(&self, stored: Stored<'_>) -> &Scope {
+    pub(crate) fn scope(&self, stored: &Stored<'_>) -> &Scope {
         self.scopes
             .get(stored.account)
             .and_then(|regions| regions.get(stored.region))
             .unwrap_or(&self.empty)
     }
 
-    fn scope_mut(&mut self, stored: Stored<'_>) -> &mut Scope {
+    fn scope_mut(&mut self, stored: &Stored<'_>) -> &mut Scope {
         self.scopes
             .entry(stored.account.to_owned())
             .or_default()
@@ -523,7 +526,7 @@ pub fn needs_evidence(kind: &str) -> bool {
 pub(super) fn role_policy(
     root: MapRef<'_>,
     id: &str,
-    catalog: Catalog<'_>,
+    catalog: &Catalog<'_>,
     scope: &Scope,
 ) -> Result<Deployment, ClassifyError> {
     let policy_name = text(root, &["$"], catalog)?
@@ -544,7 +547,7 @@ pub(super) fn role_policy(
 
 pub(super) fn kms_key(
     root: MapRef<'_>,
-    catalog: Catalog<'_>,
+    catalog: &Catalog<'_>,
     scope: &Scope,
 ) -> Result<Deployment, ClassifyError> {
     match text(root, &["KeyManager"], catalog)? {

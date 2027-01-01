@@ -29,12 +29,12 @@ pub struct Counts<'a> {
     protocols: BTreeMap<&'a str, usize>,
 }
 impl<'a> Counts<'a> {
-    pub(super) fn read(catalog: Catalog<'a>) -> Result<Self, CatalogError> {
+    pub(super) fn read(catalog: &Catalog<'a>) -> Result<Self, CatalogError> {
         let mut counts = Self::default();
         let mut names = BTreeSet::new();
         catalog
             .services()?
-            .try_for_each(|service| counts.add_service(service?, &mut names))?;
+            .try_for_each(|service| counts.add_service(&service?, &mut names))?;
         counts.values.insert("distinct_member_names", names.len());
         Ok(counts)
     }
@@ -74,7 +74,7 @@ impl<'a> Counts<'a> {
     }
     fn add_service(
         &mut self,
-        service: Service<'a>,
+        service: &Service<'a>,
         names: &mut BTreeSet<FieldId>,
     ) -> Result<(), CatalogError> {
         self.add("services", 1)?;
@@ -93,7 +93,7 @@ impl<'a> Counts<'a> {
     }
     fn add_shapes(
         &mut self,
-        service: Service<'a>,
+        service: &Service<'a>,
         names: &mut BTreeSet<FieldId>,
     ) -> Result<(), CatalogError> {
         service.shapes()?.try_for_each(|shape| {
@@ -120,7 +120,7 @@ impl<'a> Counts<'a> {
         .try_for_each(|(name, mask)| self.add(name, usize::from(flags & mask != 0)))?;
         self.add("list_describe_root", usize::from(flags & 12 == 12))
     }
-    fn add_protocols(&mut self, service: Service<'a>) -> Result<(), CatalogError> {
+    fn add_protocols(&mut self, service: &Service<'a>) -> Result<(), CatalogError> {
         let mut compatible = service.aws_query_compatible()?;
         let (json, cbor, xml) =
             service

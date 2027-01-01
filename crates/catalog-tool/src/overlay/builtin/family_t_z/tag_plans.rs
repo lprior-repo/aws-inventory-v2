@@ -164,7 +164,7 @@ const TAGS: &[(&str, Protocol, Parents)] = &[
 pub(super) fn apply(mut services: Vec<ServiceOverlay>) -> Result<Vec<ServiceOverlay>, NameError> {
     for service in &mut services {
         for (key, spec, parents) in TAGS.iter().filter(|(key, ..)| *key == service.service) {
-            let endpoint = member_tag_endpoint(spec.input, spec.output, spec.fields, parents)?;
+            let endpoint = member_tag_endpoint(spec.input, spec.output, &spec.fields, parents)?;
             let paginator = match spec.token {
                 Some((input, output)) => token(input, output)?,
                 None => Paginator::None,

@@ -10,13 +10,13 @@ use crate::{
 
 pub(super) fn read(
     fields: MapRef<'_>,
-    service: Service<'_>,
-    operation: Operation<'_>,
+    service: &Service<'_>,
+    operation: &Operation<'_>,
 ) -> Result<TagEndpointPlan, RuntimeCatalogError> {
     metadata::only_fields(fields, &[1, 2, 4])?;
     let parents = metadata::bounded(
         metadata::list(fields, 2)?,
-        |entry| parent(super::super::map(entry)?, service, operation),
+        |entry| parent(super::super::map(*entry)?, service, operation),
         64,
     )?;
     if parents.is_empty() {
@@ -39,8 +39,8 @@ pub(super) fn read(
 
 fn parent(
     fields: MapRef<'_>,
-    service: Service<'_>,
-    operation: Operation<'_>,
+    service: &Service<'_>,
+    operation: &Operation<'_>,
 ) -> Result<TagEndpointParentPlan, RuntimeCatalogError> {
     metadata::only_fields(fields, &[1, 2])?;
     let name = metadata::text(fields, 1)?;
@@ -66,7 +66,13 @@ fn parent(
                 source,
             })
         }
-        _ => return Err(RuntimeCatalogError::Capability),
+        ValueRef::Bool(_)
+        | ValueRef::Int(_)
+        | ValueRef::Float(_)
+        | ValueRef::Text(_)
+        | ValueRef::Bytes(_)
+        | ValueRef::Time(_)
+        | ValueRef::List(_) => return Err(RuntimeCatalogError::Capability),
     };
     Ok(TagEndpointParentPlan {
         operation: name.into_boxed_str(),
@@ -77,8 +83,8 @@ fn parent(
 
 fn selector(
     fields: MapRef<'_>,
-    service: Service<'_>,
-    operation: Operation<'_>,
+    service: &Service<'_>,
+    operation: &Operation<'_>,
 ) -> Result<TagPlan, RuntimeCatalogError> {
     let path = metadata::id_path(metadata::list(fields, 2)?)?;
     let shape = tags::shape(service, tags::resolve(service, operation.output()?, &path)?)?;
@@ -90,12 +96,12 @@ fn selector(
             if key == value {
                 return Err(RuntimeCatalogError::Capability);
             }
-            let item = tags::shape(service, tags::element_of(shape)?)?;
+            let item = tags::shape(service, tags::element_of(&shape)?)?;
             if item.kind()? != "structure" {
                 return Err(RuntimeCatalogError::Capability);
             }
-            string(service, tags::member(item, key)?.target)?;
-            string(service, tags::member(item, value)?.target)?;
+            string(service, tags::member(&item, key)?.target)?;
+            string(service, tags::member(&item, value)?.target)?;
             Ok(TagPlan::List { path, key, value })
         }
         1 if shape.kind()? == "map" => {
@@ -120,7 +126,10 @@ fn field(fields: MapRef<'_>, number: u32) -> Result<FieldId, RuntimeCatalogError
     FieldId::new(value).map_err(RuntimeCatalogError::from)
 }
 
-fn string(service: Service<'_>, target: crate::catalog::Target) -> Result<(), RuntimeCatalogError> {
+fn string(
+    service: &Service<'_>,
+    target: crate::catalog::Target,
+) -> Result<(), RuntimeCatalogError> {
     super::validation::text(service, target)
 }
 
@@ -206,9 +215,9 @@ pub(super) fn validate_parents(
                         &request.input,
                     ),
                     TagEndpointSource::Request => string(
-                        parent.service(),
+                        &parent.service(),
                         tags::resolve(
-                            parent.service(),
+                            &parent.service(),
                             parent.operation().input()?,
                             &request.parent,
                         )?,

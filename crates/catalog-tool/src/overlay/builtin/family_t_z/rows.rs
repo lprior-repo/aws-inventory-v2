@@ -86,7 +86,7 @@ impl Row {
             };
             operation.fixed.insert(path(member)?, value);
         }
-        for &binding in self.bindings {
+        for binding in self.bindings {
             apply_binding(&mut operation, binding)?;
         }
         operation.page_size = self.page_size;
@@ -94,7 +94,7 @@ impl Row {
     }
 }
 
-fn apply_binding(operation: &mut OperationOverlay, binding: BindingSpec) -> Result<(), NameError> {
+fn apply_binding(operation: &mut OperationOverlay, binding: &BindingSpec) -> Result<(), NameError> {
     match binding {
         BindingSpec::From(input, parent, field) => {
             operation.class = Some(OverlayClass::Expand);

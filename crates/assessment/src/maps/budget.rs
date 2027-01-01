@@ -72,7 +72,7 @@ pub const fn estimate_budget(
     input: BudgetInput,
     limits: BudgetLimits,
 ) -> Result<BudgetEstimate, BudgetError> {
-    decision::estimate_budget(input, limits)
+    decision::estimate_budget(&input, &limits)
 }
 
 const _: () = {

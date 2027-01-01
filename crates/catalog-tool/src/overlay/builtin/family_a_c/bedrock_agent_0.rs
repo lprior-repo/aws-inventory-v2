@@ -2,7 +2,7 @@ service_policy! { "bedrock-agent";
     calls plans [
         ("GetAgent", denied(DenyReason::Content)),
         ("GetFlow", denied(DenyReason::Content)),
-        ("GetKnowledgeBase", key_query_cursor("knowledgeBase", &["knowledgeBaseId"], Paginator::None, &["knowledgeBaseId"], None, Some(("knowledgeBaseId", "ListKnowledgeBases", "knowledgeBaseId")))?),
+        ("GetKnowledgeBase", key_query_cursor("knowledgeBase", &["knowledgeBaseId"], Paginator::None, &["knowledgeBaseId"], None, &Some(("knowledgeBaseId", "ListKnowledgeBases", "knowledgeBaseId")))?),
         ("GetPrompt", denied(DenyReason::Content)),
         ("ListAgentActionGroups", project!(
                 read("actionGroupSummaries", correlated(&["agentId", "agentVersion"], &["actionGroupId"])?, Scope::Region, same_token("nextToken")?)?, ["actionGroupId"],
@@ -22,7 +22,7 @@ service_policy! { "bedrock-agent";
         ("ListDataSources", project!(
                 read("dataSourceSummaries", Identity::Key(vec![path("knowledgeBaseId")?, path("dataSourceId")?]), Scope::Region, same_token("nextToken")?)?, ["knowledgeBaseId", "dataSourceId"],
                 expand: from_binding("knowledgeBaseId", "ListKnowledgeBases", "knowledgeBaseId")?)),
-        ("ListFlowAliases", arn_expanded("flowAliasSummaries", "arn", NEXT_TOKEN, &["id"], ("flowIdentifier", "ListFlows", "arn"))?),
+        ("ListFlowAliases", arn_expanded("flowAliasSummaries", "arn", &NEXT_TOKEN, &["id"], ("flowIdentifier", "ListFlows", "arn"))?),
         arn_listing("ListFlows", "flowSummaries", "arn", "nextToken")?,
         key_listing("ListKnowledgeBases", "knowledgeBaseSummaries", "knowledgeBaseId", "nextToken")?,
         arn_listing("ListPrompts", "promptSummaries", "arn", "nextToken")?,

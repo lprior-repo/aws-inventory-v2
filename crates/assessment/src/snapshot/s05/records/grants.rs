@@ -24,18 +24,18 @@ impl ReferenceGrantKey {
         if !Relation::is_valid(relation) {
             return Err(CodecError::Relation);
         }
-        Self::for_reference(from, (relation, source), target)
+        Self::for_reference(&from, &(relation, source), target)
     }
 
     fn for_reference(
-        from: Endpoint<'_>,
-        (relation, source): (&str, EdgeSource),
+        from: &Endpoint<'_>,
+        &(relation, source): &(&str, EdgeSource),
         target: &Reference<'_>,
     ) -> Result<Self, CodecError> {
         let mut hash = Sha256::new();
         hash.update(b"aws-inventory/snapshot-reference-grant/v1\0");
         let mut encoder = Encoder::new(HashWriter(&mut hash));
-        write_endpoint(&mut encoder, &from)?;
+        write_endpoint(&mut encoder, from)?;
         encoder
             .str(relation)
             .and_then(|out| out.u8(provenance_code(source)))?;
@@ -153,8 +153,8 @@ fn exact_ambiguity_requires_pinned_cohort_and_scan_budget() {
 impl<'a> GrantIndex<'a> {
     pub(super) fn find(
         &self,
-        from: Endpoint<'_>,
-        provenance: (&str, EdgeSource),
+        from: &Endpoint<'_>,
+        provenance: &(&str, EdgeSource),
         target: &Reference<'_>,
     ) -> Result<Option<&GrantSet<'a>>, CodecError> {
         if self.0.is_empty() {
@@ -192,8 +192,8 @@ impl<'a> GrantIndex<'a> {
         let mut claims = crate::try_vec_exact(entries.len(), CodecError::Bound)?;
         for entry in entries {
             let key = ReferenceGrantKey::for_reference(
-                entry.from(),
-                (entry.relation(), entry.provenance()),
+                &entry.from(),
+                &(entry.relation(), entry.provenance()),
                 entry.target(),
             )?;
             claims.push((key, verified_claim(entry, evidence), entry.target()));
@@ -241,8 +241,8 @@ impl<'a> GrantIndex<'a> {
         budget: &mut ScanBudget,
     ) -> Result<(), CodecError> {
         let Some(grants) = self.find(
-            entry.from(),
-            (entry.relation(), entry.provenance()),
+            &entry.from(),
+            &(entry.relation(), entry.provenance()),
             entry.target(),
         )?
         else {

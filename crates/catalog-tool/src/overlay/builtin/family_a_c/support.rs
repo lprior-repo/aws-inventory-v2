@@ -138,7 +138,7 @@ pub(super) fn branches(
 pub(super) fn arn_query(
     items: &str,
     member: &str,
-    tokens: Option<(&str, &str)>,
+    tokens: &Option<(&str, &str)>,
     query: &[&str],
 ) -> Result<OperationOverlay, NameError> {
     let mut plan = super::regional_arn(items, member, tokens)?;
@@ -149,7 +149,7 @@ pub(super) fn arn_query(
 pub(super) fn arn_expanded(
     items: &str,
     member: &str,
-    tokens: Option<(&str, &str)>,
+    tokens: &Option<(&str, &str)>,
     query: &[&str],
     (input, operation, bound): BindingSpec,
 ) -> Result<OperationOverlay, NameError> {
@@ -162,7 +162,7 @@ pub(super) fn arn_expanded(
 pub(super) fn arn_tagged(
     items: &str,
     member: &str,
-    tokens: Option<(&str, &str)>,
+    tokens: &Option<(&str, &str)>,
     query: &[&str],
     tag_member: &str,
 ) -> Result<OperationOverlay, NameError> {
@@ -174,12 +174,12 @@ pub(super) fn arn_tagged(
 pub(super) fn arn_expanded_tagged(
     items: &str,
     member: &str,
-    tokens: Option<(&str, &str)>,
+    tokens: &Option<(&str, &str)>,
     query: &[&str],
-    binding: BindingSpec,
+    binding: &BindingSpec,
     tag_member: &str,
 ) -> Result<OperationOverlay, NameError> {
-    let mut plan = arn_expanded(items, member, tokens, query, binding)?;
+    let mut plan = arn_expanded(items, member, tokens, query, *binding)?;
     plan.tags = Some(path(tag_member)?);
     Ok(plan)
 }
@@ -190,7 +190,7 @@ pub(super) fn key_query_cursor(
     paginator: Paginator,
     query: &[&str],
     tag_member: Option<&str>,
-    binding: Option<BindingSpec>,
+    binding: &Option<BindingSpec>,
 ) -> Result<OperationOverlay, NameError> {
     let mut plan = read(items, lowering::keys(keys)?, Scope::Region, paginator)?;
     plan.queryable = lowering::members(path, query)?;
@@ -215,7 +215,7 @@ pub(super) fn arn_listing(
         operation,
         OperationOverlay {
             queryable: vec![path(arn)?],
-            ..super::regional_arn(items, arn, Some((cursor, cursor)))?
+            ..super::regional_arn(items, arn, &Some((cursor, cursor)))?
         },
     ))
 }

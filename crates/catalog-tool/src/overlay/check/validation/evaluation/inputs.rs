@@ -136,7 +136,7 @@ fn validate_binding(context: &mut InputContext<'_, '_>, path: &MemberPath, bindi
             return;
         }
     };
-    check_binding_target(context, path, binding, target);
+    check_binding_target(context, path, binding, &target);
 }
 
 fn transformed_filter_list_valid(
@@ -243,9 +243,9 @@ fn check_binding_target(
     context: &mut InputContext<'_, '_>,
     path: &MemberPath,
     binding: &Binding,
-    target: crate::plans::model::ShapeRef<'_>,
+    target: &crate::plans::model::ShapeRef<'_>,
 ) {
-    if binding_valid(context, binding, &target) {
+    if binding_valid(context, binding, target) {
         paths::mark_provided(context.provided, path.as_str());
     } else {
         push(
@@ -412,7 +412,7 @@ fn source_binding_valid(
         overlays.get(parent.as_str()),
         vocabulary,
     )
-    .and_then(|selected| paths::resolve_selected(model, selected, source_path.as_str()))
+    .and_then(|selected| paths::resolve_selected(model, &selected, source_path.as_str()))
     .is_some_and(|source| compatible(model, &source, target))
 }
 

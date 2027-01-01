@@ -246,7 +246,7 @@ pub(crate) fn frame_identity<'file, 'directory>(
     }
     #[cfg(inventory_verus)]
     proof! {
-        vstd::seq::lemma_seq_subrange_len(input.bytes@, frame.offset as int, identity_end as int);
+        vstd::seq::lemma_seq_subrange_len(input.bytes@, resolved_frame.offset as int, identity_end as int);
     }
     Ok(FramedIdentity {
         input,
@@ -328,11 +328,11 @@ fn read_sealed_identity<'file>(
 }
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    typed_admission(framed, computed_digest@, result),
-    result is Ok && framed_extent(framed) ==> admits_typed_reader(result->Ok_0),
+    typed_admission(*framed, computed_digest@, result),
+    result is Ok && framed_extent(*framed) ==> admits_typed_reader(result->Ok_0),
 ))]
 pub(crate) fn admit_replacement<'file>(
-    framed: FramedIdentity<'file, '_>,
+    framed: &FramedIdentity<'file, '_>,
     computed_digest: &[u8],
 ) -> Result<AdmittedBytes<'file>, IdentityAdmissionError> {
     let identity = read_sealed_identity(
@@ -403,11 +403,11 @@ fn same_partition(left: ReaderPartition, right: ReaderPartition) -> bool {
 }
 
 #[cfg_attr(inventory_verus, verus_spec(equal => ensures
-    equal == expected_identity_matches(admitted, expected),
+    equal == expected_identity_matches(admitted, *expected),
 ))]
 pub(crate) fn matches_expected_identity(
     admitted: &AdmittedBytes<'_>,
-    expected: ReaderIdentity<'_>,
+    expected: &ReaderIdentity<'_>,
 ) -> bool {
     same_partition(expected.partition, admitted.identity.partition)
         && same_digest(expected.catalog_digest, admitted.identity.catalog_digest)
@@ -811,7 +811,7 @@ verus! {
         if let Ok(identity) = result {
             assert(identity.partition == plan.input.identity.partition);
             assert(identity.catalog_digest@ == plan.input.identity.catalog_digest@);
-            let matches = matches_expected_identity(&plan.input, identity);
+            let matches = matches_expected_identity(&plan.input, &identity);
             assert(matches);
         }
         result
@@ -832,7 +832,7 @@ verus! {
         let framed = frame_identity(input, end, frame);
         assert((framed is Ok) == (frame_error(input, end, frame) is None));
         let Ok(framed) = framed else { return; };
-        let admitted = admit_replacement(framed, computed_digest);
+        let admitted = admit_replacement(&framed, computed_digest);
         assert((admitted is Ok) == (typed_admission_error(framed, computed_digest@) is None));
         let Ok(admitted) = admitted else { return; };
         let initial = admit_baseline(admitted, baseline, 3_u8, 4_u8);

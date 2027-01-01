@@ -90,7 +90,7 @@ impl<'scope, 'data> NativeAuthorityEvidence<'scope, 'data> {
             .operation_scope_is_complete(account, region, service, operation, sweep_id)
     }
 
-    fn member_for(&self, target: Endpoint<'_>, requested_scope: usize) -> Option<u32> {
+    fn member_for(&self, target: &Endpoint<'_>, requested_scope: usize) -> Option<u32> {
         let resource = self.evidence.native_member_index(target)?;
         let scope = self.authority.scopes.get(requested_scope)?;
         (crate::snapshot::s06::persisted_scope_identity(scope.key)
@@ -103,7 +103,7 @@ impl<'scope, 'data> NativeAuthorityEvidence<'scope, 'data> {
         let Some(scope_index) = scope.native_member_scope else {
             return false;
         };
-        self.member_for(scope.target, scope_index)
+        self.member_for(&scope.target, scope_index)
             .zip(scope.authority)
             .is_some_and(|(member, (authority, stored_scope, stored_member))| {
                 std::ptr::eq(self.authority, authority)
@@ -310,7 +310,7 @@ impl<'scope, 'data> ScopeEvidence<'scope, 'data> {
         scope_index: usize,
     ) -> Result<Self, EdgeIndexError> {
         let target_member_index = native
-            .member_for(target, scope_index)
+            .member_for(&target, scope_index)
             .ok_or(EdgeIndexError::InvalidScopeEvidence)?;
         let scope = Self::for_target(target, 0, &[])?;
         scope.bind_native_authority(native, scope_index, target_member_index)
@@ -322,7 +322,7 @@ impl<'scope, 'data> ScopeEvidence<'scope, 'data> {
         scope_index: usize,
     ) -> Result<Self, EdgeIndexError> {
         let target_member_index = native
-            .member_for(self.target, scope_index)
+            .member_for(&self.target, scope_index)
             .ok_or(EdgeIndexError::InvalidScopeEvidence)?;
         self.bind_native_authority(native, scope_index, target_member_index)
     }

@@ -74,7 +74,14 @@ fn insert(
             .or_insert_with(|| Value::Map(BTreeMap::new()))
         {
             Value::Map(child) => Ok(child),
-            _ => Err(ContextError::Invalid),
+            Value::Null
+            | Value::Bool(_)
+            | Value::Int(_)
+            | Value::Float(_)
+            | Value::Text(_)
+            | Value::Bytes(_)
+            | Value::Time(_)
+            | Value::List(_) => Err(ContextError::Invalid),
         }
     })?;
     match parent.entry(Key::Field(*leaf)) {

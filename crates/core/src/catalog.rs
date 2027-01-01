@@ -145,7 +145,7 @@ impl<'a> Catalog<'a> {
     }
 
     pub fn counts(self) -> Result<Counts<'a>, CatalogError> {
-        Counts::read(self)
+        Counts::read(&self)
     }
 }
 

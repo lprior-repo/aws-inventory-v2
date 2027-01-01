@@ -117,25 +117,25 @@ pub fn prepare_report_with_resource_metadata_for_version<'view, 'data>(
 fn prepare_projected_batch(batch: &ParquetBatch<'_, '_>) -> Result<ParquetReportPlan, SchemaError> {
     let resource = collect_statistics(
         SchemaFamily::Resource,
-        batch.schema(SchemaFamily::Resource),
+        &batch.schema(SchemaFamily::Resource),
         batch.resource_rows(),
         resource_column_known,
     )?;
     let finding = collect_statistics(
         SchemaFamily::Finding,
-        batch.schema(SchemaFamily::Finding),
+        &batch.schema(SchemaFamily::Finding),
         batch.finding_rows(),
         finding_column_known,
     )?;
     let finding_summary = collect_statistics(
         SchemaFamily::FindingSummary,
-        batch.schema(SchemaFamily::FindingSummary),
+        &batch.schema(SchemaFamily::FindingSummary),
         batch.finding_summaries(),
         summary_column_known,
     )?;
     let coverage = collect_statistics(
         SchemaFamily::Coverage,
-        batch.schema(SchemaFamily::Coverage),
+        &batch.schema(SchemaFamily::Coverage),
         batch.coverage_rows(),
         coverage_column_known,
     )?;
@@ -150,7 +150,7 @@ fn prepare_projected_batch(batch: &ParquetBatch<'_, '_>) -> Result<ParquetReport
 
 fn collect_statistics<T>(
     family: SchemaFamily,
-    schema: Schema<'static>,
+    schema: &Schema<'static>,
     rows: impl Iterator<Item = T>,
     is_known: impl Fn(&T, &str) -> Option<bool>,
 ) -> Result<ParquetFamilyStatistics, SchemaError> {

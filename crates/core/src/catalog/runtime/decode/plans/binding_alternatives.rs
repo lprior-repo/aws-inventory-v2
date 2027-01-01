@@ -20,8 +20,8 @@ pub(super) fn decode(fields: MapRef<'_>) -> Result<BindingSource, RuntimeCatalog
     Ok(BindingSource::Alternatives(alternatives.into_boxed_slice()))
 }
 
-fn alternative(value: ValueRef<'_>) -> Result<BindingAlternativePlan, RuntimeCatalogError> {
-    let fields = map(value)?;
+fn alternative(value: &ValueRef<'_>) -> Result<BindingAlternativePlan, RuntimeCatalogError> {
+    let fields = map(*value)?;
     metadata::only_fields(fields, &[1, 2, 3, 4])?;
     let source = match metadata::integer(fields, 3)? {
         0 => ContextSource::SelectedItem,

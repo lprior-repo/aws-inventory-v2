@@ -1468,6 +1468,19 @@ pub struct SavingsCandidate<'a> {
 
 #[cfg(not(inventory_verus))]
 impl<'a> SavingsCandidate<'a> {
+    fn formatted_amount(classification: Classification) -> Option<String> {
+        match classification {
+            Classification::Priced { monthly_savings } => Some(crate::waste::decimal::scaled(
+                monthly_savings,
+                crate::waste::decimal::Style::Compact,
+            )),
+            Classification::HygieneOnly
+            | Classification::BelowThreshold { .. }
+            | Classification::NotEligible
+            | Classification::NotAssessed(_) => None,
+        }
+    }
+
     #[must_use]
     pub fn new(
         finding: FindingView<'a>,
@@ -1515,13 +1528,7 @@ impl<'a> SavingsCandidate<'a> {
             ) => Classification::NotAssessed(NotAssessedReason::ProtectedOrExempt),
             (classification, _) => classification,
         };
-        let amount = match classification {
-            Classification::Priced { monthly_savings } => Some(crate::waste::decimal::scaled(
-                monthly_savings,
-                crate::waste::decimal::Style::Compact,
-            )),
-            _ => None,
-        };
+        let amount = Self::formatted_amount(classification);
         Self {
             finding,
             check,
@@ -1666,16 +1673,10 @@ where
 }
 
 #[cfg(not(inventory_verus))]
-pub fn encode_savings_candidates<'view, 'data>(
-    view: &'view AssessmentView<'data>,
-    safe_report: &ShareSafeReport,
-    candidates: &'data [SavingsCandidate<'data>],
-    currency: &'data str,
-    period: BillingPeriod,
-) -> Result<String, CloudWatchSavingsError>
-where
-    'view: 'data,
-{
+fn validate_savings_candidates(
+    candidates: &[SavingsCandidate<'_>],
+    currency: &str,
+) -> Result<(), CloudWatchSavingsError> {
     if candidates.len() > MAX_SAVINGS_RECOMMENDATIONS {
         return Err(CloudWatchSavingsError::TooManyCandidates {
             actual: candidates.len(),
@@ -1693,6 +1694,55 @@ where
     }) {
         return Err(CloudWatchSavingsError::CurrencyMismatch);
     }
+    Ok(())
+}
+
+#[cfg(not(inventory_verus))]
+fn savings_input<'a>(
+    candidate: &'a SavingsCandidate<'a>,
+    currency: &'a str,
+    period: BillingPeriod,
+) -> Result<Option<SavingsRecommendationInput<'a>>, CloudWatchSavingsError> {
+    let amount = match candidate.classification {
+        Classification::Priced { monthly_savings } => {
+            let text = candidate
+                .amount
+                .as_deref()
+                .ok_or(CloudWatchSavingsError::AmountMismatch)?;
+            if monthly_savings < 0
+                || DecimalScaled::parse(text).map(DecimalScaled::scaled_units)
+                    != Ok(monthly_savings)
+            {
+                return Err(CloudWatchSavingsError::AmountMismatch);
+            }
+            Some(text)
+        }
+        Classification::NotAssessed(_) if candidate.amount.is_none() => None,
+        Classification::HygieneOnly
+        | Classification::BelowThreshold { .. }
+        | Classification::NotEligible
+        | Classification::NotAssessed(_) => return Ok(None),
+    };
+    Ok(Some(SavingsRecommendationInput::new(
+        candidate.finding,
+        amount,
+        currency,
+        period,
+    )?))
+}
+
+#[cfg(not(inventory_verus))]
+pub fn encode_savings_candidates<'view, 'data>(
+    view: &'view AssessmentView<'data>,
+    safe_report: &ShareSafeReport,
+    candidates: &'data [SavingsCandidate<'data>],
+    currency: &'data str,
+    period: BillingPeriod,
+) -> Result<String, CloudWatchSavingsError>
+where
+    'view: 'data,
+{
+    validate_savings_candidates(candidates, currency)?;
     let mut seen = crate::waste::live_consumer::FirstSeen::try_new(
         candidates.len(),
         CloudWatchSavingsError::Allocation,
@@ -1724,29 +1774,9 @@ where
             }
             continue;
         }
-        let amount = match candidate.classification {
-            Classification::Priced { monthly_savings } => {
-                let text = candidate
-                    .amount
-                    .as_deref()
-                    .ok_or(CloudWatchSavingsError::AmountMismatch)?;
-                if monthly_savings < 0
-                    || DecimalScaled::parse(text).map(DecimalScaled::scaled_units)
-                        != Ok(monthly_savings)
-                {
-                    return Err(CloudWatchSavingsError::AmountMismatch);
-                }
-                Some(text)
-            }
-            Classification::NotAssessed(_) if candidate.amount.is_none() => None,
-            _ => continue,
-        };
-        inputs.push(SavingsRecommendationInput::new(
-            candidate.finding,
-            amount,
-            currency,
-            period,
-        )?);
+        if let Some(input) = savings_input(candidate, currency, period)? {
+            inputs.push(input);
+        }
     }
     Ok(encode_savings_csv(view, safe_report, &inputs)?)
 }

@@ -152,34 +152,34 @@ pub(crate) fn within_limit(count: usize, limit: usize) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(anchor => ensures
-    anchor == reference,
+    anchor == *reference,
 ))]
-pub(crate) fn evidence_anchor(reference: [u8; 32]) -> [u8; 32] {
-    reference
+pub(crate) fn evidence_anchor(reference: &[u8; 32]) -> [u8; 32] {
+    *reference
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(label => ensures
-    label == reference,
+    label == *reference,
 ))]
-pub(crate) fn evidence_label(reference: [u8; 32]) -> [u8; 32] {
-    reference
+pub(crate) fn evidence_label(reference: &[u8; 32]) -> [u8; 32] {
+    *reference
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(components => ensures
-    components == evidence_link_components_spec(reference),
+    components == evidence_link_components_spec(*reference),
 ))]
-pub(crate) fn evidence_link_components(reference: [u8; 32]) -> ([u8; 32], [u8; 32]) {
+pub(crate) fn evidence_link_components(reference: &[u8; 32]) -> ([u8; 32], [u8; 32]) {
     (evidence_anchor(reference), evidence_label(reference))
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(components => ensures
-    components == evidence_link_components_if_present_spec(reference),
+    components == evidence_link_components_if_present_spec(*reference),
 ))]
 pub(crate) fn evidence_link_components_if_present(
-    reference: Option<[u8; 32]>,
+    reference: &Option<[u8; 32]>,
 ) -> (Option<[u8; 32]>, Option<[u8; 32]>) {
     match reference {
         Some(present_reference) => {

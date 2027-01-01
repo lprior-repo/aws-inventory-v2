@@ -10,7 +10,7 @@ pub(super) fn apply(mut service: ServiceOverlay) -> Result<ServiceOverlay, NameE
             let plan = plan(
                 "Domains",
                 Identity::Key(vec![path("DomainName")?]),
-                Some(("Marker", "NextPageMarker")),
+                &Some(("Marker", "NextPageMarker")),
                 "us-east-1",
             )?;
             service.operations.insert(name("ListDomains")?, plan);
@@ -25,7 +25,7 @@ pub(super) fn apply(mut service: ServiceOverlay) -> Result<ServiceOverlay, NameE
 fn plan(
     items: &str,
     identity: Identity,
-    pagination: Option<(&str, &str)>,
+    pagination: &Option<(&str, &str)>,
     region: &str,
 ) -> Result<OperationOverlay, NameError> {
     Ok(OperationOverlay {
@@ -86,13 +86,13 @@ fn readiness(service: &mut ServiceOverlay) -> Result<(), NameError> {
         let mut enumerator = plan(
             items,
             Identity::Arn(path(arn)?),
-            Some(("NextToken", "NextToken")),
+            &Some(("NextToken", "NextToken")),
             "us-west-2",
         )?;
         enumerator.page_size = Some(100);
         enumerator.tags = Some(path("Tags")?);
         service.operations.insert(name(list)?, enumerator);
-        let mut detail = plan("$", Identity::Arn(path(arn)?), None, "us-west-2")?;
+        let mut detail = plan("$", Identity::Arn(path(arn)?), &None, "us-west-2")?;
         detail.class = Some(OverlayClass::Expand);
         detail.bind.insert(
             path(request)?,
@@ -111,7 +111,7 @@ fn s3(service: &mut ServiceOverlay) -> Result<(), NameError> {
     let mut mrap = plan(
         "AccessPoints",
         Identity::Template("arn:{partition}:s3::{account}:accesspoint/{Alias}".to_owned()),
-        Some(("NextToken", "NextToken")),
+        &Some(("NextToken", "NextToken")),
         "us-west-2",
     )?;
     mrap.bind.insert(path("AccountId")?, Binding::Account);
@@ -124,7 +124,7 @@ fn s3(service: &mut ServiceOverlay) -> Result<(), NameError> {
     let mut directory = plan(
         "AccessPointList",
         Identity::Arn(path("AccessPointArn")?),
-        Some(("NextToken", "NextToken")),
+        &Some(("NextToken", "NextToken")),
         "us-east-1",
     )?;
     directory.scope = Some(Scope::Region);
@@ -136,7 +136,7 @@ fn s3(service: &mut ServiceOverlay) -> Result<(), NameError> {
     let mut regional = plan(
         "RegionalBucketList",
         Identity::Arn(path("BucketArn")?),
-        Some(("NextToken", "NextToken")),
+        &Some(("NextToken", "NextToken")),
         "us-east-1",
     )?;
     regional.scope = Some(Scope::Region);

@@ -1,9 +1,9 @@
 service_policy! { "connecthealth";
     calls plans [
         ("GetMedicalCodingJob", denied(DenyReason::Content)),
-        ("ListDatasets", arn_expanded("items", "arn", NEXT_TOKEN, &["arn"], ("domainId", "ListDomains", "domainId"))?),
+        ("ListDatasets", arn_expanded("items", "arn", &NEXT_TOKEN, &["arn"], ("domainId", "ListDomains", "domainId"))?),
         arn_listing("ListDomains", "domains", "arn", "nextToken")?,
-        ("ListSubscriptions", arn_expanded("subscriptions", "arn", NEXT_TOKEN, &["arn"], ("domainId", "ListDomains", "domainId"))?),
+        ("ListSubscriptions", arn_expanded("subscriptions", "arn", &NEXT_TOKEN, &["arn"], ("domainId", "ListDomains", "domainId"))?),
     ]
     review {
         "ActivateSubscription" => Requires(&["domainId", "subscriptionId"], "Activates a Subscription to enable billing for a user."),

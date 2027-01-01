@@ -28,7 +28,7 @@ pub(super) fn validate(
     stages.iter().try_for_each(|(stage, (plan, branch))| {
         stage_bindings(plan, *branch).try_for_each(|binding| {
             binding_parents(binding)?
-                .try_for_each(|parent| validate_parent(*stage, parent, &stages))
+                .try_for_each(|parent| validate_parent(stage, &parent, &stages))
         })
     })?;
     let mut incoming = BTreeMap::new();
@@ -39,7 +39,7 @@ pub(super) fn validate(
             for parent in binding_parents(binding)? {
                 for (&source, _) in stages
                     .range(parent..)
-                    .take_while(|(key, _)| matches_parent(**key, parent))
+                    .take_while(|(key, _)| matches_parent(key, &parent))
                 {
                     children.entry(source).or_default().push(stage);
                     count = count
@@ -82,19 +82,19 @@ pub(in crate::overlay) fn effective_bindings(
 
 type Stage<'a> = (&'a OperationName, Option<&'a str>);
 
-fn matches_parent(stage: Stage<'_>, parent: Stage<'_>) -> bool {
+fn matches_parent(stage: &Stage<'_>, parent: &Stage<'_>) -> bool {
     stage.0 == parent.0 && parent.1.is_none_or(|branch| stage.1 == Some(branch))
 }
 
 fn validate_parent(
-    stage: Stage<'_>,
-    parent: Stage<'_>,
+    stage: &Stage<'_>,
+    parent: &Stage<'_>,
     stages: &BTreeMap<Stage<'_>, (&OperationOverlay, Option<&super::ExecutionBranch>)>,
 ) -> Result<(), NameError> {
     if matches_parent(stage, parent) {
         return Err(invalid("operation", "self reference"));
     }
-    if parent.1.is_some() && !stages.contains_key(&parent) {
+    if parent.1.is_some() && !stages.contains_key(parent) {
         return Err(invalid("bind.from_branch", "unknown branch"));
     }
     Ok(())

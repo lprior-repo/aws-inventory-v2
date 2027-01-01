@@ -10,7 +10,23 @@ pub(in crate::overlay) fn compatible<'m>(
     left: &ShapeRef<'m>,
     right: &ShapeRef<'m>,
 ) -> bool {
-    compatible_inner(model, *left, *right)
+    let mut traversal = Traversal {
+        active: BTreeSet::new(),
+        pending: vec![Comparison::Compare(*left, *right, 0)],
+    };
+    while let Some(comparison) = traversal.pending.pop() {
+        match comparison {
+            Comparison::Exit(pair) => {
+                traversal.active.remove(&pair);
+            }
+            Comparison::Compare(compare_left, compare_right, depth) => {
+                if !compare_shapes(model, &(compare_left, compare_right), depth, &mut traversal) {
+                    return false;
+                }
+            }
+        }
+    }
+    true
 }
 
 type ShapePair<'a> = (ShapeRef<'a>, ShapeRef<'a>);
@@ -21,48 +37,26 @@ enum Comparison<'a> {
     Exit((&'a str, &'a str)),
 }
 
-fn compatible_inner<'m>(model: &Model<'m>, left: ShapeRef<'m>, right: ShapeRef<'m>) -> bool {
-    let mut active = BTreeSet::new();
-    let mut pending = vec![Comparison::Compare(left, right, 0)];
-    while let Some(comparison) = pending.pop() {
-        match comparison {
-            Comparison::Exit(pair) => {
-                active.remove(&pair);
-            }
-            Comparison::Compare(compare_left, compare_right, depth) => {
-                if !compare_shapes(
-                    model,
-                    compare_left,
-                    compare_right,
-                    depth,
-                    &mut active,
-                    &mut pending,
-                ) {
-                    return false;
-                }
-            }
-        }
-    }
-    true
+struct Traversal<'m> {
+    active: BTreeSet<(&'m str, &'m str)>,
+    pending: Vec<Comparison<'m>>,
 }
 
 fn compare_shapes<'m>(
     model: &Model<'m>,
-    left: ShapeRef<'m>,
-    right: ShapeRef<'m>,
+    shapes: &ShapePair<'m>,
     depth: usize,
-    active: &mut BTreeSet<(&'m str, &'m str)>,
-    pending: &mut Vec<Comparison<'m>>,
+    traversal: &mut Traversal<'m>,
 ) -> bool {
     if depth > 32 {
         return false;
     }
     match (
-        model::shape_type(left.value),
-        model::shape_type(right.value),
+        model::shape_type(shapes.0.value),
+        model::shape_type(shapes.1.value),
     ) {
         (Some(left_kind), Some(right_kind)) if left_kind == right_kind => {
-            compare_children(model, left, right, left_kind, depth, active, pending)
+            compare_children(model, shapes, left_kind, depth, traversal)
         }
         _ => false,
     }
@@ -70,33 +64,29 @@ fn compare_shapes<'m>(
 
 fn compare_children<'m>(
     model: &Model<'m>,
-    left: ShapeRef<'m>,
-    right: ShapeRef<'m>,
+    shapes: &ShapePair<'m>,
     kind: &str,
     depth: usize,
-    active: &mut BTreeSet<(&'m str, &'m str)>,
-    pending: &mut Vec<Comparison<'m>>,
+    traversal: &mut Traversal<'m>,
 ) -> bool {
     match kind {
-        "map" => schedule_map(model, left, right, depth, active, pending),
-        "list" => schedule_list(model, left, right, depth, active, pending),
-        "structure" | "union" => schedule_structure(model, left, right, depth, active, pending),
+        "map" => schedule_map(model, shapes, depth, traversal),
+        "list" => schedule_list(model, shapes, depth, traversal),
+        "structure" | "union" => schedule_structure(model, shapes, depth, traversal),
         _ => true,
     }
 }
 
 fn schedule_map<'m>(
     model: &Model<'m>,
-    left: ShapeRef<'m>,
-    right: ShapeRef<'m>,
+    shapes: &ShapePair<'m>,
     depth: usize,
-    active: &mut BTreeSet<(&'m str, &'m str)>,
-    pending: &mut Vec<Comparison<'m>>,
+    traversal: &mut Traversal<'m>,
 ) -> bool {
-    let Some(children) = map_children(model, left.value, right.value) else {
+    let Some(children) = map_children(model, shapes.0.value, shapes.1.value) else {
         return false;
     };
-    schedule_pair((left.id, right.id), children, depth, active, pending)
+    schedule_pair(&(shapes.0.id, shapes.1.id), children, depth, traversal)
 }
 
 fn map_children<'m>(model: &Model<'m>, left: &Value, right: &Value) -> Option<[ShapePair<'m>; 2]> {
@@ -114,16 +104,14 @@ fn map_children<'m>(model: &Model<'m>, left: &Value, right: &Value) -> Option<[S
 
 fn schedule_list<'m>(
     model: &Model<'m>,
-    left: ShapeRef<'m>,
-    right: ShapeRef<'m>,
+    shapes: &ShapePair<'m>,
     depth: usize,
-    active: &mut BTreeSet<(&'m str, &'m str)>,
-    pending: &mut Vec<Comparison<'m>>,
+    traversal: &mut Traversal<'m>,
 ) -> bool {
-    let Some(children) = list_children(model, left.value, right.value) else {
+    let Some(children) = list_children(model, shapes.0.value, shapes.1.value) else {
         return false;
     };
-    schedule_pair((left.id, right.id), [children], depth, active, pending)
+    schedule_pair(&(shapes.0.id, shapes.1.id), [children], depth, traversal)
 }
 
 fn list_children<'m>(model: &Model<'m>, left: &Value, right: &Value) -> Option<ShapePair<'m>> {
@@ -135,13 +123,12 @@ fn list_children<'m>(model: &Model<'m>, left: &Value, right: &Value) -> Option<S
 
 fn schedule_structure<'m>(
     model: &Model<'m>,
-    left: ShapeRef<'m>,
-    right: ShapeRef<'m>,
+    shapes: &ShapePair<'m>,
     depth: usize,
-    active: &mut BTreeSet<(&'m str, &'m str)>,
-    pending: &mut Vec<Comparison<'m>>,
+    traversal: &mut Traversal<'m>,
 ) -> bool {
-    let Some((left_members, right_members)) = structure_members(left.value, right.value) else {
+    let Some((left_members, right_members)) = structure_members(shapes.0.value, shapes.1.value)
+    else {
         return false;
     };
     if left_members.len() != right_members.len() {
@@ -149,41 +136,42 @@ fn schedule_structure<'m>(
     }
     schedule_members(
         model,
-        (left.id, right.id),
-        left_members,
-        right_members,
+        &(shapes.0.id, shapes.1.id),
+        &(left_members, right_members),
         depth,
-        active,
-        pending,
+        traversal,
     )
 }
 
 fn schedule_members<'m>(
     model: &Model<'m>,
-    pair: (&'m str, &'m str),
-    left: &'m Map<String, Value>,
-    right: &'m Map<String, Value>,
+    pair: &(&'m str, &'m str),
+    &(left, right): &StructureMembers<'m>,
     depth: usize,
-    active: &mut BTreeSet<(&'m str, &'m str)>,
-    pending: &mut Vec<Comparison<'m>>,
+    traversal: &mut Traversal<'m>,
 ) -> bool {
     let Some(child_depth) = depth.checked_add(1) else {
         return false;
     };
-    if !active.insert(pair) {
+    if !traversal.active.insert(*pair) {
         return true;
     }
-    pending.push(Comparison::Exit(pair));
+    traversal.pending.push(Comparison::Exit(*pair));
     left.iter().all(|(name, member)| {
-        queue_structural_member(model, right, name, member, child_depth, pending)
+        queue_structural_member(
+            model,
+            right,
+            (name, member),
+            child_depth,
+            &mut traversal.pending,
+        )
     })
 }
 
 fn queue_structural_member<'m>(
     model: &Model<'m>,
     right: &'m Map<String, Value>,
-    name: &str,
-    left_member: &'m Value,
+    (name, left_member): (&String, &'m Value),
     depth: usize,
     pending: &mut Vec<Comparison<'m>>,
 ) -> bool {
@@ -219,22 +207,23 @@ fn shape_target<'m>(model: &Model<'m>, shape: &Value, member: &str) -> Option<Sh
 }
 
 fn schedule_pair<'m>(
-    pair: (&'m str, &'m str),
+    pair: &(&'m str, &'m str),
     children: impl IntoIterator<Item = ShapePair<'m>>,
     depth: usize,
-    active: &mut BTreeSet<(&'m str, &'m str)>,
-    pending: &mut Vec<Comparison<'m>>,
+    traversal: &mut Traversal<'m>,
 ) -> bool {
     let Some(child_depth) = depth.checked_add(1) else {
         return false;
     };
-    if !active.insert(pair) {
+    if !traversal.active.insert(*pair) {
         return true;
     }
-    pending.push(Comparison::Exit(pair));
-    children
-        .into_iter()
-        .for_each(|(left, right)| pending.push(Comparison::Compare(left, right, child_depth)));
+    traversal.pending.push(Comparison::Exit(*pair));
+    children.into_iter().for_each(|(left, right)| {
+        traversal
+            .pending
+            .push(Comparison::Compare(left, right, child_depth))
+    });
     true
 }
 

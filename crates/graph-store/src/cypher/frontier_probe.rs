@@ -39,10 +39,9 @@ async fn native_frontier_probe() -> TestResult {
 
 fn loopback_client(endpoint: &str) -> TestResult<redis::Client> {
     let client = redis::Client::open(endpoint)?;
-    match client.get_connection_info().addr() {
-        redis::ConnectionAddr::Tcp(host, _)
-            if matches!(host.as_str(), "127.0.0.1" | "localhost" | "::1") => {}
-        _ => return Err("probe requires an explicit loopback TCP endpoint".into()),
+    if !matches!(client.get_connection_info().addr(), redis::ConnectionAddr::Tcp(host, _) if matches!(host.as_str(), "127.0.0.1" | "localhost" | "::1"))
+    {
+        return Err("probe requires an explicit loopback TCP endpoint".into());
     }
     Ok(client)
 }

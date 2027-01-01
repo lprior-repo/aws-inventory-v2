@@ -88,7 +88,7 @@ impl CallablePlan<'_> {
             return false;
         };
         matches!(path.as_ref(), [field] if binding.path == *path
-            && self.service().field_name(*field).ok() == Some(name))
+            && matches!(self.service().field_name(*field), Ok(actual) if actual == name))
     }
 
     fn single_record(&self) -> bool {
@@ -99,12 +99,15 @@ impl CallablePlan<'_> {
                 ..
             } => true,
             ItemPlan::Path(path) => {
-                self.operation()
-                    .output()
-                    .ok()
-                    .and_then(|output| super::tags::resolve(self.service(), output, path).ok())
-                    .and_then(|target| super::tags::target_kind(self.service(), target).ok())
-                    == Some("structure")
+                let Ok(output) = self.operation().output() else {
+                    return false;
+                };
+                let service = self.service();
+                matches!(
+                    super::tags::resolve(&service, output, path)
+                        .and_then(|target| super::tags::target_kind(service, target)),
+                    Ok("structure")
+                )
             }
             ItemPlan::Select { .. } | ItemPlan::Nested { .. } => false,
         }

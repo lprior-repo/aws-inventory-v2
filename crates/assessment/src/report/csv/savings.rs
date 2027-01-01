@@ -239,14 +239,14 @@ pub enum SavingsProjectionError {
 
 impl<'row, 'view> SavingsRow<'row, 'view> {
     fn new(
-        finding: FindingView<'view>,
+        finding: &FindingView<'view>,
         recommendation: &'row SavingsRecommendationInput<'view>,
         safe_account: Option<&'view str>,
         cost_consent: bool,
         current_finding: bool,
     ) -> Self {
         Self {
-            finding,
+            finding: *finding,
             recommendation,
             safe_account,
             cost_consent,
@@ -522,7 +522,7 @@ where
         }
         let safe_account = account_visible.then(|| inner_finding.resource().account.as_str());
         projected.push(SavingsRow::new(
-            inner_finding,
+            &inner_finding,
             recommendation,
             safe_account,
             safe_report.cost_consent(),

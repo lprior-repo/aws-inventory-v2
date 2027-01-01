@@ -96,7 +96,7 @@ pub async fn neighborhood_without_completion(
     };
     tokio::time::timeout(
         std::time::Duration::from_secs(10),
-        crate::traversal::read::<false>(graph, root, limits, direction),
+        crate::traversal::read::<false>(graph, root, &limits, direction),
     )
     .await
     .map_err(|_| GraphError::Timeout)?

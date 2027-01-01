@@ -98,8 +98,8 @@ fn leaf(fields: MapRef<'_>) -> Result<IdentityLeafPlan, RuntimeCatalogError> {
     }
 }
 
-fn branch(value: ValueRef<'_>) -> Result<IdentityBranchPlan, RuntimeCatalogError> {
-    let fields = map(value)?;
+fn branch(value: &ValueRef<'_>) -> Result<IdentityBranchPlan, RuntimeCatalogError> {
+    let fields = map(*value)?;
     metadata::only_fields(fields, &[1, 2])?;
     Ok(IdentityBranchPlan {
         predicate: predicate(map(metadata::field(fields, 1)?)?)?,
@@ -133,8 +133,8 @@ fn fields_list(fields: MapRef<'_>) -> Result<Box<[IdentityFieldPlan]>, RuntimeCa
     Ok(resolved_fields.into_boxed_slice())
 }
 
-fn field(value: ValueRef<'_>) -> Result<IdentityFieldPlan, RuntimeCatalogError> {
-    let fields = map(value)?;
+fn field(value: &ValueRef<'_>) -> Result<IdentityFieldPlan, RuntimeCatalogError> {
+    let fields = map(*value)?;
     let tag = metadata::integer(fields, 1)?;
     match tag {
         0 | 1 => {

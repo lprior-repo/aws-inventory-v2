@@ -13,7 +13,7 @@ use crate::{
 pub(crate) async fn read<const COMPLETE: bool>(
     graph: &FalkorDb,
     root: &NodeKey,
-    limits: GraphLimits,
+    limits: &GraphLimits,
     direction: Direction,
 ) -> Result<GraphNeighborhood, GraphError> {
     let mut session = graph.read_session().await?;
@@ -23,7 +23,7 @@ pub(crate) async fn read<const COMPLETE: bool>(
 pub(crate) async fn read_in_session<const COMPLETE: bool>(
     session: &mut ReadSession<'_>,
     root: &NodeKey,
-    limits: GraphLimits,
+    limits: &GraphLimits,
     direction: Direction,
 ) -> Result<GraphNeighborhood, GraphError> {
     let mut state = Traversal::new(root, limits)?;
@@ -117,7 +117,7 @@ pub(crate) fn shortest(
     neighborhood: &GraphNeighborhood,
     from: &NodeKey,
     to: &NodeKey,
-    limits: GraphLimits,
+    limits: impl std::borrow::Borrow<GraphLimits>,
 ) -> Result<PathResult, GraphError> {
     match path::shortest(&neighborhood.edges, from, to, limits)? {
         Some(edges) => Ok(PathResult::Path(edges)),
@@ -140,7 +140,11 @@ struct Traversal {
 }
 
 impl Traversal {
-    fn new(root: &NodeKey, limits: GraphLimits) -> Result<Self, GraphError> {
+    fn new(
+        root: &NodeKey,
+        bounds: impl std::borrow::Borrow<GraphLimits>,
+    ) -> Result<Self, GraphError> {
+        let limits = bounds.borrow();
         let mut frontier = buffer(limits.nodes())?;
         let mut visited = buffer(limits.nodes())?;
         let mut frontier_members = membership(limits.nodes())?;
@@ -158,7 +162,7 @@ impl Traversal {
             next_frontier_members: membership(limits.nodes())?,
             visited_members,
             edge_members: membership(limits.edges())?,
-            limits,
+            limits: *limits,
             truncation: Truncation::Complete,
         })
     }

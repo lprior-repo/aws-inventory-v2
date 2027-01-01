@@ -15,14 +15,15 @@ pub(super) fn read(fields: &IndexedFields<'_, 27>) -> Result<RowPolicyPlan, Runt
     let Some(value) = fields.get(22)? else {
         return Ok(RowPolicyPlan::default());
     };
-    read_value(value)
+    read_value(&value)
 }
 
-pub(super) fn read_value(value: ValueRef<'_>) -> Result<RowPolicyPlan, RuntimeCatalogError> {
-    let fields = super::map(value)?;
+pub(super) fn read_value(value: &ValueRef<'_>) -> Result<RowPolicyPlan, RuntimeCatalogError> {
+    let fields = super::map(*value)?;
     metadata::only_fields(fields, &[1, 2, 3])?;
     let owned = fields
         .get_field(FieldId::new(1)?)?
+        .as_ref()
         .map(predicate)
         .transpose()?;
     let assertions =
@@ -38,7 +39,7 @@ pub(super) fn read_value(value: ValueRef<'_>) -> Result<RowPolicyPlan, RuntimeCa
             }
             Ok::<_, RuntimeCatalogError>(ChildEligibilityPlan {
                 operation: operation.into_boxed_str(),
-                predicate: predicate(metadata::field(resolved_fields, 2)?)?,
+                predicate: predicate(&metadata::field(resolved_fields, 2)?)?,
             })
         })
         .transpose()?;
@@ -49,12 +50,12 @@ pub(super) fn read_value(value: ValueRef<'_>) -> Result<RowPolicyPlan, RuntimeCa
     })
 }
 
-fn predicate(value: ValueRef<'_>) -> Result<RowPredicatePlan, RuntimeCatalogError> {
-    let fields = super::map(value)?;
+fn predicate(value: &ValueRef<'_>) -> Result<RowPredicatePlan, RuntimeCatalogError> {
+    let fields = super::map(*value)?;
     match metadata::integer(fields, 1)? {
         0 => {
             metadata::only_fields(fields, &[1, 2])?;
-            Ok(RowPredicatePlan::Absent(operand(metadata::field(
+            Ok(RowPredicatePlan::Absent(operand(&metadata::field(
                 fields, 2,
             )?)?))
         }
@@ -114,7 +115,7 @@ fn operand_typed(
     fields: crate::record::MapRef<'_>,
     value_type: RowValueType,
 ) -> Result<RowOperandPlan, RuntimeCatalogError> {
-    let operand = operand(metadata::field(fields, 2)?)?;
+    let operand = operand(&metadata::field(fields, 2)?)?;
     if operand.value_type != value_type {
         return Err(RuntimeCatalogError::Capability);
     }
@@ -129,8 +130,8 @@ fn string_values(fields: crate::record::MapRef<'_>) -> Result<Vec<Box<str>>, Run
     Ok(values)
 }
 
-fn string_predicate_value(value: ValueRef<'_>) -> Result<Box<str>, RuntimeCatalogError> {
-    match value {
+fn string_predicate_value(value: &ValueRef<'_>) -> Result<Box<str>, RuntimeCatalogError> {
+    match *value {
         ValueRef::Text(text_value)
             if !text_value.is_empty()
                 && text_value.len() <= 256
@@ -138,12 +139,20 @@ fn string_predicate_value(value: ValueRef<'_>) -> Result<Box<str>, RuntimeCatalo
         {
             Ok(text_value.into())
         }
-        _ => Err(RuntimeCatalogError::Capability),
+        ValueRef::Null
+        | ValueRef::Bool(_)
+        | ValueRef::Int(_)
+        | ValueRef::Float(_)
+        | ValueRef::Text(_)
+        | ValueRef::Bytes(_)
+        | ValueRef::Time(_)
+        | ValueRef::List(_)
+        | ValueRef::Map(_) => Err(RuntimeCatalogError::Capability),
     }
 }
 
-fn operand(value: ValueRef<'_>) -> Result<RowOperandPlan, RuntimeCatalogError> {
-    let fields = super::map(value)?;
+fn operand(value: &ValueRef<'_>) -> Result<RowOperandPlan, RuntimeCatalogError> {
+    let fields = super::map(*value)?;
     metadata::only_fields(fields, &[1, 2, 3])?;
     Ok(RowOperandPlan {
         source: super::selection::source(metadata::integer(fields, 1)?)?,
@@ -180,13 +189,13 @@ pub(super) fn validate(parts: &PlanParts<'_>) -> Result<(), RuntimeCatalogError>
     policies
         .flat_map(|policy| policy.owned.iter().chain(policy.assertions.iter()))
         .try_for_each(|predicate| {
-            validate_predicate(parts.service, parts.operation, selected, predicate)
+            validate_predicate(&parts.service, &parts.operation, selected, predicate)
         })
 }
 
 fn validate_predicate(
-    service: Service<'_>,
-    operation: crate::catalog::Operation<'_>,
+    service: &Service<'_>,
+    operation: &crate::catalog::Operation<'_>,
     selected: Target,
     predicate: &RowPredicatePlan,
 ) -> Result<(), RuntimeCatalogError> {
@@ -216,7 +225,7 @@ fn validate_predicate(
 }
 
 fn operand_target(
-    operation: crate::catalog::Operation<'_>,
+    operation: &crate::catalog::Operation<'_>,
     selected: Target,
     source: ContextSource,
 ) -> Result<Target, RuntimeCatalogError> {
@@ -228,7 +237,7 @@ fn operand_target(
 }
 
 fn validate_type(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     path: &[FieldId],
     value_type: RowValueType,
@@ -295,8 +304,8 @@ pub(super) fn validate_parents(
                 let selected =
                     tags::selected_item(source.service(), source.operation(), source.items())?;
                 validate_predicate(
-                    source.service(),
-                    source.operation(),
+                    &source.service(),
+                    &source.operation(),
                     selected,
                     &child.predicate,
                 )?;

@@ -32,15 +32,15 @@ pub(super) fn validate(parts: &PlanParts<'_>) -> Result<(), RuntimeCatalogError>
                 .flat_map(|branch| branch.bindings.iter()),
         )
         .try_for_each(|binding| {
-            let target = tags::resolve(parts.service, parts.operation.input()?, &binding.path)?;
+            let target = tags::resolve(&parts.service, parts.operation.input()?, &binding.path)?;
             match &binding.source {
-                BindingSource::Account | BindingSource::Region => text(parts.service, target),
+                BindingSource::Account | BindingSource::Region => text(&parts.service, target),
                 BindingSource::AccountList | BindingSource::RegionList => {
-                    text(parts.service, tags::list_element(parts.service, target)?)
+                    text(&parts.service, tags::list_element(&parts.service, target)?)
                 }
-                BindingSource::Fixed(value) => fixed(parts.service, target, value),
+                BindingSource::Fixed(value) => fixed(&parts.service, target, value),
                 BindingSource::Transformed { transform, .. } => {
-                    transformed(parts.service, target, transform)
+                    transformed(&parts.service, target, transform)
                 }
                 BindingSource::ParentIdentity { .. }
                 | BindingSource::Operation { .. }
@@ -57,7 +57,7 @@ pub(super) fn validate(parts: &PlanParts<'_>) -> Result<(), RuntimeCatalogError>
 }
 
 fn identity(parts: &PlanParts<'_>, item: Target) -> Result<(), RuntimeCatalogError> {
-    let service = parts.service;
+    let service = &parts.service;
     match &parts.identity {
         IdentityPlan::Arn(path) => text(service, tags::resolve(service, item, path)?),
         IdentityPlan::Key(paths) => paths
@@ -78,7 +78,7 @@ fn identity(parts: &PlanParts<'_>, item: Target) -> Result<(), RuntimeCatalogErr
     }
 }
 
-pub(super) fn text(service: Service<'_>, target: Target) -> Result<(), RuntimeCatalogError> {
+pub(super) fn text(service: &Service<'_>, target: Target) -> Result<(), RuntimeCatalogError> {
     if text_kind(tags::target_kind(service, target)?) {
         Ok(())
     } else {
@@ -97,7 +97,7 @@ pub(super) fn scalar_kind(kind: &str) -> bool {
     )
 }
 fn transformed(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     transform: &BindingTransform,
 ) -> Result<(), RuntimeCatalogError> {
@@ -112,18 +112,18 @@ fn transformed(
             if list.kind()? != "list" {
                 return Err(RuntimeCatalogError::Capability);
             }
-            let element = tags::shape(service, tags::element_of(list)?)?;
+            let element = tags::shape(service, tags::element_of(&list)?)?;
             if element.kind()? != "structure" {
                 return Err(RuntimeCatalogError::Capability);
             }
-            text(service, tags::member(element, *name_field)?.target)?;
-            let values = tags::member(element, *values_field)?.target;
+            text(service, tags::member(&element, *name_field)?.target)?;
+            let values = tags::member(&element, *values_field)?.target;
             text(service, tags::list_element(service, values)?)
         }
     }
 }
 
-pub(super) fn scalar(service: Service<'_>, target: Target) -> Result<(), RuntimeCatalogError> {
+pub(super) fn scalar(service: &Service<'_>, target: Target) -> Result<(), RuntimeCatalogError> {
     if scalar_kind(tags::target_kind(service, target)?) {
         Ok(())
     } else {
@@ -132,7 +132,7 @@ pub(super) fn scalar(service: Service<'_>, target: Target) -> Result<(), Runtime
 }
 
 fn fixed(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     value: &BindingValue,
 ) -> Result<(), RuntimeCatalogError> {
@@ -171,13 +171,13 @@ fn destinations(parts: &PlanParts<'_>) -> Result<(), RuntimeCatalogError> {
 }
 
 fn terminal<'a>(
-    service: Service<'a>,
+    service: &Service<'a>,
     target: Target,
     path: &[FieldId],
 ) -> Result<Member<'a>, RuntimeCatalogError> {
     let (last, prefix) = path.split_last().ok_or(RuntimeCatalogError::Capability)?;
     tags::member(
-        tags::shape(service, tags::resolve(service, target, prefix)?)?,
+        &tags::shape(service, tags::resolve(service, target, prefix)?)?,
         *last,
     )
 }
@@ -187,8 +187,8 @@ fn pagination(parts: &PlanParts<'_>) -> Result<(), RuntimeCatalogError> {
     page_size(parts)?;
     if let Some(path) = &parts.pagination.truncated_path {
         token_kind(
-            parts.service,
-            tags::resolve(parts.service, parts.operation.output()?, path)?,
+            &parts.service,
+            tags::resolve(&parts.service, parts.operation.output()?, path)?,
             TokenType::Boolean,
         )?;
     }
@@ -197,16 +197,20 @@ fn pagination(parts: &PlanParts<'_>) -> Result<(), RuntimeCatalogError> {
 
 fn pagination_tokens(parts: &PlanParts<'_>) -> Result<(), RuntimeCatalogError> {
     parts.pagination.tokens.iter().try_for_each(|token| {
-        let request = terminal(parts.service, parts.operation.input()?, &token.request_path)?;
+        let request = terminal(
+            &parts.service,
+            parts.operation.input()?,
+            &token.request_path,
+        )?;
         let response = terminal(
-            parts.service,
+            &parts.service,
             parts.operation.output()?,
             &token.response_path,
         )?;
-        token_kind(parts.service, request.target, token.value_type)?;
+        token_kind(&parts.service, request.target, token.value_type)?;
         match token.selection {
             crate::catalog::runtime::TokenSelection::Value => {
-                token_kind(parts.service, response.target, token.value_type)?
+                token_kind(&parts.service, response.target, token.value_type)?
             }
             crate::catalog::runtime::TokenSelection::LastListItem => {
                 if token.value_type != TokenType::String
@@ -214,8 +218,8 @@ fn pagination_tokens(parts: &PlanParts<'_>) -> Result<(), RuntimeCatalogError> {
                 {
                     return Err(RuntimeCatalogError::Capability);
                 }
-                let element = tags::element_of(tags::shape(parts.service, response.target)?)?;
-                token_kind(parts.service, element, TokenType::String)?;
+                let element = tags::element_of(&tags::shape(parts.service, response.target)?)?;
+                token_kind(&parts.service, element, TokenType::String)?;
             }
         }
         placement(
@@ -237,12 +241,12 @@ fn pagination_tokens(parts: &PlanParts<'_>) -> Result<(), RuntimeCatalogError> {
 
 fn page_size(parts: &PlanParts<'_>) -> Result<(), RuntimeCatalogError> {
     if let Some(size) = &parts.pagination.page_size {
-        let member = terminal(parts.service, parts.operation.input()?, &size.path)?;
+        let member = terminal(&parts.service, parts.operation.input()?, &size.path)?;
         let value_type = match size.value_type {
             crate::catalog::runtime::PageSizeType::String => TokenType::String,
             crate::catalog::runtime::PageSizeType::Integer => TokenType::Integer,
         };
-        token_kind(parts.service, member.target, value_type)?;
+        token_kind(&parts.service, member.target, value_type)?;
         if size.max == 0
             || parts
                 .pagination
@@ -253,7 +257,7 @@ fn page_size(parts: &PlanParts<'_>) -> Result<(), RuntimeCatalogError> {
         }
         placement(member, &size.path, &size.placement, parts.protocol, false)?;
         fixed(
-            parts.service,
+            &parts.service,
             member.target,
             &match size.value_type {
                 crate::catalog::runtime::PageSizeType::String => {
@@ -269,7 +273,7 @@ fn page_size(parts: &PlanParts<'_>) -> Result<(), RuntimeCatalogError> {
 }
 
 fn token_kind(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     value_type: TokenType,
 ) -> Result<(), RuntimeCatalogError> {
@@ -359,22 +363,22 @@ fn purpose(parts: &PlanParts<'_>) -> Result<(), RuntimeCatalogError> {
         PlanPurpose::Enumeration | PlanPurpose::EndpointDiscovery => Ok(()),
         PlanPurpose::TagEndpoint(_) => super::tag_endpoint::validate_tag(parts),
         PlanPurpose::AccountIdentity { account_path } => text(
-            parts.service,
-            tags::resolve(parts.service, parts.operation.output()?, account_path)?,
+            &parts.service,
+            tags::resolve(&parts.service, parts.operation.output()?, account_path)?,
         ),
         PlanPurpose::RegionDiscovery {
             regions_path,
             region_name_path,
             opt_in_status_path,
         } => {
-            let regions = tags::resolve(parts.service, parts.operation.output()?, regions_path)?;
-            let item = tags::list_element(parts.service, regions)?;
+            let regions = tags::resolve(&parts.service, parts.operation.output()?, regions_path)?;
+            let item = tags::list_element(&parts.service, regions)?;
             text(
-                parts.service,
-                tags::resolve(parts.service, item, region_name_path)?,
+                &parts.service,
+                tags::resolve(&parts.service, item, region_name_path)?,
             )?;
             opt_in_status_path.as_ref().map_or(Ok(()), |path| {
-                text(parts.service, tags::resolve(parts.service, item, path)?)
+                text(&parts.service, tags::resolve(&parts.service, item, path)?)
             })
         }
     }
@@ -387,8 +391,8 @@ pub(super) fn source_compatible(
     destination: &[FieldId],
 ) -> Result<(), RuntimeCatalogError> {
     let item = tags::selected_item(source.service(), source.operation(), source.items())?;
-    let source_target = tags::resolve(source.service(), item, path)?;
-    let target = tags::resolve(child.service(), child.operation().input()?, destination)?;
+    let source_target = tags::resolve(&source.service(), item, path)?;
+    let target = tags::resolve(&child.service(), child.operation().input()?, destination)?;
     let source_kind = tags::target_kind(source.service(), source_target)?;
     let target_kind = tags::target_kind(child.service(), target)?;
     if source_kind == target_kind || (text_kind(source_kind) && text_kind(target_kind)) {
@@ -399,8 +403,8 @@ pub(super) fn source_compatible(
 }
 
 pub(super) fn exclusions(
-    service: Service<'_>,
-    operation: crate::catalog::Operation<'_>,
+    service: &Service<'_>,
+    operation: &crate::catalog::Operation<'_>,
     items: &super::ItemPlan,
     paths: crate::record::ListRef<'_>,
 ) -> Result<(), RuntimeCatalogError> {
@@ -408,7 +412,7 @@ pub(super) fn exclusions(
     super::metadata::bounded(
         paths,
         |value| {
-            let path = super::metadata::id_path(super::list_value(value)?)?;
+            let path = super::metadata::id_path(super::list_value(*value)?)?;
             tags::resolve(service, item, &path).map(|_| ())
         },
         4096,

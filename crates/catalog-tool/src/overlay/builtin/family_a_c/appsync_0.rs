@@ -1,28 +1,28 @@
 service_policy! { "appsync";
     calls plans [
-        ("GetApi", arn_expanded_tagged("api", "apiArn", None, &["apiArn"], ("apiId", "ListApis", "apiId"), "tags")?),
-        ("GetDomainName", key_query_cursor("domainNameConfig", &["domainName"], Paginator::None, &["domainName"], Some("tags"), Some(("domainName", "ListDomainNames", "domainName")))?),
+        ("GetApi", arn_expanded_tagged("api", "apiArn", &None, &["apiArn"], &("apiId", "ListApis", "apiId"), "tags")?),
+        ("GetDomainName", key_query_cursor("domainNameConfig", &["domainName"], Paginator::None, &["domainName"], Some("tags"), &Some(("domainName", "ListDomainNames", "domainName")))?),
         ("GetFunction", denied(DenyReason::Content)),
-        ("GetGraphqlApi", arn_expanded_tagged("graphqlApi", "arn", None, &["arn"], ("apiId", "ListGraphqlApis", "apiId"), "tags")?),
+        ("GetGraphqlApi", arn_expanded_tagged("graphqlApi", "arn", &None, &["arn"], &("apiId", "ListGraphqlApis", "apiId"), "tags")?),
         ("ListApiKeys", denied(DenyReason::Secret)),
-        ("ListApis", arn_tagged("apis", "apiArn", NEXT_TOKEN, &["apiArn"], "tags")?),
-        ("ListChannelNamespaces", arn_expanded_tagged("channelNamespaces", "channelNamespaceArn", NEXT_TOKEN, &["channelNamespaceArn"], ("apiId", "ListApis", "apiId"), "tags")?),
-        ("ListDataSources", arn_expanded("dataSources", "dataSourceArn", NEXT_TOKEN, &[], ("apiId", "ListGraphqlApis", "apiId"))?),
-        ("ListDomainNames", key_query_cursor("domainNameConfigs", &["domainName"], same_token("nextToken")?, &["domainName"], Some("tags"), None)?),
+        ("ListApis", arn_tagged("apis", "apiArn", &NEXT_TOKEN, &["apiArn"], "tags")?),
+        ("ListChannelNamespaces", arn_expanded_tagged("channelNamespaces", "channelNamespaceArn", &NEXT_TOKEN, &["channelNamespaceArn"], &("apiId", "ListApis", "apiId"), "tags")?),
+        ("ListDataSources", arn_expanded("dataSources", "dataSourceArn", &NEXT_TOKEN, &[], ("apiId", "ListGraphqlApis", "apiId"))?),
+        ("ListDomainNames", key_query_cursor("domainNameConfigs", &["domainName"], same_token("nextToken")?, &["domainName"], Some("tags"), &None)?),
         ("ListFunctions", project!(
-                super::regional_arn("functions", "functionArn", NEXT_TOKEN)?, [],
+                super::regional_arn("functions", "functionArn", &NEXT_TOKEN)?, [],
                 exclude: paths(&["functions.code", "functions.requestMappingTemplate", "functions.responseMappingTemplate"])?,
                 expand: from_binding("apiId", "ListGraphqlApis", "apiId")?)),
         ("ListGraphqlApis", project!(
-                super::regional_arn("graphqlApis", "arn", NEXT_TOKEN)?, ["arn"],
+                super::regional_arn("graphqlApis", "arn", &NEXT_TOKEN)?, ["arn"],
                 fixed: fixed_string("owner", "CURRENT_ACCOUNT")?,
                 tags: Some(path("tags")?))),
         ("ListResolvers", project!(
-                super::regional_arn("resolvers", "resolverArn", NEXT_TOKEN)?, [],
+                super::regional_arn("resolvers", "resolverArn", &NEXT_TOKEN)?, [],
                 exclude: paths(&["resolvers.code", "resolvers.requestMappingTemplate", "resolvers.responseMappingTemplate"])?,
                 expand: bindings_with_context(&[("typeName", "ListTypes", "name")], &[("apiId", "ListTypes", "apiId")])?)),
         ("ListTypes", project!(
-                super::regional_arn("types", "arn", NEXT_TOKEN)?, [],
+                super::regional_arn("types", "arn", &NEXT_TOKEN)?, [],
                 fixed: fixed_string("format", "SDL")?,
                 expand: from_binding("apiId", "ListGraphqlApis", "apiId")?)),
     ]

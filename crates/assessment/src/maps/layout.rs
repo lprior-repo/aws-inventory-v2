@@ -160,7 +160,7 @@ macro_rules! layout_core {
                                     && super::graph::decision::identity_view(layout_node_identity(
                                         graph.nodes()[layout.routes@[i].source_index as int]
                                     )) == super::graph::decision::identity_view(
-                                        super::graph::endpoint_identity(graph.edges()[i].from())
+                                        super::graph::endpoint_identity(&graph.edges()[i].from())
                                     )
                                 && match layout.routes@[i].target_index {
                                     Some(target_index) => match graph.edges()[i].claimed_resolution() {
@@ -170,7 +170,7 @@ macro_rules! layout_core {
                                             && super::graph::decision::identity_view(layout_node_identity(
                                                 graph.nodes()[target_index as int]
                                             )) == super::graph::decision::identity_view(
-                                                super::graph::endpoint_identity(*target)
+                                                super::graph::endpoint_identity(target)
                                             ),
                                         Resolution::Ambiguous(_) | Resolution::Unresolved => false,
                                     },
@@ -236,14 +236,14 @@ macro_rules! layout_core {
                         return Err(LayoutError::Allocation);
                     };
                     let claimed_target = match edge.claimed_resolution() {
-                        Resolution::Resolved(target) => Some(super::graph::endpoint_identity(*target)),
+                        Resolution::Resolved(target) => Some(super::graph::endpoint_identity(target)),
                         Resolution::Ambiguous(_) | Resolution::Unresolved => None,
                     };
                     let Some((source_index, target_index)) =
                         super::graph::decision::route_indices(
                             nodes,
-                            super::graph::endpoint_identity(edge.from()),
-                            claimed_target,
+                            &super::graph::endpoint_identity(&edge.from()),
+                            &claimed_target,
                             edge.resolution() == ResolutionStatus::VerifiedResolved,
                             layout_node_identity,
                         )
@@ -262,7 +262,7 @@ macro_rules! layout_core {
                                     && super::graph::decision::identity_view(layout_node_identity(
                                         positions@[routes@[i].source_index as int].node
                                     )) == super::graph::decision::identity_view(
-                                        super::graph::endpoint_identity(graph.edges()[i].from())
+                                        super::graph::endpoint_identity(&graph.edges()[i].from())
                                     )
                                     && match routes@[i].target_index {
                                         Some(target_index) => match graph.edges()[i].claimed_resolution() {
@@ -271,7 +271,7 @@ macro_rules! layout_core {
                                                 && super::graph::decision::identity_view(layout_node_identity(
                                                     positions@[target_index as int].node
                                                 )) == super::graph::decision::identity_view(
-                                                    super::graph::endpoint_identity(*target)
+                                                    super::graph::endpoint_identity(target)
                                                 ),
                                             Resolution::Ambiguous(_) | Resolution::Unresolved => false,
                                         },
@@ -281,7 +281,7 @@ macro_rules! layout_core {
                         assert(super::graph::decision::identity_view(layout_node_identity(
                             positions@[source_index as int].node
                         )) == super::graph::decision::identity_view(
-                            super::graph::endpoint_identity(edge.from())
+                            super::graph::endpoint_identity(&edge.from())
                         ));
                         match target_index {
                             Some(index) => {
@@ -343,7 +343,7 @@ layout_core! {
                     && super::graph::decision::identity_view(layout_node_identity(
                         positions@[routes@[i].source_index as int].node
                     )) == super::graph::decision::identity_view(
-                        super::graph::endpoint_identity(graph.edges()[i].from())
+                        super::graph::endpoint_identity(&graph.edges()[i].from())
                     )
                     && match routes@[i].target_index {
                         Some(target_index) => match graph.edges()[i].claimed_resolution() {
@@ -352,7 +352,7 @@ layout_core! {
                                 && super::graph::decision::identity_view(layout_node_identity(
                                     positions@[target_index as int].node
                                 )) == super::graph::decision::identity_view(
-                                    super::graph::endpoint_identity(*target)
+                                    super::graph::endpoint_identity(target)
                                 ),
                             Resolution::Ambiguous(_) | Resolution::Unresolved => false,
                         },

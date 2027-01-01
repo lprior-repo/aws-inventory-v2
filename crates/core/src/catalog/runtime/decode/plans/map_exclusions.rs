@@ -6,8 +6,8 @@ use crate::{
 
 pub(super) fn read(
     fields: MapRef<'_>,
-    service: Service<'_>,
-    operation: Operation<'_>,
+    service: &Service<'_>,
+    operation: &Operation<'_>,
     items: &ItemPlan,
     exclusions: Exclusions,
 ) -> Result<Exclusions, RuntimeCatalogError> {
@@ -25,11 +25,11 @@ pub(super) fn read(
 }
 
 fn parse(
-    value: ValueRef<'_>,
-    service: Service<'_>,
+    value: &ValueRef<'_>,
+    service: &Service<'_>,
     item: Target,
 ) -> Result<MapKeyExclusion, RuntimeCatalogError> {
-    let ValueRef::Map(fields) = value else {
+    let ValueRef::Map(fields) = *value else {
         return Err(RuntimeCatalogError::Capability);
     };
     metadata::only_fields(fields, &[1, 2])?;
@@ -47,7 +47,7 @@ fn parse(
     MapKeyExclusion::new(path.into_vec(), key).map_err(|_| RuntimeCatalogError::Capability)
 }
 
-fn validate_map(service: Service<'_>, target: Target) -> Result<(), RuntimeCatalogError> {
+fn validate_map(service: &Service<'_>, target: Target) -> Result<(), RuntimeCatalogError> {
     let map = tags::shape(service, target)?;
     if map.kind()? != "map" {
         return Err(RuntimeCatalogError::Capability);

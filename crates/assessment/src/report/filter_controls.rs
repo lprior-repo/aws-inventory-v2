@@ -124,8 +124,8 @@ pub fn project_with_controls<'view, 'data, 'selection>(
     metadata: &[ResourceMetadata<'data>],
 ) -> Result<FilterControlsProjection<'view, 'data, 'selection>, FilterError> {
     let ordered_metadata = order_and_validate_metadata(view, metadata)?;
-    let controls = build_controls(view, filter, &ordered_metadata)?;
-    let report = project_available_selection(view, filter, &ordered_metadata, &controls)?;
+    let controls = build_controls(view, &filter, &ordered_metadata)?;
+    let report = project_available_selection(view, &filter, &ordered_metadata, &controls)?;
     Ok(FilterControlsProjection { controls, report })
 }
 
@@ -143,7 +143,7 @@ pub fn render_report_html<'view, 'data, 'selection>(
 
 fn project_available_selection<'view, 'data, 'selection>(
     view: &'view AssessmentView<'data>,
-    filter: ReportFilter<'selection>,
+    filter: &ReportFilter<'selection>,
     metadata: &[&ResourceMetadata<'data>],
     controls: &FilterControls<'data, 'selection>,
 ) -> Result<Option<FilteredReport<'view, 'data>>, FilterError> {
@@ -156,7 +156,7 @@ fn project_available_selection<'view, 'data, 'selection>(
 
 fn build_controls<'data, 'selection>(
     view: &AssessmentView<'data>,
-    filter: ReportFilter<'selection>,
+    filter: &ReportFilter<'selection>,
     metadata: &[&ResourceMetadata<'data>],
 ) -> Result<FilterControls<'data, 'selection>, FilterError> {
     let mut accounts = Vec::new();

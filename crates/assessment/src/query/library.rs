@@ -159,7 +159,16 @@ impl Question {
                 "Lists explicit incomplete detail evidence in fully covered matching scopes; unavailable scopes are rejected, not empty.",
             ),
         };
-        let inner_eligibility = match (subject, self) {
+        QuestionDocumentation {
+            stable_name: self.slug(),
+            input_units: subject_input_units(subject),
+            eligibility: self.subject_eligibility(subject, eligibility),
+            result_schema,
+        }
+    }
+
+    fn subject_eligibility(self, subject: Subject, eligibility: &'static str) -> &'static str {
+        match (subject, self) {
             (Subject::Buckets, Self::ByState) => {
                 "Groups captured S3 BucketRegion location classification in fully covered matching scopes; not lifecycle state. Rows with unavailable classification evidence are excluded."
             }
@@ -200,26 +209,39 @@ impl Question {
                 "Groups observed text values from the catalog-backed native EKS cluster `status` field (ACTIVE, CREATING, DELETING, FAILED, UPDATING); absent or unavailable status evidence is excluded."
             }
             _ => eligibility,
-        };
-        let input_units = match subject {
-            Subject::Buckets => {
-                "account_id: UTF-8 cloud account identifier; scope region: UTF-8 captured inventory scope selector (global for ListBuckets); empty binding means no filter. BucketRegion is a separate native location classification. No numeric units."
-            }
-            Subject::Addresses => {
-                "account_id: UTF-8 cloud account identifier; region: UTF-8 AWS region identifier used for account/Region scope selection; the EIP association classification is separate. No numeric units."
-            }
-            Subject::LoadBalancers => {
-                "account_id: UTF-8 cloud account identifier; region: UTF-8 AWS region identifier; resource identity is the captured native LoadBalancerArn text; empty binding means no filter. No numeric units."
-            }
-            _ => {
-                "account_id: UTF-8 cloud account identifier; region: UTF-8 AWS region identifier; empty binding means no filter. No numeric units."
-            }
-        };
-        QuestionDocumentation {
-            stable_name: self.slug(),
-            input_units,
-            eligibility: inner_eligibility,
-            result_schema,
+        }
+    }
+}
+
+fn subject_input_units(subject: Subject) -> &'static str {
+    match subject {
+        Subject::Buckets => {
+            "account_id: UTF-8 cloud account identifier; scope region: UTF-8 captured inventory scope selector (global for ListBuckets); empty binding means no filter. BucketRegion is a separate native location classification. No numeric units."
+        }
+        Subject::Addresses => {
+            "account_id: UTF-8 cloud account identifier; region: UTF-8 AWS region identifier used for account/Region scope selection; the EIP association classification is separate. No numeric units."
+        }
+        Subject::LoadBalancers => {
+            "account_id: UTF-8 cloud account identifier; region: UTF-8 AWS region identifier; resource identity is the captured native LoadBalancerArn text; empty binding means no filter. No numeric units."
+        }
+        Subject::Instances
+        | Subject::Volumes
+        | Subject::Snapshots
+        | Subject::Vpcs
+        | Subject::Subnets
+        | Subject::NatGateways
+        | Subject::Databases
+        | Subject::Clusters
+        | Subject::Functions
+        | Subject::Queues
+        | Subject::Topics
+        | Subject::Containers
+        | Subject::LogGroups
+        | Subject::Backups
+        | Subject::Certificates
+        | Subject::Endpoints
+        | Subject::Stacks => {
+            "account_id: UTF-8 cloud account identifier; region: UTF-8 AWS region identifier; empty binding means no filter. No numeric units."
         }
     }
 }

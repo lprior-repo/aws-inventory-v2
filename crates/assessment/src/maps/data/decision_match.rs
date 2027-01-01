@@ -5,10 +5,10 @@ use inventory_core::inventory::ResourceKey;
 
 pub(crate) fn target_may_match(outcome: &ReferenceOutcome<'_>, key: &ResourceKey) -> bool {
     match outcome.claimed_resolution() {
-        Resolution::Resolved(endpoint) => endpoint_matches_key(*endpoint, key),
+        Resolution::Resolved(endpoint) => endpoint_matches_key(endpoint, key),
         Resolution::Ambiguous(candidates) => candidates
             .iter()
-            .any(|endpoint| endpoint_matches_key(*endpoint, key)),
+            .any(|endpoint| endpoint_matches_key(endpoint, key)),
         Resolution::Unresolved => {
             let target = outcome.target();
             if target.account() != key.account.as_str()

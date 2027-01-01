@@ -523,20 +523,20 @@ history_scan! {
 }
 
 #[cfg_attr(inventory_verus, verus_spec(found => ensures
-    found == optional_digest_seen_spec(seen@, digest),
+    found == optional_digest_seen_spec(seen@, *digest),
 ))]
-pub(crate) fn optional_digest_seen(seen: &[[u8; 32]], digest: Option<[u8; 32]>) -> bool {
-    match digest {
+pub(crate) fn optional_digest_seen(seen: &[[u8; 32]], digest: &Option<[u8; 32]>) -> bool {
+    match *digest {
         Some(value) => continuation_digest_seen(seen, value),
         None => false,
     }
 }
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == cursor_decision_spec(input),
+    result == cursor_decision_spec(*input),
 ))]
-pub(crate) fn cursor_decision(input: CursorInput<'_>) -> CursorDecision {
-    let next_seen = optional_digest_seen(input.seen_digests, input.next_digest);
+pub(crate) fn cursor_decision(input: &CursorInput<'_>) -> CursorDecision {
+    let next_seen = optional_digest_seen(input.seen_digests, &input.next_digest);
     let valid = match (input.next_cursor_bytes, input.next_digest) {
         (None, None) => true,
         (Some(bytes), Some(_)) => next_cursor_valid(true, bytes, next_seen),
@@ -601,15 +601,15 @@ pub(crate) fn take_completion(
         result.0 == page_action_spec(
             progress,
             source_matches,
-            cursor_decision_spec(cursor),
+            cursor_decision_spec(*cursor),
             verified,
         ),
-        result.1 == cursor_decision_spec(cursor).next_seen,
+        result.1 == cursor_decision_spec(*cursor).next_seen,
     ))]
 pub(crate) fn page_decision(
     progress: Progress,
     source_matches: bool,
-    cursor: CursorInput<'_>,
+    cursor: &CursorInput<'_>,
     verified: bool,
 ) -> (PageAction, bool) {
     let inner_cursor = cursor_decision(cursor);
@@ -632,7 +632,7 @@ pub(crate) fn page_transition(
     cursor: CursorInput<'_>,
     verified: bool,
 ) -> (PageAction, bool, Progress) {
-    let (action, next_seen) = page_decision(progress, source_matches, cursor, verified);
+    let (action, next_seen) = page_decision(progress, source_matches, &cursor, verified);
     (action, next_seen, transition_page(progress, action))
 }
 
@@ -753,11 +753,11 @@ pub(crate) fn transition_page(progress: Progress, action: PageAction) -> Progres
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn(admission: ChildAdmission) -> bool[admission.source_matches && admission.child_index < admission.children_len]))]
+#[cfg_attr(flux, flux::sig(fn(admission: &ChildAdmission) -> bool[admission.source_matches && admission.child_index < admission.children_len]))]
 #[cfg_attr(inventory_verus, verus_spec(admitted => ensures
-    admitted == child_update_admitted_spec(admission),
+    admitted == child_update_admitted_spec(*admission),
 ))]
-pub(crate) fn child_update_admitted(admission: ChildAdmission) -> bool {
+pub(crate) fn child_update_admitted(admission: &ChildAdmission) -> bool {
     admission.source_matches && admission.child_index < admission.children_len
 }
 
@@ -786,7 +786,7 @@ pub(crate) fn child_update_transition(
     prior: ChildReadiness,
     evidence: ChildEvidence,
 ) -> (ChildAction, ChildReadiness) {
-    let action = child_action(admission, matches!(prior, ChildReadiness::Ready), evidence);
+    let action = child_action(&admission, matches!(prior, ChildReadiness::Ready), evidence);
     let next = if matches!(action, ChildAction::Reject) {
         prior
     } else {
@@ -796,7 +796,7 @@ pub(crate) fn child_update_transition(
 }
 
 #[cfg_attr(inventory_verus, verus_spec(action => ensures
-    action == child_action_spec(admission, already_ready, evidence),
+    action == child_action_spec(*admission, already_ready, evidence),
     !admission.source_matches ==> action == ChildAction::Reject,
     admission.source_matches && admission.child_index >= admission.children_len ==> action == ChildAction::Reject,
     admission.source_matches && admission.child_index < admission.children_len && already_ready ==> action == ChildAction::Duplicate || action == ChildAction::Keep,
@@ -805,7 +805,7 @@ pub(crate) fn child_update_transition(
     admission.source_matches && admission.child_index < admission.children_len && !already_ready && evidence == ChildEvidence::Unknown ==> action == ChildAction::MarkUnknown,
 ))]
 pub(crate) fn child_action(
-    admission: ChildAdmission,
+    admission: &ChildAdmission,
     already_ready: bool,
     evidence: ChildEvidence,
 ) -> ChildAction {

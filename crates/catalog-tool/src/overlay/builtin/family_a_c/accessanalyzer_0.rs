@@ -2,7 +2,7 @@ use crate::overlay::ContextSource;
 
 service_policy! { "accessanalyzer";
     calls plans [
-        ("GetAnalyzer", arn_expanded_tagged("analyzer", "arn", None, &["arn"], ("analyzerName", "ListAnalyzers", "name"), "tags")?),
+        ("GetAnalyzer", arn_expanded_tagged("analyzer", "arn", &None, &["arn"], &("analyzerName", "ListAnalyzers", "name"), "tags")?),
         ("GetArchiveRule", project!(
                 read("archiveRule", correlated(&["analyzerName"], &["ruleName"])?, Scope::Region, Paginator::None)?, ["ruleName"],
                 expand: [
@@ -24,7 +24,7 @@ service_policy! { "accessanalyzer";
                 ]
                 .into_iter()
                 .collect())),
-        ("ListAnalyzers", arn_tagged("analyzers", "arn", NEXT_TOKEN, &["arn", "name"], "tags")?),
+        ("ListAnalyzers", arn_tagged("analyzers", "arn", &NEXT_TOKEN, &["arn", "name"], "tags")?),
         ("ListArchiveRules", project!(
                 read("archiveRules", correlated(&["analyzerName"], &["ruleName"])?, Scope::Region, same_token("nextToken")?)?, ["ruleName"],
                 expand: from_binding("analyzerName", "ListAnalyzers", "name")?)),

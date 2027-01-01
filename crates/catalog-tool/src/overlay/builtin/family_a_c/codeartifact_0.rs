@@ -1,15 +1,15 @@
 service_policy! { "codeartifact";
     calls plans [
         ("DescribeDomain", project!(
-                super::regional_arn("domain", "arn", None)?, ["arn"],
+                super::regional_arn("domain", "arn", &None)?, ["arn"],
                 expand: bindings(&[("domain", "ListDomains", "name"), ("domainOwner", "ListDomains", "owner")])?)),
         ("DescribeRepository", project!(
-                super::regional_arn("repository", "arn", None)?, ["arn"],
+                super::regional_arn("repository", "arn", &None)?, ["arn"],
                 expand: bindings(&[("domain", "ListRepositories", "domainName"), ("repository", "ListRepositories", "name"), ("domainOwner", "ListRepositories", "domainOwner")])?)),
         ("GetAuthorizationToken", denied(DenyReason::Secret)),
         arn_listing("ListDomains", "domains", "arn", "nextToken")?,
         ("ListPackageGroups", project!(
-                super::regional_arn("packageGroups", "arn", NEXT_TOKEN)?, ["arn"],
+                super::regional_arn("packageGroups", "arn", &NEXT_TOKEN)?, ["arn"],
                 expand: bindings(&[("domain", "ListDomains", "name"), ("domainOwner", "ListDomains", "owner")])?)),
         arn_listing("ListRepositories", "repositories", "arn", "nextToken")?,
     ]

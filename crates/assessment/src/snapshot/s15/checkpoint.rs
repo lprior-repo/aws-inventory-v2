@@ -115,9 +115,9 @@ fn encode_fields(
     encoder.array(FIELDS)?.u8(VERSION)?;
     encode_source(encoder, &checkpoint.source)?;
     encode_children(encoder, &checkpoint.children)?;
-    encode_request_tokens(encoder, checkpoint.request_tokens)?;
+    encode_request_tokens(encoder, checkpoint.request_tokens.as_ref())?;
     encoder.bytes(&checkpoint.current_cursor)?;
-    encode_optional_digest(encoder, checkpoint.current_continuation_digest)?;
+    encode_optional_digest(encoder, checkpoint.current_continuation_digest.as_ref())?;
     encoder.array(array_len(checkpoint.seen_continuation_digests.len())?)?;
     for digest in &checkpoint.seen_continuation_digests {
         encoder.bytes(digest)?;
@@ -206,7 +206,7 @@ fn encode_scope(
 
 fn encode_request_tokens(
     encoder: &mut Encoder<Vec<u8>>,
-    tokens: Option<RequestTokenPlans>,
+    tokens: Option<&RequestTokenPlans>,
 ) -> Result<(), SnapshotCheckpointCodecError> {
     let Some(present_tokens) = tokens else {
         encoder.null()?;
@@ -227,11 +227,11 @@ fn encode_request_tokens(
 
 fn encode_optional_digest(
     encoder: &mut Encoder<Vec<u8>>,
-    digest: Option<[u8; 32]>,
+    digest: Option<&[u8; 32]>,
 ) -> Result<(), SnapshotCheckpointCodecError> {
     match digest {
         Some(value) => {
-            encoder.bytes(&value)?;
+            encoder.bytes(value)?;
         }
         None => {
             encoder.null()?;

@@ -79,7 +79,7 @@ impl<'a, const N: usize> IndexedFields<'a, N> {
     }
 
     pub(super) fn integer(self, key: u32) -> Result<i64, RuntimeCatalogError> {
-        integer_value(self.required(key)?)
+        integer_value(&self.required(key)?)
     }
 
     pub(super) fn text(self, key: u32) -> Result<String, RuntimeCatalogError> {
@@ -115,7 +115,7 @@ impl<'a, const N: usize> IndexedFields<'a, N> {
 }
 
 pub(super) fn integer(map_value: MapRef<'_>, key: u32) -> Result<i64, RuntimeCatalogError> {
-    integer_value(lookup(map_value, key)?)
+    integer_value(&lookup(map_value, key)?)
 }
 
 pub(super) fn text(map_value: MapRef<'_>, key: u32) -> Result<String, RuntimeCatalogError> {
@@ -178,7 +178,7 @@ pub(super) fn optional_id_list(
 }
 pub(super) fn bounded<T>(
     list: ListRef<'_>,
-    mut parse: impl FnMut(ValueRef<'_>) -> Result<T, RuntimeCatalogError>,
+    mut parse: impl FnMut(&ValueRef<'_>) -> Result<T, RuntimeCatalogError>,
     limit: usize,
 ) -> Result<Vec<T>, RuntimeCatalogError> {
     let mut values = Vec::new();
@@ -186,7 +186,7 @@ pub(super) fn bounded<T>(
         if values.len() >= limit {
             return Err(RuntimeCatalogError::Bounds);
         }
-        values.push(parse(entry?)?);
+        values.push(parse(&entry?)?);
         Ok::<_, RuntimeCatalogError>(())
     })?;
     Ok(values)
@@ -255,8 +255,8 @@ pub(super) fn coverage(
     Ok(entries)
 }
 
-fn coverage_entry(value: ValueRef<'_>) -> Result<super::super::KindCoverage, RuntimeCatalogError> {
-    let fields = map(value)?;
+fn coverage_entry(value: &ValueRef<'_>) -> Result<super::super::KindCoverage, RuntimeCatalogError> {
+    let fields = map(*value)?;
     let cfn_type = optional_text(&fields, 1)?;
     let kind = optional_text(&fields, 2)?
         .map(|item_value| crate::inventory::Kind::parse(&item_value))
@@ -280,7 +280,7 @@ pub(super) fn decisions_parsed(
     list: ListRef<'_>,
     services: &super::services::Services<'_>,
 ) -> Result<Vec<ReviewDecision>, RuntimeCatalogError> {
-    let decisions = bounded(list, decision, MAX_ITEMS)?;
+    let decisions = bounded(list, |entry| decision(entry), MAX_ITEMS)?;
     decisions
         .iter()
         .map(decision_key)
@@ -325,8 +325,11 @@ fn decision_key(value: &ReviewDecision) -> (&str, &str) {
     (value.service.as_str(), value.operation.as_str())
 }
 
-fn decision(value: ValueRef<'_>) -> Result<ReviewDecision, RuntimeCatalogError> {
-    let fields = IndexedFields::<4>::new(map(value)?)?;
+fn decision<'a>(
+    value_input: impl std::borrow::Borrow<ValueRef<'a>>,
+) -> Result<ReviewDecision, RuntimeCatalogError> {
+    let value = value_input.borrow();
+    let fields = IndexedFields::<4>::new(map(*value)?)?;
     fields.only_fields(&[1, 2, 3, 4])?;
     let kind = fields.integer(3)?;
     let reason = match fields.get(4)? {

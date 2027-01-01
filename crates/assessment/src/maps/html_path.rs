@@ -324,7 +324,7 @@ fn render_result(
                 paths.len(),
                 crate::maps::coverage_label(*coverage)
             )?;
-            render_paths(output, source, target, true, paths, "known-paths")?;
+            render_paths(output, source, Some(target), paths)?;
             render_unresolved(output, unresolved)?;
         }
         PathSearch::NoKnownPath { coverage } => {
@@ -363,7 +363,7 @@ fn render_result(
                 bound_label(*bound),
                 bound_label(*bound)
             )?;
-            render_paths(output, source, target, false, paths, "known-partial-paths")?;
+            render_paths(output, source, None, paths)?;
             render_unresolved(output, unresolved)?;
         }
     }
@@ -373,17 +373,20 @@ fn render_result(
 fn render_paths(
     output: &mut impl FmtWrite,
     source: &ResourceKey,
-    target: &ResourceKey,
-    complete: bool,
+    target: Option<&ResourceKey>,
     paths: &[Path<'_>],
-    class: &str,
 ) -> Result<(), HtmlPathRenderError> {
+    let class = if target.is_some() {
+        "known-paths"
+    } else {
+        "known-partial-paths"
+    };
     if paths.is_empty() {
         return Ok(());
     }
     writeln!(output, "<ol class=\"{class}\" aria-label=\"Known paths\">")?;
     for (path_index, path) in paths.iter().enumerate() {
-        render_path(output, source, target, complete, path_index, path)?;
+        render_path(output, source, target, path_index, path)?;
     }
     output.write_str("</ol>\n").map_err(Into::into)
 }
@@ -397,7 +400,7 @@ fn route_identity<'a>(key: &'a ResourceKey) -> RouteIdentity<'a> {
     }
 }
 
-fn endpoint_identity<'a>(endpoint: Endpoint<'a>) -> RouteIdentity<'a> {
+fn endpoint_identity<'a>(endpoint: &Endpoint<'a>) -> RouteIdentity<'a> {
     RouteIdentity {
         account: endpoint.account().as_bytes(),
         region: endpoint.region().as_bytes(),
@@ -408,11 +411,11 @@ fn endpoint_identity<'a>(endpoint: Endpoint<'a>) -> RouteIdentity<'a> {
 
 fn route_edge<'a>(edge: &'a ReferenceOutcome<'a>) -> RouteEdge<'a> {
     let target = match edge.claimed_resolution() {
-        Resolution::Resolved(target) => endpoint_identity(*target),
-        Resolution::Ambiguous(_) | Resolution::Unresolved => endpoint_identity(edge.from()),
+        Resolution::Resolved(target) => endpoint_identity(target),
+        Resolution::Ambiguous(_) | Resolution::Unresolved => endpoint_identity(&edge.from()),
     };
     RouteEdge {
-        source: endpoint_identity(edge.from()),
+        source: endpoint_identity(&edge.from()),
         target,
         relation: edge.relation(),
         provenance: edge.provenance().as_str(),
@@ -436,16 +439,15 @@ fn route_path<'a>(path: &Path<'a>) -> RoutePath<'a> {
 fn render_path(
     output: &mut impl FmtWrite,
     source: &ResourceKey,
-    target: &ResourceKey,
-    complete: bool,
+    target: Option<&ResourceKey>,
     path_index: usize,
     path: &Path<'_>,
 ) -> Result<(), HtmlPathRenderError> {
     let route = route_path(path);
-    let publication = if complete {
+    let publication = if let Some(destination) = target {
         RoutePublication::Complete {
             source: route_identity(source),
-            target: route_identity(target),
+            target: route_identity(destination),
             route,
         }
     } else {

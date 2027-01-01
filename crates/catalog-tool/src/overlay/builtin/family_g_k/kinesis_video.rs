@@ -11,7 +11,7 @@ reviewed_service! {
                 policy::listing(
                     "MappedResourceConfigurationList",
                     mapped_identity()?,
-                    policy::NEXT,
+                    &policy::NEXT,
                     &["ARN", "Type"],
                 )?,
                 "StreamARN",

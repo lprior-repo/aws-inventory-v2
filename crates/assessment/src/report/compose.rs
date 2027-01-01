@@ -598,7 +598,7 @@ pub fn compose_report<'data>(
     metadata: &[ResourceMetadata<'data>],
     policy: &RedactionPolicy<'_>,
 ) -> Result<ReportPresentation, ComposeError> {
-    compose_report_internal(view, template, filter, metadata, policy, None)
+    compose_report_internal((view, template), &filter, metadata, policy, None)
 }
 
 pub fn compose_report_with_ownership<'data>(
@@ -609,21 +609,10 @@ pub fn compose_report_with_ownership<'data>(
     policy: &RedactionPolicy<'_>,
     bindings: &[OwnershipCoverageBinding<'data>],
 ) -> Result<ReportPresentation, ComposeError> {
-    compose_report_internal(view, template, filter, metadata, policy, Some(bindings))
+    compose_report_internal((view, template), &filter, metadata, policy, Some(bindings))
 }
 
-fn compose_report_internal<'data>(
-    view: &AssessmentView<'data>,
-    template: &Template,
-    filter: ReportFilter<'_>,
-    metadata: &[ResourceMetadata<'data>],
-    policy: &RedactionPolicy<'_>,
-    ownership_bindings: Option<&[OwnershipCoverageBinding<'data>]>,
-) -> Result<ReportPresentation, ComposeError> {
-    if template.sections().len() > crate::evidence::view::MAX_SECTIONS {
-        return Err(ComposeError::ReferenceLimit);
-    }
-    let selected = ReportSections::from_template(template, view)?;
+fn validate_selected_sections(selected: &ReportSections<'_, '_>) -> Result<(), ComposeError> {
     for (index, section) in selected.sections().iter().enumerate() {
         if selected
             .sections()
@@ -633,6 +622,35 @@ fn compose_report_internal<'data>(
             return Err(ComposeError::DuplicateSection);
         }
     }
+    Ok(())
+}
+
+fn selected_finding_count<'data>(
+    selected: &ReportSections<'_, 'data>,
+    filtered: &FilteredReport<'_, 'data>,
+) -> Result<usize, ComposeError> {
+    selected
+        .sections()
+        .iter()
+        .try_fold(0usize, |count, section| {
+            count
+                .checked_add(filtered_section(filtered, section.id())?.findings().len())
+                .ok_or(ComposeError::ReferenceLimit)
+        })
+}
+
+fn compose_report_internal<'data>(
+    (view, template): (&AssessmentView<'data>, &Template),
+    filter: &ReportFilter<'_>,
+    metadata: &[ResourceMetadata<'data>],
+    policy: &RedactionPolicy<'_>,
+    ownership_bindings: Option<&[OwnershipCoverageBinding<'data>]>,
+) -> Result<ReportPresentation, ComposeError> {
+    if template.sections().len() > crate::evidence::view::MAX_SECTIONS {
+        return Err(ComposeError::ReferenceLimit);
+    }
+    let selected = ReportSections::from_template(template, view)?;
+    validate_selected_sections(&selected)?;
     let ordered_metadata = super::filter::order_and_validate_metadata(view, metadata)?;
     let filtered =
         super::filter::project_report_with_ordered_metadata(view, filter, &ordered_metadata)?;
@@ -641,14 +659,7 @@ fn compose_report_internal<'data>(
     let resources = collect_resources(&selected, &filtered)?;
     let filter_metadata = collect_filter_metadata(&resources, &ordered_metadata)?;
     let scopes = collect_scopes(&selected, &filtered)?;
-    let finding_count = selected
-        .sections()
-        .iter()
-        .try_fold(0usize, |count, section| {
-            count
-                .checked_add(filtered_section(&filtered, section.id())?.findings().len())
-                .ok_or(ComposeError::ReferenceLimit)
-        })?;
+    let finding_count = selected_finding_count(&selected, &filtered)?;
     let evidence = collect_evidence(&selected, &filtered)?;
     let shared_json = shared.safe_view();
     let composition = CompositionContext {
@@ -1200,7 +1211,7 @@ fn resource_rows<'data>(
                 evidence: EvidenceRef(evidence_id(
                     context.identity,
                     context.evidence,
-                    EvidenceKey::Source(row.evidence_source()),
+                    &EvidenceKey::Source(row.evidence_source()),
                 )?),
                 eligibility: row.eligibility(),
                 observed: row.observed(),
@@ -1238,13 +1249,13 @@ fn finding_rows<'data>(
                         links.push(EvidenceRef(evidence_id(
                             context.identity,
                             context.evidence,
-                            EvidenceKey::Source(provenance.source()),
+                            &EvidenceKey::Source(provenance.source()),
                         )?));
                         let reference = provenance.evidence_reference();
                         links.push(EvidenceRef(evidence_id(
                             context.identity,
                             context.evidence,
-                            EvidenceKey::Provenance(*reference.as_bytes()),
+                            &EvidenceKey::Provenance(*reference.as_bytes()),
                         )?));
                     }
                     Ok(())
@@ -1309,7 +1320,7 @@ fn link_rows<'data>(
                 evidence: EvidenceRef(evidence_id(
                     context.identity,
                     context.evidence,
-                    EvidenceKey::Source(link.evidence_source()),
+                    &EvidenceKey::Source(link.evidence_source()),
                 )?),
                 safe_index: index,
             })
@@ -1344,7 +1355,7 @@ fn scope_rows<'data>(
                 evidence: EvidenceRef(evidence_id(
                     context.identity,
                     context.evidence,
-                    EvidenceKey::Source(row.evidence_source()),
+                    &EvidenceKey::Source(row.evidence_source()),
                 )?),
                 outcome: row.outcome(),
                 safe_index: index,
@@ -1376,7 +1387,7 @@ fn explanation_rows<'data>(
                 evidence: EvidenceRef(evidence_id(
                     context.identity,
                     context.evidence,
-                    EvidenceKey::Source(row.evidence_source()),
+                    &EvidenceKey::Source(row.evidence_source()),
                 )?),
                 outcome: row.outcome(),
                 safe_index: index,
@@ -1646,10 +1657,10 @@ fn opaque<T: Ord>(
 fn evidence_id(
     identity: &Arc<()>,
     entries: &[EvidenceKey<'_>],
-    target: EvidenceKey<'_>,
+    target: &EvidenceKey<'_>,
 ) -> Result<OpaqueId, ComposeError> {
     let index = entries
-        .binary_search_by(|candidate| evidence_order(candidate, &target))
+        .binary_search_by(|candidate| evidence_order(candidate, target))
         .map_err(|_| ComposeError::ProjectionMismatch)?;
     OpaqueId::new(identity, index)
 }

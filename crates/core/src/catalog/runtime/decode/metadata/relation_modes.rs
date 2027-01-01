@@ -104,10 +104,10 @@ pub(super) fn components(
 }
 
 fn component(
-    value: ValueRef<'_>,
+    value: &ValueRef<'_>,
 ) -> Result<crate::catalog::runtime::RelationshipComponentPlan, RuntimeCatalogError> {
     use crate::catalog::runtime::RelationshipComponentPlan;
-    let fields = map(value)?;
+    let fields = map(*value)?;
     only_fields(fields, &[1, 2, 3, 4, 5])?;
     let source = choose(integer(fields, 1)?, &SOURCES)?;
     let source_path = selected_path(list(fields, 2)?)?;

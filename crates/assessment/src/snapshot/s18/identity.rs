@@ -67,9 +67,9 @@ verus! {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(matches => ensures
-    matches == same_identity_spec(left, right),
+    matches == same_identity_spec(*left, *right),
 ))]
-pub(super) fn same_identity(left: IdentityKey<'_>, right: IdentityKey<'_>) -> bool {
+pub(super) fn same_identity(left: &IdentityKey<'_>, right: &IdentityKey<'_>) -> bool {
     left.account == right.account
         && left.region == right.region
         && left.kind == right.kind
@@ -83,11 +83,11 @@ pub(super) fn same_identity(left: IdentityKey<'_>, right: IdentityKey<'_>) -> bo
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == matching_count_spec(target, candidate, count),
+    result == matching_count_spec(*target, *candidate, count),
 ))]
 pub(super) fn matching_count(
-    target: IdentityKey<'_>,
-    candidate: IdentityKey<'_>,
+    target: &IdentityKey<'_>,
+    candidate: &IdentityKey<'_>,
     count: usize,
 ) -> Option<usize> {
     if same_identity(target, candidate) {
@@ -102,7 +102,7 @@ pub(super) fn matching_count(
     result.account@ == account@
         && result.region@ == region@
         && result.kind@ == kind@
-        && match lambda_identity {
+        && match *lambda_identity {
             Some((name, qualifier))
                 if (kind@ == "AWS::Lambda::Function"@ || kind@ == "aws:lambda:function"@)
                     && region@ != "global"@ =>
@@ -120,9 +120,9 @@ pub(super) fn candidate_identity_from_parts<'a>(
     region: &'a str,
     kind: &'a str,
     id: &'a str,
-    lambda_identity: Option<(&'a str, Option<&'a str>)>,
+    lambda_identity: &Option<(&'a str, Option<&'a str>)>,
 ) -> IdentityKey<'a> {
-    match lambda_identity {
+    match *lambda_identity {
         Some((name, qualifier))
             if (kind == "AWS::Lambda::Function" || kind == "aws:lambda:function")
                 && region != "global" =>

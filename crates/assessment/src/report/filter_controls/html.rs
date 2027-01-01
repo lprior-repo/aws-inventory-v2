@@ -203,14 +203,14 @@ fn write_controls(
     html: &mut String,
     controls: &FilterControls<'_, '_>,
 ) -> Result<(), FilterControlsHtmlError> {
-    write_control(html, "account", controls.accounts(), controls.account())?;
-    write_control(html, "region", controls.regions(), controls.region())?;
-    write_control(html, "service", controls.services(), controls.service())?;
+    write_control(html, "account", controls.accounts(), &controls.account())?;
+    write_control(html, "region", controls.regions(), &controls.region())?;
+    write_control(html, "service", controls.services(), &controls.service())?;
     write_control(
         html,
         "lifecycle",
         controls.lifecycles(),
-        controls.lifecycle(),
+        &controls.lifecycle(),
     )
 }
 
@@ -218,7 +218,7 @@ fn write_control(
     output: &mut String,
     dimension: &str,
     options: &[&str],
-    selection: SelectionState<'_>,
+    selection: &SelectionState<'_>,
 ) -> Result<(), FilterControlsHtmlError> {
     let selected = selection.value();
     append(output, "<label data-filter-label=\"")?;

@@ -326,6 +326,164 @@ fn sweep_section(
     ))
 }
 
+fn tag_refusal(error: TagCodecError) -> Refusal {
+    match error {
+        TagCodecError::TooManyTags => Refusal::Bounds,
+        TagCodecError::Bytes
+        | TagCodecError::SizeOverflow
+        | TagCodecError::Malformed
+        | TagCodecError::Version(_)
+        | TagCodecError::UnknownCoverage(_)
+        | TagCodecError::UnknownSource(_)
+        | TagCodecError::InvalidResource
+        | TagCodecError::InvalidTimestamps
+        | TagCodecError::InvalidTag
+        | TagCodecError::DuplicateTag
+        | TagCodecError::NonCanonical
+        | TagCodecError::Trailing
+        | TagCodecError::Allocation
+        | TagCodecError::Encode => Refusal::Invalid,
+    }
+}
+
+struct Histories {
+    history: Vec<Vec<u8>>,
+    tags: Vec<Vec<u8>>,
+}
+
+fn encode_histories(
+    records: &[&StoredRecord],
+    rows: &[&StoredRow],
+    admitted: &BTreeSet<(&str, &str)>,
+) -> Result<Histories, Refusal> {
+    let mut history = Vec::new();
+    history
+        .try_reserve_exact(records.len())
+        .map_err(|_| Refusal::Bounds)?;
+    let mut tags = Vec::new();
+    records.iter().zip(rows).try_for_each(|(record, row)| {
+        let key = &row.key;
+        let hash = verified_hash(&record.record)?;
+        let mut entry = Vec::new();
+        ObservationHistory::new(
+            ResourceIdentity::new(&key.account, &key.region, &key.kind, &key.id)
+                .map_err(|_| Refusal::Invalid)?,
+            &hash,
+            stored_time(row.first_seen_ms)?,
+            stored_time(row.last_changed_ms)?,
+            PROVENANCE,
+        )
+        .and_then(|item_history| item_history.encode(&mut entry))
+        .map_err(|_| Refusal::Invalid)?;
+        history.push(entry);
+        if let Some(tag) = row.tag {
+            let pairs = row
+                .tags
+                .iter()
+                .map(|(item_key, value)| TagPair {
+                    key: item_key,
+                    value,
+                })
+                .collect();
+            let tag_history = TagHistory::new(
+                resource_key(key)?,
+                tag.coverage,
+                tag.producer,
+                tag.observed_at_ms,
+                tag.last_complete_at_ms,
+                pairs,
+            )
+            .map_err(tag_refusal)?;
+            if admitted.contains(&(key.account.as_str(), key.region.as_str())) {
+                tags.push(tag_history.to_bytes().map_err(|_| Refusal::Invalid)?);
+            }
+        }
+        Ok::<(), Refusal>(())
+    })?;
+    Ok(Histories { history, tags })
+}
+
+fn byte_strings(items: &[Vec<u8>]) -> Result<Vec<u8>, Refusal> {
+    let length = u64::try_from(items.len()).map_err(|_| Refusal::Bounds)?;
+    encoded(|out| {
+        out.array(length)?;
+        items
+            .iter()
+            .try_for_each(|item| out.bytes(item).map(|_| ()))
+    })
+}
+
+fn encode_records(
+    records: &[&StoredRecord],
+    completion: SweepCompletion,
+) -> Result<Vec<u8>, Refusal> {
+    let length = u64::try_from(records.len()).map_err(|_| Refusal::Bounds)?;
+    encoded(|out| {
+        out.array(2)?
+            .bool(completion == SweepCompletion::Complete)?
+            .array(length)?;
+        records.iter().try_for_each(|record| {
+            let key = &record.key;
+            out.array(3)?
+                .array(4)?
+                .str(&key.account)?
+                .str(&key.region)?
+                .str(&key.kind)?
+                .str(&key.id)?
+                .bytes(&record.record)?
+                .null()
+                .map(|_| ())
+        })
+    })
+}
+
+fn sections(
+    identity_bytes: Vec<u8>,
+    sweep_count: u32,
+    sweep: Vec<u8>,
+    histories: Histories,
+    record_count: u32,
+    records_bytes: Vec<u8>,
+) -> Result<Sections, Refusal> {
+    let Histories { history, tags } = histories;
+    let sections = [
+        (SectionKind::Identity, 1, identity_bytes),
+        (SectionKind::Sweep, sweep_count, sweep),
+        (
+            SectionKind::History,
+            count(history.len())?,
+            byte_strings(&history)?,
+        ),
+        (SectionKind::Tags, count(tags.len())?, byte_strings(&tags)?),
+        (
+            SectionKind::Edges,
+            0,
+            ReferenceSection::new(Vec::new())
+                .and_then(|edges| edges.encode_to_vec())
+                .map_err(|_| Refusal::Invalid)?,
+        ),
+        (
+            SectionKind::Authority,
+            0,
+            AuthoritySnapshot {
+                resource_count: 0,
+                scopes: Vec::new(),
+                parent_links: Vec::new(),
+                retirement_members: Vec::new(),
+            }
+            .encode()
+            .map_err(|_| Refusal::Invalid)?,
+        ),
+        (SectionKind::Records, record_count, records_bytes),
+    ];
+    if sections.iter().any(|(_, _, bytes)| {
+        !u64::try_from(bytes.len()).is_ok_and(|length| length <= MAX_SECTION_BYTES)
+    }) {
+        return Err(Refusal::Bounds);
+    }
+    Ok(sections)
+}
+
 pub(crate) fn build(
     read: &Read,
     identity: &SnapshotIdentity<'_>,
@@ -365,113 +523,16 @@ pub(crate) fn build(
         Ok(())
     })?;
 
-    let mut history = Vec::new();
-    history
-        .try_reserve_exact(records.len())
-        .map_err(|_| Refusal::Bounds)?;
-    let mut tags = Vec::new();
-    for (record, row) in records.iter().zip(&rows) {
-        let key = &row.key;
-        let hash = verified_hash(&record.record)?;
-        let mut entry = Vec::new();
-        ObservationHistory::new(
-            ResourceIdentity::new(&key.account, &key.region, &key.kind, &key.id)
-                .map_err(|_| Refusal::Invalid)?,
-            &hash,
-            stored_time(row.first_seen_ms)?,
-            stored_time(row.last_changed_ms)?,
-            PROVENANCE,
-        )
-        .and_then(|item_history| item_history.encode(&mut entry))
-        .map_err(|_| Refusal::Invalid)?;
-        history.push(entry);
-        if let Some(tag) = row.tag {
-            let pairs = row
-                .tags
-                .iter()
-                .map(|(item_key, value)| TagPair {
-                    key: item_key,
-                    value,
-                })
-                .collect();
-            let tag_history = TagHistory::new(
-                resource_key(key)?,
-                tag.coverage,
-                tag.producer,
-                tag.observed_at_ms,
-                tag.last_complete_at_ms,
-                pairs,
-            )
-            .map_err(|error| match error {
-                TagCodecError::TooManyTags => Refusal::Bounds,
-                _ => Refusal::Invalid,
-            })?;
-            if admitted.contains(&(key.account.as_str(), key.region.as_str())) {
-                tags.push(tag_history.to_bytes().map_err(|_| Refusal::Invalid)?);
-            }
-        }
-    }
-    let byte_strings = |items: &[Vec<u8>]| {
-        encoded(|out| {
-            out.array(u64::try_from(items.len()).unwrap_or(u64::MAX))?;
-            items
-                .iter()
-                .try_for_each(|item| out.bytes(item).map(|_| ()))
-        })
-    };
-    let records_bytes = encoded(|out| {
-        out.array(2)?
-            .bool(completion == SweepCompletion::Complete)?
-            .array(u64::try_from(records.len()).unwrap_or(u64::MAX))?;
-        records.iter().try_for_each(|record| {
-            let key = &record.key;
-            out.array(3)?
-                .array(4)?
-                .str(&key.account)?
-                .str(&key.region)?
-                .str(&key.kind)?
-                .str(&key.id)?
-                .bytes(&record.record)?
-                .null()
-                .map(|_| ())
-        })
-    })?;
-    let sections = [
-        (SectionKind::Identity, 1, identity_bytes),
-        (SectionKind::Sweep, sweep_count, sweep),
-        (
-            SectionKind::History,
-            count(history.len())?,
-            byte_strings(&history)?,
-        ),
-        (SectionKind::Tags, count(tags.len())?, byte_strings(&tags)?),
-        (
-            SectionKind::Edges,
-            0,
-            ReferenceSection::new(Vec::new())
-                .and_then(|edges| edges.encode_to_vec())
-                .map_err(|_| Refusal::Invalid)?,
-        ),
-        (
-            SectionKind::Authority,
-            0,
-            AuthoritySnapshot {
-                resource_count: 0,
-                scopes: Vec::new(),
-                parent_links: Vec::new(),
-                retirement_members: Vec::new(),
-            }
-            .encode()
-            .map_err(|_| Refusal::Invalid)?,
-        ),
-        (SectionKind::Records, count(records.len())?, records_bytes),
-    ];
-    if sections.iter().any(|(_, _, bytes)| {
-        !u64::try_from(bytes.len()).is_ok_and(|length| length <= MAX_SECTION_BYTES)
-    }) {
-        return Err(Refusal::Bounds);
-    }
-    Ok(sections)
+    let histories = encode_histories(&records, &rows, &admitted)?;
+    let records_bytes = encode_records(&records, completion)?;
+    sections(
+        identity_bytes,
+        sweep_count,
+        sweep,
+        histories,
+        count(records.len())?,
+        records_bytes,
+    )
 }
 
 fn directory_at(sections: &Sections, directory_length: u64) -> Result<Vec<u8>, Refusal> {

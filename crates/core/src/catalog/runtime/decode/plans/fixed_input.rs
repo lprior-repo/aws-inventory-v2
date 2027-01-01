@@ -20,47 +20,7 @@ pub(super) fn decode(value: ValueRef<'_>) -> Result<BindingValue, RuntimeCatalog
         let Some(next) = work.pop() else {
             return ControlFlow::Break(Ok(()));
         };
-        let result = (|| {
-            match next {
-                Work::Read(read_value, depth) => {
-                    nodes = nodes.checked_add(1).ok_or(RuntimeCatalogError::Bounds)?;
-                    if nodes > BindingValue::MAX_NODES || depth > BindingValue::MAX_DEPTH {
-                        return Err(RuntimeCatalogError::Bounds);
-                    }
-                    read(read_value, depth, &mut work, &mut output, &mut bytes)?;
-                }
-                Work::List(length) => {
-                    let children = split(&mut output, length)?;
-                    let next_value = if children
-                        .iter()
-                        .all(|item_value| matches!(item_value, BindingValue::String(_)))
-                    {
-                        BindingValue::Strings(
-                            children
-                                .into_iter()
-                                .map(|item_value| match item_value {
-                                    BindingValue::String(text) => Ok(text),
-                                    _ => Err(RuntimeCatalogError::Capability),
-                                })
-                                .collect::<Result<_, _>>()?,
-                        )
-                    } else {
-                        BindingValue::List(children.into_boxed_slice())
-                    };
-                    output.push(next_value);
-                }
-                Work::Object(keys) => {
-                    let children = split(&mut output, keys.len())?;
-                    output.push(BindingValue::Object(
-                        keys.into_iter().zip(children).collect(),
-                    ));
-                }
-            }
-            if work.len().saturating_add(nodes) > BindingValue::MAX_NODES.saturating_mul(2) {
-                return Err(RuntimeCatalogError::Bounds);
-            }
-            Ok(())
-        })();
+        let result = process(next, &mut work, &mut output, &mut nodes, &mut bytes);
         match result {
             Ok(()) => ControlFlow::Continue(()),
             Err(error) => ControlFlow::Break(Err(error)),
@@ -75,14 +35,72 @@ pub(super) fn decode(value: ValueRef<'_>) -> Result<BindingValue, RuntimeCatalog
     output.pop().ok_or(RuntimeCatalogError::Capability)
 }
 
+fn process<'a>(
+    next: Work<'a>,
+    work: &mut Vec<Work<'a>>,
+    output: &mut Vec<BindingValue>,
+    nodes: &mut usize,
+    bytes: &mut usize,
+) -> Result<(), RuntimeCatalogError> {
+    match next {
+        Work::Read(read_value, depth) => {
+            *nodes = nodes.checked_add(1).ok_or(RuntimeCatalogError::Bounds)?;
+            if *nodes > BindingValue::MAX_NODES || depth > BindingValue::MAX_DEPTH {
+                return Err(RuntimeCatalogError::Bounds);
+            }
+            read(&read_value, depth, work, output, bytes)?;
+        }
+        Work::List(length) => {
+            let children = split(output, length)?;
+            output.push(list_value(children)?);
+        }
+        Work::Object(keys) => {
+            let children = split(output, keys.len())?;
+            output.push(BindingValue::Object(
+                keys.into_iter().zip(children).collect(),
+            ));
+        }
+    }
+    if work.len().saturating_add(*nodes) > BindingValue::MAX_NODES.saturating_mul(2) {
+        return Err(RuntimeCatalogError::Bounds);
+    }
+    Ok(())
+}
+fn list_value(children: Vec<BindingValue>) -> Result<BindingValue, RuntimeCatalogError> {
+    Ok(
+        if children
+            .iter()
+            .all(|item_value| matches!(item_value, BindingValue::String(_)))
+        {
+            BindingValue::Strings(
+                children
+                    .into_iter()
+                    .map(|item_value| match item_value {
+                        BindingValue::String(text) => Ok(text),
+                        BindingValue::Integer(_)
+                        | BindingValue::Boolean(_)
+                        | BindingValue::Float(_)
+                        | BindingValue::Bytes(_)
+                        | BindingValue::Timestamp(_)
+                        | BindingValue::Strings(_)
+                        | BindingValue::List(_)
+                        | BindingValue::Object(_) => Err(RuntimeCatalogError::Capability),
+                    })
+                    .collect::<Result<_, _>>()?,
+            )
+        } else {
+            BindingValue::List(children.into_boxed_slice())
+        },
+    )
+}
 fn read<'a>(
-    value: ValueRef<'a>,
+    value: &ValueRef<'a>,
     depth: usize,
     work: &mut Vec<Work<'a>>,
     output: &mut Vec<BindingValue>,
     bytes: &mut usize,
 ) -> Result<(), RuntimeCatalogError> {
-    let scalar = match value {
+    let scalar = match *value {
         ValueRef::Text(text_value) => {
             text_bound(text_value.len(), bytes)?;
             Some(BindingValue::String(text_value.to_owned()))
@@ -183,7 +201,7 @@ struct Validation<'a> {
 }
 
 pub(super) fn validate(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     value: &BindingValue,
 ) -> Result<(), RuntimeCatalogError> {
@@ -229,7 +247,7 @@ pub(super) fn validate(
     }
 }
 fn validate_node<'a>(
-    service: Service<'_>,
+    service: &Service<'_>,
     node: Node<'a>,
     state: &mut Validation<'a>,
 ) -> Result<(), RuntimeCatalogError> {
@@ -249,11 +267,21 @@ fn validate_node<'a>(
         BindingValue::Object(values) if matches!(kind, "structure" | "map") => {
             object(service, node, kind, values, state)
         }
-        _ => scalar(service, node.target, kind, node.value, &mut state.bytes),
+        BindingValue::String(_)
+        | BindingValue::Integer(_)
+        | BindingValue::Boolean(_)
+        | BindingValue::Float(_)
+        | BindingValue::Bytes(_)
+        | BindingValue::Timestamp(_)
+        | BindingValue::Strings(_)
+        | BindingValue::List(_)
+        | BindingValue::Object(_) => {
+            scalar(service, node.target, kind, node.value, &mut state.bytes)
+        }
     }
 }
 fn scalar(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     kind: &str,
     value: &BindingValue,
@@ -262,10 +290,10 @@ fn scalar(
     match value {
         BindingValue::String(text) if matches!(kind, "string" | "enum") => {
             text_bound(text.len(), bytes)?;
-            enum_value(service, target, ValueRef::Text(text))
+            enum_value(service, target, &ValueRef::Text(text))
         }
         BindingValue::Integer(number) if integer(kind, *number) => {
-            enum_value(service, target, ValueRef::Int(*number))
+            enum_value(service, target, &ValueRef::Int(*number))
         }
         BindingValue::Boolean(_) if kind == "boolean" => Ok(()),
         BindingValue::Float(number)
@@ -277,11 +305,19 @@ fn scalar(
         }
         BindingValue::Bytes(bytes_value) if kind == "blob" => text_bound(bytes_value.len(), bytes),
         BindingValue::Timestamp(_) if kind == "timestamp" => Ok(()),
-        _ => Err(RuntimeCatalogError::Capability),
+        BindingValue::String(_)
+        | BindingValue::Integer(_)
+        | BindingValue::Boolean(_)
+        | BindingValue::Float(_)
+        | BindingValue::Bytes(_)
+        | BindingValue::Timestamp(_)
+        | BindingValue::Strings(_)
+        | BindingValue::List(_)
+        | BindingValue::Object(_) => Err(RuntimeCatalogError::Capability),
     }
 }
 fn strings(
-    service: Service<'_>,
+    service: &Service<'_>,
     node: Node<'_>,
     values: &[String],
     state: &mut Validation<'_>,
@@ -299,11 +335,11 @@ fn strings(
         .ok_or(RuntimeCatalogError::Bounds)?;
     values.iter().try_for_each(|text| {
         text_bound(text.len(), &mut state.bytes)?;
-        enum_value(service, element, ValueRef::Text(text))
+        enum_value(service, element, &ValueRef::Text(text))
     })
 }
 fn object<'a>(
-    service: Service<'_>,
+    service: &Service<'_>,
     node: Node<'a>,
     kind: &str,
     values: &'a [(Key, BindingValue)],
@@ -331,7 +367,7 @@ fn object<'a>(
             if values.iter().take(index).any(|(prior, _)| prior == key) {
                 return Err(RuntimeCatalogError::Capability);
             }
-            let target = object_child(service, shape, kind, key, &mut state.bytes)?;
+            let target = object_child(service, &shape, kind, key, &mut state.bytes)?;
             state.pending.push(Node {
                 target,
                 value,
@@ -341,8 +377,8 @@ fn object<'a>(
         })
 }
 fn object_child(
-    service: Service<'_>,
-    shape: Shape<'_>,
+    service: &Service<'_>,
+    shape: &Shape<'_>,
     kind: &str,
     key: &Key,
     bytes: &mut usize,
@@ -355,7 +391,7 @@ fn object_child(
             if !matches!(tags::target_kind(service, resolved_key)?, "string" | "enum") {
                 return Err(RuntimeCatalogError::Capability);
             }
-            enum_value(service, resolved_key, ValueRef::Text(name))?;
+            enum_value(service, resolved_key, &ValueRef::Text(name))?;
             shape.map_value()?.ok_or(RuntimeCatalogError::Capability)
         }
         _ => Err(RuntimeCatalogError::Capability),
@@ -371,12 +407,12 @@ fn integer(kind: &str, value: i64) -> bool {
     }
 }
 fn enum_value(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
-    value: ValueRef<'_>,
+    value: &ValueRef<'_>,
 ) -> Result<(), RuntimeCatalogError> {
     if let Target::Shape(_) = target
-        && !tags::shape(service, target)?.accepts_enum_value(value)?
+        && !tags::shape(service, target)?.accepts_enum_value(*value)?
     {
         return Err(RuntimeCatalogError::Capability);
     }

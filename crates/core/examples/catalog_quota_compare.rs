@@ -137,7 +137,14 @@ fn decode(bytes: &[u8]) -> Result<Fields, Failure> {
 fn fields(value: Value) -> Result<Fields, Failure> {
     match value {
         Value::Map(fields) => Ok(fields),
-        _ => Err("expected metadata map".into()),
+        Value::Null
+        | Value::Bool(_)
+        | Value::Int(_)
+        | Value::Float(_)
+        | Value::Text(_)
+        | Value::Bytes(_)
+        | Value::Time(_)
+        | Value::List(_) => Err("expected metadata map".into()),
     }
 }
 

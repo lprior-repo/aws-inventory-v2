@@ -12,8 +12,8 @@ use crate::{
 };
 
 pub(super) fn compile<'a>(
-    service: Service<'a>,
-    operation: Operation<'a>,
+    service: &Service<'a>,
+    operation: &Operation<'a>,
     items: &ItemPlan,
     identity: &IdentityPlan,
     cache: &mut IdentityPatternCache<'a>,
@@ -43,7 +43,7 @@ pub(super) fn compile<'a>(
         .map(|path| {
             let (target, _) = resolve(service, selected, path, item_member)?;
             let list = tags::shape(service, target)?;
-            let element = tags::element_of(list)?;
+            let element = tags::element_of(&list)?;
             let shape = match element {
                 Target::Shape(index) => Some(
                     service
@@ -80,7 +80,7 @@ fn fields_lists<'p>(lists: &mut Vec<&'p [FieldId]>, fields: &'p [IdentityFieldPl
 }
 
 fn resolve<'a>(
-    service: Service<'a>,
+    service: &Service<'a>,
     root: Target,
     path: &[FieldId],
     root_member: Option<ValueConstraints<'a>>,
@@ -92,13 +92,13 @@ fn resolve<'a>(
         return Ok((root, root_member));
     };
     let parent = tags::resolve(service, root, prefix)?;
-    let member = tags::member(tags::shape(service, parent)?, *last)?;
+    let member = tags::member(&tags::shape(service, parent)?, *last)?;
     Ok((member.target, Some(member.value_constraints()?)))
 }
 
 fn selected_model<'a>(
-    service: Service<'a>,
-    operation: Operation<'a>,
+    service: &Service<'a>,
+    operation: &Operation<'a>,
     items: &ItemPlan,
 ) -> Result<(Target, Option<ValueConstraints<'a>>), RuntimeCatalogError> {
     let selected = tags::selected_item(service, operation, items)?;

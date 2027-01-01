@@ -1,14 +1,14 @@
 service_policy! { "cloudtrail";
     calls plans [
         ("DescribeTrails", project!(
-                super::regional_arn("trailList", "TrailARN", None)?, ["TrailARN"],
+                super::regional_arn("trailList", "TrailARN", &None)?, ["TrailARN"],
                 fixed: fixed_flag("includeShadowTrails", false)?)),
-        ("GetChannel", arn_expanded("$", "ChannelArn", None, &["ChannelArn"], ("Channel", "ListChannels", "ChannelArn"))?),
-        ("GetEventDataStore", arn_expanded("$", "EventDataStoreArn", None, &["EventDataStoreArn"], ("EventDataStore", "ListEventDataStores", "EventDataStoreArn"))?),
-        ("GetTrail", arn_expanded("Trail", "TrailARN", None, &["TrailARN"], ("Name", "DescribeTrails", "TrailARN"))?),
+        ("GetChannel", arn_expanded("$", "ChannelArn", &None, &["ChannelArn"], ("Channel", "ListChannels", "ChannelArn"))?),
+        ("GetEventDataStore", arn_expanded("$", "EventDataStoreArn", &None, &["EventDataStoreArn"], ("EventDataStore", "ListEventDataStores", "EventDataStoreArn"))?),
+        ("GetTrail", arn_expanded("Trail", "TrailARN", &None, &["TrailARN"], ("Name", "DescribeTrails", "TrailARN"))?),
         arn_listing("ListChannels", "Channels", "ChannelArn", "NextToken")?,
         ("ListDashboards", project!(
-                super::regional_arn("Dashboards", "DashboardArn", NEXT_TOKEN_UPPER)?, ["DashboardArn"],
+                super::regional_arn("Dashboards", "DashboardArn", &NEXT_TOKEN_UPPER)?, ["DashboardArn"],
                 fixed: fixed_string("Type", "CUSTOM")?)),
         arn_listing("ListEventDataStores", "EventDataStores", "EventDataStoreArn", "NextToken")?,
         key_listing("ListImports", "Imports", "ImportId", "NextToken")?,

@@ -75,17 +75,17 @@ pub(super) struct Op {
     pub timestamp: Option<&'static str>,
 }
 
-pub(super) const fn op(
+pub(super) fn op(
     operation: &'static str,
     items: &'static str,
-    identity: K,
-    paginator: P,
+    identity: impl std::borrow::Borrow<K>,
+    paginator: impl std::borrow::Borrow<P>,
 ) -> Op {
     Op {
         operation,
         items,
-        identity,
-        paginator,
+        identity: *identity.borrow(),
+        paginator: *paginator.borrow(),
         query: &[],
         bind: &[],
         inherited: &[],
@@ -99,21 +99,21 @@ pub(super) const fn op(
     }
 }
 
-pub(super) const fn listed(
+pub(super) fn listed(
     operation: &'static str,
     items: &'static str,
-    identity: K,
-    paginator: P,
+    identity: &K,
+    paginator: &P,
     query: Query,
 ) -> Op {
     op(operation, items, identity, paginator).query(query)
 }
 
-pub(super) const fn bound(
+pub(super) fn bound(
     operation: &'static str,
     items: &'static str,
-    identity: K,
-    paginator: P,
+    identity: &K,
+    paginator: &P,
     bind: Bindings,
     query: Query,
 ) -> Op {
@@ -280,9 +280,9 @@ impl Op {
 }
 
 macro_rules! inventory_rows {
-    ($($operation:literal => $build:ident($($arg:expr),+) $(.$method:ident($($value:expr),*))*,)+) => {
+    ($($operation:literal => $build:ident($items:expr, $identity:expr, $paginator:expr, $($arg:expr),+) $(.$method:ident($($value:expr),*))*,)+) => {
         super::support::entries(&[$(
-            super::support::$build($operation, $($arg),+)$(.$method($($value),*))*
+            super::support::$build($operation, $items, &$identity, &$paginator, $($arg),+)$(.$method($($value),*))*
         ),+])
     };
 }

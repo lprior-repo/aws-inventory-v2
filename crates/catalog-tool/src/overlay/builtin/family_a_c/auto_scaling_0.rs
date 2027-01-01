@@ -1,6 +1,6 @@
 service_policy! { "auto-scaling";
     calls plans [
-        ("DescribeAutoScalingGroups", arn_tagged("AutoScalingGroups", "AutoScalingGroupARN", NEXT_TOKEN_UPPER, &["AutoScalingGroupARN"], "Tags")?),
+        ("DescribeAutoScalingGroups", arn_tagged("AutoScalingGroups", "AutoScalingGroupARN", &NEXT_TOKEN_UPPER, &["AutoScalingGroupARN"], "Tags")?),
         ("DescribeAutoScalingInstances", deferred("This operation returns AutoScalingInstances keyed by InstanceId and maps to AWS::EC2::Instance, duplicating EC2 instance inventory instead of representing an Auto Scaling resource.")),
         ("DescribeLaunchConfigurations", denied(DenyReason::Content)),
         ("DescribeNotificationConfigurations", project!(

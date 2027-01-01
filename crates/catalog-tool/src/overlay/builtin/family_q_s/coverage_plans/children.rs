@@ -14,7 +14,7 @@ pub(super) fn apply(service: &mut ServiceOverlay) -> Result<(), NameError> {
             let mut plan = arn(
                 "accessPoints",
                 "accessPointArn",
-                Some(("nextToken", "nextToken")),
+                &Some(("nextToken", "nextToken")),
             )?;
             parent(&mut plan, "fileSystemId", "ListFileSystems", "fileSystemId")?;
             plan.queryable.push(path("fileSystemId")?);
@@ -24,7 +24,7 @@ pub(super) fn apply(service: &mut ServiceOverlay) -> Result<(), NameError> {
             let mut plan = arn(
                 "ImageVersions",
                 "ImageVersionArn",
-                Some(("NextToken", "NextToken")),
+                &Some(("NextToken", "NextToken")),
             )?;
             parent(&mut plan, "ImageName", "ListImages", "ImageName")?;
             plan.queryable.push(path("ImageArn")?);
@@ -52,7 +52,7 @@ fn qbusiness(service: &mut ServiceOverlay) -> Result<(), NameError> {
             items,
             &["applicationId"],
             &[id],
-            Some(("nextToken", "nextToken")),
+            &Some(("nextToken", "nextToken")),
         )?;
         parent(
             &mut plan,
@@ -66,7 +66,7 @@ fn qbusiness(service: &mut ServiceOverlay) -> Result<(), NameError> {
         "dataSources",
         &["applicationId", "indexId"],
         &["dataSourceId"],
-        Some(("nextToken", "nextToken")),
+        &Some(("nextToken", "nextToken")),
     )?;
     parent(&mut plan, "indexId", "ListIndices", "indexId")?;
     inherited(&mut plan, "applicationId", "ListIndices", "applicationId")?;
@@ -77,7 +77,7 @@ fn prompts(service: &mut ServiceOverlay) -> Result<(), NameError> {
     let mut plan = arn(
         "aiPromptSummaries",
         "aiPromptArn",
-        Some(("nextToken", "nextToken")),
+        &Some(("nextToken", "nextToken")),
     )?;
     parent(&mut plan, "assistantId", "ListAssistants", "assistantId")?;
     plan.fixed
@@ -97,7 +97,7 @@ fn prompts(service: &mut ServiceOverlay) -> Result<(), NameError> {
     let mut versions = list(
         "aiPromptVersionSummaries",
         identity,
-        Some(("nextToken", "nextToken")),
+        &Some(("nextToken", "nextToken")),
     )?;
     parent(&mut versions, "aiPromptId", "ListAIPrompts", "aiPromptId")?;
     inherited(&mut versions, "assistantId", "ListAIPrompts", "assistantId")?;
@@ -115,7 +115,7 @@ fn certificates(service: &mut ServiceOverlay) -> Result<(), NameError> {
         "Certificates",
         &["EmailIdentity"],
         &["CertificateArn"],
-        Some(("NextToken", "NextToken")),
+        &Some(("NextToken", "NextToken")),
     )?;
     plan.identity = Some(Identity::Choice(IdentityChoice::Discriminated(vec![
         IdentityBranch::new(
@@ -148,7 +148,7 @@ fn principals(service: &mut ServiceOverlay) -> Result<(), NameError> {
         "Principals",
         &["PortfolioId"],
         &["PrincipalARN", "PrincipalType"],
-        Some(("PageToken", "NextPageToken")),
+        &Some(("PageToken", "NextPageToken")),
     )?;
     parent(&mut plan, "PortfolioId", "ListPortfolios", "Id")?;
     put(service, "ListPrincipalsForPortfolio", plan)
@@ -159,7 +159,7 @@ fn constraints(service: &mut ServiceOverlay) -> Result<(), NameError> {
         "ConstraintDetails",
         &["PortfolioId"],
         &["ConstraintId"],
-        Some(("PageToken", "NextPageToken")),
+        &Some(("PageToken", "NextPageToken")),
     )?;
     parent(&mut plan, "PortfolioId", "ListPortfolios", "Id")?;
     plan.classification = Some(KindClassification {

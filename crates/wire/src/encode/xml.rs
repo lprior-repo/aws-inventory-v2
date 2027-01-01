@@ -222,11 +222,11 @@ impl Encoding<'_> {
                     .try_for_each(|entry| self.element(&mut inner, &item, entry, deeper))
             }
             ShapeKind::Map(map) if element.flattened => {
-                self.entries(scope, element.name, map, target, value, deeper)
+                self.entries(scope, (element.name, map), (target, value), deeper)
             }
             ShapeKind::Map(map) => {
                 let mut inner = qualified(scope.start_el(element.name), element.namespace).finish();
-                self.entries(&mut inner, MAP_ENTRY, map, target, value, deeper)
+                self.entries(&mut inner, (MAP_ENTRY, map), (target, value), deeper)
             }
             ShapeKind::Blob
             | ShapeKind::Boolean
@@ -256,10 +256,8 @@ impl Encoding<'_> {
     fn entries(
         &self,
         scope: &mut ScopeWriter<'_, '_>,
-        name: &str,
-        map: &MapIr,
-        target: &ShapeIr,
-        value: &Value,
+        (name, map): (&str, &MapIr),
+        (target, value): (&ShapeIr, &Value),
         depth: usize,
     ) -> Result<(), EncodeError> {
         let item = Element::item(&map.value, map.value.xml_name_or(MAP_VALUE));

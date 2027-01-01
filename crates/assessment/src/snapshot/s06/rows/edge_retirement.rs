@@ -560,7 +560,7 @@ impl<'a> SourceChronology<'a> {
         let (last, earlier) = evidence.completed_sweeps.split_last()?;
         if let Some(memberships) = inherited
             && let &[first] = earlier
-            && memberships.inherited_drain_then_native(row, index, first, last, seen)
+            && memberships.inherited_drain_then_native(row, index, &(first, last), seen)
         {
             let drain = memberships.completion(row.scope, first)?;
             let first_native = native.partition_point(|&cut| cut <= drain);
@@ -825,7 +825,7 @@ impl<'a, 'i> EdgeRetirementIndex<'a, 'i> {
         drain: u64,
     ) -> bool {
         let mut pending = 0_u64;
-        if self.survival_step(resource, identity, sweep, drain, &mut pending) {
+        if self.survival_step((resource, identity), sweep, drain, &mut pending) {
             return true;
         }
         let mut visited = 0_u64;
@@ -839,7 +839,7 @@ impl<'a, 'i> EdgeRetirementIndex<'a, 'i> {
                 && let Some((parent_resource, parent)) =
                     scope.parent_resource.zip(scope.parent.as_ref())
                 && parent_resource != resource
-                && self.survival_step(parent_resource, parent, sweep, drain, &mut pending)
+                && self.survival_step((parent_resource, parent), sweep, drain, &mut pending)
             {
                 return true;
             }
@@ -849,8 +849,7 @@ impl<'a, 'i> EdgeRetirementIndex<'a, 'i> {
 
     fn survival_step(
         &self,
-        resource: u32,
-        identity: &ParentResourceIdentity<'_>,
+        (resource, identity): (u32, &ParentResourceIdentity<'_>),
         sweep: &str,
         drain: u64,
         pending: &mut u64,

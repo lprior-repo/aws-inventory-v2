@@ -171,7 +171,9 @@ impl<'a, 'catalog> ConsumerIndex<'a, 'catalog> {
                 };
                 bounded_push(&mut self.entries, Entry { producer, consumer }, MAX_ENTRIES)
             }),
-            _ => Ok(()),
+            PlanPurpose::AccountIdentity { .. }
+            | PlanPurpose::RegionDiscovery { .. }
+            | PlanPurpose::EndpointDiscovery => Ok(()),
         }
     }
 

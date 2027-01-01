@@ -31,6 +31,55 @@ pub struct Trace {
     pub limited: bool,
 }
 
+impl Trace {
+    fn record(&mut self, goal: Goal, step: &Step, seen: &BTreeMap<usize, Step>) -> bool {
+        match goal {
+            Goal::Directed(target) if target == step.to => {
+                let mut cursor = target;
+                while let Some(&link) = seen.get(&cursor) {
+                    self.steps.push(link);
+                    cursor = link.from;
+                }
+                self.steps.reverse();
+                true
+            }
+            Goal::Directed(_) => false,
+            Goal::Incoming => {
+                self.steps.push(*step);
+                false
+            }
+        }
+    }
+}
+
+struct Walk {
+    root: usize,
+    limits: Limits,
+    seen: BTreeMap<usize, Step>,
+    trace: Trace,
+}
+
+impl Walk {
+    fn visit(
+        &mut self,
+        goal: Goal,
+        neighbor: usize,
+        step: &Step,
+        next: &mut Vec<usize>,
+    ) -> Option<()> {
+        if self.root == neighbor || self.seen.contains_key(&neighbor) {
+            return Some(());
+        }
+        if self.seen.len() >= self.limits.reached {
+            self.trace.limited = true;
+            return None;
+        }
+        self.seen.insert(neighbor, *step);
+        next.push(neighbor);
+        (!self.trace.record(goal, step, &self.seen)).then_some(())
+    }
+}
+
 pub struct Search<'a> {
     goal: Goal,
     adjacency: BTreeMap<usize, Vec<(&'a str, Step)>>,
@@ -64,7 +113,7 @@ impl<'a> Search<'a> {
         ));
     }
 
-    fn neighbor(&self, step: Step) -> usize {
+    fn neighbor(&self, step: &Step) -> usize {
         match self.goal {
             Goal::Directed(_) => step.to,
             Goal::Incoming => step.from,
@@ -80,7 +129,7 @@ impl<'a> Search<'a> {
         let mut first = Vec::new();
         let mut rest = Vec::new();
         for &(relation, step) in links {
-            let next = self.neighbor(step);
+            let next = self.neighbor(&step);
             if !neighbors.insert(next) {
                 continue;
             }
@@ -104,56 +153,49 @@ impl<'a> Search<'a> {
         if self.goal == Goal::Directed(root) {
             return Trace::default();
         }
-        let mut trace = Trace::default();
-        let mut seen = BTreeMap::new();
+        let mut walk = Walk {
+            root,
+            limits,
+            seen: BTreeMap::new(),
+            trace: Trace::default(),
+        };
         let mut frontier = vec![root];
         for depth in 1..=limits.hops {
             if frontier.is_empty() {
                 break;
             }
-            let mut next = Vec::new();
-            for node in frontier {
-                let (candidates, limited) = self.candidates(node, limits.branch);
-                trace.limited |= limited;
-                for mut step in candidates {
-                    let neighbor = self.neighbor(step);
-                    if root == neighbor || seen.contains_key(&neighbor) {
-                        continue;
-                    }
-                    if seen.len() >= limits.reached {
-                        trace.limited = true;
-                        return trace;
-                    }
-                    step.depth = depth;
-                    seen.insert(neighbor, step);
-                    next.push(neighbor);
-                    match self.goal {
-                        Goal::Directed(target) if target == neighbor => {
-                            let mut cursor = target;
-                            while let Some(&link) = seen.get(&cursor) {
-                                trace.steps.push(link);
-                                cursor = link.from;
-                            }
-                            trace.steps.reverse();
-                            return trace;
-                        }
-                        Goal::Directed(_) => {}
-                        Goal::Incoming => trace.steps.push(step),
-                    }
-                }
-            }
+            let Some(next) = self.expand(frontier, depth, &mut walk) else {
+                return walk.trace;
+            };
             frontier = next;
         }
         if matches!(self.goal, Goal::Directed(_)) {
-            trace.limited |= frontier.iter().any(|node| {
-                self.adjacency.get(node).is_some_and(|edges| {
-                    edges
-                        .iter()
-                        .any(|(_, link)| link.to != root && !seen.contains_key(&link.to))
-                })
-            });
+            walk.trace.limited |= self.has_unseen(&frontier, root, &walk.seen);
         }
-        trace
+        walk.trace
+    }
+
+    fn expand(&self, frontier: Vec<usize>, depth: usize, walk: &mut Walk) -> Option<Vec<usize>> {
+        let mut next = Vec::new();
+        for node in frontier {
+            let (candidates, limited) = self.candidates(node, walk.limits.branch);
+            walk.trace.limited |= limited;
+            for mut step in candidates {
+                step.depth = depth;
+                walk.visit(self.goal, self.neighbor(&step), &step, &mut next)?;
+            }
+        }
+        Some(next)
+    }
+
+    fn has_unseen(&self, frontier: &[usize], root: usize, seen: &BTreeMap<usize, Step>) -> bool {
+        frontier.iter().any(|node| {
+            self.adjacency.get(node).is_some_and(|edges| {
+                edges
+                    .iter()
+                    .any(|(_, link)| link.to != root && !seen.contains_key(&link.to))
+            })
+        })
     }
 }
 

@@ -277,8 +277,15 @@ fn report(round: usize, samples: &[Sample]) -> Check<bool> {
     Ok(passed)
 }
 
-#[tokio::main]
-async fn main() -> Check<()> {
+fn main() -> Check<()> {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| "failed to build Tokio runtime")?
+        .block_on(execute_example())
+}
+
+async fn execute_example() -> Check<()> {
     let mut args = std::env::args().skip(1);
     if args.next().as_deref() != Some("--live") {
         return Err("usage: --live PROFILE REGION [REGION ...]");

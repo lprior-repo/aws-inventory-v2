@@ -73,16 +73,19 @@ record! {
     }
 }
 
-fn evidence_reference_slot(report: &EvidenceReport, reference: EvidenceReference) -> Option<usize> {
+fn evidence_reference_slot(
+    report: &EvidenceReport,
+    reference: &EvidenceReference,
+) -> Option<usize> {
     report
         .anchors
         .binary_search_by(|anchor| anchor.0.as_bytes().cmp(reference.as_bytes()))
         .ok()
 }
 
-fn evidence_link_for_reference(reference: Option<EvidenceReference>) -> Option<EvidenceLink> {
+fn evidence_link_for_reference(reference: Option<&EvidenceReference>) -> Option<EvidenceLink> {
     let bytes = reference.map(|inner_reference| *inner_reference.as_bytes());
-    let (Some(anchor), Some(label)) = evidence_link_components_if_present(bytes) else {
+    let (Some(anchor), Some(label)) = evidence_link_components_if_present(&bytes) else {
         return None;
     };
     Some(EvidenceLink {
@@ -93,7 +96,7 @@ fn evidence_link_for_reference(reference: Option<EvidenceReference>) -> Option<E
 
 fn write_evidence_anchor(
     writer: &mut impl fmt::Write,
-    reference: EvidenceReference,
+    reference: &EvidenceReference,
     report: &EvidenceReport,
 ) -> fmt::Result {
     let slot = evidence_reference_slot(report, reference).ok_or(fmt::Error)?;
@@ -102,7 +105,7 @@ fn write_evidence_anchor(
 
 fn write_evidence_label(
     writer: &mut impl fmt::Write,
-    reference: EvidenceReference,
+    reference: &EvidenceReference,
     report: &EvidenceReport,
 ) -> fmt::Result {
     let slot = evidence_reference_slot(report, reference).ok_or(fmt::Error)?;
@@ -111,13 +114,13 @@ fn write_evidence_label(
 
 fn write_evidence_link(
     writer: &mut impl fmt::Write,
-    link: EvidenceLink,
+    link: &EvidenceLink,
     report: &EvidenceReport,
 ) -> fmt::Result {
     writer.write_str("[")?;
-    write_evidence_label(writer, link.label().reference(), report)?;
+    write_evidence_label(writer, &link.label().reference(), report)?;
     writer.write_str("](#")?;
-    write_evidence_anchor(writer, link.anchor().reference(), report)?;
+    write_evidence_anchor(writer, &link.anchor().reference(), report)?;
     writer.write_str(")")
 }
 
@@ -388,7 +391,7 @@ impl EvidenceReport {
         let mut anchors =
             crate::try_vec_exact(present_link_count, EvidenceReportError::Allocation)?;
         for finding in view.findings() {
-            append_finding(finding, render_scope, &mut findings, &mut anchors)?;
+            append_finding(&finding, render_scope, &mut findings, &mut anchors)?;
         }
         let coverage = EvidenceCoverage::from_view(view, render_scope)?;
         Self::finish(findings, anchors, coverage)
@@ -419,7 +422,7 @@ impl EvidenceReport {
         for (finding_id, reference) in findings.iter().copied() {
             let mut links = Vec::new();
             if render_scope == EvidenceRenderScope::Private
-                && let Some(link) = evidence_link_for_reference(reference)
+                && let Some(link) = evidence_link_for_reference(reference.as_ref())
             {
                 links
                     .try_reserve_exact(1)
@@ -667,7 +670,7 @@ fn write_finding(
         if index > 0 {
             writer.write_str(" ")?;
         }
-        write_evidence_link(writer, *link, report)?;
+        write_evidence_link(writer, link, report)?;
     }
     writer.write_str("\n")
 }
@@ -676,9 +679,9 @@ fn write_references(writer: &mut impl fmt::Write, report: &EvidenceReport) -> fm
     for record in report.references() {
         let reference = record.reference();
         writer.write_str("<a id=\"")?;
-        write_evidence_anchor(writer, reference, report)?;
+        write_evidence_anchor(writer, &reference, report)?;
         writer.write_str("\"></a> ")?;
-        write_evidence_label(writer, reference, report)?;
+        write_evidence_label(writer, &reference, report)?;
         writer.write_str(" (unresolved)\n")?;
     }
     Ok(())
@@ -695,7 +698,7 @@ pub enum FindingLookupError {
 }
 
 fn append_finding(
-    finding: FindingView<'_>,
+    finding: &FindingView<'_>,
     render_scope: EvidenceRenderScope,
     findings: &mut Vec<FindingEvidence>,
     anchors: &mut Vec<EvidenceAnchor>,
@@ -709,7 +712,7 @@ fn append_finding(
     }
     for item in provenance {
         if render_scope == EvidenceRenderScope::Private
-            && let Some(link) = evidence_link_for_reference(Some(item.evidence_reference()))
+            && let Some(link) = evidence_link_for_reference(Some(&item.evidence_reference()))
         {
             links.push(link);
             anchors.push(link.anchor());

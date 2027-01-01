@@ -1,6 +1,6 @@
 service_policy! { "codeguru-reviewer";
     calls plans [
-        ("DescribeRepositoryAssociation", arn_expanded("RepositoryAssociation", "AssociationArn", None, &["AssociationArn"], ("AssociationArn", "ListRepositoryAssociations", "AssociationArn"))?),
+        ("DescribeRepositoryAssociation", arn_expanded("RepositoryAssociation", "AssociationArn", &None, &["AssociationArn"], ("AssociationArn", "ListRepositoryAssociations", "AssociationArn"))?),
         arn_listing("ListRepositoryAssociations", "RepositoryAssociationSummaries", "AssociationArn", "NextToken")?,
     ]
     review {

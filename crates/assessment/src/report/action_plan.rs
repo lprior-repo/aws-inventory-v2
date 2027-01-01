@@ -209,8 +209,8 @@ impl<'a> ActionPlan<'a> {
         };
         for finding in view.findings() {
             let schedule =
-                find_schedule(&ordered_schedules, finding.stable_id(), finding.resource());
-            append_finding(&mut plan, finding, schedule)?;
+                find_schedule(&ordered_schedules, &finding.stable_id(), finding.resource());
+            append_finding(&mut plan, &finding, schedule)?;
         }
         Ok(plan)
     }
@@ -313,23 +313,24 @@ fn validated_finding_keys<'view>(
 
 fn find_schedule<'schedule, 'resource>(
     schedules: &[&'schedule ActionScheduleInput<'resource>],
-    finding_id: StableId,
+    finding_id: &StableId,
     resource: &ResourceKey,
 ) -> Option<&'schedule ActionScheduleInput<'resource>> {
-    schedules
-        .binary_search_by(|schedule| {
-            schedule
-                .finding_id
-                .cmp(&finding_id)
-                .then_with(|| schedule.resource.cmp(resource))
-        })
-        .ok()
-        .and_then(|index| schedules.get(index).copied())
+    let index = schedules.binary_search_by(|schedule| {
+        schedule
+            .finding_id
+            .cmp(finding_id)
+            .then_with(|| schedule.resource.cmp(resource))
+    });
+    match index {
+        Ok(position) => schedules.get(position).copied(),
+        Err(_) => None,
+    }
 }
 
 fn append_finding<'a>(
     plan: &mut ActionPlan<'a>,
-    finding: FindingView<'a>,
+    finding: &FindingView<'a>,
     schedule: Option<&ActionScheduleInput<'_>>,
 ) -> Result<(), ActionPlanError> {
     let item = PlannedAction {
@@ -341,13 +342,13 @@ fn append_finding<'a>(
         day: schedule.and_then(|input| input.day),
     };
     let window = decision::scheduled_window(item.day, item.urgency);
-    append_to_target(plan, window, item)
+    append_to_target(plan, window, &item)
 }
 
 fn append_to_target<'a>(
     plan: &mut ActionPlan<'a>,
     window: Option<decision::DayWindow>,
-    item: PlannedAction<'a>,
+    item: &PlannedAction<'a>,
 ) -> Result<(), ActionPlanError> {
     let [first, second, third] = &mut plan.windows;
     match window {
@@ -358,7 +359,7 @@ fn append_to_target<'a>(
             plan.unprioritized
                 .try_reserve(1)
                 .map_err(|_| ActionPlanError::Allocation)?;
-            plan.unprioritized.push(item);
+            plan.unprioritized.push(*item);
             Ok(())
         }
     }
@@ -366,12 +367,12 @@ fn append_to_target<'a>(
 
 fn append_to_window<'a>(
     window: &mut ActionWindow<'a>,
-    item: PlannedAction<'a>,
+    item: &PlannedAction<'a>,
 ) -> Result<(), ActionPlanError> {
     window
         .actions
         .try_reserve(1)
         .map_err(|_| ActionPlanError::Allocation)?;
-    window.actions.push(item);
+    window.actions.push(*item);
     Ok(())
 }

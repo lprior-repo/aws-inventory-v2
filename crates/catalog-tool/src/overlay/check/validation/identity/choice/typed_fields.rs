@@ -1,6 +1,6 @@
 use super::{Model, ShapeRef, shape_type, text};
 
-pub(super) fn integer(shape: Option<ShapeRef<'_>>, minimum: i64, maximum: i64) -> bool {
+pub(super) fn integer(shape: &Option<ShapeRef<'_>>, minimum: i64, maximum: i64) -> bool {
     let Some(present_shape) = shape else {
         return false;
     };
@@ -16,7 +16,7 @@ pub(super) fn integer(shape: Option<ShapeRef<'_>>, minimum: i64, maximum: i64) -
 
 pub(super) fn string_list(
     model: &Model<'_>,
-    shape: Option<ShapeRef<'_>>,
+    shape: &Option<ShapeRef<'_>>,
     max_items: u32,
     max_item_bytes: u32,
 ) -> bool {
@@ -26,7 +26,7 @@ pub(super) fn string_list(
     shape.is_some_and(|item_shape| {
         shape_type(item_shape.value) == Some("list")
             && text(
-                item_shape
+                &item_shape
                     .value
                     .get("member")
                     .and_then(crate::plans::model::target)
@@ -35,7 +35,7 @@ pub(super) fn string_list(
     })
 }
 
-pub(super) fn digest(shape: Option<ShapeRef<'_>>) -> bool {
+pub(super) fn digest(shape: &Option<ShapeRef<'_>>) -> bool {
     shape.is_some_and(|item_shape| {
         matches!(
             shape_type(item_shape.value),

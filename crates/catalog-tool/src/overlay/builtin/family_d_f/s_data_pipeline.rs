@@ -4,8 +4,8 @@ service_policy! {
     "data-pipeline", entries(&[listed(
         "ListPipelines",
         "pipelineIdList",
-        kkey(&["id"]),
-        trunc("marker", "marker", "hasMoreResults"),
+        &kkey(&["id"]),
+        &trunc("marker", "marker", "hasMoreResults"),
         &["id", "name"],
     )])?;
     deny {

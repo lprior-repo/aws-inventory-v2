@@ -7,11 +7,10 @@ use crate::{
 };
 
 pub(super) fn validate_identity(
-    service: &str,
-    operation: &str,
+    &(service, operation): &(&str, &str),
     identity: Option<&Identity>,
     model: &Model<'_>,
-    item: Option<crate::plans::model::ShapeRef<'_>>,
+    item: &Option<crate::plans::model::ShapeRef<'_>>,
     violations: &mut Vec<Violation>,
 ) -> bool {
     let Some(present_item) = item else {
@@ -21,7 +20,7 @@ pub(super) fn validate_identity(
         return identity_failure(service, operation, "missing", violations);
     };
     identity_paths(
-        (service, operation),
+        &(service, operation),
         model,
         present_item,
         present_identity,
@@ -46,9 +45,9 @@ fn identity_failure(
 }
 
 fn identity_paths(
-    origin: (&str, &str),
+    origin: &(&str, &str),
     model: &Model<'_>,
-    item: crate::plans::model::ShapeRef<'_>,
+    item: &crate::plans::model::ShapeRef<'_>,
     identity: &Identity,
     violations: &mut Vec<Violation>,
 ) -> bool {
@@ -75,7 +74,7 @@ fn identity_paths(
     };
     let context = IdentityContext {
         model,
-        item,
+        item: *item,
         identity,
     };
     paths.iter().fold(true, |valid, path| {
@@ -90,7 +89,7 @@ struct IdentityContext<'a, 'm> {
 }
 
 fn validate_identity_path(
-    origin: (&str, &str),
+    origin: &(&str, &str),
     context: &IdentityContext<'_, '_>,
     path: &str,
     violations: &mut Vec<Violation>,
@@ -109,7 +108,7 @@ fn validate_identity_path(
 }
 
 fn identity_scalar(context: &IdentityContext<'_, '_>, path: &str) -> bool {
-    super::paths::resolve_selected(context.model, context.item, path).is_some_and(|shape| {
+    super::paths::resolve_selected(context.model, &context.item, path).is_some_and(|shape| {
         match plans::model::shape_type(shape.value) {
             Some("string" | "enum") => true,
             Some("byte" | "short" | "integer" | "long" | "boolean") => {

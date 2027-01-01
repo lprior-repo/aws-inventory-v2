@@ -210,14 +210,14 @@ impl<'v, 'a, 'g> AggregationProjection<'v, 'a, 'g> {
         let mut routes = reserve(view.edges().len())?;
         for edge in view.edges() {
             let from = edge.from();
-            let source_index = projection_index(view.items(), endpoint_identity(from))
+            let source_index = projection_index(view.items(), &endpoint_identity(&from))
                 .ok_or(AggregateError::GraphRejected)?;
             let destination_index = match edge.claimed_resolution() {
                 crate::snapshot::s05::Resolution::Resolved(target)
                     if edge.resolution() == ResolutionStatus::VerifiedResolved =>
                 {
                     Some(
-                        projection_index(view.items(), endpoint_identity(*target))
+                        projection_index(view.items(), &endpoint_identity(target))
                             .ok_or(AggregateError::GraphRejected)?,
                     )
                 }
@@ -240,9 +240,9 @@ impl<'v, 'a, 'g> AggregationProjection<'v, 'a, 'g> {
     }
 }
 
-fn endpoint_identity(
-    endpoint: crate::snapshot::s05::Endpoint<'_>,
-) -> graph_decision::ResourceIdentity<'_> {
+fn endpoint_identity<'a>(
+    endpoint: &crate::snapshot::s05::Endpoint<'a>,
+) -> graph_decision::ResourceIdentity<'a> {
     graph_decision::identity_from_parts(
         endpoint.account(),
         endpoint.region(),
@@ -253,13 +253,13 @@ fn endpoint_identity(
 
 fn projection_index<'a, 'g>(
     items: &[AggregatedItem<'a, 'g>],
-    identity: graph_decision::ResourceIdentity<'_>,
+    identity: &graph_decision::ResourceIdentity<'_>,
 ) -> Option<usize> {
     items.iter().position(|item| match item {
-        AggregatedItem::Individual(key) => node_identity(key) == identity,
+        AggregatedItem::Individual(key) => node_identity(key) == *identity,
         AggregatedItem::Aggregate(group) => group
             .members()
-            .binary_search_by(|key| node_identity(key).cmp(&identity))
+            .binary_search_by(|key| node_identity(key).cmp(identity))
             .is_ok(),
     })
 }
@@ -314,8 +314,8 @@ fn reserve<T>(capacity: usize) -> Result<Vec<T>, AggregateError> {
     Ok(values)
 }
 
-fn map_budget_error(error: super::budget::BudgetError) -> AggregateError {
-    match error {
+fn map_budget_error(error: &super::budget::BudgetError) -> AggregateError {
+    match *error {
         super::budget::BudgetError::LimitExceeded { resource, .. } => {
             AggregateError::Budget(resource)
         }
@@ -336,35 +336,18 @@ pub fn aggregate_view<'a, 'g>(
     let nodes = view.nodes();
     let mut items = reserve(output_nodes)?;
     let mut cursor = 0usize;
-    while cursor < nodes.len() {
-        let end = scope_end(nodes, cursor);
-        let member_count = end
-            .checked_sub(cursor)
-            .ok_or(AggregateError::GraphRejected)?;
-        let unresolved_sources =
-            if decision::threshold_admitted(member_count, policy.member_threshold) {
-                unresolved_for_scope(view.edges(), nodes, cursor, end)
-                    .ok_or(AggregateError::GraphRejected)?
-            } else {
-                0
-            };
-        let incomplete_coverage = view.coverage() != SnapshotCoverage::Complete;
-        let Some(step) = decision::production_projection_step(
-            cursor,
-            end,
-            policy.member_threshold,
-            unresolved_sources,
-            incomplete_coverage,
-        ) else {
-            return Err(AggregateError::GraphRejected);
-        };
+    for _ in 0..nodes.len() {
+        if cursor >= nodes.len() {
+            break;
+        }
+        let step = projection_step(view, policy, cursor)?;
         let Some(members) = nodes.get(step.source_start..step.source_end) else {
             return Err(AggregateError::GraphRejected);
         };
         let Some(source_len) = step.source_end.checked_sub(step.source_start) else {
             return Err(AggregateError::GraphRejected);
         };
-        if !decision::production_partition_conserves_members(step, policy.member_threshold)
+        if !decision::production_partition_conserves_members(&step, policy.member_threshold)
             || members.len() != source_len
         {
             return Err(AggregateError::GraphRejected);
@@ -408,6 +391,34 @@ pub fn aggregate_view<'a, 'g>(
     })
 }
 
+fn projection_step(
+    view: &CanonicalGraph<'_>,
+    policy: &AggregationPolicy,
+    cursor: usize,
+) -> Result<decision::ProjectionStep, AggregateError> {
+    let nodes = view.nodes();
+    let end = scope_end(nodes, cursor);
+    let member_count = end
+        .checked_sub(cursor)
+        .ok_or(AggregateError::GraphRejected)?;
+    let unresolved_sources = if decision::threshold_admitted(member_count, policy.member_threshold)
+    {
+        unresolved_for_scope(view.edges(), nodes, cursor, end)
+            .ok_or(AggregateError::GraphRejected)?
+    } else {
+        0
+    };
+    let incomplete_coverage = view.coverage() != SnapshotCoverage::Complete;
+    decision::production_projection_step(
+        cursor,
+        end,
+        policy.member_threshold,
+        unresolved_sources,
+        incomplete_coverage,
+    )
+    .ok_or(AggregateError::GraphRejected)
+}
+
 fn validate_budget(
     view: &CanonicalGraph<'_>,
     policy: &AggregationPolicy,
@@ -435,7 +446,7 @@ fn validate_budget(
         },
         policy.budget_limits,
     )
-    .map_err(map_budget_error)?;
+    .map_err(|error| map_budget_error(&error))?;
     Ok((
         output_nodes,
         AggregationBudget {
@@ -480,13 +491,13 @@ fn unresolved_for_group(edges: &[&ReferenceOutcome<'_>], members: &[&ResourceKey
         .iter()
         .filter(|edge| {
             edge.resolution() != ResolutionStatus::VerifiedResolved
-                && endpoint_in_group(edge.from(), members)
+                && endpoint_in_group(&edge.from(), members)
         })
         .count()
 }
 
 fn endpoint_in_group(
-    endpoint: crate::snapshot::s05::Endpoint<'_>,
+    endpoint: &crate::snapshot::s05::Endpoint<'_>,
     members: &[&ResourceKey],
 ) -> bool {
     members

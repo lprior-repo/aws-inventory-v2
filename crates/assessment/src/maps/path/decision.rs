@@ -81,11 +81,11 @@ pub(super) fn path_edge_decision_examples() -> (answer: bool)
         max_results: 16,
     };
     let disconnected_input = EdgeDecisionInput { reaches_target: false, ..accepted_input };
-    let accepted = decide_resolved_edge(accepted_input);
-    let disconnected = decide_resolved_edge(disconnected_input);
+    let accepted = decide_resolved_edge(&accepted_input);
+    let disconnected = decide_resolved_edge(&disconnected_input);
     proof! {
-            assert(call_ensures(decide_resolved_edge, (accepted_input,), accepted));
-            assert(call_ensures(decide_resolved_edge, (disconnected_input,), disconnected));
+            assert(call_ensures(decide_resolved_edge, (&accepted_input,), accepted));
+            assert(call_ensures(decide_resolved_edge, (&disconnected_input,), disconnected));
             assert(accepted == edge_decision_spec(accepted_input));
             assert(disconnected == edge_decision_spec(disconnected_input));
             assert(edge_decision_spec(accepted_input) == EdgeDecision::RecordPath) by (compute);
@@ -127,13 +127,13 @@ pub(super) fn path_edge_limit_examples() -> (answer: bool)
         results: 16,
         ..depth_input
     };
-    let depth = decide_resolved_edge(depth_input);
-    let nodes = decide_resolved_edge(nodes_input);
-    let results = decide_resolved_edge(results_input);
+    let depth = decide_resolved_edge(&depth_input);
+    let nodes = decide_resolved_edge(&nodes_input);
+    let results = decide_resolved_edge(&results_input);
     proof! {
-            assert(call_ensures(decide_resolved_edge, (depth_input,), depth));
-            assert(call_ensures(decide_resolved_edge, (nodes_input,), nodes));
-            assert(call_ensures(decide_resolved_edge, (results_input,), results));
+            assert(call_ensures(decide_resolved_edge, (&depth_input,), depth));
+            assert(call_ensures(decide_resolved_edge, (&nodes_input,), nodes));
+            assert(call_ensures(decide_resolved_edge, (&results_input,), results));
             assert(depth == edge_decision_spec(depth_input));
             assert(nodes == edge_decision_spec(nodes_input));
             assert(results == edge_decision_spec(results_input));
@@ -187,11 +187,11 @@ decision_item! {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::sig(fn(input: EdgeDecisionInput) -> EdgeDecision[if input.cycle { 0 } else if input.depth >= input.max_depth {
+#[cfg_attr(flux, flux::sig(fn(input: &EdgeDecisionInput) -> EdgeDecision[if input.cycle { 0 } else if input.depth >= input.max_depth {
     if input.has_outgoing || input.reaches_target { 1 } else { 6 }
 } else if input.new_node && input.visited_nodes >= input.max_nodes { 2 } else if input.reaches_target && input.results >= input.max_results { 3 } else if input.reaches_target { 4 } else { 5 }]))]
-#[cfg_attr(inventory_verus, verus_spec(actual => ensures actual == edge_decision_spec(input)))]
-pub(crate) fn decide_resolved_edge(input: EdgeDecisionInput) -> EdgeDecision {
+#[cfg_attr(inventory_verus, verus_spec(actual => ensures actual == edge_decision_spec(*input)))]
+pub(crate) fn decide_resolved_edge(input: &EdgeDecisionInput) -> EdgeDecision {
     if input.cycle {
         EdgeDecision::SkipCycle
     } else if input.depth >= input.max_depth {

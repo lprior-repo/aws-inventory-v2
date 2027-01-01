@@ -105,8 +105,8 @@ pub(crate) fn traceable_sources(count: usize, ordered_unique: bool) -> bool {
     valid == (expected.0@ == actual.0@ && expected.1@ == actual.1@ && allowed_kind),
 ))]
 pub(crate) fn matches_scope(
-    expected: (&str, &str),
-    actual: (&str, &str),
+    expected: &(&str, &str),
+    actual: &(&str, &str),
     allowed_kind: bool,
 ) -> bool {
     expected.0 == actual.0 && expected.1 == actual.1 && allowed_kind
@@ -127,18 +127,17 @@ pub(crate) fn matches_term(expected: &str, actual: Option<&str>) -> bool {
 }
 
 #[cfg_attr(inventory_verus, verus_spec(conflict => ensures
-    conflict == (left_mode == right_mode && paths_overlap
+    conflict == (modes.0 == modes.1 && paths_overlap
         && (!same_path || left_value@ != right_value@)),
 ))]
 pub(crate) fn terms_conflict(
-    left_mode: u8,
-    right_mode: u8,
+    modes: (u8, u8),
     paths_overlap: bool,
     same_path: bool,
     left_value: &str,
     right_value: &str,
 ) -> bool {
-    same_selector(left_mode, right_mode, paths_overlap) && (!same_path || left_value != right_value)
+    same_selector(modes.0, modes.1, paths_overlap) && (!same_path || left_value != right_value)
 }
 
 #[cfg_attr(flux, flux::sig(fn(left: u8, right: u8, paths_overlap: bool) -> bool[left == right && paths_overlap]))]
@@ -496,10 +495,10 @@ fn finish_scan<'a, E>(state: ScanState<'a>) -> ScanProgress<'a, E> {
     })
 }
 
-#[cfg_attr(inventory_verus, verus_spec(step => ensures accumulate_step(state, row, step),))]
+#[cfg_attr(inventory_verus, verus_spec(step => ensures accumulate_step(state, *row, step),))]
 fn accumulate_row<'a, E>(
     state: ScanState<'a>,
-    row: Result<Option<EndpointKey<'a>>, ()>,
+    row: &Result<Option<EndpointKey<'a>>, ()>,
 ) -> ScanProgress<'a, E> {
     if state.seen >= state.total {
         return ScanProgress::CensusMismatch;
@@ -507,7 +506,7 @@ fn accumulate_row<'a, E>(
     let Some(seen) = state.seen.checked_add(1) else {
         return ScanProgress::CensusMismatch;
     };
-    let first = match row {
+    let first = match *row {
         Ok(Some(_)) if state.first.is_some() => return ScanProgress::Multiple,
         Ok(Some(found)) => Some(found),
         _ => state.first,
@@ -515,14 +514,14 @@ fn accumulate_row<'a, E>(
     let indeterminate = state.indeterminate || matches!(row, Err(()));
     #[cfg(inventory_verus)]
     let first_index = verus_exec_expr! {
-        Ghost(if found_match(row) { state.seen } else { state.first_index@ })
+        Ghost(if found_match(*row) { state.seen } else { state.first_index@ })
     };
     #[cfg(inventory_verus)]
     verus_exec_expr! {
         proof {
             use_type_invariant(&state);
             if !indeterminate {
-                if let Ok(matched) = row {
+                if let Ok(matched) = *row {
                     summarize_next(
                         state.rows@,
                         indexed_match(state.first, state.first_index@),
@@ -542,7 +541,7 @@ fn accumulate_row<'a, E>(
         #[cfg(inventory_verus)]
         first_index,
         #[cfg(inventory_verus)]
-        rows: verus_exec_expr! { Ghost(state.rows@.push(row)) },
+        rows: verus_exec_expr! { Ghost(state.rows@.push(*row)) },
     })
 }
 
@@ -579,8 +578,8 @@ pub(crate) fn advance_scan<'a, E>(
 ) -> ScanProgress<'a, E> {
     match observed {
         None => finish_scan(state),
-        Some(Ok(row)) => accumulate_row(state, Ok(row)),
-        Some(Err(ScanFailure::Indeterminate)) => accumulate_row(state, Err(())),
+        Some(Ok(row)) => accumulate_row(state, &Ok(row)),
+        Some(Err(ScanFailure::Indeterminate)) => accumulate_row(state, &Err(())),
         Some(Err(ScanFailure::Fatal(error))) => ScanProgress::Failed(error),
     }
 }
@@ -594,25 +593,25 @@ pub(crate) struct VerifiedEndpoint<'a> {
 
 impl VerifiedEndpoint<'_> {
     pub(super) fn same_verified_endpoint(&self, other: &Self) -> bool {
-        endpoint_eq(self.source, other.source) && endpoint_eq(self.key, other.key)
+        endpoint_eq(&self.source, &other.source) && endpoint_eq(&self.key, &other.key)
     }
 }
 
-#[cfg_attr(inventory_verus, verus_spec(same => ensures same == same_endpoint_key(left, right),))]
-fn endpoint_eq(left: EndpointKey<'_>, right: EndpointKey<'_>) -> bool {
+#[cfg_attr(inventory_verus, verus_spec(same => ensures same == same_endpoint_key(*left, *right),))]
+fn endpoint_eq(left: &EndpointKey<'_>, right: &EndpointKey<'_>) -> bool {
     left.0 == right.0 && left.1 == right.1 && left.2 == right.2 && left.3 == right.3
 }
 
 #[cfg_attr(inventory_verus, verus_spec(live => ensures
     live.is_some() == (endpoint.0@ == account@
-        && (match parent { Some(key) => same_endpoint_key(endpoint, key), None => true })
+        && (match *parent { Some(key) => same_endpoint_key(*endpoint, key), None => true })
         && (misses == 2 || (misses == 0 && observed@ == latest@))),
     live == Some(true) ==> misses == 0 && observed@ == latest@,
     live == Some(false) ==> misses == 2,
 ))]
 pub(crate) fn coverage_member(
-    endpoint: EndpointKey<'_>,
-    parent: Option<EndpointKey<'_>>,
+    endpoint: &EndpointKey<'_>,
+    parent: &Option<EndpointKey<'_>>,
     account: &str,
     observed: &str,
     latest: &str,
@@ -655,39 +654,39 @@ pub(crate) fn retired_word(covered: u64, live: u64) -> u64 {
 }
 
 #[cfg_attr(inventory_verus, verus_spec(verified => ensures
-    (verified is Some) == (same_endpoint_key(expected, matched_key(scan))
-        && (match observed_source {
-            Some(observed) => same_endpoint_key(source, observed),
+    (verified is Some) == (same_endpoint_key(*expected, matched_key(scan))
+        && (match *observed_source {
+            Some(observed) => same_endpoint_key(*source, observed),
             None => false,
         })),
-    verified is Some ==> unique_census_at(exhausted_rows(scan), match_index(scan), expected)
-        && verified->Some_0.source == source && verified->Some_0.key == expected
-        && same_endpoint_key(verified->Some_0.source, source)
-        && same_endpoint_key(verified->Some_0.key, expected)
-        && (match observed_source {
-            Some(observed) => same_endpoint_key(source, observed)
-                && same_endpoint_key(expected, matched_key(scan)),
+    verified is Some ==> unique_census_at(exhausted_rows(scan), match_index(scan), *expected)
+        && verified->Some_0.source == *source && verified->Some_0.key == *expected
+        && same_endpoint_key(verified->Some_0.source, *source)
+        && same_endpoint_key(verified->Some_0.key, *expected)
+        && (match *observed_source {
+            Some(observed) => same_endpoint_key(*source, observed)
+                && same_endpoint_key(*expected, matched_key(scan)),
             None => false,
         }),
 ))]
 pub(crate) fn verify_unique_endpoint<'a, 'b>(
-    source: EndpointKey<'a>,
-    observed_source: Option<EndpointKey<'b>>,
-    expected: EndpointKey<'a>,
+    source: &EndpointKey<'a>,
+    observed_source: &Option<EndpointKey<'b>>,
+    expected: &EndpointKey<'a>,
     scan: ExhaustedScan<'b>,
 ) -> Option<VerifiedEndpoint<'a>> {
-    let observed = observed_source?;
-    if endpoint_eq(source, observed) && endpoint_eq(expected, scan.found) {
+    let observed = observed_source.as_ref()?;
+    if endpoint_eq(source, observed) && endpoint_eq(expected, &scan.found) {
         #[cfg(inventory_verus)]
         verus_exec_expr! {
             proof {
                 use_type_invariant(&scan);
-                unique_scan_matches_expected(scan, expected);
+                unique_scan_matches_expected(scan, *expected);
             }
         };
         Some(VerifiedEndpoint {
-            source,
-            key: expected,
+            source: *source,
+            key: *expected,
         })
     } else {
         None

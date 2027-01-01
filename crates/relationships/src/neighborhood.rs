@@ -19,29 +19,33 @@ impl View {
         match self {
             Self::All => None,
             Self::Around(kind) => by_kind(kind),
-            Self::Automatic => {
-                let mut degree = BTreeMap::<&str, usize>::new();
-                for relation in &model.relations {
-                    for kind in [&relation.from_kind, &relation.to_kind] {
-                        let count = degree.entry(kind).or_default();
-                        *count = count.saturating_add(1);
-                    }
-                }
-                model
-                    .kinds
-                    .iter()
-                    .filter(|node| node.resources > 0 && degree.contains_key(node.kind.as_str()))
-                    .max_by_key(|node| {
-                        (
-                            node.kind == IAM_ROLE,
-                            degree.get(node.kind.as_str()).copied().unwrap_or_default(),
-                            node.resources,
-                            Reverse(&node.kind),
-                        )
-                    })
-            }
+            Self::Automatic => automatic_center(model),
         }
     }
+}
+
+fn automatic_center(model: &OntologyModel) -> Option<&KindNode> {
+    let mut degree = BTreeMap::<&str, usize>::new();
+    for relation in &model.relations {
+        for kind in [&relation.from_kind, &relation.to_kind] {
+            let count = degree.entry(kind).or_default();
+            *count = count.saturating_add(1);
+        }
+    }
+    model
+        .kinds
+        .iter()
+        .filter(|node| node.resources > 0)
+        .filter_map(|node| Some((node, *degree.get(node.kind.as_str())?)))
+        .max_by_key(|&(node, count)| {
+            (
+                node.kind == IAM_ROLE,
+                count,
+                node.resources,
+                Reverse(&node.kind),
+            )
+        })
+        .map(|(node, _)| node)
 }
 
 #[derive(Debug)]

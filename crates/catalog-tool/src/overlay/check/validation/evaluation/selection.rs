@@ -75,7 +75,7 @@ fn select_root<'a, 'm, 'd>(state: &mut State<'a, 'm, 'd>) -> Option<ShapeRef<'m>
 
 fn select_member<'a, 'm, 'd>(state: &mut State<'a, 'm, 'd>, path: &str) -> Option<ShapeRef<'m>> {
     match state.model.resolve_path(state.name, "output", path) {
-        Ok(Some(shape)) => aggregate_item(state, shape, path),
+        Ok(Some(shape)) => aggregate_item(state, &shape, path),
         Ok(None) => invalid_items(state, path, ViolationRule::InvalidPath),
         Err(_reason) => invalid_items(state, path, ViolationRule::InvalidPath),
     }
@@ -102,16 +102,19 @@ fn missing_inferred_items<'a, 'm, 'd>(state: &mut State<'a, 'm, 'd>) -> Option<S
 
 fn aggregate_item<'a, 'm, 'd>(
     state: &mut State<'a, 'm, 'd>,
-    shape: ShapeRef<'m>,
+    shape: &ShapeRef<'m>,
     path: &str,
 ) -> Option<ShapeRef<'m>> {
     if plans::model::shape_type(shape.value) == Some("structure") {
-        return Some(shape);
+        return Some(*shape);
     }
     if !matches!(plans::model::shape_type(shape.value), Some("list" | "map")) {
         return invalid_items(state, path, ViolationRule::InvalidPath);
     }
-    state.model.unwrap_aggregates(shape).ok()
+    match state.model.unwrap_aggregates(*shape) {
+        Ok(item) => Some(item),
+        Err(_reason) => invalid_items(state, path, ViolationRule::InvalidPath),
+    }
 }
 
 fn invalid_items<'a, 'm, 'd>(

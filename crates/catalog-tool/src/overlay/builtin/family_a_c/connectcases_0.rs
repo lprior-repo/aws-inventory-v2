@@ -1,9 +1,9 @@
 service_policy! { "connectcases";
     calls plans [
-        ("GetDomain", arn_expanded_tagged("$", "domainArn", None, &["domainArn"], ("domainId", "ListDomains", "domainId"), "tags")?),
+        ("GetDomain", arn_expanded_tagged("$", "domainArn", &None, &["domainArn"], &("domainId", "ListDomains", "domainId"), "tags")?),
         arn_listing("ListDomains", "domains", "domainArn", "nextToken")?,
-        ("ListLayouts", arn_expanded("layouts", "layoutArn", NEXT_TOKEN, &["layoutArn"], ("domainId", "ListDomains", "domainId"))?),
-        ("ListTemplates", arn_expanded("templates", "templateArn", NEXT_TOKEN, &["templateArn"], ("domainId", "ListDomains", "domainId"))?),
+        ("ListLayouts", arn_expanded("layouts", "layoutArn", &NEXT_TOKEN, &["layoutArn"], ("domainId", "ListDomains", "domainId"))?),
+        ("ListTemplates", arn_expanded("templates", "templateArn", &NEXT_TOKEN, &["templateArn"], ("domainId", "ListDomains", "domainId"))?),
     ]
     review {
         "BatchGetCaseRule" => Requires(&["domainId", "caseRules"], "Gets a batch of case rules. In the Connect Customer admin website, case rules are known as case field conditions . For more information about case field conditions, see Add case field conditions to a case template ."),

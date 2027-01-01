@@ -79,7 +79,7 @@ fn resolution_is_pending(resolution: &Resolution) -> bool {
 fn publish_pending_resolution(
     resolution: &mut Resolution,
     candidate_count: usize,
-    candidate: Option<Endpoint<'_>>,
+    candidate: Option<&Endpoint<'_>>,
 ) -> Result<(), SnapshotError> {
     if !resolution_is_pending(resolution) {
         return Ok(());
@@ -151,14 +151,14 @@ fn validate_active_reference_liveness(
     evidence: &EndpointEvidenceSet<'_>,
 ) -> Result<(), SnapshotError> {
     for outcome in references.entries() {
-        validate_endpoint_liveness(outcome.from(), evidence)?;
+        validate_endpoint_liveness(&outcome.from(), evidence)?;
         match outcome.claimed_resolution() {
             super::s05::Resolution::Resolved(endpoint) => {
-                validate_endpoint_liveness(*endpoint, evidence)?;
+                validate_endpoint_liveness(endpoint, evidence)?;
             }
             super::s05::Resolution::Ambiguous(endpoints) => {
                 for endpoint in endpoints.iter() {
-                    validate_endpoint_liveness(*endpoint, evidence)?;
+                    validate_endpoint_liveness(endpoint, evidence)?;
                 }
             }
             super::s05::Resolution::Unresolved => {}
@@ -168,7 +168,7 @@ fn validate_active_reference_liveness(
 }
 
 fn validate_endpoint_liveness(
-    endpoint: Endpoint<'_>,
+    endpoint: &Endpoint<'_>,
     evidence: &EndpointEvidenceSet<'_>,
 ) -> Result<(), SnapshotError> {
     let key = endpoint
@@ -184,9 +184,7 @@ fn enumeration_complete(
     sweep: &SweepSnapshot,
     sources: &[EnumerationSource],
     index_complete: bool,
-    account: &AccountId,
-    region: &Region,
-    kind: &Kind,
+    &(account, region, kind): &(&AccountId, &Region, &Kind),
 ) -> bool {
     let identity = sweep.identity();
     if !index_complete
@@ -238,7 +236,7 @@ fn validate_active_reference_sweep(
             Region::parse(outcome.target().region()).map_err(|_| SnapshotError::Incomplete)?;
         for name in outcome.target().candidate_kinds() {
             let kind = Kind::parse(name).map_err(|_| SnapshotError::Incomplete)?;
-            if !enumeration_complete(sweep, sources, index_complete, &account, &region, &kind) {
+            if !enumeration_complete(sweep, sources, index_complete, &(&account, &region, &kind)) {
                 return Err(SnapshotError::Incomplete);
             }
         }
@@ -543,7 +541,7 @@ impl<'a> CompleteInventory<'a> {
     #[must_use]
     pub fn membership(&self, key: &ResourceKey) -> InventoryMembership {
         let endpoint = Endpoint::from_key(key);
-        let Some((index, entry)) = self._evidence.census_entry(endpoint) else {
+        let Some((index, entry)) = self._evidence.census_entry(&endpoint) else {
             return if self.has_complete_enumeration(&key.account, &key.region, &key.kind) {
                 InventoryMembership::Absent
             } else {
@@ -918,7 +916,7 @@ impl<'a> ReferenceIndex<'a> {
             let Some((identity, count, matched)) = counts.get_mut(index) else {
                 continue;
             };
-            *count = identity::matching_count(*identity, candidate_identity, *count)
+            *count = identity::matching_count(identity, &candidate_identity, *count)
                 .ok_or(SnapshotError::Bound)?;
             *matched = (*count == 1).then_some(endpoint);
         }
@@ -935,7 +933,7 @@ impl<'a> ReferenceIndex<'a> {
                     .map_or((0, None), |(_, count, candidate)| (*count, *candidate)),
                 Err(_) => (0, None),
             };
-            publish_pending_resolution(&mut result.resolution, count, candidate)?;
+            publish_pending_resolution(&mut result.resolution, count, candidate.as_ref())?;
         }
         Ok(())
     }
@@ -945,7 +943,7 @@ fn compare_identities<'a>(
     left: &identity::IdentityKey<'a>,
     right: &identity::IdentityKey<'a>,
 ) -> std::cmp::Ordering {
-    if decision::identity_matches(*left, *right) {
+    if decision::identity_matches(left, right) {
         std::cmp::Ordering::Equal
     } else {
         left.cmp(right)
@@ -971,7 +969,7 @@ fn endpoint_identity<'a>(endpoint: &Endpoint<'a>) -> identity::IdentityKey<'a> {
         endpoint.region(),
         endpoint.kind(),
         endpoint.id(),
-        parsed,
+        &parsed,
     )
 }
 

@@ -460,8 +460,8 @@ pub(crate) fn persisted_root_operation_identity(bytes: &[u8]) -> Option<(&str, &
 }
 
 pub(crate) fn root_operation_identity_matches(
-    actual: (&str, &str, &str, &str),
-    expected: (&str, &str, &str, &str),
+    actual: &(&str, &str, &str, &str),
+    expected: &(&str, &str, &str, &str),
 ) -> bool {
     actual == expected
 }

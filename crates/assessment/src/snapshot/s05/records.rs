@@ -37,19 +37,16 @@ impl CensusMembers {
 }
 
 impl<'a> EndpointEvidenceSet<'a> {
-    fn get(&self, endpoint: Endpoint<'_>) -> Option<Endpoint<'a>> {
-        let index = self
-            .entries
-            .binary_search_by(|entry| entry.endpoint().cmp(&endpoint))
-            .ok()?;
+    fn get(&self, endpoint: &Endpoint<'_>) -> Option<Endpoint<'a>> {
+        let (index, entry) = self.census_entry(endpoint)?;
         if !self.is_live(index) {
             return None;
         }
-        self.entries.get(index).map(EndpointEvidence::endpoint)
+        Some(entry.endpoint())
     }
 
-    fn scope_bounds(&self, scope: (&str, &str, &str), id: Option<&str>) -> Range<usize> {
-        let key = (scope, id);
+    fn scope_bounds(&self, scope: &(&str, &str, &str), id: Option<&str>) -> Range<usize> {
+        let key = (*scope, id);
         let compare = |entry: &EndpointEvidence<'a>| {
             let (actual_scope, actual_id) = entry.scope_and_id();
             (actual_scope, id.map(|_| actual_id)).cmp(&key)
@@ -77,11 +74,11 @@ impl ScanBudget {
         Self(super::super::s01::MAX_FILE_BYTES)
     }
 
-    pub(super) fn charge_record(&mut self, entry: EndpointEvidence<'_>) -> Result<(), CodecError> {
+    pub(super) fn charge_record(&mut self, entry: &EndpointEvidence<'_>) -> Result<(), CodecError> {
         self.consume(entry.observation.record().as_bytes())
     }
 
-    pub(super) fn charge_context(&mut self, context: BoundContext<'_>) -> Result<(), CodecError> {
+    pub(super) fn charge_context(&mut self, context: &BoundContext<'_>) -> Result<(), CodecError> {
         self.consume(context.bytes)
     }
 
@@ -216,14 +213,16 @@ fn verify_record_bytes<'a>(
 
 pub(super) fn native_member_index(
     evidence: &EndpointEvidenceSet<'_>,
-    endpoint: Endpoint<'_>,
+    endpoint: &Endpoint<'_>,
 ) -> Option<u32> {
-    evidence
-        .entries
-        .binary_search_by(|entry| entry.endpoint().cmp(&endpoint))
-        .ok()
-        .filter(|index| evidence.is_live(*index))
-        .and_then(|index| u32::try_from(index).ok())
+    let (index, _) = evidence.census_entry(endpoint)?;
+    if !evidence.is_live(index) {
+        return None;
+    }
+    let Ok(member_index) = u32::try_from(index) else {
+        return None;
+    };
+    Some(member_index)
 }
 
 pub(super) fn resource_presence(
@@ -298,8 +297,8 @@ fn verify_coverage(
             .parent_identity
             .map(|key| decision::EndpointKey(key.account, key.region, key.kind, key.id));
         if decision::coverage_member(
-            endpoint.parts(),
-            parent,
+            &endpoint.parts(),
+            &parent,
             account,
             row.evidence.observed_sweep,
             sweep,
@@ -546,10 +545,9 @@ fn write_records_census<W: Write>(
 }
 
 pub(super) fn verify_resolved<'a>(
-    from: Endpoint<'a>,
-    target: &Reference<'_>,
-    provenance: (&str, EdgeSource),
-    endpoint: Endpoint<'a>,
+    (from, target): (&Endpoint<'a>, &Reference<'_>),
+    provenance: &(&str, EdgeSource),
+    endpoint: &Endpoint<'a>,
     evidence: &EndpointEvidenceSet<'_>,
     budget: &mut ScanBudget,
 ) -> Result<VerifiedResolution<'a>, CodecError> {
@@ -575,9 +573,9 @@ pub(super) fn verify_resolved<'a>(
         return Err(CodecError::Resolution);
     };
     let verified = super::decision::verify_unique_endpoint(
-        from.parts(),
-        Some(source.parts()),
-        endpoint.parts(),
+        &from.parts(),
+        &Some(source.parts()),
+        &endpoint.parts(),
         unique_scan,
     )
     .ok_or(CodecError::Resolution)?;
@@ -638,7 +636,7 @@ fn eligible<'s, 'e: 's>(
             Some(included.then_some(kind))
         })
         .flatten()
-        .map(move |kind| evidence.scope_bounds((target.account(), target.region(), kind), id)))
+        .map(move |kind| evidence.scope_bounds(&(target.account(), target.region(), kind), id)))
 }
 
 fn matching_row<'e>(
@@ -652,7 +650,7 @@ fn matching_row<'e>(
         return Ok(None);
     }
     let entry = evidence.entries.get(index).ok_or(CodecError::Resolution)?;
-    target.matching_endpoint(*entry, budget)
+    target.matching_endpoint(entry, budget)
 }
 
 enum CensusScan<'a> {
@@ -735,8 +733,7 @@ fn scan_rows<'e>(
             ScanProgress::NoMatch => return Ok(CensusScan::Zero),
             ScanProgress::Multiple => {
                 return scan_ambiguous_tail(
-                    target,
-                    evidence,
+                    (target, evidence),
                     rows,
                     budget,
                     indeterminate,
@@ -749,8 +746,7 @@ fn scan_rows<'e>(
 }
 
 fn scan_ambiguous_tail<'e>(
-    target: &Reference<'_>,
-    evidence: &EndpointEvidenceSet<'e>,
+    (target, evidence): (&Reference<'_>, &EndpointEvidenceSet<'e>),
     mut rows: impl Iterator<Item = usize>,
     budget: &mut ScanBudget,
     indeterminate: bool,
@@ -779,12 +775,12 @@ pub(super) fn verify_ambiguous<'a>(
     evidence: &EndpointEvidenceSet<'_>,
     budget: &mut ScanBudget,
 ) -> Result<Option<VerifiedResolution<'a>>, CodecError> {
-    if evidence.get(from).is_none() {
+    if evidence.get(&from).is_none() {
         return Err(CodecError::Resolution);
     }
     let before = budget.remaining();
     if let Some(index) = &evidence.grants {
-        let Some(grants) = index.find(from, provenance, target)? else {
+        let Some(grants) = index.find(&from, &provenance, target)? else {
             return Ok(None);
         };
         verify_granted_ambiguity(target, candidates, evidence, grants, budget)?;

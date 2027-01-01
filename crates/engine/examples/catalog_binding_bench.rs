@@ -71,8 +71,14 @@ async fn run(
     result
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Failure> {
+fn main() -> Result<(), Failure> {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(execute_example())
+}
+
+async fn execute_example() -> Result<(), Failure> {
     let mut args = std::env::args().skip(1);
     let path = args
         .next()

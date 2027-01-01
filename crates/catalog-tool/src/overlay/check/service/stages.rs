@@ -97,7 +97,7 @@ pub(super) fn cycles(overlay: &ServiceOverlay, callable: &[CallableOperation]) -
     let mut cycles = BTreeSet::new();
     for (start, parents) in &edges {
         for parent in parents {
-            if reaches(&edges, *parent, *start) {
+            if reaches(&edges, parent, start) {
                 cycles.insert(start.0.to_owned());
                 cycles.insert(parent.0.to_owned());
             }
@@ -162,13 +162,13 @@ fn add<'a>(
 }
 fn reaches<'a>(
     edges: &BTreeMap<Stage<'a>, Vec<Stage<'a>>>,
-    start: Stage<'a>,
-    goal: Stage<'a>,
+    start: &Stage<'a>,
+    goal: &Stage<'a>,
 ) -> bool {
-    let mut pending = vec![start];
+    let mut pending = vec![*start];
     let mut seen = BTreeSet::new();
     while let Some(current) = pending.pop() {
-        if current == goal {
+        if current == *goal {
             return true;
         }
         if seen.insert(current) {

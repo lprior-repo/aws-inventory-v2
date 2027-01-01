@@ -27,7 +27,9 @@ pub(super) fn bindings(
     identifiers
         .iter()
         .filter_map(|(member, identifier)| {
-            binding(model, operation, plan, parent, selected, member, identifier)
+            binding(
+                model, operation, plan, parent, &selected, member, identifier,
+            )
         })
         .collect()
 }
@@ -60,7 +62,7 @@ fn binding(
     operation: &str,
     plan: &OperationOverlay,
     parent: &str,
-    selected: crate::plans::model::ShapeRef<'_>,
+    selected: &crate::plans::model::ShapeRef<'_>,
     member: &str,
     identifier: &str,
 ) -> Option<(MemberPath, Binding)> {
@@ -68,7 +70,9 @@ fn binding(
         return None;
     }
     let (_, input) = model.resolve_member(operation, "input", member).ok()??;
-    let source = model.resolve_path_from(selected, identifier).ok()?;
+    let Ok(source) = model.resolve_path_from(*selected, identifier) else {
+        return None;
+    };
     if !compatible(model, &source, &input) {
         return None;
     }

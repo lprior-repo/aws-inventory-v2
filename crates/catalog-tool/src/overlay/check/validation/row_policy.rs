@@ -86,21 +86,21 @@ fn valid_policy<'a>(
             .owned
             .iter()
             .chain(policy.assertions.iter())
-            .all(|predicate| valid_predicate(model, operation, selected, predicate))
+            .all(|predicate| valid_predicate(model, operation, &selected, predicate))
         && policy.child.as_ref().is_none_or(|child| {
             let source = child.operation.as_str();
             let next_selected =
                 paths::selected_for_parent(model, source, overlays.get(source), vocabulary);
             model.operation_id(source).is_some()
                 && bindings.any(|binding| consumes(binding, source))
-                && valid_predicate(model, source, next_selected, &child.predicate)
+                && valid_predicate(model, source, &next_selected, &child.predicate)
         })
 }
 
 fn valid_predicate(
     model: &Model<'_>,
     operation: &str,
-    selected: Option<ShapeRef<'_>>,
+    selected: &Option<ShapeRef<'_>>,
     predicate: &RowPredicate,
 ) -> bool {
     match predicate {
@@ -141,7 +141,7 @@ fn valid_predicate(
                 && matches_type(model, selected, path.as_str(), *value_type)
                 && matches_type(
                     model,
-                    model.side_root(operation, "input"),
+                    &model.side_root(operation, "input"),
                     request.as_str(),
                     *value_type,
                 )
@@ -152,20 +152,20 @@ fn valid_predicate(
 fn valid_operand(
     model: &Model<'_>,
     operation: &str,
-    selected: Option<ShapeRef<'_>>,
+    selected: &Option<ShapeRef<'_>>,
     operand: &RowOperand,
 ) -> bool {
     let root = match operand.source {
-        ContextSource::SelectedItem => selected,
+        ContextSource::SelectedItem => *selected,
         ContextSource::Request => model.side_root(operation, "input"),
         ContextSource::Response => model.side_root(operation, "output"),
     };
-    matches_type(model, root, operand.path.as_str(), operand.value_type)
+    matches_type(model, &root, operand.path.as_str(), operand.value_type)
 }
 
 fn matches_type(
     model: &Model<'_>,
-    root: Option<ShapeRef<'_>>,
+    root: &Option<ShapeRef<'_>>,
     path: &str,
     value_type: RowValueType,
 ) -> bool {

@@ -53,7 +53,11 @@ impl<'a, 'scratch> Frames<'a, 'scratch> {
         }
     }
 
-    pub(super) fn push(&mut self, frame: Frame<'a>) -> Result<(), RecordError> {
+    pub(super) fn push(
+        &mut self,
+        frame_input: impl std::borrow::Borrow<Frame<'a>>,
+    ) -> Result<(), RecordError> {
+        let frame = frame_input.borrow();
         match self {
             Self::Inline { slots, len, limit } => {
                 if *len >= *limit {
@@ -63,7 +67,7 @@ impl<'a, 'scratch> Frames<'a, 'scratch> {
             }
             Self::Dynamic(frames) => {
                 frames.try_reserve(1).map_err(|_| RecordError::Allocation)?;
-                frames.push(frame);
+                frames.push(*frame);
             }
         }
         Ok(())
@@ -83,10 +87,10 @@ fn pop_inline<'a>(
 fn push_inline<'a>(
     slots: &mut [Option<Frame<'a>>; MAX_DEPTH],
     len: &mut usize,
-    frame: Frame<'a>,
+    frame: &Frame<'a>,
 ) -> Result<(), RecordError> {
     let next = len.checked_add(1).ok_or(RecordError::DepthLimit)?;
-    *slots.get_mut(*len).ok_or(RecordError::DepthLimit)? = Some(frame);
+    *slots.get_mut(*len).ok_or(RecordError::DepthLimit)? = Some(*frame);
     *len = next;
     Ok(())
 }

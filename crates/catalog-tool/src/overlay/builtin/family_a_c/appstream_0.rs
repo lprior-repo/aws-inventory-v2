@@ -12,17 +12,17 @@ service_policy! { "appstream";
         arn_listing("DescribeFleets", "Fleets", "Arn", "NextToken")?,
         arn_listing("DescribeImageBuilders", "ImageBuilders", "Arn", "NextToken")?,
         ("DescribeImages", project!(
-                super::regional_arn("Images", "Arn", NEXT_TOKEN_UPPER)?, ["Arn"],
+                super::regional_arn("Images", "Arn", &NEXT_TOKEN_UPPER)?, ["Arn"],
                 branches: vec![
                     ExecutionBranch {
-                        discriminator: "private".to_owned(),
-                        fixed: [(path("Type")?, FixedValue::String("PRIVATE".to_owned()))].into_iter().collect(),
+                        discriminator: String::from("private"),
+                        fixed: [(path("Type")?, FixedValue::String(String::from("PRIVATE")))].into_iter().collect(),
                         bind: Default::default(), emission: None, row_policy: None,
                         scope: Scope::Region, request_region: None,
                     },
                     ExecutionBranch {
-                        discriminator: "shared".to_owned(),
-                        fixed: [(path("Type")?, FixedValue::String("SHARED".to_owned()))].into_iter().collect(),
+                        discriminator: String::from("shared"),
+                        fixed: [(path("Type")?, FixedValue::String(String::from("SHARED")))].into_iter().collect(),
                         bind: Default::default(), emission: None, row_policy: None,
                         scope: Scope::Region, request_region: None,
                     },

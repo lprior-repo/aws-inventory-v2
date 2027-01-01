@@ -1,6 +1,6 @@
 service_policy! { "cloudsearch";
     calls plans [
-        ("DescribeDomains", arn_query("DomainStatusList", "ARN", None, &["ARN"])?),
+        ("DescribeDomains", arn_query("DomainStatusList", "ARN", &None, &["ARN"])?),
     ]
     review {
         "BuildSuggesters" => Requires(&["DomainName"], "Indexes the search suggestions. For more information, see Configuring Suggesters in the Amazon CloudSearch Developer Guide ."),

@@ -8,11 +8,14 @@ use crate::{
 };
 
 pub(super) fn bindings(list: ListRef<'_>) -> Result<Vec<BindingPlan>, RuntimeCatalogError> {
-    metadata::bounded(list, binding, 4096)
+    metadata::bounded(list, |entry| binding(entry), 4096)
 }
 
-pub(super) fn binding(value: ValueRef<'_>) -> Result<BindingPlan, RuntimeCatalogError> {
-    let fields = map(value)?;
+pub(super) fn binding<'a>(
+    value_input: impl std::borrow::Borrow<ValueRef<'a>>,
+) -> Result<BindingPlan, RuntimeCatalogError> {
+    let value = value_input.borrow();
+    let fields = map(*value)?;
     let path = metadata::id_path(metadata::list(fields, 1)?)?;
     let source_type = metadata::integer(fields, 2)?;
     let source = match source_type {
@@ -49,7 +52,7 @@ fn basic(fields: MapRef<'_>, source_type: i64) -> Result<BindingSource, RuntimeC
         }
         2 => {
             metadata::only_fields(fields, &[1, 2, 3])?;
-            Ok(BindingSource::Fixed(binding_value(metadata::field(
+            Ok(BindingSource::Fixed(binding_value(&metadata::field(
                 fields, 3,
             )?)?))
         }

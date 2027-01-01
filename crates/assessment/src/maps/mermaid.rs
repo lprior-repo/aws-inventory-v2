@@ -126,7 +126,7 @@ pub fn render_mermaid(
             max_output_items: usize::MAX,
         },
     )
-    .map_err(map_budget_error)?;
+    .map_err(|error| map_budget_error(&error))?;
     let mut counter = ByteCounter::default();
     render_diagram(&mut counter, scene).map_err(|_| RenderError::SizeOverflow)?;
     if counter.0 > inner_limits.max_output_bytes {
@@ -146,8 +146,8 @@ pub fn render_mermaid(
     Ok(output)
 }
 
-fn map_budget_error(error: BudgetError) -> RenderError {
-    match error {
+fn map_budget_error(error: &BudgetError) -> RenderError {
+    match *error {
         BudgetError::LimitExceeded {
             resource: BudgetResource::Nodes,
             estimate,
@@ -192,7 +192,7 @@ fn label_bytes(scene: &ExportScene<'_>) -> Result<usize, RenderError> {
         add_bytes(total, identity_bytes(node.identity())?)
     })?;
     let routes = scene.routes().try_fold(nodes, |total, route| {
-        add_bytes(total, route_label_bytes(scene, route)?)
+        add_bytes(total, route_label_bytes(scene, &route)?)
     })?;
     match scene.financial() {
         Some(view) => financial_label_bytes(view, routes),
@@ -229,7 +229,7 @@ fn financial_label_bytes(view: &FinancialView<'_>, mut total: usize) -> Result<u
 
 fn route_label_bytes(
     scene: &ExportScene<'_>,
-    route: SceneRoute<'_, '_>,
+    route: &SceneRoute<'_, '_>,
 ) -> Result<usize, RenderError> {
     let edge = route.edge();
     let mut bytes = edge.relation().len();
@@ -246,21 +246,21 @@ fn route_label_bytes(
         }
         if let Resolution::Ambiguous(candidates) = edge.claimed_resolution() {
             for endpoint in candidates {
-                bytes = add_bytes(bytes, endpoint_bytes(*endpoint)?)?;
+                bytes = add_bytes(bytes, endpoint_bytes(endpoint)?)?;
             }
         }
     }
     Ok(bytes)
 }
 
-fn unknown_is_comment(scene: &ExportScene<'_>, route: SceneRoute<'_, '_>) -> bool {
+fn unknown_is_comment(scene: &ExportScene<'_>, route: &SceneRoute<'_, '_>) -> bool {
     match route.edge().claimed_resolution() {
-        Resolution::Resolved(endpoint) => !scene_contains_endpoint(scene, *endpoint),
+        Resolution::Resolved(endpoint) => !scene_contains_endpoint(scene, endpoint),
         Resolution::Ambiguous(_) | Resolution::Unresolved => true,
     }
 }
 
-fn endpoint_bytes(endpoint: crate::snapshot::s05::Endpoint<'_>) -> Result<usize, RenderError> {
+fn endpoint_bytes(endpoint: &crate::snapshot::s05::Endpoint<'_>) -> Result<usize, RenderError> {
     endpoint
         .account()
         .len()
@@ -328,13 +328,16 @@ fn render_diagram(output: &mut impl FmtWrite, scene: &ExportScene<'_>) -> fmt::R
     }
     let mut link_index = 0usize;
     for (route_index, route) in scene.routes().enumerate() {
-        let emitted = render_route(output, scene, route, route_index, link_index)?;
+        let emitted = render_route(output, scene, &route, route_index, link_index)?;
         link_index = link_index.checked_add(emitted).ok_or(fmt::Error)?;
     }
     if let Some(view) = scene.financial() {
         render_financial(output, view)?;
     }
-    if scene.routes().any(|route| unknown_is_comment(scene, route)) {
+    if scene
+        .routes()
+        .any(|route| unknown_is_comment(scene, &route))
+    {
         output.write_str(UNKNOWN_STYLE)?;
     }
     Ok(())
@@ -493,7 +496,7 @@ fn write_text(output: &mut impl FmtWrite, value: &str) -> fmt::Result {
 fn render_route(
     output: &mut impl FmtWrite,
     scene: &ExportScene<'_>,
-    route: SceneRoute<'_, '_>,
+    route: &SceneRoute<'_, '_>,
     route_index: usize,
     link_index: usize,
 ) -> Result<usize, fmt::Error> {
@@ -516,7 +519,7 @@ fn render_route(
 
 fn render_verified_route(
     output: &mut impl FmtWrite,
-    route: SceneRoute<'_, '_>,
+    route: &SceneRoute<'_, '_>,
 ) -> Result<(), fmt::Error> {
     let destination = route.destination().ok_or(fmt::Error)?;
     output.write_str(" -->|")?;
@@ -530,15 +533,15 @@ fn render_verified_route(
 fn render_unknown_route(
     output: &mut impl FmtWrite,
     scene: &ExportScene<'_>,
-    route: SceneRoute<'_, '_>,
+    route: &SceneRoute<'_, '_>,
     route_index: usize,
     link_index: usize,
 ) -> Result<usize, fmt::Error> {
     let source = route.source().ok_or(fmt::Error)?;
     if let Resolution::Resolved(endpoint) = route.edge().claimed_resolution()
-        && scene_contains_endpoint(scene, *endpoint)
+        && scene_contains_endpoint(scene, endpoint)
     {
-        write_unknown_arrow(output, source.node(), *endpoint, route, link_index)?;
+        write_unknown_arrow(output, source.node(), endpoint, route, link_index)?;
         return Ok(1);
     }
     render_unknown_comment(output, route, route_index, source.node())?;
@@ -547,7 +550,7 @@ fn render_unknown_route(
 
 fn scene_contains_endpoint(
     scene: &ExportScene<'_>,
-    endpoint: crate::snapshot::s05::Endpoint<'_>,
+    endpoint: &crate::snapshot::s05::Endpoint<'_>,
 ) -> bool {
     scene.nodes().any(|node| {
         let key = node.identity();
@@ -561,8 +564,8 @@ fn scene_contains_endpoint(
 fn write_unknown_arrow(
     output: &mut impl FmtWrite,
     source: &ResourceKey,
-    target: crate::snapshot::s05::Endpoint<'_>,
-    route: SceneRoute<'_, '_>,
+    target: &crate::snapshot::s05::Endpoint<'_>,
+    route: &SceneRoute<'_, '_>,
     link_index: usize,
 ) -> fmt::Result {
     output.write_char('n')?;
@@ -579,7 +582,7 @@ fn write_unknown_arrow(
 
 fn write_endpoint_id(
     output: &mut impl FmtWrite,
-    endpoint: crate::snapshot::s05::Endpoint<'_>,
+    endpoint: &crate::snapshot::s05::Endpoint<'_>,
 ) -> fmt::Result {
     for value in [
         endpoint.account(),
@@ -595,7 +598,7 @@ fn write_endpoint_id(
 
 fn render_unknown_comment(
     output: &mut impl FmtWrite,
-    route: SceneRoute<'_, '_>,
+    route: &SceneRoute<'_, '_>,
     route_index: usize,
     source: &ResourceKey,
 ) -> fmt::Result {
@@ -607,7 +610,7 @@ fn render_unknown_comment(
     output.write_char('\n')
 }
 
-fn write_unknown_label(output: &mut impl FmtWrite, route: SceneRoute<'_, '_>) -> fmt::Result {
+fn write_unknown_label(output: &mut impl FmtWrite, route: &SceneRoute<'_, '_>) -> fmt::Result {
     write_edge_label(output, route)?;
     output.write_str("; claim ")?;
     write_reference_label(output, route.edge().target())?;
@@ -617,7 +620,7 @@ fn write_unknown_label(output: &mut impl FmtWrite, route: SceneRoute<'_, '_>) ->
             if index > 0 {
                 output.write_char(',')?;
             }
-            write_endpoint_label(output, *candidate)?;
+            write_endpoint_label(output, candidate)?;
         }
     }
     Ok(())
@@ -625,7 +628,7 @@ fn write_unknown_label(output: &mut impl FmtWrite, route: SceneRoute<'_, '_>) ->
 
 fn write_endpoint_label(
     output: &mut impl FmtWrite,
-    endpoint: crate::snapshot::s05::Endpoint<'_>,
+    endpoint: &crate::snapshot::s05::Endpoint<'_>,
 ) -> fmt::Result {
     write_text(output, endpoint.account())?;
     output.write_char('/')?;
@@ -636,7 +639,7 @@ fn write_endpoint_label(
     write_text(output, endpoint.id())
 }
 
-fn write_edge_label(output: &mut impl FmtWrite, route: SceneRoute<'_, '_>) -> fmt::Result {
+fn write_edge_label(output: &mut impl FmtWrite, route: &SceneRoute<'_, '_>) -> fmt::Result {
     let edge = route.edge();
     write_text(output, edge.relation())?;
     output.write_str(" (")?;

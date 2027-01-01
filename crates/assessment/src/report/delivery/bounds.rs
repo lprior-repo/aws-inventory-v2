@@ -299,23 +299,23 @@ impl BoundedReport {
             return Err(error);
         }
         if self.limits.validate().is_err() {
-            return self.fail(BoundsError::InvalidLimits);
+            return self.fail(&BoundsError::InvalidLimits);
         }
         if self.open_file.is_some() {
-            return self.fail(BoundsError::FileAlreadyOpen);
+            return self.fail(&BoundsError::FileAlreadyOpen);
         }
         let actual = match self.files.len().checked_add(1) {
             Some(actual) => actual,
-            None => return self.fail(BoundsError::SizeOverflow),
+            None => return self.fail(&BoundsError::SizeOverflow),
         };
         if !file_limit_fits(actual, self.limits.max_files) {
-            return self.fail(BoundsError::FileLimitExceeded {
+            return self.fail(&BoundsError::FileLimitExceeded {
                 actual,
                 limit: self.limits.max_files,
             });
         }
         if self.files.try_reserve_exact(1).is_err() {
-            return self.fail(BoundsError::AllocationFailed);
+            return self.fail(&BoundsError::AllocationFailed);
         }
         self.open_file = Some(self.bytes.len());
         Ok(())
@@ -326,34 +326,34 @@ impl BoundedReport {
             return Err(error);
         }
         if self.limits.validate().is_err() {
-            return self.fail(BoundsError::InvalidLimits);
+            return self.fail(&BoundsError::InvalidLimits);
         }
         if self.open_file.is_none() {
-            return self.fail(BoundsError::NoOpenFile);
+            return self.fail(&BoundsError::NoOpenFile);
         }
         let limit = self.limits.allocation_limit();
         if !chunk_fits(self.bytes.len(), chunk.len(), limit) {
             let incoming = match u128::try_from(chunk.len()) {
                 Ok(incoming) => incoming,
-                Err(_) => return self.fail(BoundsError::SizeOverflow),
+                Err(_) => return self.fail(&BoundsError::SizeOverflow),
             };
             let current = match u128::try_from(self.bytes.len()) {
                 Ok(current) => current,
-                Err(_) => return self.fail(BoundsError::SizeOverflow),
+                Err(_) => return self.fail(&BoundsError::SizeOverflow),
             };
             let Some(actual) = current.checked_add(incoming) else {
-                return self.fail(BoundsError::SizeOverflow);
+                return self.fail(&BoundsError::SizeOverflow);
             };
             if !byte_limit_fits(actual, self.limits.max_bytes) {
-                return self.fail(BoundsError::ByteLimitExceeded {
+                return self.fail(&BoundsError::ByteLimitExceeded {
                     actual,
                     limit: self.limits.max_bytes,
                 });
             }
-            return self.fail(BoundsError::SizeOverflow);
+            return self.fail(&BoundsError::SizeOverflow);
         }
         if self.bytes.try_reserve_exact(chunk.len()).is_err() {
-            return self.fail(BoundsError::AllocationFailed);
+            return self.fail(&BoundsError::AllocationFailed);
         }
         self.bytes.extend_from_slice(chunk);
         Ok(())
@@ -364,7 +364,7 @@ impl BoundedReport {
             return Err(error);
         }
         let Some(start) = self.open_file else {
-            return self.fail(BoundsError::NoOpenFile);
+            return self.fail(&BoundsError::NoOpenFile);
         };
         self.files.push(start..self.bytes.len());
         self.open_file = None;
@@ -379,9 +379,9 @@ impl BoundedReport {
         self.aborted = true;
     }
 
-    fn fail<T>(&mut self, error: BoundsError) -> Result<T, BoundsError> {
-        self.failed = Some(error);
-        Err(error)
+    fn fail<T>(&mut self, error: &BoundsError) -> Result<T, BoundsError> {
+        self.failed = Some(*error);
+        Err(*error)
     }
 
     pub fn finish(self) -> Result<PreparedReport, BoundsError> {

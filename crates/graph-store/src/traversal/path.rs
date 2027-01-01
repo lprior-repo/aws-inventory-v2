@@ -10,8 +10,9 @@ pub(super) fn shortest(
     edges: &[EdgeRow],
     from: &NodeKey,
     to: &NodeKey,
-    limits: GraphLimits,
+    bounds: impl std::borrow::Borrow<GraphLimits>,
 ) -> Result<Option<Vec<EdgeRow>>, GraphError> {
+    let limits = bounds.borrow();
     let mut steps = buffer(limits.nodes())?;
     steps.push(Step {
         node: from,
@@ -32,8 +33,8 @@ fn extend<'a>(
 ) -> Result<(), GraphError> {
     let width = steps.len();
     edges.iter().enumerate().try_for_each(|(index, edge)| {
-        append(steps, width, index, &edge.from, &edge.to, bound)?;
-        append(steps, width, index, &edge.to, &edge.from, bound)
+        append(steps, width, index, (&edge.from, &edge.to), bound)?;
+        append(steps, width, index, (&edge.to, &edge.from), bound)
     })
 }
 
@@ -41,8 +42,7 @@ fn append<'a>(
     steps: &mut Vec<Step<'a>>,
     width: usize,
     edge: usize,
-    from: &'a NodeKey,
-    to: &'a NodeKey,
+    (from, to): (&'a NodeKey, &'a NodeKey),
     bound: usize,
 ) -> Result<(), GraphError> {
     if steps.iter().any(|step| step.node == to) {

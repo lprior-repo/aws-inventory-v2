@@ -101,13 +101,12 @@ pub(super) fn commit_admitted_page<E: From<SweepError>, G>(
     children: Vec<Seed>,
     check_payload: impl FnOnce(&QueueState<'_>) -> Result<G, E>,
 ) -> Result<Committed, E> {
-    commit_admitted_page_from(queue, None, scope, page, children, check_payload)
+    commit_admitted_page_from(queue, &(None, scope), page, children, check_payload)
 }
 
 pub(super) fn commit_admitted_page_from<E: From<SweepError>, G>(
     queue: &mut QueueState<'_>,
-    source: Option<&super::super::s15::SourceObservationKey>,
-    scope: &[u8],
+    &(source, scope): &(Option<&super::super::s15::SourceObservationKey>, &[u8]),
     page: Page<'_>,
     children: Vec<Seed>,
     check_payload: impl FnOnce(&QueueState<'_>) -> Result<G, E>,
@@ -176,7 +175,7 @@ fn prepare_publication(
     admission: Admission<Scopes>,
 ) -> Publication<Scopes, SweepError> {
     if let Some((index, digest)) = update.record
-        && let Err(error) = state.record_digest(index, digest)
+        && let Err(error) = state.record_digest(index, &digest)
     {
         return Publication::Rejected(error);
     }
@@ -240,7 +239,7 @@ fn plan_page(
         Some((matched_digest, Err(index))) => Some((index, matched_digest)),
         _ => None,
     };
-    plan_commit_with_children(input, page.next_token, children, marker, candidate)
+    plan_commit_with_children(&input, page.next_token, children, marker, &candidate)
         .map_err(Into::into)
 }
 
@@ -250,7 +249,13 @@ pub fn settle_partial(
     lease: LeaseIdentity<'_>,
     observed_at_ms: i64,
 ) -> Result<(), SweepError> {
-    settle(queue, None, scope, lease, observed_at_ms, Outcome::Partial)
+    settle(
+        queue,
+        &(None, scope),
+        lease,
+        observed_at_ms,
+        Outcome::Partial,
+    )
 }
 
 pub fn settle_partial_source(
@@ -260,8 +265,7 @@ pub fn settle_partial_source(
 ) -> Result<(), SweepError> {
     settle(
         queue,
-        Some(lease.source()),
-        lease.lease().scope,
+        &(Some(lease.source()), lease.lease().scope),
         lease.lease(),
         observed_at_ms,
         Outcome::Partial,
@@ -274,7 +278,13 @@ pub fn settle_complete(
     lease: LeaseIdentity<'_>,
     observed_at_ms: i64,
 ) -> Result<(), SweepError> {
-    settle(queue, None, scope, lease, observed_at_ms, Outcome::Complete)
+    settle(
+        queue,
+        &(None, scope),
+        lease,
+        observed_at_ms,
+        Outcome::Complete,
+    )
 }
 
 pub fn settle_complete_source(
@@ -284,8 +294,7 @@ pub fn settle_complete_source(
 ) -> Result<(), SweepError> {
     settle(
         queue,
-        Some(lease.source()),
-        lease.lease().scope,
+        &(Some(lease.source()), lease.lease().scope),
         lease.lease(),
         observed_at_ms,
         Outcome::Complete,
@@ -294,8 +303,7 @@ pub fn settle_complete_source(
 
 fn settle(
     queue: &mut QueueState<'_>,
-    source: Option<&super::super::s15::SourceObservationKey>,
-    scope: &[u8],
+    &(source, scope): &(Option<&super::super::s15::SourceObservationKey>, &[u8]),
     lease: LeaseIdentity<'_>,
     observed_at_ms: i64,
     requested: Outcome,

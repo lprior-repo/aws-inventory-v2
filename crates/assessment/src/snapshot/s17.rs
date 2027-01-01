@@ -429,7 +429,7 @@ fn source_order(source: TagSource) -> u8 {
     }
 }
 pub(super) fn history_reconciliation_observation(
-    result: CanonicalTagHistory<'_, '_>,
+    result: &CanonicalTagHistory<'_, '_>,
 ) -> Result<TagReconciliation, TagReconcileError> {
     match result {
         CanonicalTagHistory::Published(history) => Ok(decision::TagReconciliation::Published(

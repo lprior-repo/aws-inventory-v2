@@ -44,7 +44,7 @@ pub(super) fn cost_json(report: &RdsCostReport<'_>) -> Result<Value, super::Json
     match report.extended_support() {
         ExtendedSupportAssessment::Charged(cost) => {
             item.insert("status".to_owned(), json!("charged"));
-            item.insert("total".to_owned(), money_json(cost.total()));
+            item.insert("total".to_owned(), money_json(&cost.total()));
             item.insert(
                 "charges".to_owned(),
                 json_array(cost.charges().iter(), support_charge_json)?,
@@ -122,7 +122,7 @@ fn support_charge_json(charge: &SupportCharge<'_>) -> Value {
     let mut item = Map::new();
     item.insert("start".to_owned(), json!(instant_text(charge.start)));
     item.insert("end".to_owned(), json!(instant_text(charge.end)));
-    item.insert("amount".to_owned(), money_json(charge.total));
+    item.insert("amount".to_owned(), money_json(&charge.total));
     item.insert(
         "usage".to_owned(),
         json!({
@@ -140,7 +140,7 @@ fn support_charge_json(charge: &SupportCharge<'_>) -> Value {
     );
     item.insert(
         "rate_source_sha256".to_owned(),
-        json!(hex_digest(charge.rate_source_sha256)),
+        json!(hex_digest(&charge.rate_source_sha256)),
     );
     item.insert(
         "rate_effective_start".to_owned(),
@@ -164,7 +164,7 @@ fn support_charge_json(charge: &SupportCharge<'_>) -> Value {
     Value::Object(item)
 }
 
-fn money_json(money: Money) -> Value {
+fn money_json(money: &Money) -> Value {
     json!({
         "amount": decimal_json(money.scaled_units()),
         "currency": currency_text(money.currency()),
@@ -202,7 +202,7 @@ fn instant_text(instant: PriceInstant) -> String {
     )
 }
 
-fn hex_digest(digest: [u8; 32]) -> String {
+fn hex_digest(digest: &[u8; 32]) -> String {
     fn digit(nibble: u8) -> char {
         if nibble < 10 {
             char::from(b'0'.saturating_add(nibble))

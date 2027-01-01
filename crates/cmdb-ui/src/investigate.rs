@@ -426,14 +426,28 @@ impl InvestigationPanel {
         self.view
             .button(cx, ids!(trace_comparison))
             .set_enabled(cx, can_trace);
+        self.sync_record_header(cx);
+        self.sync_record_facts(cx);
+        self.sync_comparison_visibility(cx);
+        self.sync_comparison_summary(cx);
+        self.sync_difference_labels(cx);
+        self.sync_selection_labels(cx);
+    }
+
+    fn sync_record_header(&mut self, cx: &mut Cx) {
         let view = &self.view;
         let title = match &self.record {
-            Some(record) => record.name.as_deref().unwrap_or(&record.id),
+            Some(record) => match record.name.as_deref() {
+                Some(name) => name,
+                None => &record.id,
+            },
             None => match self.state {
                 PanelState::Loading => "Loading resource…",
                 PanelState::Missing => "Resource record not found",
                 PanelState::Failed => "Record unavailable",
-                _ => "Select a resource",
+                PanelState::Empty | PanelState::Ready | PanelState::Oversized => {
+                    "Select a resource"
+                }
             },
         };
         view.label(cx, ids!(record_title)).set_text(cx, title);
@@ -455,22 +469,27 @@ impl InvestigationPanel {
             view.label(cx, ids!(chip_size_value))
                 .set_text(cx, &format!("{} bytes", record.record_bytes));
         }
-        let notes = self.record.as_ref().map_or_else(
-            || self.error.clone(),
-            |record| {
-                let mut notes = Vec::new();
-                if record.value.is_none() {
-                    notes.push("Value detail limited to 256 KiB".to_owned());
-                }
-                if let Some(reason) = record.fields.unavailable_reason() {
-                    notes.push(format!("Field names unavailable: {reason}"));
-                }
-                notes.join("  ·  ")
-            },
-        );
+    }
+
+    fn sync_record_facts(&mut self, cx: &mut Cx) {
+        let view = &self.view;
+        let notes = self.record.as_ref().map(|record| {
+            let mut notes = Vec::new();
+            if record.value.is_none() {
+                notes.push(String::from("Value detail limited to 256 KiB"));
+            }
+            if let Some(reason) = record.fields.unavailable_reason() {
+                notes.push(format!("Field names unavailable: {reason}"));
+            }
+            notes.join("  ·  ")
+        });
+        let notes = match notes.as_deref() {
+            Some(notes) => notes,
+            None => &self.error,
+        };
         let facts = view.label(cx, ids!(record_facts));
         facts.set_visible(cx, !notes.is_empty());
-        facts.set_text(cx, &notes);
+        facts.set_text(cx, notes);
         view.label(cx, ids!(tree_count))
             .set_text(cx, &format!("{} visible entries", self.rows.len()));
         view.label(cx, ids!(search_status)).set_text(
@@ -481,13 +500,18 @@ impl InvestigationPanel {
                 "Search expands matching paths through the record"
             },
         );
+    }
+
+    fn sync_comparison_visibility(&mut self, cx: &mut Cx) {
+        let view = &self.view;
         let pinned = self.pinned_record.as_ref();
         let current = self.record.as_ref();
         if let Some(pin) = pinned {
-            let now = current.map_or_else(
-                || state_message(self.state, &self.error).to_owned(),
-                identity_string,
-            );
+            let identity_now = current.map(identity_string);
+            let now = match identity_now.as_deref() {
+                Some(now) => now,
+                None => state_message(self.state, &self.error),
+            };
             let identity = format!(
                 "Pinned observation: {} · Current observation: {now}",
                 identity_string(pin)
@@ -515,24 +539,28 @@ impl InvestigationPanel {
         ] {
             view.widget(cx, id).set_visible(cx, differing);
         }
-        let comparison = match (pinned, current) {
-            (None, _) => "Pin a resource to compare".to_owned(),
+    }
+
+    fn sync_comparison_summary(&mut self, cx: &mut Cx) {
+        let view = &self.view;
+        let pinned = self.pinned_record.as_ref();
+        let current = self.record.as_ref();
+        let comparison: String = match (pinned, current) {
+            (None, _) => "Pin a resource to compare".into(),
             (Some(_), None) => format!(
                 "Current observation unavailable: {}",
                 state_message(self.state, &self.error)
             ),
             (Some(pin), Some(now)) if same_identity(pin, now) => {
-                "Same resource selected · choose another in Inventory".to_owned()
+                "Same resource selected · choose another in Inventory".into()
             }
             (Some(pin), Some(_)) if pin.value.is_none() => {
-                "Pinned record value exceeds the 256 KiB comparison limit".to_owned()
+                "Pinned record value exceeds the 256 KiB comparison limit".into()
             }
             (Some(_), Some(now)) if now.value.is_none() => {
-                "Current record value exceeds the 256 KiB comparison limit".to_owned()
+                "Current record value exceeds the 256 KiB comparison limit".into()
             }
-            (Some(_), Some(_)) if !self.comparison_complete => {
-                COMPARISON_INCOMPLETE_MESSAGE.to_owned()
-            }
+            (Some(_), Some(_)) if !self.comparison_complete => COMPARISON_INCOMPLETE_MESSAGE.into(),
             (Some(_), Some(_)) => {
                 let added = self
                     .differences
@@ -550,7 +578,7 @@ impl InvestigationPanel {
                     .filter(|diff| diff.kind == DiffKind::Changed)
                     .count();
                 if self.differences.is_empty() {
-                    "No field differences · 0 added · 0 removed · 0 changed".to_owned()
+                    "No field differences · 0 added · 0 removed · 0 changed".into()
                 } else {
                     format!(
                         "Field differences · {added} added · {removed} removed · {changed} changed"
@@ -560,6 +588,13 @@ impl InvestigationPanel {
         };
         view.label(cx, ids!(comparison_summary))
             .set_text(cx, &comparison);
+    }
+
+    fn sync_difference_labels(&mut self, cx: &mut Cx) {
+        let view = &self.view;
+        let pinned = self.pinned_record.as_ref();
+        let current = self.record.as_ref();
+        let difference = self.differences.get(self.difference_index);
         let counts = match (pinned, current) {
             (Some(pin), Some(now))
                 if self.comparison_complete
@@ -587,10 +622,13 @@ impl InvestigationPanel {
                 DiffKind::Removed => "Removed",
                 DiffKind::Changed => "Changed",
             };
-            let display = current.or(pinned).map_or_else(
-                || diff.path.clone(),
-                |record| record.display_path(&diff.path),
-            );
+            let display = current
+                .or(pinned)
+                .map(|record| record.display_path(&diff.path));
+            let display = match display.as_deref() {
+                Some(path) => path,
+                None => &diff.path,
+            };
             let position = format!(
                 "{kind} · {display} · {} / {}",
                 self.difference_index.saturating_add(1),
@@ -602,7 +640,10 @@ impl InvestigationPanel {
             view.label(cx, ids!(comparison_after))
                 .set_text(cx, &format!("B · Current value: {}", diff.after));
         }
+    }
 
+    fn sync_selection_labels(&mut self, cx: &mut Cx) {
+        let view = &self.view;
         let selected = self.record.as_ref().and_then(|record| {
             record.value_at(&self.selected_path).map(|value| {
                 (
@@ -615,13 +656,12 @@ impl InvestigationPanel {
         if let Some((display, (kind, _preview, _child_count), formatted)) = selected {
             view.label(cx, ids!(selected_path)).set_text(cx, &display);
             view.label(cx, ids!(selected_type)).set_text(cx, kind);
-            let mut text = formatted.unwrap_or_default();
+            let Some(mut text) = formatted else {
+                view.label(cx, ids!(selected_value)).set_text(cx, "");
+                return;
+            };
             if text.len() > MAX_DETAIL_TEXT_BYTES {
-                let mut boundary = MAX_DETAIL_TEXT_BYTES;
-                while !text.is_char_boundary(boundary) {
-                    boundary = boundary.saturating_sub(1);
-                }
-                text.truncate(boundary);
+                text.truncate(text.floor_char_boundary(MAX_DETAIL_TEXT_BYTES));
                 text.push_str("\n\n… preview limited to 96 KiB · Copy value copies the full value");
             }
             view.label(cx, ids!(selected_value)).set_text(cx, &text);

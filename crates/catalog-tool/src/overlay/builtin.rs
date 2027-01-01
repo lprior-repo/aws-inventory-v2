@@ -122,7 +122,7 @@ pub(super) fn reviewed_routing(
 fn member_tag_endpoint(
     input: &str,
     output: &str,
-    fields: Option<(&str, &str)>,
+    fields: &Option<(&str, &str)>,
     parents: &[(&str, &str)],
 ) -> Result<TagEndpoint, NameError> {
     let inner_parents = parents

@@ -36,10 +36,10 @@ fn refuse_ungated(
 
 #[must_use]
 pub fn supports(catalog: Catalog<'_>, service: &str, operation: &str) -> bool {
-    declared(catalog, service, operation).unwrap_or(false)
+    matches!(declared(&catalog, service, operation), Ok(true))
 }
 
-fn declared(catalog: Catalog<'_>, service: &str, operation: &str) -> Result<bool, CatalogError> {
+fn declared(catalog: &Catalog<'_>, service: &str, operation: &str) -> Result<bool, CatalogError> {
     let Some(present_service) = catalog.service(service)? else {
         return Ok(false);
     };
@@ -66,7 +66,7 @@ pub async fn invoke(
     let signing_name = call.signing_name.ok_or_else(|| WireError::SigningName {
         service: call.service.name.clone(),
     })?;
-    dispatch(call, context, input, signing_name).await
+    dispatch(&call, context, input, signing_name).await
 }
 
 pub async fn invoke_at(
@@ -79,21 +79,21 @@ pub async fn invoke_at(
 ) -> Result<Page, SdkServiceError> {
     let call = services.call(service, operation).map_err(unsupported)?;
     refuse_ungated(services, service, operation, &call)?;
-    dispatch(call, context, input, signing_name).await
+    dispatch(&call, context, input, signing_name).await
 }
 
 async fn dispatch(
-    call: Call<'_>,
+    call: &Call<'_>,
     context: &Context,
     input: Value,
     signing_name: &str,
 ) -> Result<Page, SdkServiceError> {
     let clock = context.signing_clock();
-    let mut response = attempt(&call, context, &input, signing_name).await?;
+    let mut response = attempt(call, context, &input, signing_name).await?;
     if matches!(response.status(), 400 | 401 | 403) && context.signing_clock() != clock {
-        response = attempt(&call, context, &input, signing_name).await?;
+        response = attempt(call, context, &input, signing_name).await?;
     }
-    finish(&call, context, response)
+    finish(call, context, response)
 }
 
 async fn attempt(

@@ -216,37 +216,37 @@ pub struct RouteTableFields {
 impl RouteTableFields {
     pub fn resolve(catalog: Catalog<'_>) -> Result<Self, RouteFactReason> {
         Ok(Self {
-            route_table_id: field(catalog, "RouteTableId")?,
-            vpc_id: field(catalog, "VpcId")?,
-            associations: field(catalog, "Associations")?,
-            routes: field(catalog, "Routes")?,
-            subnet_id: field(catalog, "SubnetId")?,
-            association_id: field(catalog, "RouteTableAssociationId")?,
-            association_state: field(catalog, "AssociationState")?,
-            state: field(catalog, "State")?,
-            main: field(catalog, "Main")?,
+            route_table_id: field(&catalog, "RouteTableId")?,
+            vpc_id: field(&catalog, "VpcId")?,
+            associations: field(&catalog, "Associations")?,
+            routes: field(&catalog, "Routes")?,
+            subnet_id: field(&catalog, "SubnetId")?,
+            association_id: field(&catalog, "RouteTableAssociationId")?,
+            association_state: field(&catalog, "AssociationState")?,
+            state: field(&catalog, "State")?,
+            main: field(&catalog, "Main")?,
             destination: [
-                field(catalog, "DestinationCidrBlock")?,
-                field(catalog, "DestinationIpv6CidrBlock")?,
-                field(catalog, "DestinationPrefixListId")?,
+                field(&catalog, "DestinationCidrBlock")?,
+                field(&catalog, "DestinationIpv6CidrBlock")?,
+                field(&catalog, "DestinationPrefixListId")?,
             ],
             target: [
-                target_field(catalog, "GatewayId", "gateway")?,
-                target_field(catalog, "NatGatewayId", "nat-gateway")?,
-                target_field(catalog, "NetworkInterfaceId", "network-interface")?,
-                target_field(catalog, "TransitGatewayId", "transit-gateway")?,
-                target_field(catalog, "VpcPeeringConnectionId", "vpc-peering-connection")?,
-                target_field(catalog, "CarrierGatewayId", "carrier-gateway")?,
-                target_field(catalog, "LocalGatewayId", "local-gateway")?,
-                target_field(catalog, "InstanceId", "instance")?,
+                target_field(&catalog, "GatewayId", "gateway")?,
+                target_field(&catalog, "NatGatewayId", "nat-gateway")?,
+                target_field(&catalog, "NetworkInterfaceId", "network-interface")?,
+                target_field(&catalog, "TransitGatewayId", "transit-gateway")?,
+                target_field(&catalog, "VpcPeeringConnectionId", "vpc-peering-connection")?,
+                target_field(&catalog, "CarrierGatewayId", "carrier-gateway")?,
+                target_field(&catalog, "LocalGatewayId", "local-gateway")?,
+                target_field(&catalog, "InstanceId", "instance")?,
                 target_field(
-                    catalog,
+                    &catalog,
                     "EgressOnlyInternetGatewayId",
                     "egress-only-internet-gateway",
                 )?,
-                target_field(catalog, "CoreNetworkArn", "core-network")?,
-                target_field(catalog, "OdbNetworkArn", "odb-network")?,
-                target_field(catalog, "IpAddress", "ip-address")?,
+                target_field(&catalog, "CoreNetworkArn", "core-network")?,
+                target_field(&catalog, "OdbNetworkArn", "odb-network")?,
+                target_field(&catalog, "IpAddress", "ip-address")?,
             ],
         })
     }
@@ -309,7 +309,7 @@ impl RouteTableFields {
         let mut route_rows = Vec::new();
         if let Some(present_associations) = associations {
             parse_associations(
-                self,
+                &self,
                 present_associations,
                 row_budget,
                 &mut main_association,
@@ -608,7 +608,7 @@ fn list<'a>(
 }
 
 fn validate_non_authoritative_association(
-    evidence: RouteAssociationItemEvidence<'_>,
+    evidence: &RouteAssociationItemEvidence<'_>,
 ) -> Result<(), RouteFactReason> {
     if let RouteBoolEvidence::Malformed = evidence.main {
         return Err(RouteFactReason::MalformedRecord);
@@ -639,7 +639,7 @@ fn validate_non_authoritative_association(
     Ok(())
 }
 fn parse_associations<'a>(
-    fields: RouteTableFields,
+    fields: &RouteTableFields,
     items: inventory_core::record::ListRef<'a>,
     row_budget: &mut usize,
     main: &mut MainAssociation,
@@ -654,8 +654,8 @@ fn parse_associations<'a>(
         let ValueRef::Map(map_item) = item.map_err(record_error)? else {
             return Err(RouteFactReason::UnexpectedFieldType);
         };
-        let evidence = RouteAssociationItemEvidence::extract(fields, map_item);
-        validate_non_authoritative_association(evidence)?;
+        let evidence = RouteAssociationItemEvidence::extract(*fields, map_item);
+        validate_non_authoritative_association(&evidence)?;
         match evidence.main_association()? {
             Some(MainAssociation::Main) => {
                 if *main == MainAssociation::Main {
@@ -715,14 +715,14 @@ fn parse_routes<'a>(
 }
 
 fn target_field(
-    catalog: Catalog<'_>,
+    catalog: &Catalog<'_>,
     name: &'static str,
     kind: &'static str,
 ) -> Result<Option<(FieldId, &'static str)>, RouteFactReason> {
     field(catalog, name).map(|field| field.map(|id| (id, kind)))
 }
 
-fn field(catalog: Catalog<'_>, name: &'static str) -> Result<Option<FieldId>, RouteFactReason> {
+fn field(catalog: &Catalog<'_>, name: &'static str) -> Result<Option<FieldId>, RouteFactReason> {
     catalog
         .field_id(name)
         .map_err(|_| RouteFactReason::CatalogFieldUnavailable)

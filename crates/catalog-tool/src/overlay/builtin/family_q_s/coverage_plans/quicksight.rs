@@ -89,21 +89,21 @@ fn list_operations(service: &mut ServiceOverlay) -> Result<(), NameError> {
     ]
     .into_iter()
     .try_for_each(|(operation, items, field, account_id, token)| {
-        let mut plan = arn(items, field, Some((token, token)))?;
+        let mut plan = arn(items, field, &Some((token, token)))?;
         account(&mut plan, account_id)?;
         put(service, operation, plan)
     })
 }
 
 fn groups(service: &mut ServiceOverlay) -> Result<(), NameError> {
-    let mut plan = arn("GroupList", "Arn", Some(("NextToken", "NextToken")))?;
+    let mut plan = arn("GroupList", "Arn", &Some(("NextToken", "NextToken")))?;
     parent(&mut plan, "Namespace", "ListNamespaces", "Name")?;
     account(&mut plan, "AwsAccountId")?;
     put(service, "ListGroups", plan)
 }
 
 fn schedules(service: &mut ServiceOverlay) -> Result<(), NameError> {
-    let mut plan = qualified("RefreshSchedules", &["DataSetId"], &["ScheduleId"], None)?;
+    let mut plan = qualified("RefreshSchedules", &["DataSetId"], &["ScheduleId"], &None)?;
     parent(&mut plan, "DataSetId", "ListDataSets", "DataSetId")?;
     account(&mut plan, "AwsAccountId")?;
     put(service, "ListRefreshSchedules", plan)

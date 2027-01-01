@@ -76,13 +76,13 @@ fn parent_valid(state: &TagContext<'_, '_>, parent: &TagEndpointParent) -> bool 
         .resolve_path(state.name, "input", input)
         .ok()
         .flatten();
-    if !text(target) {
+    if !text(&target) {
         return false;
     }
     match &parent.request {
         TagEndpointRequest::None | TagEndpointRequest::Owner { .. } => true,
         TagEndpointRequest::Context { parent: path, .. } => text(
-            state
+            &state
                 .model
                 .resolve_path(parent.operation.as_str(), "input", path.as_str())
                 .ok()
@@ -94,8 +94,8 @@ fn parent_valid(state: &TagContext<'_, '_>, parent: &TagEndpointParent) -> bool 
             state.overlays.get(parent.operation.as_str()),
             state.vocabulary,
         )
-        .and_then(|item| paths::resolve_selected(state.model, item, path.as_str()))
-        .is_some_and(|source| text(Some(source))),
+        .and_then(|item| paths::resolve_selected(state.model, &item, path.as_str()))
+        .is_some_and(|source| text(&Some(source))),
     }
 }
 
@@ -108,7 +108,7 @@ fn request_input(request: &TagEndpointRequest) -> Option<&str> {
     }
 }
 
-fn text(target: Option<ShapeRef<'_>>) -> bool {
+fn text(target: &Option<ShapeRef<'_>>) -> bool {
     target
         .is_some_and(|item_target| matches!(shape_type(item_target.value), Some("string" | "enum")))
 }

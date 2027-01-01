@@ -2,10 +2,10 @@ service_policy! { "controltower";
     calls part_0 [
         key_listing("ListControlOperations", "controlOperations", "operationIdentifier", "nextToken")?,
         ("ListEnabledBaselines", project!(
-                super::regional_arn("enabledBaselines", "arn", NEXT_TOKEN)?, ["arn"],
+                super::regional_arn("enabledBaselines", "arn", &NEXT_TOKEN)?, ["arn"],
                 fixed: fixed_flag("includeChildren", true)?)),
         ("ListEnabledControls", project!(
-                super::regional_arn("enabledControls", "arn", NEXT_TOKEN)?, ["arn"],
+                super::regional_arn("enabledControls", "arn", &NEXT_TOKEN)?, ["arn"],
                 fixed: fixed_flag("includeChildren", true)?)),
         key_listing("ListLandingZoneOperations", "landingZoneOperations", "operationIdentifier", "nextToken")?,
         arn_listing("ListLandingZones", "landingZones", "arn", "nextToken")?,

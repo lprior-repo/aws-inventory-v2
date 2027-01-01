@@ -3,7 +3,7 @@ use super::super::RuntimeCatalogError;
 use crate::catalog::Service;
 
 pub(super) fn validate(
-    service: Service<'_>,
+    service: &Service<'_>,
     protocol: RuntimeProtocol,
 ) -> Result<(), RuntimeCatalogError> {
     let expected = match protocol {

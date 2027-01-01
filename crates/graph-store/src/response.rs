@@ -43,10 +43,13 @@ pub(crate) fn edges(value: &Value, limit: usize) -> Result<Vec<EdgeRow>, GraphEr
 }
 
 pub(crate) fn fields(value: &Value, count: usize) -> Result<&[Value], GraphError> {
-    match value {
-        Value::Array(fields) if fields.len() == count => Ok(fields),
-        _ => Err(GraphError::Response),
+    let Value::Array(fields) = value else {
+        return Err(GraphError::Response);
+    };
+    if fields.len() != count {
+        return Err(GraphError::Response);
     }
+    Ok(fields)
 }
 
 fn node(fields: &[Value]) -> Result<NodeKey, GraphError> {
@@ -76,14 +79,17 @@ pub(crate) fn replacement_owner(value: &Value, owner: &NodeKey) -> Result<usize,
     let rows = rows(value, 1)?;
     let row = rows.first().ok_or(GraphError::MissingOwner)?;
     let digest = crate::encoding::digest(owner)?;
-    match row {
-        Value::Array(fields) if fields.len() == 1 => {
+    let Value::Array(fields) = row else {
+        return Err(GraphError::Response);
+    };
+    match fields.len() {
+        1 => {
             if text(fields.first())? != digest {
                 return Err(GraphError::Response);
             }
             Ok(0)
         }
-        Value::Array(fields) if fields.len() == 3 => {
+        3 => {
             if text(fields.first())? != digest {
                 return Err(GraphError::Response);
             }

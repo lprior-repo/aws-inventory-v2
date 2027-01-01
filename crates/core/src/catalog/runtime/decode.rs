@@ -97,7 +97,7 @@ impl<'a> Extension<'a> {
             None => return Err(RuntimeCatalogError::MissingExtension),
         };
         let fields = FieldPositions::read(extension)?;
-        let version = integer_value(fields.value(extension, 1)?)?;
+        let version = integer_value(&fields.value(extension, 1)?)?;
         validate_version(version)?;
         let section = |id| list_value(fields.value(extension, id)?);
         Ok(Self {
@@ -134,7 +134,7 @@ fn decode<'a>(
             let fields = metadata::only_fields(extension.map, &[1, 2, 3, 4, 5, 6, 7]);
             Ok((relations, coverage, fields))
         });
-        let services = services::Services::open(*catalog);
+        let services = services::Services::open(catalog);
         (services, schemas(), metadata(), inputs(), models())
     });
     let resolved_services = services?;
@@ -235,7 +235,7 @@ pub(super) fn list_value(value: ValueRef<'_>) -> Result<ListRef<'_>, RuntimeCata
     value.as_list().ok_or(RuntimeCatalogError::Capability)
 }
 
-pub(super) fn integer_value(value: ValueRef<'_>) -> Result<i64, RuntimeCatalogError> {
+pub(super) fn integer_value(value: &ValueRef<'_>) -> Result<i64, RuntimeCatalogError> {
     value.as_int().ok_or(RuntimeCatalogError::Capability)
 }
 
@@ -246,7 +246,15 @@ pub(super) fn text_value(value: ValueRef<'_>) -> Result<String, RuntimeCatalogEr
         {
             Ok(text_value_2.to_owned())
         }
-        _ => Err(RuntimeCatalogError::Capability),
+        ValueRef::Null
+        | ValueRef::Bool(_)
+        | ValueRef::Int(_)
+        | ValueRef::Float(_)
+        | ValueRef::Text(_)
+        | ValueRef::Bytes(_)
+        | ValueRef::Time(_)
+        | ValueRef::List(_)
+        | ValueRef::Map(_) => Err(RuntimeCatalogError::Capability),
     }
 }
 

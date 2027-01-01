@@ -162,7 +162,7 @@ impl<'key> FinanceAttributionReport<'key> {
         fx: FxRate<'_>,
     ) -> Result<FinanceAttributionReport<'line>, FinanceAttributionReportError> {
         let mut report = Self::from_coverage(coverage)?;
-        report.annualization = Some(annualize_observed_coverage(coverage, window, fx)?);
+        report.annualization = Some(annualize_observed_coverage(coverage, &window, &fx)?);
         Ok(report)
     }
 
@@ -205,9 +205,9 @@ impl<'key> FinanceAttributionReport<'key> {
                 return Err(inconsistent_source());
             }
             keys.push(FinanceAttributionKey::from_compute_total(
-                total.key(),
+                &total.key(),
                 total.product(),
-                source_total,
+                &source_total,
             ));
         }
         let compute_totals = compute_currency_totals(&keys, complete_graph)?;
@@ -292,8 +292,8 @@ impl<'key> FinanceAttributionReport<'key> {
 
 fn annualize_observed_coverage<'source, 'rows, 'line>(
     coverage: &AttributionCoverage<'source, 'rows, 'line>,
-    window: ObservationWindow<'line>,
-    fx: FxRate<'_>,
+    window: &ObservationWindow<'line>,
+    fx: &FxRate<'_>,
 ) -> Result<Annualization<'line>, FinanceAttributionReportError> {
     let Some(months) = window.months() else {
         return Ok(Annualization::Unavailable(
@@ -333,11 +333,11 @@ fn annualize_observed_coverage<'source, 'rows, 'line>(
     }
     let trend = aggregate_trend(bill, &periods, &SourceCoverage::new(&evidence))
         .map_err(|_| report_error(FinanceAttributionReportErrorKind::ObservedTrend))?;
-    Ok(trend.annualize(&window, &fx))
+    Ok(trend.annualize(window, fx))
 }
 
 fn observed_periods<'a>(
-    window: ObservationWindow<'a>,
+    window: &ObservationWindow<'a>,
     months: u8,
 ) -> Result<Vec<BillingPeriod<'a>>, FinanceAttributionReportError> {
     let mut periods = reserved(usize::from(months))?;
@@ -372,9 +372,9 @@ fn observed_periods<'a>(
 
 impl<'a> FinanceAttributionKey<'a> {
     fn from_compute_total(
-        key: ComputeSpendKey<'a>,
+        key: &ComputeSpendKey<'a>,
         product: ComputeProduct,
-        total: FinanceComputeTotal,
+        total: &FinanceComputeTotal,
     ) -> Self {
         let period = key.period();
         Self {
@@ -452,8 +452,7 @@ fn exact_compute_source_amounts<T>(
     exact_compute_total(
         currency,
         complete_graph,
-        matched_lines,
-        unresolved_lines,
+        (matched_lines, unresolved_lines),
         partition(true),
         partition(false),
     )
@@ -462,8 +461,7 @@ fn exact_compute_source_amounts<T>(
 fn exact_compute_total(
     currency: [u8; 3],
     complete_graph: bool,
-    matched_lines: usize,
-    unresolved_lines: usize,
+    (matched_lines, unresolved_lines): (usize, usize),
     matched: impl Iterator<Item = i128>,
     unresolved: impl Iterator<Item = i128>,
 ) -> Result<FinanceComputeTotal, FinanceAttributionReportError> {
@@ -624,8 +622,7 @@ fn merge_compute_currency(
     exact_compute_total(
         first.currency,
         complete_graph,
-        matched_lines,
-        unresolved_lines,
+        (matched_lines, unresolved_lines),
         group.iter().map(|key| key.matched),
         group.iter().map(|key| key.unresolved),
     )

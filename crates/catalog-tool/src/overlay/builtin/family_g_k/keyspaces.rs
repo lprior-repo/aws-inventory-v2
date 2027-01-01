@@ -19,7 +19,7 @@ reviewed_service! {
                 "system_multiregion_info",
             ]
             .into_iter()
-            .map(str::to_owned)
+            .map(String::from)
             .collect(),
         });
         let approved = vec![

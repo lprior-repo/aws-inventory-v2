@@ -150,7 +150,7 @@ fn access_policies() -> Result<OperationOverlay, NameError> {
             IdentityField::Request(MemberPath::new("resourceId")?),
             IdentityField::Selected(MemberPath::new("id")?),
         ]),
-        policy::NEXT_LOWER,
+        &policy::NEXT_LOWER,
         &[
             "id",
             "permission",
@@ -234,7 +234,7 @@ fn datasets() -> Result<OperationOverlay, NameError> {
     let mut value = policy::listing(
         "datasetSummaries",
         policy::arn("arn")?,
-        policy::NEXT_LOWER,
+        &policy::NEXT_LOWER,
         &["arn", "id", "sourceType"],
     )?;
     value.class = Some(OverlayClass::Expand);

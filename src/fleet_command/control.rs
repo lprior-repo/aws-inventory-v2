@@ -5,7 +5,9 @@ use std::{path::Path, process::ExitCode, time::Duration};
 use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
 
-use crate::cli::{FleetCommand, FleetEndpointArgs, FleetSocketArgs};
+use crate::cli::{
+    FleetCommand, FleetEndpointArgs, FleetReportArgs, FleetSocketArgs, FleetSubmitArgs,
+};
 
 pub(super) async fn run(command: FleetCommand) -> Result<ExitCode> {
     let cancel = CancellationToken::new();
@@ -18,36 +20,7 @@ async fn execute(command: FleetCommand, cancel: &CancellationToken) -> Result<Ex
             AuthToken::create_file(&output)?;
             crate::command_output::write_report(&serde_json::json!({"created":output}))?;
         }
-        FleetCommand::Submit(options) => {
-            let client = client(&options.connection)?;
-            let key = options
-                .idempotency_key
-                .as_deref()
-                .map(Id::parse)
-                .transpose()?
-                .unwrap_or_default();
-            eprintln!("fleet submit idempotency key: {key}");
-            let response = client
-                .request(
-                    &Request::Submit {
-                        idempotency_key: key,
-                        label: options.label,
-                    },
-                    cancel,
-                )
-                .await?;
-            if let Some(seconds) = options.wait_seconds {
-                let Response::Submitted { job, .. } = response else {
-                    anyhow::bail!("unexpected submit response");
-                };
-                let inner_job = client
-                    .wait(&job.id, Duration::from_secs(seconds), cancel)
-                    .await?;
-                crate::command_output::write_report(&inner_job)?;
-                return Ok(state_code(inner_job.state));
-            }
-            crate::command_output::write_report(&response)?;
-        }
+        FleetCommand::Submit(options) => return submit(options, cancel).await,
         FleetCommand::Status(options) => {
             let request = match options.job {
                 Some(id) => Request::Job {
@@ -88,22 +61,59 @@ async fn execute(command: FleetCommand, cancel: &CancellationToken) -> Result<Ex
             };
             request_json(&client(&options.connection)?, request, cancel).await?;
         }
-        FleetCommand::Report(options) => {
-            let id = Id::parse(&options.job.job)?;
-            let (bytes, hash) = publish_report(
-                &client(&options.job.connection)?,
-                &id,
-                &options.output,
-                cancel,
-            )
-            .await?;
-            crate::command_output::write_report(
-                &serde_json::json!({"job":id,"output":options.output,"bytes":bytes,"sha256":hash}),
-            )?;
-        }
-        _ => anyhow::bail!("unexpected local-control command"),
+        FleetCommand::Report(options) => report(options, cancel).await?,
+        FleetCommand::Plan(_)
+        | FleetCommand::Validate(_)
+        | FleetCommand::Run(_)
+        | FleetCommand::E2e(_)
+        | FleetCommand::Daemon(_) => anyhow::bail!("unexpected local-control command"),
     }
     Ok(ExitCode::SUCCESS)
+}
+
+async fn submit(options: FleetSubmitArgs, cancel: &CancellationToken) -> Result<ExitCode> {
+    let client = client(&options.connection)?;
+    let key = match options.idempotency_key.as_deref() {
+        Some(value) => Id::parse(value)?,
+        None => Id::default(),
+    };
+    eprintln!("fleet submit idempotency key: {key}");
+    let response = client
+        .request(
+            &Request::Submit {
+                idempotency_key: key,
+                label: options.label,
+            },
+            cancel,
+        )
+        .await?;
+    if let Some(seconds) = options.wait_seconds {
+        let Response::Submitted { job, .. } = response else {
+            anyhow::bail!("unexpected submit response");
+        };
+        let inner_job = client
+            .wait(&job.id, Duration::from_secs(seconds), cancel)
+            .await?;
+        crate::command_output::write_report(&inner_job)?;
+        return Ok(state_code(inner_job.state));
+    }
+    crate::command_output::write_report(&response)?;
+    Ok(ExitCode::SUCCESS)
+}
+
+async fn report(options: FleetReportArgs, cancel: &CancellationToken) -> Result<()> {
+    let id = Id::parse(&options.job.job)?;
+    let (bytes, hash) = publish_report(
+        &client(&options.job.connection)?,
+        &id,
+        &options.output,
+        cancel,
+    )
+    .await?;
+    crate::command_output::write_report(
+        &serde_json::json!({"job":id,"output":options.output,"bytes":bytes,"sha256":hash}),
+    )?;
+    Ok(())
 }
 
 async fn request_json(client: &Client, request: Request, cancel: &CancellationToken) -> Result<()> {

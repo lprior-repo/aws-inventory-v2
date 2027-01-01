@@ -11,7 +11,10 @@ impl<'a> EndpointEvidenceSet<'a> {
     ) -> Option<impl Iterator<Item = &'a Observation> + Clone + 'query> {
         let authority = self.native_authority.as_ref()?;
         if !operation_scopes_complete(
-            authority, self, account, region, service, operation, sweep_id,
+            authority,
+            self,
+            &(account, region, service, operation),
+            sweep_id,
         ) {
             return None;
         }
@@ -25,8 +28,8 @@ impl<'a> EndpointEvidenceSet<'a> {
                         .and_then(|index| authority.scopes.get(index))?;
                     let identity = super::super::s06::persisted_root_operation_identity(scope.key)?;
                     if !super::super::s06::root_operation_identity_matches(
-                        identity,
-                        (account, region, service, operation),
+                        &identity,
+                        &(account, region, service, operation),
                     ) {
                         return None;
                     }
@@ -38,7 +41,7 @@ impl<'a> EndpointEvidenceSet<'a> {
                         && member.evidence.observed_sweep == latest.sweep_id
                         && entry.observation.key().account.as_str() == account
                         && entry.observation.key().region.as_str() == region
-                        && self.native_member_index(entry.endpoint()) == Some(member.resource))
+                        && self.native_member_index(&entry.endpoint()) == Some(member.resource))
                     .then_some(entry.observation)
                 }),
         )
@@ -56,7 +59,10 @@ impl<'a> EndpointEvidenceSet<'a> {
             return false;
         };
         operation_scopes_complete(
-            authority, self, account, region, service, operation, sweep_id,
+            authority,
+            self,
+            &(account, region, service, operation),
+            sweep_id,
         )
     }
 }
@@ -64,21 +70,13 @@ impl<'a> EndpointEvidenceSet<'a> {
 fn operation_scopes_complete(
     authority: &super::super::s06::AuthoritySnapshot<'_>,
     evidence: &EndpointEvidenceSet<'_>,
-    account: &str,
-    region: &str,
-    service: &str,
-    operation: &str,
+    operation_key: &(&str, &str, &str, &str),
     sweep_id: &str,
 ) -> bool {
     let mut found = false;
     for (ordinal, scope) in authority.scopes.iter().enumerate() {
         if !super::super::s06::persisted_root_operation_identity(scope.key).is_some_and(
-            |identity| {
-                super::super::s06::root_operation_identity_matches(
-                    identity,
-                    (account, region, service, operation),
-                )
-            },
+            |identity| super::super::s06::root_operation_identity_matches(&identity, operation_key),
         ) {
             continue;
         }
@@ -93,10 +91,8 @@ fn operation_scopes_complete(
             authority,
             evidence,
             scope_index,
-            latest,
-            sweep_id,
-            account,
-            region,
+            &(latest, sweep_id),
+            &(operation_key.0, operation_key.1),
         ) {
             return false;
         }
@@ -108,10 +104,8 @@ fn operation_scope_members_complete(
     authority: &super::super::s06::AuthoritySnapshot<'_>,
     evidence: &EndpointEvidenceSet<'_>,
     scope: u32,
-    latest: &super::super::s06::SweepOutcome<'_>,
-    sweep_id: &str,
-    account: &str,
-    region: &str,
+    &(latest, sweep_id): &(&super::super::s06::SweepOutcome<'_>, &str),
+    &(account, region): &(&str, &str),
 ) -> bool {
     operation_sweep_is_complete(latest, sweep_id)
         && authority
@@ -154,5 +148,5 @@ fn operation_member_is_current(
         && member.evidence.missing_complete == 0
         && entry.observation.key().account.as_str() == account
         && entry.observation.key().region.as_str() == region
-        && evidence.native_member_index(entry.endpoint()) == Some(member.resource)
+        && evidence.native_member_index(&entry.endpoint()) == Some(member.resource)
 }

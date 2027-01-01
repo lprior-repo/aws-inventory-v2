@@ -7,7 +7,7 @@ reviewed_service! {
             policy::scoped_listing(
                 "InvoiceUnits",
                 policy::arn("InvoiceUnitArn")?,
-                policy::NEXT,
+                &policy::NEXT,
                 crate::overlay::Scope::Account,
                 &["InvoiceUnitArn"],
             )?,
@@ -17,7 +17,7 @@ reviewed_service! {
             policy::scoped_listing(
                 "ProcurementPortalPreferences",
                 policy::arn("ProcurementPortalPreferenceArn")?,
-                policy::NEXT,
+                &policy::NEXT,
                 crate::overlay::Scope::Account,
                 &["ProcurementPortalPreferenceArn", "AwsAccountId", "Selector"],
             )?,

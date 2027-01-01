@@ -241,8 +241,14 @@ async fn run(graph: &FalkorDb) -> BenchResult {
     Ok(())
 }
 
-#[tokio::main(flavor = "current_thread")]
-async fn main() -> BenchResult {
+fn main() -> BenchResult {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(execute_example())
+}
+
+async fn execute_example() -> BenchResult {
     let endpoint = std::env::args()
         .nth(1)
         .ok_or("pass an explicit loopback FalkorDB URL")?;

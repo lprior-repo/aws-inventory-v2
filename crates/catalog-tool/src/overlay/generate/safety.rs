@@ -83,7 +83,7 @@ fn step<'a>(
     let result = model
         .shape(id)
         .ok_or_else(|| "output: unresolved shape".to_owned())
-        .and_then(|shape| inspect(shape, pending, visited));
+        .and_then(|shape| inspect(&shape, pending, visited));
     match result {
         Ok(()) => ControlFlow::Continue(()),
         Err(reason) => ControlFlow::Break(Err(reason)),
@@ -91,7 +91,7 @@ fn step<'a>(
 }
 
 fn inspect<'a>(
-    shape: ShapeRef<'a>,
+    shape: &ShapeRef<'a>,
     pending: &mut BTreeSet<&'a str>,
     visited: &BTreeSet<&str>,
 ) -> Result<(), String> {

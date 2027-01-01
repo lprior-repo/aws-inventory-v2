@@ -1,6 +1,6 @@
 service_policy! { "appmonetization";
     calls plans [
-        ("ListApps", arn_query("apps", "arn", NEXT_TOKEN, &["arn", "appId", "name"])?),
+        ("ListApps", arn_query("apps", "arn", &NEXT_TOKEN, &["arn", "appId", "name"])?),
         ("ListOneTimePrices", project!(
                 read("oneTimePrices", correlated(&["appId"], &["oneTimePriceId"])?, Scope::Region, same_token("nextToken")?)?, [],
                 fixed: fixed_string("scope", "live")?,

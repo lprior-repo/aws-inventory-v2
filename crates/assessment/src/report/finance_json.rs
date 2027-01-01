@@ -799,8 +799,8 @@ fn series_annualization_json(series: &SeriesAnnualization<'_>) -> Value {
     match series {
         SeriesAnnualization::Estimate(estimate) => json!({
             "kind": "estimate",
-            "scope": scope_json(estimate.scope()),
-            "window": window_json(estimate.window()),
+            "scope": scope_json(&estimate.scope()),
+            "window": window_json(&estimate.window()),
             "source_total_scaled_units": estimate.source_total().scaled_units().to_string(),
             "source_currency": String::from_utf8_lossy(&estimate.source_total().currency().code()),
             "annualized_scaled_units": estimate.annualized().scaled_units().to_string(),
@@ -809,18 +809,18 @@ fn series_annualization_json(series: &SeriesAnnualization<'_>) -> Value {
         }),
         SeriesAnnualization::Unavailable { scope, reason } => json!({
             "kind": "unavailable",
-            "scope": scope_json(*scope),
+            "scope": scope_json(scope),
             "reason": series_unavailable(*reason),
         }),
         SeriesAnnualization::Incomparable { scope, reason } => json!({
             "kind": "incomparable",
-            "scope": scope_json(*scope),
+            "scope": scope_json(scope),
             "reason": series_unavailable(*reason),
         }),
     }
 }
 
-fn scope_json(scope: TrendScope<'_>) -> Value {
+fn scope_json(scope: &TrendScope<'_>) -> Value {
     json!({
         "payer_account": scope.payer_account(),
         "usage_account": scope.usage_account(),
@@ -832,7 +832,7 @@ fn scope_json(scope: TrendScope<'_>) -> Value {
     })
 }
 
-fn window_json(window: ObservationWindow<'_>) -> Value {
+fn window_json(window: &ObservationWindow<'_>) -> Value {
     json!({
         "start_year": window.start().year(),
         "start_month": window.start().month(),

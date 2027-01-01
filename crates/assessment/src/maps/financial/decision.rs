@@ -119,7 +119,7 @@ pub(crate) const fn valid_delta(amount: i128, class: FinancialClass) -> Financia
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    match input {
+    match *input {
         AmountInput::Missing => result == Err(AmountError::Missing),
         AmountInput::Invalid => result == Err(AmountError::Invalid),
         AmountInput::Valid(amount) => match class {
@@ -135,17 +135,17 @@ pub(crate) const fn valid_delta(amount: i128, class: FinancialClass) -> Financia
     },
 ))]
 #[cfg_attr(flux, flux::sig(fn(
-    AmountInput[@kind, @amount],
+    &AmountInput[@kind, @amount],
     FinancialClass[@class],
 ) -> Result<
     FinancialDelta[if class == 0 { amount } else { 0 }, if class == 1 { amount } else { 0 }],
     AmountError[if kind == 0 { 0 } else { 1 }],
 >[kind == 2]))]
 pub(crate) const fn classify_amount(
-    input: AmountInput,
+    input: &AmountInput,
     class: FinancialClass,
 ) -> Result<FinancialDelta, AmountError> {
-    let amount = match input {
+    let amount = match *input {
         AmountInput::Missing => return Err(AmountError::Missing),
         AmountInput::Invalid => return Err(AmountError::Invalid),
         AmountInput::Valid(amount) => amount,

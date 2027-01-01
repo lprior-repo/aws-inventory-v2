@@ -167,12 +167,14 @@ pub fn render_standalone_html(
     let mut writer = BoundedHtmlWriter::new();
     write_document(
         &mut writer,
-        presentation,
-        actions,
-        controls,
-        &selected,
-        &identities,
-        branding,
+        HtmlDocument {
+            presentation,
+            actions,
+            controls,
+            selected_findings: &selected,
+            identities: &identities,
+            branding,
+        },
     )?;
     if !external_assets_absent_in(&writer.output) {
         return Err(StandaloneHtmlError::ExternalAssetReference);
@@ -180,15 +182,27 @@ pub fn render_standalone_html(
     Ok(writer.output)
 }
 
+struct HtmlDocument<'a, 'data, 'selection, 'brand> {
+    presentation: &'a ReportPresentation,
+    actions: &'a ActionPlanReport,
+    controls: &'a FilterControls<'data, 'selection>,
+    selected_findings: &'a [u32],
+    identities: &'a [ActionIdentity],
+    branding: &'a Branding<'brand>,
+}
+
 fn write_document(
     writer: &mut BoundedHtmlWriter,
-    presentation: &ReportPresentation,
-    actions: &ActionPlanReport,
-    controls: &FilterControls<'_, '_>,
-    selected_findings: &[u32],
-    identities: &[ActionIdentity],
-    branding: &Branding<'_>,
+    document: HtmlDocument<'_, '_, '_, '_>,
 ) -> Result<(), StandaloneHtmlError> {
+    let HtmlDocument {
+        presentation,
+        actions,
+        controls,
+        selected_findings,
+        identities,
+        branding,
+    } = document;
     append(writer, DOCUMENT_START)?;
     append(writer, EMBEDDED_STYLES)?;
     append(writer, DOCUMENT_HEAD_END)?;
@@ -517,7 +531,7 @@ fn write_action_plan(
     for window in actions.windows() {
         let selected_count = window.actions().iter().try_fold(0usize, |count, entry| {
             let resolved_selected =
-                selected_action_id(entry.finding_id(), identities, selected)?.is_some();
+                selected_action_id(&entry.finding_id(), identities, selected)?.is_some();
             count
                 .checked_add(usize::from(resolved_selected))
                 .ok_or(StandaloneHtmlError::ActionCoverage)
@@ -538,7 +552,7 @@ fn write_action_plan(
         write_day(writer, u64::from(window.end_day()))?;
         append(writer, "</h3><ul>")?;
         for entry in window.actions() {
-            let Some(local_id) = selected_action_id(entry.finding_id(), identities, selected)?
+            let Some(local_id) = selected_action_id(&entry.finding_id(), identities, selected)?
             else {
                 continue;
             };
@@ -565,7 +579,7 @@ fn write_action_plan(
             .iter()
             .try_fold(0usize, |count, action| {
                 let inner_selected =
-                    selected_action_id(action.finding_id(), identities, selected)?.is_some();
+                    selected_action_id(&action.finding_id(), identities, selected)?.is_some();
                 count
                     .checked_add(usize::from(inner_selected))
                     .ok_or(StandaloneHtmlError::ActionCoverage)
@@ -580,7 +594,7 @@ fn write_action_plan(
             "<p data-unprioritized=\"true\">Unprioritized actions requiring scheduling.</p>",
         )?;
         for action in actions.unprioritized() {
-            let Some(local_id) = selected_action_id(action.finding_id(), identities, selected)?
+            let Some(local_id) = selected_action_id(&action.finding_id(), identities, selected)?
             else {
                 continue;
             };
@@ -677,7 +691,7 @@ fn write_filter_controls(
                 }
             }
         }
-        write_control(writer, dimension, options, selection, &visible)?;
+        write_control(writer, dimension, options, &selection, &visible)?;
     }
     append(
         writer,
@@ -689,7 +703,7 @@ fn write_control(
     writer: &mut BoundedHtmlWriter,
     dimension: &str,
     options: &[&str],
-    selection: SelectionState<'_>,
+    selection: &SelectionState<'_>,
     visible: &[bool],
 ) -> Result<(), StandaloneHtmlError> {
     let selected = selection.value().filter(|value| {
@@ -946,14 +960,14 @@ fn report_local_id(
 }
 
 fn selected_action_id(
-    finding_id: StableId,
+    finding_id: &StableId,
     identities: &[ActionIdentity],
     selected: &[u32],
 ) -> Result<Option<u32>, StandaloneHtmlError> {
-    let first = identities.partition_point(|identity| identity.id < finding_id);
+    let first = identities.partition_point(|identity| identity.id < *finding_id);
     if !identities
         .get(first)
-        .is_some_and(|identity| identity.id == finding_id)
+        .is_some_and(|identity| identity.id == *finding_id)
     {
         return Err(StandaloneHtmlError::AmbiguousAction);
     }
@@ -962,7 +976,7 @@ fn selected_action_id(
     let mut count = 0usize;
     while let Some(identity) = identities
         .get(position)
-        .filter(|identity| identity.id == finding_id)
+        .filter(|identity| identity.id == *finding_id)
     {
         if selected.binary_search(&identity.local_id).is_ok() {
             count = count

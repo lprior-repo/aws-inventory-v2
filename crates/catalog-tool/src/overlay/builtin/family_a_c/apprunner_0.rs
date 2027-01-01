@@ -1,19 +1,19 @@
 service_policy! { "apprunner";
     calls plans [
-        ("DescribeAutoScalingConfiguration", arn_expanded("AutoScalingConfiguration", "AutoScalingConfigurationArn", None, &["AutoScalingConfigurationArn"], ("AutoScalingConfigurationArn", "ListAutoScalingConfigurations", "AutoScalingConfigurationArn"))?),
-        ("DescribeObservabilityConfiguration", arn_expanded("ObservabilityConfiguration", "ObservabilityConfigurationArn", None, &["ObservabilityConfigurationArn"], ("ObservabilityConfigurationArn", "ListObservabilityConfigurations", "ObservabilityConfigurationArn"))?),
+        ("DescribeAutoScalingConfiguration", arn_expanded("AutoScalingConfiguration", "AutoScalingConfigurationArn", &None, &["AutoScalingConfigurationArn"], ("AutoScalingConfigurationArn", "ListAutoScalingConfigurations", "AutoScalingConfigurationArn"))?),
+        ("DescribeObservabilityConfiguration", arn_expanded("ObservabilityConfiguration", "ObservabilityConfigurationArn", &None, &["ObservabilityConfigurationArn"], ("ObservabilityConfigurationArn", "ListObservabilityConfigurations", "ObservabilityConfigurationArn"))?),
         ("DescribeService", project!(
-                super::regional_arn("Service", "ServiceArn", None)?, ["ServiceArn"],
+                super::regional_arn("Service", "ServiceArn", &None)?, ["ServiceArn"],
                 exclude: paths(&["Service.SourceConfiguration.CodeRepository.CodeConfiguration.CodeConfigurationValues.BuildCommand", "Service.SourceConfiguration.CodeRepository.CodeConfiguration.CodeConfigurationValues.StartCommand", "Service.SourceConfiguration.CodeRepository.CodeConfiguration.CodeConfigurationValues.RuntimeEnvironmentVariables", "Service.SourceConfiguration.CodeRepository.CodeConfiguration.CodeConfigurationValues.RuntimeEnvironmentSecrets", "Service.SourceConfiguration.ImageRepository.ImageConfiguration.StartCommand", "Service.SourceConfiguration.ImageRepository.ImageConfiguration.RuntimeEnvironmentVariables", "Service.SourceConfiguration.ImageRepository.ImageConfiguration.RuntimeEnvironmentSecrets"])?,
                 expand: from_binding("ServiceArn", "ListServices", "ServiceArn")?)),
-        ("DescribeVpcConnector", arn_expanded("VpcConnector", "VpcConnectorArn", None, &["VpcConnectorArn"], ("VpcConnectorArn", "ListVpcConnectors", "VpcConnectorArn"))?),
-        ("DescribeVpcIngressConnection", arn_expanded("VpcIngressConnection", "VpcIngressConnectionArn", None, &["VpcIngressConnectionArn"], ("VpcIngressConnectionArn", "ListVpcIngressConnections", "VpcIngressConnectionArn"))?),
+        ("DescribeVpcConnector", arn_expanded("VpcConnector", "VpcConnectorArn", &None, &["VpcConnectorArn"], ("VpcConnectorArn", "ListVpcConnectors", "VpcConnectorArn"))?),
+        ("DescribeVpcIngressConnection", arn_expanded("VpcIngressConnection", "VpcIngressConnectionArn", &None, &["VpcIngressConnectionArn"], ("VpcIngressConnectionArn", "ListVpcIngressConnections", "VpcIngressConnectionArn"))?),
         ("ListAutoScalingConfigurations", project!(
-                super::regional_arn("AutoScalingConfigurationSummaryList", "AutoScalingConfigurationArn", NEXT_TOKEN_UPPER)?, ["AutoScalingConfigurationArn"],
+                super::regional_arn("AutoScalingConfigurationSummaryList", "AutoScalingConfigurationArn", &NEXT_TOKEN_UPPER)?, ["AutoScalingConfigurationArn"],
                 fixed: fixed_flag("LatestOnly", false)?)),
         arn_listing("ListConnections", "ConnectionSummaryList", "ConnectionArn", "NextToken")?,
         ("ListObservabilityConfigurations", project!(
-                super::regional_arn("ObservabilityConfigurationSummaryList", "ObservabilityConfigurationArn", NEXT_TOKEN_UPPER)?, ["ObservabilityConfigurationArn"],
+                super::regional_arn("ObservabilityConfigurationSummaryList", "ObservabilityConfigurationArn", &NEXT_TOKEN_UPPER)?, ["ObservabilityConfigurationArn"],
                 fixed: fixed_flag("LatestOnly", false)?)),
         arn_listing("ListServices", "ServiceSummaryList", "ServiceArn", "NextToken")?,
         arn_listing("ListVpcConnectors", "VpcConnectors", "VpcConnectorArn", "NextToken")?,

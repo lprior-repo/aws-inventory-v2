@@ -109,12 +109,17 @@ impl<'a> ValidatedSnapshot<'a> {
         self.directory
             .frames()
             .iter()
-            .filter_map(|frame| self.verified(*frame))
+            .filter_map(|frame| self.verified(frame))
     }
 
-    fn verified(&self, frame: SectionFrame) -> Option<VerifiedSection<'a>> {
-        let bytes = frame_bytes(&frame, self.stream).ok()?;
-        Some(VerifiedSection { frame, bytes })
+    fn verified(&self, frame: &SectionFrame) -> Option<VerifiedSection<'a>> {
+        let Ok(bytes) = frame_bytes(frame, self.stream) else {
+            return None;
+        };
+        Some(VerifiedSection {
+            frame: *frame,
+            bytes,
+        })
     }
 }
 

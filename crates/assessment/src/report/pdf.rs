@@ -412,14 +412,14 @@ fn action_identities(view: &AssessmentView<'_>) -> Result<Vec<ActionIdentity>, P
 }
 
 fn selected_action_id(
-    finding_id: StableId,
+    finding_id: &StableId,
     identities: &[ActionIdentity],
     selected: &[u32],
 ) -> Result<Option<u32>, PdfError> {
-    let first = identities.partition_point(|identity| identity.id < finding_id);
+    let first = identities.partition_point(|identity| identity.id < *finding_id);
     if !identities
         .get(first)
-        .is_some_and(|identity| identity.id == finding_id)
+        .is_some_and(|identity| identity.id == *finding_id)
     {
         return Ok(None);
     }
@@ -428,7 +428,7 @@ fn selected_action_id(
     let mut count = 0usize;
     while let Some(identity) = identities
         .get(position)
-        .filter(|identity| identity.id == finding_id)
+        .filter(|identity| identity.id == *finding_id)
     {
         if selected.binary_search(&identity.local_id).is_ok() {
             count = count.checked_add(1).ok_or(PdfError::AmbiguousAction)?;
@@ -464,12 +464,12 @@ fn append_branding(lines: &mut Vec<String>, branding: &Branding<'_>) -> Result<(
         push_field(lines, "Logo reference: ", logo_reference, "branding.logo")?;
     }
     if let Some(contact) = input.contact_block() {
-        append_contact(lines, contact)?;
+        append_contact(lines, &contact)?;
     }
     push_line(lines, "")
 }
 
-fn append_contact(lines: &mut Vec<String>, contact: ContactDetails<'_>) -> Result<(), PdfError> {
+fn append_contact(lines: &mut Vec<String>, contact: &ContactDetails<'_>) -> Result<(), PdfError> {
     push_optional_field(lines, "Contact: ", contact.name(), "branding.contact.name")?;
     push_optional_field(lines, "Email: ", contact.email(), "branding.contact.email")?;
     push_optional_field(lines, "Phone: ", contact.phone(), "branding.contact.phone")?;
@@ -998,7 +998,7 @@ fn append_window_action(
     identities: &[ActionIdentity],
     selected: &[u32],
 ) -> Result<(), PdfError> {
-    let Some(local_id) = selected_action_id(action.finding_id(), identities, selected)? else {
+    let Some(local_id) = selected_action_id(&action.finding_id(), identities, selected)? else {
         return Ok(());
     };
     push_wrapped(
@@ -1019,7 +1019,7 @@ fn append_unprioritized_action(
     identities: &[ActionIdentity],
     selected: &[u32],
 ) -> Result<(), PdfError> {
-    let Some(local_id) = selected_action_id(action.finding_id(), identities, selected)? else {
+    let Some(local_id) = selected_action_id(&action.finding_id(), identities, selected)? else {
         return Ok(());
     };
     let urgency = action

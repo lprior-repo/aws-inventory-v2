@@ -30,7 +30,7 @@ pub(super) fn render_document(
     }
     output.write_str(EDGES_START)?;
     for route in scene.routes() {
-        render_route(output, route)?;
+        render_route(output, &route)?;
     }
     output.write_str(DOCUMENT_END)?;
     if let Some(present_selection) = selection {
@@ -90,20 +90,20 @@ fn render_node(
 
 fn render_route(
     output: &mut impl FmtWrite,
-    route: crate::maps::scene::SceneRoute<'_, '_>,
+    route: &crate::maps::scene::SceneRoute<'_, '_>,
 ) -> Result<(), RenderError> {
     let source = route.source().ok_or(RenderError::InvalidScene)?.node();
     let edge = route.edge();
     let destination = route.destination();
-    if !route_endpoints_admitted(&route) {
+    if !route_endpoints_admitted(route) {
         return Err(RenderError::InvalidScene);
     }
-    let target = route_target(&route);
+    let target = route_target(route);
     output.write_str("<li class=\"edge status-")?;
     output.write_str(crate::maps::status_class(route.resolution()))?;
     output.write_str("\"")?;
-    render_route_attributes(output, edge, source, target)?;
-    render_route_content(output, &route, source, destination)?;
+    render_route_attributes(output, edge, source, &target)?;
+    render_route_content(output, route, source, destination)?;
     Ok(())
 }
 
@@ -141,7 +141,7 @@ fn render_route_target(
         return render_endpoint_link(output, position.node());
     }
     if let Resolution::Resolved(endpoint) = route.edge().claimed_resolution() {
-        return escaped_endpoint(output, *endpoint);
+        return escaped_endpoint(output, endpoint);
     }
     output
         .write_str("reference target")
@@ -169,7 +169,7 @@ fn render_route_attributes(
     output: &mut impl FmtWrite,
     edge: &ReferenceOutcome<'_>,
     source: &ResourceKey,
-    target: (&str, &str, &str, &str, &'static str),
+    target: &(&str, &str, &str, &str, &'static str),
 ) -> Result<(), RenderError> {
     let reference = edge.target();
     output.write_str(" data-direction=\"from-to\" data-evidence=\"")?;
@@ -186,9 +186,9 @@ fn render_route_attributes(
 fn render_source_target_attributes(
     output: &mut impl FmtWrite,
     source: &ResourceKey,
-    target: (&str, &str, &str, &str, &'static str),
+    target: &(&str, &str, &str, &str, &'static str),
 ) -> Result<(), RenderError> {
-    let (account, region, kind, id, target_type) = target;
+    let (account, region, kind, id, target_type) = *target;
     output.write_str("\" data-source-account=\"")?;
     escaped(output, source.account.as_str())?;
     output.write_str("\" data-source-region=\"")?;
@@ -199,14 +199,14 @@ fn render_source_target_attributes(
     escaped(output, source.id.as_str())?;
     output.write_str("\" data-target-type=\"")?;
     output.write_str(target_type)?;
-    render_target_attributes(output, (account, region, kind, id))
+    render_target_attributes(output, &(account, region, kind, id))
 }
 
 fn render_target_attributes(
     output: &mut impl FmtWrite,
-    target: (&str, &str, &str, &str),
+    target: &(&str, &str, &str, &str),
 ) -> Result<(), RenderError> {
-    let (account, region, kind, id) = target;
+    let (account, region, kind, id) = *target;
     output.write_str("\" data-target-account=\"")?;
     escaped(output, account)?;
     output.write_str("\" data-target-region=\"")?;
@@ -289,14 +289,17 @@ fn render_ambiguous_candidates(
         if !first {
             output.write_str("; ")?;
         }
-        escaped_endpoint(output, *candidate)?;
+        escaped_endpoint(output, candidate)?;
         first = false;
     }
     output.write_str("</span>")?;
     Ok(())
 }
 
-fn escaped_endpoint(output: &mut impl FmtWrite, endpoint: Endpoint<'_>) -> Result<(), RenderError> {
+fn escaped_endpoint(
+    output: &mut impl FmtWrite,
+    endpoint: &Endpoint<'_>,
+) -> Result<(), RenderError> {
     escaped(output, endpoint.account())?;
     output.write_str(" / ")?;
     escaped(output, endpoint.region())?;

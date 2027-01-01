@@ -65,8 +65,8 @@ pub(super) fn endpoint(
     })
 }
 
-fn endpoint_exception(value: ValueRef<'_>) -> Result<EndpointException, RuntimeCatalogError> {
-    let fields = metadata::IndexedFields::<4>::new(map(value)?)?;
+fn endpoint_exception(value: &ValueRef<'_>) -> Result<EndpointException, RuntimeCatalogError> {
+    let fields = metadata::IndexedFields::<4>::new(map(*value)?)?;
     let region = match fields.text(1)?.as_str() {
         "aws-global" => "-".to_owned(),
         other => other.to_owned(),

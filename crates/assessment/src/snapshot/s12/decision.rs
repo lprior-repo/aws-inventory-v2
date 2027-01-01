@@ -52,9 +52,9 @@ pub enum PublishDecision {
     KeepPreviousFile(Refusal),
 }
 
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result is None == outcome_equal(outcome),))]
-fn refusal(section: Section, outcome: SectionOutcome) -> Option<Refusal> {
-    match outcome {
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result is None == outcome_equal(*outcome),))]
+fn refusal(section: Section, outcome: &SectionOutcome) -> Option<Refusal> {
+    match *outcome {
         SectionOutcome::Failed => Some(Refusal::SectionFailed(section)),
         SectionOutcome::Unknown => Some(Refusal::SectionUnverified(section)),
         SectionOutcome::Verified {
@@ -77,25 +77,25 @@ fn refusal(section: Section, outcome: SectionOutcome) -> Option<Refusal> {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures (result is ReplaceFile) == all_verified_equal(*sections),))]
 #[must_use]
 pub fn decide_publication(sections: &SnapshotSections) -> PublishDecision {
-    if let Some(found) = refusal(Section::InventoryKeys, sections.inventory_keys) {
+    if let Some(found) = refusal(Section::InventoryKeys, &sections.inventory_keys) {
         return PublishDecision::KeepPreviousFile(found);
     }
-    if let Some(found) = refusal(Section::TagCoverage, sections.tag_coverage) {
+    if let Some(found) = refusal(Section::TagCoverage, &sections.tag_coverage) {
         return PublishDecision::KeepPreviousFile(found);
     }
-    if let Some(found) = refusal(Section::Authority, sections.authority) {
+    if let Some(found) = refusal(Section::Authority, &sections.authority) {
         return PublishDecision::KeepPreviousFile(found);
     }
-    if let Some(found) = refusal(Section::Scope, sections.scope) {
+    if let Some(found) = refusal(Section::Scope, &sections.scope) {
         return PublishDecision::KeepPreviousFile(found);
     }
-    if let Some(found) = refusal(Section::Edge, sections.edge) {
+    if let Some(found) = refusal(Section::Edge, &sections.edge) {
         return PublishDecision::KeepPreviousFile(found);
     }
-    if let Some(found) = refusal(Section::Retirement, sections.retirement) {
+    if let Some(found) = refusal(Section::Retirement, &sections.retirement) {
         return PublishDecision::KeepPreviousFile(found);
     }
-    match refusal(Section::Durability, sections.durability) {
+    match refusal(Section::Durability, &sections.durability) {
         Some(found) => PublishDecision::KeepPreviousFile(found),
         None => PublishDecision::ReplaceFile,
     }

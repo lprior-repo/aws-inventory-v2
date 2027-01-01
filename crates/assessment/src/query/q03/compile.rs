@@ -327,7 +327,7 @@ impl BinaryKind {
         match self {
             Self::And | Self::Or => Some(ScalarType::Boolean),
             Self::Add | Self::Subtract | Self::Multiply | Self::Divide => Some(ScalarType::Integer),
-            _ => None,
+            Self::Eq | Self::NotEq | Self::Lt | Self::LtEq | Self::Gt | Self::GtEq => None,
         }
     }
 
@@ -357,7 +357,10 @@ fn walk_expr(expr: &ExprPlan, visit: &mut impl FnMut(&ExprPlan)) {
             argument: Some(argument),
             ..
         } => walk_expr(argument, visit),
-        _ => {}
+        ExprPlan::Column { .. }
+        | ExprPlan::Literal(_)
+        | ExprPlan::Parameter { .. }
+        | ExprPlan::Function { .. } => {}
     }
 }
 
@@ -823,7 +826,12 @@ fn validate_grouped_projection(
                 }
             }
             expression if group_by.contains(expression) => {}
-            _ => return Err(QueryReject::InvalidProjection),
+            ExprPlan::Column { .. }
+            | ExprPlan::Literal(_)
+            | ExprPlan::Parameter { .. }
+            | ExprPlan::Unary { .. }
+            | ExprPlan::Binary { .. }
+            | ExprPlan::IsNull { .. } => return Err(QueryReject::InvalidProjection),
         }
     }
     if order_by.iter().any(|order| {
@@ -842,7 +850,6 @@ fn contains_nested_aggregate(expression: &ExprPlan) -> bool {
             argument: Some(argument),
             ..
         } => contains_aggregate(argument),
-        ExprPlan::Function { argument: None, .. } => false,
         ExprPlan::Unary {
             expression: matched_expression,
             ..
@@ -854,7 +861,28 @@ fn contains_nested_aggregate(expression: &ExprPlan) -> bool {
         ExprPlan::Binary { left, right, .. } => {
             contains_nested_aggregate(left) || contains_nested_aggregate(right)
         }
-        _ => false,
+        ExprPlan::Column { .. }
+        | ExprPlan::Literal(_)
+        | ExprPlan::Parameter { .. }
+        | ExprPlan::Function { .. } => false,
+    }
+}
+
+fn source_factor_kind(factor: &ast::TableFactor) -> super::decision::SourceFactorKind {
+    match factor {
+        ast::TableFactor::Table { .. } => super::decision::SourceFactorKind::SnapshotTable,
+        ast::TableFactor::Function { .. } => super::decision::SourceFactorKind::ExternalFunction,
+        ast::TableFactor::Derived { .. }
+        | ast::TableFactor::TableFunction { .. }
+        | ast::TableFactor::UNNEST { .. }
+        | ast::TableFactor::JsonTable { .. }
+        | ast::TableFactor::OpenJsonTable { .. }
+        | ast::TableFactor::NestedJoin { .. }
+        | ast::TableFactor::Pivot { .. }
+        | ast::TableFactor::Unpivot { .. }
+        | ast::TableFactor::MatchRecognize { .. }
+        | ast::TableFactor::XmlTable { .. }
+        | ast::TableFactor::SemanticView { .. } => super::decision::SourceFactorKind::Other,
     }
 }
 
@@ -863,11 +891,7 @@ fn source_from_factor(
     schema: &SnapshotSchema,
     ctes: &[(String, String)],
 ) -> Result<SourcePlan, QueryReject> {
-    let kind = match factor {
-        ast::TableFactor::Table { .. } => super::decision::SourceFactorKind::SnapshotTable,
-        ast::TableFactor::Function { .. } => super::decision::SourceFactorKind::ExternalFunction,
-        _ => super::decision::SourceFactorKind::Other,
-    };
+    let kind = source_factor_kind(factor);
     if matches!(super::decision::authorize_source_factor(kind), Err(())) {
         return Err(QueryReject::UnsupportedAstNode);
     }
@@ -1015,7 +1039,12 @@ fn projection_item(
     }
     let inferred = match &expression {
         ExprPlan::Parameter { .. } => ScalarType::Integer,
-        _ => infer_type(&expression, refs)?,
+        ExprPlan::Column { .. }
+        | ExprPlan::Literal(_)
+        | ExprPlan::Unary { .. }
+        | ExprPlan::Binary { .. }
+        | ExprPlan::IsNull { .. }
+        | ExprPlan::Function { .. } => infer_type(&expression, refs)?,
     };
     let name = alias.map_or_else(|| default_output_name(expr), str::to_owned);
     let nullable = match &expression {
@@ -1027,7 +1056,12 @@ fn projection_item(
             function: AggregateKind::Count,
             ..
         } => false,
-        _ => true,
+        ExprPlan::Literal(_)
+        | ExprPlan::Parameter { .. }
+        | ExprPlan::Unary { .. }
+        | ExprPlan::Binary { .. }
+        | ExprPlan::IsNull { .. }
+        | ExprPlan::Function { .. } => true,
     };
     Ok(ProjectionPlan {
         expression,
@@ -1169,6 +1203,44 @@ fn literal_usize(expr: &ast::Expr) -> Result<usize, QueryReject> {
     }
 }
 
+fn compile_unary_operator(op: &ast::UnaryOperator) -> Result<UnaryKind, QueryReject> {
+    Ok(match op {
+        ast::UnaryOperator::Not => UnaryKind::Not,
+        ast::UnaryOperator::Plus => UnaryKind::Plus,
+        ast::UnaryOperator::Minus => UnaryKind::Minus,
+        ast::UnaryOperator::AtDashAt
+        | ast::UnaryOperator::BangNot
+        | ast::UnaryOperator::BitwiseNot
+        | ast::UnaryOperator::DoubleAt
+        | ast::UnaryOperator::Hash
+        | ast::UnaryOperator::PGAbs
+        | ast::UnaryOperator::PGCubeRoot
+        | ast::UnaryOperator::PGPostfixFactorial
+        | ast::UnaryOperator::PGPrefixFactorial
+        | ast::UnaryOperator::PGSquareRoot
+        | ast::UnaryOperator::QuestionDash
+        | ast::UnaryOperator::QuestionPipe => return Err(QueryReject::UnsupportedAstNode),
+    })
+}
+
+fn compile_binary_operator(op: &ast::BinaryOperator) -> Result<BinaryKind, QueryReject> {
+    Ok(match op {
+        ast::BinaryOperator::And => BinaryKind::And,
+        ast::BinaryOperator::Or => BinaryKind::Or,
+        ast::BinaryOperator::Eq => BinaryKind::Eq,
+        ast::BinaryOperator::NotEq => BinaryKind::NotEq,
+        ast::BinaryOperator::Lt => BinaryKind::Lt,
+        ast::BinaryOperator::LtEq => BinaryKind::LtEq,
+        ast::BinaryOperator::Gt => BinaryKind::Gt,
+        ast::BinaryOperator::GtEq => BinaryKind::GtEq,
+        ast::BinaryOperator::Plus => BinaryKind::Add,
+        ast::BinaryOperator::Minus => BinaryKind::Subtract,
+        ast::BinaryOperator::Multiply => BinaryKind::Multiply,
+        ast::BinaryOperator::Divide => BinaryKind::Divide,
+        _ => return Err(QueryReject::UnsupportedAstNode),
+    })
+}
+
 fn compile_expr(
     expr: &ast::Expr,
     refs: &[(String, RelationSchema)],
@@ -1191,33 +1263,14 @@ fn compile_expr(
             op,
             expr: matched_expr,
         } => {
-            let operator = match op {
-                ast::UnaryOperator::Not => UnaryKind::Not,
-                ast::UnaryOperator::Plus => UnaryKind::Plus,
-                ast::UnaryOperator::Minus => UnaryKind::Minus,
-                _ => return Err(QueryReject::UnsupportedAstNode),
-            };
+            let operator = compile_unary_operator(op)?;
             Ok(ExprPlan::Unary {
                 operator,
                 expression: Box::new(compile_expr(matched_expr, refs, schema)?),
             })
         }
         ast::Expr::BinaryOp { left, op, right } => {
-            let operator = match op {
-                ast::BinaryOperator::And => BinaryKind::And,
-                ast::BinaryOperator::Or => BinaryKind::Or,
-                ast::BinaryOperator::Eq => BinaryKind::Eq,
-                ast::BinaryOperator::NotEq => BinaryKind::NotEq,
-                ast::BinaryOperator::Lt => BinaryKind::Lt,
-                ast::BinaryOperator::LtEq => BinaryKind::LtEq,
-                ast::BinaryOperator::Gt => BinaryKind::Gt,
-                ast::BinaryOperator::GtEq => BinaryKind::GtEq,
-                ast::BinaryOperator::Plus => BinaryKind::Add,
-                ast::BinaryOperator::Minus => BinaryKind::Subtract,
-                ast::BinaryOperator::Multiply => BinaryKind::Multiply,
-                ast::BinaryOperator::Divide => BinaryKind::Divide,
-                _ => return Err(QueryReject::UnsupportedAstNode),
-            };
+            let operator = compile_binary_operator(op)?;
             Ok(ExprPlan::Binary {
                 operator,
                 left: Box::new(compile_expr(left, refs, schema)?),
@@ -1360,7 +1413,9 @@ fn compile_aggregate(
                 _ => return Err(QueryReject::UnsupportedAstNode),
             }
         }
-        _ => return Err(QueryReject::UnsupportedAstNode),
+        ast::FunctionArguments::None
+        | ast::FunctionArguments::Subquery(_)
+        | ast::FunctionArguments::List(_) => return Err(QueryReject::UnsupportedAstNode),
     };
     Ok(ExprPlan::Function {
         function: kind,
@@ -1498,7 +1553,10 @@ fn constrain_parameters(
             function: AggregateKind::Sum,
             argument: Some(argument),
         } => constrain_expression(argument, Some(ScalarType::Integer), plan, types, conflicts),
-        _ => {}
+        ExprPlan::Column { .. }
+        | ExprPlan::Literal(_)
+        | ExprPlan::Parameter { .. }
+        | ExprPlan::Function { .. } => {}
     }
 }
 

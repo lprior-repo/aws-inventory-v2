@@ -7,8 +7,8 @@ use crate::{
 
 pub(super) fn read(
     fields: &IndexedFields<'_, 27>,
-    service: Service<'_>,
-    operation: Operation<'_>,
+    service: &Service<'_>,
+    operation: &Operation<'_>,
 ) -> Result<MemberExclusions, RuntimeCatalogError> {
     let Some(value) = fields.get(24)? else {
         return Ok(MemberExclusions::default());
@@ -19,7 +19,7 @@ pub(super) fn read(
     let members = metadata::bounded(
         list,
         |item_value| {
-            let path = metadata::id_path(super::super::list_value(item_value)?)?;
+            let path = metadata::id_path(super::super::list_value(*item_value)?)?;
             validate(service, operation.output()?, &path)?;
             path.last().copied().ok_or(RuntimeCatalogError::Capability)
         },
@@ -29,19 +29,19 @@ pub(super) fn read(
 }
 
 fn validate(
-    service: Service<'_>,
+    service: &Service<'_>,
     output: Target,
     path: &[FieldId],
 ) -> Result<(), RuntimeCatalogError> {
     path.iter()
         .try_fold(output, |target, field| {
             let resolved_target = aggregate_element(service, target)?;
-            Ok(tags::member(tags::shape(service, resolved_target)?, *field)?.target)
+            Ok(tags::member(&tags::shape(service, resolved_target)?, *field)?.target)
         })
         .map(|_| ())
 }
 
-fn aggregate_element(service: Service<'_>, target: Target) -> Result<Target, RuntimeCatalogError> {
+fn aggregate_element(service: &Service<'_>, target: Target) -> Result<Target, RuntimeCatalogError> {
     let inner_target = (0..8).try_fold(target, |inner_target_2, _| {
         match tags::target_kind(service, inner_target_2)? {
             "list" => tags::shape(service, inner_target_2)?

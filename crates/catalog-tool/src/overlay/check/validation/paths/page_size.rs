@@ -46,7 +46,7 @@ fn validate_page_value(
         invalid_page_path(service, operation, path, violations);
         return false;
     };
-    let valid = page_value_matches(model, member, target, value);
+    let valid = page_value_matches(model, member, &target, value);
     if !valid {
         invalid_page_value(service, operation, value, violations);
     }
@@ -56,7 +56,7 @@ fn validate_page_value(
 fn page_value_matches(
     model: &Model<'_>,
     member: &Value,
-    target: plans::model::ShapeRef<'_>,
+    target: &plans::model::ShapeRef<'_>,
     value: i64,
 ) -> bool {
     if value <= 0
@@ -73,7 +73,7 @@ fn page_value_matches(
         Some("string" | "enum") => crate::overlay::fixed_input::matches(
             model,
             member,
-            target,
+            *target,
             &crate::overlay::FixedValue::String(value.to_string()),
         ),
         _ => false,
@@ -122,7 +122,7 @@ pub(in crate::overlay::check) fn modeled_page_size(
         .ok()
         .flatten()?;
     modeled_page_max(member, target.value)
-        .filter(|value| page_value_matches(model, member, target, *value))
+        .filter(|value| page_value_matches(model, member, &target, *value))
 }
 
 fn modeled_page_max(member: &Value, target: &Value) -> Option<i64> {

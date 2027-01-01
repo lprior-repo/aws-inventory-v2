@@ -142,8 +142,8 @@ operation_batch! {
         policy::regional_query(
             "ListRoleAliases",
             "roleAliases",
-            Identity::Template("arn:{partition}:iot:{region}:{account}:rolealias/{$}".to_owned()),
-            policy::MARKER,
+            Identity::Template(String::from("arn:{partition}:iot:{region}:{account}:rolealias/{$}")),
+            &policy::MARKER,
             &["$"],
         )?,
         regional!(ListDomainConfigurations => "domainConfigurations", arn(
@@ -156,16 +156,16 @@ operation_batch! {
             "ListCustomMetrics",
             "metricNames",
             Identity::Template(
-                "arn:{partition}:iot:{region}:{account}:custommetric/{$}".to_owned(),
+                String::from("arn:{partition}:iot:{region}:{account}:custommetric/{$}"),
             ),
-            policy::NEXT_LOWER,
+            &policy::NEXT_LOWER,
             &["$"],
         )?,
         policy::regional_query(
             "ListDimensions",
             "dimensionNames",
-            Identity::Template("arn:{partition}:iot:{region}:{account}:dimension/{$}".to_owned()),
-            policy::NEXT_LOWER,
+            Identity::Template(String::from("arn:{partition}:iot:{region}:{account}:dimension/{$}")),
+            &policy::NEXT_LOWER,
             &["$"],
         )?,
         regional!(ListAuthorizers => "authorizers", arn("authorizerArn", "authorizerName"), policy::MARKER)?,
@@ -264,7 +264,7 @@ operation_batch! {
                     "resourceIdentifier",
                 )?),
             ]),
-            policy::NEXT_LOWER,
+            &policy::NEXT_LOWER,
             &["checkName"],
         )?,
     ]

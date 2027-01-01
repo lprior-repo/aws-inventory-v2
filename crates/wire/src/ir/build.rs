@@ -97,7 +97,7 @@ impl ServiceIr {
 
     pub fn compile(service: Service<'_>) -> Result<Self, WireError> {
         let name = service.name()?;
-        let (protocol_text, protocol) = protocol(service, name)?;
+        let (protocol_text, protocol) = protocol(&service, name)?;
         let metadata = service.wire_metadata(protocol_text)?;
         let scope = Scope {
             overrides: layout_overrides(name),
@@ -105,10 +105,10 @@ impl ServiceIr {
             legacy: legacy_dialect(name),
             shape_count: service.shape_count(),
         };
-        let shapes = shapes(service, &scope)?;
+        let shapes = shapes(&service, &scope)?;
         let mut operations = service
             .operations()?
-            .map(|operation| compile_operation(operation?, &scope, &shapes))
+            .map(|operation| compile_operation(&operation?, &scope, &shapes))
             .collect::<Result<Vec<_>, WireError>>()?;
         operations.sort_unstable_by(|left, right| left.name.cmp(&right.name));
         Ok(Self {
@@ -120,7 +120,7 @@ impl ServiceIr {
             legacy: scope.legacy,
             signing_name: metadata.signing_name.map(Into::into),
             endpoint_prefix: metadata.endpoint_prefix.map(Into::into),
-            xml_namespace: namespace(metadata.xml_namespace),
+            xml_namespace: namespace(metadata.xml_namespace.as_ref()),
             aws_query_compatible: metadata.aws_query_compatible,
             no_error_wrapping: metadata.no_error_wrapping,
             operations: operations.into_boxed_slice(),
@@ -130,7 +130,7 @@ impl ServiceIr {
 }
 
 fn protocol(
-    service: Service<'_>,
+    service: &Service<'_>,
     name: &str,
 ) -> Result<(&'static str, RuntimeProtocol), WireError> {
     let declared = service.protocols()?.collect::<Result<Vec<_>, _>>()?;
@@ -148,21 +148,21 @@ fn target_prefix(shape_id: &str) -> &str {
         .map_or(shape_id, |(_, local)| local)
 }
 
-fn namespace(namespace: Option<XmlNamespace<'_>>) -> Option<XmlNamespaceIr> {
+fn namespace(namespace: Option<&XmlNamespace<'_>>) -> Option<XmlNamespaceIr> {
     namespace.map(|item_namespace| XmlNamespaceIr {
         uri: item_namespace.uri.into(),
         prefix: item_namespace.prefix.map(Into::into),
     })
 }
 
-fn shapes(service: Service<'_>, scope: &Scope) -> Result<Box<[ShapeIr]>, WireError> {
+fn shapes(service: &Service<'_>, scope: &Scope) -> Result<Box<[ShapeIr]>, WireError> {
     let capacity = scope
         .shape_count
         .checked_add(PRELUDE_KINDS)
         .ok_or(WireError::Capacity)?;
     let mut compiled = Vec::with_capacity(capacity);
     for shape in service.shapes()? {
-        compiled.push(compile_shape(shape?, scope)?);
+        compiled.push(compile_shape(&shape?, scope)?);
     }
     if compiled.len() != scope.shape_count {
         return Err(WireError::Capacity);
@@ -215,19 +215,19 @@ fn scalar_kind(kind: &str) -> ShapeKind {
     }
 }
 
-fn compile_shape(shape: Shape<'_>, scope: &Scope) -> Result<ShapeIr, WireError> {
+fn compile_shape(shape: &Shape<'_>, scope: &Scope) -> Result<ShapeIr, WireError> {
     let name = shape.name()?;
     let wire = shape.wire_metadata()?;
     let members = shape
         .members()?
-        .map(|member| compile_member(member?, name, scope))
+        .map(|member| compile_member(&member?, name, scope))
         .collect::<Result<Vec<_>, WireError>>()?
         .into_boxed_slice();
     Ok(ShapeIr {
         name: name.into(),
         kind: shape_kind(shape, scope)?,
         xml_name: wire.xml_name.map(Into::into),
-        xml_namespace: namespace(wire.xml_namespace),
+        xml_namespace: namespace(wire.xml_namespace.as_ref()),
         timestamp_format: wire.timestamp_format,
         media_type: wire.media_type.map(Into::into),
         streaming: wire.streaming,
@@ -277,12 +277,12 @@ fn order<'a>(
     Ok(positions)
 }
 
-fn shape_kind(shape: Shape<'_>, scope: &Scope) -> Result<ShapeKind, WireError> {
+fn shape_kind(shape: &Shape<'_>, scope: &Scope) -> Result<ShapeKind, WireError> {
     match shape.kind()? {
         "list" => {
             let element = shape.element()?.ok_or(WireError::Capacity)?;
             Ok(ShapeKind::List(Box::new(ListIr {
-                element: element_ir(element, shape.element_wire()?, scope)?,
+                element: element_ir(element, &shape.element_wire()?, scope)?,
                 sparse: shape.wire()?.sparse()?,
             })))
         }
@@ -290,8 +290,8 @@ fn shape_kind(shape: Shape<'_>, scope: &Scope) -> Result<ShapeKind, WireError> {
             let key = shape.map_key()?.ok_or(WireError::Capacity)?;
             let value = shape.map_value()?.ok_or(WireError::Capacity)?;
             Ok(ShapeKind::Map(Box::new(MapIr {
-                key: element_ir(key, shape.map_key_wire()?, scope)?,
-                value: element_ir(value, shape.map_value_wire()?, scope)?,
+                key: element_ir(key, &shape.map_key_wire()?, scope)?,
+                value: element_ir(value, &shape.map_value_wire()?, scope)?,
                 sparse: shape.wire()?.sparse()?,
             })))
         }
@@ -299,16 +299,20 @@ fn shape_kind(shape: Shape<'_>, scope: &Scope) -> Result<ShapeKind, WireError> {
     }
 }
 
-fn element_ir(target: Target, wire: WireTraits<'_>, scope: &Scope) -> Result<ElementIr, WireError> {
+fn element_ir(
+    target: Target,
+    wire: &WireTraits<'_>,
+    scope: &Scope,
+) -> Result<ElementIr, WireError> {
     Ok(ElementIr {
         target: scope.target(target)?,
         xml_name: wire.xml_name()?.map(Into::into),
-        xml_namespace: namespace(wire.xml_namespace()?),
+        xml_namespace: namespace(wire.xml_namespace()?.as_ref()),
         timestamp_format: wire.timestamp_format()?,
     })
 }
 
-fn compile_member(member: Member<'_>, shape: &str, scope: &Scope) -> Result<MemberIr, WireError> {
+fn compile_member(member: &Member<'_>, shape: &str, scope: &Scope) -> Result<MemberIr, WireError> {
     let name = member.name()?;
     let wire = member.wire()?;
     let default = member
@@ -329,8 +333,8 @@ fn compile_member(member: Member<'_>, shape: &str, scope: &Scope) -> Result<Memb
         json_name: wire.json_name()?.map(Into::into),
         xml_name: xml_name.map(Into::into),
         query_name: query_name(scope.protocol, wire.ec2_query_name()?, xml_name, name),
-        binding: binding(wire.binding()?, shape, name)?,
-        xml_namespace: namespace(wire.xml_namespace()?),
+        binding: binding(&wire.binding()?, shape, name)?,
+        xml_namespace: namespace(wire.xml_namespace()?.as_ref()),
         timestamp_format: wire.timestamp_format()?,
         xml_flattened: wire.xml_flattened()?,
         xml_attribute: wire.xml_attribute()?,
@@ -377,11 +381,11 @@ fn query_name(
     Some(first.to_uppercase().chain(characters).collect())
 }
 
-fn binding(binding: HttpBinding<'_>, shape: &str, member: &str) -> Result<Binding, WireError> {
+fn binding(binding: &HttpBinding<'_>, shape: &str, member: &str) -> Result<Binding, WireError> {
     Ok(match binding {
         HttpBinding::Document => Binding::Document,
         HttpBinding::Label => Binding::Label,
-        HttpBinding::Query(name) => Binding::Query(name.into()),
+        HttpBinding::Query(name) => Binding::Query((*name).into()),
         HttpBinding::QueryParams => Binding::QueryParams,
         HttpBinding::Header(name) => {
             Binding::Header(HeaderName::from_bytes(name.as_bytes()).map_err(|_| {
@@ -400,7 +404,7 @@ fn binding(binding: HttpBinding<'_>, shape: &str, member: &str) -> Result<Bindin
 }
 
 fn compile_operation(
-    operation: Operation<'_>,
+    operation: &Operation<'_>,
     scope: &Scope,
     shapes: &[ShapeIr],
 ) -> Result<OperationIr, WireError> {

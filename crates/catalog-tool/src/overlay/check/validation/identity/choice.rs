@@ -12,7 +12,7 @@ use crate::{
 pub(super) fn valid<'m>(
     operation: &str,
     model: &Model<'m>,
-    item: ShapeRef<'m>,
+    item: &ShapeRef<'m>,
     identity: &Identity,
 ) -> bool {
     match identity {
@@ -29,7 +29,7 @@ pub(super) fn valid<'m>(
                     == request_url.is_some())
                 && request_url.as_ref().is_none_or(|item_path| {
                     text(
-                        model
+                        &model
                             .resolve_path(operation, "input", item_path.as_str())
                             .ok()
                             .flatten(),
@@ -41,24 +41,24 @@ pub(super) fn valid<'m>(
             choice.validate().is_ok()
                 && match choice {
                     IdentityChoice::PreferArn { path, fallback, .. } => {
-                        text(selected(model, item, path.as_str()))
+                        text(&selected(model, item, path.as_str()))
                             && leaf(operation, model, item, fallback)
                     }
                     IdentityChoice::Discriminated(branches) => branches.iter().all(|branch| {
                         let predicate = match &branch.predicate {
                             IdentityPredicate::Present(path) => {
                                 let shape = selected(model, item, path.as_str());
-                                scalar(shape)
+                                scalar(&shape)
                                     || (branch.digests_only(path)
                                         && shape.is_some_and(|item_shape| {
                                             shape_type(item_shape.value) == Some("structure")
                                         }))
                             }
                             IdentityPredicate::TextEquals { path, .. } => {
-                                text(selected(model, item, path.as_str()))
+                                text(&selected(model, item, path.as_str()))
                             }
                             IdentityPredicate::RequestTextEquals { path, .. } => text(
-                                model
+                                &model
                                     .resolve_path(operation, "input", path.as_str())
                                     .ok()
                                     .flatten(),
@@ -71,30 +71,30 @@ pub(super) fn valid<'m>(
         _ => false,
     }
 }
-fn leaf<'m>(operation: &str, model: &Model<'m>, item: ShapeRef<'m>, leaf: &IdentityLeaf) -> bool {
+fn leaf<'m>(operation: &str, model: &Model<'m>, item: &ShapeRef<'m>, leaf: &IdentityLeaf) -> bool {
     match leaf {
-        IdentityLeaf::Arn(path) => text(selected(model, item, path.as_str())),
+        IdentityLeaf::Arn(path) => text(&selected(model, item, path.as_str())),
         IdentityLeaf::OwnedArn { path, owner, .. } => {
-            text(selected(model, item, path.as_str()))
-                && text(selected(model, item, owner.as_str()))
+            text(&selected(model, item, path.as_str()))
+                && text(&selected(model, item, owner.as_str()))
         }
         IdentityLeaf::Key(paths) => {
             !paths.is_empty()
                 && paths.len() <= 8
                 && paths
                     .iter()
-                    .all(|path| scalar(selected(model, item, path.as_str())))
+                    .all(|path| scalar(&selected(model, item, path.as_str())))
         }
         IdentityLeaf::Template(template) => super::template_paths(template)
             .iter()
-            .all(|path| scalar(selected(model, item, path))),
+            .all(|path| scalar(&selected(model, item, path))),
         IdentityLeaf::Fields(fields) => valid_fields(operation, model, item, fields),
     }
 }
 fn valid_fields<'m>(
     operation: &str,
     model: &Model<'m>,
-    item: ShapeRef<'m>,
+    item: &ShapeRef<'m>,
     fields: &[IdentityField],
 ) -> bool {
     !fields.is_empty()
@@ -107,36 +107,40 @@ fn valid_fields<'m>(
 fn valid_field<'m>(
     operation: &str,
     model: &Model<'m>,
-    item: ShapeRef<'m>,
+    item: &ShapeRef<'m>,
     field: &IdentityField,
 ) -> bool {
     match field {
-        IdentityField::Selected(path) => scalar(selected(model, item, path.as_str())),
-        IdentityField::SelectedDigest(path) => typed_fields::digest(if path.as_str() == "$" {
-            Some(item)
+        IdentityField::Selected(path) => scalar(&selected(model, item, path.as_str())),
+        IdentityField::SelectedDigest(path) => typed_fields::digest(&if path.as_str() == "$" {
+            Some(*item)
         } else {
             selected(model, item, path.as_str())
         }),
-        IdentityField::Request(path) => scalar(request(model, operation, path.as_str())),
-        IdentityField::SelectedArn(path) => text(selected(model, item, path.as_str())),
-        IdentityField::RequestArn(path) => text(request(model, operation, path.as_str())),
+        IdentityField::Request(path) => scalar(&request(model, operation, path.as_str())),
+        IdentityField::SelectedArn(path) => text(&selected(model, item, path.as_str())),
+        IdentityField::RequestArn(path) => text(&request(model, operation, path.as_str())),
         IdentityField::SelectedInteger {
             path,
             minimum,
             maximum,
-        } => typed_fields::integer(selected(model, item, path.as_str()), *minimum, *maximum),
+        } => typed_fields::integer(&selected(model, item, path.as_str()), *minimum, *maximum),
         IdentityField::RequestInteger {
             path,
             minimum,
             maximum,
-        } => typed_fields::integer(request(model, operation, path.as_str()), *minimum, *maximum),
+        } => typed_fields::integer(
+            &request(model, operation, path.as_str()),
+            *minimum,
+            *maximum,
+        ),
         IdentityField::SelectedStringList {
             path,
             max_items,
             max_item_bytes,
         } => typed_fields::string_list(
             model,
-            selected(model, item, path.as_str()),
+            &selected(model, item, path.as_str()),
             *max_items,
             *max_item_bytes,
         ),
@@ -165,23 +169,23 @@ fn field_context_valid(
         && match source {
             ContextSource::SelectedItem => true,
             ContextSource::Response => scalar(
-                model
+                &model
                     .resolve_path(operation.as_str(), "output", path.as_str())
                     .ok()
                     .flatten(),
             ),
             ContextSource::Request => scalar(
-                model
+                &model
                     .resolve_path(operation.as_str(), "input", path.as_str())
                     .ok()
                     .flatten(),
             ),
         }
 }
-fn selected<'m>(model: &Model<'m>, item: ShapeRef<'m>, path: &str) -> Option<ShapeRef<'m>> {
+fn selected<'m>(model: &Model<'m>, item: &ShapeRef<'m>, path: &str) -> Option<ShapeRef<'m>> {
     super::super::paths::resolve_selected(model, item, path)
 }
-fn scalar(shape: Option<ShapeRef<'_>>) -> bool {
+fn scalar(shape: &Option<ShapeRef<'_>>) -> bool {
     shape.is_some_and(|item_shape| {
         matches!(
             shape_type(item_shape.value),
@@ -189,15 +193,15 @@ fn scalar(shape: Option<ShapeRef<'_>>) -> bool {
         )
     })
 }
-fn text(shape: Option<ShapeRef<'_>>) -> bool {
+fn text(shape: &Option<ShapeRef<'_>>) -> bool {
     shape.is_some_and(|item_shape| matches!(shape_type(item_shape.value), Some("string" | "enum")))
 }
-fn text_map(model: &Model<'_>, item: ShapeRef<'_>, path: &str) -> bool {
+fn text_map(model: &Model<'_>, item: &ShapeRef<'_>, path: &str) -> bool {
     selected(model, item, path).is_some_and(|shape| {
         shape_type(shape.value) == Some("map")
             && ["key", "value"].iter().all(|field| {
                 text(
-                    shape
+                    &shape
                         .value
                         .get(field)
                         .and_then(|member| member.get("target"))

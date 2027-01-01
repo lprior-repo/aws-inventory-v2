@@ -31,10 +31,10 @@ pub(super) fn plan_sources(
     let class_source = plan
         .filter(|item_plan| item_plan.class.is_some())
         .map_or_else(|| class_source(class), |_| "overlay");
-    format_sources(class_source, source_fields(plan, modeled))
+    format_sources(class_source, &source_fields(plan, modeled))
 }
 
-fn format_sources(class: &str, sources: [&str; 7]) -> String {
+fn format_sources(class: &str, sources: &[&str; 7]) -> String {
     let [
         items,
         page_size,
@@ -160,7 +160,7 @@ pub(super) fn render(
     rows: &[(String, String, String, String)],
     services: usize,
     reviewed: usize,
-    unreviewed: [usize; 3],
+    unreviewed: &[usize; 3],
 ) -> Result<String, CheckError> {
     let mut text = String::new();
     write_totals(&mut text, rows, services, reviewed, unreviewed)?;
@@ -173,7 +173,7 @@ fn write_totals(
     rows: &[(String, String, String, String)],
     services: usize,
     reviewed: usize,
-    unreviewed: [usize; 3],
+    unreviewed: &[usize; 3],
 ) -> Result<(), CheckError> {
     let counts = ReportCounts::from_rows(rows);
     writeln!(

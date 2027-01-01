@@ -7,6 +7,7 @@ use crate::{
     input,
     sdk_test_support::{ReplayResponse, SdkReplay, value_from_record},
 };
+use inventory_core::catalog::runtime::RuntimeProtocol;
 use inventory_engine::inventory::{PgStore, WorkLease};
 use inventory_harness::postgres::TestDatabase;
 
@@ -22,12 +23,38 @@ pub(super) fn decode(
     })
 }
 
+async fn constraint_replay(plan: &CallablePlan<'_>) -> TestResult<SdkReplay> {
+    let content_type = match plan.protocol() {
+        RuntimeProtocol::AwsJson10 => "application/x-amz-json-1.0",
+        RuntimeProtocol::AwsJson11 => "application/x-amz-json-1.1",
+        RuntimeProtocol::RestJson1 => "application/json",
+        RuntimeProtocol::RestXml => "application/xml",
+        RuntimeProtocol::AwsQuery => "text/xml",
+        RuntimeProtocol::RpcV2Cbor => "application/cbor",
+        RuntimeProtocol::Ec2Query => return Err("unsupported SDK replay protocol".into()),
+    };
+    let mut headers = http::HeaderMap::new();
+    headers.insert(
+        http::header::CONTENT_TYPE,
+        http::HeaderValue::from_static(content_type),
+    );
+    let body = match plan.protocol() {
+        RuntimeProtocol::RpcV2Cbor => bytes::Bytes::from_static(&[0xa0]),
+        RuntimeProtocol::AwsJson10
+        | RuntimeProtocol::AwsJson11
+        | RuntimeProtocol::AwsQuery
+        | RuntimeProtocol::Ec2Query
+        | RuntimeProtocol::RestJson1
+        | RuntimeProtocol::RestXml => bytes::Bytes::from_static(b"{}"),
+    };
+    Ok(SdkReplay::new([ReplayResponse::new(http::StatusCode::OK, headers, body)]).await?)
+}
+
 async fn wire_request(
     catalog: &RuntimeCatalog<'_>,
     plan: &CallablePlan<'_>,
     lease: &WorkLease,
 ) -> TestResult<(PageRequest, serde_json::Value)> {
-    use inventory_core::catalog::runtime::RuntimeProtocol;
     let home = RegionId::parse("us-east-1")?;
     let region =
         routing::request_region(plan, lease.scope().region(), &home, lease.scope().branch())?;
@@ -41,28 +68,10 @@ async fn wire_request(
     }
     let request = PageRequest {
         record: input::merge_input(&base, &fields)?,
-        region: region.clone(),
+        region,
     };
-    let content_type = match plan.protocol() {
-        RuntimeProtocol::AwsJson10 => "application/x-amz-json-1.0",
-        RuntimeProtocol::AwsJson11 => "application/x-amz-json-1.1",
-        RuntimeProtocol::RestJson1 => "application/json",
-        RuntimeProtocol::RestXml => "application/xml",
-        RuntimeProtocol::AwsQuery => "text/xml",
-        RuntimeProtocol::RpcV2Cbor => "application/cbor",
-        _ => return Err("unsupported SDK replay protocol".into()),
-    };
-    let mut headers = http::HeaderMap::new();
-    headers.insert(
-        http::header::CONTENT_TYPE,
-        http::HeaderValue::from_static(content_type),
-    );
-    let body = match plan.protocol() {
-        RuntimeProtocol::RpcV2Cbor => bytes::Bytes::from_static(&[0xa0]),
-        _ => bytes::Bytes::from(serde_json::to_vec(&serde_json::json!({}))?),
-    };
-    let replay = SdkReplay::new([ReplayResponse::new(http::StatusCode::OK, headers, body)]).await?;
-    let context = replay.context(region.as_str()).await?;
+    let replay = constraint_replay(plan).await?;
+    let context = replay.context(request.region.as_str()).await?;
     crate::sdk_test_support::invoke(
         catalog,
         &context,
@@ -79,7 +88,12 @@ async fn wire_request(
     let wire = match plan.protocol() {
         RuntimeProtocol::RpcV2Cbor if captured.body.is_empty() => serde_json::json!({}),
         RuntimeProtocol::RpcV2Cbor => cbor::to_json(&captured.body)?,
-        _ => serde_json::from_slice(&captured.body)?,
+        RuntimeProtocol::AwsJson10
+        | RuntimeProtocol::AwsJson11
+        | RuntimeProtocol::AwsQuery
+        | RuntimeProtocol::Ec2Query
+        | RuntimeProtocol::RestJson1
+        | RuntimeProtocol::RestXml => serde_json::from_slice(&captured.body)?,
     };
     Ok((request, wire))
 }

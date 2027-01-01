@@ -50,7 +50,7 @@ fn profiles() -> Result<crate::overlay::OperationOverlay, NameError> {
             MemberPath::new("SourceFormat")?,
             MemberPath::new("ProfileId")?,
         ]),
-        policy::NEXT,
+        &policy::NEXT,
         &["SourceFormat", "ProfileId", "Version"],
     )?;
     value.branches = ["CCDA", "CSV"]

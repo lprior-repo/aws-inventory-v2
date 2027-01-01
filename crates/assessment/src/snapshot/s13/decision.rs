@@ -591,7 +591,7 @@ verus! {
         let fenced = cursor_blocks_progress(marker);
         let digest = [0_u8; 32];
         let record = if done { None } else { Some((0_usize, digest)) };
-        let page = plan_commit_with_children(input, next, batch, marker, record);
+        let page = plan_commit_with_children(&input, next, batch, marker, &record);
         assert((page is Ok) == (!fenced && (done || !history_full)));
         assert(fenced ==> page == Err(Refusal::Stale));
         assert(page is Ok ==> page->Ok_0.0.record == record);
@@ -877,21 +877,21 @@ pub(crate) fn plan_commit(
 }
 
 #[cfg_attr(flux, flux::sig(fn(
-    input: Input[@d, @r, @p], next: Option<Vec<u8>>, batch: ChildBatch<T>[@n], marker: CursorMarker[@blocked],
-    candidate: Option<(usize, [u8; 32])>[@recorded]
+    input: &Input[@d, @r, @p], next: Option<Vec<u8>>, batch: ChildBatch<T>[@n], marker: CursorMarker[@blocked],
+    candidate: &Option<(usize, [u8; 32])>[@recorded]
 ) -> Result<{(PageUpdate[r, !d && !r, !d && !r && recorded], Vec<T>[n]) | !blocked}, Refusal>))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    (result is Ok) == (live_page(input, marker) && token_matches(input, next)),
-    !token_matches(input, next) ==> result == Err(Refusal::Shape),
-    (token_matches(input, next) && page_admission_refusal(input, marker) is Some) ==>
-        result == Err(page_admission_refusal(input, marker)->Some_0),
+    (result is Ok) == (live_page(*input, marker) && token_matches(*input, next)),
+    !token_matches(*input, next) ==> result == Err(Refusal::Shape),
+    (token_matches(*input, next) && page_admission_refusal(*input, marker) is Some) ==>
+        result == Err(page_admission_refusal(*input, marker)->Some_0),
     (result is Ok) ==> (
         result->Ok_0.1 == batch.children
         && result->Ok_0.0.effects.receipt.repeated == input.repeated
         && result->Ok_0.0.effects.outcome == (if input.repeated { Some(Outcome::Partial) }
             else if input.done { Some(Outcome::Complete) } else { None })
         && result->Ok_0.0.effects.next == (if input.done || input.repeated { None } else { next })
-        && result->Ok_0.0.record == (if input.done || input.repeated { None } else { candidate })
+        && result->Ok_0.0.record == (if input.done || input.repeated { None } else { *candidate })
         && result->Ok_0.0.effects.claimed_at_ms == (
             if result->Ok_0.0.effects.receipt.held_until_ms is Some { Some(input.observed_at_ms) } else { None }
         )
@@ -905,15 +905,15 @@ pub(crate) fn plan_commit(
     ),
 ))]
 pub(crate) fn plan_commit_with_children<T>(
-    input: Input,
+    input: &Input,
     next: Option<Vec<u8>>,
     batch: ChildBatch<T>,
     marker: CursorMarker,
-    candidate: Option<(usize, [u8; 32])>,
+    candidate: &Option<(usize, [u8; 32])>,
 ) -> Result<(PageUpdate, Vec<T>), Refusal> {
-    let effects = plan_commit(input, next, marker)?;
+    let effects = plan_commit(*input, next, marker)?;
     let record = if effects.outcome.is_none() {
-        candidate
+        *candidate
     } else {
         None
     };

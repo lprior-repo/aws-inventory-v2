@@ -18,8 +18,7 @@ pub fn fill(
         shape,
         fields,
         member_depth,
-        &[],
-        context.service.legacy,
+        (&[], context.service.legacy),
     )
 }
 
@@ -30,7 +29,7 @@ pub fn fill_except(
     member_depth: usize,
     skipped: &[FieldId],
 ) -> Result<(), DecodeError> {
-    fill_missing(context, shape, fields, member_depth, skipped, true)
+    fill_missing(context, shape, fields, member_depth, (skipped, true))
 }
 
 fn fill_missing(
@@ -38,8 +37,7 @@ fn fill_missing(
     shape: &ShapeIr,
     fields: &mut BTreeMap<Key, Value>,
     member_depth: usize,
-    skipped: &[FieldId],
-    correct: bool,
+    (skipped, correct): (&[FieldId], bool),
 ) -> Result<(), DecodeError> {
     for position in &shape.always_emitted {
         let Some(member) = shape.member(*position) else {

@@ -283,7 +283,7 @@ impl<'a> EndpointEvidenceSet<'a> {
         }
     }
 
-    pub(crate) fn native_member_index(&self, endpoint: Endpoint<'_>) -> Option<u32> {
+    pub(crate) fn native_member_index(&self, endpoint: &Endpoint<'_>) -> Option<u32> {
         records::native_member_index(self, endpoint)
     }
 
@@ -293,23 +293,21 @@ impl<'a> EndpointEvidenceSet<'a> {
 
     pub(crate) fn census_entry(
         &self,
-        endpoint: Endpoint<'_>,
+        endpoint: &Endpoint<'_>,
     ) -> Option<(usize, &EndpointEvidence<'a>)> {
-        let index = self
+        let Ok(index) = self
             .entries
-            .binary_search_by(|entry| entry.endpoint().cmp(&endpoint))
-            .ok()?;
+            .binary_search_by(|entry| entry.endpoint().cmp(endpoint))
+        else {
+            return None;
+        };
         Some((index, self.entries.get(index)?))
     }
 
     pub(crate) fn live_observation(&self, key: &ResourceKey) -> Option<&'a Observation> {
         let endpoint = Endpoint::from_key(key);
-        let index = self
-            .entries
-            .binary_search_by(|entry| entry.endpoint().cmp(&endpoint))
-            .ok()?;
-        self.retired.is_live(index).then_some(())?;
-        self.entries.get(index).map(|entry| entry.observation)
+        let (index, entry) = self.census_entry(&endpoint)?;
+        self.retired.is_live(index).then_some(entry.observation)
     }
 
     pub(crate) fn live_observations(&self) -> impl Iterator<Item = &'a Observation> + Clone + '_ {
@@ -422,8 +420,7 @@ impl<'a> Reference<'a> {
                 .chain(self.components.iter().take(index))
                 .any(|left| {
                     decision::terms_conflict(
-                        mode_code(left.mode()),
-                        mode_code(right.mode()),
+                        (mode_code(left.mode()), mode_code(right.mode())),
                         paths_overlap(left.path(), right.path()),
                         left.path() == right.path(),
                         left.value(),
@@ -435,11 +432,11 @@ impl<'a> Reference<'a> {
 
     fn terms_scope_and_canonical_match(&self, endpoint: &Endpoint<'_>) -> bool {
         decision::matches_scope(
-            (self.account, self.region),
-            (endpoint.account, endpoint.region),
+            &(self.account, self.region),
+            &(endpoint.account, endpoint.region),
             self.candidate_kinds.binary_search(&endpoint.kind).is_ok(),
         ) && self.terms().all(|term| {
-            term.mode() != RelationTargetMode::CanonicalId || canonical_matches(term, *endpoint)
+            term.mode() != RelationTargetMode::CanonicalId || canonical_matches(term, endpoint)
         })
     }
 
@@ -449,19 +446,19 @@ impl<'a> Reference<'a> {
 
     fn matching_endpoint<'e>(
         &self,
-        evidence: EndpointEvidence<'e>,
+        evidence: &EndpointEvidence<'e>,
         budget: &mut ScanBudget,
     ) -> Result<Option<Endpoint<'e>>, CodecError> {
         let endpoint = evidence.endpoint();
         let root = evidence.observation.record().root();
         let selected = self.terms().filter(|term| !is_bound(term.mode()));
         let matches = terms::all_match(selected, |term| match term.mode() {
-            RelationTargetMode::CanonicalId => Ok(canonical_matches(term, endpoint)),
+            RelationTargetMode::CanonicalId => Ok(canonical_matches(term, &endpoint)),
             RelationTargetMode::SelectedFields
             | RelationTargetMode::SelectedRootText
             | RelationTargetMode::BoundContextFields
             | RelationTargetMode::BoundContextRootText => {
-                text_matches(term, root, TraversalSource::Record(evidence), budget)
+                text_matches(term, root, &TraversalSource::Record(*evidence), budget)
             }
         });
         match matches {
@@ -492,7 +489,7 @@ impl<'a> Reference<'a> {
                 text_matches(
                     term,
                     context.root,
-                    TraversalSource::Context(*context),
+                    &TraversalSource::Context(*context),
                     budget,
                 )
             }) {
@@ -517,7 +514,7 @@ enum TraversalSource<'a> {
 }
 
 impl TraversalSource<'_> {
-    fn charge(self, budget: &mut ScanBudget) -> Result<(), CodecError> {
+    fn charge(&self, budget: &mut ScanBudget) -> Result<(), CodecError> {
         match self {
             Self::Record(entry) => budget.charge_record(entry),
             Self::Context(context) => budget.charge_context(context),
@@ -525,14 +522,14 @@ impl TraversalSource<'_> {
     }
 }
 
-fn canonical_matches(term: &ReferenceTerm<'_>, endpoint: Endpoint<'_>) -> bool {
+fn canonical_matches(term: &ReferenceTerm<'_>, endpoint: &Endpoint<'_>) -> bool {
     decision::matches_term(term.value(), Some(endpoint.id))
 }
 
 fn text_matches(
     term: &ReferenceTerm<'_>,
     root: MapRef<'_>,
-    source: TraversalSource<'_>,
+    source: &TraversalSource<'_>,
     budget: &mut ScanBudget,
 ) -> Result<bool, CodecError> {
     let value = match term.mode() {
@@ -575,7 +572,7 @@ fn is_bound(mode: RelationTargetMode) -> bool {
 fn field_value_at<'a>(
     root: MapRef<'a>,
     path: &[u32],
-    source: TraversalSource<'_>,
+    source: &TraversalSource<'_>,
     budget: &mut ScanBudget,
 ) -> Result<Option<ValueRef<'a>>, CodecError> {
     let (last, parents) = path.split_last().ok_or(CodecError::Target)?;
@@ -592,7 +589,7 @@ fn field_value_at<'a>(
 fn field_at<'a>(
     root: MapRef<'a>,
     field: u32,
-    source: TraversalSource<'_>,
+    source: &TraversalSource<'_>,
     budget: &mut ScanBudget,
 ) -> Result<Option<ValueRef<'a>>, CodecError> {
     let resolved_field = FieldId::new(field).map_err(|_| CodecError::Target)?;
@@ -705,9 +702,8 @@ impl Eq for ReferenceOutcome<'_> {}
 
 impl<'a> ReferenceOutcome<'a> {
     fn new(
-        from: Endpoint<'a>,
-        relation: &'a str,
-        provenance: EdgeSource,
+        from: &Endpoint<'a>,
+        &(relation, provenance): &(&'a str, EdgeSource),
         target: Reference<'a>,
         resolution: Resolution<'a>,
         evidence_keys: &[&'a str],
@@ -717,7 +713,7 @@ impl<'a> ReferenceOutcome<'a> {
             return Err(CodecError::Resolution);
         }
         Ok(Self {
-            from,
+            from: *from,
             relation,
             provenance,
             target,
@@ -739,9 +735,8 @@ impl<'a> ReferenceOutcome<'a> {
         evidence_keys: &[&'a str],
     ) -> Result<Self, CodecError> {
         Self::new(
-            from,
-            relation,
-            provenance,
+            &from,
+            &(relation, provenance),
             target,
             Resolution::Resolved(to),
             evidence_keys,
@@ -815,9 +810,8 @@ impl<'a> ReferenceOutcome<'a> {
         evidence_keys: &[&'a str],
     ) -> Result<Self, CodecError> {
         Self::new(
-            from,
-            relation,
-            provenance,
+            &from,
+            &(relation, provenance),
             target,
             Resolution::Unresolved,
             evidence_keys,
@@ -1001,10 +995,9 @@ impl<'a> ReferenceOutcome<'a> {
     ) -> Result<Option<VerifiedClaim<'a>>, CodecError> {
         let verified = match &self.resolution {
             Resolution::Resolved(endpoint) => records::verify_resolved(
-                self.from,
-                &self.target,
-                (self.relation, self.provenance),
-                *endpoint,
+                (&self.from, &self.target),
+                &(self.relation, self.provenance),
+                endpoint,
                 evidence,
                 budget,
             )

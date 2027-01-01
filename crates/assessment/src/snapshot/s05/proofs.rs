@@ -122,9 +122,9 @@ fn check_scan(
     };
     let verified = scan.and_then(|scan| {
         verify_unique_endpoint(
-            source.parts(),
-            source_seen.then_some(source.parts()),
-            target.parts(),
+            &source.parts(),
+            &source_seen.then_some(source.parts()),
+            &target.parts(),
             scan,
         )
     });

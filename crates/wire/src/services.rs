@@ -168,10 +168,10 @@ fn root(tags: &TagPlan) -> Option<FieldId> {
 }
 
 impl<'catalog> Slot<'catalog> {
-    const fn new(name: &'catalog str, service: Service<'catalog>) -> Self {
+    const fn new(name: &'catalog str, service: &Service<'catalog>) -> Self {
         Self {
             name,
-            service,
+            service: *service,
             gates: Vec::new(),
             compiled: OnceLock::new(),
         }
@@ -226,7 +226,7 @@ impl<'catalog> Services<'catalog> {
             .services()?
             .map(|service| {
                 let service_entry = service?;
-                Ok(Slot::new(service_entry.name()?, service_entry))
+                Ok(Slot::new(service_entry.name()?, &service_entry))
             })
             .collect::<Result<Vec<_>, WireError>>()?;
         slots.sort_unstable_by_key(|slot| slot.name);
@@ -270,7 +270,7 @@ impl<'catalog> Services<'catalog> {
         let slots = runtime
             .service_views()
             .iter()
-            .map(|&(name, service)| Slot::new(name, service))
+            .map(|(name, service)| Slot::new(name, service))
             .collect();
         let mut services = Self::indexed(slots, require_gate);
         for group in runtime
@@ -334,8 +334,7 @@ impl<'catalog> Services<'catalog> {
         };
         let mut catalog_operation = None;
         for item in slot.service.operations()? {
-            let item = item?;
-            let name = item.name()?;
+            let name = item?.name()?;
             if name == operation {
                 catalog_operation = Some(name);
                 break;

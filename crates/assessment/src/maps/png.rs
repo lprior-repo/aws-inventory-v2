@@ -147,7 +147,7 @@ impl PngPublication {
         validate_layout(graph, layout)?;
         let required = dimensions_for_nodes(graph.nodes().len())?;
         check_canvas(plan.dimensions, required)?;
-        let output = render_graph(graph, Some(layout), plan)?;
+        let output = render_graph(graph, Some(layout), &plan)?;
         self.output = Some((plan.dimensions, output));
         Ok(())
     }
@@ -181,7 +181,7 @@ pub fn render_png(graph: &CanonicalGraph<'_>, layout: &Layout<'_>) -> Result<Vec
     validate_layout(graph, layout)?;
     let dimensions = dimensions_for_nodes(graph.nodes().len())?;
     let plan = preflight(dimensions.width, dimensions.height)?;
-    render_graph(graph, Some(layout), plan)
+    render_graph(graph, Some(layout), &plan)
 }
 
 pub fn render_png_with_dimensions(
@@ -194,7 +194,7 @@ pub fn render_png_with_dimensions(
     validate_layout(graph, layout)?;
     let required = dimensions_for_nodes(graph.nodes().len())?;
     check_canvas(plan.dimensions, required)?;
-    render_graph(graph, Some(layout), plan)
+    render_graph(graph, Some(layout), &plan)
 }
 
 pub fn render_snapshot_png(input: &SnapshotEvidence<'_>) -> Result<Vec<u8>, PngError> {
@@ -217,7 +217,7 @@ fn render_snapshot(input: &SnapshotEvidence<'_>) -> Result<(PngDimensions, Vec<u
     } else {
         None
     };
-    let bytes = render_graph(&graph, layout.as_ref(), plan)?;
+    let bytes = render_graph(&graph, layout.as_ref(), &plan)?;
     Ok((plan.dimensions, bytes))
 }
 
@@ -309,7 +309,7 @@ fn validate_layout(graph: &CanonicalGraph<'_>, layout: &Layout<'_>) -> Result<()
 fn render_graph(
     graph: &CanonicalGraph<'_>,
     layout: Option<&Layout<'_>>,
-    plan: PngPlan,
+    plan: &PngPlan,
 ) -> Result<Vec<u8>, PngError> {
     let mut raw = crate::try_vec_exact(plan.raw_bytes, PngError::Allocation)?;
     raw.resize(plan.raw_bytes, 0);
@@ -389,12 +389,12 @@ fn draw_edge(
     layout: Option<&Layout<'_>>,
     dimensions: PngDimensions,
 ) -> Result<(), PngError> {
-    let from_index = endpoint_index(graph, edge.from())?;
+    let from_index = endpoint_index(graph, &edge.from())?;
     let (from_x, from_y) = coordinates(from_index, layout)?;
     let from = cell_center(from_x, from_y)?;
     match (edge.resolution(), edge.claimed_resolution()) {
         (ResolutionStatus::VerifiedResolved, Resolution::Resolved(endpoint)) => {
-            let target_index = endpoint_index(graph, *endpoint)?;
+            let target_index = endpoint_index(graph, endpoint)?;
             let (target_x, target_y) = coordinates(target_index, layout)?;
             let target = cell_center(target_x, target_y)?;
             draw_line(
@@ -402,8 +402,7 @@ fn draw_edge(
                 dimensions,
                 from,
                 target,
-                EDGE_RESOLVED,
-                LineStyle::Solid,
+                (EDGE_RESOLVED, LineStyle::Solid),
             )?;
         }
         (ResolutionStatus::VerifiedAmbiguous, Resolution::Ambiguous(_)) => {
@@ -416,8 +415,7 @@ fn draw_edge(
                 dimensions,
                 from,
                 target,
-                EDGE_AMBIGUOUS,
-                LineStyle::Dashed,
+                (EDGE_AMBIGUOUS, LineStyle::Dashed),
             )?;
         }
         (ResolutionStatus::Unresolved, Resolution::Unresolved) => {
@@ -430,8 +428,7 @@ fn draw_edge(
                 dimensions,
                 from,
                 target,
-                EDGE_UNRESOLVED,
-                LineStyle::Dotted,
+                (EDGE_UNRESOLVED, LineStyle::Dotted),
             )?;
         }
         _ => {
@@ -444,15 +441,14 @@ fn draw_edge(
                 dimensions,
                 from,
                 target,
-                EDGE_UNVERIFIED,
-                LineStyle::Dotted,
+                (EDGE_UNVERIFIED, LineStyle::Dotted),
             )?;
         }
     }
     Ok(())
 }
 
-fn endpoint_index(graph: &CanonicalGraph<'_>, endpoint: Endpoint<'_>) -> Result<usize, PngError> {
+fn endpoint_index(graph: &CanonicalGraph<'_>, endpoint: &Endpoint<'_>) -> Result<usize, PngError> {
     let identity = (
         endpoint.account().as_bytes(),
         endpoint.region().as_bytes(),
@@ -618,8 +614,7 @@ fn draw_line(
     dimensions: PngDimensions,
     start: (usize, usize),
     end: (usize, usize),
-    color: [u8; 4],
-    style: LineStyle,
+    (color, style): ([u8; 4], LineStyle),
 ) -> Result<(), PngError> {
     let mut x = i32::try_from(start.0).map_err(|_| PngError::SizeOverflow)?;
     let mut y = i32::try_from(start.1).map_err(|_| PngError::SizeOverflow)?;
@@ -703,7 +698,7 @@ fn set_pixel(
     Ok(())
 }
 
-fn encode_png(raw: &[u8], plan: PngPlan) -> Result<Vec<u8>, PngError> {
+fn encode_png(raw: &[u8], plan: &PngPlan) -> Result<Vec<u8>, PngError> {
     if raw.len() != plan.raw_bytes {
         return Err(PngError::SizeOverflow);
     }

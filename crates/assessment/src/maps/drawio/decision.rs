@@ -221,18 +221,21 @@ pub(super) struct DirectedEndpoints<'a> {
     result.source[2] == source[2],
     result.source[3] == source[3],
     result.target.is_some() == target.is_some(),
-    result.target matches Some(rendered) ==> target matches Some(actual)
+    result.target matches Some(rendered) ==> *target matches Some(actual)
         && rendered[0] == actual[0]
         && rendered[1] == actual[1]
         && rendered[2] == actual[2]
         && rendered[3] == actual[3],
-    result.target matches None ==> target matches None,
+    result.target matches None ==> *target matches None,
 ))]
 fn directed_endpoint<'a>(
-    source: [&'a str; 4],
-    target: Option<[&'a str; 4]>,
+    source: &[&'a str; 4],
+    target: &Option<[&'a str; 4]>,
 ) -> DirectedEndpoints<'a> {
-    DirectedEndpoints { source, target }
+    DirectedEndpoints {
+        source: *source,
+        target: *target,
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -242,16 +245,16 @@ fn directed_endpoint<'a>(
     result.source[2] == source[2],
     result.source[3] == source[3],
     result.target.is_some() == target.is_some(),
-    result.target matches Some(rendered) ==> target matches Some(actual)
+    result.target matches Some(rendered) ==> *target matches Some(actual)
         && rendered[0] == actual[0]
         && rendered[1] == actual[1]
         && rendered[2] == actual[2]
         && rendered[3] == actual[3],
-    result.target matches None ==> target matches None,
+    result.target matches None ==> *target matches None,
 ))]
 fn directed_endpoints_from_source<'a>(
-    source: [&'a str; 4],
-    target: Option<[&'a str; 4]>,
+    source: &[&'a str; 4],
+    target: &Option<[&'a str; 4]>,
 ) -> DirectedEndpoints<'a> {
     directed_endpoint(source, target)
 }
@@ -269,21 +272,21 @@ fn directed_endpoints_from_source<'a>(
         && rendered[3] == target[3],
 ))]
 pub(super) fn directed_endpoints_from_targets<'a>(
-    source: [&'a str; 4],
-    target: [&'a str; 4],
+    source: &[&'a str; 4],
+    target: &[&'a str; 4],
 ) -> DirectedEndpoints<'a> {
-    directed_endpoint(source, Some(target))
+    directed_endpoint(source, &Some(*target))
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.is_some() == source.is_some(),
-    result matches Some(endpoints) ==> source matches Some(actual)
+    result matches Some(endpoints) ==> *source matches Some(actual)
         && endpoints.source[0] == actual[0]
         && endpoints.source[1] == actual[1]
         && endpoints.source[2] == actual[2]
         && endpoints.source[3] == actual[3],
-    result matches Some(endpoints) ==> target matches Some(actual)
+    result matches Some(endpoints) ==> *target matches Some(actual)
         ==> endpoints.target matches Some(rendered)
             && rendered[0] == actual[0]
             && rendered[1] == actual[1]
@@ -292,15 +295,15 @@ pub(super) fn directed_endpoints_from_targets<'a>(
     result matches Some(endpoints) ==> target.is_none() ==> endpoints.target.is_none(),
 ))]
 pub(super) fn directed_endpoints<'a>(
-    source: Option<[&'a str; 4]>,
-    target: Option<[&'a str; 4]>,
+    source: &Option<[&'a str; 4]>,
+    target: &Option<[&'a str; 4]>,
 ) -> Option<DirectedEndpoints<'a>> {
     match (source, target) {
         (Some(present_source), Some(present_target)) => Some(directed_endpoints_from_targets(
             present_source,
             present_target,
         )),
-        (Some(present_source), None) => Some(directed_endpoints_from_source(present_source, None)),
+        (Some(present_source), None) => Some(directed_endpoints_from_source(present_source, &None)),
         (None, _) => None,
     }
 }
@@ -456,7 +459,7 @@ pub(super) fn identity_component_size(length: usize) -> Option<usize> {
             + fields[2].len() as int + fields[3].len() as int)
         + 4 * (IDENTITY_LENGTH_DIGITS as int + 1),
 ))]
-pub(super) fn identity_fields_size(fields: [&str; 4]) -> Option<usize> {
+pub(super) fn identity_fields_size(fields: &[&str; 4]) -> Option<usize> {
     let first = checked_identity_end(1, fields[0].len())?;
     let second = checked_identity_end(first, fields[1].len())?;
     let third = checked_identity_end(second, fields[2].len())?;

@@ -131,7 +131,7 @@ impl ApprovedOutputPath {
         report: PreparedReport,
         limits: OutputLimits,
     ) -> Result<PublishedReport, DeliveryError> {
-        publish_approved_report(self, report, limits)
+        publish_approved_report(self, report, &limits)
     }
 }
 
@@ -344,12 +344,15 @@ pub fn resolve_output_path(
     }
 }
 
-fn validate_report(report: &PreparedReport, limits: OutputLimits) -> Result<&[u8], DeliveryError> {
+fn validate_report<'a>(
+    report: &'a PreparedReport,
+    limits: &OutputLimits,
+) -> Result<&'a [u8], DeliveryError> {
     if report.plan().file_count() != 1 {
         return Err(DeliveryError::ExpectedSingleFile);
     }
     let bytes = report.file(0).ok_or(DeliveryError::ExpectedSingleFile)?;
-    let approved_plan = plan_delivery(&[bytes], limits)?;
+    let approved_plan = plan_delivery(&[bytes], *limits)?;
     if approved_plan != report.plan() {
         return Err(DeliveryError::PlanMismatch);
     }
@@ -362,7 +365,7 @@ pub fn publish_report(
     report: PreparedReport,
     limits: OutputLimits,
 ) -> Result<PublishedReport, DeliveryError> {
-    let bytes = validate_report(&report, limits)?;
+    let bytes = validate_report(&report, &limits)?;
     let approved = resolve_output_path(destination, requested)?;
     publish_approved_bytes(approved, bytes, Clobber::Replace)
 }
@@ -373,7 +376,7 @@ pub fn publish_report_new(
     report: PreparedReport,
     limits: OutputLimits,
 ) -> Result<PublishedReport, DeliveryError> {
-    let bytes = validate_report(&report, limits)?;
+    let bytes = validate_report(&report, &limits)?;
     let approved = resolve_output_path(destination, requested)?;
     publish_approved_bytes(approved, bytes, Clobber::Never)
 }
@@ -381,7 +384,7 @@ pub fn publish_report_new(
 fn publish_approved_report(
     approved: ApprovedOutputPath,
     report: PreparedReport,
-    limits: OutputLimits,
+    limits: &OutputLimits,
 ) -> Result<PublishedReport, DeliveryError> {
     let bytes = validate_report(&report, limits)?;
     publish_approved_bytes(approved, bytes, Clobber::Replace)
@@ -425,14 +428,7 @@ fn publish_handle_relative(
 ) -> Result<FileIdentity, DeliveryError> {
     ensure_approved_parent_current(parent_path, parent)?;
     let staged = create_staged_file(parent, bytes)?;
-    let publication = publish_staged_file(
-        parent_path,
-        parent,
-        &staged.name,
-        target,
-        staged.identity,
-        clobber,
-    );
+    let publication = publish_staged_file(parent_path, parent, &staged, target, clobber);
     match publication {
         Ok(()) => Ok(staged.identity),
         Err(publication_error) => {
@@ -509,9 +505,8 @@ fn staging_name(suffix: &str) -> Result<String, DeliveryError> {
 fn publish_staged_file(
     parent_path: &Path,
     parent: &File,
-    staged: &str,
+    staged: &StagedFile,
     target: &str,
-    staged_identity: FileIdentity,
     clobber: Clobber,
 ) -> Result<(), DeliveryError> {
     match rustix::fs::statat(parent, target, rustix::fs::AtFlags::SYMLINK_NOFOLLOW) {
@@ -527,12 +522,12 @@ fn publish_staged_file(
         Err(error) => return Err(DeliveryError::Io(error.into())),
     }
     ensure_approved_parent_current(parent_path, parent)?;
-    rename_entry(parent, staged, target, clobber)?;
+    rename_entry(parent, &staged.name, target, clobber)?;
     finish_publication(
         parent_path,
         parent,
         target,
-        staged_identity,
+        staged.identity,
         rustix::fs::FileType::RegularFile,
     )
 }

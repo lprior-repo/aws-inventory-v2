@@ -1,17 +1,17 @@
 service_policy! { "chime-sdk-voice";
     calls plans [
-        ("GetSipMediaApplication", arn_expanded("SipMediaApplication", "SipMediaApplicationArn", None, &["SipMediaApplicationArn"], ("SipMediaApplicationId", "ListSipMediaApplications", "SipMediaApplicationId"))?),
-        ("GetSipRule", key_query_cursor("SipRule", &["SipRuleId"], Paginator::None, &["SipRuleId"], None, Some(("SipRuleId", "ListSipRules", "SipRuleId")))?),
-        ("GetVoiceConnector", arn_expanded("VoiceConnector", "VoiceConnectorArn", None, &["VoiceConnectorArn"], ("VoiceConnectorId", "ListVoiceConnectors", "VoiceConnectorId"))?),
-        ("GetVoiceConnectorGroup", arn_expanded("VoiceConnectorGroup", "VoiceConnectorGroupArn", None, &["VoiceConnectorGroupArn"], ("VoiceConnectorGroupId", "ListVoiceConnectorGroups", "VoiceConnectorGroupId"))?),
+        ("GetSipMediaApplication", arn_expanded("SipMediaApplication", "SipMediaApplicationArn", &None, &["SipMediaApplicationArn"], ("SipMediaApplicationId", "ListSipMediaApplications", "SipMediaApplicationId"))?),
+        ("GetSipRule", key_query_cursor("SipRule", &["SipRuleId"], Paginator::None, &["SipRuleId"], None, &Some(("SipRuleId", "ListSipRules", "SipRuleId")))?),
+        ("GetVoiceConnector", arn_expanded("VoiceConnector", "VoiceConnectorArn", &None, &["VoiceConnectorArn"], ("VoiceConnectorId", "ListVoiceConnectors", "VoiceConnectorId"))?),
+        ("GetVoiceConnectorGroup", arn_expanded("VoiceConnectorGroup", "VoiceConnectorGroupArn", &None, &["VoiceConnectorGroupArn"], ("VoiceConnectorGroupId", "ListVoiceConnectorGroups", "VoiceConnectorGroupId"))?),
         ("ListPhoneNumbers", project!(
-                super::regional_arn("PhoneNumbers", "PhoneNumberArn", NEXT_TOKEN_UPPER)?, ["PhoneNumberArn"],
+                super::regional_arn("PhoneNumbers", "PhoneNumberArn", &NEXT_TOKEN_UPPER)?, ["PhoneNumberArn"],
                 exclude: paths(&["PhoneNumbers.E164PhoneNumber"])?,
                 page_size: Some(99))),
         arn_listing("ListSipMediaApplications", "SipMediaApplications", "SipMediaApplicationArn", "NextToken")?,
         key_listing("ListSipRules", "SipRules", "SipRuleId", "NextToken")?,
         ("ListVoiceConnectorGroups", project!(
-                super::regional_arn("VoiceConnectorGroups", "VoiceConnectorGroupArn", NEXT_TOKEN_UPPER)?, ["VoiceConnectorGroupArn"],
+                super::regional_arn("VoiceConnectorGroups", "VoiceConnectorGroupArn", &NEXT_TOKEN_UPPER)?, ["VoiceConnectorGroupArn"],
                 page_size: Some(99))),
         arn_listing("ListVoiceConnectors", "VoiceConnectors", "VoiceConnectorArn", "NextToken")?,
         arn_listing("ListVoiceProfileDomains", "VoiceProfileDomains", "VoiceProfileDomainArn", "NextToken")?,

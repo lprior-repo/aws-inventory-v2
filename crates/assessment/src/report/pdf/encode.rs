@@ -80,8 +80,8 @@ impl StyledPdfLine {
         self
     }
 
-    pub(crate) fn with_vector(mut self, vector: PdfVector) -> Self {
-        self.vector = Some(vector);
+    pub(crate) fn with_vector(mut self, vector: &PdfVector) -> Self {
+        self.vector = Some(*vector);
         self
     }
 }
@@ -181,8 +181,7 @@ pub(crate) fn encode_document_with_page_size<L: PdfLine>(
         write_page_object(
             &mut output,
             &mut offsets,
-            page_id,
-            content_id,
+            (page_id, content_id),
             includes_evidence,
             page_size,
         )?;
@@ -217,8 +216,7 @@ fn write_pages_object(
 fn write_page_object(
     output: &mut PdfBuffer,
     offsets: &mut Vec<u64>,
-    object_id: usize,
-    content_id: usize,
+    (object_id, content_id): (usize, usize),
     includes_evidence: bool,
     page_size: (usize, usize),
 ) -> Result<(), PdfError> {

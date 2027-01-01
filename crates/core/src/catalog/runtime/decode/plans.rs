@@ -69,7 +69,7 @@ pub(super) fn read<'a>(
         } else {
             let mut cache = IdentityPatternCache::default();
             items
-                .into_iter()
+                .iter()
                 .map(|value| plan(version, services, value, &mut cache))
                 .collect::<Result<Vec<_>, _>>()?
         }
@@ -105,11 +105,14 @@ fn parallel_plans<'a>(
     let failed = AtomicBool::new(false);
     let run = || {
         let mut cache = IdentityPatternCache::default();
-        while !failed.load(Ordering::Relaxed) {
+        for _ in 0..slots.len() {
+            if failed.load(Ordering::Relaxed) {
+                break;
+            }
             let Some((value, slot)) = slots.get(next.fetch_add(1, Ordering::Relaxed)) else {
                 break;
             };
-            let result = slot.get_or_init(|| plan(version, services, *value, &mut cache));
+            let result = slot.get_or_init(|| plan(version, services, value, &mut cache));
             if result.is_err() {
                 failed.store(true, Ordering::Relaxed);
                 break;
@@ -151,10 +154,10 @@ fn parallel_plans<'a>(
 fn plan<'a>(
     version: i64,
     services: &Services<'a>,
-    value: ValueRef<'_>,
+    value: &ValueRef<'_>,
     cache: &mut IdentityPatternCache<'a>,
 ) -> Result<CallablePlan<'a>, RuntimeCatalogError> {
-    let fields = metadata::IndexedFields::<27>::new(map(value)?)?;
+    let fields = metadata::IndexedFields::<27>::new(map(*value)?)?;
     quota::fields(version, &fields)?;
     let service_name = fields.text(1)?;
     let operation_name = fields.text(2)?;
@@ -162,8 +165,8 @@ fn plan<'a>(
     decode_plan(
         version,
         &fields,
-        service,
-        operation,
+        &service,
+        &operation,
         service_name,
         operation_name,
         cache,
@@ -172,8 +175,8 @@ fn plan<'a>(
 fn decode_plan<'a>(
     version: i64,
     fields: &metadata::IndexedFields<'_, 27>,
-    service: crate::catalog::Service<'a>,
-    operation: crate::catalog::Operation<'a>,
+    service: &crate::catalog::Service<'a>,
+    operation: &crate::catalog::Operation<'a>,
     service_name: String,
     operation_name: String,
     cache: &mut IdentityPatternCache<'a>,
@@ -215,8 +218,8 @@ fn decode_plan<'a>(
         service_name: service_name.into_boxed_str(),
         operation_name: operation_name.into_boxed_str(),
         quota_group: quota::read(version, fields)?,
-        service,
-        operation,
+        service: *service,
+        operation: *operation,
         kind,
         scope: scope(fields.integer(4)?)?,
         items,
@@ -247,8 +250,8 @@ fn decode_plan<'a>(
 
 fn plan_base(
     fields: &metadata::IndexedFields<'_, 27>,
-    service: crate::catalog::Service<'_>,
-    operation: crate::catalog::Operation<'_>,
+    service: &crate::catalog::Service<'_>,
+    operation: &crate::catalog::Operation<'_>,
     items: &ItemPlan,
     emission: super::super::Emission,
 ) -> Result<(PlanPurpose, IdentityPlan, Exclusions), RuntimeCatalogError> {
@@ -260,8 +263,8 @@ fn plan_base(
 
 fn plan_purpose(
     fields: &metadata::IndexedFields<'_, 27>,
-    service: crate::catalog::Service<'_>,
-    operation: crate::catalog::Operation<'_>,
+    service: &crate::catalog::Service<'_>,
+    operation: &crate::catalog::Operation<'_>,
 ) -> Result<PlanPurpose, RuntimeCatalogError> {
     let resolved_fields = fields.map_field(12)?;
     if metadata::integer(resolved_fields, 1)? == 3 {
@@ -277,8 +280,8 @@ fn plan_purpose(
 
 fn plan_exclusions(
     fields: &metadata::IndexedFields<'_, 27>,
-    service: crate::catalog::Service<'_>,
-    operation: crate::catalog::Operation<'_>,
+    service: &crate::catalog::Service<'_>,
+    operation: &crate::catalog::Operation<'_>,
     items: &ItemPlan,
 ) -> Result<Exclusions, RuntimeCatalogError> {
     let exclusions_list = fields.list(9)?;
@@ -295,8 +298,8 @@ fn plan_exclusions(
 type CompiledIdentityText<'a> = Box<[(Box<str>, super::super::types::IdentityTextPlan<'a>)]>;
 
 fn compiled_identity_text<'a>(
-    service: crate::catalog::Service<'a>,
-    operation: crate::catalog::Operation<'a>,
+    service: &crate::catalog::Service<'a>,
+    operation: &crate::catalog::Operation<'a>,
     resources: &super::super::types::ResourceEmissions,
     cache: &mut IdentityPatternCache<'a>,
 ) -> Result<CompiledIdentityText<'a>, RuntimeCatalogError> {
@@ -390,7 +393,11 @@ fn identity(map_value: crate::record::MapRef<'_>) -> Result<IdentityPlan, Runtim
             map_value, 2,
         )?)?)),
         1 => {
-            let parts = metadata::bounded(metadata::list(map_value, 2)?, identity_part, 64)?;
+            let parts = metadata::bounded(
+                metadata::list(map_value, 2)?,
+                |entry| identity_part(entry),
+                64,
+            )?;
             if parts.is_empty() {
                 return Err(RuntimeCatalogError::Capability);
             }
@@ -399,7 +406,7 @@ fn identity(map_value: crate::record::MapRef<'_>) -> Result<IdentityPlan, Runtim
         2 => {
             let paths = metadata::bounded(
                 metadata::list(map_value, 2)?,
-                |entry| metadata::selected_path(list_value(entry)?),
+                |entry| metadata::selected_path(list_value(*entry)?),
                 8,
             )?;
             if paths.is_empty() {
@@ -411,8 +418,11 @@ fn identity(map_value: crate::record::MapRef<'_>) -> Result<IdentityPlan, Runtim
     }
 }
 
-fn identity_part(value: ValueRef<'_>) -> Result<IdentityPart, RuntimeCatalogError> {
-    let fields = map(value)?;
+fn identity_part<'a>(
+    value_input: impl std::borrow::Borrow<ValueRef<'a>>,
+) -> Result<IdentityPart, RuntimeCatalogError> {
+    let value = value_input.borrow();
+    let fields = map(*value)?;
     let kind = metadata::integer(fields, 1)?;
     match kind {
         0 => {
@@ -437,14 +447,14 @@ fn identity_part(value: ValueRef<'_>) -> Result<IdentityPart, RuntimeCatalogErro
     }
 }
 
-fn binding_value(value: ValueRef<'_>) -> Result<BindingValue, RuntimeCatalogError> {
-    fixed_input::decode(value)
+fn binding_value(value: &ValueRef<'_>) -> Result<BindingValue, RuntimeCatalogError> {
+    fixed_input::decode(*value)
 }
 
 fn exclusions(list: crate::record::ListRef<'_>) -> Result<Exclusions, RuntimeCatalogError> {
     let paths = metadata::bounded(
         list,
-        |value| metadata::id_path(list_value(value)?).map(Vec::from),
+        |value| metadata::id_path(list_value(*value)?).map(Vec::from),
         4096,
     )?;
     Ok(Exclusions::new(paths)?)

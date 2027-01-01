@@ -1,9 +1,9 @@
 service_policy! { "appconfig";
     calls plans [
-        ("GetApplication", key_query_cursor("$", &["Id"], Paginator::None, &["Id"], None, Some(("ApplicationId", "ListApplications", "Id")))?),
-        ("GetDeploymentStrategy", key_query_cursor("$", &["Id"], Paginator::None, &["Id"], None, Some(("DeploymentStrategyId", "ListDeploymentStrategies", "Id")))?),
+        ("GetApplication", key_query_cursor("$", &["Id"], Paginator::None, &["Id"], None, &Some(("ApplicationId", "ListApplications", "Id")))?),
+        ("GetDeploymentStrategy", key_query_cursor("$", &["Id"], Paginator::None, &["Id"], None, &Some(("DeploymentStrategyId", "ListDeploymentStrategies", "Id")))?),
         ("GetExtension", deferred("ListExtensions includes AWS-authored reference extensions without an account-owner request filter; its child describe cannot run safely until an owned-only selector exists.")),
-        ("GetExtensionAssociation", key_query_cursor("$", &["Id"], Paginator::None, &["Id", "Arn"], None, Some(("ExtensionAssociationId", "ListExtensionAssociations", "Id")))?),
+        ("GetExtensionAssociation", key_query_cursor("$", &["Id"], Paginator::None, &["Id", "Arn"], None, &Some(("ExtensionAssociationId", "ListExtensionAssociations", "Id")))?),
         ("ListApplications", list_items_by_id()?),
         ("ListConfigurationProfiles", list_application_items()?),
         ("ListDeploymentStrategies", list_items_by_id()?),

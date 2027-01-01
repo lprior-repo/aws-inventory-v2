@@ -25,8 +25,11 @@ pub(super) fn page(
     })
 }
 
-pub(super) fn token(value: ValueRef<'_>) -> Result<TokenBinding, RuntimeCatalogError> {
-    let fields = map(value)?;
+pub(super) fn token<'a>(
+    value_input: impl std::borrow::Borrow<ValueRef<'a>>,
+) -> Result<TokenBinding, RuntimeCatalogError> {
+    let value = value_input.borrow();
+    let fields = map(*value)?;
     let request_path = metadata::id_path(metadata::list(fields, 1)?)?;
     let response_path = metadata::id_path(metadata::list(fields, 2)?)?;
     let value_type = metadata::choose(
@@ -64,7 +67,7 @@ pub(super) fn token(value: ValueRef<'_>) -> Result<TokenBinding, RuntimeCatalogE
 fn page_tokens(
     fields: crate::record::MapRef<'_>,
 ) -> Result<Vec<TokenBinding>, RuntimeCatalogError> {
-    let tokens = metadata::bounded(metadata::list(fields, 2)?, token, 8)?;
+    let tokens = metadata::bounded(metadata::list(fields, 2)?, |entry| token(entry), 8)?;
     let duplicates = tokens.iter().enumerate().any(|(index, current)| {
         tokens
             .iter()

@@ -1,6 +1,6 @@
 service_policy! { "cloudhsm-v2";
     calls plans [
-        ("DescribeBackups", key_query_cursor("Backups", &["BackupId"], same_token("NextToken")?, &["BackupId"], Some("TagList"), None)?),
+        ("DescribeBackups", key_query_cursor("Backups", &["BackupId"], same_token("NextToken")?, &["BackupId"], Some("TagList"), &None)?),
         ("DescribeClusters", project!(
                 read("Clusters", Identity::Key(vec![path("ClusterId")?]), Scope::Region, same_token("NextToken")?)?, [],
                 exclude: paths(&["Clusters.PreCoPassword"])?)),

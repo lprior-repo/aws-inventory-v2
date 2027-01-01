@@ -1,22 +1,22 @@
 service_policy! { "amplify";
     calls plans [
         ("GetApp", project!(
-                super::regional_arn("app", "appArn", None)?, ["appId"],
+                super::regional_arn("app", "appArn", &None)?, ["appId"],
                 exclude: paths(&["app.basicAuthCredentials", "app.buildSpec", "app.autoBranchCreationConfig.basicAuthCredentials", "app.autoBranchCreationConfig.buildSpec", "app.environmentVariables", "app.autoBranchCreationConfig.environmentVariables"])?,
                 expand: from_binding("appId", "ListApps", "appId")?)),
         ("GetBranch", project!(
-                super::regional_arn("branch", "branchArn", None)?, [],
+                super::regional_arn("branch", "branchArn", &None)?, [],
                 exclude: paths(&["branch.basicAuthCredentials", "branch.buildSpec", "branch.environmentVariables"])?,
                 expand: bindings_with_context(&[("branchName", "ListBranches", "branchName")], &[("appId", "ListBranches", "appId")])?)),
         ("ListApps", project!(
-                super::regional_arn("apps", "appArn", NEXT_TOKEN)?, [],
+                super::regional_arn("apps", "appArn", &NEXT_TOKEN)?, [],
                 exclude: paths(&["apps.basicAuthCredentials", "apps.buildSpec", "apps.autoBranchCreationConfig.basicAuthCredentials", "apps.autoBranchCreationConfig.buildSpec", "apps.environmentVariables", "apps.autoBranchCreationConfig.environmentVariables"])?)),
         ("ListBranches", project!(
-                super::regional_arn("branches", "branchArn", NEXT_TOKEN)?, ["branchArn", "branchName"],
+                super::regional_arn("branches", "branchArn", &NEXT_TOKEN)?, ["branchArn", "branchName"],
                 exclude: paths(&["branches.basicAuthCredentials", "branches.buildSpec", "branches.environmentVariables"])?,
                 expand: from_binding("appId", "ListApps", "appId")?,
                 tags: Some(path("tags")?))),
-        ("ListDomainAssociations", arn_expanded("domainAssociations", "domainAssociationArn", NEXT_TOKEN, &["domainAssociationArn", "domainName"], ("appId", "ListApps", "appId"))?),
+        ("ListDomainAssociations", arn_expanded("domainAssociations", "domainAssociationArn", &NEXT_TOKEN, &["domainAssociationArn", "domainName"], ("appId", "ListApps", "appId"))?),
         ("ListWebhooks", denied(DenyReason::Secret)),
     ]
     model [

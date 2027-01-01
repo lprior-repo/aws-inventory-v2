@@ -17,14 +17,14 @@ reviewed_service! {
             OperationOverlay {
                 fixed: [(
                     super::super::path("Filters")?,
-                    FixedValue::Strings(vec!["CUSTOM".to_owned()]),
+                    FixedValue::Strings(vec![String::from("CUSTOM")]),
                 )]
                 .into_iter()
                 .collect(),
                 ..policy::listing(
                     "Locations",
                     policy::arn("LocationArn")?,
-                    policy::NEXT,
+                    &policy::NEXT,
                     &["LocationArn", "LocationName"],
                 )?
             },

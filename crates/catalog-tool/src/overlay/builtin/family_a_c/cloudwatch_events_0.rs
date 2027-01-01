@@ -1,19 +1,19 @@
 service_policy! { "cloudwatch-events";
     calls plans [
-        ("DescribeApiDestination", arn_expanded("$", "ApiDestinationArn", None, &["ApiDestinationArn"], ("Name", "ListApiDestinations", "Name"))?),
-        ("DescribeArchive", key_query_cursor("$", &["ArchiveName"], Paginator::None, &["ArchiveName", "ArchiveArn"], None, Some(("ArchiveName", "ListArchives", "ArchiveName")))?),
+        ("DescribeApiDestination", arn_expanded("$", "ApiDestinationArn", &None, &["ApiDestinationArn"], ("Name", "ListApiDestinations", "Name"))?),
+        ("DescribeArchive", key_query_cursor("$", &["ArchiveName"], Paginator::None, &["ArchiveName", "ArchiveArn"], None, &Some(("ArchiveName", "ListArchives", "ArchiveName")))?),
         ("DescribeConnection", project!(
-                super::regional_arn("$", "ConnectionArn", None)?, ["Name"],
+                super::regional_arn("$", "ConnectionArn", &None)?, ["Name"],
                 exclude: paths(&["AuthParameters.InvocationHttpParameters.BodyParameters.Value", "AuthParameters.InvocationHttpParameters.HeaderParameters.Value", "AuthParameters.InvocationHttpParameters.QueryStringParameters.Value", "AuthParameters.OAuthParameters.OAuthHttpParameters.BodyParameters.Value", "AuthParameters.OAuthParameters.OAuthHttpParameters.HeaderParameters.Value", "AuthParameters.OAuthParameters.OAuthHttpParameters.QueryStringParameters.Value"])?,
                 expand: from_binding("Name", "ListConnections", "Name")?)),
-        ("DescribeEventBus", arn_expanded("$", "Arn", None, &["Arn"], ("Name", "ListEventBuses", "Name"))?),
+        ("DescribeEventBus", arn_expanded("$", "Arn", &None, &["Arn"], ("Name", "ListEventBuses", "Name"))?),
         arn_listing("ListApiDestinations", "ApiDestinations", "ApiDestinationArn", "NextToken")?,
-        ("ListArchives", key_query_cursor("Archives", &["ArchiveName"], same_token("NextToken")?, &["ArchiveName", "EventSourceArn"], None, None)?),
+        ("ListArchives", key_query_cursor("Archives", &["ArchiveName"], same_token("NextToken")?, &["ArchiveName", "EventSourceArn"], None, &None)?),
         arn_listing("ListConnections", "Connections", "ConnectionArn", "NextToken")?,
         arn_listing("ListEventBuses", "EventBuses", "Arn", "NextToken")?,
         arn_listing("ListEventSources", "EventSources", "Arn", "NextToken")?,
         key_listing("ListReplays", "Replays", "ReplayName", "NextToken")?,
-        ("ListRules", arn_expanded("Rules", "Arn", NEXT_TOKEN_UPPER, &["Arn"], ("EventBusName", "ListEventBuses", "Name"))?),
+        ("ListRules", arn_expanded("Rules", "Arn", &NEXT_TOKEN_UPPER, &["Arn"], ("EventBusName", "ListEventBuses", "Name"))?),
     ]
     review {
         "DeleteRule" => Requires(&["Name"], "Deletes the specified rule. Before you can delete the rule, you must remove all targets, using RemoveTargets . When you delete a rule, incoming events might continue to match to the deleted rule. Allow a short period of time for…"),

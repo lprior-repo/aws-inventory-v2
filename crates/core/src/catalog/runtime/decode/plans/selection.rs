@@ -67,7 +67,7 @@ pub(super) fn projection(
 fn paths(map: MapRef<'_>, field: u32) -> Result<Box<[Box<[FieldId]>]>, RuntimeCatalogError> {
     metadata::bounded(
         metadata::list(map, field)?,
-        |value| metadata::selected_path(super::super::list_value(value)?),
+        |value| metadata::selected_path(super::super::list_value(*value)?),
         256,
     )
     .map(Vec::into_boxed_slice)

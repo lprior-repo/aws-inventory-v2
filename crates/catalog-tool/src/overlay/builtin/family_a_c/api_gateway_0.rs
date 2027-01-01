@@ -1,32 +1,32 @@
 service_policy! { "api-gateway";
     calls plans [
         ("GetAccount", project!(
-                read("$", Identity::Template("apigateway-account:{partition}:{account}:{region}".to_owned()), Scope::Region, Paginator::None)?, [])),
+                read("$", Identity::Template(String::from("apigateway-account:{partition}:{account}:{region}")), Scope::Region, Paginator::None)?, [])),
         ("GetApiKeys", project!(
                 read("items", Identity::Key(vec![path("id")?]), Scope::Region, token("position", "position")?)?, ["id"],
                 fixed: fixed_flag("includeValues", false)?,
                 tags: Some(path("tags")?))),
         ("GetAuthorizers", expanded_correlated("items", "restApiId", "GetRestApis", "id", "id", &[], token("position", "position")?)?),
-        ("GetClientCertificates", key_query_cursor("items", &["clientCertificateId"], token("position", "position")?, &["clientCertificateId"], Some("tags"), None)?),
+        ("GetClientCertificates", key_query_cursor("items", &["clientCertificateId"], token("position", "position")?, &["clientCertificateId"], Some("tags"), &None)?),
         ("GetBasePathMappings", deferred("GetDomainNames includes PRIVATE endpoint domains, but GetBasePathMappings is supported only for public custom domains and this binding cannot filter by endpoint type.")),
-        ("GetDomainName", arn_expanded_tagged("$", "domainNameArn", None, &["domainNameArn"], ("domainName", "GetDomainNames", "domainName"), "tags")?),
+        ("GetDomainName", arn_expanded_tagged("$", "domainNameArn", &None, &["domainNameArn"], &("domainName", "GetDomainNames", "domainName"), "tags")?),
         ("GetDomainNameAccessAssociations", project!(
-                super::regional_arn("items", "domainNameAccessAssociationArn", Some(("position", "position")))?, ["domainNameAccessAssociationArn"], tags: Some(path("tags")?))),
+                super::regional_arn("items", "domainNameAccessAssociationArn", &Some(("position", "position")))?, ["domainNameAccessAssociationArn"], tags: Some(path("tags")?))),
         ("GetDomainNames", project!(
-                super::regional_arn("items", "domainNameArn", Some(("position", "position")))?, ["domainNameArn"], tags: Some(path("tags")?))),
+                super::regional_arn("items", "domainNameArn", &Some(("position", "position")))?, ["domainNameArn"], tags: Some(path("tags")?))),
         ("GetRequestValidators", expanded_correlated("items", "restApiId", "GetRestApis", "id", "id", &[], token("position", "position")?)?),
         ("GetResources", expanded_correlated("items", "restApiId", "GetRestApis", "id", "id", &[], token("position", "position")?)?),
-        ("GetRestApi", key_query_cursor("$", &["id"], Paginator::None, &["id"], Some("tags"), Some(("restApiId", "GetRestApis", "id")))?),
-        ("GetRestApis", key_query_cursor("items", &["id"], token("position", "position")?, &["id"], Some("tags"), None)?),
+        ("GetRestApi", key_query_cursor("$", &["id"], Paginator::None, &["id"], Some("tags"), &Some(("restApiId", "GetRestApis", "id")))?),
+        ("GetRestApis", key_query_cursor("items", &["id"], token("position", "position")?, &["id"], Some("tags"), &None)?),
         ("GetModels", OperationOverlay {
                 exclude_response_members: paths(&["items.schema"])?,
                 ..expanded_correlated("items", "restApiId", "GetRestApis", "id", "name", &["name"], token("position", "position")?)?
             }),
         ("GetUsagePlanKeys", denied(DenyReason::Secret)),
-        ("GetUsagePlan", key_query_cursor("$", &["id"], Paginator::None, &["id"], Some("tags"), Some(("usagePlanId", "GetUsagePlans", "id")))?),
-        ("GetUsagePlans", key_query_cursor("items", &["id"], token("position", "position")?, &["id"], Some("tags"), None)?),
-        ("GetVpcLink", key_query_cursor("$", &["id"], Paginator::None, &["id"], Some("tags"), Some(("vpcLinkId", "GetVpcLinks", "id")))?),
-        ("GetVpcLinks", key_query_cursor("items", &["id"], token("position", "position")?, &["id"], Some("tags"), None)?),
+        ("GetUsagePlan", key_query_cursor("$", &["id"], Paginator::None, &["id"], Some("tags"), &Some(("usagePlanId", "GetUsagePlans", "id")))?),
+        ("GetUsagePlans", key_query_cursor("items", &["id"], token("position", "position")?, &["id"], Some("tags"), &None)?),
+        ("GetVpcLink", key_query_cursor("$", &["id"], Paginator::None, &["id"], Some("tags"), &Some(("vpcLinkId", "GetVpcLinks", "id")))?),
+        ("GetVpcLinks", key_query_cursor("items", &["id"], token("position", "position")?, &["id"], Some("tags"), &None)?),
         ("UpdateAccount", deferred("No safe resource collection plan is approved for this modeled operation. Its output is cloudwatchRoleArn, throttleSettings, features, apiKeyVersion; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Changes information about the current Account resource.")),
     ]
     review {

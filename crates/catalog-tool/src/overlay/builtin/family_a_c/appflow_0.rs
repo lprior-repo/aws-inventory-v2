@@ -1,9 +1,9 @@
 service_policy! { "appflow";
     calls plans [
         arn_listing("DescribeConnectorProfiles", "connectorProfileDetails", "connectorProfileArn", "nextToken")?,
-        ("DescribeFlow", arn_expanded_tagged("$", "flowArn", None, &["flowArn"], ("flowName", "ListFlows", "flowName"), "tags")?),
+        ("DescribeFlow", arn_expanded_tagged("$", "flowArn", &None, &["flowArn"], &("flowName", "ListFlows", "flowName"), "tags")?),
         key_listing("ListConnectors", "connectors", "connectorLabel", "nextToken")?,
-        ("ListFlows", arn_tagged("flows", "flowArn", NEXT_TOKEN, &["flowArn"], "tags")?),
+        ("ListFlows", arn_tagged("flows", "flowArn", &NEXT_TOKEN, &["flowArn"], "tags")?),
     ]
     review {
         "DescribeConnectors" => Output("connectorConfigurations, connectors", "Describes the connectors vended by Amazon AppFlow for specified connector types. If you don't specify a connector type, this operation describes all connectors vended by Amazon AppFlow. If there are more connectors than can be…"),

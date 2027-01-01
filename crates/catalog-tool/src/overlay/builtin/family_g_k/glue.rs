@@ -12,7 +12,7 @@ reviewed_service! {
             "ListBlueprints",
             "Blueprints",
             policy::template("arn:{partition}:glue:{region}:{account}:blueprint/{$}")?,
-            policy::NEXT,
+            &policy::NEXT,
             &["$"],
         )?,
         capped_query("ListDevEndpoints", "DevEndpointNames", "$", &["$"], 200)?,
@@ -32,7 +32,7 @@ reviewed_service! {
             "ListDataQualityEvaluationConfigs",
             "DataQualityEvaluationConfigs",
             evaluation_config_identity()?,
-            policy::NEXT,
+            &policy::NEXT,
             &[
                 "Name",
                 "Level",
@@ -149,7 +149,7 @@ fn capped_query(
     max: i64,
 ) -> Result<(&'static str, OperationOverlay), NameError> {
     let (inner_name, mut plan) =
-        policy::regional_query(name, items, policy::key(key)?, policy::NEXT, members)?;
+        policy::regional_query(name, items, policy::key(key)?, &policy::NEXT, members)?;
     plan.page_size = Some(max);
     Ok((inner_name, plan))
 }

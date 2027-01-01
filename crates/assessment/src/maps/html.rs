@@ -79,7 +79,7 @@ pub enum RenderError {
 map_failure!(std::fmt::Error => RenderError::SizeOverflow);
 
 pub fn render_html(scene: &ExportScene<'_>, limits: RenderLimits) -> Result<String, RenderError> {
-    render_html_with_document(scene, limits, None)
+    render_html_with_document(scene, &limits, None)
 }
 
 pub fn render_html_with_path_panel(
@@ -87,12 +87,12 @@ pub fn render_html_with_path_panel(
     limits: RenderLimits,
     selection: &HtmlPathSelection<'_>,
 ) -> Result<String, RenderError> {
-    render_html_with_document(scene, limits, Some(selection))
+    render_html_with_document(scene, &limits, Some(selection))
 }
 
 fn render_html_with_document(
     scene: &ExportScene<'_>,
-    limits: RenderLimits,
+    limits: &RenderLimits,
     selection: Option<&HtmlPathSelection<'_>>,
 ) -> Result<String, RenderError> {
     if scene.financial().is_some() {
@@ -121,24 +121,20 @@ fn render_html_with_document(
     if let Some(rejection) = panel_rejection(selection, panel_bytes) {
         return Err(rejection);
     }
-    if let Some(kind) = decision::first_exceeded_limit(
+    let actual = decision::Dimensions {
         nodes,
         edges,
         labels,
-        counter.0,
-        inner_limits.max_nodes,
-        inner_limits.max_edges,
-        inner_limits.max_label_bytes,
-        inner_limits.max_output_bytes,
-    ) {
-        return Err(first_exceeded_error(
-            kind,
-            nodes,
-            edges,
-            labels,
-            counter.0,
-            &inner_limits,
-        ));
+        output: counter.0,
+    };
+    let maximum = decision::Dimensions {
+        nodes: inner_limits.max_nodes,
+        edges: inner_limits.max_edges,
+        labels: inner_limits.max_label_bytes,
+        output: inner_limits.max_output_bytes,
+    };
+    if let Some(kind) = decision::first_exceeded_limit(&actual, &maximum) {
+        return Err(first_exceeded_error(kind, &actual, &maximum));
     }
     let mut output = String::new();
     output
@@ -186,28 +182,25 @@ fn panel_rejection(
 
 fn first_exceeded_error(
     kind: decision::LimitKind,
-    nodes: usize,
-    edges: usize,
-    labels: usize,
-    output: usize,
-    limits: &RenderLimits,
+    actual: &decision::Dimensions,
+    limits: &decision::Dimensions,
 ) -> RenderError {
     match kind {
         decision::LimitKind::Nodes => RenderError::NodeLimitExceeded {
-            actual: nodes,
-            limit: limits.max_nodes,
+            actual: actual.nodes,
+            limit: limits.nodes,
         },
         decision::LimitKind::Edges => RenderError::EdgeLimitExceeded {
-            actual: edges,
-            limit: limits.max_edges,
+            actual: actual.edges,
+            limit: limits.edges,
         },
         decision::LimitKind::Labels => RenderError::LabelLimitExceeded {
-            actual: labels,
-            limit: limits.max_label_bytes,
+            actual: actual.labels,
+            limit: limits.labels,
         },
         decision::LimitKind::Output => RenderError::OutputLimitExceeded {
-            actual: output,
-            limit: limits.max_output_bytes,
+            actual: actual.output,
+            limit: limits.output,
         },
     }
 }
@@ -252,7 +245,7 @@ fn route_endpoints_admitted(route: &SceneRoute<'_, '_>) -> bool {
         route.resolution(),
     ) {
         (Resolution::Resolved(endpoint), Some(destination), ResolutionStatus::VerifiedResolved) => {
-            endpoint_matches_key(*endpoint, destination.node())
+            endpoint_matches_key(endpoint, destination.node())
         }
         (Resolution::Resolved(_), None, ResolutionStatus::UnverifiedClaim) => true,
         (Resolution::Unresolved, None, ResolutionStatus::Unresolved) => true,
@@ -327,7 +320,7 @@ fn target_label_bytes(route: &SceneRoute<'_, '_>) -> Result<usize, RenderError> 
         Some(destination) => identity_label_bytes(destination.node()),
         None if matches!(route.edge().claimed_resolution(), Resolution::Resolved(_)) => {
             match route.edge().claimed_resolution() {
-                Resolution::Resolved(endpoint) => escaped_endpoint_label_bytes(*endpoint),
+                Resolution::Resolved(endpoint) => escaped_endpoint_label_bytes(endpoint),
                 Resolution::Unresolved | Resolution::Ambiguous(_) => Err(RenderError::InvalidScene),
             }
         }
@@ -426,12 +419,12 @@ fn ambiguous_candidate_label_bytes(route: &SceneRoute<'_, '_>) -> Result<usize, 
         let separator = if total > prefix { "; ".len() } else { 0 };
         add_label(
             add_label(total, separator)?,
-            escaped_endpoint_label_bytes(*endpoint)?,
+            escaped_endpoint_label_bytes(endpoint)?,
         )
     })
 }
 
-fn escaped_endpoint_label_bytes(endpoint: Endpoint<'_>) -> Result<usize, RenderError> {
+fn escaped_endpoint_label_bytes(endpoint: &Endpoint<'_>) -> Result<usize, RenderError> {
     let scope = escaped_scope_bytes(endpoint.account(), endpoint.region(), endpoint.kind())?;
     let resolved_scope = add_label(scope, " / ".len())?;
     add_label(resolved_scope, escaped_text_bytes(endpoint.id())?)

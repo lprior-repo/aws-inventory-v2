@@ -166,14 +166,14 @@ fn render_claim_metadata(
     match resolution {
         Resolution::Resolved(endpoint) => {
             output.write_str("<metadata data-claim-kind=\"resolved\" data-claimed-endpoint=\"")?;
-            escaped_endpoint(output, *endpoint)?;
+            escaped_endpoint(output, endpoint)?;
             output.write_str("\"/>").map_err(RenderError::from)
         }
         Resolution::Ambiguous(candidates) => {
             output.write_str("<metadata data-claim-kind=\"ambiguous\">")?;
             for (index, endpoint) in candidates.iter().enumerate() {
                 write!(output, "<candidate index=\"{index}\" endpoint=\"")?;
-                escaped_endpoint(output, *endpoint)?;
+                escaped_endpoint(output, endpoint)?;
                 output.write_str("\"/>")?;
             }
             output.write_str("</metadata>").map_err(RenderError::from)
@@ -206,20 +206,16 @@ fn render_edge_geometry(
     let from_x = source_x
         .checked_add(NODE_WIDTH)
         .ok_or(RenderError::SizeOverflow)?;
+    let geometry = EdgeGeometry {
+        source_x,
+        source_y,
+        from_x,
+        row_step,
+    };
     if let Some(destination) = route.destination() {
-        render_resolved_geometry(
-            output,
-            route,
-            destination,
-            EdgeGeometry {
-                source_x,
-                source_y,
-                from_x,
-                row_step,
-            },
-        )
+        render_resolved_geometry(output, route, destination, &geometry)
     } else {
-        render_reference_geometry(output, route, index, source_y, from_x, row_step)
+        render_reference_geometry(output, route, index, &geometry)
     }
 }
 
@@ -235,7 +231,7 @@ fn render_resolved_geometry(
     output: &mut impl FmtWrite,
     route: &SceneRoute<'_, '_>,
     destination: &crate::maps::layout::Position<'_>,
-    geometry: EdgeGeometry,
+    &geometry: &EdgeGeometry,
 ) -> Result<(), RenderError> {
     let EdgeGeometry {
         source_x,
@@ -291,10 +287,14 @@ fn render_reference_geometry(
     output: &mut impl FmtWrite,
     route: &SceneRoute<'_, '_>,
     index: usize,
-    source_y: usize,
-    from_x: usize,
-    row_step: usize,
+    geometry: &EdgeGeometry,
 ) -> Result<(), RenderError> {
+    let EdgeGeometry {
+        source_y,
+        from_x,
+        row_step,
+        ..
+    } = *geometry;
     let source_row = route.source().ok_or(RenderError::InvalidScene)?.y();
     let ref_y = reference_y(source_row, index, row_step)?;
     let marker_x = from_x.checked_add(54).ok_or(RenderError::SizeOverflow)?;

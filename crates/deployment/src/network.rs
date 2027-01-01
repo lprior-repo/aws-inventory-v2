@@ -6,8 +6,8 @@ use inventory_core::{
 
 pub(super) fn vpc(
     root: MapRef<'_>,
-    catalog: Catalog<'_>,
-    stored: super::Stored<'_>,
+    catalog: &Catalog<'_>,
+    stored: &super::Stored<'_>,
     scope: &Scope,
 ) -> Result<Deployment, ClassifyError> {
     let id = text(root, &["VpcId"], catalog)?.unwrap_or(stored.id);
@@ -35,10 +35,10 @@ fn in_vpc(vpc: &str, scope: &Scope) -> Deployment {
 
 pub(super) fn internet_gateway(
     root: MapRef<'_>,
-    catalog: Catalog<'_>,
+    catalog: &Catalog<'_>,
     scope: &Scope,
 ) -> Result<Deployment, ClassifyError> {
-    let Some(ValueRef::List(attachments)) = field(root, "Attachments", &catalog)? else {
+    let Some(ValueRef::List(attachments)) = field(root, "Attachments", catalog)? else {
         return Ok(Deployment::Unclassified);
     };
     let mut deployment = Deployment::Deployed;
@@ -60,7 +60,7 @@ pub(super) fn internet_gateway(
 
 pub(super) fn route_table(
     root: MapRef<'_>,
-    catalog: Catalog<'_>,
+    catalog: &Catalog<'_>,
     scope: &Scope,
 ) -> Result<Deployment, ClassifyError> {
     let Some(vpc) = text(root, &["VpcId"], catalog)? else {
@@ -70,7 +70,7 @@ pub(super) fn route_table(
     if deployment != Deployment::Deployed {
         return Ok(deployment);
     }
-    let Some(ValueRef::List(associations)) = field(root, "Associations", &catalog)? else {
+    let Some(ValueRef::List(associations)) = field(root, "Associations", catalog)? else {
         return Ok(Deployment::Unclassified);
     };
     for association in associations.iter()? {
@@ -88,7 +88,7 @@ pub(super) fn route_table(
 
 pub(super) fn security_group_rule(
     root: MapRef<'_>,
-    catalog: Catalog<'_>,
+    catalog: &Catalog<'_>,
     account: &str,
     scope: &Scope,
 ) -> Result<Deployment, ClassifyError> {

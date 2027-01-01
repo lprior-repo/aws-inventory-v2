@@ -817,13 +817,13 @@ fn verify_sweep_checkpoint(
 ) -> Result<u32, SnapshotError> {
     let (pages, request) =
         sweep_checkpoint_request(checkpoint).ok_or(SnapshotError::InvalidCursor)?;
-    let map =
-        MapRef::from_container_bytes(request, MAX_SWEEP_REQUEST_BYTES).map_err(checkpoint_error)?;
+    let map = MapRef::from_container_bytes(request, MAX_SWEEP_REQUEST_BYTES)
+        .map_err(|error| checkpoint_error(&error))?;
     validate_sweep_request(map, tokens)?;
-    let resolved_request = Record::from_map_ref(map).map_err(checkpoint_error)?;
+    let resolved_request = Record::from_map_ref(map).map_err(|error| checkpoint_error(&error))?;
     let actual = resolved_request
         .content_hash(&Exclusions::none())
-        .map_err(checkpoint_error)?;
+        .map_err(|error| checkpoint_error(&error))?;
     if actual.as_bytes() != &digest {
         return Err(SnapshotError::InvalidCursor);
     }
@@ -856,7 +856,7 @@ fn validate_sweep_request(
         let Some(value) = sweep_request_value(request, token)? else {
             return Err(SnapshotError::InvalidCursor);
         };
-        if !token_value_matches(value, token.value_type) {
+        if !token_value_matches(&value, token.value_type) {
             return Err(SnapshotError::InvalidCursor);
         }
     }
@@ -864,13 +864,13 @@ fn validate_sweep_request(
 }
 
 fn validate_unplanned_request_map(map: MapRef<'_>, depth: usize) -> Result<usize, SnapshotError> {
-    if depth >= 8 || map.count().map_err(checkpoint_error)? == 0 {
+    if depth >= 8 || map.count().map_err(|error| checkpoint_error(&error))? == 0 {
         return Err(SnapshotError::InvalidCursor);
     }
     map.iter()
-        .map_err(checkpoint_error)?
+        .map_err(|error| checkpoint_error(&error))?
         .try_fold(0usize, |leaves, entry| {
-            let (key, value) = entry.map_err(checkpoint_error)?;
+            let (key, value) = entry.map_err(|error| checkpoint_error(&error))?;
             if !matches!(key, KeyRef::Field(_)) {
                 return Err(SnapshotError::InvalidCursor);
             }
@@ -898,13 +898,13 @@ fn validate_sweep_request_map(
     path: &mut [Option<FieldId>; 8],
     depth: usize,
 ) -> Result<usize, SnapshotError> {
-    if depth >= 8 || map.count().map_err(checkpoint_error)? == 0 {
+    if depth >= 8 || map.count().map_err(|error| checkpoint_error(&error))? == 0 {
         return Err(SnapshotError::InvalidCursor);
     }
     map.iter()
-        .map_err(checkpoint_error)?
+        .map_err(|error| checkpoint_error(&error))?
         .try_fold(0usize, |leaves, entry| {
-            let (key, value) = entry.map_err(checkpoint_error)?;
+            let (key, value) = entry.map_err(|error| checkpoint_error(&error))?;
             let KeyRef::Field(field) = key else {
                 return Err(SnapshotError::InvalidCursor);
             };
@@ -918,7 +918,7 @@ fn validate_sweep_request_map(
                 .find(|token| token.path.starts_with(prefix))
                 .ok_or(SnapshotError::InvalidCursor)?;
             let next = if token.path_len == next_depth {
-                if !token_value_matches(value, token.value_type) {
+                if !token_value_matches(&value, token.value_type) {
                     return Err(SnapshotError::InvalidCursor);
                 }
                 1
@@ -931,7 +931,7 @@ fn validate_sweep_request_map(
         })
 }
 
-fn token_value_matches(value: ValueRef<'_>, token_type: TokenType) -> bool {
+fn token_value_matches(value: &ValueRef<'_>, token_type: TokenType) -> bool {
     match (token_type, value) {
         (TokenType::String, ValueRef::Text(text_value)) => !text_value.is_empty(),
         (TokenType::Integer, ValueRef::Int(_)) | (TokenType::Boolean, ValueRef::Bool(_)) => true,
@@ -958,14 +958,19 @@ fn sweep_request_value<'a>(
         let Some(present_field) = field else {
             return Err(SnapshotError::InvalidPagePlan);
         };
-        match map.get_field(*present_field).map_err(checkpoint_error)? {
+        match map
+            .get_field(*present_field)
+            .map_err(|error| checkpoint_error(&error))?
+        {
             Some(ValueRef::Map(child)) => map = child,
             Some(_) => return Err(SnapshotError::InvalidCursor),
             None => return Ok(None),
         }
     }
-    let value = map.get_field(present_leaf).map_err(checkpoint_error)?;
-    if value.is_some_and(|item_value| !token_value_matches(item_value, token.value_type)) {
+    let value = map
+        .get_field(present_leaf)
+        .map_err(|error| checkpoint_error(&error))?;
+    if value.is_some_and(|item_value| !token_value_matches(&item_value, token.value_type)) {
         return Err(SnapshotError::InvalidCursor);
     }
     Ok(value)
@@ -990,7 +995,7 @@ fn sweep_checkpoint_request(checkpoint: &[u8]) -> Option<(u32, &[u8])> {
     .then_some((pages, request))
 }
 
-fn checkpoint_error(error: RecordError) -> SnapshotError {
+fn checkpoint_error(error: &RecordError) -> SnapshotError {
     match error {
         RecordError::Allocation => SnapshotError::Allocation,
         RecordError::NotMap

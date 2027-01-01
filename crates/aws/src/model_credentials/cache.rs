@@ -39,9 +39,11 @@ pub(super) struct Cached {
 impl Cached {
     pub(super) fn new(
         raw: aws_credential_types::Credentials,
-        now: Now,
-        options: CredentialCacheOptions,
+        now: impl std::borrow::Borrow<Now>,
+        options: impl std::borrow::Borrow<CredentialCacheOptions>,
     ) -> Result<Self, CredentialError> {
+        let timing = now.borrow();
+        let policy = options.borrow();
         if !valid_identity(&raw) {
             return Err(CredentialError::InvalidCredentials);
         }
@@ -49,20 +51,24 @@ impl Cached {
             .expiry()
             .map(|expiry| {
                 expiry
-                    .checked_sub(options.refresh_before_expiry)
+                    .checked_sub(policy.refresh_before_expiry)
                     .ok_or(CredentialError::Expired)
             })
             .transpose()?;
         let ttl = match wall_refresh_at {
-            Some(expiry) => expiry
-                .duration_since(now.wall)
-                .ok()
-                .filter(|ttl| !ttl.is_zero())
-                .ok_or(CredentialError::Expired)?,
-            None => options.non_expiring_ttl,
+            Some(expiry) => {
+                let remaining = expiry
+                    .duration_since(timing.wall)
+                    .map_err(|_| CredentialError::Expired)?;
+                if remaining.is_zero() {
+                    return Err(CredentialError::Expired);
+                }
+                remaining
+            }
+            None => policy.non_expiring_ttl,
         }
         .min(Duration::from_secs(86_400));
-        let refresh_at = now
+        let refresh_at = timing
             .monotonic
             .checked_add(ttl)
             .ok_or(CredentialError::Expired)?;

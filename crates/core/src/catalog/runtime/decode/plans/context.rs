@@ -159,7 +159,13 @@ fn binding_input<'a>(
         BindingSource::ParentIdentity { .. } => {
             return Err(RuntimeCatalogError::Capability);
         }
-        _ => return Ok(None),
+        BindingSource::Account
+        | BindingSource::AccountList
+        | BindingSource::Region
+        | BindingSource::RegionList
+        | BindingSource::Alternatives(_)
+        | BindingSource::Fixed(_)
+        | BindingSource::Transformed { .. } => return Ok(None),
     };
     Ok(Some(BindingInput {
         service,
@@ -178,7 +184,7 @@ fn validate_projection(
 ) -> Result<(), RuntimeCatalogError> {
     require_projection(parent, source, path)?;
     let source_kind = tags::target_kind(parent.service(), target(parent, source, path)?)?;
-    let destination = tags::resolve(child.service(), child.operation().input()?, &binding.path)?;
+    let destination = tags::resolve(&child.service(), child.operation().input()?, &binding.path)?;
     let destination_kind = tags::target_kind(child.service(), destination)?;
     let transformed_filter = matches!(
         binding.source,
@@ -255,7 +261,14 @@ pub(crate) fn producers(source: &BindingSource) -> impl Iterator<Item = (&str, &
         | BindingSource::ContextFromBranch {
             service, operation, ..
         } => Some((service.as_ref(), operation.as_ref())),
-        _ => None,
+        BindingSource::Account
+        | BindingSource::AccountList
+        | BindingSource::Region
+        | BindingSource::RegionList
+        | BindingSource::Alternatives(_)
+        | BindingSource::Fixed(_)
+        | BindingSource::ParentIdentity { .. }
+        | BindingSource::Transformed { .. } => None,
     };
     single.into_iter().chain(
         alternatives(inner_source)
@@ -294,7 +307,7 @@ fn target(
         ContextSource::Response => parent.operation().output()?,
         ContextSource::Request => parent.operation().input()?,
     };
-    tags::resolve(parent.service(), root, path)
+    tags::resolve(&parent.service(), root, path)
 }
 
 fn require_projection(
@@ -354,7 +367,7 @@ fn validate_alternatives(
     if alternatives.is_empty() || alternatives.len() > 8 {
         return Err(RuntimeCatalogError::Capability);
     }
-    let destination = tags::resolve(child.service(), child.operation().input()?, &binding.path)?;
+    let destination = tags::resolve(&child.service(), child.operation().input()?, &binding.path)?;
     let destination_kind = tags::target_kind(child.service(), destination)?;
     alternatives
         .iter()

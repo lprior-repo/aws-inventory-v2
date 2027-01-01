@@ -21,7 +21,7 @@ pub(super) fn token(resolve: Resolve, input: &str, output: &str) -> Result<Pagin
 
 pub(super) fn paginator(
     resolve: Resolve,
-    tokens: Option<(&str, &str)>,
+    tokens: &Option<(&str, &str)>,
 ) -> Result<Paginator, NameError> {
     match tokens {
         Some((input, output)) => token(resolve, input, output),

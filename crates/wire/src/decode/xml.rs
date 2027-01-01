@@ -61,12 +61,12 @@ pub fn decode_root(
         }
         RuntimeProtocol::RestXml => {
             xml.document_root(operation, shape, root.start_el())?;
-            xml.members(shape, &mut root, 0, true, &mut fields)?;
+            xml.members(shape, &mut root, (0, true), &mut fields)?;
         }
         RuntimeProtocol::AwsQuery => xml.result(operation, shape, &mut root, &mut fields)?,
         RuntimeProtocol::Ec2Query => {
             response_root(operation, root.start_el())?;
-            xml.members(shape, &mut root, 0, false, &mut fields)?;
+            xml.members(shape, &mut root, (0, false), &mut fields)?;
         }
         RuntimeProtocol::AwsJson10
         | RuntimeProtocol::AwsJson11
@@ -175,7 +175,7 @@ impl<'c, 'a> Xml<'c, 'a> {
                 result.start_el()
             )));
         }
-        self.members(shape, &mut result, 0, false, fields)
+        self.members(shape, &mut result, (0, false), fields)
     }
 
     fn unwrapped(
@@ -202,11 +202,10 @@ impl<'c, 'a> Xml<'c, 'a> {
         &self,
         shape: &ShapeIr,
         decoder: &mut ScopedDecoder<'_, '_>,
-        depth: usize,
-        document_only: bool,
+        (depth, document_only): (usize, bool),
         fields: &mut BTreeMap<Key, Value>,
     ) -> Result<(), DecodeError> {
-        self.attributes(shape, decoder.start_el(), depth, document_only, fields)?;
+        self.attributes(shape, decoder.start_el(), (depth, document_only), fields)?;
         while let Some(mut tag) = decoder.next_tag() {
             let Some(member) = find(shape, tag.start_el(), document_only, self.lenient) else {
                 continue;
@@ -225,8 +224,7 @@ impl<'c, 'a> Xml<'c, 'a> {
         &self,
         shape: &ShapeIr,
         element: &StartEl<'_>,
-        depth: usize,
-        document_only: bool,
+        (depth, document_only): (usize, bool),
         fields: &mut BTreeMap<Key, Value>,
     ) -> Result<(), DecodeError> {
         for member in shape.members.iter().filter(|member| member.xml_attribute) {
@@ -331,7 +329,7 @@ impl<'c, 'a> Xml<'c, 'a> {
     ) -> Result<Value, DecodeError> {
         let child = self.context.deeper(depth)?;
         let mut fields = BTreeMap::new();
-        self.members(shape, tag, child, false, &mut fields)?;
+        self.members(shape, tag, (child, false), &mut fields)?;
         defaults::fill(self.context, shape, &mut fields, child)?;
         Ok(Value::Map(fields))
     }

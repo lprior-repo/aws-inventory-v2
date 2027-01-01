@@ -6,6 +6,7 @@ use aws_sdk_ec2::{
 };
 use std::{
     collections::{BTreeMap, HashSet},
+    sync::Arc,
     time::{Duration, Instant},
 };
 use tokio::task::JoinSet;
@@ -648,7 +649,19 @@ fn report(region: &str, label: &str, sample: &Sample, comparison: Check<()>) {
     );
 }
 
-async fn region(name: String, api: Client, mode: Mode, probes: Vec<Probe>) -> bool {
+async fn trace_region(name: &str, api: Client) -> bool {
+    let mut trace = |page, elapsed_us, rows, has_next| {
+        println!("{name},{page},{elapsed_us},{rows},{has_next}");
+    };
+    let sample = measure(trace_chain(api, Some(50), &mut trace)).await;
+    if let Some(reason) = sample.walk.rejection {
+        eprintln!("trace rejected for {name}: {reason}");
+        return false;
+    }
+    true
+}
+
+async fn region(name: String, api: Client, mode: Mode, probes: Arc<[Probe]>) -> bool {
     if matches!(mode, Mode::Probe) {
         return probe_region(&name, &api, &probes).await;
     }
@@ -656,15 +669,7 @@ async fn region(name: String, api: Client, mode: Mode, probes: Vec<Probe>) -> bo
         return replay_region(&name, &api, REPLAY_HOLD).await;
     }
     if matches!(mode, Mode::Trace) {
-        let mut trace = |page, elapsed_us, rows, has_next| {
-            println!("{name},{page},{elapsed_us},{rows},{has_next}");
-        };
-        let sample = measure(trace_chain(api, Some(50), &mut trace)).await;
-        if let Some(reason) = sample.walk.rejection {
-            eprintln!("trace rejected for {name}: {reason}");
-            return false;
-        }
-        return true;
+        return trace_region(&name, api).await;
     }
     let before = measure(chain(api.clone(), None, Some(50))).await;
     report(&name, "reference", &before, Ok(()));
@@ -700,84 +705,88 @@ async fn region(name: String, api: Client, mode: Mode, probes: Vec<Probe>) -> bo
     accepted
 }
 
-#[tokio::main]
-async fn main() -> Result<(), String> {
-    let mut raw_args = std::env::args().skip(1);
-    if raw_args.next().as_deref() != Some("--live") {
-        return Err(
-            "usage: --live [--sizes|--trace|--replay|--probe <spec>|--endpoint <url>] PROFILE REGION [REGION ...]"
-                .to_owned(),
-        );
+fn main() -> Result<(), String> {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| error.to_string())?
+        .block_on(execute_example())
+}
+
+struct Options {
+    mode: Mode,
+    profile: String,
+    regions: Vec<String>,
+    probes: Vec<Probe>,
+    endpoint: Option<String>,
+}
+
+fn options() -> Result<Options, String> {
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() != Some("--live") {
+        return Err(String::from(
+            "usage: --live [--sizes|--trace|--replay|--probe <spec>|--endpoint <url>] PROFILE REGION [REGION ...]",
+        ));
     }
-    let mut remaining: Vec<_> = raw_args.collect();
-    let mut probes: Vec<Probe> = Vec::new();
-    let mut endpoint: Option<String> = None;
+    let mut probes = Vec::new();
+    let mut endpoint = None;
     let mut mode = Mode::Shards;
-    let mut cursor = 0;
-    while let Some(token) = remaining.get(cursor).cloned() {
-        let next = cursor
-            .checked_add(1)
-            .ok_or_else(|| "argument index overflow".to_owned())?;
+    let mut positional = Vec::new();
+    while let Some(token) = args.next() {
         match token.as_str() {
-            "--sizes" => {
-                mode = Mode::Sizes;
-                remaining.remove(cursor);
-            }
-            "--trace" => {
-                mode = Mode::Trace;
-                remaining.remove(cursor);
-            }
-            "--replay" => {
-                mode = Mode::Replay;
-                remaining.remove(cursor);
-            }
-            "--probe" => {
-                let spec = remaining
-                    .get(next)
-                    .cloned()
-                    .ok_or_else(|| "missing probe spec".to_owned())?;
-                probes.push(parse_probe(&spec)?);
-                remaining.remove(next);
-                remaining.remove(cursor);
-            }
-            "--endpoint" => {
-                endpoint = Some(
-                    remaining
-                        .get(next)
-                        .cloned()
-                        .ok_or_else(|| "missing endpoint".to_owned())?,
-                );
-                remaining.remove(next);
-                remaining.remove(cursor);
-            }
-            _ => cursor = next,
+            "--sizes" => mode = Mode::Sizes,
+            "--trace" => mode = Mode::Trace,
+            "--replay" => mode = Mode::Replay,
+            "--probe" => probes.push(parse_probe(&args.next().ok_or("missing probe spec")?)?),
+            "--endpoint" => endpoint = Some(args.next().ok_or("missing endpoint")?),
+            _ => positional.push(token),
         }
     }
     if !probes.is_empty() {
         mode = Mode::Probe;
     }
-    let mut args = remaining.into_iter();
-    let profile = args
+    let mut values = positional.into_iter();
+    let profile = values
         .next()
         .filter(|value| !value.is_empty())
-        .ok_or_else(|| "missing profile".to_owned())?;
-    let regions: Vec<_> = args.collect();
-    if regions.is_empty()
-        || regions.iter().any(|name| {
-            name.is_empty()
-                || !name
+        .ok_or("missing profile")?;
+    let regions: Vec<_> = values.collect();
+    if !valid_regions(&regions) {
+        return Err(String::from("supply distinct regions"));
+    }
+    Ok(Options {
+        mode,
+        profile,
+        regions,
+        probes,
+        endpoint,
+    })
+}
+
+fn valid_regions(regions: &[String]) -> bool {
+    !regions.is_empty()
+        && regions.iter().all(|name| {
+            !name.is_empty()
+                && name
                     .bytes()
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         })
-        || regions.iter().collect::<HashSet<_>>().len() != regions.len()
-    {
-        return Err("supply distinct regions".to_owned());
-    }
+        && regions.iter().collect::<HashSet<_>>().len() == regions.len()
+}
+
+async fn execute_example() -> Result<(), String> {
+    let Options {
+        mode,
+        profile,
+        regions,
+        probes,
+        endpoint,
+    } = options()?;
     let config = aws_config::defaults(BehaviorVersion::latest())
         .profile_name(profile)
-        .region(Region::new(
-            regions.first().ok_or("missing region")?.clone(),
-        ))
+        .region(Region::new(String::from(
+            regions.first().ok_or("missing region")?.as_str(),
+        )))
         .retry_config(RetryConfig::standard().with_max_attempts(1))
         .load()
         .await;
@@ -793,29 +802,27 @@ async fn main() -> Result<(), String> {
         );
     }
     let mut jobs = JoinSet::new();
-    for name in regions {
-        let mut builder =
-            aws_sdk_ec2::config::Builder::from(&config).region(Region::new(name.clone()));
+    let region_probes = std::iter::repeat_n(Arc::<[Probe]>::from(probes), regions.len());
+    for (name, shared) in regions.into_iter().zip(region_probes) {
+        let mut builder = aws_sdk_ec2::config::Builder::from(&config)
+            .region(Region::new(String::from(name.as_str())));
         if let Some(url) = &endpoint {
-            builder = builder.endpoint_url(url.clone());
+            builder = builder.endpoint_url(url.as_str());
         }
         let client = Client::from_conf(builder.build());
-        jobs.spawn(region(name, client, mode, probes.clone()));
+        jobs.spawn(region(name, client, mode, shared));
     }
     let mut failed = false;
     while let Some(job) = jobs.join_next().await {
         failed |= !matches!(job, Ok(true));
     }
     if failed {
-        Err(if matches!(mode, Mode::Trace) {
-            "one or more trace walks failed".to_owned()
-        } else if matches!(mode, Mode::Replay) {
-            "one or more regions must keep the serial walk".to_owned()
-        } else if matches!(mode, Mode::Probe) {
-            "one or more probe walks failed".to_owned()
-        } else {
-            "one or more comparisons were rejected".to_owned()
-        })
+        Err(String::from(match mode {
+            Mode::Trace => "one or more trace walks failed",
+            Mode::Replay => "one or more regions must keep the serial walk",
+            Mode::Probe => "one or more probe walks failed",
+            Mode::Sizes | Mode::Shards => "one or more comparisons were rejected",
+        }))
     } else {
         Ok(())
     }

@@ -395,12 +395,12 @@ fn configured_plan_matches(
     configured_reference_matches(plan, outcome)
         && configured_owner_scope(plan, outcome)
         && match outcome.claimed_resolution() {
-            Resolution::Resolved(endpoint) => configured_endpoint_matches(*endpoint, plan, outcome),
+            Resolution::Resolved(endpoint) => configured_endpoint_matches(endpoint, plan, outcome),
             Resolution::Ambiguous(candidates) => {
                 !candidates.is_empty()
                     && candidates
                         .iter()
-                        .all(|endpoint| configured_endpoint_matches(*endpoint, plan, outcome))
+                        .all(|endpoint| configured_endpoint_matches(endpoint, plan, outcome))
             }
             Resolution::Unresolved => true,
         }
@@ -463,7 +463,7 @@ fn configured_owner_scope(
             .resource_key()
             .ok()
             .filter(|source_key| {
-                source_partition_matches(source, owner.partition.as_str(), source_key)
+                source_partition_matches(&source, owner.partition.as_str(), source_key)
             })
             .and_then(|source_key| owner.owner(target.value(), &source_key.region).ok())
             .is_some_and(|(account, _)| account.as_str() == target.account()),
@@ -474,25 +474,25 @@ fn configured_owner_scope(
     match (&plan.owner, plan.scope) {
         (ReferenceOwnerRule::ExecutionAccount, RelationScope::AccountRegion) => {
             target.region() == source.region()
-                && execution_arn_matches(source, target.region(), target.value())
+                && execution_arn_matches(&source, target.region(), target.value())
         }
         (ReferenceOwnerRule::ExecutionAccount, RelationScope::Account) => {
             target.region() == "global"
-                && execution_arn_matches(source, target.region(), target.value())
+                && execution_arn_matches(&source, target.region(), target.value())
         }
         (ReferenceOwnerRule::ExecutionAccount, RelationScope::HomeRegion) => {
             target.region() == source.region()
                 && source.region() != "global"
-                && execution_arn_matches(source, target.region(), target.value())
+                && execution_arn_matches(&source, target.region(), target.value())
         }
         (ReferenceOwnerRule::ExecutionAccount, RelationScope::ArnRegion) => {
-            target_arn_region_matches(source, target.region(), target.value())
+            target_arn_region_matches(&source, target.region(), target.value())
         }
         (ReferenceOwnerRule::Arn(owner), _) => source
             .resource_key()
             .ok()
             .filter(|source_key| {
-                source_partition_matches(source, owner.partition.as_str(), source_key)
+                source_partition_matches(&source, owner.partition.as_str(), source_key)
             })
             .and_then(|source_key| owner.owner(target.value(), &source_key.region).ok())
             .is_some_and(|(account, region)| {
@@ -502,7 +502,7 @@ fn configured_owner_scope(
 }
 
 fn source_partition_matches(
-    source: Endpoint<'_>,
+    source: &Endpoint<'_>,
     partition: &str,
     source_key: &ResourceKey,
 ) -> bool {
@@ -512,7 +512,7 @@ fn source_partition_matches(
             && source_key.region.as_str() == source.region())
 }
 
-fn execution_arn_matches(source: Endpoint<'_>, region: &str, value: &str) -> bool {
+fn execution_arn_matches(source: &Endpoint<'_>, region: &str, value: &str) -> bool {
     if !value.starts_with("arn:") {
         return true;
     }
@@ -560,7 +560,7 @@ fn execution_arn_matches(source: Endpoint<'_>, region: &str, value: &str) -> boo
     })
 }
 
-fn target_arn_region_matches(source: Endpoint<'_>, region: &str, value: &str) -> bool {
+fn target_arn_region_matches(source: &Endpoint<'_>, region: &str, value: &str) -> bool {
     if !value.starts_with("arn:") || !execution_arn_matches(source, region, value) {
         return false;
     }
@@ -571,7 +571,7 @@ fn target_arn_region_matches(source: Endpoint<'_>, region: &str, value: &str) ->
 }
 
 fn configured_endpoint_matches(
-    endpoint: Endpoint<'_>,
+    endpoint: &Endpoint<'_>,
     plan: &inventory_core::catalog::runtime::RelationshipPlan,
     outcome: &ReferenceOutcome<'_>,
 ) -> bool {

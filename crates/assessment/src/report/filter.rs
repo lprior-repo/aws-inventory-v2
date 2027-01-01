@@ -463,12 +463,12 @@ pub fn project_report<'view, 'data>(
     metadata: &[ResourceMetadata<'data>],
 ) -> Result<FilteredReport<'view, 'data>, FilterError> {
     let ordered_metadata = order_and_validate_metadata(view, metadata)?;
-    project_report_with_ordered_metadata(view, filter, &ordered_metadata)
+    project_report_with_ordered_metadata(view, &filter, &ordered_metadata)
 }
 
 pub(super) fn project_report_with_ordered_metadata<'view, 'data>(
     view: &'view AssessmentView<'data>,
-    filter: ReportFilter<'_>,
+    filter: &ReportFilter<'_>,
     ordered_metadata: &[&ResourceMetadata<'data>],
 ) -> Result<FilteredReport<'view, 'data>, FilterError> {
     let mut sections = crate::try_vec_exact(view.sections().len(), FilterError::Allocation)?;
@@ -587,7 +587,7 @@ fn project_explanations<'data>(
 
 fn project_links<'view, 'data>(
     section: &'view SectionView<'data>,
-    filter: ReportFilter<'_>,
+    filter: &ReportFilter<'_>,
     metadata: &[&ResourceMetadata<'data>],
     unknown: &mut UnknownRows<'data>,
 ) -> Result<Vec<&'view SourceLink<'data>>, FilterError> {
@@ -607,7 +607,7 @@ fn project_links<'view, 'data>(
 
 fn project_resources<'data>(
     section: &SectionView<'data>,
-    filter: ReportFilter<'_>,
+    filter: &ReportFilter<'_>,
     metadata: &[&ResourceMetadata<'data>],
     unknown: &mut UnknownRows<'data>,
 ) -> Result<Vec<ResourceCoverageEvidence<'data>>, FilterError> {
@@ -628,7 +628,7 @@ fn project_resources<'data>(
 
 fn project_scopes<'data>(
     section: &SectionView<'data>,
-    filter: ReportFilter<'_>,
+    filter: &ReportFilter<'_>,
     metadata: &[&ResourceMetadata<'data>],
     unknown: &mut UnknownRows<'data>,
 ) -> Result<Vec<ScopeOutcomeEvidence<'data>>, FilterError> {
@@ -652,7 +652,7 @@ fn project_scopes<'data>(
 
 fn project_findings<'data>(
     section: &SectionView<'data>,
-    filter: ReportFilter<'_>,
+    filter: &ReportFilter<'_>,
     metadata: &[&ResourceMetadata<'data>],
 ) -> Result<Vec<FindingView<'data>>, FilterError> {
     let mut retained = crate::try_vec_exact(section.findings().len(), FilterError::Allocation)?;
@@ -672,7 +672,7 @@ fn project_findings<'data>(
 
 fn project_section<'view, 'data>(
     section: &'view SectionView<'data>,
-    filter: ReportFilter<'_>,
+    filter: &ReportFilter<'_>,
     metadata: &[&ResourceMetadata<'data>],
     unknown: &mut UnknownRows<'data>,
 ) -> Result<FilteredSection<'view, 'data>, FilterError> {

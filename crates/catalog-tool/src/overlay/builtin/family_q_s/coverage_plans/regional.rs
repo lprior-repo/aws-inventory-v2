@@ -10,7 +10,7 @@ pub(super) fn apply(service: &mut ServiceOverlay) -> Result<(), NameError> {
     match service.service.as_str() {
         "swf" => swf(service),
         "rbin" => {
-            let mut plan = arn("Rules", "RuleArn", Some(("NextToken", "NextToken")))?;
+            let mut plan = arn("Rules", "RuleArn", &Some(("NextToken", "NextToken")))?;
             branches(
                 &mut plan,
                 "ResourceType",
@@ -20,7 +20,7 @@ pub(super) fn apply(service: &mut ServiceOverlay) -> Result<(), NameError> {
         }
         "ssm" => ssm(service),
         "ram" => {
-            let mut plan = arn("permissions", "arn", Some(("nextToken", "nextToken")))?;
+            let mut plan = arn("permissions", "arn", &Some(("nextToken", "nextToken")))?;
             plan.fixed = [
                 (
                     path("resourceOwner")?,
@@ -45,7 +45,7 @@ fn swf(service: &mut ServiceOverlay) -> Result<(), NameError> {
     let mut domains = arn(
         "domainInfos",
         "arn",
-        Some(("nextPageToken", "nextPageToken")),
+        &Some(("nextPageToken", "nextPageToken")),
     )?;
     domains.queryable.push(path("name")?);
     branches(
@@ -64,7 +64,7 @@ fn swf(service: &mut ServiceOverlay) -> Result<(), NameError> {
             "typeInfos",
             &["domain"],
             &[&format!("{member}.name"), &format!("{member}.version")],
-            Some(("nextPageToken", "nextPageToken")),
+            &Some(("nextPageToken", "nextPageToken")),
         )?;
         parent(&mut plan, "domain", "ListDomains", "name")?;
         branches(
@@ -81,7 +81,7 @@ fn ssm(service: &mut ServiceOverlay) -> Result<(), NameError> {
         "DocumentIdentifiers",
         &[],
         &["Name"],
-        Some(("NextToken", "NextToken")),
+        &Some(("NextToken", "NextToken")),
     )?;
     documents.fixed.insert(
         path("Filters")?,
@@ -102,7 +102,7 @@ fn ssm(service: &mut ServiceOverlay) -> Result<(), NameError> {
         "Targets",
         &["WindowId"],
         &["WindowTargetId"],
-        Some(("NextToken", "NextToken")),
+        &Some(("NextToken", "NextToken")),
     )?;
     parent(
         &mut targets,
@@ -115,7 +115,7 @@ fn ssm(service: &mut ServiceOverlay) -> Result<(), NameError> {
         "Tasks",
         &["WindowId"],
         &["WindowTaskId"],
-        Some(("NextToken", "NextToken")),
+        &Some(("NextToken", "NextToken")),
     )?;
     parent(
         &mut tasks,
@@ -158,7 +158,7 @@ fn globalresolver(service: &mut ServiceOverlay) -> Result<(), NameError> {
     .into_iter()
     .try_for_each(|(operation, items, field, source)| {
         let mut plan = match field {
-            Some(present_field) => arn(items, present_field, Some(("nextToken", "nextToken")))?,
+            Some(present_field) => arn(items, present_field, &Some(("nextToken", "nextToken")))?,
             None => qualified(
                 items,
                 if operation == "ListFirewallRules" {
@@ -167,7 +167,7 @@ fn globalresolver(service: &mut ServiceOverlay) -> Result<(), NameError> {
                     &[]
                 },
                 &["id"],
-                Some(("nextToken", "nextToken")),
+                &Some(("nextToken", "nextToken")),
             )?,
         };
         if let Some((input, present_source)) = source {
@@ -196,7 +196,7 @@ fn safety_rules(service: &mut ServiceOverlay) -> Result<(), NameError> {
     let mut plan = list(
         "SafetyRules",
         Identity::Choice(IdentityChoice::Discriminated(arms)),
-        Some(("NextToken", "NextToken")),
+        &Some(("NextToken", "NextToken")),
     )?;
     parent(
         &mut plan,

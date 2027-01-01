@@ -1,9 +1,9 @@
 service_policy! { "batch";
     calls plans [
-        ("DescribeComputeEnvironments", arn_tagged("computeEnvironments", "computeEnvironmentArn", NEXT_TOKEN, &["computeEnvironmentArn"], "tags")?),
+        ("DescribeComputeEnvironments", arn_tagged("computeEnvironments", "computeEnvironmentArn", &NEXT_TOKEN, &["computeEnvironmentArn"], "tags")?),
         ("DescribeJobDefinitions", denied(DenyReason::Secret)),
-        ("DescribeJobQueues", arn_tagged("jobQueues", "jobQueueArn", NEXT_TOKEN, &["jobQueueArn"], "tags")?),
-        ("DescribeServiceEnvironments", arn_tagged("serviceEnvironments", "serviceEnvironmentArn", NEXT_TOKEN, &["serviceEnvironmentArn"], "tags")?),
+        ("DescribeJobQueues", arn_tagged("jobQueues", "jobQueueArn", &NEXT_TOKEN, &["jobQueueArn"], "tags")?),
+        ("DescribeServiceEnvironments", arn_tagged("serviceEnvironments", "serviceEnvironmentArn", &NEXT_TOKEN, &["serviceEnvironmentArn"], "tags")?),
         ("ListConsumableResources", project!(
                 read("consumableResources", arn("consumableResourceArn")?, Scope::Region, same_token("nextToken")?)?, ["consumableResourceArn"])),
         ("ListJobs", project!(

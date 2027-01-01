@@ -970,33 +970,51 @@ fn eval_binary(operator: BinaryKind, left: Scalar, right: Scalar) -> Result<Scal
                 BinaryKind::LtEq => ordering != Ordering::Greater,
                 BinaryKind::Gt => ordering == Ordering::Greater,
                 BinaryKind::GtEq => ordering != Ordering::Less,
-                _ => false,
+                BinaryKind::And
+                | BinaryKind::Or
+                | BinaryKind::Eq
+                | BinaryKind::NotEq
+                | BinaryKind::Add
+                | BinaryKind::Subtract
+                | BinaryKind::Multiply
+                | BinaryKind::Divide => false,
             };
             Ok(Scalar::Boolean(result))
         }
         BinaryKind::Add | BinaryKind::Subtract | BinaryKind::Multiply | BinaryKind::Divide => {
-            if matches!(left, Scalar::Null) || matches!(right, Scalar::Null) {
-                return Ok(Scalar::Null);
-            }
-            match (left, right) {
-                (Scalar::Integer(integer_left), Scalar::Integer(integer_right)) => {
-                    if operator == BinaryKind::Divide && integer_right == 0 {
-                        return Err(EvalError::DivisionByZero);
-                    }
-                    let value = match operator {
-                        BinaryKind::Add => integer_left.checked_add(integer_right),
-                        BinaryKind::Subtract => integer_left.checked_sub(integer_right),
-                        BinaryKind::Multiply => integer_left.checked_mul(integer_right),
-                        BinaryKind::Divide => integer_left.checked_div(integer_right),
-                        _ => None,
-                    };
-                    value
-                        .map(Scalar::Integer)
-                        .ok_or(EvalError::ArithmeticOverflow)
-                }
-                _ => Err(EvalError::TypeMismatch),
-            }
+            eval_arithmetic(operator, left, right)
         }
+    }
+}
+
+fn eval_arithmetic(operator: BinaryKind, left: Scalar, right: Scalar) -> Result<Scalar, EvalError> {
+    if matches!(left, Scalar::Null) || matches!(right, Scalar::Null) {
+        return Ok(Scalar::Null);
+    }
+    match (left, right) {
+        (Scalar::Integer(integer_left), Scalar::Integer(integer_right)) => {
+            if operator == BinaryKind::Divide && integer_right == 0 {
+                return Err(EvalError::DivisionByZero);
+            }
+            let value = match operator {
+                BinaryKind::Add => integer_left.checked_add(integer_right),
+                BinaryKind::Subtract => integer_left.checked_sub(integer_right),
+                BinaryKind::Multiply => integer_left.checked_mul(integer_right),
+                BinaryKind::Divide => integer_left.checked_div(integer_right),
+                BinaryKind::And
+                | BinaryKind::Or
+                | BinaryKind::Eq
+                | BinaryKind::NotEq
+                | BinaryKind::Lt
+                | BinaryKind::LtEq
+                | BinaryKind::Gt
+                | BinaryKind::GtEq => None,
+            };
+            value
+                .map(Scalar::Integer)
+                .ok_or(EvalError::ArithmeticOverflow)
+        }
+        _ => Err(EvalError::TypeMismatch),
     }
 }
 

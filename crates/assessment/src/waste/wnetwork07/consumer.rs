@@ -347,19 +347,16 @@ pub enum ReportPublicationError {
     AmountNotRepresentable,
 }
 
-pub fn assess_and_publish_batch<'view>(
-    index: &PriceIndex,
+fn validate_report_rows<'view>(
     view: &'view AssessmentView<'_>,
-    safe_report: &ShareSafeReport<'_>,
     rows: &[(ConsumerInput<'_>, FindingView<'view>)],
-) -> Result<PublishedNetworkReport, ReportPublicationError> {
+) -> Result<(), ReportPublicationError> {
     if rows.len() > MAX_SAVINGS_RECOMMENDATIONS {
         return Err(ReportPublicationError::TooManyRows);
     }
     for (input, finding) in rows {
-        let Some(period) = u64::try_from(input.observation_scope.interval.end_hour).ok() else {
-            return Err(ReportPublicationError::FindingBinding);
-        };
+        let period = u64::try_from(input.observation_scope.interval.end_hour)
+            .map_err(|_| ReportPublicationError::FindingBinding)?;
         let source = finding.finding().evidence_source();
         let linked_observation = view.sections().iter().any(|section| {
             section
@@ -391,22 +388,17 @@ pub fn assess_and_publish_batch<'view>(
             return Err(ReportPublicationError::FindingBinding);
         }
     }
+    Ok(())
+}
 
-    let mut inputs = Vec::new();
-    inputs
-        .try_reserve_exact(rows.len())
-        .map_err(|_| ReportPublicationError::Allocation)?;
-    inputs.extend(rows.iter().map(|(input, _)| *input));
-    let network = assess_batch(index, &inputs)?;
+fn report_amounts(
+    assessments: &[ConsumerAssessment],
+) -> Result<Vec<Option<String>>, ReportPublicationError> {
     let mut amounts = Vec::new();
-    let mut recommendations = Vec::new();
     amounts
-        .try_reserve_exact(network.assessments.len())
+        .try_reserve_exact(assessments.len())
         .map_err(|_| ReportPublicationError::Allocation)?;
-    recommendations
-        .try_reserve_exact(network.assessments.len())
-        .map_err(|_| ReportPublicationError::Allocation)?;
-    for result in &network.assessments {
+    for result in assessments {
         let amount = match result.assessment.decision {
             Decision::Priced { .. } => Some(
                 result
@@ -414,10 +406,34 @@ pub fn assess_and_publish_batch<'view>(
                     .ok_or(ReportPublicationError::MissingPricedAmount)
                     .and_then(usd_amount_text)?,
             ),
-            _ => None,
+            Decision::BelowThreshold { .. }
+            | Decision::Unpriced(_)
+            | Decision::NoMatch
+            | Decision::Unknown(_) => None,
         };
         amounts.push(amount);
     }
+    Ok(amounts)
+}
+
+pub fn assess_and_publish_batch<'view>(
+    index: &PriceIndex,
+    view: &'view AssessmentView<'_>,
+    safe_report: &ShareSafeReport<'_>,
+    rows: &[(ConsumerInput<'_>, FindingView<'view>)],
+) -> Result<PublishedNetworkReport, ReportPublicationError> {
+    validate_report_rows(view, rows)?;
+    let mut inputs = Vec::new();
+    inputs
+        .try_reserve_exact(rows.len())
+        .map_err(|_| ReportPublicationError::Allocation)?;
+    inputs.extend(rows.iter().map(|(input, _)| *input));
+    let network = assess_batch(index, &inputs)?;
+    let amounts = report_amounts(&network.assessments)?;
+    let mut recommendations = Vec::new();
+    recommendations
+        .try_reserve_exact(network.assessments.len())
+        .map_err(|_| ReportPublicationError::Allocation)?;
     for (result, amount) in network.assessments.iter().zip(&amounts) {
         let mut finding = None;
         for (_, candidate) in rows.iter().filter(|(input, _)| {

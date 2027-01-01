@@ -42,7 +42,7 @@ pub(crate) fn resource_parts(key: &ResourceKey) -> [&str; 4] {
     ]
 }
 
-pub(crate) fn endpoint_parts(endpoint: Endpoint<'_>) -> [&str; 4] {
+pub(crate) fn endpoint_parts<'a>(endpoint: &Endpoint<'a>) -> [&'a str; 4] {
     [
         endpoint.account(),
         endpoint.region(),
@@ -51,8 +51,11 @@ pub(crate) fn endpoint_parts(endpoint: Endpoint<'_>) -> [&str; 4] {
     ]
 }
 
-pub(crate) fn endpoint_matches_key(endpoint: Endpoint<'_>, key: &ResourceKey) -> bool {
-    endpoint_parts(endpoint) == resource_parts(key)
+pub(crate) fn endpoint_matches_key<'a>(
+    endpoint: impl std::borrow::Borrow<Endpoint<'a>>,
+    key: &ResourceKey,
+) -> bool {
+    endpoint_parts(endpoint.borrow()) == resource_parts(key)
 }
 
 #[derive(Default)]
@@ -140,7 +143,7 @@ impl<'graph, 'data, 'scope> NeighborhoodAssessmentIndex<'graph, 'data, 'scope> {
         &self,
         endpoint: crate::snapshot::s05::Endpoint<'data>,
     ) -> Result<NeighborhoodAssessment<'_, 'data, 'data, 'scope>, GraphError> {
-        if !contains_endpoint_sorted(self.graph.nodes(), endpoint) {
+        if !contains_endpoint_sorted(self.graph.nodes(), &endpoint) {
             return Err(GraphError::InvalidEndpoint);
         }
         let mut assessment = self.index.assess(endpoint);
@@ -159,7 +162,7 @@ impl<'a> CanonicalGraph<'a> {
         scopes: &'scope [ScopeEvidence<'scope, 'a>],
     ) -> Result<NeighborhoodAssessmentIndex<'graph, 'a, 'scope>, GraphError> {
         for scope in scopes {
-            if !contains_endpoint_sorted(self.nodes(), scope.target()) {
+            if !contains_endpoint_sorted(self.nodes(), &scope.target()) {
                 return Err(GraphError::InvalidEndpoint);
             }
         }
@@ -231,7 +234,7 @@ impl<'a> CanonicalGraph<'a> {
         &self.0.evidence
     }
 
-    pub(crate) fn contains_endpoint(&self, endpoint: crate::snapshot::s05::Endpoint<'_>) -> bool {
+    pub(crate) fn contains_endpoint(&self, endpoint: &crate::snapshot::s05::Endpoint<'_>) -> bool {
         contains_endpoint_sorted(self.nodes(), endpoint)
     }
 }
@@ -270,9 +273,9 @@ fn reserve_refs<'a, T>(capacity: usize) -> Result<Vec<&'a T>, GraphError> {
         && identity.2@ == endpoint.kind().spec_bytes()
         && identity.3@ == endpoint.id().spec_bytes(),
 ))]
-pub(crate) fn endpoint_identity(
-    endpoint: crate::snapshot::s05::Endpoint<'_>,
-) -> decision::ResourceIdentity<'_> {
+pub(crate) fn endpoint_identity<'a>(
+    endpoint: &crate::snapshot::s05::Endpoint<'a>,
+) -> decision::ResourceIdentity<'a> {
     decision::identity_from_parts(
         endpoint.account(),
         endpoint.region(),
@@ -283,11 +286,11 @@ pub(crate) fn endpoint_identity(
 
 fn contains_endpoint_sorted(
     nodes: &[&ResourceKey],
-    endpoint: crate::snapshot::s05::Endpoint<'_>,
+    endpoint: &crate::snapshot::s05::Endpoint<'_>,
 ) -> bool {
     decision::verified_target_index(
         nodes,
-        Some(endpoint_identity(endpoint)),
+        &Some(endpoint_identity(endpoint)),
         true,
         node_identity,
     )
@@ -303,8 +306,8 @@ fn validate_edge_membership(
     for edge in edges {
         if decision::route_indices(
             nodes,
-            endpoint_identity(edge.from()),
-            None,
+            &endpoint_identity(&edge.from()),
+            &None,
             false,
             node_identity,
         )
@@ -316,7 +319,7 @@ fn validate_edge_membership(
             && let Resolution::Resolved(target) = edge.claimed_resolution()
             && decision::verified_target_index(
                 nodes,
-                Some(endpoint_identity(*target)),
+                &Some(endpoint_identity(target)),
                 true,
                 node_identity,
             )

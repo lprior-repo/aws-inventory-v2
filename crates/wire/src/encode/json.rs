@@ -104,10 +104,10 @@ fn write_value(
         }
         ShapeKind::Union => write_union_value(service, target, value, out, encode::deeper(depth)?)?,
         ShapeKind::List(list) => {
-            write_list_value(service, target, list, value, out, encode::deeper(depth)?)?
+            write_list_value(service, (target, list), value, out, encode::deeper(depth)?)?
         }
         ShapeKind::Map(map) => {
-            write_map_value(service, target, map, value, out, encode::deeper(depth)?)?
+            write_map_value(service, (target, map), value, out, encode::deeper(depth)?)?
         }
         ShapeKind::BigInteger | ShapeKind::BigDecimal | ShapeKind::Other => {
             return Err(encode::unsupported(target));
@@ -173,8 +173,7 @@ fn write_union_value(
 
 fn write_list_value(
     service: &ServiceIr,
-    target: &ShapeIr,
-    list: &ListIr,
+    (target, list): (&ShapeIr, &ListIr),
     value: &Value,
     out: &mut Vec<u8>,
     depth: usize,
@@ -208,8 +207,7 @@ fn write_list_value(
 
 fn write_map_value(
     service: &ServiceIr,
-    target: &ShapeIr,
-    map: &MapIr,
+    (target, map): (&ShapeIr, &MapIr),
     value: &Value,
     out: &mut Vec<u8>,
     depth: usize,

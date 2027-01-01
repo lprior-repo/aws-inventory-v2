@@ -263,7 +263,7 @@ impl AmountBucket {
         attribution: CurLineAttribution,
     ) -> Result<(), FinancialProjectionError<'rows>> {
         let class = class_for_attribution(attribution);
-        let delta = classify_amount(AmountInput::Valid(amount.scaled_units()), class)
+        let delta = classify_amount(&AmountInput::Valid(amount.scaled_units()), class)
             .map_err(|source| FinancialProjectionError::Amount { row_number, source })?;
         let projected = match class {
             decision::FinancialClass::Attributed => delta.attributed,
@@ -347,8 +347,9 @@ pub fn project_financial<'rows, 'data, 'scope>(
     if rows.is_empty() {
         return FinancialView::unavailable(graph, ownership);
     }
-    let file = BillFile::ingest(source_id, rows).map_err(map_bill_error)?;
-    let bill = reconcile_bill(std::slice::from_ref(&file)).map_err(map_bill_error)?;
+    let file = BillFile::ingest(source_id, rows).map_err(|error| map_bill_error(&error))?;
+    let bill =
+        reconcile_bill(std::slice::from_ref(&file)).map_err(|error| map_bill_error(&error))?;
     let report = attribute_reconciliation(&bill, catalog, graph, index)
         .map_err(FinancialProjectionError::Attribution)?;
     FinancialView::from_report(&report, graph, ownership)
@@ -451,10 +452,12 @@ fn amount_fault(error: &BillError<'_>) -> Option<(usize, AmountInput)> {
     }
 }
 
-fn map_bill_error<'rows>(error: BillError<'rows>) -> FinancialProjectionError<'rows> {
+fn map_bill_error<'rows>(&error: &BillError<'rows>) -> FinancialProjectionError<'rows> {
     if let Some((row_number, input)) = amount_fault(&error)
-        && let Err(source) =
-            classify_amount(input, class_for_attribution(CurLineAttribution::Unresolved))
+        && let Err(source) = classify_amount(
+            &input,
+            class_for_attribution(CurLineAttribution::Unresolved),
+        )
     {
         return FinancialProjectionError::Amount { row_number, source };
     }

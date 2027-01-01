@@ -778,7 +778,7 @@ fn collect_json_numbers(input: &str) -> Result<JsonNumberScan, JsonError> {
     let mut path = JsonPath::new();
     let mut scan = JsonNumberScan::default();
     let mut budget = JsonNumberBudget::default();
-    scan_json_value(input, &mut cursor, 0, &mut path, &mut scan, &mut budget)?;
+    scan_json_value(input, &mut cursor, &mut path, &mut scan, &mut budget)?;
     skip_json_whitespace(input, &mut cursor);
     if cursor != input.len() {
         return Err(JsonError::Serde("invalid JSON structure".to_owned()));
@@ -789,21 +789,20 @@ fn collect_json_numbers(input: &str) -> Result<JsonNumberScan, JsonError> {
 fn scan_json_value(
     input: &str,
     cursor: &mut usize,
-    depth: usize,
     path: &mut JsonPath,
     numbers: &mut JsonNumberScan,
     budget: &mut JsonNumberBudget,
 ) -> Result<(), JsonError> {
     skip_json_whitespace(input, cursor);
     match next_json_byte(input, cursor) {
-        Some(b'{') if depth >= MAX_JSON_NESTING_DEPTH => {
+        Some(b'{') if path.len() >= MAX_JSON_NESTING_DEPTH => {
             Err(JsonError::Serde("JSON nesting limit exceeded".to_owned()))
         }
-        Some(b'[') if depth >= MAX_JSON_NESTING_DEPTH => {
+        Some(b'[') if path.len() >= MAX_JSON_NESTING_DEPTH => {
             Err(JsonError::Serde("JSON nesting limit exceeded".to_owned()))
         }
-        Some(b'{') => scan_json_object(input, cursor, depth, path, numbers, budget),
-        Some(b'[') => scan_json_array(input, cursor, depth, path, numbers, budget),
+        Some(b'{') => scan_json_object(input, cursor, path, numbers, budget),
+        Some(b'[') => scan_json_array(input, cursor, path, numbers, budget),
         Some(b'"') => scan_json_string(input, cursor),
         Some(_) => scan_json_primitive(input, cursor, path, numbers, budget),
         None => Err(JsonError::Serde("invalid JSON structure".to_owned())),
@@ -813,7 +812,6 @@ fn scan_json_value(
 fn scan_json_object(
     input: &str,
     cursor: &mut usize,
-    depth: usize,
     path: &mut JsonPath,
     numbers: &mut JsonNumberScan,
     budget: &mut JsonNumberBudget,
@@ -825,7 +823,7 @@ fn scan_json_object(
         return Ok(());
     }
     let mut keys = HashSet::new();
-    loop {
+    for _ in *cursor..input.len() {
         skip_json_whitespace(input, cursor);
         let key = scan_json_object_key(input, cursor)?;
         if key == "$serde_json::private::Number" {
@@ -848,16 +846,7 @@ fn scan_json_object(
         path.push(JsonPathSegment::Key(inner_key.clone()));
         skip_json_whitespace(input, cursor);
         let value_start = *cursor;
-        scan_json_value(
-            input,
-            cursor,
-            depth
-                .checked_add(1)
-                .ok_or(JsonError::InvalidField("json_depth"))?,
-            path,
-            numbers,
-            budget,
-        )?;
+        scan_json_value(input, cursor, path, numbers, budget)?;
         pop_json_path(path)?;
         record_extension_value_span(numbers, extension_key, value_start, *cursor)?;
         skip_json_whitespace(input, cursor);
@@ -872,6 +861,7 @@ fn scan_json_object(
             _ => return Err(invalid_json_structure()),
         }
     }
+    Err(invalid_json_structure())
 }
 
 fn record_extension_value_span(
@@ -919,7 +909,6 @@ fn scan_json_object_key<'a>(input: &'a str, cursor: &mut usize) -> Result<Cow<'a
 fn scan_json_array(
     input: &str,
     cursor: &mut usize,
-    depth: usize,
     path: &mut JsonPath,
     numbers: &mut JsonNumberScan,
     budget: &mut JsonNumberBudget,
@@ -931,20 +920,11 @@ fn scan_json_array(
         return Ok(());
     }
     let mut index = 0usize;
-    loop {
+    for _ in *cursor..input.len() {
         path.try_reserve(1)
             .map_err(|_| JsonError::InvalidField("json_path_memory"))?;
         path.push(JsonPathSegment::Index(index));
-        scan_json_value(
-            input,
-            cursor,
-            depth
-                .checked_add(1)
-                .ok_or(JsonError::InvalidField("json_depth"))?,
-            path,
-            numbers,
-            budget,
-        )?;
+        scan_json_value(input, cursor, path, numbers, budget)?;
         pop_json_path(path)?;
         skip_json_whitespace(input, cursor);
         match next_json_byte(input, cursor) {
@@ -961,6 +941,7 @@ fn scan_json_array(
             _ => return Err(invalid_json_structure()),
         }
     }
+    Err(invalid_json_structure())
 }
 
 fn scan_json_string(input: &str, cursor: &mut usize) -> Result<(), JsonError> {
@@ -1416,11 +1397,13 @@ fn validate_section(
     validate_coverage_consistency(
         section,
         coverage,
-        resources,
-        scopes,
-        explanations,
-        findings,
-        source_links,
+        CoverageRows {
+            resources,
+            scopes,
+            explanations,
+            findings,
+            source_links,
+        },
     )
 }
 
@@ -1717,37 +1700,16 @@ fn compare_future_envelope_values(
     right_path: &[JsonPathSegment],
     raw_numbers: &RawJsonNumbers,
 ) -> Result<Ordering, JsonError> {
-    let mut order = compare_unknown_text(
-        left,
-        right,
-        "coverage",
-        json_coverage_rank(left)?,
-        json_coverage_rank(right)?,
-        5,
-    )?;
+    let mut order = compare_unknown_text(left, right, "coverage", json_coverage_rank, 5)?;
     order = compare_then(order, || {
-        compare_unknown_text(
-            left,
-            right,
-            "reason",
-            json_reason_rank(left)?,
-            json_reason_rank(right)?,
-            7,
-        )
+        compare_unknown_text(left, right, "reason", json_reason_rank, 7)
     })?;
     let left_basis = json_field(left, "amount_basis")?;
     let right_basis = json_field(right, "amount_basis")?;
     let left_basis_path = finding_component_path(left_path, &["amount_basis"]);
     let right_basis_path = finding_component_path(right_path, &["amount_basis"]);
     let basis_order = compare_then(order, || {
-        compare_unknown_text(
-            left_basis,
-            right_basis,
-            "state",
-            json_basis_rank(left_basis)?,
-            json_basis_rank(right_basis)?,
-            5,
-        )
+        compare_unknown_text(left_basis, right_basis, "state", json_basis_rank, 5)
     })?;
     compare_then(basis_order, || {
         compare_json_extension_at_paths(
@@ -1764,10 +1726,11 @@ fn compare_unknown_text(
     left: &Value,
     right: &Value,
     field: &'static str,
-    left_rank: u8,
-    right_rank: u8,
+    rank: fn(&Value) -> Result<u8, JsonError>,
     unknown_rank: u8,
 ) -> Result<Ordering, JsonError> {
+    let left_rank = rank(left)?;
+    let right_rank = rank(right)?;
     if left_rank == unknown_rank && right_rank == unknown_rank {
         compare_string_fields(left, right, field)
     } else {
@@ -1926,14 +1889,24 @@ fn json_basis_micros(value: &Value) -> Result<u64, JsonError> {
     }
 }
 
+struct CoverageRows<'a> {
+    resources: &'a [Value],
+    scopes: &'a [Value],
+    explanations: &'a [Value],
+    findings: &'a [Value],
+    source_links: &'a [Value],
+}
+
 fn validate_coverage_consistency(
     section: &Map<String, Value>,
     coverage: &Map<String, Value>,
-    resources: &[Value],
-    scopes: &[Value],
-    explanations: &[Value],
-    findings: &[Value],
-    source_links: &[Value],
+    CoverageRows {
+        resources,
+        scopes,
+        explanations,
+        findings,
+        source_links,
+    }: CoverageRows<'_>,
 ) -> Result<(), JsonError> {
     let counts = count_coverage(resources, scopes)?;
     validate_resource_denominators(coverage, resources, scopes, &counts)?;
@@ -1942,7 +1915,7 @@ fn validate_coverage_consistency(
     let eligible = resource_denominator_counts(coverage, "eligible_resources")?;
     let defaults = resource_denominator_counts(coverage, "default_resources")?;
     let expected = scope_denominator_count(coverage, "expected_scopes")?;
-    let complete = coverage_is_complete(eligible, defaults, expected, &counts);
+    let complete = coverage_is_complete(eligible.as_ref(), defaults.as_ref(), expected, &counts);
     if section.get("coverage_complete").and_then(Value::as_bool) != Some(complete) {
         return Err(JsonError::InvalidField("coverage_complete"));
     }
@@ -2194,8 +2167,8 @@ fn validate_scope_denominators(
 }
 
 fn coverage_is_complete(
-    eligible: Option<(u64, u64)>,
-    defaults: Option<(u64, u64)>,
+    eligible: Option<&(u64, u64)>,
+    defaults: Option<&(u64, u64)>,
     expected: Option<u64>,
     counts: &CoverageCounts,
 ) -> bool {
@@ -2726,10 +2699,10 @@ fn validate_known_envelope(value: &Value) -> Result<(), JsonError> {
         .map_err(|_| JsonError::InvalidField("confidence_permille"))?;
     Envelope::new(context, coverage, reason, observed_at_ms, confidence, basis)
         .map(|_| ())
-        .map_err(map_fact_error)
+        .map_err(|error| map_fact_error(&error))
 }
 
-fn map_fact_error(error: FactError) -> JsonError {
+fn map_fact_error(error: &FactError) -> JsonError {
     match error {
         FactError::InvalidObservationTime => JsonError::InvalidField("observed_at_ms"),
         FactError::ConfidenceOutOfRange { .. } => JsonError::InvalidField("confidence_permille"),
@@ -3251,11 +3224,11 @@ fn envelope_json(value: &SnapshotEnvelope) -> Value {
         "observed_at_ms": value.observed_at_ms(),
         "confidence_permille": value.confidence_permille(),
         "amount_basis": amount_basis(value.amount_basis()),
-        "context": evidence_context(value.context()),
+        "context": evidence_context(&value.context()),
     })
 }
 
-fn evidence_context(value: EvidenceContext) -> Value {
+fn evidence_context(value: &EvidenceContext) -> Value {
     let scope = match value.scope() {
         ResourceScope::Known(scope) => json!({ "state": "known", "id": bytes(scope.as_bytes()) }),
         ResourceScope::Unknown => json!({ "state": "unknown" }),

@@ -270,7 +270,10 @@ fn push_map_line(
     };
     let mut remaining = normalized.as_str();
     let mut first = true;
-    while !remaining.is_empty() {
+    for _ in 0..normalized.len() {
+        if remaining.is_empty() {
+            break;
+        }
         if lines.len() >= line_limit {
             return Err(PdfError::PageLimitExceeded {
                 actual: lines.len().checked_add(1).ok_or(PdfError::SizeOverflow)?,
@@ -279,7 +282,7 @@ fn push_map_line(
         }
         let (chunk, rest) =
             split_normalized(remaining, MAX_MAP_TEXT_CHARS, |token| Some(token.len()))?;
-        if chunk.is_empty() {
+        if chunk.is_empty() || rest.len() >= remaining.len() {
             return Err(EncoderError::InvalidDocument.into());
         }
         let mut part = String::new();
@@ -295,7 +298,7 @@ fn push_map_line(
         lines.try_reserve(1)?;
         lines.push(if first {
             if let Some(present_vector) = vector {
-                styled.with_vector(present_vector)
+                styled.with_vector(&present_vector)
             } else {
                 styled
             }

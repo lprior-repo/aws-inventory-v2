@@ -8,11 +8,11 @@ service_policy! { "codebuild";
         ("ListCommandExecutionsForSandbox", denied(DenyReason::Content)),
         key_listing("ListFleets", "fleets", "$", "nextToken")?,
         ("ListProjects", project!(
-                read("projects", Identity::Template("arn:{partition}:codebuild:{region}:{account}:project/{$}".to_owned()), Scope::Region, same_token("nextToken")?)?, ["$"])),
+                read("projects", Identity::Template(String::from("arn:{partition}:codebuild:{region}:{account}:project/{$}")), Scope::Region, same_token("nextToken")?)?, ["$"])),
         arn_listing("ListReportGroups", "reportGroups", "$", "nextToken")?,
         arn_listing("ListReports", "reports", "$", "nextToken")?,
         key_listing("ListSandboxes", "ids", "$", "nextToken")?,
-        ("ListSourceCredentials", arn_query("sourceCredentialsInfos", "arn", None, &["arn"])?),
+        ("ListSourceCredentials", arn_query("sourceCredentialsInfos", "arn", &None, &["arn"])?),
         ("UpdateProjectVisibility", deferred_missing_binding(&["projectArn", "projectVisibility"], "Changes the public visibility for a project. The project's build results, logs, and artifacts are available to the general public. For more information, see Public build projects in the CodeBuild User Guide . The following should…")),
     ]
     review {

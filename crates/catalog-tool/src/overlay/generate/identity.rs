@@ -22,9 +22,9 @@ pub(super) fn derive(
             MemberPath::selected("$").map_err(|e| e.to_string())?,
         ]));
     }
-    let arn = arn(model, selected, operation).or_else(|| {
+    let arn = arn(model, &selected, operation).or_else(|| {
         matches!(items, Some(ItemSelector::Root))
-            .then(|| request_arn(model, selected, operation))
+            .then(|| request_arn(model, &selected, operation))
             .flatten()
     });
     if let Some(present_arn) = arn {
@@ -32,7 +32,7 @@ pub(super) fn derive(
             MemberPath::new(present_arn).map_err(|e| e.to_string())?,
         ));
     }
-    modeled_identifiers(model, operation, selected).ok_or_else(|| MISSING.to_owned())
+    modeled_identifiers(model, operation, &selected).ok_or_else(|| MISSING.to_owned())
 }
 
 fn selected<'a>(
@@ -74,7 +74,7 @@ fn selected_path<'a>(
     None
 }
 
-fn arn<'a>(model: &Model<'a>, item: ShapeRef<'a>, operation: &str) -> Option<&'a str> {
+fn arn<'a>(model: &Model<'a>, item: &ShapeRef<'a>, operation: &str) -> Option<&'a str> {
     let members = item.value.get("members")?.as_object()?;
     let noun = noun(operation)?;
     let generic = members.keys().any(|name| name.eq_ignore_ascii_case("Arn"));
@@ -85,7 +85,7 @@ fn arn<'a>(model: &Model<'a>, item: ShapeRef<'a>, operation: &str) -> Option<&'a
     candidates.next().is_none().then_some(name.as_str())
 }
 
-fn request_arn<'a>(model: &Model<'a>, item: ShapeRef<'a>, operation: &str) -> Option<&'a str> {
+fn request_arn<'a>(model: &Model<'a>, item: &ShapeRef<'a>, operation: &str) -> Option<&'a str> {
     if !operation.starts_with("Get") && !operation.starts_with("Describe") {
         return None;
     }
@@ -145,7 +145,11 @@ fn is_string(model: &Model<'_>, member: &Value) -> bool {
         .is_some_and(|shape| shape_type(shape.value) == Some("string"))
 }
 
-fn modeled_identifiers(model: &Model<'_>, operation: &str, item: ShapeRef<'_>) -> Option<Identity> {
+fn modeled_identifiers(
+    model: &Model<'_>,
+    operation: &str,
+    item: &ShapeRef<'_>,
+) -> Option<Identity> {
     let resource = resource(model, operation)?;
     let identifiers = resource.get("identifiers")?.as_object()?;
     if identifiers.is_empty() || identifiers.len() > 32 {

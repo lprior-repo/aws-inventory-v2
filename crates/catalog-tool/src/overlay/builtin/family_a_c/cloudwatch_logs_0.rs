@@ -5,14 +5,14 @@ use crate::overlay::{
 
 service_policy! { "cloudwatch-logs";
     calls plans [
-        ("DescribeDeliveries", arn_tagged("deliveries", "arn", NEXT_TOKEN, &["arn"], "tags")?),
-        ("DescribeDeliveryDestinations", arn_tagged("deliveryDestinations", "arn", NEXT_TOKEN, &["arn"], "tags")?),
-        ("DescribeDeliverySources", arn_tagged("deliverySources", "arn", NEXT_TOKEN, &["arn"], "tags")?),
+        ("DescribeDeliveries", arn_tagged("deliveries", "arn", &NEXT_TOKEN, &["arn"], "tags")?),
+        ("DescribeDeliveryDestinations", arn_tagged("deliveryDestinations", "arn", &NEXT_TOKEN, &["arn"], "tags")?),
+        ("DescribeDeliverySources", arn_tagged("deliverySources", "arn", &NEXT_TOKEN, &["arn"], "tags")?),
         arn_listing("DescribeDestinations", "destinations", "arn", "nextToken")?,
         key_listing("DescribeExportTasks", "exportTasks", "taskId", "nextToken")?,
         key_listing("DescribeImportTasks", "imports", "importId", "nextToken")?,
         arn_listing("DescribeLogGroups", "logGroups", "logGroupArn", "nextToken")?,
-        ("DescribeLogStreams", arn_expanded("logStreams", "arn", NEXT_TOKEN, &["arn"], ("logGroupName", "DescribeLogGroups", "logGroupName"))?),
+        ("DescribeLogStreams", arn_expanded("logStreams", "arn", &NEXT_TOKEN, &["arn"], ("logGroupName", "DescribeLogGroups", "logGroupName"))?),
         arn_listing("DescribeLookupTables", "lookupTables", "lookupTableArn", "nextToken")?,
         ("DescribeMetricFilters", project!(
                 read("metricFilters", Identity::Key(vec![path("logGroupName")?, path("filterName")?]), Scope::Region, same_token("nextToken")?)?, ["logGroupName", "filterName"])),
@@ -23,14 +23,14 @@ service_policy! { "cloudwatch-logs";
                         IdentityBranch::new(
                             IdentityPredicate::RequestTextEquals {
                                 path: path("policyScope")?,
-                                value: "ACCOUNT".to_owned(),
+                                value: String::from("ACCOUNT"),
                             },
-                            IdentityLeaf::Template("ACCOUNT:{policyName}".to_owned()),
+                            IdentityLeaf::Template(String::from("ACCOUNT:{policyName}")),
                         )?,
                         IdentityBranch::new(
                             IdentityPredicate::RequestTextEquals {
                                 path: path("policyScope")?,
-                                value: "RESOURCE".to_owned(),
+                                value: String::from("RESOURCE"),
                             },
                             IdentityLeaf::Key(vec![path("resourceArn")?, path("policyName")?]),
                         )?,
@@ -52,7 +52,7 @@ service_policy! { "cloudwatch-logs";
             }),
         ("GetLogEvents", denied(DenyReason::Content)),
         ("ListAnomalies", denied(DenyReason::Content)),
-        ("ListIntegrations", key_query_cursor("integrationSummaries", &["integrationName"], Paginator::None, &["integrationName"], None, None)?),
+        ("ListIntegrations", key_query_cursor("integrationSummaries", &["integrationName"], Paginator::None, &["integrationName"], None, &None)?),
         arn_listing("ListLogAnomalyDetectors", "anomalyDetectors", "anomalyDetectorArn", "nextToken")?,
         arn_listing("ListLogGroups", "logGroups", "logGroupArn", "nextToken")?,
         arn_listing("ListScheduledQueries", "scheduledQueries", "scheduledQueryArn", "nextToken")?,

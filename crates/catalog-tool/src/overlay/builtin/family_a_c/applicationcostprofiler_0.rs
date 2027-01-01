@@ -1,6 +1,6 @@
 service_policy! { "applicationcostprofiler";
     calls plans [
-        ("GetReportDefinition", key_query_cursor("$", &["reportId"], Paginator::None, &["reportId"], None, Some(("reportId", "ListReportDefinitions", "reportId")))?),
+        ("GetReportDefinition", key_query_cursor("$", &["reportId"], Paginator::None, &["reportId"], None, &Some(("reportId", "ListReportDefinitions", "reportId")))?),
         key_listing("ListReportDefinitions", "reportDefinitions", "reportId", "nextToken")?,
     ]
     review {

@@ -22,7 +22,7 @@ pub(super) fn mark_provided(provided: &mut BTreeSet<String>, path: &str) {
 
 pub(super) fn resolve_selected<'a>(
     model: &Model<'a>,
-    selected: crate::plans::model::ShapeRef<'a>,
+    selected: &crate::plans::model::ShapeRef<'a>,
     path: &str,
 ) -> Option<crate::plans::model::ShapeRef<'a>> {
     if path == "$" {
@@ -42,9 +42,12 @@ pub(super) fn resolve_selected<'a>(
                     | "timestamp"
             )
         )
-        .then_some(selected);
+        .then_some(*selected);
     }
-    model.resolve_path_from(selected, path).ok()
+    let Ok(resolved) = model.resolve_path_from(*selected, path) else {
+        return None;
+    };
+    Some(resolved)
 }
 
 pub(in crate::overlay) fn selected_for_parent<'m>(
@@ -140,20 +143,17 @@ fn selected_aggregate<'m>(
 }
 
 pub(super) fn validate_output_paths(
-    service: &str,
-    operation: &str,
+    &(service, operation): &(&str, &str),
     item: &OperationOverlay,
     model: &Model<'_>,
-    selected: Option<crate::plans::model::ShapeRef<'_>>,
+    selected: &Option<crate::plans::model::ShapeRef<'_>>,
     violations: &mut Vec<Violation>,
 ) {
     member_exclusions::validate(service, operation, item, model, violations);
     let mut validate = |key, paths| {
         check_paths(
-            service,
-            operation,
-            key,
-            paths,
+            &(service, operation),
+            &(key, paths),
             model,
             selected.as_ref(),
             violations,
@@ -173,10 +173,8 @@ pub(super) fn validate_output_paths(
 }
 
 fn check_paths(
-    service: &str,
-    operation: &str,
-    key: &str,
-    paths: &[crate::overlay::MemberPath],
+    &(service, operation): &(&str, &str),
+    &(key, paths): &(&str, &[crate::overlay::MemberPath]),
     model: &Model<'_>,
     selected: Option<&crate::plans::model::ShapeRef<'_>>,
     violations: &mut Vec<Violation>,
@@ -200,9 +198,8 @@ fn invalid_item_path(
     selected: Option<&crate::plans::model::ShapeRef<'_>>,
     path: &crate::overlay::MemberPath,
 ) -> bool {
-    selected.is_none_or(|item_selected| {
-        resolve_selected(model, *item_selected, path.as_str()).is_none()
-    })
+    selected
+        .is_none_or(|item_selected| resolve_selected(model, item_selected, path.as_str()).is_none())
 }
 
 pub(super) fn validate_batch(
@@ -256,10 +253,10 @@ pub(in crate::overlay::check::validation) fn explicit_selected<'m>(
             SelectionKind::Scalar,
             "string" | "enum" | "byte" | "short" | "integer" | "long" | "boolean",
         ) => Some(selected),
-        (SelectionKind::List, "list") => aggregate_member(model, selected, "member"),
-        (SelectionKind::MapKeys, "map") => aggregate_member(model, selected, "key"),
+        (SelectionKind::List, "list") => aggregate_member(model, &selected, "member"),
+        (SelectionKind::MapKeys, "map") => aggregate_member(model, &selected, "key"),
         (SelectionKind::MapEntries | SelectionKind::MapValues, "map") => {
-            aggregate_member(model, selected, "value")
+            aggregate_member(model, &selected, "value")
         }
         _ => None,
     }
@@ -267,7 +264,7 @@ pub(in crate::overlay::check::validation) fn explicit_selected<'m>(
 
 fn aggregate_member<'m>(
     model: &Model<'m>,
-    shape: crate::plans::model::ShapeRef<'m>,
+    shape: &crate::plans::model::ShapeRef<'m>,
     name: &str,
 ) -> Option<crate::plans::model::ShapeRef<'m>> {
     let target = shape.value.get(name)?.get("target")?.as_str()?;

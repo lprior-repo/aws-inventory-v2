@@ -42,8 +42,8 @@ impl Tags {
         self
     }
 
-    const fn fields(mut self, fields: (&'static str, &'static str)) -> Self {
-        self.fields = Some(fields);
+    const fn fields(mut self, key: &'static str, value: &'static str) -> Self {
+        self.fields = Some((key, value));
         self
     }
 
@@ -66,7 +66,7 @@ impl Tags {
 const TAGS: &[Tags] = &[
     Tags::resource("sagemaker", parents::SAGEMAKER)
         .operation("ListTags")
-        .fields(("Key", "Value"))
+        .fields("Key", "Value")
         .token("NextToken"),
     Tags::resource(
         "s3-control",
@@ -77,12 +77,12 @@ const TAGS: &[Tags] = &[
             ("ListAccessGrants", "AccessGrantArn"),
         ],
     )
-    .fields(("Key", "Value")),
+    .fields("Key", "Value"),
     Tags::resource("route-53-domains", &[("ListDomains", "DomainName")])
         .operation("ListTagsForDomain")
         .input("DomainName")
         .output("TagList")
-        .fields(("Key", "Value")),
+        .fields("Key", "Value"),
     Tags::resource(
         "route53-recovery-readiness",
         &[
@@ -113,7 +113,7 @@ const TAGS: &[Tags] = &[
             ("ListVPCConnections", "Arn"),
         ],
     )
-    .fields(("Key", "Value")),
+    .fields("Key", "Value"),
     Tags::lower_camel(
         "redshift-serverless",
         &[
@@ -122,7 +122,7 @@ const TAGS: &[Tags] = &[
             ("ListSnapshots", "snapshotArn"),
         ],
     )
-    .fields(("key", "value")),
+    .fields("key", "value"),
     Tags::lower_camel("repostspace", &[("ListSpaces", "arn")]),
     Tags::lower_camel(
         "resiliencehub",
@@ -155,7 +155,7 @@ const TAGS: &[Tags] = &[
             ("ListTrustAnchors", "trustAnchorArn"),
         ],
     )
-    .fields(("key", "value")),
+    .fields("key", "value"),
     Tags::resource(
         "route53-recovery-control-config",
         &[
@@ -176,7 +176,7 @@ const TAGS: &[Tags] = &[
             ("ListOutpostResolvers", "Arn"),
         ],
     )
-    .fields(("Key", "Value"))
+    .fields("Key", "Value")
     .token("NextToken"),
     Tags::lower_camel(
         "s3tables",
@@ -200,7 +200,7 @@ const TAGS: &[Tags] = &[
         "savingsplans",
         &[("DescribeSavingsPlans", "savingsPlanArn")],
     ),
-    Tags::resource("scheduler", &[("ListScheduleGroups", "Arn")]).fields(("Key", "Value")),
+    Tags::resource("scheduler", &[("ListScheduleGroups", "Arn")]).fields("Key", "Value"),
     Tags::resource(
         "schemas",
         &[
@@ -222,15 +222,15 @@ const TAGS: &[Tags] = &[
         ],
     ),
     Tags::lower_camel("securitylake", &[("ListSubscribers", "subscriberArn")])
-        .fields(("key", "value")),
+        .fields("key", "value"),
     Tags::lower_camel(
         "service-catalog-appregistry",
         &[("ListApplications", "arn"), ("ListAttributeGroups", "arn")],
     ),
     Tags::resource("servicediscovery", &[("ListServices", "Arn")])
         .input("ResourceARN")
-        .fields(("Key", "Value")),
-    Tags::resource("sesv2", &[("ListTenants", "TenantArn")]).fields(("Key", "Value")),
+        .fields("Key", "Value"),
+    Tags::resource("sesv2", &[("ListTenants", "TenantArn")]).fields("Key", "Value"),
     Tags::resource(
         "shield",
         &[
@@ -239,7 +239,7 @@ const TAGS: &[Tags] = &[
         ],
     )
     .input("ResourceARN")
-    .fields(("Key", "Value")),
+    .fields("Key", "Value"),
     Tags::lower_camel("signer", &[("ListSigningProfiles", "arn")]),
     Tags::lower_camel(
         "snow-device-management",
@@ -252,7 +252,7 @@ const TAGS: &[Tags] = &[
         "socialmessaging",
         &[("ListLinkedWhatsAppBusinessAccounts", "arn")],
     )
-    .fields(("key", "value")),
+    .fields("key", "value"),
     Tags::resource(
         "ssm-contacts",
         &[
@@ -261,7 +261,7 @@ const TAGS: &[Tags] = &[
         ],
     )
     .input("ResourceARN")
-    .fields(("Key", "Value")),
+    .fields("Key", "Value"),
     Tags::lower_camel(
         "ssm-incidents",
         &[
@@ -291,7 +291,7 @@ const TAGS: &[Tags] = &[
         ],
     )
     .input("ResourceARN")
-    .fields(("Key", "Value"))
+    .fields("Key", "Value")
     .token("Marker"),
     Tags::lower_camel(
         "supplychain",
@@ -305,7 +305,7 @@ const TAGS: &[Tags] = &[
 
 pub(super) fn apply(mut service: ServiceOverlay) -> Result<ServiceOverlay, NameError> {
     for spec in TAGS.iter().filter(|spec| spec.service == service.service) {
-        let endpoint = member_tag_endpoint(spec.input, spec.output, spec.fields, spec.parents)?;
+        let endpoint = member_tag_endpoint(spec.input, spec.output, &spec.fields, spec.parents)?;
         let paginator = match spec.token {
             Some(field) => Paginator::Token(TokenPair {
                 input: path(field)?,

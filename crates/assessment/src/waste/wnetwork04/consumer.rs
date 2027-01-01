@@ -592,6 +592,24 @@ fn source_spec(check_id: CheckId, service: &str, operation: &str) -> Option<Sour
 }
 
 #[cfg(not(inventory_verus))]
+fn association_text(record: &Observation, field: FieldId) -> Option<&str> {
+    let Ok(Some(value)) = record.record().root().get_field(field) else {
+        return None;
+    };
+    match value {
+        ValueRef::Text(value) => Some(value),
+        ValueRef::Null
+        | ValueRef::Bool(_)
+        | ValueRef::Int(_)
+        | ValueRef::Float(_)
+        | ValueRef::Bytes(_)
+        | ValueRef::Time(_)
+        | ValueRef::List(_)
+        | ValueRef::Map(_) => None,
+    }
+}
+
+#[cfg(not(inventory_verus))]
 fn firewall_attachment_from_records(
     subject: Subject<'_>,
     scope: ScopeState,
@@ -618,15 +636,8 @@ fn firewall_attachment_from_records(
                 endpoint_count = endpoint_count.checked_add(1)?;
             }
             "AWS::NetworkFirewall::VpcEndpointAssociation" => {
-                let root = record.record().root();
-                let firewall_arn = match root.get_field(firewall_arn_field).ok()?? {
-                    ValueRef::Text(value) => value,
-                    _ => return None,
-                };
-                let association_endpoint = match root.get_field(vpc_endpoint_id_field).ok()?? {
-                    ValueRef::Text(value) => value,
-                    _ => return None,
-                };
+                let firewall_arn = association_text(record, firewall_arn_field)?;
+                let association_endpoint = association_text(record, vpc_endpoint_id_field)?;
                 associated |= association_endpoint == endpoint_id
                     && (firewall_arn == firewall_id
                         || firewall_arn.ends_with(firewall_suffix.as_str()));

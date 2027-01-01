@@ -128,6 +128,13 @@ pub fn compare_values(before: &Value, after: &Value) -> ComparisonResult {
     }
 }
 
+fn map_segment(key: &Key) -> String {
+    match key {
+        Key::Field(field) => format!("f:{}", field.value()),
+        Key::Name(name) => format!("n:{}", escape_path(name)),
+    }
+}
+
 fn collect_paths<'a>(
     value: &'a Value,
     path: &str,
@@ -148,10 +155,7 @@ fn collect_paths<'a>(
                 if output.len() >= MAX_COMPARISON_FIELDS {
                     return false;
                 }
-                let segment = match key {
-                    Key::Field(field) => format!("f:{}", field.value()),
-                    Key::Name(name) => format!("n:{}", escape_path(name)),
-                };
+                let segment = map_segment(key);
                 if !collect_paths(
                     current_value,
                     &format!("{path}/{segment}"),
@@ -177,7 +181,13 @@ fn collect_paths<'a>(
                 }
             }
         }
-        _ => {}
+        Value::Null
+        | Value::Bool(_)
+        | Value::Int(_)
+        | Value::Float(_)
+        | Value::Text(_)
+        | Value::Bytes(_)
+        | Value::Time(_) => {}
     }
     true
 }
@@ -391,6 +401,21 @@ struct FlattenOutput {
     node_truncated: bool,
 }
 
+fn reserve_tree_path(output: &mut FlattenOutput, path: &str) -> bool {
+    if output.rows.len() >= MAX_VISIBLE_NODES {
+        output.node_truncated = true;
+        return false;
+    }
+    if path.len() > MAX_TREE_PATH_BYTES
+        || output.path_bytes > MAX_TREE_PATH_MATERIALIZED_BYTES.saturating_sub(path.len())
+    {
+        output.path_truncated = true;
+        return false;
+    }
+    output.path_bytes = output.path_bytes.saturating_add(path.len());
+    true
+}
+
 fn flatten(
     value: &Value,
     label: &str,
@@ -403,17 +428,9 @@ fn flatten(
     let TreeWalk {
         search, expanded, ..
     } = *walk;
-    if output.rows.len() >= MAX_VISIBLE_NODES {
-        output.node_truncated = true;
+    if !reserve_tree_path(output, &path) {
         return false;
     }
-    if path.len() > MAX_TREE_PATH_BYTES
-        || output.path_bytes > MAX_TREE_PATH_MATERIALIZED_BYTES.saturating_sub(path.len())
-    {
-        output.path_truncated = true;
-        return false;
-    }
-    output.path_bytes = output.path_bytes.saturating_add(path.len());
     let (kind, preview, child_count) = describe_value(value);
     let expandable = child_count > 0;
     let direct_search_hit = !search.is_empty()
@@ -438,54 +455,79 @@ fn flatten(
         rails: 0,
     });
 
-    let mut descendant_matches = false;
-    if expandable && (expanded.contains(&path) || !search.is_empty()) {
-        let mut visit_child = |key: String, child_value: &Value, child_path: String| {
-            let before = output.rows.len();
-            if flatten(
-                child_value,
-                &key,
-                child_path,
-                depth.saturating_add(1),
-                walk,
-                search_scratch,
-                output,
-            ) {
-                descendant_matches = true;
-            } else if !search.is_empty() {
-                output.rows.drain(before..);
-            }
-        };
-        match value {
-            Value::Map(entries) => {
-                for (key, child_value) in entries {
-                    let (next_label, segment) = match key {
-                        Key::Field(id) => (
-                            walk.fields.label(*id).into_owned(),
-                            format!("f:{}", id.value()),
-                        ),
-                        Key::Name(name) => (name.clone(), format!("n:{}", escape_path(name))),
-                    };
-                    visit_child(next_label, child_value, format!("{path}/{segment}"));
-                }
-            }
-            Value::List(values) => {
-                for (index, child_value) in values.iter().enumerate() {
-                    visit_child(
-                        format!("[{index}]"),
-                        child_value,
-                        format!("{path}/i:{index}"),
-                    );
-                }
-            }
-            _ => {}
-        }
-    }
+    let descendant_matches = expandable
+        && (expanded.contains(&path) || !search.is_empty())
+        && flatten_children(value, &path, depth, walk, search_scratch, output);
     if !search.is_empty() && !search_here && !descendant_matches {
         output.rows.remove(row_index);
         return false;
     }
     search_here || descendant_matches
+}
+
+fn flatten_children(
+    value: &Value,
+    path: &str,
+    depth: usize,
+    walk: &TreeWalk<'_>,
+    search_scratch: &mut String,
+    output: &mut FlattenOutput,
+) -> bool {
+    let search = walk.search;
+    let mut descendant_matches = false;
+    let mut visit_child = |key: &str, child_value: &Value, child_path: String| {
+        let before = output.rows.len();
+        if flatten(
+            child_value,
+            key,
+            child_path,
+            depth.saturating_add(1),
+            walk,
+            search_scratch,
+            output,
+        ) {
+            descendant_matches = true;
+        } else if !search.is_empty() {
+            output.rows.drain(before..);
+        }
+    };
+    visit_children(value, path, walk.fields, &mut visit_child);
+    descendant_matches
+}
+
+fn visit_children(
+    value: &Value,
+    path: &str,
+    fields: &FieldLabels,
+    visit_child: &mut impl FnMut(&str, &Value, String),
+) {
+    match value {
+        Value::Map(entries) => {
+            for (key, child_value) in entries {
+                let label = match key {
+                    Key::Field(id) => fields.label(*id),
+                    Key::Name(name) => std::borrow::Cow::Borrowed(name.as_str()),
+                };
+                visit_child(&label, child_value, format!("{path}/{}", map_segment(key)));
+            }
+        }
+        Value::List(values) => {
+            for (index, child_value) in values.iter().enumerate() {
+                visit_child(
+                    &format!("[{index}]"),
+                    child_value,
+                    format!("{path}/i:{index}"),
+                );
+            }
+        }
+        Value::Null
+        | Value::Bool(_)
+        | Value::Int(_)
+        | Value::Float(_)
+        | Value::Text(_)
+        | Value::Bytes(_)
+        | Value::Time(_) => {}
+    }
 }
 
 fn search_contains(text: &str, search: &str, scratch: &mut String) -> bool {

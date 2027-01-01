@@ -89,15 +89,15 @@ impl<'a, N> Aggregate<'a, N> {
         self.members.entry(kind).or_default().push(node);
     }
 
-    fn observe(&mut self, relation: Relation<'a>, source: &str, pair: (N, N)) {
-        let (from, name, to) = relation;
+    fn observe(&mut self, relation: &Relation<'a>, source: &str, pair: (N, N)) {
+        let &(from, name, to) = relation;
         self.fold.add(from, name, to, source);
         if self.per_relation == 0 {
             return;
         }
         let group = self
             .examples
-            .entry(relation)
+            .entry(*relation)
             .or_insert_with(|| RelationSample {
                 from_kind: from.into(),
                 relation: name.into(),
@@ -147,7 +147,7 @@ pub fn dependencies<'a, 'e, R: Resource>(
             continue;
         };
         aggregate.observe(
-            (from.kind(), edge.relation, to.kind()),
+            &(from.kind(), edge.relation, to.kind()),
             edge.source,
             (Node::Resource(from), Node::Resource(to)),
         );
@@ -182,7 +182,7 @@ pub fn memberships<'a, R: Resource>(
         let resource = membership.resource;
         aggregate.include(target, Node::Resource(resource));
         aggregate.observe(
-            (resource.kind(), HAS_TAG, target),
+            &(resource.kind(), HAS_TAG, target),
             TAG_SOURCE,
             (Node::Resource(resource), Node::Hub(tag)),
         );

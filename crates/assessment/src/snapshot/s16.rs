@@ -47,7 +47,7 @@ impl<'a> FacetGrant<'a> {
         authority: [u8; 32],
         fields: Vec<Vec<Key>>,
     ) -> Result<Self, MergeError> {
-        Self::build(observation, source_key, authority, fields, false)
+        Self::build(observation, source_key, &authority, fields, false)
     }
 
     pub fn new_complete(
@@ -56,13 +56,13 @@ impl<'a> FacetGrant<'a> {
         authority: [u8; 32],
         fields: Vec<Vec<Key>>,
     ) -> Result<Self, MergeError> {
-        Self::build(observation, source_key, authority, fields, true)
+        Self::build(observation, source_key, &authority, fields, true)
     }
 
     fn build(
         observation: &'a Observation,
         source_key: &[u8],
-        authority: [u8; 32],
+        authority: &[u8; 32],
         fields: Vec<Vec<Key>>,
         complete: bool,
     ) -> Result<Self, MergeError> {
@@ -92,7 +92,7 @@ impl<'a> FacetGrant<'a> {
         Ok(Self {
             observation,
             source_key: source_key.into(),
-            authority,
+            authority: *authority,
             fields: inner_fields.into_boxed_slice(),
             complete,
         })
@@ -1155,7 +1155,7 @@ fn record_paths_admitted(record: &Record, fields: &[Path]) -> Result<bool, Recor
     for entry in record.root().iter()? {
         let (key, value) = entry?;
         path.push(key);
-        let admitted = value_admitted(value, &mut path, fields)?;
+        let admitted = value_admitted(&value, &mut path, fields)?;
         let _ = path.pop();
         if !admitted {
             return Ok(false);
@@ -1165,7 +1165,7 @@ fn record_paths_admitted(record: &Record, fields: &[Path]) -> Result<bool, Recor
 }
 
 fn value_admitted<'a>(
-    value: ValueRef<'a>,
+    value: &ValueRef<'a>,
     path: &mut Vec<KeyRef<'a>>,
     fields: &[Path],
 ) -> Result<bool, RecordError> {
@@ -1177,7 +1177,7 @@ fn value_admitted<'a>(
             for entry in map.iter()? {
                 let (key, resolved_value) = entry?;
                 path.push(key);
-                let admitted = value_admitted(resolved_value, path, fields);
+                let admitted = value_admitted(&resolved_value, path, fields);
                 let _ = path.pop();
                 if !admitted? {
                     return Ok(false);

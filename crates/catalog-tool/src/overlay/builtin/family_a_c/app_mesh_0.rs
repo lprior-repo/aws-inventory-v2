@@ -1,6 +1,6 @@
 service_policy! { "app-mesh";
     calls plans [
-        ("DescribeMesh", expand_arn("ListMeshes", MESH, "mesh", "metadata.arn", None)?),
+        ("DescribeMesh", expand_arn("ListMeshes", MESH, "mesh", "metadata.arn", &None)?),
         ("ListGatewayRoutes", list_children("ListVirtualGateways", &["meshName", "virtualGatewayName", "meshOwner"], "gatewayRoutes", )?),
         ("ListMeshes", list_arn("meshes")?),
         ("ListRoutes", list_children("ListVirtualRouters", &["meshName", "virtualRouterName", "meshOwner"], "routes", )?),
@@ -50,7 +50,7 @@ fn expand_arn(
     members: &[&str],
     items: &str,
     arn: &str,
-    paging: Option<(&str, &str)>,
+    paging: &Option<(&str, &str)>,
 ) -> Result<OperationOverlay, NameError> {
     let entries = members
         .iter()
@@ -66,12 +66,12 @@ fn list_children(
     members: &[&str],
     items: &str,
 ) -> Result<OperationOverlay, NameError> {
-    expand_arn(parent, members, items, "arn", NEXT_TOKEN)
+    expand_arn(parent, members, items, "arn", &NEXT_TOKEN)
 }
 
 fn list_arn(items: &str) -> Result<OperationOverlay, NameError> {
     Ok(project!(
-        super::regional_arn(items, "arn", NEXT_TOKEN)?,
+        super::regional_arn(items, "arn", &NEXT_TOKEN)?,
         ["arn"]
     ))
 }

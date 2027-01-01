@@ -393,8 +393,7 @@ impl Dialect<'_> {
 
     fn put(
         &self,
-        member: &MemberIr,
-        place: &str,
+        (member, place): (&MemberIr, &str),
         name: HeaderName,
         text: &str,
         headers: &mut HeaderMap,
@@ -420,7 +419,7 @@ impl Dialect<'_> {
         let target = self.shape(member.target)?;
         let ShapeKind::List(list) = &target.kind else {
             let text = self.scalar(member.timestamp_format, member.target, value, Slot::Header)?;
-            return self.put(member, &place, name.clone(), &text, headers);
+            return self.put((member, &place), name.clone(), &text, headers);
         };
         let element = self.shape(list.element.target)?;
         let quoted = !matches!(element.kind, ShapeKind::Timestamp);
@@ -441,11 +440,11 @@ impl Dialect<'_> {
             })
             .collect::<Result<Vec<_>, EncodeError>>()?;
         if self.schema || texts.is_empty() {
-            return self.put(member, &place, name.clone(), &texts.join(", "), headers);
+            return self.put((member, &place), name.clone(), &texts.join(", "), headers);
         }
         texts
             .iter()
-            .try_for_each(|text| self.put(member, &place, name.clone(), text, headers))
+            .try_for_each(|text| self.put((member, &place), name.clone(), text, headers))
     }
 
     fn name_error(&self, member: &MemberIr, place: &str, key: &str) -> EncodeError {
@@ -478,7 +477,7 @@ impl Dialect<'_> {
         for (key, item) in super::map(target, value)? {
             let name = HeaderName::try_from(format!("{prefix}{key}"))
                 .map_err(|_| self.name_error(member, &place, key))?;
-            self.put(member, &place, name, super::text(element, item)?, headers)?;
+            self.put((member, &place), name, super::text(element, item)?, headers)?;
         }
         Ok(())
     }

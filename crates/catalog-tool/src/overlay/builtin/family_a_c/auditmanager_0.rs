@@ -1,12 +1,12 @@
 service_policy! { "auditmanager";
     calls plans [
         ("ListAssessmentFrameworks", project!(
-                super::regional_arn("frameworkMetadataList", "arn", NEXT_TOKEN)?, [],
+                super::regional_arn("frameworkMetadataList", "arn", &NEXT_TOKEN)?, [],
                 fixed: fixed_string("frameworkType", "Custom")?)),
         key_listing("ListAssessmentReports", "assessmentReports", "id", "nextToken")?,
         key_listing("ListAssessments", "assessmentMetadata", "id", "nextToken")?,
         ("ListControls", project!(
-                super::regional_arn("controlMetadataList", "arn", NEXT_TOKEN)?, [],
+                super::regional_arn("controlMetadataList", "arn", &NEXT_TOKEN)?, [],
                 fixed: fixed_string("controlType", "Custom")?)),
     ]
     review {

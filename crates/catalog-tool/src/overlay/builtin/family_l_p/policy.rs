@@ -138,7 +138,7 @@ fn inventory(resource: &Resource) -> Result<OperationOverlay, NameError> {
         resource.scope,
         resource.items,
         identity,
-        lowering::paginator(path, resource.tokens)?,
+        lowering::paginator(path, &resource.tokens)?,
     )?;
     overlay.queryable = lowering::members(path, resource.query)?;
     overlay.tags = resource.tags.map(path).transpose()?;

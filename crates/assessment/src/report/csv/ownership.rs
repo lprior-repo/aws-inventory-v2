@@ -147,7 +147,7 @@ type OwnerCell<'a> = decision::OwnerCell<'a>;
     result.value.is_some() ==> resource.output_id.is_some(),
 ))]
 fn safe_owner_cell<'a>(
-    binding: crate::report::redaction::SafeOwnerBinding<'a>,
+    binding: &crate::report::redaction::SafeOwnerBinding<'a>,
     resource: &SafeCsvResource<'_>,
 ) -> OwnerCell<'a> {
     decision::safe_owner_cell(
@@ -206,7 +206,7 @@ impl CapacityAccumulator {
     fn add_row(
         &mut self,
         resource_id: &str,
-        owner: OwnerCell<'_>,
+        owner: &OwnerCell<'_>,
         coverage: Coverage,
     ) -> Result<(), OwnershipCsvError> {
         let record_length = field::encoded_record_len(&[
@@ -236,7 +236,7 @@ impl CapacityAccumulator {
 
 fn check_capacity_plan(
     capacity: OutputCapacity,
-    limits: OutputLimits,
+    limits: &OutputLimits,
 ) -> Result<(), OwnershipDeliveryError> {
     if limits.max_files() == 0 {
         return Err(BoundsError::FileLimitExceeded {
@@ -301,9 +301,9 @@ pub fn prepare_private_ownership_export(
     let resources = collect_resources(section)?;
     let ordered = order_assignments(&resources, assignments)?;
     let capacity = output_capacity(&resources, &ordered, limits.max_bytes())?;
-    check_capacity_plan(capacity, limits)?;
+    check_capacity_plan(capacity, &limits)?;
     let encoded = encode_ordered_resources(&resources, &ordered, capacity.bytes)?;
-    Ok(prepare_ownership_artifact(&encoded, limits)?)
+    Ok(prepare_ownership_artifact(&encoded, &limits)?)
 }
 
 pub fn prepare_share_safe_ownership_export(
@@ -312,18 +312,18 @@ pub fn prepare_share_safe_ownership_export(
 ) -> Result<PreparedReport, OwnershipDeliveryError> {
     limits.validate()?;
     let capacity = safe_output_capacity(report, MAX_OWNERSHIP_CSV_BYTES, limits.max_bytes())?;
-    check_capacity_plan(capacity, limits)?;
+    check_capacity_plan(capacity, &limits)?;
     let encoded = encode_share_safe_ownership_csv_with_capacity(report, capacity.bytes)?;
-    Ok(prepare_ownership_artifact(&encoded, limits)?)
+    Ok(prepare_ownership_artifact(&encoded, &limits)?)
 }
 
 fn prepare_ownership_artifact(
     encoded: &str,
-    limits: OutputLimits,
+    limits: &OutputLimits,
 ) -> Result<PreparedReport, BoundsError> {
     let file = encoded.as_bytes();
-    crate::report::delivery::bounds::plan_delivery(&[file], limits)?;
-    let mut report = BoundedReport::new(limits);
+    crate::report::delivery::bounds::plan_delivery(&[file], *limits)?;
+    let mut report = BoundedReport::new(*limits);
     report.reserve_file()?;
     report.write_chunk(file)?;
     report.finish_file()?;
@@ -347,10 +347,10 @@ fn encode_share_safe_ownership_csv_with_capacity(
     for safe in report.inventory_resources() {
         let resource = SafeCsvResource {
             output_id: safe.resource_id(),
-            coverage: safe_coverage(safe),
+            coverage: safe_coverage(&safe),
         };
         for binding in safe.ownership_bindings() {
-            write_safe_binding(&mut output, &resource, binding)?;
+            write_safe_binding(&mut output, &resource, &binding)?;
         }
     }
     if output.len() > MAX_OWNERSHIP_CSV_BYTES {
@@ -384,7 +384,7 @@ fn safe_output_capacity(
             identities.try_reserve(1)?;
             identities.push(resource_id);
         }
-        let coverage = safe_coverage(safe);
+        let coverage = safe_coverage(&safe);
         let resource = SafeCsvResource {
             output_id,
             coverage,
@@ -402,8 +402,8 @@ fn safe_output_capacity(
             {
                 return Err(OwnershipCsvError::TooManyAssignments);
             }
-            let cell = safe_owner_cell(binding, &resource);
-            capacity.add_row(resource_id, cell, coverage)?;
+            let cell = safe_owner_cell(&binding, &resource);
+            capacity.add_row(resource_id, &cell, coverage)?;
         }
         if binding_count == 0 {
             return Err(OwnershipCsvError::SafeProjectionMismatch);
@@ -422,17 +422,17 @@ fn safe_output_capacity(
 fn write_safe_binding(
     output: &mut String,
     resource: &SafeCsvResource<'_>,
-    binding: crate::report::redaction::SafeOwnerBinding<'_>,
+    binding: &crate::report::redaction::SafeOwnerBinding<'_>,
 ) -> Result<(), OwnershipCsvError> {
     write_serialized_row(
         output,
         resource.output_id.unwrap_or(""),
-        safe_owner_cell(binding, resource),
+        &safe_owner_cell(binding, resource),
         resource.coverage,
     )
 }
 
-fn safe_coverage(row: crate::report::redaction::SafeResourceRow<'_>) -> Coverage {
+fn safe_coverage(row: &crate::report::redaction::SafeResourceRow<'_>) -> Coverage {
     if row.eligibility() == Some("unknown") || row.observed() != Some(true) {
         return Coverage::Unknown;
     }
@@ -589,7 +589,7 @@ fn output_capacity(
 ) -> Result<OutputCapacity, OwnershipCsvError> {
     let mut capacity = CapacityAccumulator::new(MAX_OWNERSHIP_CSV_BYTES, delivery_limit);
     for_each_owner_row(resources, assignments, |resource, owner| {
-        capacity.add_row(resource.output_id.unwrap_or(""), owner, resource.coverage)
+        capacity.add_row(resource.output_id.unwrap_or(""), &owner, resource.coverage)
     })?;
     Ok(capacity.finish())
 }
@@ -639,7 +639,7 @@ fn write_rows(
     assignments: &[OwnershipAssignment<'_>],
 ) -> Result<(), OwnershipCsvError> {
     for_each_owner_row(resources, assignments, |resource, owner| {
-        write_row(output, resource, owner)
+        write_row(output, resource, &owner)
     })
 }
 
@@ -651,7 +651,7 @@ fn write_rows(
 fn write_row(
     output: &mut String,
     resource: &ResourceRow<'_>,
-    owner: OwnerCell<'_>,
+    owner: &OwnerCell<'_>,
 ) -> Result<(), OwnershipCsvError> {
     write_serialized_row(
         output,
@@ -669,7 +669,7 @@ fn write_row(
 fn write_serialized_row(
     output: &mut String,
     resource_id: &str,
-    owner: OwnerCell<'_>,
+    owner: &OwnerCell<'_>,
     coverage: Coverage,
 ) -> Result<(), OwnershipCsvError> {
     field::append_record(
@@ -700,7 +700,7 @@ fn empty_owner_cell(coverage: Coverage) -> OwnerCell<'static> {
     owner.resolution == decision::RESOLUTION_RESOLVED ==> result@ == "resolved"@,
     owner.resolution == decision::RESOLUTION_WITHHELD ==> result@ == "withheld"@,
 ))]
-fn resolution_text(owner: OwnerCell<'_>) -> &'static str {
+fn resolution_text(owner: &OwnerCell<'_>) -> &'static str {
     match owner.resolution {
         decision::RESOLUTION_UNKNOWN => "unknown",
         decision::RESOLUTION_UNRESOLVED => "unresolved",

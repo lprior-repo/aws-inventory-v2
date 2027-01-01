@@ -189,7 +189,7 @@ impl ProfileCredentials {
             .await
             .map_err(|_| CredentialError::Timeout)?
             .map_err(CredentialError::Provider)?;
-        cache::Cached::new(raw, cache::Now::capture(), self.inner.options)
+        cache::Cached::new(raw, cache::Now::capture(), &self.inner.options)
     }
 }
 

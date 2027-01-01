@@ -420,7 +420,7 @@ identity_search!(
     requires
         functional_projection(project),
         ordered_rows_admitted(rows@, project),
-    ensures match (claimed, verified, index) {
+    ensures match (*claimed, verified, index) {
                 (Some(target), true, Some(found)) =>
                     0 <= found < rows@.len()
                         && projected_identity(project, rows[found as int]) == identity_view(target),
@@ -433,12 +433,12 @@ identity_search!(
 ))]
 pub(crate) fn verified_target_index<'a, N, F: Copy + Fn(&'a N) -> ResourceIdentity<'a>>(
     rows: &[&'a N],
-    claimed: Option<ResourceIdentity<'a>>,
+    claimed: &Option<ResourceIdentity<'a>>,
     verified: bool,
     project: F,
 ) -> Option<usize> {
     if verified {
-        match claimed {
+        match *claimed {
             Some(target) => find_identity(rows, target, project).ok(),
             None => None,
         }
@@ -454,8 +454,8 @@ pub(crate) fn verified_target_index<'a, N, F: Copy + Fn(&'a N) -> ResourceIdenti
     ensures match result {
         Some((source_index, target_index)) =>
             source_index < rows@.len()
-                && projected_identity(project, rows[source_index as int]) == identity_view(source)
-                && match (claimed_target, verified, target_index) {
+                && projected_identity(project, rows[source_index as int]) == identity_view(*source)
+                && match (*claimed_target, verified, target_index) {
                     (Some(target), true, Some(index)) =>
                         index < rows@.len()
                             && projected_identity(project, rows[index as int]) == identity_view(target),
@@ -465,8 +465,8 @@ pub(crate) fn verified_target_index<'a, N, F: Copy + Fn(&'a N) -> ResourceIdenti
         None =>
             (forall|index: int| #![trigger rows[index]]
                 0 <= index < rows@.len()
-                    ==> projected_identity(project, rows[index]) != identity_view(source))
-            || (verified && match claimed_target {
+                    ==> projected_identity(project, rows[index]) != identity_view(*source))
+            || (verified && match *claimed_target {
                 Some(target) => forall|index: int| #![trigger rows[index]]
                     0 <= index < rows@.len()
                         ==> projected_identity(project, rows[index]) != identity_view(target),
@@ -476,17 +476,17 @@ pub(crate) fn verified_target_index<'a, N, F: Copy + Fn(&'a N) -> ResourceIdenti
 ))]
 pub(crate) fn route_indices<'a, N, F: Copy + Fn(&'a N) -> ResourceIdentity<'a>>(
     rows: &[&'a N],
-    source: ResourceIdentity<'a>,
-    claimed_target: Option<ResourceIdentity<'a>>,
+    source: &ResourceIdentity<'a>,
+    claimed_target: &Option<ResourceIdentity<'a>>,
     verified: bool,
     project: F,
 ) -> Option<(usize, Option<usize>)> {
-    let source_index = match find_identity(rows, source, project) {
+    let source_index = match find_identity(rows, *source, project) {
         Ok(index) => index,
         Err(_) => {
             #[cfg(inventory_verus)]
             proof! {
-                identity_absent_implies_forall(rows@, identity_view(source), project);
+                identity_absent_implies_forall(rows@, identity_view(*source), project);
             }
             return None;
         }
@@ -494,7 +494,7 @@ pub(crate) fn route_indices<'a, N, F: Copy + Fn(&'a N) -> ResourceIdentity<'a>>(
     let target_index = verified_target_index(rows, claimed_target, verified, project);
     if verified && target_index.is_none() {
         #[cfg(inventory_verus)]
-        if let Some(target) = claimed_target {
+        if let Some(target) = *claimed_target {
             proof! {
                 identity_absent_implies_forall(rows@, identity_view(target), project);
             }

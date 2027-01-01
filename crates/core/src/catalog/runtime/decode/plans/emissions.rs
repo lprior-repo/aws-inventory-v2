@@ -14,8 +14,8 @@ pub(super) fn additional(
     version: i64,
     fields: &IndexedFields<'_, 27>,
     service_name: &str,
-    service: Service<'_>,
-    operation: Operation<'_>,
+    service: &Service<'_>,
+    operation: &Operation<'_>,
 ) -> Result<Vec<ResourceEmissionPlan>, RuntimeCatalogError> {
     let Some(value) = fields.get(23)? else {
         return Ok(Vec::new());
@@ -29,12 +29,12 @@ pub(super) fn additional(
 
 fn descriptor(
     version: i64,
-    value: ValueRef<'_>,
+    value: &ValueRef<'_>,
     service_name: &str,
-    service: Service<'_>,
-    operation: Operation<'_>,
+    service: &Service<'_>,
+    operation: &Operation<'_>,
 ) -> Result<ResourceEmissionPlan, RuntimeCatalogError> {
-    let fields = super::super::map(value)?;
+    let fields = super::super::map(*value)?;
     metadata::only_fields(fields, &[1, 3, 5, 6, 9, 14, 17, 18, 21])?;
     let key = metadata::text(fields, 1)?;
     if key == "primary" {

@@ -7,24 +7,26 @@ use crate::{
 };
 
 pub(super) fn validate_paginator(
-    service: &str,
-    operation: &str,
+    &(service, operation): &(&str, &str),
     item: &OperationOverlay,
     model: &Model<'_>,
     pagination: Option<&Pagination<'_>>,
     violations: &mut Vec<Violation>,
 ) -> bool {
     match item.paginator.as_ref() {
-        Some(paginator) => {
-            overlay_paginator(service, operation, model, pagination, paginator, violations)
-        }
+        Some(paginator) => overlay_paginator(
+            &(service, operation),
+            model,
+            pagination,
+            paginator,
+            violations,
+        ),
         None => modeled_paginator(service, operation, pagination, violations),
     }
 }
 
 fn overlay_paginator(
-    service: &str,
-    operation: &str,
+    &(service, operation): &(&str, &str),
     model: &Model<'_>,
     pagination: Option<&Pagination<'_>>,
     paginator: &Paginator,
@@ -43,19 +45,21 @@ fn overlay_paginator(
                 violations,
             )
         }
-        Paginator::Token(pair) => {
-            validate_single_token(service, operation, model, pair, violations)
-        }
+        Paginator::Token(pair) => super::pagination_tokens::validate_token_pair(
+            service, operation, model, pair, violations,
+        ),
         Paginator::LastListItem {
             input,
             output,
             truncated,
         } => validate_last_list_item(
-            service, operation, model, input, output, truncated, violations,
+            &(service, operation),
+            model,
+            &(input, output, truncated),
+            violations,
         ),
         Paginator::Tokens { pairs, truncated } => validate_tokens(
-            service,
-            operation,
+            &(service, operation),
             model,
             pairs,
             truncated.as_ref(),
@@ -65,12 +69,13 @@ fn overlay_paginator(
 }
 
 fn validate_last_list_item(
-    service: &str,
-    operation: &str,
+    &(service, operation): &(&str, &str),
     model: &Model<'_>,
-    input: &crate::overlay::MemberPath,
-    output: &crate::overlay::MemberPath,
-    truncated: &crate::overlay::MemberPath,
+    &(input, output, truncated): &(
+        &crate::overlay::MemberPath,
+        &crate::overlay::MemberPath,
+        &crate::overlay::MemberPath,
+    ),
     violations: &mut Vec<Violation>,
 ) -> bool {
     let request = resolve_request_path(model, operation, input.as_str());
@@ -117,40 +122,15 @@ fn resolve_request_path<'m>(
     })
 }
 
-fn validate_single_token(
-    service: &str,
-    operation: &str,
-    model: &Model<'_>,
-    pair: &crate::overlay::TokenPair,
-    violations: &mut Vec<Violation>,
-) -> bool {
-    super::pagination_tokens::validate_token_pair(
-        service,
-        operation,
-        model,
-        pair.input.as_str(),
-        pair.output.as_str(),
-        violations,
-    )
-}
-
 fn validate_tokens(
-    service: &str,
-    operation: &str,
+    &(service, operation): &(&str, &str),
     model: &Model<'_>,
     pairs: &[crate::overlay::TokenPair],
     truncated: Option<&crate::overlay::MemberPath>,
     violations: &mut Vec<Violation>,
 ) -> bool {
     let valid_pairs = pairs.iter().all(|pair| {
-        super::pagination_tokens::validate_token_pair(
-            service,
-            operation,
-            model,
-            pair.input.as_str(),
-            pair.output.as_str(),
-            violations,
-        )
+        super::pagination_tokens::validate_token_pair(service, operation, model, pair, violations)
     });
     let valid_truncated = validate_truncated(service, operation, model, truncated, violations);
     valid_pairs && valid_truncated

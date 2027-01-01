@@ -98,10 +98,10 @@ const AWS_MANAGED_POLICY_PREFIXES: &[&str] = &[
     "arn:aws-eusc:iam::aws:",
 ];
 
-const fn aws_default(path: &'static [&'static str], test: Test) -> Rule {
+const fn aws_default(path: &'static [&'static str], test: &Test) -> Rule {
     Rule::Text {
         path,
-        test,
+        test: *test,
         matched: Deployment::Excluded,
         unmatched: Deployment::Deployed,
     }
@@ -139,7 +139,7 @@ fn instance_and_vpc_rule(kind: &str) -> Option<Rule> {
             when_true: Excluded,
             when_false: Deployed,
         },
-        "AWS::EC2::SecurityGroup" => aws_default(&["GroupName"], Test::In(&["default"])),
+        "AWS::EC2::SecurityGroup" => aws_default(&["GroupName"], &Test::In(&["default"])),
         "AWS::ApiOnly::Ec2SecurityGroupRule" => Rule::SecurityGroupPermission,
         "AWS::EC2::InstanceConnectEndpoint" => Rule::Lifecycle {
             path: &["State"],
@@ -305,25 +305,25 @@ fn identity_and_management_rule(kind: &str) -> Option<Rule> {
         "AWS::EC2::NetworkInterface" => Rule::NetworkInterface,
         "AWS::IAM::Role" => Rule::Role,
         "AWS::IAM::InstanceProfile" => {
-            aws_default(&["InstanceProfileName"], Test::In(QUICK_SETUP_ROLES))
+            aws_default(&["InstanceProfileName"], &Test::In(QUICK_SETUP_ROLES))
         }
         "AWS::SSM::Association" => aws_default(
             &["AssociationName"],
-            Test::Prefix(&["SystemAssociationFor"]),
+            &Test::Prefix(&["SystemAssociationFor"]),
         ),
         "AWS::IAM::SAMLProvider" => aws_default(
             &["Arn"],
-            Test::Segment {
+            &Test::Segment {
                 prefix: "AWSSSO_",
                 suffix: "_DO_NOT_DELETE",
             },
         ),
         "AWS::Logs::LogGroup" => {
-            aws_default(&["logGroupName"], Test::In(&["/aws/apigateway/welcome"]))
+            aws_default(&["logGroupName"], &Test::In(&["/aws/apigateway/welcome"]))
         }
         "AWS::IAM::RolePolicy" => Rule::RolePolicy,
         "AWS::IAM::ManagedPolicy" => {
-            aws_default(&["Arn"], Test::Prefix(AWS_MANAGED_POLICY_PREFIXES))
+            aws_default(&["Arn"], &Test::Prefix(AWS_MANAGED_POLICY_PREFIXES))
         }
         "AWS::SSM::Document" => Rule::Text {
             path: &["Owner"],
@@ -332,7 +332,7 @@ fn identity_and_management_rule(kind: &str) -> Option<Rule> {
             unmatched: Unclassified,
         },
         "AWS::KMS::Key" => Rule::KmsKey,
-        "AWS::KMS::Alias" => aws_default(&["AliasName"], Test::Prefix(&[AWS_ALIAS_PREFIX])),
+        "AWS::KMS::Alias" => aws_default(&["AliasName"], &Test::Prefix(&[AWS_ALIAS_PREFIX])),
         "AWS::Events::Rule" => Rule::Present {
             field: "ManagedBy",
             present: Excluded,
@@ -371,11 +371,11 @@ fn database_and_service_rule(kind: &str) -> Option<Rule> {
             engine: Engine::DocDb,
             name: "DBClusterParameterGroupName",
         },
-        "AWS::RDS::DBSubnetGroup" => aws_default(&["DBSubnetGroupName"], Test::In(&["default"])),
+        "AWS::RDS::DBSubnetGroup" => aws_default(&["DBSubnetGroupName"], &Test::In(&["default"])),
         "AWS::RDS::DBSecurityGroup" => {
-            aws_default(&["DBSecurityGroupName"], Test::In(&["default"]))
+            aws_default(&["DBSecurityGroupName"], &Test::In(&["default"]))
         }
-        "AWS::RDS::OptionGroup" => aws_default(&["OptionGroupName"], Test::Prefix(&["default:"])),
+        "AWS::RDS::OptionGroup" => aws_default(&["OptionGroupName"], &Test::Prefix(&["default:"])),
         "AWS::RDS::DBSnapshot" => Rule::Text {
             path: &["SnapshotType"],
             test: Test::In(&["manual"]),
@@ -383,18 +383,18 @@ fn database_and_service_rule(kind: &str) -> Option<Rule> {
             unmatched: Excluded,
         },
         "AWS::Lambda::Alias" => Rule::LambdaAlias,
-        "AWS::Lambda::Version" => aws_default(&["Version"], Test::In(&["$LATEST"])),
+        "AWS::Lambda::Version" => aws_default(&["Version"], &Test::In(&["$LATEST"])),
         "AWS::Logs::ResourcePolicy" => {
-            aws_default(&["policyName"], Test::Prefix(&["AWSLogDeliveryWrite"]))
+            aws_default(&["policyName"], &Test::Prefix(&["AWSLogDeliveryWrite"]))
         }
         "AWS::ApiOnly::BCMDashboardsDashboard" => {
-            aws_default(&["type"], Test::In(&["AWS_MANAGED"]))
+            aws_default(&["type"], &Test::In(&["AWS_MANAGED"]))
         }
-        "AWS::Billing::BillingView" => aws_default(&["billingViewType"], Test::In(&["PRIMARY"])),
+        "AWS::Billing::BillingView" => aws_default(&["billingViewType"], &Test::In(&["PRIMARY"])),
         "AWS::ApiOnly::IoTManagedIntegrationsCloudConnector" => {
-            aws_default(&["Type"], Test::In(&["LISTED"]))
+            aws_default(&["Type"], &Test::In(&["LISTED"]))
         }
-        "AWS::S3::StorageLens" => aws_default(&["Id"], Test::In(&["default-account-dashboard"])),
+        "AWS::S3::StorageLens" => aws_default(&["Id"], &Test::In(&["default-account-dashboard"])),
         _ => return None,
     })
 }
@@ -448,59 +448,61 @@ fn service_lifecycle_rule(kind: &str) -> Option<Rule> {
 fn service_default_rule(kind: &str) -> Option<Rule> {
     Some(match kind {
         "AWS::ElastiCache::ParameterGroup" => {
-            aws_default(&["CacheParameterGroupName"], Test::Prefix(&["default."]))
+            aws_default(&["CacheParameterGroupName"], &Test::Prefix(&["default."]))
         }
         "AWS::ElastiCache::User" => {
-            aws_default(&["UserName"], Test::In(&["default", "default.iam-user"]))
+            aws_default(&["UserName"], &Test::In(&["default", "default.iam-user"]))
         }
         "AWS::ElastiCache::UserGroup" => {
-            aws_default(&["UserGroupId"], Test::In(&["default.iam-user-group"]))
+            aws_default(&["UserGroupId"], &Test::In(&["default.iam-user-group"]))
         }
-        "AWS::MemoryDB::ParameterGroup" => aws_default(&["Name"], Test::Prefix(&["default."])),
-        "AWS::MemoryDB::ACL" => aws_default(&["Name"], Test::In(&["open-access"])),
-        "AWS::MemoryDB::User" => aws_default(&["Name"], Test::In(&["default"])),
+        "AWS::MemoryDB::ParameterGroup" => aws_default(&["Name"], &Test::Prefix(&["default."])),
+        "AWS::MemoryDB::ACL" => aws_default(&["Name"], &Test::In(&["open-access"])),
+        "AWS::MemoryDB::User" => aws_default(&["Name"], &Test::In(&["default"])),
         "AWS::DAX::ParameterGroup" => {
-            aws_default(&["ParameterGroupName"], Test::Prefix(&["default."]))
+            aws_default(&["ParameterGroupName"], &Test::Prefix(&["default."]))
         }
         "AWS::CodeDeploy::DeploymentConfig" => aws_default(
             &["deploymentConfigName"],
-            Test::Prefix(&["CodeDeployDefault."]),
+            &Test::Prefix(&["CodeDeployDefault."]),
         ),
-        "AWS::AppConfig::DeploymentStrategy" => aws_default(&["Id"], Test::Prefix(&["AppConfig."])),
+        "AWS::AppConfig::DeploymentStrategy" => {
+            aws_default(&["Id"], &Test::Prefix(&["AppConfig."]))
+        }
         "AWS::MediaLive::CloudWatchAlarmTemplate" => {
-            aws_default(&["Name"], Test::Prefix(&["AWS-"]))
+            aws_default(&["Name"], &Test::Prefix(&["AWS-"]))
         }
         "AWS::MediaLive::CloudWatchAlarmTemplateGroup" => {
-            aws_default(&["Id"], Test::Prefix(&["aws-"]))
+            aws_default(&["Id"], &Test::Prefix(&["aws-"]))
         }
-        "AWS::MediaConvert::Queue" => aws_default(&["Type"], Test::In(&["SYSTEM"])),
+        "AWS::MediaConvert::Queue" => aws_default(&["Type"], &Test::In(&["SYSTEM"])),
         "AWS::AppRunner::AutoScalingConfiguration" => aws_default(
             &["AutoScalingConfigurationName"],
-            Test::In(&["DefaultConfiguration"]),
+            &Test::In(&["DefaultConfiguration"]),
         ),
         "AWS::AppRunner::ObservabilityConfiguration" => aws_default(
             &["ObservabilityConfigurationName"],
-            Test::In(&["DefaultConfiguration"]),
+            &Test::In(&["DefaultConfiguration"]),
         ),
-        "AWS::SMSVOICE::OptOutList" => aws_default(&["OptOutListName"], Test::In(&["Default"])),
+        "AWS::SMSVOICE::OptOutList" => aws_default(&["OptOutListName"], &Test::In(&["Default"])),
         "AWS::IoT::DomainConfiguration" => {
-            aws_default(&["domainConfigurationName"], Test::Prefix(&["iot:"]))
+            aws_default(&["domainConfigurationName"], &Test::Prefix(&["iot:"]))
         }
-        "AWS::Athena::DataCatalog" => aws_default(&["CatalogName"], Test::In(&["AwsDataCatalog"])),
-        "AWS::Athena::WorkGroup" => aws_default(&["Name"], Test::In(&["primary"])),
-        "AWS::Events::EventBus" => aws_default(&["Name"], Test::In(&["default"])),
-        "AWS::Scheduler::ScheduleGroup" => aws_default(&["Name"], Test::In(&["default"])),
+        "AWS::Athena::DataCatalog" => aws_default(&["CatalogName"], &Test::In(&["AwsDataCatalog"])),
+        "AWS::Athena::WorkGroup" => aws_default(&["Name"], &Test::In(&["primary"])),
+        "AWS::Events::EventBus" => aws_default(&["Name"], &Test::In(&["default"])),
+        "AWS::Scheduler::ScheduleGroup" => aws_default(&["Name"], &Test::In(&["default"])),
         "AWS::XRay::SamplingRule" => {
-            aws_default(&["SamplingRule", "RuleName"], Test::In(&["Default"]))
+            aws_default(&["SamplingRule", "RuleName"], &Test::In(&["Default"]))
         }
         "AWS::CloudTrail::Channel" => {
-            aws_default(&["Name"], Test::Prefix(&["aws-service-channel/"]))
+            aws_default(&["Name"], &Test::Prefix(&["aws-service-channel/"]))
         }
         "AWS::Route53Resolver::ResolverRule" => {
-            aws_default(&["OwnerId"], Test::In(&["Route 53 Resolver"]))
+            aws_default(&["OwnerId"], &Test::In(&["Route 53 Resolver"]))
         }
         "AWS::Route53Resolver::ResolverRuleAssociation" => {
-            aws_default(&["Name"], Test::In(&["System Rule Association"]))
+            aws_default(&["Name"], &Test::In(&["System Rule Association"]))
         }
         _ => return None,
     })
@@ -511,7 +513,7 @@ fn data_and_monitoring_rule(kind: &str) -> Option<Rule> {
     Some(match kind {
         "AWS::Cassandra::Keyspace" | "AWS::Cassandra::Table" => aws_default(
             &["keyspaceName"],
-            Test::In(&[
+            &Test::In(&[
                 "system",
                 "system_multiregion_info",
                 "system_schema",
@@ -524,20 +526,20 @@ fn data_and_monitoring_rule(kind: &str) -> Option<Rule> {
             matched: Excluded,
             unmatched: Unclassified,
         },
-        "AWS::XRay::Group" => aws_default(&["GroupName"], Test::In(&["Default"])),
-        "AWS::ApiOnly::XRayIndexingRule" => aws_default(&["Name"], Test::In(&["Default"])),
-        "AWS::ApiOnly::BedrockProject" => aws_default(&["name"], Test::In(&["default"])),
+        "AWS::XRay::Group" => aws_default(&["GroupName"], &Test::In(&["Default"])),
+        "AWS::ApiOnly::XRayIndexingRule" => aws_default(&["Name"], &Test::In(&["Default"])),
+        "AWS::ApiOnly::BedrockProject" => aws_default(&["name"], &Test::In(&["default"])),
         "AWS::ApiOnly::BedrockAgentCoreControlAgentInsightStore" => Rule::Text {
             path: &["enablementStatus"],
             test: Test::In(&["ENABLED"]),
             matched: Deployed,
             unmatched: Excluded,
         },
-        "AWS::ApiOnly::CloudWatchOmniView" => aws_default(&["type"], Test::In(&["MANAGED"])),
-        "AWS::ApiOnly::CloudWatchDataset" => aws_default(&["DatasetId"], Test::In(&["default"])),
+        "AWS::ApiOnly::CloudWatchOmniView" => aws_default(&["type"], &Test::In(&["MANAGED"])),
+        "AWS::ApiOnly::CloudWatchDataset" => aws_default(&["DatasetId"], &Test::In(&["default"])),
         "AWS::ApiOnly::SageMakerResourceCatalog" => aws_default(
             &["ResourceCatalogName"],
-            Test::In(&["DefaultFeatureGroupCatalog"]),
+            &Test::In(&["DefaultFeatureGroupCatalog"]),
         ),
         _ => return None,
     })

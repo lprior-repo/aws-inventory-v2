@@ -115,11 +115,10 @@ fn validate_complete_plan(state: &mut State<'_, '_, '_>) {
         &mut state.violations,
     );
     paths::validate_output_paths(
-        state.service,
-        state.name,
+        &(state.service, state.name),
         &state.item,
         state.model,
-        state.selected,
+        &state.selected,
         &mut state.violations,
     );
     paths::validate_batch(
@@ -153,8 +152,7 @@ fn check_required_inputs(state: &mut State<'_, '_, '_>) {
 fn validate_pagination(state: &mut State<'_, '_, '_>) {
     if state.candidate || state.item.paginator.is_some() {
         state.paginator_valid = pagination::validate_paginator(
-            state.service,
-            state.name,
+            &(state.service, state.name),
             &state.item,
             state.model,
             state.pagination.as_ref(),
@@ -181,11 +179,10 @@ fn validate_identity(state: &mut State<'_, '_, '_>) {
     }
     if state.candidate || state.item.identity.is_some() {
         state.identity_valid = identity::validate_identity(
-            state.service,
-            state.name,
+            &(state.service, state.name),
             state.item.identity.as_ref(),
             state.model,
-            state.selected,
+            &state.selected,
             &mut state.violations,
         );
     }

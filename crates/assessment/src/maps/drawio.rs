@@ -112,7 +112,7 @@ fn label_bytes(graph: &CanonicalGraph<'_>, limit: usize) -> Result<usize, Render
         }
         if let Resolution::Ambiguous(candidates) = edge.claimed_resolution() {
             for candidate in candidates.iter() {
-                for field in endpoint_fields(*candidate) {
+                for field in endpoint_fields(candidate) {
                     add_label_bytes(&mut total, field, limit)?;
                 }
             }
@@ -128,7 +128,7 @@ fn label_bytes(graph: &CanonicalGraph<'_>, limit: usize) -> Result<usize, Render
     Ok(total)
 }
 
-fn budget_limits(limits: RenderLimits) -> BudgetLimits {
+fn budget_limits(limits: &RenderLimits) -> BudgetLimits {
     BudgetLimits {
         max_nodes: limits.max_nodes,
         max_edges: limits.max_edges,
@@ -161,7 +161,7 @@ fn stable_hash_sequence(hash: &mut Sha256, count: usize) -> Result<(), RenderErr
     Ok(())
 }
 
-fn stable_hash_endpoint(hash: &mut Sha256, endpoint: Endpoint<'_>) -> Result<(), RenderError> {
+fn stable_hash_endpoint(hash: &mut Sha256, endpoint: &Endpoint<'_>) -> Result<(), RenderError> {
     for field in endpoint_fields(endpoint) {
         stable_hash_text(hash, field)?;
     }
@@ -192,7 +192,7 @@ fn stable_hash_term(
 fn stable_edge_digest(edge: &ReferenceOutcome<'_>) -> Result<[u8; 32], RenderError> {
     let mut hash = Sha256::new();
     hash.update(b"inventory-drawio-edge-v1");
-    stable_hash_endpoint(&mut hash, edge.from())?;
+    stable_hash_endpoint(&mut hash, &edge.from())?;
     stable_hash_text(&mut hash, edge.relation())?;
     stable_hash_text(&mut hash, edge.provenance().as_str())?;
     let target = edge.target();
@@ -211,13 +211,13 @@ fn stable_edge_digest(edge: &ReferenceOutcome<'_>) -> Result<[u8; 32], RenderErr
     match edge.claimed_resolution() {
         Resolution::Resolved(endpoint) => {
             hash.update([1]);
-            stable_hash_endpoint(&mut hash, *endpoint)?;
+            stable_hash_endpoint(&mut hash, endpoint)?;
         }
         Resolution::Ambiguous(candidates) => {
             hash.update([2]);
             stable_hash_sequence(&mut hash, candidates.len())?;
             for candidate in candidates.iter() {
-                stable_hash_endpoint(&mut hash, *candidate)?;
+                stable_hash_endpoint(&mut hash, candidate)?;
             }
         }
         Resolution::Unresolved => {
@@ -296,7 +296,7 @@ fn write_document(
         } else {
             0
         };
-        write_edge(output, route, digest, duplicate_id)?;
+        write_edge(output, &route, &digest, duplicate_id)?;
         previous_digest = Some(digest);
     }
     output
@@ -304,16 +304,16 @@ fn write_document(
         .map_err(Into::into)
 }
 
-#[cfg_attr(flux, flux::sig(fn(fields: [&str; 4]) -> Option<usize>))]
+#[cfg_attr(flux, flux::sig(fn(fields: &[&str; 4]) -> Option<usize>))]
 #[cfg_attr(inventory_verus, verus_verify)]
-fn identity_fields_output_size(fields: [&str; 4]) -> Option<usize> {
+fn identity_fields_output_size(fields: &[&str; 4]) -> Option<usize> {
     decision::identity_fields_size(fields)
 }
 
 fn write_identity_fields(
     output: &mut impl std::fmt::Write,
     prefix: &str,
-    fields: [&str; 4],
+    fields: &[&str; 4],
 ) -> Result<(), RenderError> {
     let total_size = identity_fields_output_size(fields)
         .ok_or(RenderError::Budget(BudgetError::ArithmeticOverflow))?;
@@ -325,7 +325,7 @@ fn write_identity_fields(
     }
     let mut measured = MeasuredWriter { output, length: 0 };
     measured.write_str(prefix)?;
-    for field in fields {
+    for &field in fields {
         let component_size = decision::identity_component_size(field.len())
             .ok_or(RenderError::Budget(BudgetError::ArithmeticOverflow))?;
         let next_total_size =
@@ -371,7 +371,7 @@ fn write_identity_id(
     prefix: &str,
     key: &ResourceKey,
 ) -> Result<(), RenderError> {
-    write_identity_fields(output, prefix, identity_fields(key))
+    write_identity_fields(output, prefix, &identity_fields(key))
 }
 
 fn write_escaped(output: &mut impl std::fmt::Write, value: &str) -> Result<(), RenderError> {
@@ -437,12 +437,12 @@ fn write_edge_endpoints(
         .destination()
         .map(|target| identity_fields(target.node()));
     let endpoints =
-        decision::directed_endpoints(Some(identity_fields(source)), observed_target_fields)
+        decision::directed_endpoints(&Some(identity_fields(source)), &observed_target_fields)
             .ok_or(RenderError::Layout(LayoutError::GraphRejected))?;
-    write_identity_fields(output, "n", endpoints.source)?;
+    write_identity_fields(output, "n", &endpoints.source)?;
     if let Some(target_identity) = endpoints.target {
         output.write_str("\" target=\"")?;
-        write_identity_fields(output, "n", target_identity)
+        write_identity_fields(output, "n", &target_identity)
     } else {
         output.write_str("\" targetAccount=\"")?;
         let fields = target_fields(route.edge());
@@ -464,7 +464,7 @@ fn write_edge_candidates(
     if let Resolution::Ambiguous(candidates) = edge.claimed_resolution() {
         for (index, candidate) in candidates.iter().enumerate() {
             write!(output, " candidate{index}=\"")?;
-            write_identity_fields(output, "n", endpoint_fields(*candidate))?;
+            write_identity_fields(output, "n", &endpoint_fields(candidate))?;
             output.write_char('"')?;
         }
     }
@@ -473,15 +473,15 @@ fn write_edge_candidates(
 
 fn write_edge(
     output: &mut impl std::fmt::Write,
-    route: SceneRoute<'_, '_>,
-    edge_digest: [u8; 32],
+    route: &SceneRoute<'_, '_>,
+    edge_digest: &[u8; 32],
     duplicate_id: usize,
 ) -> Result<(), RenderError> {
     let Some(source) = route.source() else {
         return Err(RenderError::Layout(LayoutError::GraphRejected));
     };
     output.write_str("<mxCell id=\"e")?;
-    for byte in &edge_digest {
+    for byte in edge_digest {
         write!(output, "{byte:02x}")?;
     }
     if duplicate_id > 0 {
@@ -489,7 +489,7 @@ fn write_edge(
     }
     output.write_str("\" value=\"")?;
     write_escaped(output, route.edge().relation())?;
-    write_edge_endpoints(output, &route, source.node())?;
+    write_edge_endpoints(output, route, source.node())?;
     write!(
         output,
         "\" resolution=\"{}\" provenance=\"{}\"",
@@ -507,9 +507,9 @@ fn write_edge(
         .map_err(Into::into)
 }
 
-#[cfg_attr(flux, flux::sig(fn(limits: RenderLimits) -> RenderLimits))]
+#[cfg_attr(flux, flux::sig(fn(limits: &RenderLimits) -> RenderLimits))]
 #[cfg_attr(inventory_verus, verus_verify)]
-fn admitted_limits(limits: RenderLimits) -> RenderLimits {
+fn admitted_limits(limits: &RenderLimits) -> RenderLimits {
     RenderLimits {
         max_nodes: limits.max_nodes.min(MAX_GRAPH_NODES),
         max_edges: limits.max_edges.min(MAX_GRAPH_EDGES),
@@ -518,9 +518,9 @@ fn admitted_limits(limits: RenderLimits) -> RenderLimits {
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn(scene: &ExportScene<'_>, limits: RenderLimits) -> Result<String, RenderError>))]
+#[cfg_attr(flux, flux::sig(fn(scene: &ExportScene<'_>, limits: &RenderLimits) -> Result<String, RenderError>))]
 #[cfg_attr(inventory_verus, verus_verify)]
-fn render_scene(scene: &ExportScene<'_>, limits: RenderLimits) -> Result<String, RenderError> {
+fn render_scene(scene: &ExportScene<'_>, limits: &RenderLimits) -> Result<String, RenderError> {
     let mut counter = Counter {
         length: 0,
         overflowed: false,
@@ -567,7 +567,7 @@ pub fn render_drawio(
     graph: &CanonicalGraph<'_>,
     limits: RenderLimits,
 ) -> Result<String, RenderError> {
-    let inner_limits = admitted_limits(limits);
+    let inner_limits = admitted_limits(&limits);
     if graph.nodes().len() > inner_limits.max_nodes {
         return Err(RenderError::Budget(BudgetError::LimitExceeded {
             resource: BudgetResource::Nodes,
@@ -590,10 +590,10 @@ pub fn render_drawio(
             edges: scene.routes().count(),
             labels,
         },
-        budget_limits(inner_limits),
+        budget_limits(&inner_limits),
     )
     .map_err(RenderError::Budget)?;
-    render_scene(&scene, inner_limits)
+    render_scene(&scene, &inner_limits)
 }
 
 const _: () = {

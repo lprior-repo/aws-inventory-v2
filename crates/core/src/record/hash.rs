@@ -85,12 +85,12 @@ pub(super) fn compute(
         map_keys: exclusions.map_keys(),
         level: 0,
     };
-    hash_map(&mut sink, record.root(), scope, container_depth(0)?)?;
+    hash_map(&mut sink, record.root(), &scope, container_depth(0)?)?;
     Ok(ContentHash(*sink.into_writer().0.finalize().as_bytes()))
 }
 
 pub fn selected_content_hash(value: ValueRef<'_>) -> Result<ContentHash, RecordError> {
-    validate_selected(value)?;
+    validate_selected(&value)?;
     let mut hasher = blake3::Hasher::new();
     hasher.update(&[FORMAT_VERSION]);
     let mut sink = Encoder::new(HashWriter(hasher));
@@ -100,12 +100,12 @@ pub fn selected_content_hash(value: ValueRef<'_>) -> Result<ContentHash, RecordE
         level: 0,
     };
     sink.begin_map()?.str(super::SCALAR_ITEM_NAME)?;
-    hash_value(&mut sink, value, scope, container_depth(0)?)?;
+    hash_value(&mut sink, &value, &scope, container_depth(0)?)?;
     sink.end()?;
     Ok(ContentHash(*sink.into_writer().0.finalize().as_bytes()))
 }
 
-fn validate_selected(value: ValueRef<'_>) -> Result<(), RecordError> {
+fn validate_selected(value: &ValueRef<'_>) -> Result<(), RecordError> {
     let bytes = match value {
         ValueRef::Map(map) => map.bytes,
         ValueRef::List(list) => list.bytes,
@@ -133,13 +133,13 @@ fn validate_selected(value: ValueRef<'_>) -> Result<(), RecordError> {
 fn hash_map(
     sink: &mut Sink,
     map: MapRef<'_>,
-    scope: Scope<'_>,
+    scope: &Scope<'_>,
     depth: usize,
 ) -> Result<(), RecordError> {
     sink.begin_map()?;
     map.iter()?.try_for_each(|entry| {
         let (key, value) = entry?;
-        hash_entry(sink, key, value, scope, depth)
+        hash_entry(sink, key, &value, scope, depth)
     })?;
     sink.end()?;
     Ok(())
@@ -148,8 +148,8 @@ fn hash_map(
 fn hash_entry(
     sink: &mut Sink,
     key: KeyRef<'_>,
-    value: ValueRef<'_>,
-    scope: Scope<'_>,
+    value: &ValueRef<'_>,
+    scope: &Scope<'_>,
     depth: usize,
 ) -> Result<(), RecordError> {
     let inner = match key {
@@ -164,7 +164,7 @@ fn hash_entry(
             sink.str(name)?;
             Scope {
                 map_keys: &[],
-                ..scope
+                ..*scope
             }
         }
         KeyRef::Field(id) => {
@@ -175,16 +175,16 @@ fn hash_entry(
             inner
         }
     };
-    hash_value(sink, value, inner, depth)
+    hash_value(sink, value, &inner, depth)
 }
 
 fn hash_value(
     sink: &mut Sink,
-    value: ValueRef<'_>,
-    scope: Scope<'_>,
+    value: &ValueRef<'_>,
+    scope: &Scope<'_>,
     depth: usize,
 ) -> Result<(), RecordError> {
-    match value {
+    match *value {
         ValueRef::Null => sink.null(),
         ValueRef::Bool(v) => sink.bool(v),
         ValueRef::Int(v) => sink.i64(v),
@@ -201,12 +201,12 @@ fn hash_value(
 fn hash_list(
     sink: &mut Sink,
     list: ListRef<'_>,
-    scope: Scope<'_>,
+    scope: &Scope<'_>,
     depth: usize,
 ) -> Result<(), RecordError> {
     sink.begin_array()?;
     list.iter()?
-        .try_for_each(|item| hash_value(sink, item?, scope, depth))?;
+        .try_for_each(|item| hash_value(sink, &item?, scope, depth))?;
     sink.end()?;
     Ok(())
 }

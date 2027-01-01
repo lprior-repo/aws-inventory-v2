@@ -1,6 +1,6 @@
 service_policy! { "cognito-identity";
     calls plans [
-        ("DescribeIdentityPool", key_query_cursor("$", &["IdentityPoolId"], Paginator::None, &["IdentityPoolId"], Some("IdentityPoolTags"), Some(("IdentityPoolId", "ListIdentityPools", "IdentityPoolId")))?),
+        ("DescribeIdentityPool", key_query_cursor("$", &["IdentityPoolId"], Paginator::None, &["IdentityPoolId"], Some("IdentityPoolTags"), &Some(("IdentityPoolId", "ListIdentityPools", "IdentityPoolId")))?),
         ("GetId", denied(DenyReason::Mutating)),
         ("ListIdentityPools", project!(
                 read("IdentityPools", Identity::Key(vec![path("IdentityPoolId")?]), Scope::Region, same_token("NextToken")?)?, ["IdentityPoolId"],

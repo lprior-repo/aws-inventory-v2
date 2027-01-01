@@ -1,6 +1,6 @@
 service_policy! { "aiops";
     calls plans [
-        ("GetInvestigationGroup", arn_expanded("$", "arn", None, &["arn"], ("identifier", "ListInvestigationGroups", "arn"))?),
+        ("GetInvestigationGroup", arn_expanded("$", "arn", &None, &["arn"], ("identifier", "ListInvestigationGroups", "arn"))?),
         arn_listing("ListInvestigationGroups", "investigationGroups", "arn", "nextToken")?,
     ]
     review {

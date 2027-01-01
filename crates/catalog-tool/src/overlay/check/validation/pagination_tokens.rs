@@ -6,19 +6,15 @@ pub(super) fn validate_token_pair(
     service: &str,
     operation: &str,
     model: &plans::Model<'_>,
-    input: &str,
-    output: &str,
+    pair: &crate::overlay::TokenPair,
     violations: &mut Vec<Violation>,
 ) -> bool {
-    let (input_shape, output_shape) =
-        resolve_token_pair(service, operation, model, input, output, violations);
+    let shapes = resolve_token_pair(service, operation, model, pair, violations);
     check_token_shapes(
-        service,
-        operation,
+        &(service, operation),
         model,
-        input,
-        input_shape,
-        output_shape,
+        pair.input.as_str(),
+        &shapes,
         violations,
     )
 }
@@ -27,30 +23,26 @@ pub(super) fn resolve_token_pair<'a>(
     service: &str,
     operation: &str,
     model: &'a plans::Model<'_>,
-    input: &str,
-    output: &str,
+    pair: &crate::overlay::TokenPair,
     violations: &mut Vec<Violation>,
 ) -> (
     Option<plans::model::ShapeRef<'a>>,
     Option<plans::model::ShapeRef<'a>>,
 ) {
     let [input_shape, output_shape] = [
-        ("paginator.input", input, "input"),
-        ("paginator.output", output, "output"),
+        ("paginator.input", pair.input.as_str(), "input"),
+        ("paginator.output", pair.output.as_str(), "output"),
     ]
     .map(|(key, path, side)| {
-        resolve_token_path(service, operation, model, key, path, side, violations)
+        resolve_token_path(&(service, operation), model, &(key, path, side), violations)
     });
     (input_shape, output_shape)
 }
 
 fn resolve_token_path<'a>(
-    service: &str,
-    operation: &str,
+    &(service, operation): &(&str, &str),
     model: &'a plans::Model<'_>,
-    key: &str,
-    path: &str,
-    side: &str,
+    &(key, path, side): &(&str, &str, &str),
     violations: &mut Vec<Violation>,
 ) -> Option<plans::model::ShapeRef<'a>> {
     match model.resolve_path(operation, side, path) {
@@ -69,19 +61,19 @@ fn resolve_token_path<'a>(
 }
 
 pub(super) fn check_token_shapes(
-    service: &str,
-    operation: &str,
+    &(service, operation): &(&str, &str),
     model: &plans::Model<'_>,
     input: &str,
-    input_shape: Option<plans::model::ShapeRef<'_>>,
-    output_shape: Option<plans::model::ShapeRef<'_>>,
+    shapes: &(
+        Option<plans::model::ShapeRef<'_>>,
+        Option<plans::model::ShapeRef<'_>>,
+    ),
     violations: &mut Vec<Violation>,
 ) -> bool {
-    let (Some(present_input_shape), Some(present_output_shape)) = (input_shape, output_shape)
-    else {
+    let (Some(present_input_shape), Some(present_output_shape)) = shapes else {
         return false;
     };
-    let valid = token_shapes_valid(model, &present_input_shape, &present_output_shape);
+    let valid = token_shapes_valid(model, present_input_shape, present_output_shape);
     if !valid {
         invalid_token(service, operation, input, violations);
     }

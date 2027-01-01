@@ -59,8 +59,8 @@ fn candidate(
         .iter()
         .map(|input| {
             let (_, target) = model.resolve_member(operation, "input", input).ok()??;
-            let source = context(input, target)
-                .or_else(|| source(model, selected, entry, input, target, parent))?;
+            let source = context(input, &target)
+                .or_else(|| source(model, &selected, entry, input, &target, parent))?;
             Some((MemberPath::new(input).ok()?, source))
         })
         .collect::<Option<_>>()?;
@@ -70,7 +70,7 @@ fn candidate(
         .then_some(bindings)
 }
 
-fn context(input: &str, target: ShapeRef<'_>) -> Option<Binding> {
+fn context(input: &str, target: &ShapeRef<'_>) -> Option<Binding> {
     if shape_type(target.value) != Some("string") {
         return None;
     }
@@ -83,10 +83,10 @@ fn context(input: &str, target: ShapeRef<'_>) -> Option<Binding> {
 
 fn source(
     model: &Model<'_>,
-    selected: ShapeRef<'_>,
+    selected: &ShapeRef<'_>,
     entry: &OperationOverlay,
     input: &str,
-    target: ShapeRef<'_>,
+    target: &ShapeRef<'_>,
     parent: &str,
 ) -> Option<Binding> {
     let paths: &[MemberPath] = match entry.identity.as_ref()? {
@@ -95,8 +95,10 @@ fn source(
         _ => return None,
     };
     let path = paths.iter().find(|path| path.as_str() == input)?;
-    let source = model.resolve_path_from(selected, path.as_str()).ok()?;
-    if !compatible(model, &source, &target) {
+    let Ok(source) = model.resolve_path_from(*selected, path.as_str()) else {
+        return None;
+    };
+    if !compatible(model, &source, target) {
         return None;
     }
     Some(Binding::From {

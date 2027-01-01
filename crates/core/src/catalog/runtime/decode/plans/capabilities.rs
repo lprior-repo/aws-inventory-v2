@@ -9,8 +9,8 @@ use crate::{
 
 pub(super) fn read(
     fields: MapRef<'_>,
-    service: Service<'_>,
-    operation: Operation<'_>,
+    service: &Service<'_>,
+    operation: &Operation<'_>,
     items: &ItemPlan,
 ) -> Result<
     (
@@ -20,8 +20,8 @@ pub(super) fn read(
     RuntimeCatalogError,
 > {
     read_values(
-        fields.get_field(FieldId::new(17)?)?,
-        fields.get_field(FieldId::new(18)?)?,
+        fields.get_field(FieldId::new(17)?)?.as_ref(),
+        fields.get_field(FieldId::new(18)?)?.as_ref(),
         service,
         operation,
         items,
@@ -30,8 +30,8 @@ pub(super) fn read(
 
 pub(super) fn read_indexed(
     fields: &IndexedFields<'_, 27>,
-    service: Service<'_>,
-    operation: Operation<'_>,
+    service: &Service<'_>,
+    operation: &Operation<'_>,
     items: &ItemPlan,
 ) -> Result<
     (
@@ -40,14 +40,20 @@ pub(super) fn read_indexed(
     ),
     RuntimeCatalogError,
 > {
-    read_values(fields.get(17)?, fields.get(18)?, service, operation, items)
+    read_values(
+        fields.get(17)?.as_ref(),
+        fields.get(18)?.as_ref(),
+        service,
+        operation,
+        items,
+    )
 }
 
 fn read_values(
-    projection_value: Option<ValueRef<'_>>,
-    classification_value: Option<ValueRef<'_>>,
-    service: Service<'_>,
-    operation: Operation<'_>,
+    projection_value: Option<&ValueRef<'_>>,
+    classification_value: Option<&ValueRef<'_>>,
+    service: &Service<'_>,
+    operation: &Operation<'_>,
     items: &ItemPlan,
 ) -> Result<
     (
@@ -59,7 +65,7 @@ fn read_values(
     let item = tags::selected_item(service, operation, items)?;
     let projection = projection_value
         .map(|value| {
-            let fields = super::super::map(value)?;
+            let fields = super::super::map(*value)?;
             let path = metadata::id_path(metadata::list(fields, 2)?)?;
             match metadata::integer(fields, 1)? {
                 0 | 1 => {
@@ -95,7 +101,7 @@ fn read_values(
         .transpose()?;
     let classification = classification_value
         .map(|value| {
-            let fields = super::super::map(value)?;
+            let fields = super::super::map(*value)?;
             metadata::only_fields(fields, &[1, 2])?;
             let path = metadata::id_path(metadata::list(fields, 1)?)?;
             string_path(service, item, &path)?;
@@ -120,7 +126,7 @@ fn read_values(
 }
 
 fn string_path(
-    service: Service<'_>,
+    service: &Service<'_>,
     item: crate::catalog::Target,
     path: &[FieldId],
 ) -> Result<(), RuntimeCatalogError> {
@@ -132,8 +138,8 @@ fn string_path(
     }
     Ok(())
 }
-fn variant(value: ValueRef<'_>) -> Result<(String, Kind), RuntimeCatalogError> {
-    let fields = super::super::map(value)?;
+fn variant(value: &ValueRef<'_>) -> Result<(String, Kind), RuntimeCatalogError> {
+    let fields = super::super::map(*value)?;
     metadata::only_fields(fields, &[1, 2])?;
     let resolved_value = metadata::text(fields, 1)?;
     if resolved_value.is_empty() || resolved_value.len() > 256 || !resolved_value.is_ascii() {

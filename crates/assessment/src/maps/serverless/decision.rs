@@ -99,14 +99,13 @@ verus! {
     }
 
     pub open spec fn unresolved_reference_may_match_spec(
-        account_matches: bool,
-        region_matches: bool,
+        scope_matches: bool,
         function_is_invocation_target: bool,
         kind_matches: bool,
         id_matches: bool,
         no_invocation_candidates: bool,
     ) -> bool {
-        account_matches && region_matches && function_is_invocation_target && id_matches
+        scope_matches && function_is_invocation_target && id_matches
             && (kind_matches || no_invocation_candidates)
     }
 
@@ -407,39 +406,35 @@ fn resolved_function_trigger_from_facts(trigger: bool, invocation: bool) -> bool
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(
-    account_matches: bool,
-    region_matches: bool,
+    scope_matches: bool,
     function_is_invocation_target: bool,
     kind_matches: bool,
     id_matches: bool,
     no_invocation_candidates: bool,
 ) -> bool[
-    account_matches && region_matches && function_is_invocation_target && id_matches
+    scope_matches && function_is_invocation_target && id_matches
         && (kind_matches || no_invocation_candidates)
 ]))]
 #[cfg_attr(inventory_verus, verus_spec(matches => ensures
     matches == unresolved_reference_may_match_spec(
-        account_matches,
-        region_matches,
+        scope_matches,
         function_is_invocation_target,
         kind_matches,
         id_matches,
         no_invocation_candidates,
     ),
-    matches == (account_matches && region_matches && function_is_invocation_target
+    matches == (scope_matches && function_is_invocation_target
         && id_matches && (kind_matches || no_invocation_candidates)),
 ))]
 pub(crate) fn unresolved_reference_may_match(
-    account_matches: bool,
-    region_matches: bool,
+    scope_matches: bool,
     function_is_invocation_target: bool,
     kind_matches: bool,
     id_matches: bool,
     no_invocation_candidates: bool,
 ) -> bool {
     function_is_invocation_target
-        && account_matches
-        && region_matches
+        && scope_matches
         && id_matches
         && (kind_matches || no_invocation_candidates)
 }

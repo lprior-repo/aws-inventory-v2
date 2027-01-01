@@ -1194,7 +1194,7 @@ impl ScopeState {
         Ok(())
     }
 
-    fn record_digest(&mut self, index: usize, digest: [u8; 32]) -> Result<(), SweepError> {
+    fn record_digest(&mut self, index: usize, digest: &[u8; 32]) -> Result<(), SweepError> {
         let len = self.history.len();
         let needs_growth = len == self.history.capacity();
         if needs_growth {
@@ -1202,7 +1202,7 @@ impl ScopeState {
                 .try_reserve_exact(len.max(1))
                 .map_err(|_| SweepError::HistoryAllocation)?;
         }
-        self.history.insert(index, digest);
+        self.history.insert(index, *digest);
         Ok(())
     }
 

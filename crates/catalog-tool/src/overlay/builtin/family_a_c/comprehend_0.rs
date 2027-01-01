@@ -1,7 +1,7 @@
 service_policy! { "comprehend";
     calls plans [
         ("ListDatasets", project!(
-                super::regional_arn("DatasetPropertiesList", "DatasetArn", NEXT_TOKEN_UPPER)?, ["DatasetArn"],
+                super::regional_arn("DatasetPropertiesList", "DatasetArn", &NEXT_TOKEN_UPPER)?, ["DatasetArn"],
                 expand: from_binding("FlywheelArn", "ListFlywheels", "FlywheelArn")?)),
         arn_listing("ListDocumentClassificationJobs", "DocumentClassificationJobPropertiesList", "JobArn", "NextToken")?,
         arn_listing("ListDocumentClassifiers", "DocumentClassifierPropertiesList", "DocumentClassifierArn", "NextToken")?,

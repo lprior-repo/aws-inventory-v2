@@ -87,15 +87,15 @@ fn step<'a>(d: &mut Decoder<'a>, frames: &mut Frames<'a, '_>) -> Result<bool, Re
         return Ok(false);
     }
     if d.datatype()? == Type::Break {
-        return close(d, frames, frame);
+        return close(d, frames, &frame);
     }
-    read_next(d, frames, frame)
+    read_next(d, frames, &frame)
 }
 
 fn read_next<'a>(
     d: &mut Decoder<'a>,
     frames: &mut Frames<'a, '_>,
-    frame: Frame<'a>,
+    frame: &Frame<'a>,
 ) -> Result<bool, RecordError> {
     let error = RecordError::Malformed {
         offset: d.position(),
@@ -104,9 +104,9 @@ fn read_next<'a>(
     if let Frame::MapKey {
         remaining,
         previous,
-    } = frame
+    } = *frame
     {
-        read_key(d, current, remaining, previous)?;
+        read_key(d, current, remaining, &previous)?;
         return Ok(false);
     }
     let reachability = frame.reachability();
@@ -119,7 +119,7 @@ fn read_key<'a>(
     d: &mut Decoder<'a>,
     frame: &mut Frame<'a>,
     remaining: u64,
-    previous: Option<KeyRef<'a>>,
+    previous: &Option<KeyRef<'a>>,
 ) -> Result<(), RecordError> {
     let offset = d.position();
     let key = readers::read_key(d)?;
@@ -157,7 +157,7 @@ fn advance(frame: &mut Frame<'_>, offset: usize) -> Result<(), RecordError> {
 fn close(
     d: &mut Decoder<'_>,
     frames: &mut Frames<'_, '_>,
-    frame: Frame<'_>,
+    frame: &Frame<'_>,
 ) -> Result<bool, RecordError> {
     if !matches!(frame, Frame::Array | Frame::IndefMapKey) {
         return Err(RecordError::Malformed {

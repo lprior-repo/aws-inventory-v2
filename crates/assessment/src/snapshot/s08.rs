@@ -42,7 +42,7 @@ impl SnapshotIdentity<'_> {
             validate_for(stream, directory_length, Some(self)).map_err(PublishError::Invalid)?;
         publish_validated(
             destination,
-            input,
+            &input,
             (File::write_all, File::sync_all, sync_directory_handle),
         )
     }
@@ -85,11 +85,13 @@ impl SnapshotIdentity<'_> {
         let admission = Ok(admit(&parent));
         let result = admission.and_then(|inner_admission| match inner_admission {
             Admission::Publish => publish_locked(
-                &directory,
-                &parent,
-                destination,
-                name,
-                input,
+                &PublishTarget {
+                    directory: &directory,
+                    parent: &parent,
+                    destination,
+                    name,
+                },
+                &input,
                 (File::write_all, File::sync_all, sync_directory_handle),
                 false,
             )
@@ -133,12 +135,12 @@ fn publish_with(
     ),
 ) -> Result<(), PublishError> {
     let input = validate(stream, directory_length).map_err(PublishError::Invalid)?;
-    publish_validated(destination, input, (write, sync_file, sync_directory))
+    publish_validated(destination, &input, (write, sync_file, sync_directory))
 }
 
 fn publish_validated(
     destination: &Path,
-    input: AdmittedBytes<'_>,
+    input: &AdmittedBytes<'_>,
     (write, sync_file, sync_directory): (
         impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
         impl FnOnce(&File) -> io::Result<()>,
@@ -155,10 +157,12 @@ fn publish_validated(
     let (directory, parent) = open_parent(destination).map_err(PublishError::BeforeRename)?;
     let lock = lock_directory(&directory, &parent).map_err(PublishError::BeforeRename)?;
     let result = publish_locked(
-        &directory,
-        &parent,
-        destination,
-        name,
+        &PublishTarget {
+            directory: &directory,
+            parent: &parent,
+            destination,
+            name,
+        },
         input,
         (write, sync_file, sync_directory),
         true,
@@ -167,12 +171,21 @@ fn publish_validated(
     result.and_then(|()| unlocked.map_err(PublishError::ReleaseFailed))
 }
 
+struct PublishTarget<'a> {
+    directory: &'a File,
+    parent: &'a Path,
+    destination: &'a Path,
+    name: &'a std::ffi::OsStr,
+}
+
 fn publish_locked(
-    directory: &File,
-    parent: &Path,
-    destination: &Path,
-    name: &std::ffi::OsStr,
-    input: AdmittedBytes<'_>,
+    &PublishTarget {
+        directory,
+        parent,
+        destination,
+        name,
+    }: &PublishTarget<'_>,
+    input: &AdmittedBytes<'_>,
     (write, sync_file, sync_directory): (
         impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
         impl FnOnce(&File) -> io::Result<()>,
@@ -189,7 +202,7 @@ fn publish_locked(
     #[cfg(not(target_vendor = "apple"))]
     let baseline = baseline_profile(&target);
     let plan = admit_baseline(
-        input,
+        *input,
         baseline,
         FrameValidationError::MissingRequired,
         io::ErrorKind::InvalidData.into(),
@@ -516,10 +529,10 @@ fn validate_for<'a>(
             declared_digest: &frame.digest,
         },
     )?;
-    let observed = snapshot_identity(admitted_identity(&admitted))?;
+    let observed = snapshot_identity(&admitted_identity(&admitted))?;
     for section in snapshot.sections() {
         if !opaque_section(section.frame.kind, directory.required_bitmap()) {
-            validate_typed_section(section, observed.partition)?;
+            validate_typed_section(&section, observed.partition)?;
         }
     }
     if let Some(present_expected) = expected {
@@ -532,7 +545,7 @@ fn validate_for<'a>(
             partition,
             catalog_digest: present_expected.catalog_digest,
         };
-        if !decision::matches_expected_identity(&admitted, required) {
+        if !decision::matches_expected_identity(&admitted, &required) {
             return Err(FrameValidationError::InvalidPayload);
         }
     }
@@ -547,7 +560,7 @@ fn admit_identity<'a>(
     decision::frame_identity(input, end, Some(frame))
         .and_then(|framed| {
             let digest = Sha256::digest(decision::framed_identity_payload(&framed));
-            admit_replacement(framed, &digest)
+            admit_replacement(&framed, &digest)
         })
         .map_err(admission_error)
 }
@@ -591,7 +604,7 @@ fn opaque_section(kind: SectionKind, required: u8) -> bool {
 }
 
 pub(super) fn validate_typed_section(
-    section: VerifiedSection<'_>,
+    section: &VerifiedSection<'_>,
     partition: Partition,
 ) -> Result<(), FrameValidationError> {
     match section.frame.kind {
@@ -626,7 +639,7 @@ pub(super) fn validate_typed_section(
 }
 
 pub(super) fn validate_sweep(
-    section: VerifiedSection<'_>,
+    section: &VerifiedSection<'_>,
     partition: Partition,
 ) -> Result<super::s02::SweepSnapshot, FrameValidationError> {
     let snapshot = super::s02::SweepSnapshot::decode(section.bytes)
@@ -643,7 +656,7 @@ pub(super) fn validate_sweep(
 pub(super) fn validate_identity(
     bytes: &[u8],
 ) -> Result<SnapshotIdentity<'_>, FrameValidationError> {
-    snapshot_identity(decision::read_identity(bytes).ok_or(FrameValidationError::InvalidPayload)?)
+    snapshot_identity(&decision::read_identity(bytes).ok_or(FrameValidationError::InvalidPayload)?)
 }
 
 fn reader_partition(partition: decision::ReaderPartition) -> Partition {
@@ -654,9 +667,9 @@ fn reader_partition(partition: decision::ReaderPartition) -> Partition {
     }
 }
 
-fn snapshot_identity(
-    identity: decision::ReaderIdentity<'_>,
-) -> Result<SnapshotIdentity<'_>, FrameValidationError> {
+fn snapshot_identity<'a>(
+    identity: &decision::ReaderIdentity<'a>,
+) -> Result<SnapshotIdentity<'a>, FrameValidationError> {
     Ok(SnapshotIdentity {
         partition: reader_partition(identity.partition),
         catalog_digest: identity
@@ -667,7 +680,7 @@ fn snapshot_identity(
 }
 
 fn validate_frame_count(
-    section: VerifiedSection<'_>,
+    section: &VerifiedSection<'_>,
     actual: usize,
 ) -> Result<(), FrameValidationError> {
     if usize::try_from(section.frame.count) != Ok(actual) {
@@ -692,7 +705,7 @@ fn record_index_capacity(count: usize, bytes: usize) -> Result<usize, FrameValid
 }
 
 fn validate_record_list<'a>(
-    section: VerifiedSection<'a>,
+    section: &VerifiedSection<'a>,
     partition: Partition,
     validated_key: impl Fn(&'a [u8]) -> Option<[&'a str; 4]>,
 ) -> Result<(), FrameValidationError> {
@@ -822,8 +835,8 @@ fn verify_baseline(
         .find(|frame| frame.kind == SectionKind::Identity)
         .ok_or(io::ErrorKind::InvalidData)?;
     let mut scratch = Vec::new();
-    let section = read_typed_frame(file, *identity, &mut scratch)?;
-    validate_frame_count(section, 1).map_err(invalid_baseline)?;
+    let section = read_typed_frame(file, identity, &mut scratch)?;
+    validate_frame_count(&section, 1).map_err(invalid_baseline)?;
     let partition = decision::read_identity(section.bytes)
         .ok_or_else(|| invalid_baseline(FrameValidationError::InvalidPayload))?
         .partition;
@@ -854,8 +867,8 @@ fn verify_baseline(
             | SectionKind::Authority
             | SectionKind::Records
             | SectionKind::Reserved => {
-                let resolved_section = read_typed_frame(file, *frame, &mut scratch)?;
-                validate_typed_section(resolved_section, reader_partition(partition))
+                let resolved_section = read_typed_frame(file, frame, &mut scratch)?;
+                validate_typed_section(&resolved_section, reader_partition(partition))
                     .map_err(invalid_baseline)?;
             }
         }
@@ -865,7 +878,7 @@ fn verify_baseline(
 
 fn read_typed_frame<'a>(
     file: &mut File,
-    frame: SectionFrame,
+    frame: &SectionFrame,
     scratch: &'a mut Vec<u8>,
 ) -> io::Result<VerifiedSection<'a>> {
     use sha2::{Digest, Sha256};
@@ -895,7 +908,7 @@ fn read_typed_frame<'a>(
         return Err(io::ErrorKind::InvalidData.into());
     }
     Ok(VerifiedSection {
-        frame,
+        frame: *frame,
         bytes: scratch,
     })
 }

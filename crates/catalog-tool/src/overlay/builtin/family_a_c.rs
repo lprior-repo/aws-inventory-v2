@@ -163,7 +163,7 @@ super::lowering::model_sources! {
 fn regional_arn(
     items: &str,
     member: &str,
-    tokens: Option<(&str, &str)>,
+    tokens: &Option<(&str, &str)>,
 ) -> Result<OperationOverlay, NameError> {
     let identity = super::lowering::identity_arn(super::path, member)?;
     let paginator = super::lowering::paginator(super::path, tokens)?;

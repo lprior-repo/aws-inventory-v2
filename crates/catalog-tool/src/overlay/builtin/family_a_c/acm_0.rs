@@ -5,20 +5,20 @@ use crate::overlay::{
 service_policy! { "acm";
     calls part_1 [
         ("DescribeCertificate", project!(
-                super::regional_arn("Certificate", "CertificateArn", None)?, ["CertificateArn"],
+                super::regional_arn("Certificate", "CertificateArn", &None)?, ["CertificateArn"],
                 exclude: paths(&["Certificate.DomainValidationOptions.ValidationEmails", "Certificate.RenewalSummary.DomainValidationOptions.ValidationEmails"])?,
                 expand: from_binding("CertificateArn", "ListCertificates", "CertificateArn")?)),
         ("GetAcmeExternalAccountBindingCredentials", denied(DenyReason::Secret)),
         ("GetInventoryConfiguration", deferred("No reviewed inventory identity or safe configuration read binding is available.")),
         ("GetInventoryInsights", deferred("No reviewed inventory root or endpoint contract is available.")),
-        ("ListAcmeDomainValidations", arn_expanded("AcmeDomainValidations", "AcmeDomainValidationArn", NEXT_TOKEN_UPPER, &["AcmeDomainValidationArn"], ("AcmeEndpointArn", "ListAcmeEndpoints", "AcmeEndpointArn"))?),
+        ("ListAcmeDomainValidations", arn_expanded("AcmeDomainValidations", "AcmeDomainValidationArn", &NEXT_TOKEN_UPPER, &["AcmeDomainValidationArn"], ("AcmeEndpointArn", "ListAcmeEndpoints", "AcmeEndpointArn"))?),
         arn_listing("ListAcmeEndpoints", "AcmeEndpoints", "AcmeEndpointArn", "NextToken")?,
-        ("ListAcmeExternalAccountBindings", arn_expanded("ExternalAccountBindings", "AcmeExternalAccountBindingArn", NEXT_TOKEN_UPPER, &["AcmeExternalAccountBindingArn"], ("AcmeEndpointArn", "ListAcmeEndpoints", "AcmeEndpointArn"))?),
+        ("ListAcmeExternalAccountBindings", arn_expanded("ExternalAccountBindings", "AcmeExternalAccountBindingArn", &NEXT_TOKEN_UPPER, &["AcmeExternalAccountBindingArn"], ("AcmeEndpointArn", "ListAcmeEndpoints", "AcmeEndpointArn"))?),
         ("ListInventoryFindings", deferred("Requires CertificateIdentifier, but no reviewed inventory-root producer or stable finding identity is available.")),
         ("ListInventoryRelatedResources", deferred("Requires CertificateIdentifier, but no reviewed inventory-root producer or stable related-resource identity is available.")),
         ("ListInventoryUsages", deferred("Requires CertificateIdentifier, but no reviewed inventory-root producer or stable usage identity is available.")),
         ("ListCertificates", project!(
-                super::regional_arn("CertificateSummaryList", "CertificateArn", NEXT_TOKEN_UPPER)?, ["CertificateArn"],
+                super::regional_arn("CertificateSummaryList", "CertificateArn", &NEXT_TOKEN_UPPER)?, ["CertificateArn"],
                 fixed: fixed([
                     (
                         "Includes.keyTypes",
@@ -43,7 +43,7 @@ service_policy! { "acm";
                 ])?,
                 branches: vec![
                     ExecutionBranch {
-                        discriminator: "default_hierarchy".to_owned(),
+                        discriminator: String::from("default_hierarchy"),
                         fixed: Default::default(),
                         bind: Default::default(),
                         emission: None,
@@ -52,7 +52,7 @@ service_policy! { "acm";
                         request_region: None,
                     },
                     ExecutionBranch {
-                        discriminator: "amazon_n2".to_owned(),
+                        discriminator: String::from("amazon_n2"),
                         fixed: fixed_strings(
                             "RootHierarchyTypes",
                             &["N2_AMAZON_MANAGED", "N2_SFG2_AMAZON_MANAGED"],

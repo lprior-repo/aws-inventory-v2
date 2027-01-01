@@ -10,8 +10,8 @@ use crate::catalog::{Operation, Service, Target};
 use crate::record::FieldId;
 
 pub(in crate::catalog::runtime::decode::plans) fn validate_item(
-    service: Service<'_>,
-    operation: Operation<'_>,
+    service: &Service<'_>,
+    operation: &Operation<'_>,
     items: &ItemPlan,
 ) -> Result<Target, RuntimeCatalogError> {
     let (path, kind) = match items {
@@ -54,12 +54,16 @@ pub(in crate::catalog::runtime::decode::plans) fn validate_item(
                 .map_value()?
                 .ok_or(RuntimeCatalogError::Capability)
         }
-        _ => Err(RuntimeCatalogError::Capability),
+        SelectionKind::Structure
+        | SelectionKind::MapKeys
+        | SelectionKind::MapValues
+        | SelectionKind::MapEntries
+        | SelectionKind::List => Err(RuntimeCatalogError::Capability),
     }
 }
 fn nested_item(
-    service: Service<'_>,
-    operation: Operation<'_>,
+    service: &Service<'_>,
+    operation: &Operation<'_>,
     parents: &[FieldId],
     items: FieldId,
     owner: FieldId,
@@ -75,11 +79,11 @@ fn nested_item(
     if parent_shape.kind()? != "structure" {
         return Err(RuntimeCatalogError::Capability);
     }
-    let nested_list = tags::member(parent_shape, items)?.target;
+    let nested_list = tags::member(&parent_shape, items)?.target;
     if tags::target_kind(service, nested_list)? != "list" {
         return Err(RuntimeCatalogError::Capability);
     }
-    let owner_target = tags::member(parent_shape, owner)?.target;
+    let owner_target = tags::member(&parent_shape, owner)?.target;
     if tags::target_kind(service, owner_target)? != "string" {
         return Err(RuntimeCatalogError::Capability);
     }
@@ -95,29 +99,29 @@ fn nested_item(
 pub(in crate::catalog::runtime::decode::plans) fn validate_identity(
     parts: &PlanParts<'_>,
 ) -> Result<(), RuntimeCatalogError> {
-    let item = validate_item(parts.service, parts.operation, &parts.items)?;
+    let item = validate_item(&parts.service, &parts.operation, &parts.items)?;
     match &parts.identity {
         IdentityPlan::Choice(IdentityChoicePlan::PreferArn { path, fallback, .. }) => {
-            text(parts.service, tags::resolve(parts.service, item, path)?)?;
+            text(&parts.service, tags::resolve(&parts.service, item, path)?)?;
             leaf(parts, item, fallback)
         }
         IdentityPlan::Choice(IdentityChoicePlan::Discriminated(branches)) => {
             branches.iter().try_for_each(|branch| {
                 match &branch.predicate {
                     IdentityPredicatePlan::Present(path) => {
-                        let member = tags::resolve(parts.service, item, path)?;
+                        let member = tags::resolve(&parts.service, item, path)?;
                         let digest = matches!(&branch.identity, IdentityLeafPlan::Fields(fields)
                             if matches!(fields.as_ref(), [IdentityFieldPlan::SelectedDigest(selected)] if selected == path));
                         if !digest || tags::target_kind(parts.service, member)? != "structure" {
-                            scalar(parts.service, member)?;
+                            scalar(&parts.service, member)?;
                         }
                     }
                     IdentityPredicatePlan::TextEquals { path, .. } => {
-                        text(parts.service, tags::resolve(parts.service, item, path)?)?
+                        text(&parts.service, tags::resolve(&parts.service, item, path)?)?
                     }
                     IdentityPredicatePlan::RequestTextEquals { path, .. } => text(
-                        parts.service,
-                        tags::resolve(parts.service, parts.operation.input()?, path)?,
+                        &parts.service,
+                        tags::resolve(&parts.service, parts.operation.input()?, path)?,
                     )?,
                 }
                 leaf(parts, item, &branch.identity)
@@ -132,7 +136,7 @@ pub(in crate::catalog::runtime::decode::plans) fn validate_identity(
             request_url,
             ..
         } => {
-            map_text(parts.service, item, path)?;
+            map_text(&parts.service, item, path)?;
             if matches!(
                 resource_kind,
                 crate::catalog::runtime::ArnResourceKind::SqsQueue
@@ -142,8 +146,8 @@ pub(in crate::catalog::runtime::decode::plans) fn validate_identity(
             }
             request_url.as_ref().map_or(Ok(()), |item_path| {
                 text(
-                    parts.service,
-                    tags::resolve(parts.service, parts.operation.input()?, item_path)?,
+                    &parts.service,
+                    tags::resolve(&parts.service, parts.operation.input()?, item_path)?,
                 )
             })
         }
@@ -158,18 +162,18 @@ fn leaf(
 ) -> Result<(), RuntimeCatalogError> {
     match leaf {
         IdentityLeafPlan::Arn(path) => {
-            text(parts.service, tags::resolve(parts.service, item, path)?)
+            text(&parts.service, tags::resolve(&parts.service, item, path)?)
         }
         IdentityLeafPlan::OwnedArn { path, owner, .. } => {
-            text(parts.service, tags::resolve(parts.service, item, path)?)?;
-            text(parts.service, tags::resolve(parts.service, item, owner)?)
+            text(&parts.service, tags::resolve(&parts.service, item, path)?)?;
+            text(&parts.service, tags::resolve(&parts.service, item, owner)?)
         }
-        IdentityLeafPlan::Key(paths) => paths
-            .iter()
-            .try_for_each(|path| scalar(parts.service, tags::resolve(parts.service, item, path)?)),
+        IdentityLeafPlan::Key(paths) => paths.iter().try_for_each(|path| {
+            scalar(&parts.service, tags::resolve(&parts.service, item, path)?)
+        }),
         IdentityLeafPlan::Template(segments) => segments.iter().try_for_each(|part| match part {
             IdentityPart::Field(path) => {
-                scalar(parts.service, tags::resolve(parts.service, item, path)?)
+                scalar(&parts.service, tags::resolve(&parts.service, item, path)?)
             }
             IdentityPart::Literal(_)
             | IdentityPart::Partition
@@ -189,29 +193,29 @@ fn identity_field(
 ) -> Result<(), RuntimeCatalogError> {
     match field {
         IdentityFieldPlan::Selected(path) => {
-            scalar(parts.service, tags::resolve(parts.service, item, path)?)
+            scalar(&parts.service, tags::resolve(&parts.service, item, path)?)
         }
         IdentityFieldPlan::SelectedDigest(path) => {
-            digest_target(parts.service, tags::resolve(parts.service, item, path)?)
+            digest_target(&parts.service, tags::resolve(&parts.service, item, path)?)
         }
         IdentityFieldPlan::Request(path) => scalar(
-            parts.service,
-            tags::resolve(parts.service, parts.operation.input()?, path)?,
+            &parts.service,
+            tags::resolve(&parts.service, parts.operation.input()?, path)?,
         ),
         IdentityFieldPlan::SelectedArn(path) => {
-            text(parts.service, tags::resolve(parts.service, item, path)?)
+            text(&parts.service, tags::resolve(&parts.service, item, path)?)
         }
         IdentityFieldPlan::RequestArn(path) => text(
-            parts.service,
-            tags::resolve(parts.service, parts.operation.input()?, path)?,
+            &parts.service,
+            tags::resolve(&parts.service, parts.operation.input()?, path)?,
         ),
         IdentityFieldPlan::SelectedInteger {
             path,
             minimum,
             maximum,
         } => integral(
-            parts.service,
-            tags::resolve(parts.service, item, path)?,
+            &parts.service,
+            tags::resolve(&parts.service, item, path)?,
             *minimum,
             *maximum,
         ),
@@ -220,8 +224,8 @@ fn identity_field(
             minimum,
             maximum,
         } => integral(
-            parts.service,
-            tags::resolve(parts.service, parts.operation.input()?, path)?,
+            &parts.service,
+            tags::resolve(&parts.service, parts.operation.input()?, path)?,
             *minimum,
             *maximum,
         ),
@@ -233,22 +237,22 @@ fn identity_field(
             if !(1..=64).contains(max_items) || !(1..=4096).contains(max_item_bytes) {
                 return Err(RuntimeCatalogError::Bounds);
             }
-            let shape = tags::shape(parts.service, tags::resolve(parts.service, item, path)?)?;
+            let shape = tags::shape(parts.service, tags::resolve(&parts.service, item, path)?)?;
             if shape.kind()? != "list" {
                 return Err(RuntimeCatalogError::Capability);
             }
             text(
-                parts.service,
+                &parts.service,
                 shape.element()?.ok_or(RuntimeCatalogError::Capability)?,
             )
         }
-        IdentityFieldPlan::MapValue { path, .. } => map_text(parts.service, item, path),
+        IdentityFieldPlan::MapValue { path, .. } => map_text(&parts.service, item, path),
         IdentityFieldPlan::Context { .. } => Ok(()),
     }
 }
 
 fn map_text(
-    service: Service<'_>,
+    service: &Service<'_>,
     item: Target,
     path: &[FieldId],
 ) -> Result<(), RuntimeCatalogError> {
@@ -266,7 +270,7 @@ fn map_text(
     )
 }
 fn integral(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     minimum: i64,
     maximum: i64,
@@ -285,7 +289,7 @@ fn integral(
     }
 }
 
-fn digest_target(service: Service<'_>, target: Target) -> Result<(), RuntimeCatalogError> {
+fn digest_target(service: &Service<'_>, target: Target) -> Result<(), RuntimeCatalogError> {
     if matches!(
         tags::target_kind(service, target)?,
         "string"
@@ -316,7 +320,7 @@ fn digest_target(service: Service<'_>, target: Target) -> Result<(), RuntimeCata
 pub(in crate::catalog::runtime::decode::plans) fn validate_projection(
     parts: &PlanParts<'_>,
 ) -> Result<(), RuntimeCatalogError> {
-    let item = validate_item(parts.service, parts.operation, &parts.items)?;
+    let item = validate_item(&parts.service, &parts.operation, &parts.items)?;
     let groups = [
         (&parts.context_projection.selected, item, true),
         (
@@ -337,27 +341,35 @@ pub(in crate::catalog::runtime::decode::plans) fn validate_projection(
                 if paths.iter().take(index).any(|prior| prior == path) {
                     return Err(RuntimeCatalogError::Capability);
                 }
-                let target = tags::resolve(parts.service, root, path)?;
-                scalar(parts.service, target)?;
-                if let Some(projection) = &parts.projection {
-                    let protected = projection.protected_path();
-                    let normalized = if selected_namespace {
-                        Some(path.as_ref())
-                    } else {
-                        match &parts.items {
-                            ItemPlan::Root | ItemPlan::Nested { .. } => Some(path.as_ref()),
-                            ItemPlan::Path(prefix) | ItemPlan::Select { path: prefix, .. } => {
-                                path.strip_prefix(prefix.as_ref())
-                            }
-                        }
-                    };
-                    if normalized.is_some_and(|item_path| {
-                        item_path.starts_with(protected) || protected.starts_with(item_path)
-                    }) {
-                        return Err(RuntimeCatalogError::Capability);
-                    }
-                }
-                Ok(())
+                let target = tags::resolve(&parts.service, root, path)?;
+                scalar(&parts.service, target)?;
+                validate_protected_path(parts, path, selected_namespace)
             })
         })
+}
+
+fn validate_protected_path(
+    parts: &PlanParts<'_>,
+    path: &[FieldId],
+    selected_namespace: bool,
+) -> Result<(), RuntimeCatalogError> {
+    if let Some(projection) = &parts.projection {
+        let protected = projection.protected_path();
+        let normalized = if selected_namespace {
+            Some(path)
+        } else {
+            match &parts.items {
+                ItemPlan::Root | ItemPlan::Nested { .. } => Some(path),
+                ItemPlan::Path(prefix) | ItemPlan::Select { path: prefix, .. } => {
+                    path.strip_prefix(prefix.as_ref())
+                }
+            }
+        };
+        if normalized.is_some_and(|item_path| {
+            item_path.starts_with(protected) || protected.starts_with(item_path)
+        }) {
+            return Err(RuntimeCatalogError::Capability);
+        }
+    }
+    Ok(())
 }

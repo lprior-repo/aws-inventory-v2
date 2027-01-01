@@ -1,7 +1,7 @@
 service_policy! { "connectcampaigns";
     calls plans [
         ("DescribeCampaign", project!(
-                super::regional_arn("campaign", "arn", None)?, ["arn"],
+                super::regional_arn("campaign", "arn", &None)?, ["arn"],
                 exclude: paths(&["campaign.outboundCallConfig.connectSourcePhoneNumber"])?,
                 expand: from_binding("id", "ListCampaigns", "id")?,
                 tags: Some(path("tags")?))),

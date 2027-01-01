@@ -147,11 +147,11 @@ pub(super) fn production_projection_step(
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(step: ProjectionStep, threshold: usize) -> bool[step.scope_start < step.scope_end && threshold > 0 && step.source_start == step.scope_start && step.source_start < step.source_end && step.source_end <= step.scope_end && step.next_cursor == step.source_end && step.aggregate == (step.scope_end - step.scope_start >= threshold) && (if step.aggregate { step.source_end == step.scope_end } else { step.source_end - step.source_start == 1 })]))]
+#[cfg_attr(flux, flux::sig(fn(step: &ProjectionStep, threshold: usize) -> bool[step.scope_start < step.scope_end && threshold > 0 && step.source_start == step.scope_start && step.source_start < step.source_end && step.source_end <= step.scope_end && step.next_cursor == step.source_end && step.aggregate == (step.scope_end - step.scope_start >= threshold) && (if step.aggregate { step.source_end == step.scope_end } else { step.source_end - step.source_start == 1 })]))]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == production_partition_from_step_spec(step, threshold)))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == production_partition_from_step_spec(*step, threshold)))]
 pub(super) fn production_partition_conserves_members(
-    step: ProjectionStep,
+    step: &ProjectionStep,
     threshold: usize,
 ) -> bool {
     let Some(member_count) = step.scope_end.checked_sub(step.scope_start) else {

@@ -47,17 +47,17 @@ pub(super) fn template(arn_template: &str) -> Result<Identity, NameError> {
     Ok(Identity::Template(arn_template.to_owned()))
 }
 
-pub(super) fn enumerate(
+pub(super) fn enumerate<'a>(
     items: &str,
     identity: Identity,
-    token: Option<(&str, &str)>,
+    token: impl std::borrow::Borrow<Option<(&'a str, &'a str)>>,
 ) -> Result<OperationOverlay, NameError> {
     lowering::operation(
         OverlayClass::Enumerate,
         Scope::Region,
         items,
         identity,
-        lowering::paginator(MemberPath::new, token)?,
+        lowering::paginator(MemberPath::new, token.borrow())?,
     )
 }
 
@@ -65,7 +65,7 @@ pub(super) fn regional_query(
     operation: &'static str,
     items: &str,
     identity: Identity,
-    token: Option<(&str, &str)>,
+    token: &Option<(&str, &str)>,
     members: &[&str],
 ) -> Result<NamedOperation, NameError> {
     Ok((
@@ -77,7 +77,7 @@ pub(super) fn regional_query(
 pub(super) fn listing(
     items: &str,
     identity: Identity,
-    token: Option<(&str, &str)>,
+    token: &Option<(&str, &str)>,
     members: &[&str],
 ) -> Result<OperationOverlay, NameError> {
     query(enumerate(items, identity, token)?, members)
@@ -85,7 +85,7 @@ pub(super) fn listing(
 
 pub(super) fn tagged_listing(
     items: &str,
-    token: Option<(&str, &str)>,
+    token: &Option<(&str, &str)>,
     members: &[&str],
 ) -> Result<OperationOverlay, NameError> {
     query(
@@ -97,7 +97,7 @@ pub(super) fn tagged_listing(
 pub(super) fn scoped_listing(
     items: &str,
     identity: Identity,
-    token: Option<(&str, &str)>,
+    token: &Option<(&str, &str)>,
     target_scope: Scope,
     members: &[&str],
 ) -> Result<OperationOverlay, NameError> {

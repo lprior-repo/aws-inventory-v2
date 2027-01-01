@@ -91,7 +91,7 @@ fn write_list(
         encoder.begin_array();
     }
     for item in items {
-        element(encoder, service, target, item, list.sparse, child)?;
+        element(encoder, service, (target, item), list.sparse, child)?;
     }
     if !service.legacy {
         encoder.end();
@@ -120,7 +120,7 @@ fn write_map(
             return Err(EncodeError::shape(shape));
         };
         encoder.str(name);
-        element(encoder, service, target, item, map.sparse, child)?;
+        element(encoder, service, (target, item), map.sparse, child)?;
     }
     if !service.legacy {
         encoder.end();
@@ -156,8 +156,7 @@ fn union(
 fn element(
     encoder: &mut Encoder,
     service: &ServiceIr,
-    target: &ShapeIr,
-    value: &Value,
+    (target, value): (&ShapeIr, &Value),
     sparse: bool,
     depth: usize,
 ) -> Result<(), EncodeError> {

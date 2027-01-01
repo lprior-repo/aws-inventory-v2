@@ -229,7 +229,7 @@ fn operation(spec: &Inventory) -> Result<(&'static str, OperationOverlay), NameE
         spec.scope,
         spec.items,
         identity(&spec.identity)?,
-        lowering::paginator(path, spec.token)?,
+        lowering::paginator(path, &spec.token)?,
     )?;
     overlay.queryable = queryable(spec)?;
     overlay.tags = spec.tags.map(path).transpose()?;

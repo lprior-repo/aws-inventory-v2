@@ -116,9 +116,13 @@ pub fn commit_with_children_qualified(
         keep_ms,
     };
     validate_queue_input(&next_page, &children, MAX_INCOMING_CHILD_BYTES)?;
-    transition::commit_admitted_page_from(queue, Some(source), scope, next_page, children, |_| {
-        Ok(())
-    })
+    transition::commit_admitted_page_from(
+        queue,
+        &(Some(source), scope),
+        next_page,
+        children,
+        |_| Ok(()),
+    )
 }
 
 pub fn commit_charged_page(

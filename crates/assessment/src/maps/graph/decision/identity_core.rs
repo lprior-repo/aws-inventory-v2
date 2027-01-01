@@ -188,38 +188,38 @@ checked_bytes!(
 
 #[cfg_attr(inventory_verus, verus_spec(order => ensures
     match order {
-        IdentityOrder::Less => identity_less(identity_view(left), identity_view(right)),
-        IdentityOrder::Greater => identity_less(identity_view(right), identity_view(left)),
-        IdentityOrder::Equal => identity_view(left) == identity_view(right),
+        IdentityOrder::Less => identity_less(identity_view(*left), identity_view(*right)),
+        IdentityOrder::Greater => identity_less(identity_view(*right), identity_view(*left)),
+        IdentityOrder::Equal => identity_view(*left) == identity_view(*right),
     },
 ))]
 pub(crate) fn compare_identity(
-    left: ResourceIdentity<'_>,
-    right: ResourceIdentity<'_>,
+    left: &ResourceIdentity<'_>,
+    right: &ResourceIdentity<'_>,
 ) -> IdentityOrder {
     #[cfg(inventory_verus)]
     proof! {}
     let order = compare_bytes(left.0, right.0);
     if !matches!(order, IdentityOrder::Equal) {
         #[cfg(inventory_verus)]
-        proof! { identity_order_at(left, right, 0, order); }
+        proof! { identity_order_at(*left, *right, 0, order); }
         return order;
     }
     let next_order = compare_bytes(left.1, right.1);
     if !matches!(next_order, IdentityOrder::Equal) {
         #[cfg(inventory_verus)]
-        proof! { identity_order_at(left, right, 1, order); }
+        proof! { identity_order_at(*left, *right, 1, order); }
         return next_order;
     }
     let match_order = compare_bytes(left.2, right.2);
     if !matches!(match_order, IdentityOrder::Equal) {
         #[cfg(inventory_verus)]
-        proof! { identity_order_at(left, right, 2, order); }
+        proof! { identity_order_at(*left, *right, 2, order); }
         return match_order;
     }
     let comparison_order = compare_bytes(left.3, right.3);
     #[cfg(inventory_verus)]
-    proof! { identity_order_at(left, right, 3, order); }
+    proof! { identity_order_at(*left, *right, 3, order); }
     comparison_order
 }
 
@@ -234,7 +234,7 @@ pub(crate) fn compare_node_identity(
     left: ResourceIdentity<'_>,
     right: ResourceIdentity<'_>,
 ) -> std::cmp::Ordering {
-    match compare_identity(left, right) {
+    match compare_identity(&left, &right) {
         IdentityOrder::Less => std::cmp::Ordering::Less,
         IdentityOrder::Equal => std::cmp::Ordering::Equal,
         IdentityOrder::Greater => std::cmp::Ordering::Greater,

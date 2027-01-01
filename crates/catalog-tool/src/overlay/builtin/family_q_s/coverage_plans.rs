@@ -20,7 +20,7 @@ pub(super) fn apply(mut service: ServiceOverlay) -> Result<ServiceOverlay, NameE
         | "route53globalresolver"
         | "route53-recovery-control-config" => regional::apply(&mut service)?,
         "securitylake" => {
-            let mut plan = arn("dataLakes", "dataLakeArn", None)?;
+            let mut plan = arn("dataLakes", "dataLakeArn", &None)?;
             plan.bind.insert(path("regions")?, Binding::RegionList);
             put(&mut service, "ListDataLakes", plan)?;
         }
@@ -33,7 +33,7 @@ pub(super) fn apply(mut service: ServiceOverlay) -> Result<ServiceOverlay, NameE
 fn list(
     items: &str,
     identity: Identity,
-    token: Option<(&str, &str)>,
+    token: &Option<(&str, &str)>,
 ) -> Result<OperationOverlay, NameError> {
     Ok(OperationOverlay {
         class: Some(OverlayClass::Enumerate),
@@ -55,7 +55,7 @@ fn list(
 fn arn(
     items: &str,
     field: &str,
-    token: Option<(&str, &str)>,
+    token: &Option<(&str, &str)>,
 ) -> Result<OperationOverlay, NameError> {
     let mut plan = list(items, Identity::Arn(path(field)?), token)?;
     plan.queryable.push(path(field)?);
@@ -66,7 +66,7 @@ fn qualified(
     items: &str,
     request: &[&str],
     selected: &[&str],
-    token: Option<(&str, &str)>,
+    token: &Option<(&str, &str)>,
 ) -> Result<OperationOverlay, NameError> {
     let fields = request
         .iter()
@@ -163,7 +163,7 @@ fn namespaces(service: &mut ServiceOverlay) -> Result<(), NameError> {
     let mut plan = list(
         "namespaces",
         identity,
-        Some(("continuationToken", "continuationToken")),
+        &Some(("continuationToken", "continuationToken")),
     )?;
     parent(&mut plan, "tableBucketARN", "ListTableBuckets", "arn")?;
     put(service, "ListNamespaces", plan)

@@ -19,25 +19,25 @@ reviewed_service! {
         let approved = vec![
             (
                 "ListChannels",
-                policy::tagged_listing("channels", policy::NEXT_LOWER, &["arn"])?,
+                policy::tagged_listing("channels", &policy::NEXT_LOWER, &["arn"])?,
             ),
             (
                 "ListRecordingConfigurations",
-                policy::tagged_listing("recordingConfigurations", policy::NEXT_LOWER, &["arn"])?,
+                policy::tagged_listing("recordingConfigurations", &policy::NEXT_LOWER, &["arn"])?,
             ),
             (
                 "ListPlaybackKeyPairs",
-                policy::tagged_listing("keyPairs", policy::NEXT_LOWER, &["arn"])?,
+                policy::tagged_listing("keyPairs", &policy::NEXT_LOWER, &["arn"])?,
             ),
             (
                 "ListPlaybackRestrictionPolicies",
-                policy::tagged_listing("playbackRestrictionPolicies", policy::NEXT_LOWER, &["arn"])?,
+                policy::tagged_listing("playbackRestrictionPolicies", &policy::NEXT_LOWER, &["arn"])?,
             ),
             (
                 "ListAdConfigurations",
                 policy::tagged_listing(
                     "adConfigurations",
-                    policy::NEXT_LOWER,
+                    &policy::NEXT_LOWER,
                     &[
                         "arn",
                         "name",
@@ -50,7 +50,7 @@ reviewed_service! {
                 "ListFailoverSlateConfigurations",
                 policy::tagged_listing(
                     "failoverSlateConfigurations",
-                    policy::NEXT_LOWER,
+                    &policy::NEXT_LOWER,
                     &[
                         "arn",
                         "name",

@@ -443,7 +443,9 @@ pub use fleet::{
     FleetCommand, FleetEndpointArgs, FleetPlanArgs, FleetSocketArgs, FleetValidateArgs,
 };
 #[cfg(feature = "fleet")]
-pub use fleet::{FleetDaemonArgs, FleetE2eArgs, FleetResume, FleetRunArgs};
+pub use fleet::{
+    FleetDaemonArgs, FleetE2eArgs, FleetReportArgs, FleetResume, FleetRunArgs, FleetSubmitArgs,
+};
 
 mod serve;
 pub use serve::ServeArgs;

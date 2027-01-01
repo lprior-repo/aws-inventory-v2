@@ -110,7 +110,7 @@ map_failure!(std::fmt::Error => RenderError::SizeOverflow);
 
 pub fn render_svg(graph: &CanonicalGraph<'_>, limits: RenderLimits) -> Result<String, RenderError> {
     let inner_limits = limits.bounded();
-    let (scene, dimensions) = prepare_svg(graph, inner_limits)?;
+    let (scene, dimensions) = prepare_svg(graph, &inner_limits)?;
     let mut counter = ByteCounter::default();
     render_document(
         &mut counter,
@@ -188,7 +188,7 @@ pub fn preflight_svg_dimensions(
 
 fn prepare_svg<'g>(
     graph: &CanonicalGraph<'g>,
-    limits: RenderLimits,
+    limits: &RenderLimits,
 ) -> Result<(ExportScene<'g>, CanvasDimensions), RenderError> {
     check_count(
         graph.nodes().len(),
@@ -267,7 +267,10 @@ fn validate_scene(scene: &ExportScene<'_>) -> Result<(), RenderError> {
 fn label_bytes(scene: &ExportScene<'_>, findings: &[&Finding]) -> Result<usize, RenderError> {
     let mut total = 0usize;
     for node in scene.nodes() {
-        add_label(&mut total, identity_bytes(identity_parts(node.identity()))?)?;
+        add_label(
+            &mut total,
+            identity_bytes(&identity_parts(node.identity()))?,
+        )?;
     }
     for route in scene.routes() {
         let edge = route.edge();
@@ -280,7 +283,7 @@ fn label_bytes(scene: &ExportScene<'_>, findings: &[&Finding]) -> Result<usize, 
         }
         if let Resolution::Ambiguous(candidates) = edge.claimed_resolution() {
             for candidate in candidates.iter() {
-                add_label(&mut total, identity_bytes(endpoint_parts(*candidate))?)?;
+                add_label(&mut total, identity_bytes(&endpoint_parts(candidate))?)?;
             }
         }
     }
@@ -360,11 +363,11 @@ fn add_label(total: &mut usize, amount: usize) -> Result<(), RenderError> {
     Ok(())
 }
 
-fn identity_bytes(parts: [&str; 4]) -> Result<usize, RenderError> {
+fn identity_bytes(parts: &[&str; 4]) -> Result<usize, RenderError> {
     for value in parts {
         validate_xml_text(value)?;
     }
-    parts.into_iter().try_fold(9usize, |total, value| {
+    parts.iter().try_fold(9usize, |total, value| {
         total
             .checked_add(value.len())
             .ok_or(RenderError::SizeOverflow)
@@ -404,10 +407,8 @@ fn render_document(
     for (node_index, node) in scene.nodes().enumerate() {
         nodes::render_node(
             output,
-            node.identity(),
+            &node,
             decision::element_ordinal(node_index),
-            node.x(),
-            node.y(),
             node_height,
             row_step,
         )?;
@@ -504,15 +505,18 @@ fn mode_label(mode: inventory_core::catalog::runtime::RelationTargetMode) -> &'s
 }
 
 fn escaped_identity(output: &mut impl FmtWrite, key: &ResourceKey) -> Result<(), RenderError> {
-    escaped_parts(output, identity_parts(key))
+    escaped_parts(output, &identity_parts(key))
 }
 
-fn escaped_endpoint(output: &mut impl FmtWrite, endpoint: Endpoint<'_>) -> Result<(), RenderError> {
-    escaped_parts(output, endpoint_parts(endpoint))
+fn escaped_endpoint(
+    output: &mut impl FmtWrite,
+    endpoint: &Endpoint<'_>,
+) -> Result<(), RenderError> {
+    escaped_parts(output, &endpoint_parts(endpoint))
 }
 
-fn escaped_parts(output: &mut impl FmtWrite, parts: [&str; 4]) -> Result<(), RenderError> {
-    for (index, value) in parts.into_iter().enumerate() {
+fn escaped_parts(output: &mut impl FmtWrite, parts: &[&str; 4]) -> Result<(), RenderError> {
+    for (index, value) in parts.iter().copied().enumerate() {
         if index != 0 {
             output.write_str(" / ")?;
         }

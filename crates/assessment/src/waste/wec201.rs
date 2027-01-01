@@ -941,16 +941,96 @@ pub fn run_slice<'a>(subjects: &[SubjectEvidence<'a>], t: &Thresholds) -> Vec<Wa
 }
 
 #[cfg(not(inventory_verus))]
+fn check_for_state(state: InstanceState) -> CheckId {
+    match state {
+        InstanceState::Stopped => CheckId::StoppedWithAttachedCharges,
+        InstanceState::Running => CheckId::LowPeakCpuMemoryHeadroom,
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn handle_duplicate<'a>(
+    entry: &mut (SubjectEvidence<'a>, bool, Option<usize>),
+    subject: &SubjectEvidence<'a>,
+    scope_missing: bool,
+    scope_ambiguous: bool,
+    items: &mut Vec<WasteItem<'a>>,
+) {
+    let (first, conflicted, item_index) = entry;
+    if (scope_missing
+        || scope_ambiguous
+        || first.evidence != subject.evidence
+        || first.evidence_id != subject.evidence_id
+        || first.billing_period != subject.billing_period)
+        && (!*conflicted || scope_missing || scope_ambiguous)
+    {
+        *conflicted = true;
+        let reason = if scope_missing || scope_ambiguous || !has_dependency_scope(first) {
+            NotAssessedReason::MissingDependencyScope
+        } else {
+            NotAssessedReason::DuplicateEvidence
+        };
+        match item_index.and_then(|index| items.get_mut(index)) {
+            Some(item) => invalidate(item, reason),
+            None => {
+                *item_index = Some(items.len());
+                items.push(WasteItem {
+                    check: check_for_state(first.evidence.state),
+                    identity: first.identity,
+                    evidence_id: first.evidence_id,
+                    billing_period: first.billing_period,
+                    evidence: first.evidence,
+                    classification: Classification::NotAssessed(reason),
+                    reason: Some(reason),
+                    priced_component: None,
+                    guidance: None,
+                });
+            }
+        }
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn classified_item<'a>(
+    subject: &SubjectEvidence<'a>,
+    check: CheckId,
+    classification: Classification,
+) -> WasteItem<'a> {
+    let is_priced = matches!(classification, Classification::Priced { .. });
+    let component = if is_priced {
+        priced_component(check, &subject.evidence)
+    } else {
+        None
+    };
+    let guidance = if is_priced {
+        cleanup_guidance(check, &subject.evidence)
+    } else {
+        None
+    };
+    WasteItem {
+        check,
+        identity: subject.identity,
+        evidence_id: subject.evidence_id,
+        billing_period: subject.billing_period,
+        evidence: subject.evidence,
+        classification,
+        reason: match classification {
+            Classification::NotAssessed(reason) => Some(reason),
+            Classification::Priced { .. }
+            | Classification::FindingUnpriced
+            | Classification::NotEligible
+            | Classification::NotMatched => None,
+        },
+        priced_component: component,
+        guidance,
+    }
+}
+
+#[cfg(not(inventory_verus))]
 pub fn try_run_slice<'a>(
     subjects: &[SubjectEvidence<'a>],
     t: &Thresholds,
 ) -> Result<Vec<WasteItem<'a>>, super::batch::BatchError> {
-    fn check_for_state(state: InstanceState) -> CheckId {
-        match state {
-            InstanceState::Stopped => CheckId::StoppedWithAttachedCharges,
-            InstanceState::Running => CheckId::LowPeakCpuMemoryHeadroom,
-        }
-    }
     let mut seen: std::collections::HashMap<
         Ec2ResourceIdentity<'a>,
         (SubjectEvidence<'a>, bool, Option<usize>),
@@ -969,38 +1049,8 @@ pub fn try_run_slice<'a>(
             continue;
         }
         let scope_ambiguous = !scope_missing && partial_scopes.make_ambiguous(subject.identity);
-        if let Some((first, conflicted, item_index)) = seen.get_mut(&subject.identity) {
-            if (scope_missing
-                || scope_ambiguous
-                || first.evidence != subject.evidence
-                || first.evidence_id != subject.evidence_id
-                || first.billing_period != subject.billing_period)
-                && (!*conflicted || scope_missing || scope_ambiguous)
-            {
-                *conflicted = true;
-                let reason = if scope_missing || scope_ambiguous || !has_dependency_scope(first) {
-                    NotAssessedReason::MissingDependencyScope
-                } else {
-                    NotAssessedReason::DuplicateEvidence
-                };
-                match item_index.and_then(|index| items.get_mut(index)) {
-                    Some(item) => invalidate(item, reason),
-                    None => {
-                        *item_index = Some(items.len());
-                        items.push(WasteItem {
-                            check: check_for_state(first.evidence.state),
-                            identity: first.identity,
-                            evidence_id: first.evidence_id,
-                            billing_period: first.billing_period,
-                            evidence: first.evidence,
-                            classification: Classification::NotAssessed(reason),
-                            reason: Some(reason),
-                            priced_component: None,
-                            guidance: None,
-                        });
-                    }
-                }
-            }
+        if let Some(entry) = seen.get_mut(&subject.identity) {
+            handle_duplicate(entry, subject, scope_missing, scope_ambiguous, &mut items);
             continue;
         }
         let check = check_for_state(subject.evidence.state);
@@ -1020,31 +1070,7 @@ pub fn try_run_slice<'a>(
         if !emits_item {
             continue;
         }
-        let is_priced = matches!(classification, Classification::Priced { .. });
-        let component = if is_priced {
-            priced_component(check, &subject.evidence)
-        } else {
-            None
-        };
-        let guidance = if is_priced {
-            cleanup_guidance(check, &subject.evidence)
-        } else {
-            None
-        };
-        items.push(WasteItem {
-            check,
-            identity: subject.identity,
-            evidence_id: subject.evidence_id,
-            billing_period: subject.billing_period,
-            evidence: subject.evidence,
-            classification,
-            reason: match classification {
-                Classification::NotAssessed(reason) => Some(reason),
-                _ => None,
-            },
-            priced_component: component,
-            guidance,
-        });
+        items.push(classified_item(subject, check, classification));
     }
     Ok(items)
 }

@@ -2,7 +2,7 @@ service_policy! { "agent-registry-control";
     calls plans [
         ("GetRegistry", denied(DenyReason::Content)),
         ("GetPublisher", project!(
-                super::regional_arn("$", "publisherArn", None)?, ["publisherArn"],
+                super::regional_arn("$", "publisherArn", &None)?, ["publisherArn"],
                 exclude: paths(&["domainChallenge.recordValue"])?,
                 expand: from_binding("publisherArn", "ListPublishers", "publisherArn")?)),
         arn_listing("ListRegistries", "registries", "registryArn", "nextToken")?,

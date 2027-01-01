@@ -39,10 +39,9 @@ pub(super) fn canvas_size(
         let source = route.source().ok_or(RenderError::InvalidScene)?;
         size_route_at(
             (source.x(), source.y()),
-            route.destination().map(|node| (node.x(), node.y())),
+            route.destination().map(|node| node.x()),
             route.edge(),
-            index,
-            row_step,
+            (index, row_step),
             &mut extent,
         )?;
     }
@@ -101,14 +100,13 @@ pub(super) fn preflight_canvas_size(
         )?;
     }
     for (index, edge) in graph.edges().iter().enumerate() {
-        let source = graph_node_index(graph, edge.from())?;
+        let source = graph_node_index(graph, &edge.from())?;
         let destination = route_destination_index(graph, edge)?;
         size_route_at(
             (source % MAX_LAYOUT_COLUMNS, source / MAX_LAYOUT_COLUMNS),
-            destination.map(|target| (target % MAX_LAYOUT_COLUMNS, target / MAX_LAYOUT_COLUMNS)),
+            destination.map(|target| target % MAX_LAYOUT_COLUMNS),
             edge,
-            index,
-            row_step,
+            (index, row_step),
             &mut extent,
         )?;
     }
@@ -152,10 +150,9 @@ fn size_node_at(
 
 fn size_route_at(
     source: (usize, usize),
-    destination: Option<(usize, usize)>,
+    destination: Option<usize>,
     edge: &ReferenceOutcome<'_>,
-    index: usize,
-    row_step: usize,
+    (index, row_step): (usize, usize),
     extent: &mut CanvasExtent,
 ) -> Result<(), RenderError> {
     let (source_column, source_row) = source;
@@ -167,7 +164,7 @@ fn size_route_at(
         None => source_x
             .checked_add(NODE_WIDTH)
             .and_then(|value| value.checked_add(70)),
-        Some((column, _)) => {
+        Some(column) => {
             let target_x = column
                 .checked_mul(NODE_X_STEP)
                 .and_then(|value| value.checked_add(24))
@@ -211,7 +208,7 @@ fn size_route_at(
 
 fn graph_node_index(
     graph: &CanonicalGraph<'_>,
-    endpoint: Endpoint<'_>,
+    endpoint: &Endpoint<'_>,
 ) -> Result<usize, RenderError> {
     let target = graph::decision::identity_from_parts(
         endpoint.account(),
@@ -241,7 +238,7 @@ fn route_destination_index(
 ) -> Result<Option<usize>, RenderError> {
     match (edge.resolution(), edge.claimed_resolution()) {
         (ResolutionStatus::VerifiedResolved, Resolution::Resolved(endpoint)) => {
-            graph_node_index(graph, *endpoint).map(Some)
+            graph_node_index(graph, endpoint).map(Some)
         }
         (ResolutionStatus::VerifiedResolved, _) => Err(RenderError::InvalidScene),
         (_, _) => Ok(None),

@@ -94,8 +94,8 @@ pub(super) fn branches_indexed(
     }
     Ok(branches.into_boxed_slice())
 }
-fn branch(value: ValueRef<'_>) -> Result<ExecutionBranch, RuntimeCatalogError> {
-    let map = super::map(value)?;
+fn branch(value: &ValueRef<'_>) -> Result<ExecutionBranch, RuntimeCatalogError> {
+    let map = super::map(*value)?;
     metadata::only_fields(map, &[1, 2, 3, 4, 5, 6, 7])?;
     let discriminator = metadata::text(map, 1)?;
     if !valid_branch_name(&discriminator) {
@@ -127,6 +127,7 @@ fn branch(value: ValueRef<'_>) -> Result<ExecutionBranch, RuntimeCatalogError> {
         emission,
         row_policy: map
             .get_field(FieldId::new(6)?)?
+            .as_ref()
             .map(super::row_policy::read_value)
             .transpose()?,
         scope: super::scope(metadata::integer(map, 3)?)?,
@@ -167,9 +168,9 @@ fn validate_branch_bindings(parts: &super::PlanParts<'_>) -> Result<(), RuntimeC
     for branch in &parts.branches {
         for (index, binding) in branch.bindings.iter().enumerate() {
             let target =
-                super::tags::resolve(parts.service, parts.operation.input()?, &binding.path)?;
+                super::tags::resolve(&parts.service, parts.operation.input()?, &binding.path)?;
             if let BindingSource::Fixed(value) = &binding.source {
-                super::fixed_input::validate(parts.service, target, value)?;
+                super::fixed_input::validate(&parts.service, target, value)?;
             }
             let conflicts = parts
                 .bindings
@@ -238,7 +239,7 @@ pub(super) fn validate_plans(
         {
             return Err(RuntimeCatalogError::Capability);
         }
-        let service = discovery.service();
+        let service = &discovery.service();
         let target =
             super::tags::resolve(service, discovery.operation().output()?, endpoints_path)?;
         let item = super::tags::list_element(service, target)?;

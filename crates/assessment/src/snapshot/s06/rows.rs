@@ -382,7 +382,13 @@ impl<'a> RetirementIndex<'a> {
         }))
     }
 
-    fn retired_history(&self, scope: u32, first: &str, last: &str, seen: u64, drain: u64) -> bool {
+    fn retired_history(
+        &self,
+        scope: u32,
+        first: &str,
+        last: &str,
+        (seen, drain): (u64, u64),
+    ) -> bool {
         self.history
             .binary_search_by_key(&(scope, last, first), |row| (row.0, row.1, row.2))
             .ok()
@@ -392,15 +398,14 @@ impl<'a> RetirementIndex<'a> {
 
     fn inherited_drain_allowed(
         &self,
-        scope: u32,
-        evidence: &SweepEvidence<'_>,
+        row: &ResourceScope<'_>,
         seen: u64,
         earlier: usize,
         drain: u64,
     ) -> bool {
-        let invalidated = MembershipInterval::any_live(&self.alternatives, scope, drain);
+        let invalidated = MembershipInterval::any_live(&self.alternatives, row.scope, drain);
         decision::inherited_drain_valid(
-            evidence.missing_complete,
+            row.evidence.missing_complete,
             earlier,
             seen,
             drain,
@@ -412,8 +417,7 @@ impl<'a> RetirementIndex<'a> {
         &self,
         row: &ResourceScope<'_>,
         child: &SweepIndex<'_>,
-        first: &str,
-        last: &str,
+        &(first, last): &(&str, &str),
         seen: u64,
     ) -> bool {
         let Some(drain) = self.completion(row.scope, first) else {
@@ -459,20 +463,20 @@ impl<'a> RetirementIndex<'a> {
         if earlier.is_empty()
             && let Some(drain) = self.completion(row.scope, last)
         {
-            return self.inherited_drain_allowed(row.scope, evidence, seen, 0, drain);
+            return self.inherited_drain_allowed(row, seen, 0, drain);
         }
         match earlier {
             [first] => {
                 let later_native = self.completion(row.scope, last).is_some_and(|drain| {
-                    self.inherited_drain_allowed(row.scope, evidence, seen, 1, drain)
+                    self.inherited_drain_allowed(row, seen, 1, drain)
                         && (child.outcome(first).is_some_and(|sweep| {
                             sweep.is_authoritative_completion(first)
                                 && seen < sweep.sequence
                                 && sweep.sequence < drain
-                        }) || self.retired_history(row.scope, first, last, seen, drain))
+                        }) || self.retired_history(row.scope, first, last, (seen, drain)))
                 });
                 later_native
-                    || (self.inherited_drain_then_native(row, child, first, last, seen)
+                    || (self.inherited_drain_then_native(row, child, &(first, last), seen)
                         && self.completion(row.scope, first).is_some_and(|drain| {
                             let next = native.partition_point(|&cut| cut <= drain);
                             native.get(next).copied() == child.sequence(last)

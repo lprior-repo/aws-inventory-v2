@@ -1,11 +1,11 @@
 service_policy! { "acm-pca";
     calls plans [
         ("DescribeCertificateAuthority", project!(
-                super::regional_arn("CertificateAuthority", "Arn", None)?, ["Arn"],
+                super::regional_arn("CertificateAuthority", "Arn", &None)?, ["Arn"],
                 exclude: paths(&["CertificateAuthority.CertificateAuthorityConfiguration.CsrExtensions.SubjectInformationAccess.AccessLocation.Rfc822Name"])?,
                 expand: from_binding("CertificateAuthorityArn", "ListCertificateAuthorities", "Arn")?)),
         ("ListCertificateAuthorities", project!(
-                super::regional_arn("CertificateAuthorities", "Arn", NEXT_TOKEN_UPPER)?, ["Arn"],
+                super::regional_arn("CertificateAuthorities", "Arn", &NEXT_TOKEN_UPPER)?, ["Arn"],
                 exclude: paths(&["CertificateAuthorities.CertificateAuthorityConfiguration.CsrExtensions.SubjectInformationAccess.AccessLocation.Rfc822Name"])?)),
         ("ListPermissions", project!(
                 read("Permissions", correlated(&["CertificateAuthorityArn"], &["Principal"])?, Scope::Region, same_token("NextToken")?)?, [],

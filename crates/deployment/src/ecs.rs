@@ -2,7 +2,7 @@ use super::{AccountId, Catalog, KeyRef, MapRef, Stored, ValueRef, regional_parti
 
 pub const TASK_DEFINITION: &str = "AWS::ECS::TaskDefinition";
 
-fn exact<'a>(bytes: &'a [u8], catalog: Catalog<'_>, name: &str) -> Option<&'a str> {
+fn exact<'a>(bytes: &'a [u8], catalog: &Catalog<'_>, name: &str) -> Option<&'a str> {
     let root = MapRef::from_bytes_bounded(bytes).ok()?;
     let mut found = None;
     for entry in root.iter().ok()? {
@@ -23,7 +23,7 @@ fn exact<'a>(bytes: &'a [u8], catalog: Catalog<'_>, name: &str) -> Option<&'a st
     found
 }
 
-fn resource<'a>(arn: &'a str, row: Stored<'_>) -> Option<&'a str> {
+fn resource<'a>(arn: &'a str, row: &Stored<'_>) -> Option<&'a str> {
     let mut parts = arn.strip_prefix("arn:")?.splitn(5, ':');
     if parts.next()? != regional_partition(row.region)?
         || parts.next()? != "ecs"
@@ -36,7 +36,7 @@ fn resource<'a>(arn: &'a str, row: Stored<'_>) -> Option<&'a str> {
     parts.next()
 }
 
-fn revision(arn: &str, row: Stored<'_>) -> Option<()> {
+fn revision(arn: &str, row: &Stored<'_>) -> Option<()> {
     let (family, number) = resource(arn, row)?
         .strip_prefix("task-definition/")?
         .split_once(':')?;
@@ -58,7 +58,7 @@ pub fn inactive_definition(
 ) -> bool {
     row.kind == TASK_DEFINITION
         && row.record == facet
-        && revision(row.id, row).is_some()
+        && revision(row.id, &row).is_some()
         && MapRef::from_bytes_bounded(facet)
             .and_then(MapRef::count)
             .ok()
@@ -67,13 +67,13 @@ pub fn inactive_definition(
             .and_then(MapRef::count)
             .ok()
             == Some(2)
-        && exact(facet, catalog, "$") == Some(row.id)
-        && exact(request, catalog, "status") == Some("INACTIVE")
-        && exact(request, catalog, "sort") == Some("ASC")
+        && exact(facet, &catalog, "$") == Some(row.id)
+        && exact(request, &catalog, "status") == Some("INACTIVE")
+        && exact(request, &catalog, "sort") == Some("ASC")
 }
 
 pub fn live_definition<'a>(row: Stored<'a>, catalog: Catalog<'_>) -> Option<&'a str> {
-    let field = |name| exact(row.record, catalog, name);
+    let field = |name| exact(row.record, &catalog, name);
     let (prefix, identity, arn) = match row.kind {
         "AWS::ECS::Task" if field("lastStatus")? == "RUNNING" => {
             ("task/", "taskArn", field("taskDefinitionArn")?)
@@ -83,11 +83,11 @@ pub fn live_definition<'a>(row: Stored<'a>, catalog: Catalog<'_>) -> Option<&'a 
         }
         _ => return None,
     };
-    let path = resource(row.id, row)?.strip_prefix(prefix)?;
+    let path = resource(row.id, &row)?.strip_prefix(prefix)?;
     if field(identity)? != row.id || path.split('/').any(str::is_empty) || path.contains(':') {
         return None;
     }
-    revision(arn, row)?;
+    revision(arn, &row)?;
     Some(arn)
 }
 

@@ -28,7 +28,7 @@ fn compiled_inputs_sha256_indexed(
 ) -> Result<[u8; 32], RuntimeCatalogError> {
     let mut hash = Sha256::new();
     hash.update(b"runtime-reviewed-inputs-v1\0");
-    let version = super::integer_value(fields.value(extension, 1)?)?;
+    let version = super::integer_value(&fields.value(extension, 1)?)?;
     hash.update(version.to_le_bytes());
     for field in 2_u32..=6 {
         let list = list_value(fields.value(extension, field)?)?;

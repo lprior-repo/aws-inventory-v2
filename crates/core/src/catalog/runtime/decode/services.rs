@@ -10,7 +10,10 @@ struct Entry<'a> {
 pub(super) struct Services<'a>(Vec<Entry<'a>>);
 
 impl<'a> Services<'a> {
-    pub(super) fn open(catalog: Catalog<'a>) -> Result<Self, RuntimeCatalogError> {
+    pub(super) fn open(
+        catalog_input: impl std::borrow::Borrow<Catalog<'a>>,
+    ) -> Result<Self, RuntimeCatalogError> {
+        let catalog = catalog_input.borrow();
         let count = catalog.services.count().map_err(CatalogError::from)?;
         let mut entries = if (64..=4096).contains(&count) {
             let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(16));
@@ -46,11 +49,18 @@ impl<'a> Services<'a> {
     }
 }
 
-fn serial_entries(catalog: Catalog<'_>) -> Result<Vec<Entry<'_>>, CatalogError> {
+fn serial_entries<'a>(
+    catalog_input: impl std::borrow::Borrow<Catalog<'a>>,
+) -> Result<Vec<Entry<'a>>, CatalogError> {
+    let catalog = catalog_input.borrow();
     catalog.map_services(fused_entry)?.collect()
 }
 
-fn parallel_entries(catalog: Catalog<'_>, workers: usize) -> Result<Vec<Entry<'_>>, CatalogError> {
+fn parallel_entries<'a>(
+    catalog_input: impl std::borrow::Borrow<Catalog<'a>>,
+    workers: usize,
+) -> Result<Vec<Entry<'a>>, CatalogError> {
+    let catalog = catalog_input.borrow();
     use std::sync::{
         OnceLock,
         atomic::{AtomicUsize, Ordering},
@@ -129,7 +139,10 @@ fn fused_entry<'a>(
     })
 }
 
-fn entry(service: Service<'_>) -> Result<Entry<'_>, CatalogError> {
+fn entry<'a>(
+    service_input: impl std::borrow::Borrow<Service<'a>>,
+) -> Result<Entry<'a>, CatalogError> {
+    let service = service_input.borrow();
     let mut operations = service
         .operations()?
         .map(|operation| {
@@ -140,7 +153,7 @@ fn entry(service: Service<'_>) -> Result<Entry<'_>, CatalogError> {
     operations.sort_unstable_by_key(|(name, _)| *name);
     Ok(Entry {
         name: service.name()?,
-        service,
+        service: *service,
         operations,
     })
 }

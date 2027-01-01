@@ -26,8 +26,8 @@ service_policy! {
         clusters.1.fixed.insert(
             MemberPath::new("Filters")?,
             FixedValue::list([FixedValue::structure([
-                ("Name", FixedValue::String("engine".to_owned())),
-                ("Values", FixedValue::Strings(vec!["docdb".to_owned()])),
+                ("Name", FixedValue::String(String::from("engine"))),
+                ("Values", FixedValue::Strings(vec![String::from("docdb")])),
             ])?]),
         );
         let mut instances = op(
@@ -61,7 +61,7 @@ service_policy! {
                 path: MemberPath::selected("Engine")?,
                 value_type: RowValueType::String,
             },
-            values: vec!["docdb".to_owned()],
+            values: vec![String::from("docdb")],
         });
         vec![
                 op(

@@ -197,7 +197,7 @@ impl<'a> Snapshot<'a> {
             listing.sweep_id(),
             dedicated.map(|history| (history.history(), history.sweep_id())),
         )?;
-        super::s17::history_reconciliation_observation(result)
+        super::s17::history_reconciliation_observation(&result)
     }
 }
 
@@ -226,7 +226,7 @@ pub fn open<'a>(
         .into());
     }
     let sweep_section = directory.verify(s01::SectionKind::Sweep, file)?;
-    let sweep = s08::validate_sweep(sweep_section, identity.partition)?;
+    let sweep = s08::validate_sweep(&sweep_section, identity.partition)?;
     let finished_at_ms = sweep.identity().finished_at().value();
     let mut sections = [None; s01::MAX_SECTIONS];
     for frame in directory.frames() {
@@ -240,7 +240,7 @@ pub fn open<'a>(
             | s01::SectionKind::Records
             | s01::SectionKind::Reserved) => {
                 let section = directory.verify(kind, file)?;
-                s08::validate_typed_section(section, identity.partition)?;
+                s08::validate_typed_section(&section, identity.partition)?;
                 section
             }
         };

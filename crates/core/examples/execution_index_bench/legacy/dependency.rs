@@ -6,7 +6,18 @@ pub(super) fn dependency(source: &BindingSource) -> Result<Dependency<'_>, Consu
             source: matched_source,
             ..
         } => Some(matched_source.as_ref()),
-        _ => None,
+        BindingSource::Account
+        | BindingSource::AccountList
+        | BindingSource::Region
+        | BindingSource::RegionList
+        | BindingSource::Alternatives(_)
+        | BindingSource::ContextFromBranch { .. }
+        | BindingSource::Fixed(_)
+        | BindingSource::ParentIdentity { .. }
+        | BindingSource::Operation { .. }
+        | BindingSource::OperationArn { .. }
+        | BindingSource::OperationUrl { .. }
+        | BindingSource::Context { .. } => None,
     })
     .take(MAX_SOURCE_DEPTH)
     .find(|item_source| !matches!(item_source, BindingSource::Transformed { .. }))
@@ -26,7 +37,18 @@ fn staged_dependency(source: &BindingSource) -> Result<Dependency<'_>, ConsumerI
             operation,
             branch: Some(branch),
         })),
-        _ => ordinary_dependency(source),
+        BindingSource::Account
+        | BindingSource::AccountList
+        | BindingSource::Region
+        | BindingSource::RegionList
+        | BindingSource::Alternatives(_)
+        | BindingSource::Fixed(_)
+        | BindingSource::ParentIdentity { .. }
+        | BindingSource::Operation { .. }
+        | BindingSource::OperationArn { .. }
+        | BindingSource::OperationUrl { .. }
+        | BindingSource::Context { .. }
+        | BindingSource::Transformed { .. } => ordinary_dependency(source),
     }
 }
 
@@ -48,7 +70,15 @@ fn ordinary_dependency(source: &BindingSource) -> Result<Dependency<'_>, Consume
             operation,
             branch: None,
         })),
-        _ => other_dependency(source),
+        BindingSource::Account
+        | BindingSource::AccountList
+        | BindingSource::Region
+        | BindingSource::RegionList
+        | BindingSource::Alternatives(_)
+        | BindingSource::ContextFromBranch { .. }
+        | BindingSource::Fixed(_)
+        | BindingSource::ParentIdentity { .. }
+        | BindingSource::Transformed { .. } => other_dependency(source),
     }
 }
 
@@ -62,6 +92,15 @@ fn other_dependency(source: &BindingSource) -> Result<Dependency<'_>, ConsumerIn
             Ok(Dependency::Alternatives(alternatives))
         }
         BindingSource::Transformed { .. } => Err(ConsumerIndexError::SourceDepth),
-        _ => Ok(Dependency::Independent),
+        BindingSource::Account
+        | BindingSource::AccountList
+        | BindingSource::Region
+        | BindingSource::RegionList
+        | BindingSource::ContextFromBranch { .. }
+        | BindingSource::Fixed(_)
+        | BindingSource::Operation { .. }
+        | BindingSource::OperationArn { .. }
+        | BindingSource::OperationUrl { .. }
+        | BindingSource::Context { .. } => Ok(Dependency::Independent),
     }
 }

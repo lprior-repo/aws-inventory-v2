@@ -319,7 +319,11 @@ fn validate_request_path(
     }
 }
 
-fn relationship_text(service: Service<'_>, target: Target) -> Result<bool, RuntimeCatalogError> {
+fn relationship_text<'a>(
+    service_input: impl std::borrow::Borrow<Service<'a>>,
+    target: Target,
+) -> Result<bool, RuntimeCatalogError> {
+    let service = service_input.borrow();
     if scalar_matches(tags::target_kind(service, target)?, ScalarType::Text) {
         return Ok(true);
     }
@@ -334,16 +338,16 @@ fn relationship_text(service: Service<'_>, target: Target) -> Result<bool, Runti
     ))
 }
 
-fn optional_target(
-    service: Service<'_>,
+fn optional_target<'a>(
+    service_input: impl std::borrow::Borrow<Service<'a>>,
     mut target: Target,
     path: &[FieldId],
 ) -> Result<Option<Target>, RuntimeCatalogError> {
+    let service = service_input.borrow();
     if path.len() > 8 {
         return Err(RuntimeCatalogError::Bounds);
     }
-    let mut remaining = path.iter().peekable();
-    while remaining.peek().is_some() {
+    for id in path {
         match tags::target_kind(service, target)? {
             "string" | "enum" | "intEnum" | "boolean" | "byte" | "short" | "integer" | "long"
             | "float" | "double" | "bigInteger" | "bigDecimal" | "timestamp" | "blob" => {
@@ -358,13 +362,11 @@ fn optional_target(
                     return Err(RuntimeCatalogError::Capability);
                 }
                 target = element;
-                continue;
             }
             _ => return Err(RuntimeCatalogError::Capability),
         }
         let shape = tags::shape(service, target)?;
-        let id = remaining.next().ok_or(RuntimeCatalogError::Bounds)?;
-        let Some(next) = tags::optional_member(shape, *id)?.map(|member| member.target) else {
+        let Some(next) = tags::optional_member(&shape, *id)?.map(|member| member.target) else {
             return Ok(None);
         };
         target = next;

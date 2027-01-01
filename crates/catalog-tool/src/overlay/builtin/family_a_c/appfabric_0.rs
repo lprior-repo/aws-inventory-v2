@@ -2,11 +2,11 @@ use crate::overlay::ContextSource;
 
 service_policy! { "appfabric";
     calls plans [
-        ("GetAppBundle", arn_expanded("appBundle", "arn", None, &["arn"], ("appBundleIdentifier", "ListAppBundles", "arn"))?),
-        ("ListAppAuthorizations", arn_expanded("appAuthorizationSummaryList", "appAuthorizationArn", NEXT_TOKEN, &["appAuthorizationArn"], ("appBundleIdentifier", "ListAppBundles", "arn"))?),
+        ("GetAppBundle", arn_expanded("appBundle", "arn", &None, &["arn"], ("appBundleIdentifier", "ListAppBundles", "arn"))?),
+        ("ListAppAuthorizations", arn_expanded("appAuthorizationSummaryList", "appAuthorizationArn", &NEXT_TOKEN, &["appAuthorizationArn"], ("appBundleIdentifier", "ListAppBundles", "arn"))?),
         arn_listing("ListAppBundles", "appBundleSummaryList", "arn", "nextToken")?,
         ("ListIngestionDestinations", project!(
-                super::regional_arn("ingestionDestinations", "arn", NEXT_TOKEN)?, ["arn"],
+                super::regional_arn("ingestionDestinations", "arn", &NEXT_TOKEN)?, ["arn"],
                 expand: [
                     (
                         path("ingestionIdentifier")?,
@@ -26,7 +26,7 @@ service_policy! { "appfabric";
                 ]
                 .into_iter()
                 .collect())),
-        ("ListIngestions", arn_expanded("ingestions", "arn", NEXT_TOKEN, &["arn"], ("appBundleIdentifier", "ListAppBundles", "arn"))?),
+        ("ListIngestions", arn_expanded("ingestions", "arn", &NEXT_TOKEN, &["arn"], ("appBundleIdentifier", "ListAppBundles", "arn"))?),
     ]
     review {
         "CreateAppBundle" => Output("appBundle", "Creates an app bundle to collect data from an application using AppFabric."),

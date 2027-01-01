@@ -6,13 +6,14 @@ use std::fmt::{self, Write as FmtWrite};
 
 pub(super) fn render_node(
     output: &mut impl FmtWrite,
-    key: &ResourceKey,
+    node: &crate::maps::scene::SceneNode<'_, '_>,
     node_index: usize,
-    column: usize,
-    row: usize,
     node_height: usize,
     row_step: usize,
 ) -> Result<(), RenderError> {
+    let key = node.identity();
+    let column = node.x();
+    let row = node.y();
     let x = column
         .checked_mul(NODE_X_STEP)
         .and_then(|value| value.checked_add(24))

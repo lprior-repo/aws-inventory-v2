@@ -1,8 +1,8 @@
 service_policy! { "codeconnections";
     calls plans [
-        ("GetConnection", arn_expanded("Connection", "ConnectionArn", None, &["ConnectionArn"], ("ConnectionArn", "ListConnections", "ConnectionArn"))?),
+        ("GetConnection", arn_expanded("Connection", "ConnectionArn", &None, &["ConnectionArn"], ("ConnectionArn", "ListConnections", "ConnectionArn"))?),
         ("GetHost", deferred("Host metadata response does not repeat HostArn. Current selected-record identities cannot use the bound HostArn; ListHosts already supplies stable ARN summaries.")),
-        ("GetRepositoryLink", arn_expanded("RepositoryLinkInfo", "RepositoryLinkArn", None, &["RepositoryLinkArn"], ("RepositoryLinkId", "ListRepositoryLinks", "RepositoryLinkId"))?),
+        ("GetRepositoryLink", arn_expanded("RepositoryLinkInfo", "RepositoryLinkArn", &None, &["RepositoryLinkArn"], ("RepositoryLinkId", "ListRepositoryLinks", "RepositoryLinkId"))?),
         arn_listing("ListConnections", "Connections", "ConnectionArn", "NextToken")?,
         arn_listing("ListHosts", "Hosts", "HostArn", "NextToken")?,
         arn_listing("ListRepositoryLinks", "RepositoryLinks", "RepositoryLinkArn", "NextToken")?,

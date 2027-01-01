@@ -255,7 +255,7 @@ fn finish(
         &accumulation.rows,
         services,
         reviewed,
-        accumulation.unreviewed,
+        &accumulation.unreviewed,
     )?;
     let checked = CheckedOverlays {
         services: accumulation.checked,

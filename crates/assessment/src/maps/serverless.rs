@@ -89,7 +89,7 @@ impl<'view, 'data, 'scope> FunctionTopology<'view, 'data, 'scope> {
     pub fn trigger_evidence(&self) -> impl Iterator<Item = &'data ReferenceOutcome<'data>> + '_ {
         self.edges.iter().copied().filter(move |edge| {
             decision::is_trigger_relation(edge.relation())
-                && trigger_target_matches(edge, self.function)
+                && trigger_target_matches(edge, &self.function)
         })
     }
 
@@ -99,7 +99,7 @@ impl<'view, 'data, 'scope> FunctionTopology<'view, 'data, 'scope> {
         self.edges.iter().copied().filter(move |edge| {
             edge.from().kind() == EVENT_SOURCE_MAPPING_KIND
                 && edge.relation() == "CONSUMES_FROM"
-                && self.mapping_has_trigger(edge.from(), false)
+                && self.mapping_has_trigger(&edge.from(), false)
         })
     }
 
@@ -108,7 +108,7 @@ impl<'view, 'data, 'scope> FunctionTopology<'view, 'data, 'scope> {
             let Resolution::Resolved(_) = edge.claimed_resolution() else {
                 return None;
             };
-            (self.mapping_has_trigger(edge.from(), true)
+            (self.mapping_has_trigger(&edge.from(), true)
                 && edge.resolution() == ResolutionStatus::VerifiedResolved)
                 .then(|| edge.edge())
                 .flatten()
@@ -151,13 +151,13 @@ impl<'view, 'data, 'scope> FunctionTopology<'view, 'data, 'scope> {
             .chain(self.downstream_evidence())
     }
 
-    fn mapping_has_trigger(&self, mapping: Endpoint<'data>, verified_only: bool) -> bool {
-        let start = self.edges.partition_point(|edge| edge.from() < mapping);
-        let end = self.edges.partition_point(|edge| edge.from() <= mapping);
+    fn mapping_has_trigger(&self, mapping: &Endpoint<'data>, verified_only: bool) -> bool {
+        let start = self.edges.partition_point(|edge| edge.from() < *mapping);
+        let end = self.edges.partition_point(|edge| edge.from() <= *mapping);
         self.edges.get(start..end).is_some_and(|edges| {
             edges.iter().copied().any(|edge| {
                 decision::is_trigger_relation(edge.relation())
-                    && trigger_target_matches(edge, self.function)
+                    && trigger_target_matches(edge, &self.function)
                     && (!verified_only
                         || matches!(edge.claimed_resolution(), Resolution::Resolved(target) if *target == self.function)
                             && edge.resolution() == ResolutionStatus::VerifiedResolved)
@@ -299,7 +299,7 @@ impl<'a, 'scope> ServerlessView<'a, 'scope> {
             .ok_or(ServerlessError::FunctionAbsent)?;
         let endpoint = endpoint_for_key(canonical)?;
         let neighborhood = self.relationships.assess(endpoint);
-        let trigger_state = self.trigger_state_for(endpoint);
+        let trigger_state = self.trigger_state_for(&endpoint);
         Ok(FunctionTopology {
             function: endpoint,
             edges: self.graph.edges(),
@@ -385,10 +385,10 @@ impl<'a, 'scope> ServerlessView<'a, 'scope> {
         {
             return Err(ServerlessError::FunctionAbsent);
         }
-        Ok(self.trigger_state_for(endpoint))
+        Ok(self.trigger_state_for(&endpoint))
     }
 
-    fn trigger_state_for(&self, endpoint: crate::snapshot::s05::Endpoint<'_>) -> TriggerState {
+    fn trigger_state_for(&self, endpoint: &crate::snapshot::s05::Endpoint<'_>) -> TriggerState {
         let (observed, uncertain) =
             self.edges()
                 .iter()
@@ -403,7 +403,7 @@ impl<'a, 'scope> ServerlessView<'a, 'scope> {
                     (observed || next.0, uncertain || next.1)
                 });
         let complete = self.trigger_coverage.iter().any(|scope| {
-            scope.function == endpoint && scope.coverage == SnapshotCoverage::Complete
+            scope.function == *endpoint && scope.coverage == SnapshotCoverage::Complete
         });
         decision::trigger_state_from_evidence(complete, observed, uncertain)
     }
@@ -476,18 +476,18 @@ fn validate_trigger_coverage(
 
 fn trigger_target_matches(
     edge: &ReferenceOutcome<'_>,
-    function: crate::snapshot::s05::Endpoint<'_>,
+    function: &crate::snapshot::s05::Endpoint<'_>,
 ) -> bool {
     match edge.claimed_resolution() {
-        Resolution::Resolved(target) => target == &function,
-        Resolution::Ambiguous(candidates) => candidates.contains(&function),
+        Resolution::Resolved(target) => target == function,
+        Resolution::Ambiguous(candidates) => candidates.contains(function),
         Resolution::Unresolved => unresolved_reference_matches(edge, function),
     }
 }
 
 fn unresolved_reference_matches(
     edge: &ReferenceOutcome<'_>,
-    function: crate::snapshot::s05::Endpoint<'_>,
+    function: &crate::snapshot::s05::Endpoint<'_>,
 ) -> bool {
     let target = edge.target();
     let account_matches = target.account() == function.account();
@@ -505,8 +505,7 @@ fn unresolved_reference_matches(
                 .split_once(':')
                 .is_some_and(|(name, _)| name == target.value());
     decision::unresolved_reference_may_match(
-        account_matches,
-        region_matches,
+        account_matches && region_matches,
         decision::is_lambda_invocation_kind(function.kind()),
         kind_matches,
         id_matches,
@@ -516,14 +515,14 @@ fn unresolved_reference_matches(
 
 fn trigger_target_state(
     edge: &ReferenceOutcome<'_>,
-    endpoint: crate::snapshot::s05::Endpoint<'_>,
+    endpoint: &crate::snapshot::s05::Endpoint<'_>,
 ) -> (bool, bool) {
     match edge.claimed_resolution() {
-        Resolution::Resolved(target) if *target == endpoint => (
+        Resolution::Resolved(target) if target == endpoint => (
             edge.resolution() == ResolutionStatus::VerifiedResolved,
             edge.resolution() != ResolutionStatus::VerifiedResolved,
         ),
-        Resolution::Ambiguous(candidates) if candidates.contains(&endpoint) => (false, true),
+        Resolution::Ambiguous(candidates) if candidates.contains(endpoint) => (false, true),
         Resolution::Unresolved if unresolved_reference_matches(edge, endpoint) => (false, true),
         Resolution::Resolved(_) | Resolution::Ambiguous(_) | Resolution::Unresolved => {
             (false, false)

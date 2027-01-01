@@ -703,14 +703,12 @@ pub enum NetworkEvidenceFields {
 
 #[cfg(not(any(inventory_verus, flux)))]
 impl<'a> NetworkObservation<'a> {
-    pub fn from_inventory(
+    fn inventory_interval(
         id: PolicyId,
-        resource: &'a StoredResource,
+        resource: &StoredResource,
         snapshot: &SnapshotManifest<'_, '_>,
-        fields: NetworkEvidenceFields,
-        options: NetworkAssessmentOptions<'a>,
-    ) -> Result<Self, EvidenceError> {
-        let spec = policy_spec(id);
+        options: &NetworkAssessmentOptions<'_>,
+    ) -> Result<Interval, EvidenceError> {
         let expected_kind = match id {
             PolicyId::UnassociatedIpamAllocationCost => "AWS::EC2::IPAMAllocation",
             PolicyId::OrphanedInterfaceEndpoint => "AWS::EC2::VPCEndpoint",
@@ -743,6 +741,14 @@ impl<'a> NetworkObservation<'a> {
                 return Err(EvidenceError::PriceIntervalNotCovered);
             }
         }
+        Ok(interval)
+    }
+
+    fn inventory_signal(
+        id: PolicyId,
+        resource: &'a StoredResource,
+        fields: NetworkEvidenceFields,
+    ) -> Result<(Signal<'a>, Option<ProvenQuantity<'a>>), EvidenceError> {
         let (signal, quantity) = match (id, fields) {
             (
                 PolicyId::UnassociatedIpamAllocationCost,
@@ -766,6 +772,19 @@ impl<'a> NetworkObservation<'a> {
             }
             _ => return Err(EvidenceError::FieldPolicyMismatch),
         };
+        Ok((signal, quantity))
+    }
+
+    pub fn from_inventory(
+        id: PolicyId,
+        resource: &'a StoredResource,
+        snapshot: &SnapshotManifest<'_, '_>,
+        fields: NetworkEvidenceFields,
+        options: NetworkAssessmentOptions<'a>,
+    ) -> Result<Self, EvidenceError> {
+        let spec = policy_spec(id);
+        let interval = Self::inventory_interval(id, resource, snapshot, &options)?;
+        let (signal, quantity) = Self::inventory_signal(id, resource, fields)?;
         if options
             .prices
             .eni_hourly
@@ -790,7 +809,11 @@ impl<'a> NetworkObservation<'a> {
             interval: Some(interval),
             inventory_scope: options.inventory_scope.map(|scope| match scope {
                 inventory_core::inventory::ScopeOutcome::Complete => InventoryScope::Complete,
-                _ => InventoryScope::Incomplete,
+                inventory_core::inventory::ScopeOutcome::Partial
+                | inventory_core::inventory::ScopeOutcome::Inaccessible
+                | inventory_core::inventory::ScopeOutcome::Unsupported
+                | inventory_core::inventory::ScopeOutcome::Failed
+                | inventory_core::inventory::ScopeOutcome::Unobserved => InventoryScope::Incomplete,
             }),
             endpoint_scope: options.endpoint_scope,
             signal: Some(signal),

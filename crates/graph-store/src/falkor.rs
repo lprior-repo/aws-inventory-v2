@@ -70,7 +70,7 @@ impl FalkorDb {
         let tags = crate::tags::TagRead::new(key, tag_limit)?;
         let mut session = self.read_session().await?;
         let neighborhood =
-            traversal::read_in_session::<true>(&mut session, key, limits, Direction::Both).await?;
+            traversal::read_in_session::<true>(&mut session, key, &limits, Direction::Both).await?;
         Ok((neighborhood, tags.execute(&mut session).await?))
     }
 
@@ -144,7 +144,7 @@ impl FalkorDb {
     async fn neighborhood(
         &self,
         key: &NodeKey,
-        limits: GraphLimits,
+        limits: &GraphLimits,
         direction: Direction,
     ) -> Result<GraphNeighborhood, GraphError> {
         tokio::time::timeout(
@@ -263,7 +263,7 @@ impl GraphBackend for FalkorDb {
         key: &NodeKey,
         limits: GraphLimits,
     ) -> Result<GraphNeighborhood, GraphError> {
-        self.neighborhood(key, limits, Direction::Both).await
+        self.neighborhood(key, &limits, Direction::Both).await
     }
 
     async fn path(
@@ -284,7 +284,7 @@ impl GraphBackend for FalkorDb {
         key: &NodeKey,
         limits: GraphLimits,
     ) -> Result<GraphNeighborhood, GraphError> {
-        self.neighborhood(key, limits, Direction::Incoming).await
+        self.neighborhood(key, &limits, Direction::Incoming).await
     }
 
     async fn node_keys(

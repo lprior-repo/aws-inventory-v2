@@ -261,7 +261,7 @@ macro_rules! checked_rows {
                     }
                     let $previous_key = $project($previous);
                     let $next_key = $project($next);
-                    let $order = compare_identity($previous_key, $next_key);
+                    let $order = compare_identity(&$previous_key, &$next_key);
                     $($node_step)*
                     match $order {
                         IdentityOrder::Equal => {

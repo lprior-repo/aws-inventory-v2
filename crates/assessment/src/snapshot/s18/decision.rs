@@ -16,11 +16,11 @@ pub(super) enum ResolutionDecision {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(matches => ensures
-    matches == super::identity::same_identity_spec(target, candidate),
+    matches == super::identity::same_identity_spec(*target, *candidate),
 ))]
 pub(super) fn identity_matches(
-    target: super::identity::IdentityKey<'_>,
-    candidate: super::identity::IdentityKey<'_>,
+    target: &super::identity::IdentityKey<'_>,
+    candidate: &super::identity::IdentityKey<'_>,
 ) -> bool {
     super::identity::same_identity(target, candidate)
 }

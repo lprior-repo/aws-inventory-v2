@@ -140,8 +140,8 @@ impl<'a> Writer<'a, '_> {
                 self.prefix.truncate(mark);
                 written
             }
-            ShapeKind::List(list) => self.list(slot, list, target, value, deeper),
-            ShapeKind::Map(map) => self.map(slot, map, target, value, deeper),
+            ShapeKind::List(list) => self.list(slot, list, (target, value), deeper),
+            ShapeKind::Map(map) => self.map(slot, map, (target, value), deeper),
             ShapeKind::Blob
             | ShapeKind::Boolean
             | ShapeKind::String
@@ -172,8 +172,7 @@ impl<'a> Writer<'a, '_> {
         &mut self,
         slot: &Slot<'_>,
         list: &ListIr,
-        target: &ShapeIr,
-        value: &Value,
+        (target, value): (&ShapeIr, &Value),
         depth: usize,
     ) -> Result<(), EncodeError> {
         let items = super::list(target, value)?;
@@ -204,8 +203,7 @@ impl<'a> Writer<'a, '_> {
         &mut self,
         slot: &Slot<'_>,
         map: &MapIr,
-        target: &ShapeIr,
-        value: &Value,
+        (target, value): (&ShapeIr, &Value),
         depth: usize,
     ) -> Result<(), EncodeError> {
         let flat = self.ec2 || slot.flattened;

@@ -1,6 +1,6 @@
 service_policy! { "cloudwatchomni";
     calls plans [
-        ("GetIntelligenceConfiguration", key_query_cursor("$", &["accountId"], Paginator::None, &["accountId"], None, None)?),
+        ("GetIntelligenceConfiguration", key_query_cursor("$", &["accountId"], Paginator::None, &["accountId"], None, &None)?),
         arn_listing("ListAccessGrants", "items", "grantArn", "nextToken")?,
         arn_listing("ListDomains", "items", "domainArn", "nextToken")?,
         arn_listing("ListIntegrations", "items", "integrationArn", "nextToken")?,
@@ -15,7 +15,7 @@ service_policy! { "cloudwatchomni";
         ("ListAnomalies", deferred("Anomaly observations lack a reviewed stable identity and bounded discovery contract.")),
         ("ListExperimentRuns", deferred("Experiment runs lack a reviewed stable identity and safe parent enumeration.")),
         ("ListExperiments", deferred("Experiment summaries lack a reviewed stable identity and inventory scope.")),
-        ("ListLookups", arn_query("items", "arn", NEXT_TOKEN, &["name"])?),
+        ("ListLookups", arn_query("items", "arn", &NEXT_TOKEN, &["name"])?),
         ("ListObservations", deferred("Observations lack a reviewed stable identity and bounded discovery contract.")),
         ("ListOmniSlos", deferred("Requires spaceId; no reviewed space-scoped enumeration or stable SLO identity is available.")),
     ]

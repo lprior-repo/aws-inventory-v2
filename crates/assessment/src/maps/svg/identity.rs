@@ -65,13 +65,13 @@ pub(crate) fn edge_identity_id(route: &SceneRoute<'_, '_>) -> Result<String, Ren
         match edge.claimed_resolution() {
             Resolution::Resolved(endpoint) => {
                 update_u8(hash, 1);
-                update_endpoint(hash, *endpoint)?;
+                update_endpoint(hash, endpoint)?;
             }
             Resolution::Ambiguous(candidates) => {
                 update_u8(hash, 2);
                 update_length(hash, candidates.len())?;
                 for endpoint in candidates.iter() {
-                    update_endpoint(hash, *endpoint)?;
+                    update_endpoint(hash, endpoint)?;
                 }
             }
             Resolution::Unresolved => update_u8(hash, 3),
@@ -100,7 +100,7 @@ fn update_text(hash: &mut Sha256, value: &str) -> Result<(), RenderError> {
     update_bytes(hash, value.as_bytes())
 }
 
-fn update_endpoint(hash: &mut Sha256, endpoint: Endpoint<'_>) -> Result<(), RenderError> {
+fn update_endpoint(hash: &mut Sha256, endpoint: &Endpoint<'_>) -> Result<(), RenderError> {
     for part in [
         endpoint.account(),
         endpoint.region(),
