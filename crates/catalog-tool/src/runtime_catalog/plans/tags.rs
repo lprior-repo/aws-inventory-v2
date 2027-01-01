@@ -22,7 +22,7 @@ pub(super) fn compile(
         resolve(service, item, path_str)?
     };
     let path_iter = Value::List(fields.into_iter().map(field_value).collect());
-    let shape = shape(service, target)?;
+    let shape = model_path::resolve_shape(service, target, "tags shape")?;
     match shape.kind()? {
         "list" => list(service, shape, path_iter).map(Some),
         "map" => {
@@ -41,7 +41,7 @@ fn resolve(
 ) -> Result<(Vec<FieldId>, Target), RuntimeCatalogCompileError> {
     let (fields, terminal) = model_path::resolve(service, target, path)?;
     fields.iter().try_fold(target, |item_target, id| {
-        let parent = shape(service, item_target)?;
+        let parent = model_path::resolve_shape(service, item_target, "tags shape")?;
         if parent.kind()? != "structure" {
             return Err(RuntimeCatalogCompileError::path(path));
         }
@@ -65,10 +65,11 @@ fn list(
     tags: Shape<'_>,
     path: Value,
 ) -> Result<Value, RuntimeCatalogCompileError> {
-    let element = shape(
+    let element = model_path::resolve_shape(
         service,
         tags.element()?
             .ok_or_else(|| RuntimeCatalogCompileError::path("tags list element"))?,
+        "tags shape",
     )?;
     if element.kind()? != "structure" {
         return Err(RuntimeCatalogCompileError::path("tags list element"));
@@ -109,18 +110,6 @@ fn string(service: Service<'_>, target: Option<Target>) -> Result<(), RuntimeCat
         service,
         target.ok_or_else(|| RuntimeCatalogCompileError::path("tags string target"))?,
     )
-}
-
-fn shape<'a>(
-    service: Service<'a>,
-    target: Target,
-) -> Result<Shape<'a>, RuntimeCatalogCompileError> {
-    match target {
-        Target::Shape(index) => service
-            .shape(index)?
-            .ok_or_else(|| RuntimeCatalogCompileError::path("tags shape")),
-        _ => Err(RuntimeCatalogCompileError::path("tags shape")),
-    }
 }
 
 fn field_value(field: FieldId) -> Value {

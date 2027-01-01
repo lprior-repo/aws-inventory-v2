@@ -89,16 +89,11 @@ fn contextual_error(
     path: &str,
     error: RuntimeCatalogCompileError,
 ) -> RuntimeCatalogCompileError {
-    match error {
-        RuntimeCatalogCompileError::Capability | RuntimeCatalogCompileError::Path { .. } => {
-            RuntimeCatalogCompileError::KindContext {
-                kind: kind.to_owned(),
-                path: path.to_owned(),
-                reason: "path does not end in a string",
-            }
-        }
-        matched_error => matched_error,
-    }
+    error.with_path_context(|_| RuntimeCatalogCompileError::KindContext {
+        kind: kind.to_owned(),
+        path: path.to_owned(),
+        reason: "path does not end in a string",
+    })
 }
 
 fn missing_source(

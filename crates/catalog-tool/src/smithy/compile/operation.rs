@@ -47,7 +47,9 @@ fn append_metadata(
     indexes: &BTreeMap<&str, usize>,
     fields: &mut Vec<(CatalogKey, Value)>,
 ) -> Result<(), CompileError> {
-    let input = operation_input(shape)?;
+    let ShapeKind::Operation { input, .. } = &shape.kind else {
+        return Err(CompileError::Kind);
+    };
     http_fields(shape, fields)?;
     endpoint(shape, fields)?;
     paginator(shape, input, model, fields)?;
@@ -58,13 +60,6 @@ fn append_metadata(
     }
     request_compression(shape, fields)?;
     media_type(shape, fields)
-}
-
-fn operation_input(shape: &Shape) -> Result<&Option<Target>, CompileError> {
-    match &shape.kind {
-        ShapeKind::Operation { input, .. } => Ok(input),
-        _ => Err(CompileError::Kind),
-    }
 }
 
 fn http_fields(shape: &Shape, out: &mut Vec<(CatalogKey, Value)>) -> Result<(), CompileError> {

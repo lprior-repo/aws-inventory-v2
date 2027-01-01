@@ -11,30 +11,28 @@ const MAX_VALUES: usize = 65_536;
 
 pub(super) fn field(shape: &Shape) -> Result<Option<(CatalogKey, Value)>, CompileError> {
     let mut bytes = 0usize;
-    let values = match &shape.kind {
-        ShapeKind::Enum { members } | ShapeKind::IntEnum { members } => {
-            if members.len() > MAX_VALUES {
-                return Err(invalid());
-            }
-            let integer = matches!(&shape.kind, ShapeKind::IntEnum { .. });
-            members
-                .iter()
-                .map(
-                    |(name, member)| match (member.traits.get("smithy.api#enumValue"), integer) {
-                        (Some(value), _) => modern(value, integer, &mut bytes),
-                        (None, false) => text(name, &mut bytes),
-                        (None, true) => Err(invalid()),
-                    },
-                )
-                .collect::<Result<Vec<_>, _>>()?
+    let values = if let ShapeKind::Enum { members } | ShapeKind::IntEnum { members } = &shape.kind {
+        if members.len() > MAX_VALUES {
+            return Err(invalid());
         }
-        ShapeKind::String => {
-            let Some(values) = shape.traits.get("smithy.api#enum") else {
-                return Ok(Some((CatalogKey::EnumValues, Value::Null)));
-            };
-            legacy(values, &mut bytes)?
-        }
-        _ => return Ok(None),
+        let integer = matches!(&shape.kind, ShapeKind::IntEnum { .. });
+        members
+            .iter()
+            .map(
+                |(name, member)| match (member.traits.get("smithy.api#enumValue"), integer) {
+                    (Some(value), _) => modern(value, integer, &mut bytes),
+                    (None, false) => text(name, &mut bytes),
+                    (None, true) => Err(invalid()),
+                },
+            )
+            .collect::<Result<Vec<_>, _>>()?
+    } else if matches!(shape.kind, ShapeKind::String) {
+        let Some(values) = shape.traits.get("smithy.api#enum") else {
+            return Ok(Some((CatalogKey::EnumValues, Value::Null)));
+        };
+        legacy(values, &mut bytes)?
+    } else {
+        return Ok(None);
     };
     Ok(Some((CatalogKey::EnumValues, Value::List(values))))
 }
@@ -43,16 +41,14 @@ fn modern(
     integer: bool,
     bytes: &mut usize,
 ) -> Result<Value, CompileError> {
-    match value {
-        serde_json::Value::String(string_value) if !integer => text(string_value, bytes),
-        serde_json::Value::Number(number_value) if integer => Ok(Value::Int(
-            number_value
-                .as_i64()
-                .filter(|item_value| i32::try_from(*item_value).is_ok())
-                .ok_or_else(invalid)?,
-        )),
-        _ => Err(invalid()),
+    if !integer {
+        return text(value.as_str().ok_or_else(invalid)?, bytes);
     }
+    value
+        .as_i64()
+        .filter(|item_value| i32::try_from(*item_value).is_ok())
+        .map(Value::Int)
+        .ok_or_else(invalid)
 }
 fn legacy(values: &serde_json::Value, bytes: &mut usize) -> Result<Vec<Value>, CompileError> {
     let inner_values = values

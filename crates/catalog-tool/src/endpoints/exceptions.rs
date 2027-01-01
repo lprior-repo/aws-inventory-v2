@@ -390,6 +390,8 @@ fn unconfirmed(endpoint: DerivedEndpoint, matches: usize, exceptions: usize) -> 
             matches,
             exceptions,
         },
-        other => other,
+        DerivedEndpoint::NeedsOverlay { .. }
+        | DerivedEndpoint::NeedsOverlayRouting { .. }
+        | DerivedEndpoint::Unsupported { .. } => endpoint,
     }
 }

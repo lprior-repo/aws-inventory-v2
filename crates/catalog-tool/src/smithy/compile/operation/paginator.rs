@@ -102,9 +102,8 @@ fn range_member<'a>(
     part: &str,
     terminal: bool,
 ) -> Result<(Option<i64>, Option<&'a Shape>), CompileError> {
-    let members = match &shape.kind {
-        ShapeKind::Structure { members } => members,
-        _ => return Err(page_size_error()),
+    let ShapeKind::Structure { members } = &shape.kind else {
+        return Err(page_size_error());
     };
     let member = members.get(part).ok_or_else(page_size_error)?;
     let member_max = range_max_trait(&member.traits)?;

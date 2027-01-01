@@ -79,16 +79,14 @@ fn contextual_plan(
     context: &PlanContext<'_, '_>,
 ) -> Result<Value, RuntimeCatalogCompileError> {
     plan(review, callable, context).map_err(|error| {
-        let path = match error {
-            RuntimeCatalogCompileError::Capability => context_path(callable.plan()),
-            RuntimeCatalogCompileError::Path { path } => path,
-            matched_error => return matched_error,
-        };
-        RuntimeCatalogCompileError::CapabilityContext {
+        error.with_path_context(|path| RuntimeCatalogCompileError::CapabilityContext {
             service: callable.service().to_owned(),
             operation: callable.operation().to_owned(),
-            path,
-        }
+            path: match path {
+                Some(path) => path,
+                None => context_path(callable.plan()),
+            },
+        })
     })
 }
 
