@@ -49,13 +49,10 @@ impl ResourceEmissions {
                             }),
                     )
                     .collect::<BTreeSet<_>>();
-                candidates.into_iter().try_for_each(|kind| {
-                    if kinds.insert(kind) {
-                        Ok(())
-                    } else {
-                        Err(RuntimeCatalogError::Capability)
-                    }
-                })
+                if candidates.into_iter().any(|kind| !kinds.insert(kind)) {
+                    return Err(RuntimeCatalogError::Capability);
+                }
+                Ok(())
             })?;
         Ok(Self {
             primary,

@@ -162,19 +162,21 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
         output: &mut Vec<UnresolvedReference>,
         limit: usize,
     ) -> Result<(), SweepError> {
-        if let ValueRef::List(values) = value {
-            if !relation.components.is_empty() {
-                return Err(SweepError::Operation(
-                    "compound relationship requires scalar source terms",
-                ));
+        let ValueRef::List(values) = value else {
+            if let Some(text) = text(value, relation.source)? {
+                self.push(relation, &text, output, limit)?;
             }
-            for current_value in values.iter()? {
-                if let Some(text) = text(current_value?, relation.source)? {
-                    self.push(relation, &text, output, limit)?;
-                }
+            return Ok(());
+        };
+        if !relation.components.is_empty() {
+            return Err(SweepError::Operation(
+                "compound relationship requires scalar source terms",
+            ));
+        }
+        for current_value in values.iter()? {
+            if let Some(text) = text(current_value?, relation.source)? {
+                self.push(relation, &text, output, limit)?;
             }
-        } else if let Some(text) = text(value, relation.source)? {
-            self.push(relation, &text, output, limit)?;
         }
         Ok(())
     }

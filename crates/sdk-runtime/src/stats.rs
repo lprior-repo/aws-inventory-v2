@@ -394,39 +394,7 @@ impl SharedStatistics {
             Ok(telemetry) => telemetry,
             Err(poisoned) => poisoned.into_inner(),
         };
-        let totals = self
-            .0
-            .primary_socket
-            .get()
-            .into_iter()
-            .chain(telemetry.values())
-            .fold(SocketSnapshot::default(), |mut totals, socket| {
-                let current = socket.snapshot();
-                totals.opened = totals.opened.saturating_add(current.opened);
-                totals.closed = totals.closed.saturating_add(current.closed);
-                totals.bytes_read = totals.bytes_read.saturating_add(current.bytes_read);
-                totals.bytes_written = totals.bytes_written.saturating_add(current.bytes_written);
-                totals.timeouts = totals.timeouts.saturating_add(current.timeouts);
-                totals.dns_deadlines = totals.dns_deadlines.saturating_add(current.dns_deadlines);
-                totals.tcp_deadlines = totals.tcp_deadlines.saturating_add(current.tcp_deadlines);
-                totals.tls_deadlines = totals.tls_deadlines.saturating_add(current.tls_deadlines);
-                totals.evictions = totals.evictions.saturating_add(current.evictions);
-                totals.admission_wait_ns = totals
-                    .admission_wait_ns
-                    .saturating_add(current.admission_wait_ns);
-                totals.handshake_p99_ns = totals.handshake_p99_ns.max(current.handshake_p99_ns);
-                totals.handshake_max_ns = totals.handshake_max_ns.max(current.handshake_max_ns);
-                totals.idle_gaps = totals.idle_gaps.saturating_add(current.idle_gaps);
-                totals.idle_gap_p99_ns = totals.idle_gap_p99_ns.max(current.idle_gap_p99_ns);
-                totals.idle_gap_max_ns = totals.idle_gap_max_ns.max(current.idle_gap_max_ns);
-                totals.idle_gaps_over_timeout = totals
-                    .idle_gaps_over_timeout
-                    .saturating_add(current.idle_gaps_over_timeout);
-                totals.idle_gap_reconnects = totals
-                    .idle_gap_reconnects
-                    .saturating_add(current.idle_gap_reconnects);
-                totals
-            });
+        let totals = self.socket_totals(&telemetry);
         let endpoint_phase_histograms = self.endpoint_phase_histograms();
         Statistics {
             requests_sent: self.0.requests_sent.load(Ordering::Relaxed),
@@ -472,6 +440,41 @@ impl SharedStatistics {
 }
 
 impl SharedStatistics {
+    fn socket_totals(&self, telemetry: &HashMap<usize, Arc<SocketTelemetry>>) -> SocketSnapshot {
+        self.0
+            .primary_socket
+            .get()
+            .into_iter()
+            .chain(telemetry.values())
+            .fold(SocketSnapshot::default(), |mut totals, socket| {
+                let current = socket.snapshot();
+                totals.opened = totals.opened.saturating_add(current.opened);
+                totals.closed = totals.closed.saturating_add(current.closed);
+                totals.bytes_read = totals.bytes_read.saturating_add(current.bytes_read);
+                totals.bytes_written = totals.bytes_written.saturating_add(current.bytes_written);
+                totals.timeouts = totals.timeouts.saturating_add(current.timeouts);
+                totals.dns_deadlines = totals.dns_deadlines.saturating_add(current.dns_deadlines);
+                totals.tcp_deadlines = totals.tcp_deadlines.saturating_add(current.tcp_deadlines);
+                totals.tls_deadlines = totals.tls_deadlines.saturating_add(current.tls_deadlines);
+                totals.evictions = totals.evictions.saturating_add(current.evictions);
+                totals.admission_wait_ns = totals
+                    .admission_wait_ns
+                    .saturating_add(current.admission_wait_ns);
+                totals.handshake_p99_ns = totals.handshake_p99_ns.max(current.handshake_p99_ns);
+                totals.handshake_max_ns = totals.handshake_max_ns.max(current.handshake_max_ns);
+                totals.idle_gaps = totals.idle_gaps.saturating_add(current.idle_gaps);
+                totals.idle_gap_p99_ns = totals.idle_gap_p99_ns.max(current.idle_gap_p99_ns);
+                totals.idle_gap_max_ns = totals.idle_gap_max_ns.max(current.idle_gap_max_ns);
+                totals.idle_gaps_over_timeout = totals
+                    .idle_gaps_over_timeout
+                    .saturating_add(current.idle_gaps_over_timeout);
+                totals.idle_gap_reconnects = totals
+                    .idle_gap_reconnects
+                    .saturating_add(current.idle_gap_reconnects);
+                totals
+            })
+    }
+
     fn endpoint_phase_histograms(&self) -> Vec<EndpointPhaseHistogram> {
         let endpoint_phases = match self.0.endpoint_phases.lock() {
             Ok(endpoint_phases) => endpoint_phases,
@@ -482,27 +485,7 @@ impl SharedStatistics {
             .0
             .iter()
             .for_each(|((service, region), totals)| {
-                [
-                    ("dns", &totals.dns),
-                    ("tcp", &totals.tcp),
-                    ("tls", &totals.tls),
-                ]
-                .into_iter()
-                .for_each(|(phase, histogram)| {
-                    let summary = histogram.summary();
-                    if summary.samples != 0 {
-                        summaries.push(EndpointPhaseHistogram {
-                            service: service.to_string().into_boxed_str(),
-                            region: region.to_string().into_boxed_str(),
-                            phase: phase.to_owned(),
-                            samples: summary.samples,
-                            p50_ns: summary.p50_ns,
-                            p99_ns: summary.p99_ns,
-                            max_ns: summary.max_ns,
-                            buckets: histogram.bucket_counts(),
-                        });
-                    }
-                });
+                append_phase_histograms(&mut summaries, service, region, totals);
             });
         summaries.sort_unstable_by(|left, right| {
             left.service
@@ -512,6 +495,35 @@ impl SharedStatistics {
         });
         summaries
     }
+}
+
+fn append_phase_histograms(
+    summaries: &mut Vec<EndpointPhaseHistogram>,
+    service: &str,
+    region: &str,
+    totals: &EndpointPhaseTotals,
+) {
+    [
+        ("dns", &totals.dns),
+        ("tcp", &totals.tcp),
+        ("tls", &totals.tls),
+    ]
+    .into_iter()
+    .for_each(|(phase, histogram)| {
+        let summary = histogram.summary();
+        if summary.samples != 0 {
+            summaries.push(EndpointPhaseHistogram {
+                service: service.to_string().into_boxed_str(),
+                region: region.to_string().into_boxed_str(),
+                phase: phase.to_owned(),
+                samples: summary.samples,
+                p50_ns: summary.p50_ns,
+                p99_ns: summary.p99_ns,
+                max_ns: summary.max_ns,
+                buckets: histogram.bucket_counts(),
+            });
+        }
+    });
 }
 
 fn rate_per_million(count: u64, total: u64) -> u64 {
@@ -614,6 +626,53 @@ mod tests {
         Ok(())
     }
 
+    fn expected_phase_histograms() -> Vec<EndpointPhaseHistogram> {
+        vec![
+            EndpointPhaseHistogram {
+                service: "dynamodb".into(),
+                region: "us-east-1".into(),
+                phase: "dns".into(),
+                samples: 1,
+                p50_ns: 3,
+                p99_ns: 3,
+                max_ns: 2,
+                buckets: {
+                    let mut buckets = [0; 64];
+                    buckets[1] = 1;
+                    buckets
+                },
+            },
+            EndpointPhaseHistogram {
+                service: "dynamodb".into(),
+                region: "us-east-1".into(),
+                phase: "tcp".into(),
+                samples: 1,
+                p50_ns: 7,
+                p99_ns: 7,
+                max_ns: 4,
+                buckets: {
+                    let mut buckets = [0; 64];
+                    buckets[2] = 1;
+                    buckets
+                },
+            },
+            EndpointPhaseHistogram {
+                service: "dynamodb".into(),
+                region: "us-east-1".into(),
+                phase: "tls".into(),
+                samples: 1,
+                p50_ns: 15,
+                p99_ns: 15,
+                max_ns: 8,
+                buckets: {
+                    let mut buckets = [0; 64];
+                    buckets[3] = 1;
+                    buckets
+                },
+            },
+        ]
+    }
+
     #[test]
     fn transport_statistics_preserve_connection_and_host_counts() -> TestResult {
         let statistics = SharedStatistics::default();
@@ -666,50 +725,7 @@ mod tests {
                 tcp_max_ns: 4,
                 tls_p99_ns: 15,
                 tls_max_ns: 8,
-                endpoint_phase_histograms: vec![
-                    EndpointPhaseHistogram {
-                        service: "dynamodb".into(),
-                        region: "us-east-1".into(),
-                        phase: "dns".into(),
-                        samples: 1,
-                        p50_ns: 3,
-                        p99_ns: 3,
-                        max_ns: 2,
-                        buckets: {
-                            let mut buckets = [0; 64];
-                            buckets[1] = 1;
-                            buckets
-                        },
-                    },
-                    EndpointPhaseHistogram {
-                        service: "dynamodb".into(),
-                        region: "us-east-1".into(),
-                        phase: "tcp".into(),
-                        samples: 1,
-                        p50_ns: 7,
-                        p99_ns: 7,
-                        max_ns: 4,
-                        buckets: {
-                            let mut buckets = [0; 64];
-                            buckets[2] = 1;
-                            buckets
-                        },
-                    },
-                    EndpointPhaseHistogram {
-                        service: "dynamodb".into(),
-                        region: "us-east-1".into(),
-                        phase: "tls".into(),
-                        samples: 1,
-                        p50_ns: 15,
-                        p99_ns: 15,
-                        max_ns: 8,
-                        buckets: {
-                            let mut buckets = [0; 64];
-                            buckets[3] = 1;
-                            buckets
-                        },
-                    },
-                ],
+                endpoint_phase_histograms: expected_phase_histograms(),
                 http2_requests: 2,
                 hosts: 3,
                 ..Statistics::default()

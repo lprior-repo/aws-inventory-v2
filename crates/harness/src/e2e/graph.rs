@@ -215,6 +215,24 @@ mod tests {
         .map_err(HarnessError::from)
     }
 
+    async fn reject_auth(listener: &tokio::net::TcpListener, auth: &str) -> std::io::Result<usize> {
+        let (mut stream, _) = listener.accept().await?;
+        let mut first = [0; 18];
+        stream.read_exact(&mut first).await?;
+        if first.as_slice() == FLUSHALL {
+            stream.write_all(&REDIS_OK).await?;
+            return Ok(first.len());
+        }
+        let mut rest = vec![0; auth.len().saturating_sub(first.len())];
+        stream.read_exact(&mut rest).await?;
+        assert_eq!(
+            [first.as_slice(), rest.as_slice()].concat(),
+            auth.as_bytes()
+        );
+        stream.write_all(b"-ERR ").await?;
+        stream.read_to_end(&mut Vec::new()).await
+    }
+
     #[tokio::test]
     async fn given_replacement_graph_when_authentication_fails_then_no_mutation_is_sent()
     -> TestResult {
@@ -222,23 +240,7 @@ mod tests {
         let address = listener.local_addr()?;
         let auth = auth_request(&instance_password()?);
         let child = live_child()?;
-        let server = async {
-            let (mut stream, _) = listener.accept().await?;
-            let mut first = [0; 18];
-            stream.read_exact(&mut first).await?;
-            if first.as_slice() == FLUSHALL {
-                stream.write_all(&REDIS_OK).await?;
-                return Ok::<_, std::io::Error>(first.len());
-            }
-            let mut rest = vec![0; auth.len().saturating_sub(first.len())];
-            stream.read_exact(&mut rest).await?;
-            assert_eq!(
-                [first.as_slice(), rest.as_slice()].concat(),
-                auth.as_bytes()
-            );
-            stream.write_all(b"-ERR ").await?;
-            stream.read_to_end(&mut Vec::new()).await
-        };
+        let server = reject_auth(&listener, &auth);
 
         let (reset, received) = tokio::time::timeout(Duration::from_secs(10), async {
             tokio::join!(clear_graph(address, &auth, &child), server)
@@ -294,19 +296,19 @@ mod tests {
             .stdin
             .take()
             .ok_or("missing child stdin")?;
+        let wait_for_exit = move || {
+            rustix::process::waitid(
+                WaitId::Pid(pid),
+                WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
+            )
+            .map(|status| status.and_then(|exit| exit.exit_status()))
+        };
         let server = async {
             let (mut stream, _) = listener.accept().await?;
             let mut received = vec![0; auth.len()];
             stream.read_exact(&mut received).await?;
             drop(input);
-            let status = tokio::task::spawn_blocking(move || {
-                rustix::process::waitid(
-                    WaitId::Pid(pid),
-                    WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
-                )
-                .map(|status| status.and_then(|exit| exit.exit_status()))
-            })
-            .await??;
+            let status = tokio::task::spawn_blocking(wait_for_exit).await??;
             assert_eq!(status, Some(0));
             stream.write_all(&REDIS_OK).await?;
             Ok::<_, Box<dyn std::error::Error>>(stream.read_to_end(&mut Vec::new()).await?)

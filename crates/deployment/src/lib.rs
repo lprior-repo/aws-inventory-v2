@@ -85,13 +85,20 @@ pub fn classify(
     match rule(stored.kind) {
         None => Ok(Deployment::Unclassified),
         Some(Rule::Always(Deployment::Excluded)) => Ok(Deployment::Excluded),
-        Some(rule) => decide(
-            MapRef::from_bytes(stored.record)?,
-            rule,
-            catalog,
-            stored,
-            evidence,
-        ),
+        Some(rule) => {
+            let root = MapRef::from_bytes(stored.record)?;
+            if matches!(
+                stored.kind,
+                "AWS::IAM::Role"
+                    | "AWS::IAM::User"
+                    | "AWS::IAM::ManagedPolicy"
+                    | "AWS::IAM::InstanceProfile"
+            ) && !identity::consistent(stored, root, catalog)?
+            {
+                return Ok(Deployment::Unclassified);
+            }
+            decide(root, rule, catalog, stored, evidence)
+        }
     }
 }
 
@@ -103,16 +110,6 @@ fn decide(
     evidence: &Evidence,
 ) -> Result<Deployment, ClassifyError> {
     let account = stored.account;
-    if matches!(
-        stored.kind,
-        "AWS::IAM::Role"
-            | "AWS::IAM::User"
-            | "AWS::IAM::ManagedPolicy"
-            | "AWS::IAM::InstanceProfile"
-    ) && !identity::consistent(stored, root, catalog)?
-    {
-        return Ok(Deployment::Unclassified);
-    }
     let scope = evidence.scope(stored);
     Ok(match rule {
         Rule::Always(deployment) => deployment,
@@ -148,35 +145,12 @@ fn decide(
             terminal,
             owner_path,
         } => {
-            if let Some(present_owner_path) = owner_path {
-                match text(root, present_owner_path, catalog)? {
-                    Some(owner)
-                        if AccountId::parse(owner).is_ok() && AccountId::parse(account).is_ok() =>
-                    {
-                        if owner != account {
-                            return Ok(Deployment::Excluded);
-                        }
-                    }
-                    _ => return Ok(Deployment::Unclassified),
-                }
+            if let Some(path) = owner_path
+                && let Some(decision) = lifecycle_owner(text(root, path, catalog)?, account)
+            {
+                return Ok(decision);
             }
-            match text(root, path, catalog)? {
-                Some(value)
-                    if present
-                        .iter()
-                        .any(|state| state.eq_ignore_ascii_case(value)) =>
-                {
-                    Deployment::Deployed
-                }
-                Some(value)
-                    if terminal
-                        .iter()
-                        .any(|state| state.eq_ignore_ascii_case(value)) =>
-                {
-                    Deployment::Excluded
-                }
-                _ => Deployment::Unclassified,
-            }
+            lifecycle_state(text(root, path, catalog)?, present, terminal)
         }
         Rule::DhcpOptions => dhcp_options(root, catalog, stored.region)?,
         Rule::Present {
@@ -188,30 +162,74 @@ fn decide(
             Some(_) => present,
         },
         Rule::OrganizationAccount => organization_account(root, catalog, stored)?,
-        Rule::LambdaAlias => match (
+        Rule::LambdaAlias => lambda_alias(root, catalog, stored)?,
+        Rule::EngineGroup { engine, name } => engine_group(root, catalog, engine, name)?,
+        Rule::Role => role(root, catalog)?,
+        Rule::RolePolicy => evidence::role_policy(root, stored.id, catalog, scope)?,
+        Rule::KmsKey => evidence::kms_key(root, catalog, scope)?,
+    })
+}
+
+fn lifecycle_owner(owner: Option<&str>, account: &str) -> Option<Deployment> {
+    let Some(owner) = owner else {
+        return Some(Deployment::Unclassified);
+    };
+    if AccountId::parse(owner).is_err() || AccountId::parse(account).is_err() {
+        return Some(Deployment::Unclassified);
+    }
+    (owner != account).then_some(Deployment::Excluded)
+}
+
+fn lifecycle_state(state: Option<&str>, present: &[&str], terminal: &[&str]) -> Deployment {
+    match state {
+        Some(value)
+            if present
+                .iter()
+                .any(|state| state.eq_ignore_ascii_case(value)) =>
+        {
+            Deployment::Deployed
+        }
+        Some(value)
+            if terminal
+                .iter()
+                .any(|state| state.eq_ignore_ascii_case(value)) =>
+        {
+            Deployment::Excluded
+        }
+        _ => Deployment::Unclassified,
+    }
+}
+
+fn lambda_alias(
+    root: MapRef<'_>,
+    catalog: Catalog<'_>,
+    stored: Stored<'_>,
+) -> Result<Deployment, ClassifyError> {
+    Ok(
+        match (
             text(root, &["AliasArn"], catalog)?,
             text(root, &["Name"], catalog)?,
         ) {
             (Some(arn), Some(name))
                 if arn == stored.id
-                    && lambda_alias_parent(arn, name, account, stored.region).is_some() =>
+                    && lambda_alias_parent(arn, name, stored.account, stored.region).is_some() =>
             {
                 Deployment::Deployed
             }
             _ => Deployment::Unclassified,
         },
-        Rule::EngineGroup { engine, name } => engine_group(root, catalog, engine, name)?,
-        Rule::Role => {
-            let name = role_name(root, catalog)?;
-            match text(root, &["Path"], catalog)?.filter(|path| !path.is_empty()) {
-                Some(path) if evidence::aws_role(name, path) => Deployment::Excluded,
-                Some(_) => Deployment::Deployed,
-                None => Deployment::Unclassified,
-            }
-        }
-        Rule::RolePolicy => evidence::role_policy(root, stored.id, catalog, scope)?,
-        Rule::KmsKey => evidence::kms_key(root, catalog, scope)?,
-    })
+    )
+}
+
+fn role(root: MapRef<'_>, catalog: Catalog<'_>) -> Result<Deployment, ClassifyError> {
+    let name = role_name(root, catalog)?;
+    Ok(
+        match text(root, &["Path"], catalog)?.filter(|path| !path.is_empty()) {
+            Some(path) if evidence::aws_role(name, path) => Deployment::Excluded,
+            Some(_) => Deployment::Deployed,
+            None => Deployment::Unclassified,
+        },
+    )
 }
 
 #[must_use]

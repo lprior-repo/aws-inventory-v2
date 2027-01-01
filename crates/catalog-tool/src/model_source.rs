@@ -274,26 +274,27 @@ pub(crate) fn service_name<'a>(models: &Path, file: &'a Path) -> Result<&'a str,
         .ok_or_else(|| Error::InvalidPath(file.to_path_buf()))
 }
 
+struct MapVisitor<V>(std::marker::PhantomData<V>);
+impl<'de, V: Deserialize<'de>> Visitor<'de> for MapVisitor<V> {
+    type Value = BTreeMap<String, V>;
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a map with unique string keys")
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut access: A) -> Result<Self::Value, A::Error> {
+        let mut values = BTreeMap::new();
+        while let Some((key, value)) = access.next_entry::<String, V>()? {
+            if values.insert(key.clone(), value).is_some() {
+                return Err(de::Error::custom(format!("duplicate key {key:?}")));
+            }
+        }
+        Ok(values)
+    }
+}
+
 pub(crate) fn unique_map<'de, D, V>(deserializer: D) -> Result<BTreeMap<String, V>, D::Error>
 where
     D: de::Deserializer<'de>,
     V: Deserialize<'de>,
 {
-    struct MapVisitor<V>(std::marker::PhantomData<V>);
-    impl<'de, V: Deserialize<'de>> Visitor<'de> for MapVisitor<V> {
-        type Value = BTreeMap<String, V>;
-        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            formatter.write_str("a map with unique string keys")
-        }
-        fn visit_map<A: MapAccess<'de>>(self, mut access: A) -> Result<Self::Value, A::Error> {
-            let mut values = BTreeMap::new();
-            while let Some((key, value)) = access.next_entry::<String, V>()? {
-                if values.insert(key.clone(), value).is_some() {
-                    return Err(de::Error::custom(format!("duplicate key {key:?}")));
-                }
-            }
-            Ok(values)
-        }
-    }
     deserializer.deserialize_map(MapVisitor(std::marker::PhantomData))
 }

@@ -161,41 +161,54 @@ impl CloudWatchRateQuote {
             .ok_or(CloudWatchPriceFailure::UnsupportedRate)
     }
 
-    fn from_resolved(
+    fn invalid_rate(
         check: CheckId,
-        resolved: crate::prices::quote::ResolvedItemRate<'_, '_>,
+        resolved: &crate::prices::quote::ResolvedItemRate<'_, '_>,
         service_code: &str,
-        evaluated_on: crate::prices::p01::PriceDate,
-    ) -> Option<Self> {
+    ) -> bool {
         let selected = resolved.candidate();
-        let source = resolved.source();
         let offer = resolved.offer();
         let rate = resolved.rate();
         let expected_unit = match check {
             CheckId::UnusedCustomMetrics => "Metrics",
             CheckId::OrphanedPaidAlarms => "Alarms",
         };
+        rate.unit() != expected_unit
+            || rate.term_type() != "OnDemand"
+            || rate.amount().currency() != crate::prices::p01::Currency::USD
+            || rate.dimension_code() != selected.dimension_code
+            || offer.sku() != selected.sku
+            || rate.begin_range().is_empty()
+            || !rate.begin_range().bytes().all(|byte| byte == b'0')
+            || rate.end_range() != "Inf"
+            || selected.sku.len() > 256
+            || selected.dimension_code.len() > 256
+            || service_code.len() > 32
+            || rate.unit().len() > 32
+    }
+
+    fn date_parts(date: crate::prices::p01::PriceDate) -> (u16, u8, u8) {
+        (date.year(), date.month(), date.day())
+    }
+
+    fn from_resolved(
+        check: CheckId,
+        resolved: crate::prices::quote::ResolvedItemRate<'_, '_>,
+        service_code: &str,
+        evaluated_on: crate::prices::p01::PriceDate,
+    ) -> Option<Self> {
+        if Self::invalid_rate(check, &resolved, service_code) {
+            return None;
+        }
+        let selected = resolved.candidate();
+        let source = resolved.source();
+        let rate = resolved.rate();
         let amount = rate.amount();
         let scaled = amount.scaled_units();
         let sku_bytes = selected.sku.as_bytes();
         let dimension_bytes = selected.dimension_code.as_bytes();
         let service_bytes = service_code.as_bytes();
         let unit_bytes = rate.unit().as_bytes();
-        if rate.unit() != expected_unit
-            || rate.term_type() != "OnDemand"
-            || amount.currency() != crate::prices::p01::Currency::USD
-            || rate.dimension_code() != selected.dimension_code
-            || offer.sku() != selected.sku
-            || rate.begin_range().is_empty()
-            || !rate.begin_range().bytes().all(|byte| byte == b'0')
-            || rate.end_range() != "Inf"
-            || sku_bytes.len() > 256
-            || dimension_bytes.len() > 256
-            || service_bytes.len() > 32
-            || unit_bytes.len() > 32
-        {
-            return None;
-        }
         let region_bytes = source.region().as_str().as_bytes();
         let region_len = u8::try_from(region_bytes.len()).ok()?;
         let mut region = [0; 32];
@@ -203,19 +216,9 @@ impl CloudWatchRateQuote {
             .get_mut(..region_bytes.len())?
             .copy_from_slice(region_bytes);
         let date = rate.effective_interval().starts_on();
-        let catalog_date = source.source_date();
-        let resolved_on = evaluated_on;
-        if !rate.effective_interval().contains(evaluated_on)
-            || (
-                catalog_date.year(),
-                catalog_date.month(),
-                catalog_date.day(),
-            ) > (
-                evaluated_on.year(),
-                evaluated_on.month(),
-                evaluated_on.day(),
-            )
-        {
+        let catalog_date = Self::date_parts(source.source_date());
+        let resolved_on = Self::date_parts(evaluated_on);
+        if !rate.effective_interval().contains(evaluated_on) || catalog_date > resolved_on {
             return None;
         }
         let mut sku = [0; 256];
@@ -236,13 +239,9 @@ impl CloudWatchRateQuote {
             region,
             region_len,
             scaled_units_per_month: scaled,
-            effective_date: (date.year(), date.month(), date.day()),
-            catalog_date: (
-                catalog_date.year(),
-                catalog_date.month(),
-                catalog_date.day(),
-            ),
-            resolved_on: (resolved_on.year(), resolved_on.month(), resolved_on.day()),
+            effective_date: Self::date_parts(date),
+            catalog_date,
+            resolved_on,
             source_sha256: *source.source_sha256(),
             sku,
             sku_len: u16::try_from(sku_bytes.len()).ok()?,
@@ -1150,43 +1149,39 @@ fn alarm_signal(ev: CloudWatchEvidence, policy: CloudWatchPolicy) -> Classificat
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == alarm_cost_spec(ev, policy)))]
 fn alarm_cost(ev: CloudWatchEvidence, policy: CloudWatchPolicy) -> Classification {
-    match ev.lookback_days {
-        None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
-        Some(days) => {
-            if days < 0 {
-                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-            } else if policy.alarms_lookback_days <= 0 {
-                Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-            } else if days < policy.alarms_lookback_days {
-                Classification::NotAssessed(NotAssessedReason::MissingObservation)
-            } else {
-                match (ev.orphaned_alarm_count, ev.rate_quote) {
-                    (Some(_), None) => match ev.rate_failure {
-                        Some(reason) => {
-                            Classification::NotAssessed(NotAssessedReason::PriceUnavailable(reason))
-                        }
-                        None => Classification::NotAssessed(NotAssessedReason::MissingRate),
-                    },
-                    (Some(_), Some(quote)) if !quote.valid_for(CheckId::OrphanedPaidAlarms) => {
-                        Classification::NotAssessed(NotAssessedReason::MissingRate)
-                    }
-                    (Some(_), Some(quote)) if quote.scaled_units_per_month < 0 => {
-                        Classification::NotAssessed(NotAssessedReason::InvalidRate)
-                    }
-                    (Some(count), Some(quote)) => {
-                        match flux_core::monthly_micros(count, quote.scaled_units_per_month) {
-                            None => {
-                                Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
-                            }
-                            Some(cost) => {
-                                threshold_classification(cost, policy.alarms_flag_threshold)
-                            }
-                        }
-                    }
-                    (None, _) => Classification::NotAssessed(NotAssessedReason::MissingQuantity),
-                }
+    let days = match ev.lookback_days {
+        None => return Classification::NotAssessed(NotAssessedReason::MissingObservation),
+        Some(days) => days,
+    };
+    if days < 0 {
+        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+    }
+    if policy.alarms_lookback_days <= 0 {
+        return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
+    }
+    if days < policy.alarms_lookback_days {
+        return Classification::NotAssessed(NotAssessedReason::MissingObservation);
+    }
+    match (ev.orphaned_alarm_count, ev.rate_quote) {
+        (Some(_), None) => match ev.rate_failure {
+            Some(reason) => {
+                Classification::NotAssessed(NotAssessedReason::PriceUnavailable(reason))
+            }
+            None => Classification::NotAssessed(NotAssessedReason::MissingRate),
+        },
+        (Some(_), Some(quote)) if !quote.valid_for(CheckId::OrphanedPaidAlarms) => {
+            Classification::NotAssessed(NotAssessedReason::MissingRate)
+        }
+        (Some(_), Some(quote)) if quote.scaled_units_per_month < 0 => {
+            Classification::NotAssessed(NotAssessedReason::InvalidRate)
+        }
+        (Some(count), Some(quote)) => {
+            match flux_core::monthly_micros(count, quote.scaled_units_per_month) {
+                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+                Some(cost) => threshold_classification(cost, policy.alarms_flag_threshold),
             }
         }
+        (None, _) => Classification::NotAssessed(NotAssessedReason::MissingQuantity),
     }
 }
 

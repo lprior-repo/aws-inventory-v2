@@ -19,22 +19,7 @@ pub(super) fn cases(profile: Profile) -> Vec<Case> {
     });
     for &count in counts {
         for &value_chars in widths {
-            for order in [Order::Sorted, Order::Reverse, Order::Permuted] {
-                if count < 3 && order != Order::Sorted {
-                    continue;
-                }
-                for unicode in [false, true] {
-                    if value_chars == 0 && unicode {
-                        continue;
-                    }
-                    cases.push(Case::Tags {
-                        count,
-                        value_chars,
-                        order,
-                        unicode,
-                    });
-                }
-            }
+            append_tag_cases(&mut cases, count, value_chars);
         }
     }
     for &current_statements in statements {
@@ -52,6 +37,25 @@ pub(super) fn cases(profile: Profile) -> Vec<Case> {
         }
     }
     cases
+}
+
+fn append_tag_cases(cases: &mut Vec<Case>, count: u16, value_chars: u16) {
+    for order in [Order::Sorted, Order::Reverse, Order::Permuted] {
+        if count < 3 && order != Order::Sorted {
+            continue;
+        }
+        for unicode in [false, true] {
+            if value_chars == 0 && unicode {
+                continue;
+            }
+            cases.push(Case::Tags {
+                count,
+                value_chars,
+                order,
+                unicode,
+            });
+        }
+    }
 }
 
 type Dimensions = (

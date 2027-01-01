@@ -119,39 +119,8 @@ impl TrustRule {
         }
         let mut principals = 0usize;
         for statement in statements.iter()? {
-            let ValueRef::Map(map_statement) = statement? else {
-                return Err(StoreError::Invalid("invalid reviewed trust statement"));
-            };
-            if !matches!(
-                map_statement.get_name("effect")?,
-                Some(ValueRef::Text("Allow"))
-            ) {
-                continue;
-            }
-            let Some(ValueRef::Map(values)) = map_statement.get_name("principals")? else {
-                continue;
-            };
-            for entry in values.iter()? {
-                let (kind, resolved_values) = entry?;
-                if !matches!(kind, KeyRef::Name("AWS" | "Federated")) {
-                    continue;
-                }
-                let ValueRef::List(list_values) = resolved_values else {
-                    return Err(StoreError::Invalid("invalid reviewed trust principal list"));
-                };
-                principals = principals
-                    .checked_add(list_values.count()?)
-                    .ok_or(StoreError::Invalid("reviewed trust principal overflow"))?;
-                if principals > 256 {
-                    return Err(StoreError::Invalid(
-                        "reviewed trust principal bound exceeded",
-                    ));
-                }
-                for value in list_values.iter()? {
-                    if matches!(value?, ValueRef::Text(text_value) if text_value == expected) {
-                        return Ok(true);
-                    }
-                }
+            if statement_matches(statement?, expected, &mut principals)? {
+                return Ok(true);
             }
         }
         Ok(false)
@@ -195,6 +164,48 @@ impl TrustRule {
             && inventory_core::inventory::iam_principal_resource_kind(resource)
                 .is_some_and(|kind| kind.canonical_kind() == self.target.as_str())
     }
+}
+
+fn statement_matches(
+    statement: ValueRef<'_>,
+    expected: &str,
+    principals: &mut usize,
+) -> Result<bool, StoreError> {
+    let ValueRef::Map(map_statement) = statement else {
+        return Err(StoreError::Invalid("invalid reviewed trust statement"));
+    };
+    if !matches!(
+        map_statement.get_name("effect")?,
+        Some(ValueRef::Text("Allow"))
+    ) {
+        return Ok(false);
+    }
+    let Some(ValueRef::Map(values)) = map_statement.get_name("principals")? else {
+        return Ok(false);
+    };
+    for entry in values.iter()? {
+        let (kind, resolved_values) = entry?;
+        if !matches!(kind, KeyRef::Name("AWS" | "Federated")) {
+            continue;
+        }
+        let ValueRef::List(list_values) = resolved_values else {
+            return Err(StoreError::Invalid("invalid reviewed trust principal list"));
+        };
+        *principals = principals
+            .checked_add(list_values.count()?)
+            .ok_or(StoreError::Invalid("reviewed trust principal overflow"))?;
+        if *principals > 256 {
+            return Err(StoreError::Invalid(
+                "reviewed trust principal bound exceeded",
+            ));
+        }
+        for value in list_values.iter()? {
+            if matches!(value?, ValueRef::Text(text_value) if text_value == expected) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 #[cfg(test)]

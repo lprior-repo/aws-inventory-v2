@@ -480,15 +480,8 @@ impl Data {
                 (Facet::Kind, &row.kind),
             ] {
                 add_option(self.options_mut(facet), value);
-                match self.facet_counts.entry((facet, value.clone())) {
-                    std::collections::hash_map::Entry::Occupied(entry) => {
-                        let count = entry.into_mut();
-                        *count = count.saturating_add(1);
-                    }
-                    std::collections::hash_map::Entry::Vacant(entry) => {
-                        entry.insert(1);
-                    }
-                }
+                let count = self.facet_counts.entry((facet, value.clone())).or_default();
+                *count = count.saturating_add(1);
             }
         }
     }
@@ -788,43 +781,10 @@ impl Data {
             return "Loading inventory…".to_owned();
         }
         if let Some(error) = self.inventory_error() {
-            if self.estate_loaded {
-                if self.estate.nodes.is_empty()
-                    && self.estate.excluded == 0
-                    && self.estate.unclassified == 0
-                    && self.estate.unreadable == 0
-                    && let Some(estate_error) = &self.estate_error
-                {
-                    if error == estate_error {
-                        return format!("Database error · {error}");
-                    }
-                    return format!("Database error · {error} · {estate_error}");
-                }
-                return format!(
-                    "Database error · {error} · Last loaded snapshot: {} map entries · {} · {} unknown · {} unreadable",
-                    grouped(u64::try_from(self.estate.nodes.len()).unwrap_or(u64::MAX)),
-                    additional_records(self.estate.excluded),
-                    grouped(self.estate.unclassified),
-                    grouped(self.estate.unreadable),
-                );
-            }
-            return format!("Database error · {error}");
+            return self.database_error_status(error);
         }
         if let Some(error) = self.unavailable_reason() {
-            if self.estate_loaded && (self.estate.unclassified > 0 || self.estate.unreadable > 0) {
-                let mut message = format!(
-                    "{error} · {} unknown · {} unreadable",
-                    grouped(self.estate.unclassified),
-                    grouped(self.estate.unreadable),
-                );
-                append_additional_records(&mut message, self.estate.excluded);
-                return message;
-            }
-            let mut message = error.to_owned();
-            if self.estate_loaded {
-                append_additional_records(&mut message, self.estate.excluded);
-            }
-            return message;
+            return self.unavailable_status(error);
         }
         let Some(counts) = self.counts.as_ref() else {
             return "Inventory counts unavailable".to_owned();
@@ -875,6 +835,47 @@ impl Data {
             line.push_str(" · Loading more…");
         }
         line
+    }
+
+    fn database_error_status(&self, error: &str) -> String {
+        if !self.estate_loaded {
+            return format!("Database error · {error}");
+        }
+        if self.estate.nodes.is_empty()
+            && self.estate.excluded == 0
+            && self.estate.unclassified == 0
+            && self.estate.unreadable == 0
+            && let Some(estate_error) = &self.estate_error
+        {
+            if error == estate_error {
+                return format!("Database error · {error}");
+            }
+            return format!("Database error · {error} · {estate_error}");
+        }
+        format!(
+            "Database error · {error} · Last loaded snapshot: {} map entries · {} · {} unknown · {} unreadable",
+            grouped(u64::try_from(self.estate.nodes.len()).unwrap_or(u64::MAX)),
+            additional_records(self.estate.excluded),
+            grouped(self.estate.unclassified),
+            grouped(self.estate.unreadable),
+        )
+    }
+
+    fn unavailable_status(&self, error: &str) -> String {
+        if self.estate_loaded && (self.estate.unclassified > 0 || self.estate.unreadable > 0) {
+            let mut message = format!(
+                "{error} · {} unknown · {} unreadable",
+                grouped(self.estate.unclassified),
+                grouped(self.estate.unreadable),
+            );
+            append_additional_records(&mut message, self.estate.excluded);
+            return message;
+        }
+        let mut message = error.to_owned();
+        if self.estate_loaded {
+            append_additional_records(&mut message, self.estate.excluded);
+        }
+        message
     }
 
     #[must_use]

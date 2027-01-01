@@ -116,27 +116,26 @@ impl PaletteItem {
                 let mut friendly = String::new();
                 if *shared_id {
                     label.push_str(account.trim());
-                    let trimmed_region = region.trim();
-                    if !trimmed_region.is_empty() {
-                        if !label.is_empty() {
-                            label.push(' ');
-                        }
-                        label.push_str(trimmed_region);
-                    }
+                    append_label_part(&mut label, region.trim(), " ");
                     cmdb_ui::naming::write_friendly_kind(kind.trim(), &mut friendly);
                 }
                 for part in [friendly.trim(), name.trim(), id.trim()] {
-                    if !part.is_empty() {
-                        if !label.is_empty() {
-                            label.push_str("  ·  ");
-                        }
-                        label.push_str(part);
-                    }
+                    append_label_part(&mut label, part, "  ·  ");
                 }
                 label
             }
         }
     }
+}
+
+fn append_label_part(label: &mut String, part: &str, separator: &str) {
+    if part.is_empty() {
+        return;
+    }
+    if !label.is_empty() {
+        label.push_str(separator);
+    }
+    label.push_str(part);
 }
 
 pub(crate) fn app_applies_typing(open: bool, input_focused: bool) -> bool {

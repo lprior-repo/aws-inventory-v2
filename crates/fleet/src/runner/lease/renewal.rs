@@ -100,29 +100,34 @@ async fn run(
 ) -> Result<(), RunFailure> {
     let mut timer = tokio::time::interval_at(first, cadence);
     timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    loop {
-        tokio::select! {
-            biased;
-            () = signals.stop.cancelled() => return Ok(()),
-            _ = timer.tick() => {},
-        }
+    while wait_for_tick(&signals.stop, &mut timer).await {
         let renewed = tokio::select! {
             biased;
             () = signals.stop.cancelled() => return Ok(()),
             result = tokio::time::timeout(cadence, lease.renew(lease_ms)) => result,
         };
-        match renewed {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => {
-                tracing::warn!(%error, "fleet coordinator renewal failed");
-                return Err(RunFailure::failed("fleet_lease_renewal_failed"));
-            }
-            Err(_) => {
-                tracing::warn!("fleet coordinator renewal exceeded its cadence");
-                return Err(RunFailure::failed("fleet_lease_renewal_failed"));
-            }
-        }
+        check_renewal(renewed)?;
     }
+    Ok(())
+}
+
+async fn wait_for_tick(stop: &CancellationToken, timer: &mut tokio::time::Interval) -> bool {
+    tokio::select! {
+        biased;
+        () = stop.cancelled() => false,
+        _ = timer.tick() => true,
+    }
+}
+
+fn check_renewal(
+    renewed: Result<Result<(), StoreError>, tokio::time::error::Elapsed>,
+) -> Result<(), RunFailure> {
+    match renewed {
+        Ok(Ok(())) => return Ok(()),
+        Ok(Err(error)) => tracing::warn!(%error, "fleet coordinator renewal failed"),
+        Err(_) => tracing::warn!("fleet coordinator renewal exceeded its cadence"),
+    }
+    Err(RunFailure::failed("fleet_lease_renewal_failed"))
 }
 
 struct Fault {

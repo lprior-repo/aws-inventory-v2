@@ -334,37 +334,7 @@ mod tests {
             report_number(&value, "/transport/successful_api_latency/overall/p999_ns")?,
             38
         );
-        let phases = value
-            .pointer("/transport/endpoint_phase_histograms")
-            .and_then(serde_json::Value::as_array)
-            .ok_or_else(|| std::io::Error::other("endpoint phases are missing"))?;
-        assert_eq!(phases.len(), 3);
-        for phase in phases {
-            let service = phase
-                .get("service")
-                .and_then(serde_json::Value::as_str)
-                .ok_or_else(|| std::io::Error::other("endpoint service is missing"))?;
-            let region = phase
-                .get("region")
-                .and_then(serde_json::Value::as_str)
-                .ok_or_else(|| std::io::Error::other("endpoint region is missing"))?;
-            let name = phase
-                .get("phase")
-                .and_then(serde_json::Value::as_str)
-                .ok_or_else(|| std::io::Error::other("endpoint phase name is missing"))?;
-            assert_eq!((service, region), ("s3", "us-east-1"));
-            assert!(matches!(name, "dns" | "tcp" | "tls"));
-            let expected = match name {
-                "dns" => 2,
-                "tcp" => 3,
-                "tls" => 4,
-                _ => 0,
-            };
-            assert_eq!(
-                phase.get("samples").and_then(serde_json::Value::as_u64),
-                Some(expected)
-            );
-        }
+        assert_endpoint_phases(&value)?;
         for (path, expected) in [
             ("/transport/dns_ns", 101),
             ("/transport/dns_p99_ns", 111),
@@ -398,89 +368,45 @@ mod tests {
         Ok(())
     }
 
+    fn assert_endpoint_phases(value: &serde_json::Value) -> Result<(), Box<dyn std::error::Error>> {
+        let phases = value
+            .pointer("/transport/endpoint_phase_histograms")
+            .and_then(serde_json::Value::as_array)
+            .ok_or_else(|| std::io::Error::other("endpoint phases are missing"))?;
+        assert_eq!(phases.len(), 3);
+        for phase in phases {
+            let service = phase
+                .get("service")
+                .and_then(serde_json::Value::as_str)
+                .ok_or_else(|| std::io::Error::other("endpoint service is missing"))?;
+            let region = phase
+                .get("region")
+                .and_then(serde_json::Value::as_str)
+                .ok_or_else(|| std::io::Error::other("endpoint region is missing"))?;
+            let name = phase
+                .get("phase")
+                .and_then(serde_json::Value::as_str)
+                .ok_or_else(|| std::io::Error::other("endpoint phase name is missing"))?;
+            assert_eq!((service, region), ("s3", "us-east-1"));
+            assert!(matches!(name, "dns" | "tcp" | "tls"));
+            let expected = match name {
+                "dns" => 2,
+                "tcp" => 3,
+                "tls" => 4,
+                _ => 0,
+            };
+            assert_eq!(
+                phase.get("samples").and_then(serde_json::Value::as_u64),
+                Some(expected)
+            );
+        }
+        Ok(())
+    }
+
     fn report_with_telemetry() -> Result<FleetReport, Box<dyn std::error::Error>> {
         let budget = Budget::new(BudgetSpec::default(), &unprobed_host())?;
         let transport = TransportReport::from((
-            inventory_sdk_runtime::Statistics {
-                requests_sent: 100,
-                bytes_read: 4_096,
-                bytes_written: 8_192,
-                request_errors: 3,
-                connections_opened: 20,
-                connections_closed: 7,
-                requests_reused: 80,
-                http2_requests: 90,
-                handshake_ns: 1_234,
-                handshake_p99_ns: 333,
-                dns_ns: 101,
-                dns_p99_ns: 111,
-                dns_max_ns: 121,
-                tcp_ns: 202,
-                tcp_p99_ns: 212,
-                tcp_max_ns: 222,
-                tls_ns: 303,
-                tls_p99_ns: 313,
-                tls_max_ns: 323,
-                endpoint_phase_histograms: vec![
-                    inventory_sdk_runtime::EndpointPhaseHistogram {
-                        service: "s3".into(),
-                        region: "us-east-1".into(),
-                        phase: "dns".into(),
-                        samples: 2,
-                        p50_ns: 5,
-                        p99_ns: 7,
-                        max_ns: 8,
-                        buckets: {
-                            let mut buckets = [0; 64];
-                            buckets[2] = 2;
-                            buckets
-                        },
-                    },
-                    inventory_sdk_runtime::EndpointPhaseHistogram {
-                        service: "s3".into(),
-                        region: "us-east-1".into(),
-                        phase: "tcp".into(),
-                        samples: 3,
-                        p50_ns: 11,
-                        p99_ns: 15,
-                        max_ns: 16,
-                        buckets: {
-                            let mut buckets = [0; 64];
-                            buckets[3] = 3;
-                            buckets
-                        },
-                    },
-                    inventory_sdk_runtime::EndpointPhaseHistogram {
-                        service: "s3".into(),
-                        region: "us-east-1".into(),
-                        phase: "tls".into(),
-                        samples: 4,
-                        p50_ns: 21,
-                        p99_ns: 31,
-                        max_ns: 32,
-                        buckets: {
-                            let mut buckets = [0; 64];
-                            buckets[4] = 4;
-                            buckets
-                        },
-                    },
-                ],
-                handshake_max_ns: 444,
-                timeouts: 2,
-                dns_deadlines: 0,
-                tcp_deadlines: 0,
-                tls_deadlines: 0,
-                idle_gap_p99_ns: 222,
-                idle_gap_max_ns: 444,
-                idle_pool_evictions: 3,
-                capacity_evictions: 3,
-                idle_gaps: 4,
-                idle_gaps_over_timeout: 2,
-                idle_gap_reconnects: 1,
-                idle_gap_reconnect_rate_ppm: 500_000,
-                connection_admission_wait_ns: 555,
-                hosts: 2,
-            },
+            transport_statistics(),
             inventory_sdk_runtime::ApiLatencySummary {
                 overall: inventory_sdk_runtime::LatencySummary {
                     samples: 100,
@@ -512,6 +438,93 @@ mod tests {
             quota: None,
             aws_limits: Vec::new(),
         })
+    }
+
+    fn transport_statistics() -> inventory_sdk_runtime::Statistics {
+        inventory_sdk_runtime::Statistics {
+            requests_sent: 100,
+            bytes_read: 4_096,
+            bytes_written: 8_192,
+            request_errors: 3,
+            connections_opened: 20,
+            connections_closed: 7,
+            requests_reused: 80,
+            http2_requests: 90,
+            handshake_ns: 1_234,
+            handshake_p99_ns: 333,
+            dns_ns: 101,
+            dns_p99_ns: 111,
+            dns_max_ns: 121,
+            tcp_ns: 202,
+            tcp_p99_ns: 212,
+            tcp_max_ns: 222,
+            tls_ns: 303,
+            tls_p99_ns: 313,
+            tls_max_ns: 323,
+            endpoint_phase_histograms: endpoint_phase_histograms(),
+            handshake_max_ns: 444,
+            timeouts: 2,
+            dns_deadlines: 0,
+            tcp_deadlines: 0,
+            tls_deadlines: 0,
+            idle_gap_p99_ns: 222,
+            idle_gap_max_ns: 444,
+            idle_pool_evictions: 3,
+            capacity_evictions: 3,
+            idle_gaps: 4,
+            idle_gaps_over_timeout: 2,
+            idle_gap_reconnects: 1,
+            idle_gap_reconnect_rate_ppm: 500_000,
+            connection_admission_wait_ns: 555,
+            hosts: 2,
+        }
+    }
+
+    fn endpoint_phase_histograms() -> Vec<inventory_sdk_runtime::EndpointPhaseHistogram> {
+        vec![
+            inventory_sdk_runtime::EndpointPhaseHistogram {
+                service: "s3".into(),
+                region: "us-east-1".into(),
+                phase: "dns".into(),
+                samples: 2,
+                p50_ns: 5,
+                p99_ns: 7,
+                max_ns: 8,
+                buckets: {
+                    let mut buckets = [0; 64];
+                    buckets[2] = 2;
+                    buckets
+                },
+            },
+            inventory_sdk_runtime::EndpointPhaseHistogram {
+                service: "s3".into(),
+                region: "us-east-1".into(),
+                phase: "tcp".into(),
+                samples: 3,
+                p50_ns: 11,
+                p99_ns: 15,
+                max_ns: 16,
+                buckets: {
+                    let mut buckets = [0; 64];
+                    buckets[3] = 3;
+                    buckets
+                },
+            },
+            inventory_sdk_runtime::EndpointPhaseHistogram {
+                service: "s3".into(),
+                region: "us-east-1".into(),
+                phase: "tls".into(),
+                samples: 4,
+                p50_ns: 21,
+                p99_ns: 31,
+                max_ns: 32,
+                buckets: {
+                    let mut buckets = [0; 64];
+                    buckets[4] = 4;
+                    buckets
+                },
+            },
+        ]
     }
 
     fn report_number(

@@ -548,19 +548,20 @@ impl State {
     }
 
     fn promote(&mut self, id: Option<u32>) {
-        if let Some((family, queue)) = self.family_queue(id) {
-            if family.standing != Standing::Unknown {
-                return;
+        let Some((family, queue)) = self.family_queue(id) else {
+            return;
+        };
+        if family.standing != Standing::Unknown {
+            return;
+        }
+        for (sequence, (class, _, region)) in &mut family.waiting {
+            if family.probes >= PROBE_WIDTH {
+                break;
             }
-            for (sequence, (class, _, region)) in &mut family.waiting {
-                if family.probes >= PROBE_WIDTH {
-                    break;
-                }
-                if *class == Class::Unknown {
-                    *class = Class::Probe;
-                    family.probes = family.probes.saturating_add(1);
-                    Self::requeue(queue, Class::Unknown, Class::Probe, *region, *sequence);
-                }
+            if *class == Class::Unknown {
+                *class = Class::Probe;
+                family.probes = family.probes.saturating_add(1);
+                Self::requeue(queue, Class::Unknown, Class::Probe, *region, *sequence);
             }
         }
     }
@@ -580,31 +581,32 @@ impl State {
         let Some(index) = id.and_then(|value| usize::try_from(value).ok()) else {
             return;
         };
-        if let Some(family) = self.families.get_mut(index) {
-            family.standing = standing;
-            let regional_probe = family.regional_probe(&self.activity, &self.queue);
-            if family.regional_probe != RegionalProbe::Released {
-                family.regional_probe =
-                    regional_probe.map_or(RegionalProbe::Open, RegionalProbe::Queued);
-            }
-            family.probes = 0;
-            let queue = &mut self.queue;
-            for (sequence, (class, lane, region)) in &mut family.waiting {
-                let target = match (standing, *lane) {
-                    (_, Lane::Continuation) => Class::Continuation,
-                    (_, Lane::Lead) => Class::Lead,
-                    (_, Lane::Home) => Class::Home,
-                    (Standing::Yielding, Lane::Normal) => Class::Yielding,
-                    (Standing::Empty, Lane::Normal) if regional_probe == Some(*sequence) => {
-                        Class::Probe
-                    }
-                    (Standing::Empty, Lane::Normal) => Class::Empty,
-                    (Standing::Unknown, Lane::Normal) => *class,
-                };
-                if target != *class {
-                    Self::requeue(queue, *class, target, *region, *sequence);
-                    *class = target;
+        let Some(family) = self.families.get_mut(index) else {
+            return;
+        };
+        family.standing = standing;
+        let regional_probe = family.regional_probe(&self.activity, &self.queue);
+        if family.regional_probe != RegionalProbe::Released {
+            family.regional_probe =
+                regional_probe.map_or(RegionalProbe::Open, RegionalProbe::Queued);
+        }
+        family.probes = 0;
+        let queue = &mut self.queue;
+        for (sequence, (class, lane, region)) in &mut family.waiting {
+            let target = match (standing, *lane) {
+                (_, Lane::Continuation) => Class::Continuation,
+                (_, Lane::Lead) => Class::Lead,
+                (_, Lane::Home) => Class::Home,
+                (Standing::Yielding, Lane::Normal) => Class::Yielding,
+                (Standing::Empty, Lane::Normal) if regional_probe == Some(*sequence) => {
+                    Class::Probe
                 }
+                (Standing::Empty, Lane::Normal) => Class::Empty,
+                (Standing::Unknown, Lane::Normal) => *class,
+            };
+            if target != *class {
+                Self::requeue(queue, *class, target, *region, *sequence);
+                *class = target;
             }
         }
     }

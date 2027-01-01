@@ -35,57 +35,55 @@ pub(crate) fn bounded_response(
         return Err(BodyLimitError::TooLarge { limit });
     }
     let body_eof = response.extension::<ResponseBodyEof>().cloned();
-    let capped_body = stream::try_unfold(
-        (body, 0_u64, body_eof, activity),
-        move |(mut item_body, total, item_body_eof, item_activity)| {
-            let stats_copy = stats.clone();
-            async move {
-                match item_body.frame().await {
-                    None => {
-                        if let Some(present_body_eof) = item_body_eof.as_ref() {
-                            present_body_eof.mark_complete();
-                        }
-                        if let Some(present_activity) = item_activity.as_ref() {
-                            present_activity.finish();
-                        }
-                        Ok(None)
-                    }
-                    Some(Err(error)) => {
-                        if !http_error {
-                            stats_copy.request_error();
-                        }
-                        Err(error)
-                    }
-                    Some(Ok(frame)) => match frame.into_data() {
-                        Ok(bytes) => {
-                            let chunk_size = u64_or_max(bytes.len());
-                            let next_total = match total.checked_add(chunk_size) {
-                                Some(present_total) if present_total <= maximum => present_total,
-                                _ => {
-                                    if !http_error {
-                                        stats_copy.request_error();
-                                    }
-                                    let error: BoxError =
-                                        Box::new(BodyLimitError::TooLarge { limit });
-                                    return Err(error);
-                                }
-                            };
-                            Ok(Some((
-                                Frame::data(bytes),
-                                (item_body, next_total, item_body_eof, item_activity),
-                            )))
-                        }
-                        Err(failed_frame) => Ok(Some((
-                            failed_frame,
-                            (item_body, total, item_body_eof, item_activity),
-                        ))),
-                    },
-                }
-            }
-        },
-    );
+    let capped_body = stream::try_unfold((body, 0_u64, body_eof, activity), move |state| {
+        next_bounded_frame(state, maximum, limit, stats.clone(), http_error)
+    });
     *response.body_mut() = SdkBody::from_body_1_x(StreamBody::new(capped_body));
     Ok(response)
+}
+
+type BoundedBodyState = (
+    SdkBody,
+    u64,
+    Option<ResponseBodyEof>,
+    Option<Arc<RequestActivity>>,
+);
+
+async fn next_bounded_frame(
+    (mut body, mut total, body_eof, activity): BoundedBodyState,
+    maximum: u64,
+    limit: usize,
+    stats: SharedStatistics,
+    http_error: bool,
+) -> Result<Option<(Frame<Bytes>, BoundedBodyState)>, BoxError> {
+    let Some(result) = body.frame().await else {
+        if let Some(eof) = body_eof.as_ref() {
+            eof.mark_complete();
+        }
+        if let Some(activity) = activity.as_ref() {
+            activity.finish();
+        }
+        return Ok(None);
+    };
+    let frame = result.inspect_err(|_| {
+        if !http_error {
+            stats.request_error();
+        }
+    })?;
+    if let Some(bytes) = frame.data_ref() {
+        let chunk_size = u64_or_max(bytes.len());
+        let Some(next_total) = total
+            .checked_add(chunk_size)
+            .filter(|size| *size <= maximum)
+        else {
+            if !http_error {
+                stats.request_error();
+            }
+            return Err(Box::new(BodyLimitError::TooLarge { limit }));
+        };
+        total = next_total;
+    }
+    Ok(Some((frame, (body, total, body_eof, activity))))
 }
 
 fn encodings(headers: &Headers) -> impl Iterator<Item = &str> {

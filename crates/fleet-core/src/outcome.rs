@@ -428,6 +428,27 @@ targets = [
         Ok(())
     }
 
+    fn settled_totals(
+        plan: &FleetPlan,
+        incomplete: u64,
+        details: Option<IncompleteScopes>,
+    ) -> Result<FleetTotals> {
+        let mut totals = FleetTotals::new(plan);
+        for (index, target) in plan.targets().iter().enumerate() {
+            let mut row = if index == 0 || incomplete == 0 {
+                AccountReport {
+                    outcome: Outcome::Complete,
+                    ..report(target.account(), 0, None)
+                }
+            } else {
+                report(target.account(), incomplete, details)
+            };
+            row.work_remaining = 0;
+            totals.record(&AccountOutcome::new(plan, target.id(), row)?)?;
+        }
+        Ok(totals)
+    }
+
     #[test]
     fn settled_fleet_requires_every_scope_to_be_complete() -> Result<()> {
         let plan = plan()?;
@@ -438,19 +459,7 @@ targets = [
             (3, None, empty, 3),
             (3, Some(reasons), reasons, 0),
         ] {
-            let mut totals = FleetTotals::new(&plan);
-            for (index, target) in plan.targets().iter().enumerate() {
-                let mut row = if index == 0 || incomplete == 0 {
-                    AccountReport {
-                        outcome: Outcome::Complete,
-                        ..report(target.account(), 0, None)
-                    }
-                } else {
-                    report(target.account(), incomplete, details)
-                };
-                row.work_remaining = 0;
-                totals.record(&AccountOutcome::new(&plan, target.id(), row)?)?;
-            }
+            let totals = settled_totals(&plan, incomplete, details)?;
             assert_eq!(totals.reported_accounts(), 2);
             assert_eq!(totals.work_remaining, 0);
             assert_eq!(

@@ -166,23 +166,7 @@ async fn connection(
         return send_error(&mut stream, &error).await;
     }
     if let Request::Report { id } = request {
-        return match store.report_header(&id).await {
-            Ok(header) => match store.convert_legacy_report(&id, &header).await {
-                Ok(Some(converted)) => {
-                    stream_report(
-                        &mut stream,
-                        store,
-                        &id,
-                        converted.header,
-                        Some(&converted.bytes),
-                    )
-                    .await
-                }
-                Ok(None) => stream_report(&mut stream, store, &id, header, None).await,
-                Err(error) => send_error(&mut stream, &error).await,
-            },
-            Err(error) => send_error(&mut stream, &error).await,
-        };
+        return send_report(&mut stream, store, &id).await;
     }
     match dispatch(store, lease, signals, request).await {
         Ok(response) => {
@@ -194,6 +178,20 @@ async fn connection(
             result
         }
         Err(error) => send_error(&mut stream, &error).await,
+    }
+}
+
+async fn send_report(stream: &mut Stream, store: &ControlStore, id: &Id) -> Result<()> {
+    let header = match store.report_header(id).await {
+        Ok(header) => header,
+        Err(error) => return send_error(stream, &error).await,
+    };
+    match store.convert_legacy_report(id, &header).await {
+        Ok(Some(converted)) => {
+            stream_report(stream, store, id, converted.header, Some(&converted.bytes)).await
+        }
+        Ok(None) => stream_report(stream, store, id, header, None).await,
+        Err(error) => send_error(stream, &error).await,
     }
 }
 

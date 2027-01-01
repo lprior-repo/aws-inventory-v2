@@ -109,19 +109,20 @@ impl Revisions {
             Scope::Page => &self.page,
             Scope::Graph => &self.graph,
         };
-        let superseded = async {
-            loop {
-                let changed = self.changed.notified();
-                if current.load(Ordering::Acquire) != revision {
-                    break;
-                }
-                changed.await;
-            }
-        };
         tokio::select! {
             biased;
-            () = superseded => None,
+            () = self.wait_until_superseded(current, revision) => None,
             value = future => Some(value),
+        }
+    }
+
+    async fn wait_until_superseded(&self, current: &AtomicU64, revision: u64) {
+        loop {
+            let changed = self.changed.notified();
+            if current.load(Ordering::Acquire) != revision {
+                return;
+            }
+            changed.await;
         }
     }
 
@@ -210,6 +211,19 @@ impl Revisions {
     }
 }
 
+fn current_event(output: Output, revisions: &Revisions) -> Option<WorkerEvent> {
+    if revisions.accepts(&output) {
+        return Some(output.event);
+    }
+    let WorkerEvent::ExploreAnswer { ticket, .. } = output.event else {
+        return None;
+    };
+    Some(WorkerEvent::ExploreAnswer {
+        ticket,
+        outcome: super::ExploreOutcome::Superseded,
+    })
+}
+
 pub(super) fn current_events(
     outputs: impl Iterator<Item = Output>,
     revisions: &Revisions,
@@ -217,24 +231,10 @@ pub(super) fn current_events(
     let mut explore = Vec::new();
     let (status, graph, page, appended, estate, ontology) = outputs
         .take(EVENT_CAPACITY)
-        .filter_map(|output| {
-            if revisions.accepts(&output) {
-                Some(output)
-            } else if let WorkerEvent::ExploreAnswer { ticket, .. } = output.event {
-                Some(Output {
-                    revision: None,
-                    event: WorkerEvent::ExploreAnswer {
-                        ticket,
-                        outcome: super::ExploreOutcome::Superseded,
-                    },
-                })
-            } else {
-                None
-            }
-        })
+        .filter_map(|output| current_event(output, revisions))
         .fold(
             (None, None, None, None, None, None),
-            |(status, graph, page, appended, estate, ontology), output| {
+            |(status, graph, page, appended, estate, ontology), event| {
                 let rejected = matches!(
                     &page,
                     Some(
@@ -242,7 +242,7 @@ pub(super) fn current_events(
                             | WorkerEvent::Snapshot { error: Some(_), .. }
                     )
                 );
-                match output.event {
+                match event {
                     event @ WorkerEvent::ExploreAnswer { .. } => {
                         explore.push(event);
                         (status, graph, page, appended, estate, ontology)

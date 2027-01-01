@@ -245,19 +245,21 @@ impl Context {
                         body: next_body,
                     })
                 }
-                Err(error) => {
-                    let interrupted = response.status().is_success()
-                        && error.downcast_ref::<BodyLimitError>().is_none();
-                    let mut mapped = map_sdk_error(&WireError::response_error(error, response));
-                    if interrupted && mapped.kind == SdkErrorKind::Permanent {
-                        mapped.kind = SdkErrorKind::Transient;
-                    }
-                    Err(mapped)
-                }
+                Err(error) => Err(map_body_error(error, response)),
             }
         })
         .await
     }
+}
+
+fn map_body_error(error: BoxError, response: HttpResponse) -> SdkServiceError {
+    let interrupted =
+        response.status().is_success() && error.downcast_ref::<BodyLimitError>().is_none();
+    let mut mapped = map_sdk_error(&WireError::response_error(error, response));
+    if interrupted && mapped.kind == SdkErrorKind::Permanent {
+        mapped.kind = SdkErrorKind::Transient;
+    }
+    mapped
 }
 
 #[cfg(test)]

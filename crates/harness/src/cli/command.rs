@@ -92,12 +92,11 @@ mod tests {
             {
                 end = end.saturating_add(1);
             }
-            if end > index.saturating_add(2) {
-                if let Some(raw) = bytes.get(index..end) {
-                    if let Ok(flag) = std::str::from_utf8(raw) {
-                        flags.push(flag.to_owned());
-                    }
-                }
+            if end > index.saturating_add(2)
+                && let Some(raw) = bytes.get(index..end)
+                && let Ok(flag) = std::str::from_utf8(raw)
+            {
+                flags.push(flag.to_owned());
             }
             index = end;
         }

@@ -23,7 +23,7 @@ pub(in crate::inventory) fn decode(
     )>,
     StoreError,
 > {
-    let references = list(record, 2)?
+    list(record, 2)?
         .iter()?
         .map(|entry| {
             let values = values(entry?)?;
@@ -44,42 +44,8 @@ pub(in crate::inventory) fn decode(
                 return Ok(None);
             }
             let target = key(&values)?;
-            let target_path = match values.get(3) {
-                Some(ValueRef::Bytes(bytes)) => bytes.to_vec(),
-                Some(ValueRef::List(path)) => {
-                    let fields = path
-                        .iter()?
-                        .map(|value| match value? {
-                            ValueRef::Int(int_value) => {
-                                Ok(FieldId::new(u32::try_from(int_value).map_err(|_| {
-                                    StoreError::Invalid("facet target path exceeds bounds")
-                                })?)?)
-                            }
-                            _ => Err(StoreError::Invalid("facet target path is invalid")),
-                        })
-                        .collect::<Result<Vec<_>, StoreError>>()?;
-                    super::super::commit::reference_path(&fields)
-                }
-                _ => return Err(StoreError::Invalid("facet target path is absent")),
-            };
-            let candidates = match values.get(5) {
-                Some(ValueRef::List(list)) if list.count()? <= 64 => Some(
-                    list.iter()?
-                        .map(|value| match value? {
-                            ValueRef::Text(kind) => {
-                                Ok(inventory_core::inventory::Kind::parse(kind)?)
-                            }
-                            _ => Err(StoreError::Invalid("facet reference candidate is invalid")),
-                        })
-                        .collect::<Result<Vec<_>, StoreError>>()?,
-                ),
-                None | Some(ValueRef::Null) => None,
-                _ => {
-                    return Err(StoreError::Invalid(
-                        "facet reference candidates are absent or excessive",
-                    ));
-                }
-            };
+            let target_path = target_path(values.get(3))?;
+            let candidates = candidate_kinds(values.get(5))?;
             let inner_target = super::super::reference_candidates::decode_target(
                 target.account,
                 target.region,
@@ -92,15 +58,7 @@ pub(in crate::inventory) fn decode(
             } else {
                 inner_target
             };
-            let pin = match values.get(6) {
-                Some(ValueRef::Null) => None,
-                Some(ValueRef::Text(id)) => Some(ResourceId::parse(id)?),
-                _ => {
-                    return Err(StoreError::Invalid(
-                        "checked facet target pin is absent or invalid",
-                    ));
-                }
-            };
+            let pin = target_pin(values.get(6))?;
             let provenance = super::super::relation_permissions::ReferenceProvenance {
                 authority,
                 source_facet: Arc::clone(source_facet),
@@ -118,8 +76,61 @@ pub(in crate::inventory) fn decode(
             )))
         })
         .filter_map(Result::transpose)
-        .collect::<Result<Vec<_>, StoreError>>()?;
-    Ok(references)
+        .collect::<Result<Vec<_>, StoreError>>()
+}
+
+fn target_path(value: Option<&ValueRef<'_>>) -> Result<Vec<u8>, StoreError> {
+    match value {
+        Some(ValueRef::Bytes(bytes)) => Ok(bytes.to_vec()),
+        Some(ValueRef::List(path)) => {
+            let fields = path
+                .iter()?
+                .map(|value| target_field(value?))
+                .collect::<Result<Vec<_>, StoreError>>()?;
+            Ok(super::super::commit::reference_path(&fields))
+        }
+        _ => Err(StoreError::Invalid("facet target path is absent")),
+    }
+}
+
+fn target_field(value: ValueRef<'_>) -> Result<FieldId, StoreError> {
+    let ValueRef::Int(int_value) = value else {
+        return Err(StoreError::Invalid("facet target path is invalid"));
+    };
+    let id = u32::try_from(int_value)
+        .map_err(|_| StoreError::Invalid("facet target path exceeds bounds"))?;
+    Ok(FieldId::new(id)?)
+}
+
+fn candidate_kinds(
+    value: Option<&ValueRef<'_>>,
+) -> Result<Option<Vec<inventory_core::inventory::Kind>>, StoreError> {
+    let list = match value {
+        Some(ValueRef::List(list)) if list.count()? <= 64 => list,
+        None | Some(ValueRef::Null) => return Ok(None),
+        _ => {
+            return Err(StoreError::Invalid(
+                "facet reference candidates are absent or excessive",
+            ));
+        }
+    };
+    list.iter()?
+        .map(|value| match value? {
+            ValueRef::Text(kind) => Ok(inventory_core::inventory::Kind::parse(kind)?),
+            _ => Err(StoreError::Invalid("facet reference candidate is invalid")),
+        })
+        .collect::<Result<Vec<_>, StoreError>>()
+        .map(Some)
+}
+
+fn target_pin(value: Option<&ValueRef<'_>>) -> Result<Option<ResourceId>, StoreError> {
+    match value {
+        Some(ValueRef::Null) => Ok(None),
+        Some(ValueRef::Text(id)) => Ok(Some(ResourceId::parse(id)?)),
+        _ => Err(StoreError::Invalid(
+            "checked facet target pin is absent or invalid",
+        )),
+    }
 }
 
 fn encode_dependencies(dependencies: Option<Vec<Vec<Vec<FieldId>>>>) -> Result<Value, StoreError> {

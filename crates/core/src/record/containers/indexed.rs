@@ -18,7 +18,6 @@ impl<'a> MapRef<'a> {
     pub(crate) fn from_bytes_bounded_positions<const N: usize>(
         bytes: &'a [u8],
     ) -> Result<(Self, [u32; N]), RecordError> {
-        use std::cmp::Ordering;
         if bytes.len() > super::super::MAX_RECORD_BYTES {
             return Err(RecordError::SizeLimit);
         }
@@ -37,15 +36,7 @@ impl<'a> MapRef<'a> {
             let key_offset = decoder.position();
             let key = readers::read_key(&mut decoder)?;
             if let Some(prev) = previous {
-                match key.cmp(&prev) {
-                    Ordering::Equal => {
-                        return Err(RecordError::DuplicateKey { offset: key_offset });
-                    }
-                    Ordering::Less => {
-                        return Err(RecordError::KeyOutOfOrder { offset: key_offset });
-                    }
-                    Ordering::Greater => {}
-                }
+                validate_key_order(key.cmp(&prev), key_offset)?;
             }
             previous = Some(key);
             let value_pos = decoder.position();
@@ -88,5 +79,14 @@ impl<'a> MapRef<'a> {
         }
         readers::definite(decoder.array()?, 0)?;
         Ok(Some(super::ListRef { bytes }))
+    }
+}
+
+fn validate_key_order(order: std::cmp::Ordering, offset: usize) -> Result<(), RecordError> {
+    use std::cmp::Ordering;
+    match order {
+        Ordering::Equal => Err(RecordError::DuplicateKey { offset }),
+        Ordering::Less => Err(RecordError::KeyOutOfOrder { offset }),
+        Ordering::Greater => Ok(()),
     }
 }

@@ -353,24 +353,20 @@ impl PgRunner<'_, '_> {
             attempts: None,
         };
         let work = async {
-            match &self.options.writer {
-                Some(writer) => {
-                    let store = writer.fleet_store(&lease);
-                    let result =
-                        Box::pin(self.collect(target, &account, &store, control, multiplexed))
-                            .await;
-                    store.flush_account().await.map_err(|error| {
-                        tracing::warn!(account = target.account(), %error,
-                                "writer flush did not establish that accepted account pages settled");
-                        RunFailure::failed("shutdown_deadline_leases_may_remain")
-                    })?;
-                    result
-                }
-                None => {
-                    let store = self.store.fleet_store(&lease);
-                    Box::pin(self.collect(target, &account, &store, control, multiplexed)).await
-                }
-            }
+            let Some(writer) = &self.options.writer else {
+                let store = self.store.fleet_store(&lease);
+                return Box::pin(self.collect(target, &account, &store, control, multiplexed))
+                    .await;
+            };
+            let store = writer.fleet_store(&lease);
+            let result =
+                Box::pin(self.collect(target, &account, &store, control, multiplexed)).await;
+            store.flush_account().await.map_err(|error| {
+                tracing::warn!(account = target.account(), %error,
+                        "writer flush did not establish that accepted account pages settled");
+                RunFailure::failed("shutdown_deadline_leases_may_remain")
+            })?;
+            result
         };
 
         if self.account_execution_workers > 1 {

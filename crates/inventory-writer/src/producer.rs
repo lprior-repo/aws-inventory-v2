@@ -76,16 +76,19 @@ impl AccountBarrier {
             tokio::pin!(notified);
             notified.as_mut().enable();
             if self.accepted.load(Ordering::Acquire) == 0 {
-                return if self.uncertain.load(Ordering::Acquire) {
-                    Err(error::unknown())
-                } else {
-                    Ok(())
-                };
+                return self.settled_result();
             }
             timeout_at(deadline, notified)
                 .await
                 .map_err(|_| error::unknown())?;
         }
+    }
+
+    fn settled_result(&self) -> Result<(), StoreError> {
+        if self.uncertain.load(Ordering::Acquire) {
+            return Err(error::unknown());
+        }
+        Ok(())
     }
 
     pub(crate) fn uncertain(&self) {
@@ -275,24 +278,7 @@ impl Producer {
             ));
         }
         let lane = self.lane(item.lease().scope())?;
-        let deadline = self.deadline()?;
-        let lane_started = Instant::now();
-        let admission = self.reserve_lane(lane, deadline).await?;
-        tracing::trace!(
-            target: "inventory_sched",
-            kind = "lane_admission_wait",
-            lane,
-            wait_us = lane_started.elapsed().as_micros()
-        );
-        let byte_started = Instant::now();
-        let byte_deadline = self.deadline()?;
-        let payload = self.reserve_bytes(bytes, byte_deadline).await?;
-        tracing::trace!(
-            target: "inventory_sched",
-            kind = "byte_admission_wait",
-            requested_bytes = bytes,
-            wait_us = byte_started.elapsed().as_micros()
-        );
+        let (admission, payload) = self.reserve_capacity(lane, bytes).await?;
         let slot = self.reserve_slot(lane)?;
         if self.shared.closing.is_cancelled() {
             return Err(error::closed());
@@ -321,6 +307,32 @@ impl Producer {
                 .progress_handle(),
         ));
         Ok(())
+    }
+
+    async fn reserve_capacity(
+        &self,
+        lane: usize,
+        bytes: usize,
+    ) -> Result<(OwnedSemaphorePermit, OwnedSemaphorePermit), StoreError> {
+        let deadline = self.deadline()?;
+        let lane_started = Instant::now();
+        let admission = self.reserve_lane(lane, deadline).await?;
+        tracing::trace!(
+            target: "inventory_sched",
+            kind = "lane_admission_wait",
+            lane,
+            wait_us = lane_started.elapsed().as_micros()
+        );
+        let byte_started = Instant::now();
+        let byte_deadline = self.deadline()?;
+        let payload = self.reserve_bytes(bytes, byte_deadline).await?;
+        tracing::trace!(
+            target: "inventory_sched",
+            kind = "byte_admission_wait",
+            requested_bytes = bytes,
+            wait_us = byte_started.elapsed().as_micros()
+        );
+        Ok((admission, payload))
     }
 
     async fn reserve_bytes(

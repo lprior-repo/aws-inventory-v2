@@ -189,14 +189,7 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
         if !selectors.is_empty() {
             selected.try_reserve_exact(count)?;
             selected.resize(count, false);
-            for selector in selectors {
-                if let Some((service, operation)) = selector.split_once(':')
-                    && let Some(ordinal) = self.catalog.plan_index(service, operation)
-                    && let Some(flag) = selected.get_mut(ordinal)
-                {
-                    *flag = true;
-                }
-            }
+            self.mark_selected(selectors, &mut selected);
         }
         let mut pending = Vec::new();
         for (ordinal, plan) in self.catalog.plans().iter().enumerate() {
@@ -228,20 +221,34 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
         self.listed_details.resize(count, false);
         loop {
             let before = pending.len();
-            pending.retain(|&(_, ordinal, id, stage)| {
-                if self.has_live_consumers(id, stage) {
-                    return true;
-                }
-                if let Some(flag) = self.listed_details.get_mut(ordinal) {
-                    *flag = true;
-                }
-                false
-            });
+            pending
+                .retain(|&(_, ordinal, id, stage)| self.retain_pending_detail(ordinal, id, stage));
             if pending.is_empty() || pending.len() == before {
                 break;
             }
         }
         Ok(())
+    }
+
+    fn mark_selected(&self, selectors: &[String], selected: &mut [bool]) {
+        for selector in selectors {
+            if let Some((service, operation)) = selector.split_once(':')
+                && let Some(ordinal) = self.catalog.plan_index(service, operation)
+                && let Some(flag) = selected.get_mut(ordinal)
+            {
+                *flag = true;
+            }
+        }
+    }
+
+    fn retain_pending_detail(&mut self, ordinal: usize, id: PlanId, stage: StageId) -> bool {
+        if self.has_live_consumers(id, stage) {
+            return true;
+        }
+        if let Some(flag) = self.listed_details.get_mut(ordinal) {
+            *flag = true;
+        }
+        false
     }
 
     pub fn listed_detail_skipped(&self, service: &str, operation: &str) -> bool {

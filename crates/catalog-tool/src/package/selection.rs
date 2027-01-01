@@ -74,7 +74,7 @@ pub(super) fn walk(root: &Path, limits: Limits) -> io::Result<Vec<PathBuf>> {
     Ok(scanner.paths)
 }
 
-fn tracked_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBuf>>> {
+fn checkout_root(root: &Path) -> io::Result<Option<PathBuf>> {
     let top = Command::new("git")
         .arg("-C")
         .arg(root)
@@ -102,9 +102,15 @@ fn tracked_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBuf
         .strip_suffix(b"\n")
         .unwrap_or(&inner_top.stdout);
     let resolved_top = git_path(stdout)?;
-    let resolved_top_2 = fs::canonicalize(resolved_top)?;
+    fs::canonicalize(resolved_top).map(Some)
+}
+
+fn tracked_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBuf>>> {
+    let Some(top) = checkout_root(root)? else {
+        return Ok(None);
+    };
     let root_prefix = root
-        .strip_prefix(&resolved_top_2)
+        .strip_prefix(&top)
         .map_err(|_| io::Error::other("package root is outside its Git checkout"))?;
     let output = Command::new("git")
         .arg("-C")
@@ -195,7 +201,7 @@ fn has_git_metadata(root: &Path) -> bool {
     })
 }
 
-fn manifest_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBuf>>> {
+fn read_manifest(root: &Path, limits: Limits) -> io::Result<Option<String>> {
     let manifest_path = root.join(MANIFEST_NAME);
     let manifest = match File::open(&manifest_path) {
         Ok(file) => {
@@ -232,6 +238,13 @@ fn manifest_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBu
     if manifest.lines().any(|line| line.starts_with('#')) {
         return Ok(None);
     }
+    Ok(Some(manifest))
+}
+
+fn manifest_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBuf>>> {
+    let Some(manifest) = read_manifest(root, limits)? else {
+        return Ok(None);
+    };
     let canonical_root = fs::canonicalize(root)?;
     let mut paths = Vec::new();
     let mut entries = 0usize;

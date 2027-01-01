@@ -83,26 +83,36 @@ async fn retired_roots_stay_durable_and_only_custom_endpoints_can_claim_them() -
             assert!(counts.retired.is_empty());
             assert_eq!(excluded, 0);
             assert_eq!(counts.unavailable, 0);
-            let mut claimed = std::collections::BTreeSet::new();
-            for _ in 0..expected {
-                let lease = store
-                    .claim(&sweep, 1, 60_000)
-                    .await?
-                    .ok_or("missing emulator lease")?;
-                assert!(claimed.insert((
-                    lease.scope().operation().as_str().to_owned(),
-                    lease.scope().region().as_str().to_owned()
-                )));
-            }
-            for operation in OPERATIONS {
-                for region in &regions {
-                    assert!(claimed.contains(&(operation.to_owned(), region.as_str().to_owned())));
-                }
-            }
+            assert_emulator_claims(&store, &sweep, expected, &regions).await?;
         }
         pool.close().await;
         store.close().await;
         database.finish().await?;
+    }
+    Ok(())
+}
+
+async fn assert_emulator_claims(
+    store: &inventory_engine::inventory::PgStore,
+    sweep: &SweepId,
+    expected: u64,
+    regions: &[Region],
+) -> TestResult {
+    let mut claimed = std::collections::BTreeSet::new();
+    for _ in 0..expected {
+        let lease = store
+            .claim(sweep, 1, 60_000)
+            .await?
+            .ok_or("missing emulator lease")?;
+        assert!(claimed.insert((
+            lease.scope().operation().as_str().to_owned(),
+            lease.scope().region().as_str().to_owned()
+        )));
+    }
+    for operation in OPERATIONS {
+        for region in regions {
+            assert!(claimed.contains(&(operation.to_owned(), region.as_str().to_owned())));
+        }
     }
     Ok(())
 }
@@ -196,6 +206,28 @@ fn compiled_publisher_plans_keep_supported_regions_and_exclude_only_reviewed_gap
     Ok(())
 }
 
+const SUPPLY_SUPPORTED: [&str; 5] = [
+    "us-east-1",
+    "us-west-2",
+    "eu-west-1",
+    "eu-central-1",
+    "ap-southeast-2",
+];
+const SUPPLY_UNSUPPORTED: [&str; 12] = [
+    "ap-northeast-2",
+    "ap-northeast-1",
+    "ap-northeast-3",
+    "ap-southeast-1",
+    "ap-south-1",
+    "ca-central-1",
+    "eu-north-1",
+    "eu-west-2",
+    "eu-west-3",
+    "sa-east-1",
+    "us-east-2",
+    "us-west-1",
+];
+
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn supply_chain_records_all_regions_but_only_claims_supported_instance_roots() -> TestResult {
@@ -207,30 +239,9 @@ async fn supply_chain_records_all_regions_but_only_claims_supported_instance_roo
     ))?;
     let catalog =
         RuntimeCatalog::from_bytes(&bytes)?.select_services(&["supplychain".to_owned()])?;
-    let supported = [
-        "us-east-1",
-        "us-west-2",
-        "eu-west-1",
-        "eu-central-1",
-        "ap-southeast-2",
-    ];
-    let unsupported = [
-        "ap-northeast-2",
-        "ap-northeast-1",
-        "ap-northeast-3",
-        "ap-southeast-1",
-        "ap-south-1",
-        "ca-central-1",
-        "eu-north-1",
-        "eu-west-2",
-        "eu-west-3",
-        "sa-east-1",
-        "us-east-2",
-        "us-west-1",
-    ];
-    let regions = supported
+    let regions = SUPPLY_SUPPORTED
         .into_iter()
-        .chain(unsupported)
+        .chain(SUPPLY_UNSUPPORTED)
         .map(Region::parse)
         .collect::<Result<Vec<_>, _>>()?;
     let aws = Resources::new("us-east-1").await?;
@@ -260,9 +271,9 @@ async fn supply_chain_records_all_regions_but_only_claims_supported_instance_roo
         .await?;
         assert_eq!(total, 17);
         assert_eq!(unobserved, i64::try_from(excluded)?);
-        let mut expected = BTreeSet::from(supported);
+        let mut expected = BTreeSet::from(SUPPLY_SUPPORTED);
         if excluded == 0 {
-            expected.extend(unsupported);
+            expected.extend(SUPPLY_UNSUPPORTED);
         }
         while let Some(lease) = store.claim(&sweep, 1, 60_000).await? {
             assert_eq!(lease.scope().service().as_str(), "supplychain");

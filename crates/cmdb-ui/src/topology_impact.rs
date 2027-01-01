@@ -260,30 +260,32 @@ async fn impact_trace<F: Frontier>(
         }
         let mut next = Vec::new();
         for group in frontier.chunks(FRONTIER_BATCH) {
-            for (edges, more) in reader
+            let batches = reader
                 .frontier(group, MAX_EDGES_PER_NODE, EdgeDirection::Incoming)
                 .await
-                .map_err(|error| error.to_string())?
+                .map_err(|error| error.to_string())?;
+            limited |= batches.iter().any(|(_, more)| *more);
+            for edge in batches
+                .into_iter()
+                .flat_map(|(edges, _)| edges)
+                .filter(|edge| scope.permits(edge))
             {
-                limited |= more;
-                for edge in edges.into_iter().filter(|edge| scope.permits(edge)) {
-                    let from = edge
-                        .from
-                        .resource_key()
-                        .map_err(|error| error.to_string())?;
-                    if seen.contains(&from) {
-                        continue;
-                    }
-                    if witnesses.len() >= MAX_DEPENDENTS {
-                        limited = true;
-                        break 'traverse;
-                    }
-                    seen.insert(from);
-                    *layer = layer.saturating_add(1);
-                    let distance = depth.saturating_add(1);
-                    next.push(edge.from.clone());
-                    witnesses.push((distance, edge));
+                let from = edge
+                    .from
+                    .resource_key()
+                    .map_err(|error| error.to_string())?;
+                if seen.contains(&from) {
+                    continue;
                 }
+                if witnesses.len() >= MAX_DEPENDENTS {
+                    limited = true;
+                    break 'traverse;
+                }
+                seen.insert(from);
+                *layer = layer.saturating_add(1);
+                let distance = depth.saturating_add(1);
+                next.push(edge.from.clone());
+                witnesses.push((distance, edge));
             }
         }
         frontier = next;
@@ -371,14 +373,7 @@ mod tests {
         }))?;
         assert!(impact.status().contains("Tracing"));
         impact.invalidate_result();
-        assert!(impact.active());
-        assert!(!impact.available());
-        assert!(impact.status().contains("Ready"));
-        assert!(impact.poll());
-        assert!(impact.available());
-        assert!(impact.graph().is_none());
-        assert!(impact.evidence().is_empty());
-        assert!(!impact.status().contains("old status"));
+        assert_invalidated_report_discarded(&mut impact);
 
         let send = pending(&mut impact);
         assert!(!impact.poll());
@@ -394,6 +389,17 @@ mod tests {
         assert_eq!(impact.evidence(), "fresh evidence");
         assert!(impact.status().contains("fresh status"));
         Ok(())
+    }
+
+    fn assert_invalidated_report_discarded(impact: &mut TopologyImpact) {
+        assert!(impact.active());
+        assert!(!impact.available());
+        assert!(impact.status().contains("Ready"));
+        assert!(impact.poll());
+        assert!(impact.available());
+        assert!(impact.graph().is_none());
+        assert!(impact.evidence().is_empty());
+        assert!(!impact.status().contains("old status"));
     }
 
     #[test]
@@ -597,10 +603,8 @@ mod tests {
             Output = Result<Vec<(Vec<GraphEdge>, bool)>, cmdb_view::ViewError>,
         > + Send {
             let mut edges = Vec::new();
-            for node in nodes {
-                if let Some(list) = self.0.get(&node.id) {
-                    edges.extend(list.iter().cloned());
-                }
+            for list in nodes.iter().filter_map(|node| self.0.get(&node.id)) {
+                edges.extend(list.iter().cloned());
             }
             std::future::ready(Ok(vec![(edges, false)]))
         }

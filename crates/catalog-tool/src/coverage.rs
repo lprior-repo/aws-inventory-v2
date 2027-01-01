@@ -84,12 +84,13 @@ impl Funnel {
     pub fn first_violation(&self) -> Option<&str> {
         let mut previous = u64::MAX;
         for stage in &self.stages {
-            if let Count::Recorded(count) = stage.count {
-                if count > previous {
-                    return Some(&stage.name);
-                }
-                previous = count;
+            let Count::Recorded(count) = stage.count else {
+                continue;
+            };
+            if count > previous {
+                return Some(&stage.name);
             }
+            previous = count;
         }
         None
     }
@@ -311,29 +312,13 @@ fn parse_overlay_lines(input: &Input) -> Result<OverlayLines<'_>, Error> {
         let columns: Vec<&str> = line.split('\t').collect();
         match columns.as_slice() {
             ["totals", fields @ ..] => {
-                for (key, value) in fields.iter().filter_map(|field| field.split_once('=')) {
-                    if let Ok(number) = value.parse::<u64>() {
-                        totals.insert(key, number);
-                    }
-                }
+                record_overlay_totals(fields, &mut totals);
             }
             ["operation", _service, _name, status, detail] => {
                 rows = rows
                     .checked_add(1)
                     .ok_or_else(|| input.invalid("overlay row count exceeds u64::MAX"))?;
-                let class = detail.split(',').next().unwrap_or_default();
-                let key = match (*status, class) {
-                    ("enumerate", "class=overlay") => "enumerate",
-                    ("expand", "class=overlay") => "expand",
-                    ("denied", "class=overlay") => "denied_overlay",
-                    ("denied", "class=deny-list") => "denied_deny_list",
-                    ("deferred", "class=overlay") => "deferred",
-                    _ => {
-                        return Err(
-                            input.invalid(format!("unknown overlay row status {status} {class}"))
-                        );
-                    }
-                };
+                let key = overlay_key(input, status, detail)?;
                 let entry = counts.entry(key).or_insert(0);
                 *entry = entry
                     .checked_add(1)
@@ -347,6 +332,29 @@ fn parse_overlay_lines(input: &Input) -> Result<OverlayLines<'_>, Error> {
         totals,
         rows,
     })
+}
+
+fn record_overlay_totals<'a>(fields: &[&'a str], totals: &mut BTreeMap<&'a str, u64>) {
+    for (key, value) in fields.iter().filter_map(|field| field.split_once('=')) {
+        if let Ok(number) = value.parse::<u64>() {
+            totals.insert(key, number);
+        }
+    }
+}
+
+fn overlay_key(input: &Input, status: &str, detail: &str) -> Result<&'static str, Error> {
+    let class = detail.split(',').next().unwrap_or_default();
+    let key = match (status, class) {
+        ("enumerate", "class=overlay") => "enumerate",
+        ("expand", "class=overlay") => "expand",
+        ("denied", "class=overlay") => "denied_overlay",
+        ("denied", "class=deny-list") => "denied_deny_list",
+        ("deferred", "class=overlay") => "deferred",
+        _ => {
+            return Err(input.invalid(format!("unknown overlay row status {status} {class}")));
+        }
+    };
+    Ok(key)
 }
 
 fn validate_overlay_totals(

@@ -54,11 +54,7 @@ fn select<'a>(value: &'a Value, path: &[SeedValuePart]) -> Result<&'a Value, See
         let next = match (item_value, part) {
             (Value::Map(items), SeedValuePart::Field(name)) => {
                 items.iter().find_map(|(key, item_value)| {
-                    if matches!(key, Key::Name(name_key) if name_key == name) {
-                        Some(item_value)
-                    } else {
-                        None
-                    }
+                    matches!(key, Key::Name(name_key) if name_key == name).then_some(item_value)
                 })
             }
             (Value::List(items), SeedValuePart::Index(index)) => items.get(*index),

@@ -396,33 +396,42 @@ mod tests {
             if path.len() >= 8 {
                 return Err(RuntimeCatalogError::Bounds.into());
             }
-            if tags::target_kind(service, target)? == "list" {
-                let element = tags::shape(service, target)?
-                    .element()?
-                    .ok_or(RuntimeCatalogError::Capability)?;
-                if tags::target_kind(service, element)? != "structure" {
-                    return Err(RuntimeCatalogError::Capability.into());
-                }
-                target = element;
-            }
-            let shape = tags::shape(service, target)?;
-            let member = shape
-                .members()?
-                .try_fold(None, |found, candidate| {
-                    let resolved_candidate = candidate?;
-                    if resolved_candidate.name()? != *name {
-                        return Ok::<_, crate::catalog::CatalogError>(found);
-                    }
-                    if found.is_some() {
-                        return Err(crate::catalog::CatalogError::Reference);
-                    }
-                    Ok(Some(resolved_candidate))
-                })?
-                .ok_or(RuntimeCatalogError::Capability)?;
-            path.push(member.id);
-            target = member.target;
+            let (id, next) = named_step(service, target, name)?;
+            path.push(id);
+            target = next;
         }
         Ok(path)
+    }
+
+    fn named_step(
+        service: Service<'_>,
+        mut target: Target,
+        name: &str,
+    ) -> Result<(FieldId, Target), Box<dyn Error>> {
+        if tags::target_kind(service, target)? == "list" {
+            let element = tags::shape(service, target)?
+                .element()?
+                .ok_or(RuntimeCatalogError::Capability)?;
+            if tags::target_kind(service, element)? != "structure" {
+                return Err(RuntimeCatalogError::Capability.into());
+            }
+            target = element;
+        }
+        let shape = tags::shape(service, target)?;
+        let member = shape
+            .members()?
+            .try_fold(None, |found, candidate| {
+                let resolved_candidate = candidate?;
+                if resolved_candidate.name()? != name {
+                    return Ok::<_, crate::catalog::CatalogError>(found);
+                }
+                if found.is_some() {
+                    return Err(crate::catalog::CatalogError::Reference);
+                }
+                Ok(Some(resolved_candidate))
+            })?
+            .ok_or(RuntimeCatalogError::Capability)?;
+        Ok((member.id, member.target))
     }
 
     fn describe_instances() -> Result<(RuntimeCatalog<'static>, Kind, Vec<FieldId>), Box<dyn Error>>

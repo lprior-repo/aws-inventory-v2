@@ -292,7 +292,7 @@ impl<'a, 'b> Decoder<'a, 'b> {
                 continue;
             }
             if !matches!(variant, Variant::Absent) {
-                return Err(if legacy { parse(MIXED) } else { invalid(MIXED) });
+                return Err(mixed_union_error(legacy));
             }
             variant = self.variant(member, &resolved_token, inner)?;
         }
@@ -477,11 +477,7 @@ impl<'a, 'b> Decoder<'a, 'b> {
         };
         while open > 0 {
             if open > limit {
-                return Err(if self.legacy {
-                    parse(LEGACY_SKIP)
-                } else {
-                    DecodeError::malformed(NESTING)
-                });
+                return Err(skip_limit_error(self.legacy));
             }
             match self.raw()? {
                 Some(Token::StartObject { .. } | Token::StartArray { .. }) => {
@@ -496,6 +492,18 @@ impl<'a, 'b> Decoder<'a, 'b> {
             }
         }
         Ok(())
+    }
+}
+
+fn mixed_union_error(legacy: bool) -> DecodeError {
+    if legacy { parse(MIXED) } else { invalid(MIXED) }
+}
+
+fn skip_limit_error(legacy: bool) -> DecodeError {
+    if legacy {
+        parse(LEGACY_SKIP)
+    } else {
+        DecodeError::malformed(NESTING)
     }
 }
 

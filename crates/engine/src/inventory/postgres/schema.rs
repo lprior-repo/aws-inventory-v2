@@ -350,6 +350,47 @@ mod tests {
         ])
     }
 
+    async fn check_index_repairs(pool: &PgPool) -> TestResult {
+        let registry = startup_registry()?;
+        create_fresh(pool, &registry).await?;
+        let fresh_definitions = cursor_edge_drain_pending_definitions(pool).await?;
+
+        sqlx::raw_sql(
+            "DROP INDEX inventory.resources_cursor_order; \
+                 DROP INDEX inventory.edges_to_ordered_endpoint; \
+                 DROP INDEX inventory.projection_drain_order; \
+                 DROP INDEX inventory.unresolved_refs_pending",
+        )
+        .execute(pool)
+        .await?;
+        ensure_extensions(pool).await?;
+        let concurrent_definitions = cursor_edge_drain_pending_definitions(pool).await?;
+        if fresh_definitions != concurrent_definitions {
+            return Err("fresh and concurrent index definitions differ".into());
+        }
+
+        sqlx::query("DROP INDEX inventory.resources_cursor_order")
+            .execute(pool)
+            .await?;
+        let missing = sqlx::query_scalar::<_, bool>(
+            "SELECT to_regclass('inventory.resources_cursor_order') IS NULL",
+        )
+        .fetch_one(pool)
+        .await?;
+        if !missing {
+            return Err("existing index was not removed for the repair check".into());
+        }
+        ensure_extensions(pool).await?;
+        let fresh_cursor = fresh_definitions
+            .first()
+            .cloned()
+            .ok_or("missing fresh cursor index definition")?;
+        if index_definition(pool, "inventory.resources_cursor_order").await? != fresh_cursor {
+            return Err("concurrent repair changed the existing index definition".into());
+        }
+        Ok(())
+    }
+
     #[tokio::test]
     #[ignore = "requires INVENTORY_POSTGRES_URL and the generated catalog"]
     async fn fresh_indexes_match_concurrent_repairs_and_missing_existing_index_is_repaired()
@@ -359,47 +400,7 @@ mod tests {
             .max_connections(4)
             .connect(database.url())
             .await?;
-        let result = async {
-            let registry = startup_registry()?;
-            create_fresh(&pool, &registry).await?;
-            let fresh_definitions = cursor_edge_drain_pending_definitions(&pool).await?;
-
-            sqlx::raw_sql(
-                "DROP INDEX inventory.resources_cursor_order; \
-                 DROP INDEX inventory.edges_to_ordered_endpoint; \
-                 DROP INDEX inventory.projection_drain_order; \
-                 DROP INDEX inventory.unresolved_refs_pending",
-            )
-            .execute(&pool)
-            .await?;
-            ensure_extensions(&pool).await?;
-            let concurrent_definitions = cursor_edge_drain_pending_definitions(&pool).await?;
-            if fresh_definitions != concurrent_definitions {
-                return Err("fresh and concurrent index definitions differ".into());
-            }
-
-            sqlx::query("DROP INDEX inventory.resources_cursor_order")
-                .execute(&pool)
-                .await?;
-            let missing = sqlx::query_scalar::<_, bool>(
-                "SELECT to_regclass('inventory.resources_cursor_order') IS NULL",
-            )
-            .fetch_one(&pool)
-            .await?;
-            if !missing {
-                return Err("existing index was not removed for the repair check".into());
-            }
-            ensure_extensions(&pool).await?;
-            let fresh_cursor = fresh_definitions
-                .first()
-                .cloned()
-                .ok_or("missing fresh cursor index definition")?;
-            if index_definition(&pool, "inventory.resources_cursor_order").await? != fresh_cursor {
-                return Err("concurrent repair changed the existing index definition".into());
-            }
-            Ok::<_, Box<dyn std::error::Error>>(())
-        }
-        .await;
+        let result = check_index_repairs(&pool).await;
         pool.close().await;
         let cleanup = database.finish().await;
         result?;

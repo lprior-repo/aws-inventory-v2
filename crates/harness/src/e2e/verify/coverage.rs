@@ -114,6 +114,36 @@ impl Coverage {
         sweep_contexts: &BTreeSet<(String, String)>,
         enabled_regions: &BTreeSet<String>,
     ) -> Result<BTreeMap<String, BTreeSet<ScopeKey>>, HarnessError> {
+        let operations = self.selected_scope_operations(expected, selection)?;
+        let accounts: BTreeSet<_> = sweep_contexts
+            .iter()
+            .map(|(account, _)| account.as_str())
+            .chain(
+                expected
+                    .values()
+                    .flatten()
+                    .map(|(account, _, _)| account.as_str()),
+            )
+            .collect();
+        let mut obligations = BTreeMap::new();
+        for operation in operations {
+            let plans = self.scope_plans.get(&operation).ok_or_else(|| {
+                HarnessError::invalid(format!(
+                    "callable operation has no planned scopes: {operation}"
+                ))
+            })?;
+            let scopes =
+                operation_scopes(&operation, plans, &accounts, enabled_regions, home_region)?;
+            obligations.insert(operation, scopes);
+        }
+        Ok(obligations)
+    }
+
+    fn selected_scope_operations(
+        &self,
+        expected: &super::Keys,
+        selection: super::coverage_status::Selection<'_>,
+    ) -> Result<BTreeSet<String>, HarnessError> {
         let expected_operations: BTreeSet<_> = if selection.requested.is_empty() {
             self.scope_plans.keys().cloned().collect()
         } else {
@@ -149,57 +179,46 @@ impl Coverage {
                 "selection contains no planned callable scope obligations",
             ));
         }
-        operations
-            .into_iter()
-            .try_fold(BTreeMap::new(), |mut obligations, operation| {
-                let scopes = obligations
-                    .entry(operation.clone())
-                    .or_insert_with(BTreeSet::new);
-                let plans = self.scope_plans.get(&operation).ok_or_else(|| {
-                    HarnessError::invalid(format!(
-                        "callable operation has no planned scopes: {operation}"
-                    ))
-                })?;
-                let accounts: BTreeSet<_> = sweep_contexts
-                    .iter()
-                    .map(|(account, _)| account.clone())
-                    .chain(
-                        expected
-                            .values()
-                            .flatten()
-                            .map(|(account, _, _)| account.clone()),
-                    )
-                    .collect();
-                if accounts.is_empty() {
-                    return Err(HarnessError::invalid(format!(
-                        "oracle identities absent for {operation}"
-                    )));
-                }
-                if plans.iter().any(|plan| plan.scope == PlanScope::Region) {
-                    if enabled_regions.is_empty() {
-                        return Err(HarnessError::invalid(
-                            "validated enabled-region universe is empty",
-                        ));
-                    }
-                    enabled_regions.iter().try_for_each(|region| {
-                        inventory_core::inventory::RegionId::parse(region)
-                            .map(|_| ())
-                            .map_err(scope_error("validated enabled region"))
-                    })?;
-                }
-                for plan in plans {
-                    for account in &accounts {
-                        insert_planned_scopes(scopes, plan, account, enabled_regions, home_region)?;
-                    }
-                }
-                if scopes.is_empty() {
-                    return Err(HarnessError::invalid(format!(
-                        "callable operation has no applicable scope context: {operation}"
-                    )));
-                }
-                Ok(obligations)
-            })
+        Ok(operations)
     }
+}
+
+fn operation_scopes(
+    operation: &str,
+    plans: &[ScopePlan],
+    accounts: &BTreeSet<&str>,
+    enabled_regions: &BTreeSet<String>,
+    home_region: &str,
+) -> Result<BTreeSet<ScopeKey>, HarnessError> {
+    let mut scopes = BTreeSet::new();
+    if accounts.is_empty() {
+        return Err(HarnessError::invalid(format!(
+            "oracle identities absent for {operation}"
+        )));
+    }
+    if plans.iter().any(|plan| plan.scope == PlanScope::Region) {
+        if enabled_regions.is_empty() {
+            return Err(HarnessError::invalid(
+                "validated enabled-region universe is empty",
+            ));
+        }
+        enabled_regions.iter().try_for_each(|region| {
+            inventory_core::inventory::RegionId::parse(region)
+                .map(|_| ())
+                .map_err(scope_error("validated enabled region"))
+        })?;
+    }
+    for plan in plans {
+        for account in accounts {
+            insert_planned_scopes(&mut scopes, plan, account, enabled_regions, home_region)?;
+        }
+    }
+    if scopes.is_empty() {
+        return Err(HarnessError::invalid(format!(
+            "callable operation has no applicable scope context: {operation}"
+        )));
+    }
+    Ok(scopes)
 }
 
 fn insert_planned_scopes(

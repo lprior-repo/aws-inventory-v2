@@ -110,6 +110,14 @@ enum Variant {
     Known(BTreeMap<Key, Value>),
 }
 
+impl Variant {
+    fn record_unknown(&mut self, lenient: bool) {
+        if !lenient || matches!(self, Self::Absent) {
+            *self = Self::Unknown;
+        }
+    }
+}
+
 impl<'c, 'a> Xml<'c, 'a> {
     fn new(context: &'c DecodeContext<'a>) -> Self {
         Self {
@@ -320,9 +328,7 @@ impl<'c, 'a> Xml<'c, 'a> {
         let mut variant = Variant::Absent;
         while let Some(mut inner) = tag.next_tag() {
             let Some(member) = find(shape, inner.start_el(), false, self.lenient) else {
-                if !self.lenient || matches!(variant, Variant::Absent) {
-                    variant = Variant::Unknown;
-                }
+                variant.record_unknown(self.lenient);
                 continue;
             };
             if self.lenient && matches!(variant, Variant::Known(_)) {

@@ -79,14 +79,15 @@ impl<N: Network> Owner<N> {
                 Event::Joined(None) => return Err(ProxyError::Stopped),
                 Event::Accepted(result) => self.spawn(result?)?,
                 Event::Command(Some(command)) => self.command(command).await,
-                Event::Resume => {
-                    if let Err(error) = self.rebind().await {
-                        pause_after_resume_failure(&mut self.intake, &mut self.report, error);
-                    }
-                }
+                Event::Resume => self.resume_after_timeout().await,
             }
         }
         Err(ProxyError::Limit("owner event count"))
+    }
+    async fn resume_after_timeout(&mut self) {
+        if let Err(error) = self.rebind().await {
+            pause_after_resume_failure(&mut self.intake, &mut self.report, error);
+        }
     }
     async fn event(&mut self) -> Event<N::Stream> {
         tokio::select! {

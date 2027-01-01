@@ -68,13 +68,14 @@ pub(super) fn apply(policies: &mut [ServiceOverlay]) {
         let operations = REQUIRED_BINDINGS
             .iter()
             .find(|(service, _)| *service == policy.service());
-        if let Some((_, present_operations)) = operations {
-            for operation in *present_operations {
-                if let Some(entry) = policy.operations.get_mut(*operation)
-                    && entry.class == Some(OverlayClass::Defer)
-                {
-                    entry.generation_blocker = Some(GenerationBlocker::RequiredBindings);
-                }
+        let Some((_, present_operations)) = operations else {
+            continue;
+        };
+        for operation in *present_operations {
+            if let Some(entry) = policy.operations.get_mut(*operation)
+                && entry.class == Some(OverlayClass::Defer)
+            {
+                entry.generation_blocker = Some(GenerationBlocker::RequiredBindings);
             }
         }
     }

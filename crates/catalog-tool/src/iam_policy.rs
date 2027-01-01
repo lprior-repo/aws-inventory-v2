@@ -738,46 +738,52 @@ mod catalog_tests {
                     .flatten()
                     .map(|prefix| format!("{prefix}:{}", decision.operation)),
             };
-            match &decision.disposition {
-                ReviewDisposition::Callable => {
-                    let resolved_action = action.ok_or("callable signing name missing")?;
-                    assert!(plan.is_some(), "{id}: callable decision has no plan");
-                    assert_eq!(
-                        output.operation_actions.get(&id),
-                        Some(&resolved_action),
-                        "{id}"
-                    );
-                    required.insert(resolved_action);
-                    callable = callable.saturating_add(1);
+            if !matches!(&decision.disposition, ReviewDisposition::Callable) {
+                assert!(plan.is_none(), "{id}: excluded decision has a plan");
+                assert!(
+                    !output.operation_actions.contains_key(&id),
+                    "{id}: excluded decision grants"
+                );
+                if let Some(present_action) = action {
+                    excluded.insert(present_action);
                 }
-                _ => {
-                    assert!(plan.is_none(), "{id}: excluded decision has a plan");
-                    assert!(
-                        !output.operation_actions.contains_key(&id),
-                        "{id}: excluded decision grants"
-                    );
-                    if let Some(present_action) = action {
-                        excluded.insert(present_action);
-                    }
-                }
+                continue;
             }
+            let resolved_action = action.ok_or("callable signing name missing")?;
+            assert!(plan.is_some(), "{id}: callable decision has no plan");
+            assert_eq!(
+                output.operation_actions.get(&id),
+                Some(&resolved_action),
+                "{id}"
+            );
+            required.insert(resolved_action);
+            callable = callable.saturating_add(1);
         }
+        assert_policy_actions(&policy, output, &required, &excluded);
+        assert_eq!(callable, catalog.plans().len());
+        assert_eq!(callable, output.operation_actions.len());
+        Ok(())
+    }
+
+    fn assert_policy_actions(
+        policy: &BTreeSet<String>,
+        output: &Rendered,
+        required: &BTreeSet<String>,
+        excluded: &BTreeSet<String>,
+    ) {
         let sensitive: BTreeSet<String> = SENSITIVE_ACTIONS
             .iter()
             .map(|action| (*action).to_owned())
             .collect();
         let default_required: BTreeSet<_> = required.difference(&sensitive).cloned().collect();
-        assert_eq!(policy, default_required);
-        assert_eq!(policy, output.actions);
-        for action in excluded.difference(&required) {
+        assert_eq!(policy, &default_required);
+        assert_eq!(policy, &output.actions);
+        for action in excluded.difference(required) {
             assert!(
                 !policy.contains(action),
                 "non-callable-only action {action}"
             );
         }
-        assert_eq!(callable, catalog.plans().len());
-        assert_eq!(callable, output.operation_actions.len());
-        Ok(())
     }
 
     fn parsed_actions(text: &str) -> TestResult<BTreeSet<String>> {

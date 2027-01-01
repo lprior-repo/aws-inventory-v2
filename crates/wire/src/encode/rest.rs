@@ -138,6 +138,12 @@ fn textual(kind: &ShapeKind) -> bool {
     matches!(kind, ShapeKind::String | ShapeKind::Enum)
 }
 
+fn remove_trailing_slash(target: &mut String) {
+    if target.ends_with('/') {
+        target.pop();
+    }
+}
+
 impl Dialect<'_> {
     fn shape(&self, id: ShapeId) -> Result<&ShapeIr, EncodeError> {
         Ok(self.service.shape(id)?)
@@ -168,9 +174,7 @@ impl Dialect<'_> {
                 return Err(missing(member));
             }
             if strip_bucket && member.name.as_ref() == BUCKET {
-                if parts.target.ends_with('/') {
-                    parts.target.pop();
-                }
+                remove_trailing_slash(&mut parts.target);
                 parts.bucket = Some(text.into_owned());
                 continue;
             }

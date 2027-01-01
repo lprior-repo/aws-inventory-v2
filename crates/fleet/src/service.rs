@@ -65,23 +65,7 @@ async fn run_open(
         .map_err(|_| Error::Invalid("fleet runner initialization"))?;
     let lease = monitor::bounded(control, control.acquire()).await?;
     let signals = ServerSignals::default();
-    let server = match Server::bind_endpoint(
-        endpoint,
-        control.clone(),
-        lease.clone(),
-        signals.clone(),
-    )
-    .await
-    {
-        Ok(server) => server,
-        Err(error) => {
-            let released = monitor::bounded(control, control.release(&lease)).await;
-            if let Err(release) = released {
-                tracing::warn!(code = release.code(), "release after socket failure");
-            }
-            return Err(error);
-        }
-    };
+    let server = bind_server(endpoint, control, &lease, &signals).await?;
     let mut tasks = JoinSet::new();
     spawn_service_tasks(&mut tasks, server, control, &lease, &signals, &abort);
     tracing::info!(
@@ -97,6 +81,24 @@ async fn run_open(
     stopped?;
     released?;
     result
+}
+
+async fn bind_server(
+    endpoint: &Endpoint,
+    control: &ControlStore,
+    lease: &Lease,
+    signals: &ServerSignals,
+) -> Result<Server> {
+    match Server::bind_endpoint(endpoint, control.clone(), lease.clone(), signals.clone()).await {
+        Ok(server) => Ok(server),
+        Err(error) => {
+            let released = monitor::bounded(control, control.release(lease)).await;
+            if let Err(release) = released {
+                tracing::warn!(code = release.code(), "release after socket failure");
+            }
+            Err(error)
+        }
+    }
 }
 
 fn spawn_service_tasks(

@@ -55,7 +55,7 @@ pub(super) async fn jobs(
                 continue;
             }
         };
-        let state = execute(plan, shard, runner, store, lease, &inner_claim, abort).await?;
+        let state = execute((plan, shard), runner, (store, lease), &inner_claim, abort).await?;
         summary.jobs_finished = increment(summary.jobs_finished)?;
         let counter = match state {
             JobState::Complete => &mut summary.jobs_complete,
@@ -69,11 +69,9 @@ pub(super) async fn jobs(
 }
 
 async fn execute(
-    plan: &FleetPlan,
-    shard: Shard,
+    (plan, shard): (&FleetPlan, Shard),
     runner: &PgRunner<'_, '_>,
-    store: &ControlStore,
-    lease: &Lease,
+    (store, lease): (&ControlStore, &Lease),
     claim: &Claim,
     abort: &CancellationToken,
 ) -> Result<JobState> {
@@ -108,7 +106,9 @@ async fn execute(
             let state = successful_state(fleet.complete, cancelled);
             fleet.transport = None;
             fleet.quota = Some(runner.quota_statistics());
-            let report = Report::encode(
+            encode_report(
+                store,
+                state,
                 &JobReport {
                     version: 1,
                     job_id: &claim.job.id,
@@ -120,15 +120,7 @@ async fn execute(
                     writer_cumulative_before: writer_before,
                     writer_cumulative_after: runner.writer_statistics(),
                 },
-                store.options().spec().report_bytes,
-            );
-            match report {
-                Ok(resolved_report) => (state, None, Some(resolved_report)),
-                Err(error) => {
-                    tracing::warn!(code = error.code(), "fleet report encoding failed");
-                    (JobState::Failed, Some("report_encoding"), None)
-                }
-            }
+            )
         }
         Err(error) => {
             tracing::warn!(%error,"warm fleet execution failed");
@@ -141,6 +133,21 @@ async fn execute(
     )
     .await?
     .state)
+}
+
+fn encode_report(
+    store: &ControlStore,
+    state: JobState,
+    job_report: &JobReport<'_>,
+) -> (JobState, Option<&'static str>, Option<Report>) {
+    let report = Report::encode(job_report, store.options().spec().report_bytes);
+    match report {
+        Ok(resolved_report) => (state, None, Some(resolved_report)),
+        Err(error) => {
+            tracing::warn!(code = error.code(), "fleet report encoding failed");
+            (JobState::Failed, Some("report_encoding"), None)
+        }
+    }
 }
 
 fn successful_state(complete: bool, cancelled: bool) -> JobState {

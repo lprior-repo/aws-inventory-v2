@@ -274,6 +274,16 @@ pub enum Classification {
 verus! {
 
 
+    spec fn memory_inputs_match(ev: ContainerEvidence, requested: i128, p95: i128, revision: i128) -> bool {
+        requested >= 0 && p95 >= 0
+            && ev.requested_mib == Observed::Known(requested)
+            && ev.p95_used_mib == Observed::Known(p95)
+            && ev.task_definition_revision == Observed::Known(revision)
+            && ev.active_task_definition_revision == Observed::Known(revision)
+            && ev.metric_task_definition_revision == Observed::Known(revision)
+            && ev.memory_window_task_definition_revision == Observed::Known(revision)
+    }
+
     pub open spec fn p95_within_25pct(p95: int, requested: int) -> bool {
         p95 * 4 <= requested
     }
@@ -921,6 +931,21 @@ fn mem_classify(ev: ContainerEvidence) -> Classification {
     ) {
         return Classification::NotAssessed(NotAssessedReason::IncompleteWindow);
     }
+    classify_memory_window(ev, requested, p95, requested_revision)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result =>
+    requires
+        memory_inputs_match(ev, requested, p95, requested_revision),
+    ensures result == mem_classification_model(ev)
+))]
+fn classify_memory_window(
+    ev: ContainerEvidence,
+    requested: i128,
+    p95: i128,
+    requested_revision: i128,
+) -> Classification {
     let family_matches = observed_families_complete(ev);
     if !family_matches {
         #[cfg(inventory_verus)]
@@ -981,6 +1006,29 @@ fn mem_classify(ev: ContainerEvidence) -> Classification {
         }
         return Classification::NotAssessed(NotAssessedReason::IncompleteWindow);
     }
+    let coverage = (memory_coverage_complete, p95_coverage_complete);
+    classify_memory_coverage(ev, requested, p95, requested_revision, coverage)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result =>
+    requires
+        memory_inputs_match(ev, requested, p95, requested_revision),
+        observed_families_match(ev.task_definition_family, ev.active_task_definition_family, ev.metric_task_definition_family, ev.memory_window_task_definition_family),
+        ev.memory_window_complete,
+        complete_memory_window(ev.memory_window_start_day, ev.memory_window_end_day),
+        coverage.0 == complete_memory_coverage(ev.memory_window_sample_count, ev.memory_window_required_sample_count, ev.memory_window_covered_day_count, ev.memory_window_start_day, ev.memory_window_end_day),
+        coverage.1 == complete_p95_coverage(ev.p95_sample_count, ev.p95_required_sample_count, ev.p95_covered_day_count, ev.p95_window_start_day, ev.p95_window_end_day),
+    ensures result == mem_classification_model(ev)
+))]
+fn classify_memory_coverage(
+    ev: ContainerEvidence,
+    requested: i128,
+    p95: i128,
+    requested_revision: i128,
+    coverage: (bool, bool),
+) -> Classification {
+    let (memory_coverage_complete, p95_coverage_complete) = coverage;
     if !memory_coverage_complete {
         #[cfg(inventory_verus)]
         proof! {
@@ -1027,6 +1075,26 @@ fn mem_classify(ev: ContainerEvidence) -> Classification {
         }
         return Classification::NotAssessed(NotAssessedReason::IncompleteWindow);
     }
+    classify_matching_windows(ev, requested, p95, requested_revision)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result =>
+    requires
+        memory_inputs_match(ev, requested, p95, requested_revision),
+        observed_families_match(ev.task_definition_family, ev.active_task_definition_family, ev.metric_task_definition_family, ev.memory_window_task_definition_family),
+        ev.memory_window_complete,
+        complete_memory_window(ev.memory_window_start_day, ev.memory_window_end_day),
+        complete_memory_coverage(ev.memory_window_sample_count, ev.memory_window_required_sample_count, ev.memory_window_covered_day_count, ev.memory_window_start_day, ev.memory_window_end_day),
+        complete_p95_coverage(ev.p95_sample_count, ev.p95_required_sample_count, ev.p95_covered_day_count, ev.p95_window_start_day, ev.p95_window_end_day),
+    ensures result == mem_classification_model(ev)
+))]
+fn classify_matching_windows(
+    ev: ContainerEvidence,
+    requested: i128,
+    p95: i128,
+    requested_revision: i128,
+) -> Classification {
     let windows_match = memory_and_p95_windows_match(
         ev.memory_window_start_day,
         ev.memory_window_end_day,
@@ -1050,6 +1118,27 @@ fn mem_classify(ev: ContainerEvidence) -> Classification {
         }
         return Classification::NotAssessed(NotAssessedReason::IncompleteWindow);
     }
+    classify_memory_savings(ev, requested, p95, requested_revision)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result =>
+    requires
+        memory_inputs_match(ev, requested, p95, _requested_revision),
+        observed_families_match(ev.task_definition_family, ev.active_task_definition_family, ev.metric_task_definition_family, ev.memory_window_task_definition_family),
+        ev.memory_window_complete,
+        complete_memory_window(ev.memory_window_start_day, ev.memory_window_end_day),
+        complete_memory_coverage(ev.memory_window_sample_count, ev.memory_window_required_sample_count, ev.memory_window_covered_day_count, ev.memory_window_start_day, ev.memory_window_end_day),
+        complete_p95_coverage(ev.p95_sample_count, ev.p95_required_sample_count, ev.p95_covered_day_count, ev.p95_window_start_day, ev.p95_window_end_day),
+        windows_match(ev.memory_window_start_day, ev.memory_window_end_day, ev.p95_window_start_day, ev.p95_window_end_day),
+    ensures result == mem_classification_model(ev)
+))]
+fn classify_memory_savings(
+    ev: ContainerEvidence,
+    requested: i128,
+    p95: i128,
+    _requested_revision: i128,
+) -> Classification {
     let delta = match flux_core::checked_sub_i128(requested, p95) {
         Some(d) => d,
         None => {
@@ -1075,10 +1164,10 @@ fn mem_classify(ev: ContainerEvidence) -> Classification {
             proof! {
                 assert(ev.requested_mib == Observed::Known(requested));
                 assert(ev.p95_used_mib == Observed::Known(p95));
-                assert(ev.task_definition_revision == Observed::Known(requested_revision));
-                assert(ev.active_task_definition_revision == Observed::Known(requested_revision));
-                assert(ev.metric_task_definition_revision == Observed::Known(requested_revision));
-                assert(ev.memory_window_task_definition_revision == Observed::Known(requested_revision));
+                assert(ev.task_definition_revision == Observed::Known(_requested_revision));
+                assert(ev.active_task_definition_revision == Observed::Known(_requested_revision));
+                assert(ev.metric_task_definition_revision == Observed::Known(_requested_revision));
+                assert(ev.memory_window_task_definition_revision == Observed::Known(_requested_revision));
                 assert(ev.memory_window_complete);
                 assert(!flux_core::checked_mul_fits(p95, 4));
                 reveal(mem_classification_model);
@@ -1099,9 +1188,7 @@ fn mem_classify(ev: ContainerEvidence) -> Classification {
             }
             let price = flux_core::price_nonnegative(delta, rate);
             match price {
-                Some(savings) => Classification::Priced {
-                    monthly_savings: savings,
-                },
+                Some(monthly_savings) => Classification::Priced { monthly_savings },
                 None => {
                     #[cfg(inventory_verus)]
                     proof! {
@@ -1118,83 +1205,84 @@ fn mem_classify(ev: ContainerEvidence) -> Classification {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == reservation_windows_match(*ev)))]
+fn reservation_windows_complete(ev: &ContainerEvidence) -> bool {
+    reservation_windows_match_exec(
+        ev.schedule_window_start_day,
+        ev.schedule_window_end_day,
+        ev.schedule_window_covered_day_count,
+        ev.task_history_start_day,
+        ev.task_history_end_day,
+        ev.task_history_covered_day_count,
+    )
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == res_classification_model(ev)))]
 fn res_classify(ev: ContainerEvidence) -> Classification {
-    match ev.reserved_units {
-        Observed::Missing => Classification::NotAssessed(NotAssessedReason::MissingReservedUnits),
-        Observed::Partial => Classification::NotAssessed(NotAssessedReason::IncompleteWindow),
-        Observed::Known(units) => {
-            if !flux_core::quantity_admissible(units) {
-                return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
-            }
-            match ev.assigned_tasks {
-                Observed::Missing => {
-                    Classification::NotAssessed(NotAssessedReason::MissingAssignedTaskCount)
-                }
-                Observed::Partial => {
-                    Classification::NotAssessed(NotAssessedReason::IncompleteWindow)
-                }
-                Observed::Known(assigned) => {
-                    if !flux_core::quantity_admissible(assigned) {
-                        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
-                    }
-                    if !reservation_windows_match_exec(
-                        ev.schedule_window_start_day,
-                        ev.schedule_window_end_day,
-                        ev.schedule_window_covered_day_count,
-                        ev.task_history_start_day,
-                        ev.task_history_end_day,
-                        ev.task_history_covered_day_count,
-                    ) {
-                        return Classification::NotAssessed(NotAssessedReason::IncompleteWindow);
-                    }
-                    if ev.standby {
-                        return Classification::Excluded {
-                            reason: ExclusionReason::Standby,
-                        };
-                    }
-                    match ev.cleanup_safety {
-                        CleanupSafety::ProtectionEnabled => {
-                            return Classification::Excluded {
-                                reason: ExclusionReason::ProtectionEnabled,
-                            };
-                        }
-                        CleanupSafety::RetentionActive => {
-                            return Classification::Excluded {
-                                reason: ExclusionReason::RetentionPolicyActive,
-                            };
-                        }
-                        CleanupSafety::Unknown => {
-                            return Classification::NotAssessed(
-                                NotAssessedReason::MissingCleanupSafety,
-                            );
-                        }
-                        CleanupSafety::Clear => {}
-                    }
-                    if flux_core::reservation_threshold(units, assigned) {
-                        return match ev.reserved_unit_rate_per_month {
-                            None => Classification::NotAssessed(NotAssessedReason::MissingUnitRate),
-                            Some(rate) => {
-                                if !flux_core::rate_admissible(rate) {
-                                    return Classification::NotAssessed(
-                                        NotAssessedReason::InvalidRate,
-                                    );
-                                }
-                                match flux_core::price_nonnegative(units, rate) {
-                                    Some(savings) => Classification::Priced {
-                                        monthly_savings: savings,
-                                    },
-                                    None => Classification::NotAssessed(
-                                        NotAssessedReason::ArithmeticOverflow,
-                                    ),
-                                }
-                            }
-                        };
-                    }
-                    Classification::BelowThreshold { delta: assigned }
-                }
-            }
+    let units = match ev.reserved_units {
+        Observed::Missing => {
+            return Classification::NotAssessed(NotAssessedReason::MissingReservedUnits);
         }
+        Observed::Partial => {
+            return Classification::NotAssessed(NotAssessedReason::IncompleteWindow);
+        }
+        Observed::Known(units) => units,
+    };
+    if !flux_core::quantity_admissible(units) {
+        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+    }
+    let assigned = match ev.assigned_tasks {
+        Observed::Missing => {
+            return Classification::NotAssessed(NotAssessedReason::MissingAssignedTaskCount);
+        }
+        Observed::Partial => {
+            return Classification::NotAssessed(NotAssessedReason::IncompleteWindow);
+        }
+        Observed::Known(assigned) => assigned,
+    };
+    if !flux_core::quantity_admissible(assigned) {
+        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+    }
+    if !reservation_windows_complete(&ev) {
+        return Classification::NotAssessed(NotAssessedReason::IncompleteWindow);
+    }
+    if ev.standby {
+        return Classification::Excluded {
+            reason: ExclusionReason::Standby,
+        };
+    }
+    match ev.cleanup_safety {
+        CleanupSafety::ProtectionEnabled => {
+            return Classification::Excluded {
+                reason: ExclusionReason::ProtectionEnabled,
+            };
+        }
+        CleanupSafety::RetentionActive => {
+            return Classification::Excluded {
+                reason: ExclusionReason::RetentionPolicyActive,
+            };
+        }
+        CleanupSafety::Unknown => {
+            return Classification::NotAssessed(NotAssessedReason::MissingCleanupSafety);
+        }
+        CleanupSafety::Clear => {}
+    }
+    if !flux_core::reservation_threshold(units, assigned) {
+        return Classification::BelowThreshold { delta: assigned };
+    }
+    let rate = match ev.reserved_unit_rate_per_month {
+        None => return Classification::NotAssessed(NotAssessedReason::MissingUnitRate),
+        Some(rate) => rate,
+    };
+    if !flux_core::rate_admissible(rate) {
+        return Classification::NotAssessed(NotAssessedReason::InvalidRate);
+    }
+    match flux_core::price_nonnegative(units, rate) {
+        Some(savings) => Classification::Priced {
+            monthly_savings: savings,
+        },
+        None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
     }
 }
 

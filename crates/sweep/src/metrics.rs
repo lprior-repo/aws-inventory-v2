@@ -555,37 +555,45 @@ fn percentile(totals: &PhaseTotals, numerator: u64, denominator: u64) -> u64 {
     totals.max_ns
 }
 
+fn append_phase_histograms(
+    output: &mut Vec<PhaseHistogramMetric>,
+    key: &Owned,
+    totals: &ScopeTotals,
+) {
+    for phase in [
+        PhaseKind::Queue,
+        PhaseKind::InternalAdmission,
+        PhaseKind::AttemptSuccess,
+        PhaseKind::AttemptFailure,
+        PhaseKind::RetrySleep,
+        PhaseKind::StoreCommitSuccess,
+        PhaseKind::StoreCommitFailure,
+    ] {
+        let Some(present_totals) = totals.phases.get(phase_index(phase)) else {
+            continue;
+        };
+        if present_totals.samples == 0 {
+            continue;
+        }
+        output.push(PhaseHistogramMetric {
+            service: key.0.clone(),
+            operation: key.1.clone(),
+            region: key.2.clone(),
+            phase: phase_name(phase).to_owned(),
+            samples: present_totals.samples,
+            p50_ns: percentile(present_totals, 50, 100),
+            p99_ns: percentile(present_totals, 99, 100),
+            max_ns: present_totals.max_ns,
+        });
+    }
+}
+
 fn phase_histograms(calls: &ScopeCalls) -> Vec<PhaseHistogramMetric> {
     let mut output = Vec::new();
     for shard in calls {
         let entries = lock(shard);
         for (key, totals) in entries.iter() {
-            for phase in [
-                PhaseKind::Queue,
-                PhaseKind::InternalAdmission,
-                PhaseKind::AttemptSuccess,
-                PhaseKind::AttemptFailure,
-                PhaseKind::RetrySleep,
-                PhaseKind::StoreCommitSuccess,
-                PhaseKind::StoreCommitFailure,
-            ] {
-                let Some(present_totals) = totals.phases.get(phase_index(phase)) else {
-                    continue;
-                };
-                if present_totals.samples == 0 {
-                    continue;
-                }
-                output.push(PhaseHistogramMetric {
-                    service: key.0.clone(),
-                    operation: key.1.clone(),
-                    region: key.2.clone(),
-                    phase: phase_name(phase).to_owned(),
-                    samples: present_totals.samples,
-                    p50_ns: percentile(present_totals, 50, 100),
-                    p99_ns: percentile(present_totals, 99, 100),
-                    max_ns: present_totals.max_ns,
-                });
-            }
+            append_phase_histograms(&mut output, key, totals);
         }
     }
     output.sort_by(|left, right| {
@@ -614,20 +622,17 @@ fn slowest_scopes(scope_calls: &ScopeCalls) -> Vec<SlowScopeMetric> {
                         (totals.wall_ns, key) > (slowest.wall_ns, &slowest.key)
                     }
                 };
-            if replace {
-                let candidate = HeapScope {
-                    wall_ns: totals.wall_ns,
-                    key: key.clone(),
-                    pages: totals.pages,
-                    retries: totals.retries,
-                };
-                if heap.len() == SLOW_SCOPE_LIMIT {
-                    if heap.pop().is_some() {
-                        heap.push(Reverse(candidate));
-                    }
-                } else {
-                    heap.push(Reverse(candidate));
-                }
+            if !replace {
+                return;
+            }
+            let candidate = HeapScope {
+                wall_ns: totals.wall_ns,
+                key: key.clone(),
+                pages: totals.pages,
+                retries: totals.retries,
+            };
+            if heap.len() != SLOW_SCOPE_LIMIT || heap.pop().is_some() {
+                heap.push(Reverse(candidate));
             }
         });
     }

@@ -30,6 +30,33 @@ fn source(binding: &Binding) -> &Binding {
     }
 }
 
+fn invalid_branch<'a>(
+    plans: &BTreeMap<&str, &OperationOverlay>,
+    binding: &'a Binding,
+) -> Option<&'a str> {
+    if let Binding::FromBranch {
+        operation: producer,
+        branch: next_branch,
+        ..
+    }
+    | Binding::ContextFromBranch {
+        operation: producer,
+        branch: next_branch,
+        ..
+    } = source(binding)
+        && !plans.get(producer.as_str()).is_some_and(|item_plan| {
+            item_plan
+                .branches
+                .iter()
+                .any(|stage| stage.discriminator == *next_branch)
+        })
+    {
+        Some(next_branch)
+    } else {
+        None
+    }
+}
+
 pub(super) fn references(
     overlay: &ServiceOverlay,
     callable: &[CallableOperation],
@@ -37,33 +64,15 @@ pub(super) fn references(
 ) {
     let plans = plans(overlay, callable);
     for (operation, plan) in &plans {
-        for branch in branches(plan) {
-            for binding in stage_bindings(plan, branch) {
-                if let Binding::FromBranch {
-                    operation: producer,
-                    branch: next_branch,
-                    ..
-                }
-                | Binding::ContextFromBranch {
-                    operation: producer,
-                    branch: next_branch,
-                    ..
-                } = source(binding)
-                    && !plans.get(producer.as_str()).is_some_and(|item_plan| {
-                        item_plan
-                            .branches
-                            .iter()
-                            .any(|stage| stage.discriminator == *next_branch)
-                    })
-                {
-                    errors.push(super::violation(
-                        overlay.service(),
-                        operation,
-                        "bind.from_branch",
-                        next_branch,
-                        ViolationRule::InvalidValue,
-                    ));
-                }
+        for binding in branches(plan).flat_map(|branch| stage_bindings(plan, branch)) {
+            if let Some(next_branch) = invalid_branch(&plans, binding) {
+                errors.push(super::violation(
+                    overlay.service(),
+                    operation,
+                    "bind.from_branch",
+                    next_branch,
+                    ViolationRule::InvalidValue,
+                ));
             }
         }
     }
@@ -80,42 +89,7 @@ pub(super) fn cycles(overlay: &ServiceOverlay, callable: &[CallableOperation]) -
             );
             let mut parents = Vec::new();
             for binding in stage_bindings(plan, branch) {
-                match source(binding) {
-                    Binding::FromBranch {
-                        operation: next_operation,
-                        branch: next_branch,
-                        ..
-                    }
-                    | Binding::ContextFromBranch {
-                        operation: next_operation,
-                        branch: next_branch,
-                        ..
-                    } => {
-                        parents.push((next_operation.as_str(), Some(next_branch.as_str())));
-                    }
-                    Binding::FromAny(alternatives) => {
-                        for alternative in alternatives {
-                            add(&plans, alternative.operation.as_str(), &mut parents);
-                        }
-                    }
-                    Binding::From {
-                        operation: next_operation,
-                        ..
-                    }
-                    | Binding::FromArn {
-                        operation: next_operation,
-                        ..
-                    }
-                    | Binding::FromUrl {
-                        operation: next_operation,
-                        ..
-                    }
-                    | Binding::Context {
-                        operation: next_operation,
-                        ..
-                    } => add(&plans, next_operation.as_str(), &mut parents),
-                    _ => {}
-                }
+                add_parents(&plans, binding, &mut parents);
             }
             edges.insert(node, parents);
         }
@@ -131,6 +105,49 @@ pub(super) fn cycles(overlay: &ServiceOverlay, callable: &[CallableOperation]) -
     }
     cycles
 }
+fn add_parents<'a>(
+    plans: &BTreeMap<&'a str, &'a OperationOverlay>,
+    binding: &'a Binding,
+    parents: &mut Vec<Stage<'a>>,
+) {
+    match source(binding) {
+        Binding::FromBranch {
+            operation: next_operation,
+            branch: next_branch,
+            ..
+        }
+        | Binding::ContextFromBranch {
+            operation: next_operation,
+            branch: next_branch,
+            ..
+        } => {
+            parents.push((next_operation.as_str(), Some(next_branch.as_str())));
+        }
+        Binding::FromAny(alternatives) => {
+            for alternative in alternatives {
+                add(plans, alternative.operation.as_str(), parents);
+            }
+        }
+        Binding::From {
+            operation: next_operation,
+            ..
+        }
+        | Binding::FromArn {
+            operation: next_operation,
+            ..
+        }
+        | Binding::FromUrl {
+            operation: next_operation,
+            ..
+        }
+        | Binding::Context {
+            operation: next_operation,
+            ..
+        } => add(plans, next_operation.as_str(), parents),
+        _ => {}
+    }
+}
+
 fn add<'a>(
     plans: &BTreeMap<&'a str, &'a OperationOverlay>,
     operation: &'a str,

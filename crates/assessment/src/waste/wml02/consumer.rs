@@ -650,6 +650,46 @@ fn monthly_range_valid(monthly: MonthlyEvidence) -> bool {
 }
 
 #[cfg(not(inventory_verus))]
+struct BilledResource<'a> {
+    id: &'a str,
+    digest: [u8; 32],
+    owner_digest: [u8; 32],
+}
+
+#[cfg(not(inventory_verus))]
+fn month_start(year: u16, month: u8) -> MonthlyBoundary {
+    MonthlyBoundary {
+        year,
+        month,
+        day: 1,
+        hour: 0,
+        minute: 0,
+        second: 0,
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn monthly_amounts(
+    line: &crate::finance::cur2_adapter::Cur2Line<'_>,
+) -> Result<(i128, i128), SavingsProjectionError> {
+    let amount = line.amount();
+    let scaled_amount = amount.scaled_units();
+    let scaled_usage = line.usage_amount().scaled_units();
+    if amount.currency() != Currency::USD || scaled_amount <= 0 || scaled_usage <= 0 {
+        return Err(SavingsProjectionError::MonthlyQuantityNotEstablished);
+    }
+    let monthly_spend_usd_micros = super::flux_core::monthly_spend_usd_micros(scaled_amount)
+        .ok_or(SavingsProjectionError::MonthlyQuantityNotEstablished)?;
+    let usage_rate_usd_micros =
+        super::flux_core::usage_rate_usd_micros(scaled_amount, scaled_usage)
+            .ok_or(SavingsProjectionError::MonthlyQuantityNotEstablished)?;
+    if monthly_spend_usd_micros <= 0 {
+        return Err(SavingsProjectionError::MonthlyQuantityNotEstablished);
+    }
+    Ok((monthly_spend_usd_micros, usage_rate_usd_micros))
+}
+
+#[cfg(not(inventory_verus))]
 impl MonthlyEvidence {
     pub fn from_bill_line(
         file: &BillFile<'_, '_>,
@@ -666,9 +706,11 @@ impl MonthlyEvidence {
             row_index,
             check,
             finding,
-            finding.resource().id.as_str(),
-            resource_digest,
-            resource_digest,
+            BilledResource {
+                id: finding.resource().id.as_str(),
+                digest: resource_digest,
+                owner_digest: resource_digest,
+            },
         )
     }
 
@@ -677,9 +719,7 @@ impl MonthlyEvidence {
         row_index: usize,
         check: CheckId,
         finding: FindingView<'_>,
-        billed_resource_id: &str,
-        billed_resource_digest: [u8; 32],
-        billed_owner_digest: [u8; 32],
+        billed: BilledResource<'_>,
     ) -> Result<Self, SavingsProjectionError> {
         let line = file
             .lines()
@@ -695,7 +735,7 @@ impl MonthlyEvidence {
         let subject = finding.resource().id.as_str();
         let row_digest = source_row_digest(file, line)?;
         if finding.finding().subject_key() != subject.as_bytes()
-            || line.resource_id() != Some(billed_resource_id)
+            || line.resource_id() != Some(billed.id)
             || normalized.region() != finding.resource().region.as_str()
             || usage_account != finding.resource().account.as_str()
             || !deployed_kind_matches(check, finding.resource().kind.as_str())
@@ -720,42 +760,15 @@ impl MonthlyEvidence {
         {
             return Err(SavingsProjectionError::MonthlyQuantityNotEstablished);
         }
-        let amount = line.amount();
-        let scaled_amount = amount.scaled_units();
-        let scaled_usage = line.usage_amount().scaled_units();
-        if amount.currency() != Currency::USD || scaled_amount <= 0 || scaled_usage <= 0 {
-            return Err(SavingsProjectionError::MonthlyQuantityNotEstablished);
-        }
-        let monthly_spend_usd_micros = super::flux_core::monthly_spend_usd_micros(scaled_amount)
-            .ok_or(SavingsProjectionError::MonthlyQuantityNotEstablished)?;
-        let usage_rate_usd_micros =
-            super::flux_core::usage_rate_usd_micros(scaled_amount, scaled_usage)
-                .ok_or(SavingsProjectionError::MonthlyQuantityNotEstablished)?;
-        if monthly_spend_usd_micros <= 0 {
-            return Err(SavingsProjectionError::MonthlyQuantityNotEstablished);
-        }
+        let (monthly_spend_usd_micros, usage_rate_usd_micros) = monthly_amounts(line)?;
         Ok(Self {
             deployed_resource_digest: *finding.resource().digest().as_bytes(),
-            billed_resource_digest,
-            billed_owner_digest,
+            billed_resource_digest: billed.digest,
+            billed_owner_digest: billed.owner_digest,
             period_year: period.year,
             period_month: period.month,
-            range_start: MonthlyBoundary {
-                year: period.year,
-                month: period.month,
-                day: 1,
-                hour: 0,
-                minute: 0,
-                second: 0,
-            },
-            range_end: MonthlyBoundary {
-                year: end_year,
-                month: end_month,
-                day: 1,
-                hour: 0,
-                minute: 0,
-                second: 0,
-            },
+            range_start: month_start(period.year, period.month),
+            range_end: month_start(end_year, end_month),
             usage_rate_usd_micros,
             monthly_spend_usd_micros,
             source_checksum: file.content_checksum(),
@@ -823,9 +836,11 @@ impl MonthlyEvidence {
             row_index,
             CheckId::InactiveNotebook,
             finding,
-            storage.id.as_str(),
-            *storage.digest().as_bytes(),
-            *notebook.digest().as_bytes(),
+            BilledResource {
+                id: storage.id.as_str(),
+                digest: storage_digest,
+                owner_digest: notebook_digest,
+            },
         )
     }
 
@@ -869,6 +884,33 @@ pub enum SavingsProjectionError {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (match (evidence.kind, evidence.attached_storage_resource_digest) {
+        (super::MlKind::BedrockProvisionedThroughput, _) => digests_equal_spec(billed, digest),
+        (super::MlKind::SageMakerNotebook, Some(storage)) => {
+            super::option_digest_equal_spec(evidence.attached_storage_owner_digest, Some(digest))
+                && digests_equal_spec(billed, storage) && !digests_equal_spec(storage, digest)
+        }
+        _ => false,
+    }),
+))]
+fn billed_digest_matches(evidence: &MlEvidence, billed: [u8; 32], digest: [u8; 32]) -> bool {
+    match evidence.kind {
+        super::MlKind::BedrockProvisionedThroughput => digests_equal(billed, digest),
+        super::MlKind::SageMakerNotebook => {
+            super::option_digest_equal(evidence.attached_storage_owner_digest, Some(digest))
+                && match evidence.attached_storage_resource_digest {
+                    Some(storage) => {
+                        digests_equal(billed, storage) && !digests_equal(storage, digest)
+                    }
+                    None => false,
+                }
+        }
+        super::MlKind::Other => false,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == candidate_quantity_spec(classification, evidence, finding_quantity, finding_period, monthly),
 ))]
 pub(crate) fn candidate_quantity(
@@ -878,76 +920,45 @@ pub(crate) fn candidate_quantity(
     finding_period: u64,
     monthly: Option<MonthlyEvidence>,
 ) -> Option<i128> {
-    let result = match (classification, monthly) {
+    let spend = evidence.committed_spend_usd_micros;
+    let deployed = evidence.deployed_resource_digest;
+    let result = match (classification, monthly, spend, deployed) {
         (
             Classification::Candidate {
-                lookback_spend_usd_micros,
+                lookback_spend_usd_micros: lookback,
             },
-            Some(present_monthly),
+            Some(monthly),
+            Some(quantity),
+            Some(digest),
         ) => {
-            match (
-                evidence.committed_spend_usd_micros,
-                evidence.deployed_resource_digest,
-            ) {
-                (Some(quantity), Some(digest)) => {
-                    #[cfg(inventory_verus)]
-                    proof! {
-                        reveal(MonthlyEvidence::parts);
-                        reveal(MonthlyBoundary::parts);
-                        monthly.projections();
-                        monthly.range_start.projections();
-                        monthly.range_end.projections();
-                    }
-                    let range_valid = monthly_range_valid(present_monthly);
-                    let period_valid = finding_period_matches(
-                        finding_period,
-                        present_monthly.period_year,
-                        present_monthly.period_month,
-                    );
-                    if quantity > 0
-                        && lookback_spend_usd_micros == quantity
-                        && finding_quantity == lookback_spend_usd_micros
-                        && digests_equal(present_monthly.deployed_resource_digest, digest)
-                        && digest_is_nonzero(present_monthly.billed_resource_digest)
-                        && digest_is_nonzero(present_monthly.billed_owner_digest)
-                        && digests_equal(present_monthly.billed_owner_digest, digest)
-                        && match evidence.kind {
-                            super::MlKind::BedrockProvisionedThroughput => {
-                                quantity == present_monthly.monthly_spend_usd_micros
-                                    && digests_equal(present_monthly.billed_resource_digest, digest)
-                            }
-                            super::MlKind::SageMakerNotebook => {
-                                quantity == present_monthly.monthly_spend_usd_micros
-                                    && super::option_digest_equal(
-                                        evidence.attached_storage_owner_digest,
-                                        Some(digest),
-                                    )
-                                    && match evidence.attached_storage_resource_digest {
-                                        Some(storage_digest) => {
-                                            digests_equal(
-                                                present_monthly.billed_resource_digest,
-                                                storage_digest,
-                                            ) && !digests_equal(storage_digest, digest)
-                                        }
-                                        None => false,
-                                    }
-                            }
-                            super::MlKind::Other => false,
-                        }
-                        && range_valid
-                        && present_monthly.usage_rate_usd_micros >= 0
-                        && present_monthly.monthly_spend_usd_micros > 0
-                        && present_monthly.source_row_number > 0
-                        && digest_is_nonzero(present_monthly.source_row_digest)
-                        && digest_is_nonzero(present_monthly.source_checksum)
-                        && period_valid
-                    {
-                        Some(present_monthly.monthly_spend_usd_micros)
-                    } else {
-                        None
-                    }
-                }
-                _ => None,
+            #[cfg(inventory_verus)]
+            proof! {
+                reveal(MonthlyEvidence::parts);
+                reveal(MonthlyBoundary::parts);
+                monthly.projections();
+                monthly.range_start.projections();
+                monthly.range_end.projections();
+            }
+            if quantity > 0
+                && lookback == quantity
+                && finding_quantity == lookback
+                && digests_equal(monthly.deployed_resource_digest, digest)
+                && digest_is_nonzero(monthly.billed_resource_digest)
+                && digest_is_nonzero(monthly.billed_owner_digest)
+                && digests_equal(monthly.billed_owner_digest, digest)
+                && quantity == monthly.monthly_spend_usd_micros
+                && billed_digest_matches(&evidence, monthly.billed_resource_digest, digest)
+                && monthly_range_valid(monthly)
+                && monthly.usage_rate_usd_micros >= 0
+                && monthly.monthly_spend_usd_micros > 0
+                && monthly.source_row_number > 0
+                && digest_is_nonzero(monthly.source_row_digest)
+                && digest_is_nonzero(monthly.source_checksum)
+                && finding_period_matches(finding_period, monthly.period_year, monthly.period_month)
+            {
+                Some(monthly.monthly_spend_usd_micros)
+            } else {
+                None
             }
         }
         _ => None,
@@ -965,13 +976,8 @@ pub(crate) fn candidate_quantity(
         reveal(digests_equal_spec);
         reveal(digest_is_nonzero_spec);
         reveal(zero_digest_32_spec);
-        assert(result == candidate_quantity_spec(
-            classification,
-            evidence,
-            finding_quantity,
-            finding_period,
-            monthly,
-        ));
+        assert(result == candidate_quantity_spec(classification, evidence,
+            finding_quantity, finding_period, monthly));
     }
     result
 }

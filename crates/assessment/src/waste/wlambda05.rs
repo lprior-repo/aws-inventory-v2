@@ -726,57 +726,46 @@ fn classify_arch_with_price_result(
     rates: Result<LambdaRates, LambdaPriceError>,
 ) -> Classification {
     match ev.architecture {
-        Architecture::Arm64 => Classification::NotEligible,
-        Architecture::X86_64 => match ev.architecture_compatible {
-            None => Classification::NotAssessed(NotAssessedReason::MissingCompatibility),
-            Some(false) => Classification::NotEligible,
-            Some(true) => match ev.duration_gb_seconds {
-                None => Classification::NotAssessed(NotAssessedReason::MissingDuration),
-                Some(duration) => match ev.requests {
-                    None => Classification::NotAssessed(NotAssessedReason::MissingRequests),
-                    Some(_) => match ev.arch_share_scaled {
-                        None => Classification::NotAssessed(NotAssessedReason::MissingArchShare),
-                        Some(share) => {
-                            if !quantities_valid_exec(ev) {
-                                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                            } else {
-                                match rates {
-                                    Err(LambdaPriceError::MissingRate) => {
-                                        Classification::NotAssessed(NotAssessedReason::MissingRate)
-                                    }
-                                    Err(LambdaPriceError::InvalidRate) => {
-                                        Classification::NotAssessed(NotAssessedReason::InvalidRate)
-                                    }
-                                    Ok(resolved_rates) => {
-                                        if !rates_valid_exec(resolved_rates) {
-                                            Classification::NotAssessed(
-                                                NotAssessedReason::InvalidRate,
-                                            )
-                                        } else {
-                                            match (
-                                                resolved_rates.x86_rate_per_gb_second,
-                                                resolved_rates.arm_rate_per_gb_second,
-                                            ) {
-                                                (None, _) | (Some(_), None) => {
-                                                    Classification::NotAssessed(
-                                                        NotAssessedReason::MissingRate,
-                                                    )
-                                                }
-                                                (Some(x86), Some(arm)) => {
-                                                    arch_delta_classification(
-                                                        duration, share, x86, arm,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    },
-                },
-            },
-        },
+        Architecture::Arm64 => return Classification::NotEligible,
+        Architecture::X86_64 => {}
+    }
+    match ev.architecture_compatible {
+        None => return Classification::NotAssessed(NotAssessedReason::MissingCompatibility),
+        Some(false) => return Classification::NotEligible,
+        Some(true) => {}
+    }
+    let duration = match ev.duration_gb_seconds {
+        None => return Classification::NotAssessed(NotAssessedReason::MissingDuration),
+        Some(duration) => duration,
+    };
+    if ev.requests.is_none() {
+        return Classification::NotAssessed(NotAssessedReason::MissingRequests);
+    }
+    let share = match ev.arch_share_scaled {
+        None => return Classification::NotAssessed(NotAssessedReason::MissingArchShare),
+        Some(share) => share,
+    };
+    if !quantities_valid_exec(ev) {
+        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+    }
+    let resolved_rates = match rates {
+        Err(LambdaPriceError::MissingRate) => {
+            return Classification::NotAssessed(NotAssessedReason::MissingRate);
+        }
+        Err(LambdaPriceError::InvalidRate) => {
+            return Classification::NotAssessed(NotAssessedReason::InvalidRate);
+        }
+        Ok(resolved_rates) => resolved_rates,
+    };
+    if !rates_valid_exec(resolved_rates) {
+        return Classification::NotAssessed(NotAssessedReason::InvalidRate);
+    }
+    match (
+        resolved_rates.x86_rate_per_gb_second,
+        resolved_rates.arm_rate_per_gb_second,
+    ) {
+        (None, _) | (Some(_), None) => Classification::NotAssessed(NotAssessedReason::MissingRate),
+        (Some(x86), Some(arm)) => arch_delta_classification(duration, share, x86, arm),
     }
 }
 
@@ -1159,6 +1148,10 @@ mod tests {
                 Classification::NotAssessed(NotAssessedReason::MissingAliasEvidence)
             );
         }
+        assert_ineligible_aliases(policy);
+    }
+
+    fn assert_ineligible_aliases(policy: LambdaPolicy) {
         for evidence in [
             alias_evidence(
                 Some("production"),

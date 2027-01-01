@@ -20,15 +20,15 @@ async fn given_an_in_flight_page_owns_the_writer_when_a_claim_waits_then_both_co
                 let call = next_claim.get();
                 next_claim.set(call.saturating_add(1));
                 async move {
-                    match call {
-                        0 => Ok(vec![0, 1]),
-                        1 => {
-                            claim_waiting.notify_one();
-                            let _turn = writer.lock().await;
-                            Ok(vec![2])
-                        }
-                        _ => Ok(Vec::new()),
+                    if call == 0 {
+                        return Ok(vec![0, 1]);
                     }
+                    if call != 1 {
+                        return Ok(Vec::new());
+                    }
+                    claim_waiting.notify_one();
+                    let _turn = writer.lock().await;
+                    Ok(vec![2])
                 }
             },
             |lease| async move {

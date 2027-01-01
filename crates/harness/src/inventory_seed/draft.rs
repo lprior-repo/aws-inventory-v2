@@ -215,6 +215,16 @@ fn identifiers(
             {
                 return Ok(identifiers);
             }
+            let resolve_name = |id: FieldId, root: bool, items: &ItemPlan| {
+                let name = plan.service().field_name(id)?;
+                let inner_name = if root {
+                    root_name(plan.service(), plan.operation().output()?, items)?
+                        .unwrap_or_else(|| name.to_owned())
+                } else {
+                    name.to_owned()
+                };
+                Ok::<_, SeedError>((inner_name, root))
+            };
             plan.resource_emissions().iter().try_for_each(|emission| {
                 let fallback = match emission.items() {
                     ItemPlan::Root | ItemPlan::Nested { .. } => None,
@@ -230,20 +240,7 @@ fn identifiers(
                                 .or(fallback)
                                 .map(|id| (id, path.is_empty()))
                         })
-                        .map(|(id, root)| {
-                            let name = plan.service().field_name(id)?;
-                            let inner_name = if root {
-                                root_name(
-                                    plan.service(),
-                                    plan.operation().output()?,
-                                    emission.items(),
-                                )?
-                                .unwrap_or_else(|| name.to_owned())
-                            } else {
-                                name.to_owned()
-                            };
-                            Ok::<_, SeedError>((inner_name, root))
-                        })
+                        .map(|(id, root)| resolve_name(id, root, emission.items()))
                         .collect::<Result<Vec<_>, _>>()?,
                 };
                 identifiers.extend(names.into_iter().map(|(name, root_list)| Identifier {
@@ -452,6 +449,33 @@ fn singular_matches(plural: &str, singular: &str) -> bool {
 fn identifier_matches(identifier: &Identifier, name: &str) -> bool {
     identifier.name == name || (identifier.root_list && singular_matches(&identifier.name, name))
 }
+
+fn root_member_target(
+    service: Service<'_>,
+    target: Target,
+    id: FieldId,
+) -> Result<Option<Target>, SeedError> {
+    let Some(mut shape) = values::shape(service, target)? else {
+        return Ok(None);
+    };
+    if shape.kind()? == "list" {
+        let Some(element) = shape.element()? else {
+            return Ok(None);
+        };
+        let Some(present_element) = values::shape(service, element)? else {
+            return Ok(None);
+        };
+        shape = present_element;
+    }
+    for member in shape.members()? {
+        let member = member?;
+        if member.id == id {
+            return Ok(Some(member.target));
+        }
+    }
+    Ok(None)
+}
+
 fn root_name(
     service: Service<'_>,
     mut target: Target,
@@ -462,27 +486,9 @@ fn root_name(
         ItemPlan::Root | ItemPlan::Nested { .. } => return Ok(None),
     };
     for id in path {
-        let Some(mut shape) = values::shape(service, target)? else {
+        let Some(next) = root_member_target(service, target, *id)? else {
             return Ok(None);
         };
-        if shape.kind()? == "list" {
-            let Some(element) = shape.element()? else {
-                return Ok(None);
-            };
-            let Some(present_element) = values::shape(service, element)? else {
-                return Ok(None);
-            };
-            shape = present_element;
-        }
-        let mut found = None;
-        for member in shape.members()? {
-            let resolved_member = member?;
-            if resolved_member.id == *id {
-                found = Some(resolved_member.target);
-                break;
-            }
-        }
-        let Some(next) = found else { return Ok(None) };
         target = next;
     }
     let Some(list) = values::shape(service, target)? else {

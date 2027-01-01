@@ -169,8 +169,6 @@ pub(super) fn cases(profile: Profile) -> Vec<Case> {
     } else {
         &[1_024, 65_536]
     };
-    let delays: &[u64] = if extensive { &[0, 5, 25] } else { &[0, 5] };
-    let origins: &[usize] = if extensive { &[1, 4, 16] } else { &[1, 4] };
     let requests = if profile == Profile::Soak {
         MAX_REQUESTS
     } else {
@@ -180,23 +178,13 @@ pub(super) fn cases(profile: Profile) -> Vec<Case> {
     for protocol in [Protocol::Http1, Protocol::Https1, Protocol::Https2] {
         for &concurrency in concurrencies {
             for &payload_bytes in payloads {
-                for &origin_count in origins {
-                    for &response_delay_ms in delays {
-                        for pool in [Pool::Warm, Pool::Cold] {
-                            cases.push(Case {
-                                protocol,
-                                pool,
-                                fault: Fault::None,
-                                concurrency,
-                                requests,
-                                payload_bytes,
-                                response_delay_ms,
-                                origins: origin_count,
-                                connection_limit: 256,
-                            });
-                        }
-                    }
-                }
+                add_payload_cases(
+                    &mut cases,
+                    protocol,
+                    concurrency,
+                    payload_bytes,
+                    (requests, extensive),
+                );
             }
             add_connection_cases(&mut cases, protocol, concurrency, requests);
             add_error_cases(&mut cases, protocol, concurrency, requests);
@@ -206,6 +194,34 @@ pub(super) fn cases(profile: Profile) -> Vec<Case> {
         add_pressure_cases(&mut cases, requests);
     }
     cases
+}
+
+fn add_payload_cases(
+    cases: &mut Vec<Case>,
+    protocol: Protocol,
+    concurrency: usize,
+    payload_bytes: usize,
+    (requests, extensive): (usize, bool),
+) {
+    let delays: &[u64] = if extensive { &[0, 5, 25] } else { &[0, 5] };
+    let origins: &[usize] = if extensive { &[1, 4, 16] } else { &[1, 4] };
+    for &origin_count in origins {
+        for &response_delay_ms in delays {
+            for pool in [Pool::Warm, Pool::Cold] {
+                cases.push(Case {
+                    protocol,
+                    pool,
+                    fault: Fault::None,
+                    concurrency,
+                    requests,
+                    payload_bytes,
+                    response_delay_ms,
+                    origins: origin_count,
+                    connection_limit: 256,
+                });
+            }
+        }
+    }
 }
 
 fn add_connection_cases(
@@ -255,21 +271,30 @@ fn add_error_cases(cases: &mut Vec<Case>, protocol: Protocol, concurrency: usize
 fn add_pressure_cases(cases: &mut Vec<Case>, requests: usize) {
     for protocol in [Protocol::Http1, Protocol::Https1, Protocol::Https2] {
         for concurrency in [32, 64, 128] {
-            for connection_limit in [1, 8, 16] {
-                for origins in [1, 16] {
-                    cases.push(Case {
-                        protocol,
-                        pool: Pool::Cold,
-                        fault: Fault::None,
-                        concurrency,
-                        requests,
-                        payload_bytes: 1_024,
-                        response_delay_ms: 5,
-                        origins,
-                        connection_limit,
-                    });
-                }
-            }
+            add_pressure_limits(cases, protocol, concurrency, requests);
+        }
+    }
+}
+
+fn add_pressure_limits(
+    cases: &mut Vec<Case>,
+    protocol: Protocol,
+    concurrency: usize,
+    requests: usize,
+) {
+    for connection_limit in [1, 8, 16] {
+        for origins in [1, 16] {
+            cases.push(Case {
+                protocol,
+                pool: Pool::Cold,
+                fault: Fault::None,
+                concurrency,
+                requests,
+                payload_bytes: 1_024,
+                response_delay_ms: 5,
+                origins,
+                connection_limit,
+            });
         }
     }
 }

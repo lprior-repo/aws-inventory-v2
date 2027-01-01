@@ -293,6 +293,19 @@ impl Control {
         }
     }
 
+    fn adjust_clear(&mut self, flow: u64, delta: Option<TcpCounters>) {
+        if self.startup && self.saturated(delta) {
+            let reached = self.peak_rate.max(MIN_RATE.min(self.rate));
+            self.goal = share(flow, reached, self.rate);
+            self.startup = false;
+            self.rate = reached;
+        } else if self.startup || flow == 0 {
+            self.grow();
+        } else {
+            self.steer(flow);
+        }
+    }
+
     pub(super) fn adjust(&mut self, now: Instant, sample: Sample, waiting: usize) {
         let previous = self.rate;
         let delta = match (self.base, sample.tcp) {
@@ -326,16 +339,7 @@ impl Control {
                 Verdict::Lossy if recovered => self.cut(now, flow, 7, 8),
                 Verdict::Behind => self.startup = false,
                 Verdict::Clear if recovered && self.limited => {
-                    if self.startup && self.saturated(delta) {
-                        let reached = self.peak_rate.max(MIN_RATE.min(self.rate));
-                        self.goal = share(flow, reached, self.rate);
-                        self.startup = false;
-                        self.rate = reached;
-                    } else if self.startup || flow == 0 {
-                        self.grow();
-                    } else {
-                        self.steer(flow);
-                    }
+                    self.adjust_clear(flow, delta);
                 }
                 Verdict::Stalled | Verdict::Lossy | Verdict::Clear => {}
             }

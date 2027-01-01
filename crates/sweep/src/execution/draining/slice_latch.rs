@@ -29,18 +29,13 @@ mod tests {
         let (resume, resume_ready) = mpsc::sync_channel(1);
         thread::scope(|threads| {
             let exhausted_ref = &exhausted;
-            let early = threads.spawn(move || {
-                may_claim(
-                    exhausted_ref,
-                    || false,
-                    || {
-                        let expired = false;
-                        assert!(sampled.send(()).is_ok());
-                        assert!(resume_ready.recv_timeout(timeout).is_ok());
-                        expired
-                    },
-                )
-            });
+            let sample = move || {
+                let expired = false;
+                assert!(sampled.send(()).is_ok());
+                assert!(resume_ready.recv_timeout(timeout).is_ok());
+                expired
+            };
+            let early = threads.spawn(move || may_claim(exhausted_ref, || false, sample));
             assert!(sample_ready.recv_timeout(timeout).is_ok());
             assert!(!may_claim(exhausted_ref, || false, || true));
             assert!(exhausted_ref.load(Relaxed));

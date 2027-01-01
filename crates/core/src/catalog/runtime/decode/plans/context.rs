@@ -34,23 +34,22 @@ pub(super) fn validate(
                 return Ok(());
             };
             let index = parent_index(service, operation)?;
-            if index == child_index {
-                if !matches!(*source, ContextSource::Response | ContextSource::Request) {
-                    return Err(RuntimeCatalogError::Capability);
-                }
-            } else {
-                if visited.get(child_index) != Some(&child_index) {
-                    mark_ancestors(
-                        plans,
-                        child_index,
-                        &parent_index,
-                        &mut visited,
-                        &mut pending,
-                    )?;
-                }
-                if visited.get(index) != Some(&child_index) {
-                    return Err(RuntimeCatalogError::Capability);
-                }
+            if index == child_index
+                && !matches!(*source, ContextSource::Response | ContextSource::Request)
+            {
+                return Err(RuntimeCatalogError::Capability);
+            }
+            if index != child_index && visited.get(child_index) != Some(&child_index) {
+                mark_ancestors(
+                    plans,
+                    child_index,
+                    &parent_index,
+                    &mut visited,
+                    &mut pending,
+                )?;
+            }
+            if index != child_index && visited.get(index) != Some(&child_index) {
+                return Err(RuntimeCatalogError::Capability);
             }
             let parent = plans.get(index).ok_or(RuntimeCatalogError::Capability)?;
             require_projection(parent, *source, path)?;
@@ -324,19 +323,24 @@ fn validate_alternative_sets(child: &CallablePlan<'_>) -> Result<(), RuntimeCata
         let Some(first) = sets.next() else {
             return Ok(());
         };
-        if sets.all(|set| {
-            set.len() == first.len()
-                && first.iter().all(|producer| {
-                    set.iter().any(|other| {
-                        other.service == producer.service && other.operation == producer.operation
-                    })
-                })
-        }) {
+        if sets.all(|set| same_producers(first, set)) {
             Ok(())
         } else {
             Err(RuntimeCatalogError::Capability)
         }
     })
+}
+
+fn same_producers(
+    first: &[crate::catalog::runtime::BindingAlternativePlan],
+    set: &[crate::catalog::runtime::BindingAlternativePlan],
+) -> bool {
+    set.len() == first.len()
+        && first.iter().all(|producer| {
+            set.iter().any(|other| {
+                other.service == producer.service && other.operation == producer.operation
+            })
+        })
 }
 
 fn validate_alternatives(

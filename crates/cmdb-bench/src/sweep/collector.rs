@@ -183,13 +183,12 @@ mod tests {
             let mut command = Command::new("/bin/sh");
             command.args(["-c", "printf '%s\\n' \"$1\"", "collector", &output]);
             let result = sweep(command, &log, &cancel).await;
-            match expected {
-                None => assert_eq!(result?.lines.get("rows")?, 0),
-                Some(present_expected) => {
-                    let error = result.err().ok_or_else(|| format!("accepted: {receipt}"))?;
-                    assert!(error.contains(present_expected), "{error}");
-                }
-            }
+            let Some(present_expected) = expected else {
+                assert_eq!(result?.lines.get("rows")?, 0);
+                continue;
+            };
+            let error = result.err().ok_or_else(|| format!("accepted: {receipt}"))?;
+            assert!(error.contains(present_expected), "{error}");
         }
         Ok(())
     }

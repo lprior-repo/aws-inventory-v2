@@ -45,40 +45,10 @@ pub(super) async fn persist(
     let mut outcomes = Vec::with_capacity(contexts.len());
     let mut owners = Vec::with_capacity(keys.len());
     for context in &contexts {
-        if !apply(context, &mut states)?.is_empty() {
+        let Some(outcome) = prepare_page(context, &mut states, &mut owners)? else {
             return Ok(None);
-        }
-        let page = context.page;
-        for observation in &page.observations {
-            let key = observation.key();
-            let state = states
-                .get_mut(key)
-                .ok_or(StoreError::Invalid("missing grouped resource"))?;
-            if state.facets.len() != 1 {
-                return Ok(None);
-            }
-            if state.facet_changed {
-                resources::prepare(state, page.observed_at_ms)?;
-                if state
-                    .prepared
-                    .as_ref()
-                    .is_some_and(|row| !row.aggregate.references.is_empty())
-                {
-                    return Ok(None);
-                }
-            }
-            owners.push((key, context));
-        }
-        let stats = stats_for(
-            page.observations
-                .iter()
-                .filter_map(|obs| states.get(obs.key())),
-        )?;
-        outcomes.push(batching::Outcome {
-            stats,
-            repeated_token: false,
-            keep_until: None,
-        });
+        };
+        outcomes.push(outcome);
     }
 
     resource_write::grouped(tx, &states).await?;
@@ -101,6 +71,47 @@ pub(super) async fn persist(
         queue::continuation::advance(tx, inputs, &mut outcomes).await?;
     }
     Ok(Some(outcomes))
+}
+
+fn prepare_page<'a, 'b>(
+    context: &'b Context<'a>,
+    states: &mut BTreeMap<&'a ResourceKey, resources::State<'a>>,
+    owners: &mut Vec<(&'a ResourceKey, &'b Context<'a>)>,
+) -> Result<Option<batching::Outcome>, StoreError> {
+    if !apply(context, states)?.is_empty() {
+        return Ok(None);
+    }
+    let page = context.page;
+    for observation in &page.observations {
+        let key = observation.key();
+        let state = states
+            .get_mut(key)
+            .ok_or(StoreError::Invalid("missing grouped resource"))?;
+        if state.facets.len() != 1 {
+            return Ok(None);
+        }
+        if state.facet_changed {
+            resources::prepare(state, page.observed_at_ms)?;
+            if state
+                .prepared
+                .as_ref()
+                .is_some_and(|row| !row.aggregate.references.is_empty())
+            {
+                return Ok(None);
+            }
+        }
+        owners.push((key, context));
+    }
+    let stats = stats_for(
+        page.observations
+            .iter()
+            .filter_map(|obs| states.get(obs.key())),
+    )?;
+    Ok(Some(batching::Outcome {
+        stats,
+        repeated_token: false,
+        keep_until: None,
+    }))
 }
 
 const OBSERVE: &str = "
@@ -133,27 +144,9 @@ async fn observe(
             crate::inventory::work::transitions::encode_scope(context.page.lease.scope())
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let mut lineages: Vec<Option<([u8; 32], Vec<u8>)>> = Vec::with_capacity(owners.len());
-    lineages.resize_with(owners.len(), || None);
-    let mut sweeps: Vec<(&SweepId, Vec<usize>, Vec<_>)> = Vec::new();
-    for (index, ((_, context), scope)) in owners.iter().zip(&work_scopes).enumerate() {
-        let sweep = context.page.lease.sweep();
-        if let Some((_, indices, scopes)) = sweeps.iter_mut().find(|(seen, _, _)| *seen == sweep) {
-            indices.push(index);
-            scopes.push(scope.clone());
-        } else {
-            sweeps.push((sweep, vec![index], vec![scope.clone()]));
-        }
-    }
-    for (sweep, indices, scopes) in sweeps {
-        let loaded =
-            crate::inventory::postgres::work::load_work_scope_lineages(tx, sweep, &scopes).await?;
-        for (index, lineage) in indices.into_iter().zip(loaded) {
-            if let Some(slot) = lineages.get_mut(index) {
-                *slot = lineage;
-            }
-        }
-    }
+    let lineages = load_lineages(tx, owners, &work_scopes).await?;
+    let parent_column =
+        |field: fn(&ResourceKey) -> &str| parents.clone().map(|p| p.map(field)).collect::<Vec<_>>();
     sqlx::query(OBSERVE)
         .bind(keys.accounts)
         .bind(keys.regions)
@@ -176,29 +169,10 @@ async fn observe(
                 .map(|c| c.page.lease.sweep().as_str())
                 .collect::<Vec<_>>(),
         )
-        .bind(
-            parents
-                .clone()
-                .map(|p| p.map(|k| k.account.as_str()))
-                .collect::<Vec<_>>(),
-        )
-        .bind(
-            parents
-                .clone()
-                .map(|p| p.map(|k| k.region.as_str()))
-                .collect::<Vec<_>>(),
-        )
-        .bind(
-            parents
-                .clone()
-                .map(|p| p.map(|k| k.kind.as_str()))
-                .collect::<Vec<_>>(),
-        )
-        .bind(
-            parents
-                .map(|p| p.map(|k| k.id.as_str()))
-                .collect::<Vec<_>>(),
-        )
+        .bind(parent_column(|k| k.account.as_str()))
+        .bind(parent_column(|k| k.region.as_str()))
+        .bind(parent_column(|k| k.kind.as_str()))
+        .bind(parent_column(|k| k.id.as_str()))
         .bind(work_scopes)
         .bind(
             lineages
@@ -219,6 +193,37 @@ async fn observe(
         .execute(&mut **tx)
         .await?;
     Ok(())
+}
+
+type Lineage = Option<([u8; 32], Vec<u8>)>;
+
+async fn load_lineages(
+    tx: &mut Transaction<'_, Postgres>,
+    owners: &[(&ResourceKey, &Context<'_>)],
+    work_scopes: &[Vec<u8>],
+) -> Result<Vec<Lineage>, StoreError> {
+    let mut lineages: Vec<Lineage> = Vec::with_capacity(owners.len());
+    lineages.resize_with(owners.len(), || None);
+    let mut sweeps: Vec<(&SweepId, Vec<usize>, Vec<_>)> = Vec::new();
+    for (index, ((_, context), scope)) in owners.iter().zip(work_scopes).enumerate() {
+        let sweep = context.page.lease.sweep();
+        if let Some((_, indices, scopes)) = sweeps.iter_mut().find(|(seen, _, _)| *seen == sweep) {
+            indices.push(index);
+            scopes.push(scope.clone());
+        } else {
+            sweeps.push((sweep, vec![index], vec![scope.clone()]));
+        }
+    }
+    for (sweep, indices, scopes) in sweeps {
+        let loaded =
+            crate::inventory::postgres::work::load_work_scope_lineages(tx, sweep, &scopes).await?;
+        for (index, lineage) in indices.into_iter().zip(loaded) {
+            if let Some(slot) = lineages.get_mut(index) {
+                *slot = lineage;
+            }
+        }
+    }
+    Ok(lineages)
 }
 
 fn independent_states<'a>(

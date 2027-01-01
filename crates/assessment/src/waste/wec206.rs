@@ -586,7 +586,9 @@ fn finding_admits_intake(finding: &Finding) -> bool {
     finding.envelope().reason_code() == ReasonCode::None
         && finding.envelope().coverage_class() == CoverageClass::Fresh
 }
+
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn valid_evidence_binding(
     observation: &Wec206ScopedEvidence<'_>,
     resource: &inventory_core::inventory::ResourceKey,
@@ -614,157 +616,195 @@ pub fn valid_evidence_binding(
         Wec206Evidence::LaunchTemplate {
             version_in_use_age_days,
             ..
-        } => {
-            if binding.is_default_version != Some(false)
-                || !binding.referenced_asg_ids.is_empty()
-                || !binding.referenced_instance_ids.is_empty()
-                || !binding.reference_scope_complete
-                || binding
-                    .reference_evidence_id
-                    .as_deref()
-                    .is_none_or(str::is_empty)
-                || binding.scratch_or_performance_required.is_some()
-                || binding.scratch_performance_evidence_id.is_some()
-            {
-                return false;
-            }
-            let Some(version_id) = binding.version_in_use_id.as_deref() else {
-                return false;
-            };
-            if version_id.is_empty()
-                || version_id != binding.deployed_version_id
-                || binding.metric_name.is_some()
-                || !binding.samples.is_empty()
-            {
-                return false;
-            }
-            match (version_in_use_age_days, binding.version_created_at_ms) {
-                (None, None) => false,
-                (None, Some(created_at)) => created_at >= 0 && created_at <= observed_at,
-                (Some(_), None) => false,
-                (Some(age_days), Some(created_at)) => {
-                    let Some(elapsed) = i128::from(observed_at).checked_sub(i128::from(created_at))
-                    else {
-                        return false;
-                    };
-                    created_at >= 0 && flux_core::elapsed_days_match(elapsed, *age_days)
-                }
-            }
-        }
+        } => valid_launch_binding(binding, observed_at, version_in_use_age_days.as_ref()),
         Wec206Evidence::InstanceStorage {
             peak_utilization_milli: evidence_peak_milli,
             proven_windows,
             ..
-        } => {
-            if binding.is_default_version.is_some()
-                || !binding.referenced_asg_ids.is_empty()
-                || !binding.referenced_instance_ids.is_empty()
-                || binding.reference_scope_complete
-                || binding.reference_evidence_id.is_some()
-            {
-                return false;
-            }
-            if binding.scratch_or_performance_required != Some(false)
-                || binding
-                    .scratch_performance_evidence_id
-                    .as_deref()
-                    .is_none_or(str::is_empty)
-            {
-                return false;
-            }
-            let Some(metric) = binding.metric_name.as_deref() else {
-                return false;
-            };
-            if metric != "custom/instance-store-utilization"
-                || binding.version_in_use_id.is_some()
-                || binding.version_created_at_ms.is_some()
-            {
-                return false;
-            }
-            let Some(windows) = *proven_windows else {
-                return binding.samples.is_empty();
-            };
-            let Ok(window_count) = usize::try_from(windows) else {
-                return false;
-            };
-            let Ok(min_windows) = usize::try_from(UNDERUSED_MIN_WINDOWS) else {
-                return false;
-            };
-            if window_count < min_windows
-                || window_count != binding.samples.len()
-                || binding.samples.len() > crate::evidence::view::MAX_FINDINGS
-            {
-                return false;
-            }
-            let mut previous_observed_at = None;
-            let mut previous_window_end = None;
-            let mut measured_peak_milli = None;
-            let Some(first_sample) = binding.samples.first() else {
-                return false;
-            };
-            for sample in &binding.samples {
-                let Some(age) =
-                    i128::from(observed_at).checked_sub(i128::from(sample.observed_at_ms))
-                else {
-                    return false;
-                };
-                let Some(window_duration) =
-                    sample.window_end_ms.checked_sub(sample.window_start_ms)
-                else {
-                    return false;
-                };
-                let spacing_too_short = previous_observed_at.is_some_and(|last| {
-                    sample
-                        .observed_at_ms
-                        .checked_sub(last)
-                        .is_none_or(|spacing| spacing < WEC206_MIN_SAMPLE_SPACING_MS)
-                });
-                if sample.account_id != binding.account_id
-                    || sample.region != binding.region
-                    || sample.resource_id.as_bytes() != resource.id.as_str().as_bytes()
-                    || sample.deployed_version_id != binding.deployed_version_id
-                    || sample.metric_namespace.trim().is_empty()
-                    || sample.metric_name != metric
-                    || sample.metric_dimensions.is_empty()
-                    || !(0..=1000).contains(&sample.utilization_milli)
-                    || !sample
-                        .metric_dimensions
-                        .iter()
-                        .any(|(key, value)| key == "InstanceId" && value == resource.id.as_str())
-                    || sample.window_start_ms < 0
-                    || sample.window_end_ms <= sample.window_start_ms
-                    || sample.cadence_ms <= 0
-                    || sample.window_end_ms > sample.observed_at_ms
-                    || window_duration < sample.cadence_ms
-                    || previous_window_end.is_some_and(|end| sample.window_start_ms != end)
-                    || !sample.query_complete
-                    || sample.observed_at_ms < 0
-                    || age < 0
-                    || age > i128::from(WEC206_MAX_SAMPLE_AGE_MS)
-                    || spacing_too_short
-                {
-                    return false;
-                }
-                previous_observed_at = Some(sample.observed_at_ms);
-                previous_window_end = Some(sample.window_end_ms);
-                measured_peak_milli = Some(
-                    measured_peak_milli.map_or(sample.utilization_milli, |peak: i128| {
-                        peak.max(sample.utilization_milli)
-                    }),
-                );
-            }
-            let Some(last_window_end) = previous_window_end else {
+        } => valid_storage_binding(
+            binding,
+            resource,
+            observed_at,
+            evidence_peak_milli,
+            proven_windows.as_ref(),
+        ),
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn valid_launch_binding(
+    binding: &Wec206EvidenceBinding,
+    observed_at: i64,
+    version_in_use_age_days: Option<&i128>,
+) -> bool {
+    if binding.is_default_version != Some(false)
+        || !binding.referenced_asg_ids.is_empty()
+        || !binding.referenced_instance_ids.is_empty()
+        || !binding.reference_scope_complete
+        || binding
+            .reference_evidence_id
+            .as_deref()
+            .is_none_or(str::is_empty)
+        || binding.scratch_or_performance_required.is_some()
+        || binding.scratch_performance_evidence_id.is_some()
+    {
+        return false;
+    }
+    let Some(version_id) = binding.version_in_use_id.as_deref() else {
+        return false;
+    };
+    if version_id.is_empty()
+        || version_id != binding.deployed_version_id
+        || binding.metric_name.is_some()
+        || !binding.samples.is_empty()
+    {
+        return false;
+    }
+    match (version_in_use_age_days, binding.version_created_at_ms) {
+        (None, None) => false,
+        (None, Some(created_at)) => created_at >= 0 && created_at <= observed_at,
+        (Some(_), None) => false,
+        (Some(age_days), Some(created_at)) => {
+            let Some(elapsed) = i128::from(observed_at).checked_sub(i128::from(created_at)) else {
                 return false;
             };
-            let Some(required_coverage_start) = observed_at.checked_sub(WEC206_MAX_SAMPLE_AGE_MS)
-            else {
-                return false;
-            };
-            first_sample.window_start_ms <= required_coverage_start
-                && last_window_end >= observed_at
-                && measured_peak_milli == Some(*evidence_peak_milli)
+            created_at >= 0 && flux_core::elapsed_days_match(elapsed, *age_days)
         }
     }
+}
+
+#[cfg(not(inventory_verus))]
+fn valid_storage_binding(
+    binding: &Wec206EvidenceBinding,
+    resource: &inventory_core::inventory::ResourceKey,
+    observed_at: i64,
+    evidence_peak_milli: &i128,
+    proven_windows: Option<&i128>,
+) -> bool {
+    if binding.is_default_version.is_some()
+        || !binding.referenced_asg_ids.is_empty()
+        || !binding.referenced_instance_ids.is_empty()
+        || binding.reference_scope_complete
+        || binding.reference_evidence_id.is_some()
+    {
+        return false;
+    }
+    if binding.scratch_or_performance_required != Some(false)
+        || binding
+            .scratch_performance_evidence_id
+            .as_deref()
+            .is_none_or(str::is_empty)
+    {
+        return false;
+    }
+    let Some(metric) = binding.metric_name.as_deref() else {
+        return false;
+    };
+    if metric != "custom/instance-store-utilization"
+        || binding.version_in_use_id.is_some()
+        || binding.version_created_at_ms.is_some()
+    {
+        return false;
+    }
+    let Some(&windows) = proven_windows else {
+        return binding.samples.is_empty();
+    };
+    let Ok(window_count) = usize::try_from(windows) else {
+        return false;
+    };
+    let Ok(min_windows) = usize::try_from(UNDERUSED_MIN_WINDOWS) else {
+        return false;
+    };
+    if window_count < min_windows
+        || window_count != binding.samples.len()
+        || binding.samples.len() > crate::evidence::view::MAX_FINDINGS
+    {
+        return false;
+    }
+    valid_storage_samples(binding, resource, observed_at, evidence_peak_milli, metric)
+}
+
+#[cfg(not(inventory_verus))]
+fn valid_storage_samples(
+    binding: &Wec206EvidenceBinding,
+    resource: &inventory_core::inventory::ResourceKey,
+    observed_at: i64,
+    evidence_peak_milli: &i128,
+    metric: &str,
+) -> bool {
+    let mut previous_observed_at = None;
+    let mut previous_window_end = None;
+    let mut measured_peak_milli = None;
+    let Some(first_sample) = binding.samples.first() else {
+        return false;
+    };
+    for sample in &binding.samples {
+        let Some(age) = i128::from(observed_at).checked_sub(i128::from(sample.observed_at_ms))
+        else {
+            return false;
+        };
+        let Some(window_duration) = sample.window_end_ms.checked_sub(sample.window_start_ms) else {
+            return false;
+        };
+        let spacing_too_short = previous_observed_at.is_some_and(|last| {
+            sample
+                .observed_at_ms
+                .checked_sub(last)
+                .is_none_or(|spacing| spacing < WEC206_MIN_SAMPLE_SPACING_MS)
+        });
+        if invalid_sample_identity(sample, binding, resource, metric)
+            || sample.window_start_ms < 0
+            || sample.window_end_ms <= sample.window_start_ms
+            || sample.cadence_ms <= 0
+            || sample.window_end_ms > sample.observed_at_ms
+            || window_duration < sample.cadence_ms
+            || previous_window_end.is_some_and(|end| sample.window_start_ms != end)
+            || !sample.query_complete
+            || sample.observed_at_ms < 0
+            || age < 0
+            || age > i128::from(WEC206_MAX_SAMPLE_AGE_MS)
+            || spacing_too_short
+        {
+            return false;
+        }
+        previous_observed_at = Some(sample.observed_at_ms);
+        previous_window_end = Some(sample.window_end_ms);
+        measured_peak_milli = Some(
+            measured_peak_milli.map_or(sample.utilization_milli, |peak: i128| {
+                peak.max(sample.utilization_milli)
+            }),
+        );
+    }
+    let Some(last_window_end) = previous_window_end else {
+        return false;
+    };
+    let Some(required_coverage_start) = observed_at.checked_sub(WEC206_MAX_SAMPLE_AGE_MS) else {
+        return false;
+    };
+    first_sample.window_start_ms <= required_coverage_start
+        && last_window_end >= observed_at
+        && measured_peak_milli == Some(*evidence_peak_milli)
+}
+
+#[cfg(not(inventory_verus))]
+fn invalid_sample_identity(
+    sample: &Wec206TimedSample,
+    binding: &Wec206EvidenceBinding,
+    resource: &inventory_core::inventory::ResourceKey,
+    metric: &str,
+) -> bool {
+    sample.account_id != binding.account_id
+        || sample.region != binding.region
+        || sample.resource_id.as_bytes() != resource.id.as_str().as_bytes()
+        || sample.deployed_version_id != binding.deployed_version_id
+        || sample.metric_namespace.trim().is_empty()
+        || sample.metric_name != metric
+        || sample.metric_dimensions.is_empty()
+        || !(0..=1000).contains(&sample.utilization_milli)
+        || !sample
+            .metric_dimensions
+            .iter()
+            .any(|(key, value)| key == "InstanceId" && value == resource.id.as_str())
 }
 
 #[cfg(not(inventory_verus))]
@@ -840,6 +880,10 @@ pub struct Wec206Report {
 }
 
 #[cfg(not(inventory_verus))]
+const MAX_FINDING_SCAN: usize =
+    crate::evidence::view::MAX_FINDINGS * crate::evidence::view::MAX_SECTIONS * 2;
+
+#[cfg(not(inventory_verus))]
 pub fn build_report<'data>(
     view: &AssessmentView<'data>,
     safe_report: &ShareSafeReport<'_>,
@@ -849,17 +893,11 @@ pub fn build_report<'data>(
 ) -> Result<Wec206Report, Wec206BatchError> {
     crate::report::csv::savings::CurrencyCode::new(currency)
         .map_err(|_| Wec206BatchError::InvalidCurrency)?;
-    const MAX_FINDING_SCAN: usize =
-        crate::evidence::view::MAX_FINDINGS * crate::evidence::view::MAX_SECTIONS * 2;
     if observations.len() > crate::evidence::view::MAX_FINDINGS {
         return Err(Wec206BatchError::TooManyObservations);
     }
     const MAX_OUTPUT_BYTES: usize = 1_048_576;
-    let mut output = String::new();
-    output
-        .try_reserve_exact(256)
-        .map_err(|_| Wec206BatchError::Allocation)?;
-    output.push_str("rule_id,resource_type,resource_id,evidence_kind,total_versions,version_in_use_age_days,peak_utilization_milli,proven_windows,protected,classification,reason,monthly_savings,currency,period\r\n");
+    let mut output = report_csv_header()?;
     let mut report_findings = Vec::new();
     report_findings
         .try_reserve_exact(observations.len())
@@ -876,90 +914,8 @@ pub fn build_report<'data>(
         }
         seen.push((observation.check, observation.subject_key));
 
-        let mut matching = view.findings().take(MAX_FINDING_SCAN).filter(|finding| {
-            finding.finding().rule_id() == observation.check.as_str().as_bytes()
-                && finding.finding().subject_key() == observation.subject_key
-        });
-        let finding = matching
-            .next()
-            .filter(|finding| {
-                observation.subject_key == finding.resource().id.as_str().as_bytes()
-                    && finding.resource().kind.as_str() == observation.check.policy().resource_kind
-            })
-            .ok_or(Wec206BatchError::MissingFinding)?;
-        if matching.next().is_some() {
-            return Err(Wec206BatchError::AmbiguousFinding);
-        }
-        if finding.finding().rule_id() != rule_id_for(observation.check).as_bytes() {
-            return Err(Wec206BatchError::MissingFinding);
-        }
-        if finding.resource().kind.as_str() != observation.check.policy().resource_kind
-            || finding.resource().id.as_str().as_bytes() != observation.subject_key
-        {
-            return Err(Wec206BatchError::ForeignSubject);
-        }
-
-        let price_context = Wec206ScopedPriceContext {
-            check: observation.check,
-            subject_key: observation.subject_key,
-            currency,
-        };
-        let mut amount_buffer = None;
-        let projected = recommendation_for_finding(
-            finding.finding(),
-            finding,
-            observation.clone(),
-            price_context,
-            currency,
-            period,
-            &mut amount_buffer,
-        )
-        .map_err(Wec206BatchError::InvalidIntake)?;
-        let classification = classify_intake(observation.check, observation.evidence.clone());
-        if projected.is_some() || amount_buffer.is_some() {
-            return Err(Wec206BatchError::UnexpectedPrice);
-        }
-        let safe_finding = safe_report
-            .findings()
-            .take(MAX_FINDING_SCAN)
-            .enumerate()
-            .find_map(|(ordinal, safe)| {
-                let report_local_id = safe
-                    .report_local_id()
-                    .or_else(|| u32::try_from(ordinal).ok())?;
-                (safe
-                    .rule_id()
-                    .and_then(serde_json::Value::as_array)
-                    .is_some_and(|bytes| {
-                        bytes.len() == rule_id_for(observation.check).len()
-                            && bytes
-                                .iter()
-                                .zip(rule_id_for(observation.check).bytes())
-                                .all(|(value, expected)| {
-                                    value.as_u64() == Some(u64::from(expected))
-                                })
-                    })
-                    && safe.resource_type().is_some()
-                    && safe.resource_id().is_some()
-                    && (safe.report_local_id().is_none()
-                        || safe.report_local_id() == Some(report_local_id))
-                    && safe_report.finding_matches(
-                        report_local_id,
-                        finding.finding(),
-                        finding.resource(),
-                        finding.rank(),
-                    ))
-                .then_some(safe)
-            })
-            .ok_or(Wec206BatchError::ForeignSubject)?;
-        let resource_type = safe_finding
-            .resource_type()
-            .ok_or(Wec206BatchError::ForeignSubject)?
-            .to_owned();
-        let resource_id = safe_finding
-            .resource_id()
-            .ok_or(Wec206BatchError::ForeignSubject)?
-            .to_owned();
+        let (classification, resource_type, resource_id) =
+            report_fields(view, safe_report, observation, currency, period)?;
         let evidence = evidence_fields(&observation.evidence);
         append_wec206_csv_record(
             &mut output,
@@ -996,6 +952,123 @@ pub fn build_report<'data>(
         findings: report_findings,
         csv: output,
     })
+}
+
+#[cfg(not(inventory_verus))]
+fn report_csv_header() -> Result<String, Wec206BatchError> {
+    let mut output = String::new();
+    output
+        .try_reserve_exact(256)
+        .map_err(|_| Wec206BatchError::Allocation)?;
+    output.push_str("rule_id,resource_type,resource_id,evidence_kind,total_versions,version_in_use_age_days,peak_utilization_milli,proven_windows,protected,classification,reason,monthly_savings,currency,period\r\n");
+    Ok(output)
+}
+
+#[cfg(not(inventory_verus))]
+fn report_fields<'data>(
+    view: &AssessmentView<'data>,
+    safe_report: &ShareSafeReport<'_>,
+    observation: &Wec206ScopedEvidence<'data>,
+    currency: &'data str,
+    period: BillingPeriod,
+) -> Result<(Wec206Classification, String, String), Wec206BatchError> {
+    let mut matching = view.findings().take(MAX_FINDING_SCAN).filter(|finding| {
+        finding.finding().rule_id() == observation.check.as_str().as_bytes()
+            && finding.finding().subject_key() == observation.subject_key
+    });
+    let finding = matching
+        .next()
+        .filter(|finding| {
+            observation.subject_key == finding.resource().id.as_str().as_bytes()
+                && finding.resource().kind.as_str() == observation.check.policy().resource_kind
+        })
+        .ok_or(Wec206BatchError::MissingFinding)?;
+    if matching.next().is_some() {
+        return Err(Wec206BatchError::AmbiguousFinding);
+    }
+    if finding.finding().rule_id() != rule_id_for(observation.check).as_bytes() {
+        return Err(Wec206BatchError::MissingFinding);
+    }
+    if finding.resource().kind.as_str() != observation.check.policy().resource_kind
+        || finding.resource().id.as_str().as_bytes() != observation.subject_key
+    {
+        return Err(Wec206BatchError::ForeignSubject);
+    }
+
+    let price_context = Wec206ScopedPriceContext {
+        check: observation.check,
+        subject_key: observation.subject_key,
+        currency,
+    };
+    let mut amount_buffer = None;
+    let projected = recommendation_for_finding(
+        finding.finding(),
+        finding,
+        observation.clone(),
+        price_context,
+        currency,
+        period,
+        &mut amount_buffer,
+    )
+    .map_err(Wec206BatchError::InvalidIntake)?;
+    let classification = classify_intake(observation.check, observation.evidence.clone());
+    if projected.is_some() || amount_buffer.is_some() {
+        return Err(Wec206BatchError::UnexpectedPrice);
+    }
+    let (resource_type, resource_id) =
+        safe_resource_fields(safe_report, finding, observation.check)?;
+    Ok((classification, resource_type, resource_id))
+}
+
+#[cfg(not(inventory_verus))]
+fn safe_resource_fields(
+    safe_report: &ShareSafeReport<'_>,
+    finding: FindingView<'_>,
+    check: Wec206Check,
+) -> Result<(String, String), Wec206BatchError> {
+    let safe_finding = safe_report
+        .findings()
+        .take(MAX_FINDING_SCAN)
+        .enumerate()
+        .find_map(|(ordinal, safe)| {
+            let report_local_id = safe
+                .report_local_id()
+                .or_else(|| u32::try_from(ordinal).ok())?;
+            (safe
+                .rule_id()
+                .and_then(serde_json::Value::as_array)
+                .is_some_and(|bytes| matches_rule_bytes(bytes, check))
+                && safe.resource_type().is_some()
+                && safe.resource_id().is_some()
+                && (safe.report_local_id().is_none()
+                    || safe.report_local_id() == Some(report_local_id))
+                && safe_report.finding_matches(
+                    report_local_id,
+                    finding.finding(),
+                    finding.resource(),
+                    finding.rank(),
+                ))
+            .then_some(safe)
+        })
+        .ok_or(Wec206BatchError::ForeignSubject)?;
+    let resource_type = safe_finding
+        .resource_type()
+        .ok_or(Wec206BatchError::ForeignSubject)?
+        .to_owned();
+    let resource_id = safe_finding
+        .resource_id()
+        .ok_or(Wec206BatchError::ForeignSubject)?
+        .to_owned();
+    Ok((resource_type, resource_id))
+}
+
+#[cfg(not(inventory_verus))]
+fn matches_rule_bytes(bytes: &[serde_json::Value], check: Wec206Check) -> bool {
+    bytes.len() == rule_id_for(check).len()
+        && bytes
+            .iter()
+            .zip(rule_id_for(check).bytes())
+            .all(|(value, expected)| value.as_u64() == Some(u64::from(expected)))
 }
 
 #[cfg(not(inventory_verus))]
