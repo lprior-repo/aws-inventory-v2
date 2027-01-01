@@ -11,7 +11,14 @@ pub(crate) fn draw_segment(
     width: f32,
     color: Vec4f,
 ) {
-    let Some((a, b)) = clip_segment(rect, a, b, f64::from(width) * 0.5) else {
+    let inset = f64::from(width) * 0.5;
+    let flowing = draw_line.flow > 0.0;
+    let clipped = if flowing {
+        clip_segment_with_range(rect, a, b, inset)
+    } else {
+        clip_segment(rect, a, b, inset).map(|(a, b)| (a, b, 0.0, 1.0))
+    };
+    let Some((a, b, first, last)) = clipped else {
         return;
     };
     let dx = b.x - a.x;
@@ -41,11 +48,31 @@ pub(crate) fn draw_segment(
         color.z * color.w,
         color.w,
     );
+    let (along, span) = (draw_line.along, draw_line.span);
+    let remap = flowing && (first != 0.0 || last != 1.0);
+    if remap {
+        draw_line.along =
+            super::super::view::f32_of(f64::from(along) + f64::from(span) * first);
+        draw_line.span = super::super::view::f32_of(f64::from(span) * (last - first));
+    }
     draw_line.draw(cx);
+    if remap {
+        draw_line.along = along;
+        draw_line.span = span;
+    }
+}
+
+pub(crate) fn clip_segment(rect: Rect, a: DVec2, b: DVec2, inset: f64) -> Option<(DVec2, DVec2)> {
+    clip_segment_with_range(rect, a, b, inset).map(|(a, b, _, _)| (a, b))
 }
 
 #[allow(clippy::arithmetic_side_effects)]
-pub(crate) fn clip_segment(rect: Rect, a: DVec2, b: DVec2, inset: f64) -> Option<(DVec2, DVec2)> {
+fn clip_segment_with_range(
+    rect: Rect,
+    a: DVec2,
+    b: DVec2,
+    inset: f64,
+) -> Option<(DVec2, DVec2, f64, f64)> {
     if rect.size.x < 2.0 * inset || rect.size.y < 2.0 * inset {
         return None;
     }
@@ -58,7 +85,7 @@ pub(crate) fn clip_segment(rect: Rect, a: DVec2, b: DVec2, inset: f64) -> Option
         && a.y.min(b.y) >= top
         && a.y.max(b.y) <= bottom
     {
-        return Some((a, b));
+        return Some((a, b, 0.0, 1.0));
     }
     if a.x.max(b.x) < left || a.x.min(b.x) > right || a.y.max(b.y) < top || a.y.min(b.y) > bottom {
         return None;
@@ -94,7 +121,7 @@ pub(crate) fn clip_segment(rect: Rect, a: DVec2, b: DVec2, inset: f64) -> Option
     if first > last {
         return None;
     }
-    Some((a + delta * first, a + delta * last))
+    Some((a + delta * first, a + delta * last, first, last))
 }
 
 #[cfg(test)]
@@ -156,6 +183,35 @@ mod tests {
         assert_eq!(
             clip_segment(rect, dvec2(0.0, 50.0), dvec2(128.0, 50.0), 2.0),
             Some((a, b))
+        );
+    }
+
+    #[test]
+    fn segment_clipping_retains_original_phase_range() {
+        let rect = Rect {
+            pos: dvec2(20.0, 0.0),
+            size: dvec2(60.0, 20.0),
+        };
+        let a = dvec2(0.0, 10.0);
+        let b = dvec2(100.0, 10.0);
+        let c = dvec2(25.0, 10.0);
+        let d = dvec2(75.0, 10.0);
+        let e = dvec2(50.0, 10.0);
+        assert_eq!(
+            clip_segment_with_range(rect, c, d, 5.0),
+            Some((c, d, 0.0, 1.0))
+        );
+        assert_eq!(
+            clip_segment_with_range(rect, a, e, 5.0),
+            Some((c, e, 0.5, 1.0))
+        );
+        assert_eq!(
+            clip_segment_with_range(rect, a, b, 5.0),
+            Some((c, d, 0.25, 0.75))
+        );
+        assert_eq!(
+            clip_segment_with_range(rect, b, a, 5.0),
+            Some((d, c, 0.25, 0.75))
         );
     }
 }
