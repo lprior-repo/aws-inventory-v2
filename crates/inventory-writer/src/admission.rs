@@ -3,6 +3,8 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 
+use std::time::Duration;
+
 use inventory_engine::inventory::StoreError;
 use tokio::{
     sync::{OwnedSemaphorePermit, Semaphore, mpsc},
@@ -58,6 +60,10 @@ impl Queued {
     }
 }
 
+fn progress_deadline(observed_at: Instant, timeout: Duration, fallback: Instant) -> Instant {
+    observed_at.checked_add(timeout).unwrap_or(fallback)
+}
+
 impl Lane {
     pub fn new(sender: mpsc::Sender<Queued>) -> Self {
         let capacity = sender.max_capacity();
@@ -90,9 +96,7 @@ impl Lane {
             let observed_progress = self.progress.generation.load(Ordering::Acquire);
             if observed_progress != last_progress {
                 last_progress = observed_progress;
-                stall_deadline = Instant::now()
-                    .checked_add(shared.options.enqueue_timeout)
-                    .unwrap_or(deadline);
+                stall_deadline = progress_deadline(Instant::now(), shared.options.enqueue_timeout, deadline);
             }
             let result = tokio::select! {
                 biased;
@@ -104,18 +108,14 @@ impl Lane {
                         return Err(error::admission_timeout());
                     }
                     last_progress = current;
-                    stall_deadline = Instant::now()
-                        .checked_add(shared.options.enqueue_timeout)
-                        .unwrap_or(deadline);
+                    stall_deadline = progress_deadline(Instant::now(), shared.options.enqueue_timeout, deadline);
                     continue;
                 }
                 () = &mut changed => {
                     let current = self.progress.generation.load(Ordering::Acquire);
                     if current != last_progress {
                         last_progress = current;
-                        stall_deadline = Instant::now()
-                            .checked_add(shared.options.enqueue_timeout)
-                            .unwrap_or(deadline);
+                        stall_deadline = progress_deadline(Instant::now(), shared.options.enqueue_timeout, deadline);
                     }
                     continue;
                 }
@@ -141,5 +141,25 @@ impl Lane {
         self.sender
             .max_capacity()
             .saturating_sub(self.sender.capacity())
+    }
+}
+
+#[cfg(test)]
+mod deadline_tests {
+    use super::*;
+
+    #[test]
+    fn successful_progress_extension_is_not_clamped_to_original_deadline() {
+        let observed = Instant::now();
+        let timeout = Duration::from_millis(10);
+        let extended = progress_deadline(observed, timeout, observed);
+        assert_eq!(extended.duration_since(observed), timeout);
+    }
+
+    #[test]
+    fn unrepresentable_progress_extension_uses_original_deadline() {
+        let observed = Instant::now();
+        let fallback = progress_deadline(observed, Duration::from_millis(10), observed);
+        assert_eq!(progress_deadline(observed, Duration::MAX, fallback), fallback);
     }
 }
