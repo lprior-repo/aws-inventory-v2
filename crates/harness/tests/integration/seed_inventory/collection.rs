@@ -12,6 +12,8 @@ use sqlx::{PgPool, postgres::PgPoolOptions};
 use std::{collections::BTreeMap, path::PathBuf, time::Duration};
 use tokio::process::Command;
 
+type EdgeRow = (String, String, String, String, String, String, String, String, String, String);
+
 #[path = "outcomes.rs"]
 mod outcomes;
 #[path = "../support/sweep_exit.rs"]
@@ -291,7 +293,7 @@ async fn store_evidence(pool: &PgPool) -> TestResult {
     )
     .fetch_all(pool)
     .await?;
-    let edges: Vec<(String, String, String, String, String, String, String, String, String, String)> =
+    let edges: Vec<EdgeRow> =
         sqlx::query_as(
             "SELECT from_account,from_region,from_kind,from_id,to_account,to_region,to_kind,to_id,relation,source FROM inventory.edges ORDER BY 1,2,3,4,5,6,7,8,9,10",
         )
