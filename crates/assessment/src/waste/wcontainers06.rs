@@ -477,9 +477,9 @@ fn resource_kind_is_ecs_service_exec(kind: ResourceKind) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == observation_present(check, ev),
+    result == observation_present(check, *ev),
 ))]
-fn observation_present_exec(check: CheckId, ev: ContainersEvidence) -> bool {
+fn observation_present_exec(check: CheckId, ev: &ContainersEvidence) -> bool {
     match check {
         CheckId::UnderutilizedEcsMemory => ev.memory_observed,
         CheckId::ExcessDesiredMinimum => ev.tasks_observed,
@@ -488,9 +488,9 @@ fn observation_present_exec(check: CheckId, ev: ContainersEvidence) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == quantity_non_negative(check, ev),
+    result == quantity_non_negative(check, *ev),
 ))]
-fn quantity_non_negative_exec(check: CheckId, ev: ContainersEvidence) -> bool {
+fn quantity_non_negative_exec(check: CheckId, ev: &ContainersEvidence) -> bool {
     match check {
         CheckId::UnderutilizedEcsMemory => {
             ev.provisioned_memory_mib > 0 && ev.observed_memory_mib >= 0 && ev.oom_headroom_mib >= 0
@@ -508,9 +508,9 @@ fn quantity_non_negative_exec(check: CheckId, ev: ContainersEvidence) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result as int == effective_minimum_tasks_spec(ev),
+    result as int == effective_minimum_tasks_spec(*ev),
 ))]
-const fn effective_minimum_tasks(ev: ContainersEvidence) -> i128 {
+const fn effective_minimum_tasks(ev: &ContainersEvidence) -> i128 {
     let mut minimum = ev.minimum_count;
     if ev.deployment_floor_tasks > minimum {
         minimum = ev.deployment_floor_tasks;
@@ -526,9 +526,9 @@ const fn effective_minimum_tasks(ev: ContainersEvidence) -> i128 {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == observation_predicate(check, ev),
+    result == observation_predicate(check, *ev),
 ))]
-fn observation_predicate_exec(check: CheckId, ev: ContainersEvidence) -> bool {
+fn observation_predicate_exec(check: CheckId, ev: &ContainersEvidence) -> bool {
     match check {
         CheckId::UnderutilizedEcsMemory => {
             ev.memory_observed
@@ -546,9 +546,9 @@ fn observation_predicate_exec(check: CheckId, ev: ContainersEvidence) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == observation_window_covers(ev, _policy),
+    result == observation_window_covers(*ev, *_policy),
 ))]
-fn observation_window_covers_exec(ev: ContainersEvidence, _policy: ContainersPolicy) -> bool {
+fn observation_window_covers_exec(ev: &ContainersEvidence, _policy: &ContainersPolicy) -> bool {
     let interval_covers = flux_core::observation_interval_covers(
         ev.observation_started_at_ms,
         ev.observation_ended_at_ms,
@@ -596,18 +596,18 @@ pub fn classify(
     if !resource_kind_is_ecs_service_exec(ev.resource_kind) {
         return Classification::NotEligible;
     }
-    if !quantity_non_negative_exec(check, ev) {
+    if !quantity_non_negative_exec(check, &ev) {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
-    if !observation_present_exec(check, ev) || !observation_window_covers_exec(ev, policy) {
+    if !observation_present_exec(check, &ev) || !observation_window_covers_exec(&ev, &policy) {
         return Classification::NotAssessed(NotAssessedReason::MissingObservation);
     }
-    if !observation_predicate_exec(check, ev) {
+    if !observation_predicate_exec(check, &ev) {
         return Classification::NotEligible;
     }
     match check {
-        CheckId::UnderutilizedEcsMemory => classify_memory(ev, policy, rates),
-        CheckId::ExcessDesiredMinimum => classify_desired(ev, policy, rates),
+        CheckId::UnderutilizedEcsMemory => classify_memory(&ev, &policy, &rates),
+        CheckId::ExcessDesiredMinimum => classify_desired(&ev, &policy, &rates),
     }
 }
 
@@ -619,19 +619,19 @@ pub fn classify(
         ev.age_days >= policy.retention_days,
         !ev.protected,
         ev.resource_kind == ResourceKind::EcsService,
-        quantity_non_negative(CheckId::UnderutilizedEcsMemory, ev),
-        observation_window_covers(ev, policy),
-        observation_predicate(CheckId::UnderutilizedEcsMemory, ev),
-    ensures classify_model(CheckId::UnderutilizedEcsMemory, ev, policy, rates, result),
+        quantity_non_negative(CheckId::UnderutilizedEcsMemory, *ev),
+        observation_window_covers(*ev, *policy),
+        observation_predicate(CheckId::UnderutilizedEcsMemory, *ev),
+    ensures classify_model(CheckId::UnderutilizedEcsMemory, *ev, *policy, *rates, result),
 ))]
 #[cfg_attr(
     flux,
     flux::sig(fn(ev: ContainersEvidence, policy: ContainersPolicy, rates: ContainersRates) -> Classification)
 )]
 fn classify_memory(
-    ev: ContainersEvidence,
-    policy: ContainersPolicy,
-    rates: ContainersRates,
+    ev: &ContainersEvidence,
+    policy: &ContainersPolicy,
+    rates: &ContainersRates,
 ) -> Classification {
     if !flux_core::threshold_is_valid(policy.memory_threshold) {
         return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
@@ -653,7 +653,7 @@ fn classify_memory(
     };
     priced_gate(
         inner_quantity,
-        rates.memory_per_mib_month,
+        &rates.memory_per_mib_month,
         policy.memory_threshold,
     )
 }
@@ -666,19 +666,19 @@ fn classify_memory(
         ev.age_days >= policy.retention_days,
         !ev.protected,
         ev.resource_kind == ResourceKind::EcsService,
-        quantity_non_negative(CheckId::ExcessDesiredMinimum, ev),
-        observation_window_covers(ev, policy),
-        observation_predicate(CheckId::ExcessDesiredMinimum, ev),
-    ensures classify_model(CheckId::ExcessDesiredMinimum, ev, policy, rates, result),
+        quantity_non_negative(CheckId::ExcessDesiredMinimum, *ev),
+        observation_window_covers(*ev, *policy),
+        observation_predicate(CheckId::ExcessDesiredMinimum, *ev),
+    ensures classify_model(CheckId::ExcessDesiredMinimum, *ev, *policy, *rates, result),
 ))]
 #[cfg_attr(
     flux,
     flux::sig(fn(ev: ContainersEvidence, policy: ContainersPolicy, rates: ContainersRates) -> Classification)
 )]
 fn classify_desired(
-    ev: ContainersEvidence,
-    policy: ContainersPolicy,
-    rates: ContainersRates,
+    ev: &ContainersEvidence,
+    policy: &ContainersPolicy,
+    rates: &ContainersRates,
 ) -> Classification {
     if !flux_core::threshold_is_valid(policy.desired_threshold) {
         return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
@@ -690,24 +690,24 @@ fn classify_desired(
     };
     priced_gate(
         quantity,
-        rates.task_per_task_month,
+        &rates.task_per_task_month,
         policy.desired_threshold,
     )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    priced_gate_model(quantity as int, rate_model(rate), threshold as int, result),
+    priced_gate_model(quantity as int, rate_model(*rate), threshold as int, result),
 ))]
 #[cfg_attr(
     flux,
     flux::sig(fn(quantity: i128, rate: Option<i128>, threshold: i128) -> Classification)
 )]
-fn priced_gate(quantity: i128, rate: Option<i128>, threshold: i128) -> Classification {
+fn priced_gate(quantity: i128, rate: &Option<i128>, threshold: i128) -> Classification {
     if !flux_core::quantity_is_valid(quantity) {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
-    let rate_state = match rate {
+    let rate_state = match *rate {
         None => (flux_core::rate_status(false, true), None),
         Some(validated_rate) => (
             flux_core::rate_status(true, validated_rate >= 0),
@@ -749,9 +749,9 @@ pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
 
 fn merge_duplicate(
     first: &ContainersEvidence,
-    incoming: ContainersEvidence,
+    incoming: &ContainersEvidence,
 ) -> Result<(), NotAssessedReason> {
-    if *first == incoming {
+    if first == incoming {
         Ok(())
     } else {
         Err(NotAssessedReason::ConflictingEvidence)
@@ -777,7 +777,7 @@ pub fn classify_batch(
         |input| ((input, false), ()),
         |_| false,
         |(first, conflicted), _, (next, _), _| {
-            *conflicted |= merge_duplicate(&first.evidence, next.evidence).is_err();
+            *conflicted |= merge_duplicate(&first.evidence, &next.evidence).is_err();
         },
     )
     .into_iter()

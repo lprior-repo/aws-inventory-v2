@@ -229,7 +229,7 @@ where
     F: Fn(&LambdaInput) -> Result<LambdaRates, LambdaPriceError>,
 {
     let classification =
-        super::classify_with_price_result(input.check, input.evidence, policy, rates(input));
+        super::classify_with_price_result(input.check, &input.evidence, policy, &rates(input));
     if observation_matches(input, price_region)
         && (classification == Classification::NotEligible
             || bound_finding(view, input.check, &input.binding).is_some())

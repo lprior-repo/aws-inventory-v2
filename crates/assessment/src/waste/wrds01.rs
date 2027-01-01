@@ -184,6 +184,10 @@ pub enum Classification {
 
 #[cfg(inventory_verus)]
 verus! {
+    spec fn borrowed_classification(check: CheckId, ev: &RdsEvidence, policy: &RdsPolicy, rates: RdsRates) -> Classification {
+        classify_spec(check, *ev, *policy, rates)
+    }
+
     pub open spec fn rate_per_unit_spec(rates: RdsRates) -> Option<i128> {
         rates.rate_per_unit
     }
@@ -363,18 +367,18 @@ pub fn classify(
         if rates.authority.is_some() {
             Classification::NotAssessed(NotAssessedReason::InvalidBinding)
         } else {
-            classify_with_eligibility(check, ev, policy, rates)
+            classify_with_eligibility(check, &ev, &policy, rates)
         }
     }
     #[cfg(inventory_verus)]
-    classify_impl(check, ev, policy, rates)
+    classify_impl(check, &ev, &policy, rates)
 }
 
 #[cfg(not(inventory_verus))]
 fn classify_with_eligibility(
     check: CheckId,
-    ev: RdsEvidence,
-    policy: RdsPolicy,
+    ev: &RdsEvidence,
+    policy: &RdsPolicy,
     rates: RdsRates,
 ) -> Classification {
     if !ev.instance_state_observed || !ev.role_observed || !ev.reservation_observed {
@@ -414,9 +418,9 @@ fn classify_with_eligibility(
     if present_alternative_rate >= baseline {
         return Classification::NotEligible;
     }
-    let mut unthresholded_policy = policy;
+    let mut unthresholded_policy = *policy;
     unthresholded_policy.low_cpu_threshold = 0;
-    match classify_impl(check, ev, unthresholded_policy, rates) {
+    match classify_impl(check, ev, &unthresholded_policy, rates) {
         Classification::Priced { .. } | Classification::BelowThreshold { .. } => {
             let Some(delta) = baseline.checked_sub(present_alternative_rate) else {
                 return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
@@ -447,7 +451,7 @@ fn classify_for_resource(
             return Classification::NotAssessed(NotAssessedReason::InvalidBinding);
         }
     }
-    let classification = classify_with_eligibility(check, ev, policy, rates.clone());
+    let classification = classify_with_eligibility(check, &ev, &policy, rates.clone());
     if rates.authority.is_some()
         && !rates.applies_to(resource)
         && matches!(
@@ -461,14 +465,14 @@ fn classify_for_resource(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_spec))]
+#[cfg_attr(inventory_verus, verifier::when_used_as_spec(borrowed_classification))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_spec(check, ev, policy, rates),
+    result == classify_spec(check, *ev, *policy, rates),
 ))]
 fn classify_impl(
     check: CheckId,
-    ev: RdsEvidence,
-    policy: RdsPolicy,
+    ev: &RdsEvidence,
+    policy: &RdsPolicy,
     rates: RdsRates,
 ) -> Classification {
     let result = match check {
@@ -477,21 +481,25 @@ fn classify_impl(
     };
     #[cfg(inventory_verus)]
     proof! {
-        assert(result == classify_spec(check, ev, policy, rates));
+        assert(result == classify_spec(check, *ev, *policy, rates));
     }
     result
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_zero_connection_spec(ev, policy, rates),
+    result == classify_zero_connection_spec(*ev, *policy, rates),
 ))]
-fn classify_zero_connection(ev: RdsEvidence, policy: RdsPolicy, rates: RdsRates) -> Classification {
+fn classify_zero_connection(
+    ev: &RdsEvidence,
+    policy: &RdsPolicy,
+    rates: RdsRates,
+) -> Classification {
     if policy.retention_days < 0 || policy.lookback_days <= 0 {
         #[cfg(inventory_verus)]
         proof! {
             assert(Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-                == classify_zero_connection_spec(ev, policy, rates));
+                == classify_zero_connection_spec(*ev, *policy, rates));
         }
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
     } else if !flux_core::window_observed(
@@ -502,27 +510,27 @@ fn classify_zero_connection(ev: RdsEvidence, policy: RdsPolicy, rates: RdsRates)
         #[cfg(inventory_verus)]
         proof! {
             assert(Classification::NotAssessed(NotAssessedReason::MissingObservation)
-                == classify_zero_connection_spec(ev, policy, rates));
+                == classify_zero_connection_spec(*ev, *policy, rates));
         }
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     } else if ev.connections < 0 {
         #[cfg(inventory_verus)]
         proof! {
             assert(Classification::NotAssessed(NotAssessedReason::InvalidObservation)
-                == classify_zero_connection_spec(ev, policy, rates));
+                == classify_zero_connection_spec(*ev, *policy, rates));
         }
         Classification::NotAssessed(NotAssessedReason::InvalidObservation)
     } else if flux_core::connections_nonzero(ev.connections) {
         #[cfg(inventory_verus)]
         proof! {
-            assert(Classification::NotEligible == classify_zero_connection_spec(ev, policy, rates));
+            assert(Classification::NotEligible == classify_zero_connection_spec(*ev, *policy, rates));
         }
         Classification::NotEligible
     } else {
         let result = priced_gate(ev, policy, rates, policy.zero_connection_threshold);
         #[cfg(inventory_verus)]
         proof! {
-            assert(result == classify_zero_connection_spec(ev, policy, rates));
+            assert(result == classify_zero_connection_spec(*ev, *policy, rates));
         }
         result
     }
@@ -530,14 +538,14 @@ fn classify_zero_connection(ev: RdsEvidence, policy: RdsPolicy, rates: RdsRates)
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_low_cpu_spec(ev, policy, rates),
+    result == classify_low_cpu_spec(*ev, *policy, rates),
 ))]
-fn classify_low_cpu(ev: RdsEvidence, policy: RdsPolicy, rates: RdsRates) -> Classification {
+fn classify_low_cpu(ev: &RdsEvidence, policy: &RdsPolicy, rates: RdsRates) -> Classification {
     if policy.retention_days < 0 || policy.lookback_days <= 0 {
         #[cfg(inventory_verus)]
         proof! {
             assert(Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-                == classify_low_cpu_spec(ev, policy, rates));
+                == classify_low_cpu_spec(*ev, *policy, rates));
         }
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
     } else if !flux_core::window_observed(
@@ -548,14 +556,14 @@ fn classify_low_cpu(ev: RdsEvidence, policy: RdsPolicy, rates: RdsRates) -> Clas
         #[cfg(inventory_verus)]
         proof! {
             assert(Classification::NotAssessed(NotAssessedReason::MissingObservation)
-                == classify_low_cpu_spec(ev, policy, rates));
+                == classify_low_cpu_spec(*ev, *policy, rates));
         }
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     } else if !flux_core::cpu_memory_percentages_valid(ev.cpu_p95_pct, ev.memory_p95_used_pct) {
         #[cfg(inventory_verus)]
         proof! {
             assert(Classification::NotAssessed(NotAssessedReason::InvalidObservation)
-                == classify_low_cpu_spec(ev, policy, rates));
+                == classify_low_cpu_spec(*ev, *policy, rates));
         }
         Classification::NotAssessed(NotAssessedReason::InvalidObservation)
     } else if policy.cpu_p95_pct_threshold < 0
@@ -566,7 +574,7 @@ fn classify_low_cpu(ev: RdsEvidence, policy: RdsPolicy, rates: RdsRates) -> Clas
         #[cfg(inventory_verus)]
         proof! {
             assert(Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-                == classify_low_cpu_spec(ev, policy, rates));
+                == classify_low_cpu_spec(*ev, *policy, rates));
         }
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
     } else if flux_core::cpu_memory_is_active(
@@ -577,14 +585,14 @@ fn classify_low_cpu(ev: RdsEvidence, policy: RdsPolicy, rates: RdsRates) -> Clas
     ) {
         #[cfg(inventory_verus)]
         proof! {
-            assert(Classification::NotEligible == classify_low_cpu_spec(ev, policy, rates));
+            assert(Classification::NotEligible == classify_low_cpu_spec(*ev, *policy, rates));
         }
         Classification::NotEligible
     } else {
         let result = priced_gate(ev, policy, rates, policy.low_cpu_threshold);
         #[cfg(inventory_verus)]
         proof! {
-            assert(result == classify_low_cpu_spec(ev, policy, rates));
+            assert(result == classify_low_cpu_spec(*ev, *policy, rates));
         }
         result
     }
@@ -592,11 +600,11 @@ fn classify_low_cpu(ev: RdsEvidence, policy: RdsPolicy, rates: RdsRates) -> Clas
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == priced_gate_spec(ev, policy, rates, threshold),
+    result == priced_gate_spec(*ev, *policy, rates, threshold),
 ))]
 fn priced_gate(
-    ev: RdsEvidence,
-    policy: RdsPolicy,
+    ev: &RdsEvidence,
+    policy: &RdsPolicy,
     rates: RdsRates,
     threshold: i128,
 ) -> Classification {
@@ -624,7 +632,7 @@ fn priced_gate(
     };
     #[cfg(inventory_verus)]
     proof! {
-        assert(result == priced_gate_spec(ev, policy, rates, threshold)) by {
+        assert(result == priced_gate_spec(*ev, *policy, rates, threshold)) by {
             reveal(priced_gate_spec);
             reveal(threshold_classification_spec);
         }
@@ -702,7 +710,7 @@ enum BatchBindingState {
 
 #[cfg(not(inventory_verus))]
 fn evidence_order_key(
-    evidence: RdsEvidence,
+    evidence: &RdsEvidence,
 ) -> (bool, i128, i128, bool, i128, bool, i128, i128, i128) {
     (
         evidence.connections_observed,
@@ -721,7 +729,7 @@ fn evidence_order_key(
 fn classify_binding(
     view: &AssessmentView<'_>,
     input: &RdsInput,
-    policy: RdsPolicy,
+    policy: &RdsPolicy,
     rates: &RdsRates,
 ) -> (RdsResult, BatchBindingState) {
     let mut result = RdsResult {
@@ -731,7 +739,7 @@ fn classify_binding(
         classification: classify_for_resource(
             input.check,
             input.evidence,
-            policy,
+            *policy,
             rates.clone(),
             &input.binding.resource,
         ),
@@ -768,7 +776,7 @@ fn merge_binding(
         (BatchBindingState::Authentic, BatchBindingState::Authentic)
             if evidence_conflicts(existing.evidence, next.evidence) =>
         {
-            if evidence_order_key(next.evidence) < evidence_order_key(existing.evidence) {
+            if evidence_order_key(&next.evidence) < evidence_order_key(&existing.evidence) {
                 existing.evidence = next.evidence;
             }
             existing.classification =
@@ -796,7 +804,7 @@ pub fn classify_batch(
                 input.binding.source.as_str(),
             )
         },
-        |input| classify_binding(view, input, policy, &rates),
+        |input| classify_binding(view, input, &policy, &rates),
         |state| *state == BatchBindingState::Conflicted,
         merge_binding,
     )

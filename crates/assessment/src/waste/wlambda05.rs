@@ -120,7 +120,7 @@ pub struct AccountDurationUsage {
 
 #[cfg(not(inventory_verus))]
 impl DurationOffer {
-    fn matches(self, dimensions: &[(String, String)], region: &str) -> bool {
+    fn matches(&self, dimensions: &[(String, String)], region: &str) -> bool {
         let has = |name: &str, expected: &str| {
             dimensions
                 .iter()
@@ -187,10 +187,10 @@ fn resolve_duration_tier<'a>(
 }
 
 #[cfg(not(inventory_verus))]
-fn duration_products(
-    index: &crate::prices::p02::PriceIndex,
-    offer: DurationOffer,
-) -> impl Iterator<Item = &crate::prices::p02::SkuOffer> {
+fn duration_products<'a>(
+    index: &'a crate::prices::p02::PriceIndex,
+    offer: &DurationOffer,
+) -> impl Iterator<Item = &'a crate::prices::p02::SkuOffer> {
     index
         .products()
         .iter()
@@ -205,7 +205,7 @@ fn is_duration_rate(rate: &crate::prices::p02::IndexedRate) -> bool {
 #[cfg(not(inventory_verus))]
 fn first_tier_duration_rate(
     index: &crate::prices::p02::PriceIndex,
-    offer: DurationOffer,
+    offer: &DurationOffer,
 ) -> Result<Option<i128>, LambdaPriceError> {
     let mut resolved = None;
     for product in duration_products(index, offer) {
@@ -263,7 +263,7 @@ fn parse_tier_bounds(begin: &str, end: &str) -> Result<(i128, Option<i128>), Lam
 }
 
 #[cfg(not(inventory_verus))]
-fn tier_point(begin: i128, end: Option<i128>) -> Result<u64, LambdaPriceError> {
+fn tier_point(begin: i128, end: &Option<i128>) -> Result<u64, LambdaPriceError> {
     let ceil = begin
         .checked_add(DURATION_TIER_SCALE - 1)
         .ok_or(LambdaPriceError::InvalidRate)?
@@ -281,7 +281,7 @@ fn tier_point(begin: i128, end: Option<i128>) -> Result<u64, LambdaPriceError> {
 #[cfg(not(inventory_verus))]
 fn duration_tiers(
     index: &crate::prices::p02::PriceIndex,
-    offer: DurationOffer,
+    offer: &DurationOffer,
 ) -> Result<Vec<DurationTier>, LambdaPriceError> {
     let mut tiers = Vec::new();
     for product in duration_products(index, offer) {
@@ -292,7 +292,7 @@ fn duration_tiers(
             .collect();
         for rate in product.rates().iter().filter(|rate| is_duration_rate(rate)) {
             let (begin, end) = parse_tier_bounds(rate.begin_range(), rate.end_range())?;
-            let point = tier_point(begin, end)?;
+            let point = tier_point(begin, &end)?;
             let Some(resolved) = resolve_duration_tier(
                 index,
                 product.sku(),
@@ -379,10 +379,10 @@ fn select_span_rate(
 
 #[cfg(not(inventory_verus))]
 fn moved_gb_seconds(
-    duration_gb_seconds: Option<i128>,
-    arch_share_scaled: Option<i128>,
+    duration_gb_seconds: &Option<i128>,
+    arch_share_scaled: &Option<i128>,
 ) -> Result<Option<i128>, LambdaPriceError> {
-    let (Some(duration), Some(share)) = (duration_gb_seconds, arch_share_scaled) else {
+    let (Some(duration), Some(share)) = (*duration_gb_seconds, *arch_share_scaled) else {
         return Ok(None);
     };
     if duration < 0 || !(0..=DURATION_SHARE_SCALE).contains(&share) {
@@ -403,8 +403,8 @@ fn first_tier_rates(
     index: &crate::prices::p02::PriceIndex,
 ) -> Result<LambdaRates, LambdaPriceError> {
     Ok(LambdaRates {
-        x86_rate_per_gb_second: first_tier_duration_rate(index, X86_DURATION)?,
-        arm_rate_per_gb_second: first_tier_duration_rate(index, ARM_DURATION)?,
+        x86_rate_per_gb_second: first_tier_duration_rate(index, &X86_DURATION)?,
+        arm_rate_per_gb_second: first_tier_duration_rate(index, &ARM_DURATION)?,
     })
 }
 
@@ -422,7 +422,7 @@ impl LambdaRates {
         duration_gb_seconds: Option<i128>,
         arch_share_scaled: Option<i128>,
     ) -> Result<Self, LambdaPriceError> {
-        let Some(moved) = moved_gb_seconds(duration_gb_seconds, arch_share_scaled)? else {
+        let Some(moved) = moved_gb_seconds(&duration_gb_seconds, &arch_share_scaled)? else {
             return first_tier_rates(index);
         };
         let moved_scaled = moved
@@ -436,7 +436,7 @@ impl LambdaRates {
                 if measured_scaled < moved_scaled {
                     return Err(LambdaPriceError::InvalidRate);
                 }
-                let tiers = duration_tiers(index, X86_DURATION)?;
+                let tiers = duration_tiers(index, &X86_DURATION)?;
                 Some(select_span_rate(
                     &tiers,
                     measured_scaled
@@ -446,7 +446,7 @@ impl LambdaRates {
                     true,
                 )?)
             }
-            None => first_tier_duration_rate(index, X86_DURATION)?,
+            None => first_tier_duration_rate(index, &X86_DURATION)?,
         };
         let arm = match usage.arm_gb_seconds {
             Some(measured) => {
@@ -456,10 +456,10 @@ impl LambdaRates {
                 let end = measured_scaled
                     .checked_add(moved_scaled)
                     .ok_or(LambdaPriceError::InvalidRate)?;
-                let tiers = duration_tiers(index, ARM_DURATION)?;
+                let tiers = duration_tiers(index, &ARM_DURATION)?;
                 Some(select_span_rate(&tiers, measured_scaled, end, false)?)
             }
-            None => first_tier_duration_rate(index, ARM_DURATION)?,
+            None => first_tier_duration_rate(index, &ARM_DURATION)?,
         };
         Ok(Self {
             x86_rate_per_gb_second: x86,
@@ -646,19 +646,19 @@ pub open spec fn classify_spec(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == opt_nonneg(value)))]
-fn opt_nonneg_exec(value: Option<i128>) -> bool {
-    match value {
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == opt_nonneg(*value)))]
+fn opt_nonneg_exec(value: &Option<i128>) -> bool {
+    match *value {
         Some(v) => v >= 0,
         None => true,
     }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == quantities_valid(ev)))]
-fn quantities_valid_exec(ev: FunctionEvidence) -> bool {
-    let result = opt_nonneg_exec(ev.duration_gb_seconds)
-        && opt_nonneg_exec(ev.requests)
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == quantities_valid(*ev)))]
+fn quantities_valid_exec(ev: &FunctionEvidence) -> bool {
+    let result = opt_nonneg_exec(&ev.duration_gb_seconds)
+        && opt_nonneg_exec(&ev.requests)
         && (match ev.arch_share_scaled {
             Some(share) => flux_core::architecture_share_valid(share),
             None => true,
@@ -668,21 +668,21 @@ fn quantities_valid_exec(ev: FunctionEvidence) -> bool {
         reveal(quantities_valid);
         reveal(opt_nonneg);
         reveal(opt_arch_share);
-        assert(result == quantities_valid(ev));
+        assert(result == quantities_valid(*ev));
     }
     result
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == rates_valid(rates)))]
-fn rates_valid_exec(rates: LambdaRates) -> bool {
-    let result = opt_nonneg_exec(rates.x86_rate_per_gb_second)
-        && opt_nonneg_exec(rates.arm_rate_per_gb_second);
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == rates_valid(*rates)))]
+fn rates_valid_exec(rates: &LambdaRates) -> bool {
+    let result = opt_nonneg_exec(&rates.x86_rate_per_gb_second)
+        && opt_nonneg_exec(&rates.arm_rate_per_gb_second);
     #[cfg(inventory_verus)]
     proof! {
         reveal(rates_valid);
         reveal(opt_nonneg);
-        assert(result == rates_valid(rates));
+        assert(result == rates_valid(*rates));
     }
     result
 }
@@ -718,12 +718,12 @@ fn arch_delta_classification(duration: i128, share: i128, x86: i128, arm: i128) 
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_arch_result_spec(ev, _policy, rates)
+    result == classify_arch_result_spec(*ev, _policy, *rates)
 ))]
 fn classify_arch_with_price_result(
-    ev: FunctionEvidence,
+    ev: &FunctionEvidence,
     _policy: LambdaPolicy,
-    rates: Result<LambdaRates, LambdaPriceError>,
+    rates: &Result<LambdaRates, LambdaPriceError>,
 ) -> Classification {
     match ev.architecture {
         Architecture::Arm64 => return Classification::NotEligible,
@@ -771,9 +771,9 @@ fn classify_arch_with_price_result(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_alias_spec(ev, _policy)
+    result == classify_alias_spec(*ev, _policy)
 ))]
-fn classify_alias(ev: FunctionEvidence, _policy: LambdaPolicy) -> Classification {
+fn classify_alias(ev: &FunctionEvidence, _policy: LambdaPolicy) -> Classification {
     match (
         ev.alias_name,
         ev.alias_invocations_90d,
@@ -819,13 +819,13 @@ fn alias_name_is_test_exec(name: &[u8; 128]) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_result_spec(check, ev, policy, rates)
+    result == classify_result_spec(check, *ev, policy, *rates)
 ))]
 fn classify_with_price_result(
     check: CheckId,
-    ev: FunctionEvidence,
+    ev: &FunctionEvidence,
     policy: LambdaPolicy,
-    rates: Result<LambdaRates, LambdaPriceError>,
+    rates: &Result<LambdaRates, LambdaPriceError>,
 ) -> Classification {
     match check {
         CheckId::ArchPriceDelta => classify_arch_with_price_result(ev, policy, rates),
@@ -844,7 +844,7 @@ pub fn classify_with_rates(
     policy: LambdaPolicy,
     rates: LambdaRates,
 ) -> Classification {
-    classify_with_price_result(check, ev, policy, Ok(rates))
+    classify_with_price_result(check, &ev, policy, &Ok(rates))
 }
 
 #[cfg(not(inventory_verus))]
@@ -856,13 +856,13 @@ pub fn classify(
     index: &crate::prices::p02::PriceIndex,
 ) -> Classification {
     if check == CheckId::ExpiredTestAlias {
-        return classify_alias(evidence, policy);
+        return classify_alias(&evidence, policy);
     }
     classify_with_price_result(
         check,
-        evidence,
+        &evidence,
         policy,
-        LambdaRates::from_price_index(index),
+        &LambdaRates::from_price_index(index),
     )
 }
 

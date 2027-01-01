@@ -111,8 +111,8 @@ impl<'a> BucketEvidenceRecord<'a> {
             || expected_scopes == 0
             || observed_scopes > expected_scopes
             || source_record_id.is_empty()
-            || !evidence_matches_check(source.check(), evidence)
-            || !measurement_matches_source(source, measurement)
+            || !evidence_matches_check(source.check(), &evidence)
+            || !measurement_matches_source(source, &measurement)
         {
             return Err(BucketIntakeError::IncompleteEvidenceScope);
         }
@@ -126,8 +126,8 @@ impl<'a> BucketEvidenceRecord<'a> {
         hasher.update(observed_at_ms.to_le_bytes());
         hasher.update(expected_scopes.to_le_bytes());
         hasher.update(observed_scopes.to_le_bytes());
-        hash_evidence(&mut hasher, evidence);
-        hash_measurement(&mut hasher, measurement);
+        hash_evidence(&mut hasher, &evidence);
+        hash_measurement(&mut hasher, &measurement);
         hasher.update(source_record_id);
         let source_record_sha256: [u8; 32] = hasher.finalize().into();
         Ok(Self {
@@ -168,8 +168,8 @@ impl<'a> BucketEvidenceRecord<'a> {
         hasher.update(self.observed_scopes.to_le_bytes());
         hasher.update(self.source_reference.as_bytes());
         hasher.update(self.source_record_sha256);
-        hash_evidence(&mut hasher, self.evidence);
-        hash_measurement(&mut hasher, self.measurement);
+        hash_evidence(&mut hasher, &self.evidence);
+        hash_measurement(&mut hasher, &self.measurement);
         hasher.update(rate.quote_digest);
         hasher.update(rate.monthly_cents.to_le_bytes());
         let digest: [u8; 32] = hasher.finalize().into();
@@ -269,9 +269,9 @@ impl<'a> RateProvenance<'a> {
             || resource.kind.as_str() != "AWS::S3::Bucket"
             || index.partition() != inventory_fleet_core::Partition::Aws
             || index.source_sha256().iter().all(|byte| *byte == 0)
-            || !evidence_matches_check(check, evidence)
+            || !evidence_matches_check(check, &evidence)
             || !quantities_valid(evidence)
-            || !measurement_matches_source(record.source, measurement)
+            || !measurement_matches_source(record.source, &measurement)
         {
             return Err(BucketIntakeError::InvalidPriceQuote);
         }
@@ -283,47 +283,15 @@ impl<'a> RateProvenance<'a> {
         hasher.update(observed_at_ms.to_le_bytes());
         hasher.update(record.source_reference.as_bytes());
         hasher.update(record.source_record_sha256);
-        hash_evidence(&mut hasher, evidence);
-        hash_measurement(&mut hasher, measurement);
+        hash_evidence(&mut hasher, &evidence);
+        hash_measurement(&mut hasher, &measurement);
         hasher.update(index.source_sha256());
-        let monthly_cents = match (check, quote.into()) {
-            (
-                CheckId::UnusedReplicationDestination,
-                BucketPriceQuote::DestinationStorage(query),
-            ) => {
-                let rate = resolve_component(
-                    index,
-                    query,
-                    resource,
-                    observed_at_ms,
-                    ComponentKind::Storage,
-                    b"destination-storage\0",
-                    &mut hasher,
-                )?;
-                let gib = evidence
-                    .destination_gib
-                    .ok_or(BucketIntakeError::IncompletePriceComponents)?;
-                gib_charge(rate.scaled_units, gib)?.floor_cents()?
-            }
-            (
-                CheckId::SmallObjectTransitionOverhead,
-                BucketPriceQuote::Transition(transition_quote),
-            ) => transition_monthly_cents(
-                index,
-                resource,
-                observed_at_ms,
-                evidence,
-                measurement,
-                transition_quote,
-                &mut hasher,
-            )?,
-            (CheckId::SmallObjectTransitionOverhead, BucketPriceQuote::DestinationStorage(_)) => {
-                return Err(BucketIntakeError::IncompletePriceComponents);
-            }
-            (CheckId::UnusedReplicationDestination, BucketPriceQuote::Transition(_)) => {
-                return Err(BucketIntakeError::PriceComponentMismatch);
-            }
+        let pricing = ComponentPricing {
+            index,
+            resource,
+            observed_at_ms,
         };
+        let monthly_cents = component_charge(&pricing, check, record, &quote.into(), &mut hasher)?;
         hasher.update(monthly_cents.to_le_bytes());
         Ok(Self {
             check,
@@ -340,12 +308,53 @@ impl<'a> RateProvenance<'a> {
     }
 }
 
+fn component_charge(
+    pricing: &ComponentPricing<'_>,
+    check: CheckId,
+    record: &BucketEvidenceRecord<'_>,
+    quote: &BucketPriceQuote<'_>,
+    hasher: &mut Sha256,
+) -> Result<i128, BucketIntakeError> {
+    match (check, quote) {
+        (CheckId::UnusedReplicationDestination, BucketPriceQuote::DestinationStorage(query)) => {
+            let rate = resolve_component(
+                pricing,
+                query,
+                ComponentKind::Storage,
+                b"destination-storage\0",
+                hasher,
+            )?;
+            let gib = record
+                .evidence
+                .destination_gib
+                .ok_or(BucketIntakeError::IncompletePriceComponents)?;
+            gib_charge(rate.scaled_units, gib)?.floor_cents()
+        }
+        (
+            CheckId::SmallObjectTransitionOverhead,
+            BucketPriceQuote::Transition(transition_quote),
+        ) => transition_monthly_cents(
+            pricing,
+            &record.evidence,
+            &record.measurement,
+            transition_quote,
+            hasher,
+        ),
+        (CheckId::SmallObjectTransitionOverhead, BucketPriceQuote::DestinationStorage(_)) => {
+            Err(BucketIntakeError::IncompletePriceComponents)
+        }
+        (CheckId::UnusedReplicationDestination, BucketPriceQuote::Transition(_)) => {
+            Err(BucketIntakeError::PriceComponentMismatch)
+        }
+    }
+}
+
 fn hash_field(hasher: &mut Sha256, value: &[u8]) {
     hasher.update(value.len().to_le_bytes());
     hasher.update(value);
 }
 
-fn hash_query(hasher: &mut Sha256, query: RateQuery<'_>) {
+fn hash_query(hasher: &mut Sha256, query: &RateQuery<'_>) {
     hash_field(hasher, query.region.as_str().as_bytes());
     hash_field(hasher, query.sku.as_bytes());
     hasher.update(query.dimensions.len().to_le_bytes());
@@ -460,7 +469,7 @@ fn component_matches(query: &RateQuery<'_>, operation: &str, usage: &str) -> boo
 
 fn measurement_matches_source(
     source: BucketEvidenceSource,
-    measurement: TransitionMeasurement,
+    measurement: &TransitionMeasurement,
 ) -> bool {
     match source {
         BucketEvidenceSource::LifecycleAndInventory => {
@@ -469,7 +478,7 @@ fn measurement_matches_source(
                 && measurement.retrieval_gib.is_some_and(|gib| gib >= 0)
         }
         BucketEvidenceSource::ReplicationMetricsAndDependencies => {
-            measurement == TransitionMeasurement::default()
+            *measurement == TransitionMeasurement::default()
         }
     }
 }
@@ -486,34 +495,39 @@ struct ResolvedComponent {
     scaled_units: i128,
 }
 
-fn resolve_component(
-    index: &PriceIndex,
-    query: RateQuery<'_>,
-    resource: &ResourceKey,
+struct ComponentPricing<'a> {
+    index: &'a PriceIndex,
+    resource: &'a ResourceKey,
     observed_at_ms: u64,
+}
+
+fn resolve_component(
+    pricing: &ComponentPricing<'_>,
+    query: &RateQuery<'_>,
     kind: ComponentKind,
     role: &[u8],
     hasher: &mut Sha256,
 ) -> Result<ResolvedComponent, BucketIntakeError> {
-    if query.region.as_str() != resource.region.as_str()
+    if query.region.as_str() != pricing.resource.region.as_str()
         || query.currency != Currency::USD
         || query.tier != 0
         || query.term_type != "OnDemand"
         || query.sku.is_empty()
         || query.dimension_code.is_empty()
-        || !price_instant_matches_epoch(observed_at_ms, query.at)
-        || index.source_date() > query.at.date()
-        || !has_dimension(&query, "regionCode", query.region.as_str())
-        || !has_dimension(&query, "servicecode", "AmazonS3")
+        || !price_instant_matches_epoch(pricing.observed_at_ms, query.at)
+        || pricing.index.source_date() > query.at.date()
+        || !has_dimension(query, "regionCode", query.region.as_str())
+        || !has_dimension(query, "servicecode", "AmazonS3")
     {
         return Err(BucketIntakeError::InvalidPriceQuote);
     }
-    let resolved = resolve_rate(index, query).map_err(|_| BucketIntakeError::InvalidPriceQuote)?;
+    let resolved =
+        resolve_rate(pricing.index, *query).map_err(|_| BucketIntakeError::InvalidPriceQuote)?;
     let rate = resolved.rate();
     let role_matches = match kind {
         ComponentKind::Storage => {
             resolved.offer().product_family() == Some("Storage")
-                && dimension_value(&query, "storageClass")
+                && dimension_value(query, "storageClass")
                     .and_then(storage_class_rank)
                     .is_some()
         }
@@ -552,115 +566,105 @@ fn resolve_component(
 }
 
 fn transition_monthly_cents(
-    index: &PriceIndex,
-    resource: &ResourceKey,
-    observed_at_ms: u64,
-    evidence: BucketEvidence,
-    measurement: TransitionMeasurement,
-    quote: TransitionPriceQuote<'_>,
+    pricing: &ComponentPricing<'_>,
+    evidence: &BucketEvidence,
+    measurement: &TransitionMeasurement,
+    quote: &TransitionPriceQuote<'_>,
     hasher: &mut Sha256,
 ) -> Result<i128, BucketIntakeError> {
     let source_query = quote
         .source_storage
+        .as_ref()
         .ok_or(BucketIntakeError::IncompletePriceComponents)?;
     let destination_query = quote
         .destination_storage
+        .as_ref()
         .ok_or(BucketIntakeError::IncompletePriceComponents)?;
     let request_query = quote
         .transition_requests
+        .as_ref()
         .ok_or(BucketIntakeError::IncompletePriceComponents)?;
     let retrieval_query = quote
         .retrieval
+        .as_ref()
         .ok_or(BucketIntakeError::IncompletePriceComponents)?;
-    let request_count = measurement
-        .request_count
-        .ok_or(BucketIntakeError::IncompletePriceComponents)?;
-    let retrieval_gib = measurement
-        .retrieval_gib
-        .filter(|gib| *gib >= 0)
-        .ok_or(BucketIntakeError::IncompletePriceComponents)?;
-    let billing = evidence.object_billing;
-    let stored_bytes = billing
-        .small_object_bytes
-        .ok_or(BucketIntakeError::IncompletePriceComponents)?;
-    let billed_bytes = billing
-        .small_object_count
-        .zip(billing.minimum_billable_size_bytes)
-        .ok_or(BucketIntakeError::IncompletePriceComponents)
-        .and_then(|(count, minimum)| {
-            count
-                .checked_mul(minimum)
-                .ok_or(BucketIntakeError::InvalidPriceQuote)
-        })?;
-    let source_class = dimension_value(&source_query, "storageClass")
-        .and_then(storage_class_rank)
-        .ok_or(BucketIntakeError::PriceComponentMismatch)?;
-    let destination_name = dimension_value(&destination_query, "storageClass")
-        .ok_or(BucketIntakeError::PriceComponentMismatch)?;
-    let destination_class =
-        storage_class_rank(destination_name).ok_or(BucketIntakeError::PriceComponentMismatch)?;
-    let component_names = transition_component_names(destination_name)
-        .ok_or(BucketIntakeError::PriceComponentMismatch)?;
-    if destination_class <= source_class
-        || !component_matches(
-            &request_query,
-            component_names.request_operation,
-            component_names.request_usage,
-        )
-        || !component_matches(
-            &retrieval_query,
-            component_names.retrieval_operation,
-            component_names.retrieval_usage,
-        )
-    {
-        return Err(BucketIntakeError::PriceComponentMismatch);
-    }
-    let source_rate = resolve_component(
-        index,
+    let usage = transition_usage(evidence, measurement)?;
+    validate_transition_components(
         source_query,
-        resource,
-        observed_at_ms,
+        destination_query,
+        request_query,
+        retrieval_query,
+    )?;
+    let source_rate = resolve_component(
+        pricing,
+        source_query,
         ComponentKind::Storage,
         b"transition-source-storage\0",
         hasher,
     )?;
     let destination_rate = resolve_component(
-        index,
+        pricing,
         destination_query,
-        resource,
-        observed_at_ms,
         ComponentKind::Storage,
         b"transition-destination-storage\0",
         hasher,
     )?;
     let request_rate = resolve_component(
-        index,
+        pricing,
         request_query,
-        resource,
-        observed_at_ms,
         ComponentKind::Requests,
         b"transition-requests\0",
         hasher,
     )?;
     let retrieval_rate = resolve_component(
-        index,
+        pricing,
         retrieval_query,
-        resource,
-        observed_at_ms,
         ComponentKind::Retrieval,
         b"transition-retrieval\0",
         hasher,
     )?;
-    hasher.update(request_count.to_le_bytes());
-    hasher.update(retrieval_gib.to_le_bytes());
+    hasher.update(usage.request_count.to_le_bytes());
+    hasher.update(usage.retrieval_gib.to_le_bytes());
+    let rates = TransitionRates {
+        source_rate,
+        destination_rate,
+        request_rate,
+        retrieval_rate,
+    };
+    transition_charge(&usage, &rates, measurement.observation_days)
+}
+
+struct TransitionRates {
+    source_rate: ResolvedComponent,
+    destination_rate: ResolvedComponent,
+    request_rate: ResolvedComponent,
+    retrieval_rate: ResolvedComponent,
+}
+
+fn transition_charge(
+    usage: &TransitionUsage,
+    rates: &TransitionRates,
+    days: Option<u32>,
+) -> Result<i128, BucketIntakeError> {
+    let TransitionRates {
+        source_rate,
+        destination_rate,
+        request_rate,
+        retrieval_rate,
+    } = rates;
+    let TransitionUsage {
+        request_count,
+        retrieval_gib,
+        stored_bytes,
+        billed_bytes,
+    } = *usage;
+
     let stored_charge = byte_charge(source_rate.scaled_units, stored_bytes)?;
     let billed_charge = byte_charge(destination_rate.scaled_units, billed_bytes)?;
     let request_charge = request_charge(request_rate.scaled_units, request_count)?;
     let retrieval_charge = gib_charge(retrieval_rate.scaled_units, retrieval_gib)?;
     let observation_days = i128::from(
-        measurement
-            .observation_days
-            .filter(|days| *days > 0)
+        days.filter(|count| *count > 0)
             .ok_or(BucketIntakeError::IncompletePriceComponents)?,
     );
     let observed_usage_charge = request_charge.checked_add(retrieval_charge)?;
@@ -673,6 +677,77 @@ fn transition_monthly_cents(
         .checked_add(billed_charge)?
         .checked_sub(stored_charge)?
         .floor_cents()
+}
+
+struct TransitionUsage {
+    request_count: u64,
+    retrieval_gib: i128,
+    stored_bytes: i128,
+    billed_bytes: i128,
+}
+
+fn transition_usage(
+    evidence: &BucketEvidence,
+    measurement: &TransitionMeasurement,
+) -> Result<TransitionUsage, BucketIntakeError> {
+    let request_count = measurement
+        .request_count
+        .ok_or(BucketIntakeError::IncompletePriceComponents)?;
+    let retrieval_gib = measurement
+        .retrieval_gib
+        .filter(|gib| *gib >= 0)
+        .ok_or(BucketIntakeError::IncompletePriceComponents)?;
+    let billing = &evidence.object_billing;
+    let stored_bytes = billing
+        .small_object_bytes
+        .ok_or(BucketIntakeError::IncompletePriceComponents)?;
+    let billed_bytes = billing
+        .small_object_count
+        .zip(billing.minimum_billable_size_bytes)
+        .ok_or(BucketIntakeError::IncompletePriceComponents)
+        .and_then(|(count, minimum)| {
+            count
+                .checked_mul(minimum)
+                .ok_or(BucketIntakeError::InvalidPriceQuote)
+        })?;
+    Ok(TransitionUsage {
+        request_count,
+        retrieval_gib,
+        stored_bytes,
+        billed_bytes,
+    })
+}
+
+fn validate_transition_components(
+    source_query: &RateQuery<'_>,
+    destination_query: &RateQuery<'_>,
+    request_query: &RateQuery<'_>,
+    retrieval_query: &RateQuery<'_>,
+) -> Result<(), BucketIntakeError> {
+    let source_class = dimension_value(source_query, "storageClass")
+        .and_then(storage_class_rank)
+        .ok_or(BucketIntakeError::PriceComponentMismatch)?;
+    let destination_name = dimension_value(destination_query, "storageClass")
+        .ok_or(BucketIntakeError::PriceComponentMismatch)?;
+    let destination_class =
+        storage_class_rank(destination_name).ok_or(BucketIntakeError::PriceComponentMismatch)?;
+    let component_names = transition_component_names(destination_name)
+        .ok_or(BucketIntakeError::PriceComponentMismatch)?;
+    if destination_class <= source_class
+        || !component_matches(
+            request_query,
+            component_names.request_operation,
+            component_names.request_usage,
+        )
+        || !component_matches(
+            retrieval_query,
+            component_names.retrieval_operation,
+            component_names.retrieval_usage,
+        )
+    {
+        return Err(BucketIntakeError::PriceComponentMismatch);
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy)]
@@ -1116,7 +1191,7 @@ fn price_instant_matches_epoch(value: u64, instant: PriceInstant) -> bool {
     price_instant_from_unix_millis(value) == Some(instant)
 }
 
-fn evidence_matches_check(check: CheckId, evidence: BucketEvidence) -> bool {
+fn evidence_matches_check(check: CheckId, evidence: &BucketEvidence) -> bool {
     match check {
         CheckId::SmallObjectTransitionOverhead => {
             evidence.transition_rule == super::TransitionRule::Observed
@@ -1146,7 +1221,7 @@ fn evidence_matches_check(check: CheckId, evidence: BucketEvidence) -> bool {
     }
 }
 
-fn hash_measurement(hasher: &mut Sha256, measurement: TransitionMeasurement) {
+fn hash_measurement(hasher: &mut Sha256, measurement: &TransitionMeasurement) {
     match measurement.request_count {
         Some(value) => {
             hasher.update([1]);
@@ -1174,7 +1249,7 @@ fn hash_optional_amount(hasher: &mut Sha256, value: &Option<i128>) {
     }
 }
 
-fn hash_evidence(hasher: &mut Sha256, evidence: BucketEvidence) {
+fn hash_evidence(hasher: &mut Sha256, evidence: &BucketEvidence) {
     hasher.update([match evidence.transition_rule {
         super::TransitionRule::NotObserved => 0,
         super::TransitionRule::Observed => 1,
@@ -1208,27 +1283,20 @@ fn hash_evidence(hasher: &mut Sha256, evidence: BucketEvidence) {
     }]);
 }
 
-#[allow(clippy::too_many_arguments)]
 fn bucket_evidence_reference(
-    check: CheckId,
-    evidence: BucketEvidence,
-    price_quote_digest: [u8; 32],
-    resource: &ResourceKey,
-    period: u64,
-    observed_at_ms: u64,
-    evidence_reference: EvidenceReference,
-    rate_source_sha256: &[u8; 32],
+    rate: &RateProvenance<'_>,
+    evidence_reference: &EvidenceReference,
 ) -> EvidenceReference {
     let mut hasher = Sha256::new();
     hasher.update(b"ws305.bucket-evidence.v1\0");
-    hasher.update(check.as_str().as_bytes());
-    hasher.update(bucket_subject_key(resource));
-    hasher.update(period.to_le_bytes());
-    hasher.update(observed_at_ms.to_le_bytes());
+    hasher.update(rate.check.as_str().as_bytes());
+    hasher.update(bucket_subject_key(rate.resource));
+    hasher.update(rate.period.to_le_bytes());
+    hasher.update(rate.observed_at_ms.to_le_bytes());
     hasher.update(evidence_reference.as_bytes());
-    hasher.update(rate_source_sha256);
-    hash_evidence(&mut hasher, evidence);
-    hasher.update(price_quote_digest);
+    hasher.update(rate.source_sha256);
+    hash_evidence(&mut hasher, &rate.evidence);
+    hasher.update(rate.quote_digest);
     EvidenceReference::from_bytes(hasher.finalize().into())
 }
 
@@ -1253,27 +1321,19 @@ pub fn classify_and_record_bucket(
     section_id: &str,
 ) -> Result<ClassifiedBucketOutcome, BucketIntakeError> {
     let evidence_source = BucketEvidenceSource::for_check(check).as_bytes();
-    let published = classify_bound_evidence(
+    let subject = BucketSubject {
         check,
-        evidence,
-        evidence_provenance,
-        rate_provenance,
         resource,
         period,
         observed_at_ms,
+    };
+    let published = classify_bound_evidence(
+        &subject,
+        &evidence,
+        evidence_provenance.as_ref(),
+        rate_provenance.as_ref(),
     )
-    .and_then(|assessed| {
-        publish_assessment(
-            log,
-            builder,
-            check,
-            assessed,
-            resource,
-            period,
-            observed_at_ms,
-            section_id,
-        )
-    });
+    .and_then(|assessed| publish_assessment(log, builder, &subject, assessed, section_id));
     if published.is_err() {
         invalidate_bucket_section(
             log,
@@ -1292,15 +1352,25 @@ struct AssessedBucket {
     evidence_reference: EvidenceReference,
 }
 
-fn classify_bound_evidence(
+struct BucketSubject<'a> {
     check: CheckId,
-    evidence: BucketEvidence,
-    evidence_provenance: Option<BucketEvidenceProvenance<'_>>,
-    rate_provenance: Option<RateProvenance<'_>>,
-    resource: &ResourceKey,
+    resource: &'a ResourceKey,
     period: u64,
     observed_at_ms: u64,
+}
+
+fn classify_bound_evidence(
+    subject: &BucketSubject<'_>,
+    evidence: &BucketEvidence,
+    evidence_provenance: Option<&BucketEvidenceProvenance<'_>>,
+    rate_provenance: Option<&RateProvenance<'_>>,
 ) -> Result<AssessedBucket, BucketIntakeError> {
+    let BucketSubject {
+        check,
+        resource,
+        period,
+        observed_at_ms,
+    } = *subject;
     if period == 0 || observed_at_ms == 0 || i64::try_from(observed_at_ms).is_err() {
         return Err(BucketIntakeError::InvalidObservationWindow);
     }
@@ -1317,8 +1387,8 @@ fn classify_bound_evidence(
         || present_rate_provenance.period != period
         || present_evidence_provenance.observed_at_ms != observed_at_ms
         || present_rate_provenance.observed_at_ms != observed_at_ms
-        || present_evidence_provenance.evidence != evidence
-        || present_rate_provenance.evidence != evidence
+        || present_evidence_provenance.evidence != *evidence
+        || present_rate_provenance.evidence != *evidence
         || present_evidence_provenance.price_quote_digest != present_rate_provenance.quote_digest
     {
         return Err(BucketIntakeError::ProvenanceBindingMismatch);
@@ -1327,16 +1397,10 @@ fn classify_bound_evidence(
         return Err(BucketIntakeError::IncompleteEvidenceScope);
     }
     Ok(AssessedBucket {
-        classification: classify(check, evidence, present_rate_provenance.monthly_cents),
+        classification: classify(check, *evidence, present_rate_provenance.monthly_cents),
         evidence_reference: bucket_evidence_reference(
-            check,
-            evidence,
-            present_rate_provenance.quote_digest,
-            resource,
-            period,
-            observed_at_ms,
-            present_evidence_provenance.reference,
-            &present_rate_provenance.source_sha256,
+            present_rate_provenance,
+            &present_evidence_provenance.reference,
         ),
     })
 }
@@ -1348,20 +1412,10 @@ fn account_context(resource: &ResourceKey) -> Result<EvidenceContext, FactError>
     EvidenceContext::known(Eligibility::Eligible, &account_scope)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn publish_assessment(
-    log: &mut FindingLog,
-    sections: &mut BucketSections,
-    check: CheckId,
-    assessed: AssessedBucket,
-    resource: &ResourceKey,
-    period: u64,
-    observed_at_ms: u64,
-    section_id: &str,
-) -> Result<ClassifiedBucketOutcome, BucketIntakeError> {
-    let rule_id = rule_for(check);
-    let evidence_source = BucketEvidenceSource::for_check(check).as_bytes();
-    let amount_basis = match assessed.classification {
+fn assessment_basis(
+    classification: &Classification,
+) -> Result<Option<AmountBasis>, BucketIntakeError> {
+    let amount_basis = match *classification {
         Classification::Priced { monthly_cents } => Some(AmountBasis::Gross {
             usd_micros: savings_micros(monthly_cents)
                 .ok_or(BucketIntakeError::InvalidPricedAmount)?,
@@ -1374,6 +1428,25 @@ fn publish_assessment(
             return Err(BucketIntakeError::UnpricedObservation);
         }
     };
+    Ok(amount_basis)
+}
+
+fn publish_assessment(
+    log: &mut FindingLog,
+    sections: &mut BucketSections,
+    subject: &BucketSubject<'_>,
+    assessed: AssessedBucket,
+    section_id: &str,
+) -> Result<ClassifiedBucketOutcome, BucketIntakeError> {
+    let BucketSubject {
+        check,
+        resource,
+        period,
+        observed_at_ms,
+    } = *subject;
+    let rule_id = rule_for(check);
+    let evidence_source = BucketEvidenceSource::for_check(check).as_bytes();
+    let amount_basis = assessment_basis(&assessed.classification)?;
     let (publication, state) = match amount_basis {
         Some(present_amount_basis) => {
             let dedup = log.record_observation(ObservationInput {

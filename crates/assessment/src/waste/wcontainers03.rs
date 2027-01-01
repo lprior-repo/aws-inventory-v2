@@ -267,8 +267,8 @@ pub fn classify(
     rates: ContainersRates,
 ) -> Classification {
     let result = match check {
-        CheckId::UnattachedVolume => classify_volume(ev, policy, rates),
-        CheckId::EmptyCluster => classify_cluster(ev, policy, rates),
+        CheckId::UnattachedVolume => classify_volume(&ev, &policy, &rates),
+        CheckId::EmptyCluster => classify_cluster(&ev, &policy, &rates),
     };
     #[cfg(inventory_verus)]
     proof! {
@@ -285,19 +285,19 @@ pub fn classify(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_volume_spec(ev, policy, rates),
+    result == classify_volume_spec(*ev, *policy, *rates),
 ))]
 fn classify_volume(
-    ev: ContainersEvidence,
-    policy: ContainersPolicy,
-    rates: ContainersRates,
+    ev: &ContainersEvidence,
+    policy: &ContainersPolicy,
+    rates: &ContainersRates,
 ) -> Classification {
     match ev.resource_kind {
         ResourceKind::PersistentVolume => {
             if !ev.unattached {
                 #[cfg(inventory_verus)]
                 proof! {
-                    assert(Classification::NotEligible == classify_volume_spec(ev, policy, rates)) by {
+                    assert(Classification::NotEligible == classify_volume_spec(*ev, *policy, *rates)) by {
                         reveal(classify_volume_spec);
                     }
                 }
@@ -306,7 +306,7 @@ fn classify_volume(
                 let result = priced_gate(ev, policy, rates, policy.volume_threshold);
                 #[cfg(inventory_verus)]
                 proof! {
-                    assert(result == classify_volume_spec(ev, policy, rates)) by {
+                    assert(result == classify_volume_spec(*ev, *policy, *rates)) by {
                         reveal(classify_volume_spec);
                         reveal(priced_gate_spec);
                     }
@@ -317,7 +317,7 @@ fn classify_volume(
         ResourceKind::EksCluster => {
             #[cfg(inventory_verus)]
             proof! {
-                assert(Classification::NotEligible == classify_volume_spec(ev, policy, rates)) by {
+                assert(Classification::NotEligible == classify_volume_spec(*ev, *policy, *rates)) by {
                     reveal(classify_volume_spec);
                 }
             }
@@ -328,12 +328,12 @@ fn classify_volume(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_cluster_spec(ev, policy, rates),
+    result == classify_cluster_spec(*ev, *policy, *rates),
 ))]
 fn classify_cluster(
-    ev: ContainersEvidence,
-    policy: ContainersPolicy,
-    rates: ContainersRates,
+    ev: &ContainersEvidence,
+    policy: &ContainersPolicy,
+    rates: &ContainersRates,
 ) -> Classification {
     match ev.resource_kind {
         ResourceKind::EksCluster => {
@@ -341,7 +341,7 @@ fn classify_cluster(
                 #[cfg(inventory_verus)]
                 proof! {
                     assert(Classification::NotAssessed(NotAssessedReason::MissingObservation)
-                        == classify_cluster_spec(ev, policy, rates)) by {
+                        == classify_cluster_spec(*ev, *policy, *rates)) by {
                         reveal(classify_cluster_spec);
                     }
                 }
@@ -350,7 +350,7 @@ fn classify_cluster(
                 #[cfg(inventory_verus)]
                 proof! {
                     assert(Classification::NotAssessed(NotAssessedReason::InvalidObservation)
-                        == classify_cluster_spec(ev, policy, rates)) by {
+                        == classify_cluster_spec(*ev, *policy, *rates)) by {
                         reveal(classify_cluster_spec);
                     }
                 }
@@ -358,7 +358,7 @@ fn classify_cluster(
             } else if ev.node_count != 0 {
                 #[cfg(inventory_verus)]
                 proof! {
-                    assert(Classification::NotEligible == classify_cluster_spec(ev, policy, rates)) by {
+                    assert(Classification::NotEligible == classify_cluster_spec(*ev, *policy, *rates)) by {
                         reveal(classify_cluster_spec);
                     }
                 }
@@ -367,7 +367,7 @@ fn classify_cluster(
                 let result = priced_gate(ev, policy, rates, policy.cluster_threshold);
                 #[cfg(inventory_verus)]
                 proof! {
-                    assert(result == classify_cluster_spec(ev, policy, rates)) by {
+                    assert(result == classify_cluster_spec(*ev, *policy, *rates)) by {
                         reveal(classify_cluster_spec);
                         reveal(priced_gate_spec);
                     }
@@ -378,7 +378,7 @@ fn classify_cluster(
         ResourceKind::PersistentVolume => {
             #[cfg(inventory_verus)]
             proof! {
-                assert(Classification::NotEligible == classify_cluster_spec(ev, policy, rates)) by {
+                assert(Classification::NotEligible == classify_cluster_spec(*ev, *policy, *rates)) by {
                     reveal(classify_cluster_spec);
                 }
             }
@@ -389,12 +389,12 @@ fn classify_cluster(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == priced_gate_spec(ev, policy, rates, threshold),
+    result == priced_gate_spec(*ev, *policy, *rates, threshold),
 ))]
 fn priced_gate(
-    ev: ContainersEvidence,
-    policy: ContainersPolicy,
-    rates: ContainersRates,
+    ev: &ContainersEvidence,
+    policy: &ContainersPolicy,
+    rates: &ContainersRates,
     threshold: i128,
 ) -> Classification {
     let result = if ev.age_days < 0 {
@@ -421,7 +421,7 @@ fn priced_gate(
     };
     #[cfg(inventory_verus)]
     proof! {
-        assert(result == priced_gate_spec(ev, policy, rates, threshold)) by {
+        assert(result == priced_gate_spec(*ev, *policy, *rates, threshold)) by {
             reveal(priced_gate_spec);
             reveal(threshold_classification_spec);
         }
