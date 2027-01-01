@@ -280,7 +280,7 @@ fn digest(path: &Path) -> Result<FilePin> {
     let mut file = File::open(path)?;
     let mut hasher = Sha256::new();
     let mut total = 0_u64;
-    let mut buffer = [0; 65536];
+    let mut buffer = vec![0; 65_536];
     loop {
         let bytes = file.read(&mut buffer)?;
         if bytes == 0 {

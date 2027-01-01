@@ -529,15 +529,18 @@ mod tests {
             None,
         )?;
         static CONTEXT: [u8; 65_536] = [0; 65_536];
-        let children = [ChildCharge {
-            sweep: "sweep",
-            scope: &scope,
-            bindings: b"",
-            context: &CONTEXT,
-            token: None,
-            scope_member: None,
-            region_unavailable: false,
-        }; 1024];
+        let children = vec![
+            ChildCharge {
+                sweep: "sweep",
+                scope: &scope,
+                bindings: b"",
+                context: &CONTEXT,
+                token: None,
+                scope_member: None,
+                region_unavailable: false,
+            };
+            1024
+        ];
         let charge = PageCharge {
             lease: LeaseCharge {
                 sweep: "sweep",
