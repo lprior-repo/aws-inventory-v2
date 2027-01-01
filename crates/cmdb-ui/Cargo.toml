@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 description = "Makepad desktop viewer for AWS inventory and resource relationships"
+repository.workspace = true
+keywords.workspace = true
+categories = ["gui"]
 
 [dependencies]
 serde.workspace = true

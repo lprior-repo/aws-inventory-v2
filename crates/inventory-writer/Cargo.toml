@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+description = "Batch and commit AWS inventory records to PostgreSQL"
+repository.workspace = true
+keywords.workspace = true
+categories = ["database"]
 
 [dependencies]
 hashbrown.workspace = true

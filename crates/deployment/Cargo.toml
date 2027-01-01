@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 description = "The shared rule deciding which stored AWS inventory records are deployed resources"
+repository.workspace = true
+keywords.workspace = true
+categories = ["development-tools"]
 
 [dependencies]
 inventory-core.workspace = true

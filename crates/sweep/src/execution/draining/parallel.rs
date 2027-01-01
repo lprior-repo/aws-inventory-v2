@@ -10,6 +10,16 @@ pub(super) use activity::Activity;
 #[cfg(debug_assertions)]
 const DEBUG_PAGE_WORKER_STACK_SIZE: usize = 8_388_608;
 
+fn worker_builder(ordinal: usize) -> std::thread::Builder {
+    let mut builder = std::thread::Builder::new();
+    builder = builder.name(format!("inventory-page-{ordinal}"));
+    #[cfg(debug_assertions)]
+    {
+        builder = builder.stack_size(DEBUG_PAGE_WORKER_STACK_SIZE);
+    }
+    builder
+}
+
 pub(super) async fn run(
     context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
     sweep: &SweepId,
@@ -144,10 +154,7 @@ fn scoped(
         let mut failure = None;
         for (ordinal, (ledger, width)) in owned.iter().zip(widths).enumerate() {
             let activity_ref = &activity;
-            let builder = std::thread::Builder::new().name(format!("inventory-page-{ordinal}"));
-            #[cfg(debug_assertions)]
-            let inner_builder = builder.stack_size(DEBUG_PAGE_WORKER_STACK_SIZE);
-            let spawned = inner_builder.spawn_scoped(scope, move || {
+            let spawned = worker_builder(ordinal).spawn_scoped(scope, move || {
                 let mut guard = CancelOnDrop::new(executor);
                 let result = handle.block_on(run_active(
                     context,

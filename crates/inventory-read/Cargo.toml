@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+description = "Read and export AWS inventory snapshots from PostgreSQL"
+repository.workspace = true
+keywords.workspace = true
+categories = ["database"]
 
 [dependencies]
 inventory-core.workspace = true

@@ -1,4 +1,4 @@
-use std::{path::Path, process::ExitCode};
+use std::{io::Write, path::Path, process::ExitCode};
 
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
@@ -13,7 +13,7 @@ fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("{error}");
+            let _diagnostic = writeln!(std::io::stderr().lock(), "{error}");
             ExitCode::FAILURE
         }
     }

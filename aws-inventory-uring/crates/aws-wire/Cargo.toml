@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 publish = false
+description = "AWS protocol serialization and request handling for the io_uring inventory collector"
+repository.workspace = true
+keywords.workspace = true
+categories = ["api-bindings"]
 
 [lib]
 name = "aws_wire"

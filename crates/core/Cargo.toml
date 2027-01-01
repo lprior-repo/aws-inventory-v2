@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+description = "Shared AWS inventory records and runtime catalog types"
+repository.workspace = true
+keywords.workspace = true
+categories = ["data-structures"]
 
 [dependencies]
 serde_json.workspace = true

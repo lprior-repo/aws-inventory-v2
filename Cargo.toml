@@ -4,6 +4,8 @@ exclude = ["aws-inventory-uring"]
 resolver = "3"
 
 [workspace.package]
+repository = "https://github.com/lprior-repo/aws-inventory-v2"
+keywords = ["aws", "inventory"]
 version = "0.6.0"
 edition = "2024"
 license = "MIT"
@@ -92,6 +94,10 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 autotests = false
+description = "Collect, query and assess AWS resource inventory across accounts and regions"
+repository.workspace = true
+keywords.workspace = true
+categories = ["command-line-utilities"]
 
 [[test]]
 name = "integration"

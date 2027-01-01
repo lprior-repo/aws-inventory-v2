@@ -8,6 +8,10 @@ edition = "2024"
 license = "MIT"
 rust-version = "1.100"
 publish = false
+description = "AWS inventory fixtures for repeatable collection benchmarks"
+repository = "https://github.com/lprior-repo/aws-inventory-v2"
+keywords = ["aws", "inventory"]
+categories = ["development-tools::testing"]
 
 [dependencies]
 tempfile = "3.27.0"

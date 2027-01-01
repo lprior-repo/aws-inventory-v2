@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+description = "Encode and decode AWS service requests and responses from catalog models"
+repository.workspace = true
+keywords.workspace = true
+categories = ["api-bindings"]
 
 [lib]
 name = "inventory_wire"

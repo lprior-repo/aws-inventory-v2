@@ -2,6 +2,11 @@
 name = "assessment-aiu04-verus"
 version = "0.0.1"
 edition = "2024"
+description = "Verus proofs for the AIU04 inventory assessment"
+license = "MIT"
+repository = "https://github.com/lprior-repo/aws-inventory-v2"
+keywords = ["aws", "inventory"]
+categories = ["development-tools::testing"]
 
 [[bin]]
 name = "assessment-aiu04-verus"

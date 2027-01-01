@@ -5,6 +5,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+description = "Inventory queries, cost analysis and assessment reports for AWS resources"
+repository.workspace = true
+keywords.workspace = true
+categories = ["development-tools"]
+
 [dependencies]
 aho-corasick = "1.1.5"
 idna = "1.1.0"

@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 autotests = false
+description = "PostgreSQL inventory storage, scheduling and rate limiting"
+repository.workspace = true
+keywords.workspace = true
+categories = ["database"]
 
 [[test]]
 name = "it"

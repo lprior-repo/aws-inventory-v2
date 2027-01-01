@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+description = "Benchmarks for inventory collection and database operations"
+repository.workspace = true
+keywords.workspace = true
+categories = ["development-tools::testing"]
 
 [features]
 default = ["collector", "desktop"]

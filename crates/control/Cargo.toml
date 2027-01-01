@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+description = "Local control protocol and client for AWS inventory jobs"
+repository.workspace = true
+keywords.workspace = true
+categories = ["development-tools"]
 
 [dependencies]
 serde.workspace = true

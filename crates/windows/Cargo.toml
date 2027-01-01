@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+description = "Windows file permissions and named pipes for AWS inventory"
+repository.workspace = true
+keywords.workspace = true
+categories = ["development-tools"]
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

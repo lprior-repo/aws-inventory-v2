@@ -5,6 +5,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+description = "Compile AWS service models into the inventory runtime catalog"
+repository.workspace = true
+keywords.workspace = true
+categories = ["command-line-utilities"]
 
 [dependencies]
 inventory-core = { path = "../core", default-features = false }

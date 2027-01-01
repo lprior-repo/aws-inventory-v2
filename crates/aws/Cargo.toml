@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+description = "AWS credential loading and role assumption for inventory collection"
+repository.workspace = true
+keywords.workspace = true
+categories = ["development-tools"]
 
 [lib]
 path = "src/lib.rs"

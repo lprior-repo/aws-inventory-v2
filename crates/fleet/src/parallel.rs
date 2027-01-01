@@ -23,6 +23,16 @@ pub enum ParallelError {
 #[cfg(debug_assertions)]
 const DEBUG_ACCOUNT_WORKER_STACK_SIZE: usize = 8_388_608;
 
+fn worker_builder(ordinal: usize) -> std::thread::Builder {
+    let mut builder = std::thread::Builder::new();
+    builder = builder.name(format!("inventory-{ordinal}"));
+    #[cfg(debug_assertions)]
+    {
+        builder = builder.stack_size(DEBUG_ACCOUNT_WORKER_STACK_SIZE);
+    }
+    builder
+}
+
 pub async fn run_parallel(
     plan: &FleetPlan,
     shard: Shard,
@@ -55,14 +65,7 @@ fn scoped(
     handle: &tokio::runtime::Handle,
 ) -> Result<FleetReport, ParallelError> {
     let started = Instant::now();
-    let mut selected = Vec::new();
-    selected
-        .try_reserve_exact(plan.selected_count(shard))
-        .map_err(inventory_fleet_core::Error::from)?;
-    selected.extend(plan.selected(shard).map(|target| Slot {
-        target,
-        report: OnceLock::new(),
-    }));
+    let selected = selected_slots(plan, shard)?;
     let spec = plan.budget().spec();
     let workers = usize::from(spec.execution_workers.min(spec.active_accounts)).min(selected.len());
     if workers == 0 {
@@ -87,20 +90,17 @@ fn scoped(
                 ordinal,
             )?;
             let queue_ref = &queue;
-            let token = cancel.clone();
-            let builder = std::thread::Builder::new().name(format!("inventory-{ordinal}"));
-            #[cfg(debug_assertions)]
-            let inner_builder = builder.stack_size(DEBUG_ACCOUNT_WORKER_STACK_SIZE);
-            let spawned = inner_builder.spawn_scoped(scope, move || {
+            let token = &cancel;
+            let spawned = worker_builder(ordinal).spawn_scoped(scope, move || {
                 let mut guard = WorkerGuard {
-                    cancel: token.clone(),
+                    cancel: token,
                     armed: true,
                 };
                 let rows = handle.block_on(worker(
                     queue_ref,
                     active,
                     runner,
-                    &token,
+                    token,
                     Duration::from_secs(u64::from(spec.account_timeout_seconds)),
                     Duration::from_secs(u64::from(spec.shutdown_grace_seconds)),
                 ));
@@ -118,26 +118,36 @@ fn scoped(
                 }
             }
         }
-        for worker in handles {
-            match worker.join() {
-                Ok(Ok(())) => {}
-                Ok(Err(error)) => {
-                    cancel.cancel();
-                    if first.is_none() {
-                        first = Some(error.into());
-                    }
-                }
-                Err(_) => {
-                    cancel.cancel();
-                    if first.is_none() {
-                        first = Some(ParallelError::Panicked);
-                    }
-                }
-            }
-        }
-        first.map_or(Ok(()), Err)
+        join_workers(handles, &cancel, first)
     })?;
     finish(plan, shard, started, selected)
+}
+
+fn join_workers(
+    handles: Vec<std::thread::ScopedJoinHandle<'_, inventory_fleet_core::Result<()>>>,
+    cancel: &CancellationToken,
+    mut first: Option<ParallelError>,
+) -> Result<(), ParallelError> {
+    for worker in handles {
+        let error = match worker.join() {
+            Ok(Ok(())) => continue,
+            Ok(Err(error)) => error.into(),
+            Err(_) => ParallelError::Panicked,
+        };
+        cancel.cancel();
+        first.get_or_insert(error);
+    }
+    first.map_or(Ok(()), Err)
+}
+
+fn selected_slots(plan: &FleetPlan, shard: Shard) -> inventory_fleet_core::Result<Vec<Slot<'_>>> {
+    let mut selected = Vec::new();
+    selected.try_reserve_exact(plan.selected_count(shard))?;
+    selected.extend(plan.selected(shard).map(|target| Slot {
+        target,
+        report: OnceLock::new(),
+    }));
+    Ok(selected)
 }
 
 struct Slot<'target> {
@@ -231,14 +241,14 @@ fn finish(
     ))
 }
 
-struct WorkerGuard {
-    cancel: CancellationToken,
+struct WorkerGuard<T: std::borrow::Borrow<CancellationToken>> {
+    cancel: T,
     armed: bool,
 }
-impl Drop for WorkerGuard {
+impl<T: std::borrow::Borrow<CancellationToken>> Drop for WorkerGuard<T> {
     fn drop(&mut self) {
         if self.armed {
-            self.cancel.cancel();
+            self.cancel.borrow().cancel();
         }
     }
 }

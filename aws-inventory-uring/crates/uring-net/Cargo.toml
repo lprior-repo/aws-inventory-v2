@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2024"
 description = "Thread-per-core io_uring networking stack (reactor, fixed buffer pool, TLS, DNS, pacer)"
 publish = false
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories = ["network-programming"]
 
 [dependencies]
 bytes.workspace = true

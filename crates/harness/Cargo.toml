@@ -8,6 +8,9 @@ description = "Development harness: fixture provenance, oracle snapshots and rel
 publish = false
 autotests = false
 default-run = "inventory-harness"
+repository.workspace = true
+keywords.workspace = true
+categories = ["development-tools::testing"]
 
 [features]
 default = ["runtime"]

@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+description = "Schedule and collect AWS resources from runtime catalog plans"
+repository.workspace = true
+keywords.workspace = true
+categories = ["development-tools"]
 
 [dependencies]
 crossbeam-skiplist = "0.1.3"

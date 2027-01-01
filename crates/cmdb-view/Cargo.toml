@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 autotests = false
+description = "Read inventory snapshots and explore resource relationships in the desktop viewer"
+repository.workspace = true
+keywords.workspace = true
+categories = ["development-tools"]
 
 [features]
 default = []
