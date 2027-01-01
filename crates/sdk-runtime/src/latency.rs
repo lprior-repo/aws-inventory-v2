@@ -70,33 +70,47 @@ impl Histogram {
 
     pub(super) fn summary(&self) -> LatencySummary {
         let samples = self.samples.load(Ordering::Relaxed);
+        let [p50_ns, p99_ns, p999_ns] = self.percentiles(samples);
         LatencySummary {
             samples,
-            p50_ns: self.percentile(samples, 50, 100),
-            p99_ns: self.percentile(samples, 99, 100),
-            p999_ns: self.percentile(samples, 999, 1_000),
+            p50_ns,
+            p99_ns,
+            p999_ns,
             max_ns: self.max_ns.load(Ordering::Relaxed),
         }
     }
 
-    fn percentile(&self, samples: u64, numerator: u64, denominator: u64) -> u64 {
+    fn percentiles(&self, samples: u64) -> [u64; 3] {
         if samples == 0 {
-            return 0;
+            return [0; 3];
         }
-        let rank = samples
-            .saturating_mul(numerator)
-            .saturating_add(denominator.saturating_sub(1));
-        let rank = rank.checked_div(denominator).map_or(u64::MAX, preserve);
+        let [p50, p99, p999] = percentile_ranks(samples);
+        let mut median = u64::MAX;
+        let mut tail = u64::MAX;
         let mut seen = 0_u64;
-        self.buckets
-            .iter()
-            .enumerate()
-            .find_map(|(index, bucket)| {
-                seen = seen.saturating_add(bucket.load(Ordering::Relaxed));
-                (seen >= rank).then(|| bucket_upper_bound(index))
-            })
-            .map_or(u64::MAX, preserve)
+        for (index, bucket) in self.buckets.iter().enumerate() {
+            let previous = seen;
+            seen = seen.saturating_add(bucket.load(Ordering::Relaxed));
+            if previous < p50 && seen >= p50 {
+                median = bucket_upper_bound(index);
+            }
+            if previous < p99 && seen >= p99 {
+                tail = bucket_upper_bound(index);
+            }
+            if seen >= p999 {
+                return [median, tail, bucket_upper_bound(index)];
+            }
+        }
+        [median, tail, u64::MAX]
     }
+}
+
+fn percentile_ranks(samples: u64) -> [u64; 3] {
+    [
+        samples.saturating_sub(samples / 2),
+        samples.saturating_sub(samples / 100),
+        samples.saturating_sub(samples / 1_000),
+    ]
 }
 
 #[derive(Default)]
@@ -196,8 +210,59 @@ fn add(counter: &AtomicU64, amount: u64) {
 
 #[cfg(test)]
 mod tests {
-    use super::{ApiLatencyMetrics, Histogram, bucket_index};
+    use super::{ApiLatencyMetrics, Histogram, LatencySummary, bucket_index, percentile_ranks};
+    use std::sync::atomic::Ordering;
     use std::time::Duration;
+
+    #[test]
+    fn ranks_match_widened_ceiling_across_rounding_and_overflow_boundaries() {
+        for offset in 0_u64..=2_000 {
+            for samples in [offset, u64::MAX.saturating_sub(offset)] {
+                let expected = [500_u128, 990, 999]
+                    .map(|weight| u128::from(samples).saturating_mul(weight).div_ceil(1_000));
+                assert_eq!(percentile_ranks(samples).map(u128::from), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn empty_and_single_sample_histograms_distinguish_zero_from_first_bucket() {
+        let histogram = Histogram::default();
+        assert_eq!(histogram.summary(), LatencySummary::default());
+        histogram.record(Duration::ZERO);
+        assert_eq!(histogram.percentiles(1), [1; 3]);
+        let largest = Histogram::default();
+        largest.record(Duration::MAX);
+        assert_eq!(largest.summary().p50_ns, u64::MAX);
+        assert_eq!(largest.summary().max_ns, u64::MAX);
+    }
+
+    #[test]
+    fn exact_rank_boundaries_select_the_bucket_ending_at_each_rank() {
+        let histogram = Histogram::default();
+        for (bucket, count) in histogram.buckets.iter().zip([500, 490, 9, 1]) {
+            bucket.store(count, Ordering::Relaxed);
+        }
+        assert_eq!(histogram.percentiles(1_000), [1, 3, 7]);
+        assert_eq!(histogram.percentiles(1_001), [3, 7, 15]);
+        assert_eq!(histogram.percentiles(1_002), [3, 7, u64::MAX]);
+    }
+
+    #[test]
+    fn saturated_samples_and_overfull_buckets_preserve_distinct_percentiles() {
+        let histogram = Histogram::default();
+        histogram.samples.store(u64::MAX, Ordering::Relaxed);
+        let counts = [
+            9_223_372_036_854_775_808,
+            9_100_000_000_000_000_000,
+            u64::MAX,
+        ];
+        for (bucket, count) in histogram.buckets.iter().zip(counts) {
+            bucket.store(count, Ordering::Relaxed);
+        }
+        let summary = histogram.summary();
+        assert_eq!([summary.p50_ns, summary.p99_ns, summary.p999_ns], [1, 3, 7]);
+    }
 
     #[test]
     fn given_log_boundaries_when_bucketed_then_each_latency_uses_its_log2_bin() {
