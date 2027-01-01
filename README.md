@@ -8,6 +8,12 @@ and reads or exports stored records with keyset pagination.
 PostgreSQL 18 or newer is required. Collect into PostgreSQL with `sweep` or
 `fleet run`.
 
+## Engineering standard
+
+Run `moon run :tiger` after catalog bootstrap. The [TigerStyle guide](docs/TIGERSTYLE.md)
+explains hard checks, the per-crate regression limits, deterministic replay and how to
+run the zero-tolerance audit separately.
+
 ## Performance benchmarking
 
 The [performance suite](docs/PERFORMANCE_SUITE.md) provides thousands of
