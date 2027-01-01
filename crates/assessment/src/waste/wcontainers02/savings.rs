@@ -122,14 +122,7 @@ pub fn project_recommendation<'a>(
         | Classification::NotEligible => return Ok(None),
     };
     require_monthly_period(period)?;
-    price_identity(
-        finding,
-        check,
-        evidence,
-        classification,
-        price,
-        monthly_savings,
-    )?;
+    price_identity(&finding, check, &evidence, &price, monthly_savings)?;
     let original_len = amount_buffer.len();
     if let Err(error) = render_decimal(monthly_savings, amount_buffer) {
         amount_buffer.truncate(original_len);
@@ -165,32 +158,26 @@ struct PriceIdentity {
     priced_amount: i128,
 }
 
-fn price_identity(
-    finding: FindingView<'_>,
-    check: CheckId,
-    evidence: super::ContainerEvidence,
-    classification: Classification,
-    priced: PricedItemRate<'_, '_>,
-    monthly_savings: i128,
-) -> Result<PriceIdentity, RecommendationError> {
-    let source = priced.source();
-    let rate = priced.selected().rate();
+fn observation_date(finding: &FindingView<'_>) -> Result<PriceDate, RecommendationError> {
     let observed_millis = finding.finding().envelope().observed_at_ms();
     let observed_seconds = i64::try_from(observed_millis.div_euclid(1_000))
         .map_err(|_| RecommendationError::PriceMismatch)?;
     let observed = time::OffsetDateTime::from_unix_timestamp(observed_seconds)
         .map_err(|_| RecommendationError::PriceMismatch)?;
-    let observed_date = PriceDate::new(
+    PriceDate::new(
         u16::try_from(observed.year()).map_err(|_| RecommendationError::PriceMismatch)?,
         u8::from(observed.month()),
         observed.day(),
     )
-    .map_err(|_| RecommendationError::PriceMismatch)?;
-    let amount = rate.amount();
-    let is_usd = amount.currency() == Currency::USD;
-    let expected_amount = monthly_savings
-        .checked_mul(PRICE_DECIMAL_SCALE)
-        .ok_or(RecommendationError::PriceMismatch)?;
+    .map_err(|_| RecommendationError::PriceMismatch)
+}
+
+fn expected_memory_rate(
+    finding: &FindingView<'_>,
+    check: CheckId,
+    evidence: &super::ContainerEvidence,
+    monthly_savings: i128,
+) -> Result<i128, RecommendationError> {
     let matching_kind = match check {
         CheckId::LowRequestedMemory => {
             finding.resource().kind.as_str() == "AWS::ECS::TaskDefinition"
@@ -204,11 +191,11 @@ fn price_identity(
     if finding.finding().rule_id() != check.as_str().as_bytes()
         || finding.finding().subject_key() != finding.resource().id.as_str().as_bytes()
         || !matching_kind
-        || super::classify(check, evidence) != classification
+        || super::classify(check, *evidence) != (Classification::Priced { monthly_savings })
     {
         return Err(RecommendationError::CheckFindingMismatch);
     }
-    let expected_rate = match check {
+    match check {
         CheckId::LowRequestedMemory => {
             let rate_per_mib = evidence
                 .memory_rate_per_mib_month
@@ -216,12 +203,28 @@ fn price_identity(
             rate_per_mib
                 .checked_mul(1024)
                 .and_then(|item_rate| item_rate.checked_mul(PRICE_DECIMAL_SCALE))
-                .ok_or(RecommendationError::PriceMismatch)?
+                .ok_or(RecommendationError::PriceMismatch)
         }
-        CheckId::UnscheduledReservedCapacity => {
-            return Err(RecommendationError::UnsupportedPriceUnit);
-        }
-    };
+        CheckId::UnscheduledReservedCapacity => Err(RecommendationError::UnsupportedPriceUnit),
+    }
+}
+
+fn price_identity(
+    finding: &FindingView<'_>,
+    check: CheckId,
+    evidence: &super::ContainerEvidence,
+    priced: &PricedItemRate<'_, '_>,
+    monthly_savings: i128,
+) -> Result<PriceIdentity, RecommendationError> {
+    let source = priced.source();
+    let rate = priced.selected().rate();
+    let observed_date = observation_date(finding)?;
+    let amount = rate.amount();
+    let is_usd = amount.currency() == Currency::USD;
+    let expected_amount = monthly_savings
+        .checked_mul(PRICE_DECIMAL_SCALE)
+        .ok_or(RecommendationError::PriceMismatch)?;
+    let expected_rate = expected_memory_rate(finding, check, evidence, monthly_savings)?;
     let offer = priced.selected().offer();
     let dimensions = offer.dimensions();
     if offer.sku() != priced.selected().candidate().sku
@@ -292,7 +295,7 @@ fn hash_container_field(hasher: &mut Sha256, field: &[u8]) {
     hasher.update(field);
 }
 
-fn hash_observed(hasher: &mut Sha256, value: super::Observed) {
+fn hash_observed(hasher: &mut Sha256, value: &super::Observed) {
     match value {
         super::Observed::Known(known_value) => {
             hasher.update([0]);
@@ -303,7 +306,7 @@ fn hash_observed(hasher: &mut Sha256, value: super::Observed) {
     }
 }
 
-fn hash_observed_family(hasher: &mut Sha256, value: super::ObservedFamily) {
+fn hash_observed_family(hasher: &mut Sha256, value: &super::ObservedFamily) {
     match value {
         super::ObservedFamily {
             state: super::ObservedFamilyState::Known,
@@ -321,6 +324,30 @@ fn hash_observed_family(hasher: &mut Sha256, value: super::ObservedFamily) {
             ..
         } => hasher.update([2]),
     }
+}
+
+fn hash_memory_observations(hasher: &mut Sha256, evidence: &super::ContainerEvidence) {
+    hash_observed(hasher, &evidence.requested_mib);
+    hash_observed(hasher, &evidence.p95_used_mib);
+    hash_observed(hasher, &evidence.task_definition_revision);
+    hash_observed_family(hasher, &evidence.task_definition_family);
+    hash_observed(hasher, &evidence.active_task_definition_revision);
+    hash_observed_family(hasher, &evidence.active_task_definition_family);
+    hash_observed(hasher, &evidence.metric_task_definition_revision);
+    hash_observed_family(hasher, &evidence.metric_task_definition_family);
+    hash_observed(hasher, &evidence.memory_window_task_definition_revision);
+    hash_observed_family(hasher, &evidence.memory_window_task_definition_family);
+    hash_observed(hasher, &evidence.memory_window_start_day);
+    hash_observed(hasher, &evidence.memory_window_end_day);
+    hash_observed(hasher, &evidence.memory_window_sample_count);
+    hash_observed(hasher, &evidence.memory_window_required_sample_count);
+    hash_observed(hasher, &evidence.memory_window_covered_day_count);
+    hash_observed(hasher, &evidence.p95_sample_count);
+    hash_observed(hasher, &evidence.p95_required_sample_count);
+    hash_observed(hasher, &evidence.p95_covered_day_count);
+    hash_observed(hasher, &evidence.p95_window_start_day);
+    hash_observed(hasher, &evidence.p95_window_end_day);
+    hasher.update([u8::from(evidence.memory_window_complete)]);
 }
 
 #[must_use]
@@ -344,35 +371,15 @@ pub fn container_observation_reference(
         super::ResourceKind::EcsTaskDefinition => 0,
         super::ResourceKind::EcsService => 1,
     }]);
-    hash_observed(&mut hasher, evidence.requested_mib);
-    hash_observed(&mut hasher, evidence.p95_used_mib);
-    hash_observed(&mut hasher, evidence.task_definition_revision);
-    hash_observed_family(&mut hasher, evidence.task_definition_family);
-    hash_observed(&mut hasher, evidence.active_task_definition_revision);
-    hash_observed_family(&mut hasher, evidence.active_task_definition_family);
-    hash_observed(&mut hasher, evidence.metric_task_definition_revision);
-    hash_observed_family(&mut hasher, evidence.metric_task_definition_family);
-    hash_observed(&mut hasher, evidence.memory_window_task_definition_revision);
-    hash_observed_family(&mut hasher, evidence.memory_window_task_definition_family);
-    hash_observed(&mut hasher, evidence.memory_window_start_day);
-    hash_observed(&mut hasher, evidence.memory_window_end_day);
-    hash_observed(&mut hasher, evidence.memory_window_sample_count);
-    hash_observed(&mut hasher, evidence.memory_window_required_sample_count);
-    hash_observed(&mut hasher, evidence.memory_window_covered_day_count);
-    hash_observed(&mut hasher, evidence.p95_sample_count);
-    hash_observed(&mut hasher, evidence.p95_required_sample_count);
-    hash_observed(&mut hasher, evidence.p95_covered_day_count);
-    hash_observed(&mut hasher, evidence.p95_window_start_day);
-    hash_observed(&mut hasher, evidence.p95_window_end_day);
-    hasher.update([u8::from(evidence.memory_window_complete)]);
-    hash_observed(&mut hasher, evidence.reserved_units);
-    hash_observed(&mut hasher, evidence.assigned_tasks);
-    hash_observed(&mut hasher, evidence.schedule_window_start_day);
-    hash_observed(&mut hasher, evidence.schedule_window_end_day);
-    hash_observed(&mut hasher, evidence.schedule_window_covered_day_count);
-    hash_observed(&mut hasher, evidence.task_history_start_day);
-    hash_observed(&mut hasher, evidence.task_history_end_day);
-    hash_observed(&mut hasher, evidence.task_history_covered_day_count);
+    hash_memory_observations(&mut hasher, &evidence);
+    hash_observed(&mut hasher, &evidence.reserved_units);
+    hash_observed(&mut hasher, &evidence.assigned_tasks);
+    hash_observed(&mut hasher, &evidence.schedule_window_start_day);
+    hash_observed(&mut hasher, &evidence.schedule_window_end_day);
+    hash_observed(&mut hasher, &evidence.schedule_window_covered_day_count);
+    hash_observed(&mut hasher, &evidence.task_history_start_day);
+    hash_observed(&mut hasher, &evidence.task_history_end_day);
+    hash_observed(&mut hasher, &evidence.task_history_covered_day_count);
     hasher.update([u8::from(evidence.standby)]);
     hasher.update([match evidence.cleanup_safety {
         super::CleanupSafety::Clear => 0,
@@ -569,7 +576,7 @@ impl<'a> BatchRecommendation<'a> {
         {
             return Err(RecommendationError::PriceMismatch);
         }
-        let price = price_identity(finding, check, evidence, classification, priced, amount)?;
+        let price = price_identity(&finding, check, &evidence, &priced, amount)?;
         Ok(Self {
             check,
             finding,

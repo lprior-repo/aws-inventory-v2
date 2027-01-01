@@ -347,7 +347,7 @@ pub fn resolve_item_rate_for_quantity<'index, 'query>(
     query: ItemRateQuery<'query>,
     quantity_unit: Unit,
 ) -> Result<ResolvedItemRate<'index, 'query>, ItemRateError> {
-    validate_item_query(index, query)?;
+    validate_item_query(index, &query)?;
     let mut selected: Option<ResolvedItemRate<'index, 'query>> = None;
     let mut missing_reason = UnpricedReason::SkuAbsent;
     let mut missing_depth = reason_depth(missing_reason);
@@ -357,11 +357,11 @@ pub fn resolve_item_rate_for_quantity<'index, 'query>(
             .candidates
             .iter()
             .take(position)
-            .any(|previous| same_candidate(*previous, *candidate))
+            .any(|previous| same_candidate(previous, candidate))
         {
             continue;
         }
-        match resolve_candidate(index, query, *candidate) {
+        match resolve_candidate(index, &query, candidate) {
             Ok(resolved) => {
                 has_resolved_candidate = true;
                 let unit_matches = item_rate_unit_matches(resolved.rate().unit(), quantity_unit);
@@ -412,11 +412,11 @@ pub fn resolve_item_rate<'index, 'query>(
     index: &'index PriceIndex,
     query: ItemRateQuery<'query>,
 ) -> Result<ResolvedItemRate<'index, 'query>, ItemRateError> {
-    validate_item_query(index, query)?;
-    resolve_candidates(index, query)
+    validate_item_query(index, &query)?;
+    resolve_candidates(index, &query)
 }
 
-fn validate_item_query(index: &PriceIndex, query: ItemRateQuery<'_>) -> Result<(), ItemRateError> {
+fn validate_item_query(index: &PriceIndex, query: &ItemRateQuery<'_>) -> Result<(), ItemRateError> {
     if query.candidates.len() > MAX_RATE_CANDIDATES {
         return Err(ItemRateError::TooManyCandidates);
     }
@@ -436,7 +436,7 @@ fn validate_item_query(index: &PriceIndex, query: ItemRateQuery<'_>) -> Result<(
 
 fn resolve_candidates<'index, 'query>(
     index: &'index PriceIndex,
-    query: ItemRateQuery<'query>,
+    query: &ItemRateQuery<'query>,
 ) -> Result<ResolvedItemRate<'index, 'query>, ItemRateError> {
     let mut selected: Option<ResolvedItemRate<'index, 'query>> = None;
     let mut missing_reason = UnpricedReason::SkuAbsent;
@@ -446,11 +446,11 @@ fn resolve_candidates<'index, 'query>(
             .candidates
             .iter()
             .take(position)
-            .any(|previous| same_candidate(*previous, *candidate))
+            .any(|previous| same_candidate(previous, candidate))
         {
             continue;
         }
-        let outcome = resolve_candidate(index, query, *candidate);
+        let outcome = resolve_candidate(index, query, candidate);
         let matches = outcome.is_ok();
         let decision = item_candidate_selection(
             selected.is_some(),
@@ -483,8 +483,8 @@ fn resolve_candidates<'index, 'query>(
 
 fn resolve_candidate<'index, 'query>(
     index: &'index PriceIndex,
-    item: ItemRateQuery<'query>,
-    candidate: RateCandidate<'query>,
+    item: &ItemRateQuery<'query>,
+    candidate: &RateCandidate<'query>,
 ) -> Result<ResolvedItemRate<'index, 'query>, ItemRateError> {
     let exact = RateQuery {
         region: item.region,
@@ -501,7 +501,7 @@ fn resolve_candidate<'index, 'query>(
             match candidate_missing_reason(&resolved, item.term_attributes, item.applicable_to) {
                 Some(reason) => Err(ItemRateError::Unpriced(reason)),
                 None => Ok(ResolvedItemRate {
-                    candidate,
+                    candidate: *candidate,
                     resolved,
                 }),
             }
@@ -590,7 +590,7 @@ fn has_exact_dimension(dimensions: &[(&str, &str)], key: &str, expected: &str) -
         .is_some_and(|(_, value)| *value == expected && matches.next().is_none())
 }
 
-fn same_candidate(left: RateCandidate<'_>, right: RateCandidate<'_>) -> bool {
+fn same_candidate(left: &RateCandidate<'_>, right: &RateCandidate<'_>) -> bool {
     left.sku == right.sku && left.dimension_code == right.dimension_code
 }
 

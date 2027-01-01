@@ -35,16 +35,16 @@ pub(crate) fn priced_amount_micros(finding: &Finding) -> Option<u64> {
     }
 }
 
-pub(super) fn same_finding(candidate: FindingView<'_>, requested: FindingView<'_>) -> bool {
+pub(super) fn same_finding(candidate: &FindingView<'_>, requested: &FindingView<'_>) -> bool {
     candidate.stable_id() == requested.stable_id()
         && candidate.finding() == requested.finding()
         && candidate.resource() == requested.resource()
         && candidate.rank() == requested.rank()
 }
 
-pub(super) fn is_current_finding(view: &AssessmentView<'_>, requested: FindingView<'_>) -> bool {
+pub(super) fn is_current_finding(view: &AssessmentView<'_>, requested: &FindingView<'_>) -> bool {
     view.findings()
-        .any(|candidate| same_finding(candidate, requested))
+        .any(|candidate| same_finding(&candidate, requested))
 }
 
 pub(crate) fn current_finding_ordinal(
@@ -53,7 +53,7 @@ pub(crate) fn current_finding_ordinal(
 ) -> Option<u32> {
     let ordinal = view
         .findings()
-        .position(|candidate| same_finding(candidate, requested))?;
+        .position(|candidate| same_finding(&candidate, &requested))?;
     u32::try_from(ordinal).ok()
 }
 

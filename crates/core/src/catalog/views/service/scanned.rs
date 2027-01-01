@@ -20,8 +20,7 @@ impl<'a> Service<'a> {
             shapes,
             shapes.encoded_storage(),
             offsets,
-            field_names,
-            field_offsets,
+            &(field_names, field_offsets),
             |item_map, count, names, item_offsets| {
                 Shape::validate_scanned(Shape::new(item_map, count, names, item_offsets)?)
             },

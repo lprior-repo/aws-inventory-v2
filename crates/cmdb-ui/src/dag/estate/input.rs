@@ -1,6 +1,6 @@
 use makepad_widgets::{
-    Area, Cx, DVec2, Event, FingerUpEvent, Hit, KeyCode, MouseCursor, Rect, Vec2Index,
-    WidgetActionCxExt, WidgetNode,
+    Cx, DVec2, Event, FingerUpEvent, Hit, KeyCode, MouseCursor, Rect, Vec2Index, WidgetActionCxExt,
+    WidgetNode, dvec2,
 };
 
 use super::layout::EstateLayout;
@@ -41,7 +41,7 @@ pub(super) fn handle_event(map: &mut EstateMap, cx: &mut Cx, event: &Event) {
             map.pointer = None;
             map.set_hover(cx, None);
         }
-        Hit::FingerScroll(fs) => scroll(map, cx, event, fs.scroll, fs.abs, area),
+        Hit::FingerScroll(fs) => scroll(map, cx, event, fs.scroll, fs.abs),
         Hit::KeyDown(ke) if ke.key_code == KeyCode::Escape => select(map, cx, None),
         Hit::KeyFocus(_)
         | Hit::KeyFocusLost(_)
@@ -61,7 +61,6 @@ pub(super) fn handle_event(map: &mut EstateMap, cx: &mut Cx, event: &Event) {
     }
 }
 
-#[allow(clippy::arithmetic_side_effects)]
 fn moved(map: &mut EstateMap, cx: &mut Cx, abs: DVec2, time: f64) {
     map.pointer = Some(abs);
     let Some(mut drag) = map.drag else {
@@ -69,12 +68,18 @@ fn moved(map: &mut EstateMap, cx: &mut Cx, abs: DVec2, time: f64) {
         map.set_hover(cx, node);
         return;
     };
-    let delta = abs - drag.start_abs;
+    let delta = dvec2(abs.x - drag.start_abs.x, abs.y - drag.start_abs.y);
     drag.moved = drag.moved.max(delta.x.hypot(delta.y));
     let dt = time - drag.last_time;
     if dt > f64::EPSILON {
-        let sample = (abs - drag.last_abs) / dt;
-        drag.velocity = drag.velocity + (sample - drag.velocity) * VELOCITY_BLEND;
+        let blend = |current: f64, last: f64, velocity: f64| {
+            let sample = (current - last) / dt;
+            velocity + (sample - velocity) * VELOCITY_BLEND
+        };
+        drag.velocity = dvec2(
+            blend(abs.x, drag.last_abs.x, drag.velocity.x),
+            blend(abs.y, drag.last_abs.y, drag.velocity.y),
+        );
         drag.last_abs = abs;
         drag.last_time = time;
     }
@@ -90,7 +95,7 @@ fn moved(map: &mut EstateMap, cx: &mut Cx, abs: DVec2, time: f64) {
         offset: drag.start_offset,
     }
     .panned(delta);
-    map.view = map.bounded(panned);
+    map.view = map.bounded(&panned);
     map.at_home = false;
     map.redraw(cx);
 }
@@ -155,7 +160,8 @@ pub(super) fn select(map: &mut EstateMap, cx: &mut Cx, node: Option<usize>) {
     cx.widget_action(map.uid, EstateMapAction { key, open: false });
 }
 
-fn scroll(map: &mut EstateMap, cx: &mut Cx, event: &Event, scroll: DVec2, abs: DVec2, area: Area) {
+fn scroll(map: &mut EstateMap, cx: &mut Cx, event: &Event, scroll: DVec2, abs: DVec2) {
+    let area = map.draw_bg.area();
     let owned = matches!(event, Event::Scroll(se)
         if cx.is_scroll_owner(se, area, Vec2Index::Y, true)
             || cx.is_scroll_owner(se, area, Vec2Index::X, true));
@@ -170,7 +176,7 @@ fn scroll(map: &mut EstateMap, cx: &mut Cx, event: &Event, scroll: DVec2, abs: D
     map.at_home = false;
     let floor = map.min_scale();
     if map.reduced_motion {
-        map.view = map.bounded(map.view.zoomed_within(factor, abs, map.map_rect, floor));
+        map.view = map.bounded(&map.view.zoomed_within(factor, abs, map.map_rect, floor));
         map.hover_at_pointer();
         map.redraw(cx);
     } else {
@@ -193,12 +199,12 @@ impl LabelHit {
     }
 }
 
-pub(super) fn is_dense(layout: &EstateLayout, view: ViewTransform) -> bool {
-    layout.node_count() > 5_000 && view.scale < 0.35
+pub(super) fn is_dense(layout: &EstateLayout, scale: f32) -> bool {
+    layout.node_count() > 5_000 && scale < 0.35
 }
 
-pub(super) fn minimum_dot(layout: &EstateLayout, view: ViewTransform) -> f64 {
-    if is_dense(layout, view) { 1.15 } else { 2.0 }
+pub(super) fn minimum_dot(layout: &EstateLayout, scale: f32) -> f64 {
+    if is_dense(layout, scale) { 1.15 } else { 2.0 }
 }
 
 pub(super) fn click_target(map: &EstateMap, abs: DVec2) -> Option<usize> {
@@ -228,7 +234,7 @@ pub(super) fn painted_at(
         };
     }
     let (x, y) = view.to_world(map_rect, abs);
-    let minimum = f32_of(minimum_dot(layout, view) / f64::from(view.scale.max(f32::EPSILON)));
+    let minimum = f32_of(minimum_dot(layout, view.scale) / f64::from(view.scale.max(f32::EPSILON)));
     layout.pick(x, y, 0.0, minimum)
 }
 

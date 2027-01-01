@@ -34,7 +34,7 @@ pub(super) fn validate(shape: Shape<'_>) -> Result<(), CatalogError> {
             value_constraints::validate(map)?;
         }
     }
-    members(shape, &fields, kind)?;
+    members(&shape, &fields, kind)?;
     relations(&fields, shape.count, kind)
 }
 
@@ -47,7 +47,7 @@ fn text_list(fields: &Fields<'_>, key: CatalogKey) -> Result<(), CatalogError> {
     Ok(())
 }
 
-fn members(shape: Shape<'_>, fields: &Fields<'_>, kind: &str) -> Result<(), CatalogError> {
+fn members(shape: &Shape<'_>, fields: &Fields<'_>, kind: &str) -> Result<(), CatalogError> {
     let Some(members) = fields.optional_list(CatalogKey::Members)? else {
         return Ok(());
     };
@@ -61,7 +61,7 @@ fn members(shape: Shape<'_>, fields: &Fields<'_>, kind: &str) -> Result<(), Cata
 }
 
 fn member(
-    shape: Shape<'_>,
+    shape: &Shape<'_>,
     map: MapRef<'_>,
     kind: &str,
     previous: Option<FieldId>,
@@ -73,7 +73,7 @@ fn member(
             .ok_or(CatalogError::Reference)?,
     )?;
     let raw = number(
-        fields
+        &fields
             .get(CatalogKey::MemberTarget)?
             .ok_or(CatalogError::Reference)?,
     )?;

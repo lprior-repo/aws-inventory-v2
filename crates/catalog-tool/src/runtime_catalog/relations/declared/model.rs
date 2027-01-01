@@ -69,23 +69,21 @@ pub(super) fn declarations(
     item: Target,
     references: &reachability::Reachability,
 ) -> Result<Vec<Declaration>, RuntimeCatalogCompileError> {
-    let mut budget = WalkBudget::default();
-    budget.visit()?;
-    let mut nodes = vec![Node::Enter(item, String::new(), false, 0)];
-    let mut active = BTreeSet::new();
-    let mut declarations = Vec::new();
-    while let Some(node) = nodes.pop() {
-        visit(
-            service,
-            node,
-            references,
-            &mut active,
-            &mut nodes,
-            &mut declarations,
-            &mut budget,
-        )?;
+    let mut walk = Walk::default();
+    walk.budget.visit()?;
+    walk.next.push(Node::Enter(item, String::new(), false, 0));
+    while let Some(node) = walk.next.pop() {
+        visit(&service, node, references, &mut walk)?;
     }
-    Ok(declarations)
+    Ok(walk.declarations)
+}
+
+#[derive(Default)]
+struct Walk {
+    active: BTreeSet<usize>,
+    next: Vec<Node>,
+    declarations: Vec<Declaration>,
+    budget: WalkBudget,
 }
 
 enum Node {
@@ -94,14 +92,17 @@ enum Node {
 }
 
 fn visit(
-    service: Service<'_>,
+    service: &Service<'_>,
     node: Node,
     references: &reachability::Reachability,
-    active: &mut BTreeSet<usize>,
-    next: &mut Vec<Node>,
-    declarations: &mut Vec<Declaration>,
-    budget: &mut WalkBudget,
+    walk: &mut Walk,
 ) -> Result<(), RuntimeCatalogCompileError> {
+    let Walk {
+        active,
+        next,
+        declarations,
+        budget,
+    } = walk;
     let (target, prefix, container, depth) = match node {
         Node::Exit(index) => {
             active.remove(&index);
@@ -235,7 +236,7 @@ fn push(
 }
 
 pub(super) fn direct(
-    shape: Shape<'_>,
+    shape: &Shape<'_>,
     resources: &resources::Resources<'_, '_>,
 ) -> Result<Vec<Declaration>, RuntimeCatalogCompileError> {
     let mut declarations = Vec::new();
@@ -252,7 +253,7 @@ pub(super) fn direct(
 }
 
 fn collect(
-    shape: Shape<'_>,
+    shape: &Shape<'_>,
     resources: &resources::Resources<'_, '_>,
     declarations: &mut Vec<Declaration>,
 ) -> Result<(), RuntimeCatalogCompileError> {

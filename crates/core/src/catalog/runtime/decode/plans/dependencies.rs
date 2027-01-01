@@ -266,14 +266,14 @@ fn correlated_fields(
     left.len() == right.len()
         && left.iter().zip(right).all(|(left_field, right_field)| {
             left_field == right_field
-                || own_context(left_owner, left_field)
-                    .zip(own_context(right_owner, right_field))
+                || own_context(&left_owner, left_field)
+                    .zip(own_context(&right_owner, right_field))
                     .is_some_and(|(left_member, right_member)| left_member == right_member)
         })
 }
 
 fn own_context<'a>(
-    owner: (&str, &str),
+    owner: &(&str, &str),
     field: &'a IdentityFieldPlan,
 ) -> Option<(ContextSource, &'a [FieldId])> {
     let IdentityFieldPlan::Context {
@@ -285,7 +285,7 @@ fn own_context<'a>(
     else {
         return None;
     };
-    ((service.as_ref(), operation.as_ref()) == owner).then_some((*source, path))
+    ((service.as_ref(), operation.as_ref()) == *owner).then_some((*source, path))
 }
 
 fn echoes_key(detail: &CallablePlan<'_>, parent: &CallablePlan<'_>) -> bool {

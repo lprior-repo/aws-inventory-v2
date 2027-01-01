@@ -174,8 +174,8 @@ fn estimate_kind(amount: &DeduplicatedAmount) -> EstimateBasis {
     amount.estimate_basis
 }
 
-fn verified_amount_basis(amount: &DeduplicatedAmount) -> Option<Money> {
-    match amount.verified {
+fn verified_amount_basis(amount: &DeduplicatedAmount) -> Option<&Money> {
+    match &amount.verified {
         VerifiedTotal::Complete(value) => Some(value),
         VerifiedTotal::Incomplete => None,
     }
@@ -189,7 +189,7 @@ struct VerifiedAccumulator {
 }
 
 impl VerifiedAccumulator {
-    fn add(&mut self, amount: Option<Money>) -> Result<(), AssessmentError> {
+    fn add(&mut self, amount: Option<&Money>) -> Result<(), AssessmentError> {
         self.seen = true;
         if amount.is_none() {
             self.incomplete = true;
@@ -251,27 +251,21 @@ impl Assessment {
         let mut verified_uncertain = VerifiedAccumulator::default();
 
         for item in self.amounts.iter() {
-            gross.add(item.gross)?;
-            incremental.add(item.incremental)?;
-            uncertain.add(item.uncertain)?;
+            gross.add(item.gross.as_ref())?;
+            incremental.add(item.incremental.as_ref())?;
+            uncertain.add(item.uncertain.as_ref())?;
+            let (gross_verified, incremental_verified) = match estimate_kind(item) {
+                EstimateBasis::Gross => (verified_amount_basis(item), None),
+                EstimateBasis::Incremental | EstimateBasis::Mixed => {
+                    (None, verified_amount_basis(item))
+                }
+                EstimateBasis::Uncertain => (None, None),
+            };
             if item.gross.is_some() {
-                let verified = if estimate_kind(item) == EstimateBasis::Gross {
-                    verified_amount_basis(item)
-                } else {
-                    None
-                };
-                verified_gross.add(verified)?;
+                verified_gross.add(gross_verified)?;
             }
             if item.incremental.is_some() {
-                let verified = if matches!(
-                    estimate_kind(item),
-                    EstimateBasis::Incremental | EstimateBasis::Mixed
-                ) {
-                    verified_amount_basis(item)
-                } else {
-                    None
-                };
-                verified_incremental.add(verified)?;
+                verified_incremental.add(incremental_verified)?;
             }
             if item.uncertain.is_some() {
                 verified_uncertain.add(None)?;
@@ -289,18 +283,16 @@ impl Assessment {
     }
     #[must_use]
     pub fn estimate_basis(&self) -> EstimateBasis {
-        let mut basis = None;
-        for amount in self.amounts.iter() {
-            let current = estimate_kind(amount);
-            if let Some(previous) = basis {
-                if previous != current {
-                    return EstimateBasis::Mixed;
-                }
-            } else {
-                basis = Some(current);
+        let Some((first, rest)) = self.amounts.split_first() else {
+            return EstimateBasis::Mixed;
+        };
+        let basis = estimate_kind(first);
+        for amount in rest {
+            if estimate_kind(amount) != basis {
+                return EstimateBasis::Mixed;
             }
         }
-        basis.unwrap_or(EstimateBasis::Mixed)
+        basis
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -352,7 +344,7 @@ struct AmountAccumulator {
 }
 
 impl AmountAccumulator {
-    fn add(&mut self, amount: Option<Money>) -> Result<(), AssessmentError> {
+    fn add(&mut self, amount: Option<&Money>) -> Result<(), AssessmentError> {
         let Some(present_amount) = amount else {
             return Ok(());
         };
@@ -389,16 +381,20 @@ struct ScopeRecord<'a> {
     source_evidence: BTreeSet<&'a str>,
 }
 
-pub fn deduplicate(
-    recommendations: &[Recommendation<'_>],
-    scopes: &[ResourceScope<'_>],
-) -> Result<Assessment, AssessmentError> {
-    if recommendations.len() > MAX_RECOMMENDATIONS {
-        return Err(AssessmentError::TooManyRecommendations);
+impl ScopeRecord<'_> {
+    fn owned_sources(&self) -> Box<[String]> {
+        self.source_evidence
+            .iter()
+            .copied()
+            .map(String::from)
+            .collect::<Vec<_>>()
+            .into_boxed_slice()
     }
-    if scopes.len() > MAX_SCOPES {
-        return Err(AssessmentError::TooManyScopes);
-    }
+}
+
+fn ordered_recommendations<'a, 'r>(
+    recommendations: &'r [Recommendation<'a>],
+) -> Result<Vec<&'r Recommendation<'a>>, AssessmentError> {
     let mut ordered = Vec::with_capacity(recommendations.len());
     for item in recommendations {
         validate_recommendation(item)?;
@@ -415,6 +411,46 @@ pub fn deduplicate(
         )
     });
     ordered.dedup();
+    Ok(ordered)
+}
+
+fn overlapping_group(
+    first: &Recommendation<'_>,
+    rest: &[&Recommendation<'_>],
+) -> Result<(i64, usize), AssessmentError> {
+    let mut end = first.interval_end_ms;
+    let mut count = 1usize;
+    for next in rest {
+        if next.resource != first.resource || next.component != first.component {
+            break;
+        }
+        let Some(merged) = decision::merge_overlapping_intervals(
+            end,
+            next.interval_start_ms,
+            next.interval_end_ms,
+        ) else {
+            break;
+        };
+        if next.alternative_group != first.alternative_group {
+            return Err(AssessmentError::OverlappingIntervals);
+        }
+        end = merged;
+        count = count.saturating_add(1);
+    }
+    Ok((end, count))
+}
+
+pub fn deduplicate(
+    recommendations: &[Recommendation<'_>],
+    scopes: &[ResourceScope<'_>],
+) -> Result<Assessment, AssessmentError> {
+    if recommendations.len() > MAX_RECOMMENDATIONS {
+        return Err(AssessmentError::TooManyRecommendations);
+    }
+    if scopes.len() > MAX_SCOPES {
+        return Err(AssessmentError::TooManyScopes);
+    }
+    let mut ordered = ordered_recommendations(recommendations)?;
     let mut scope_map = collect_scopes(scopes)?;
     for recommendation in recommendations {
         scope_map
@@ -429,25 +465,7 @@ pub fn deduplicate(
     let mut amounts = Vec::new();
     let mut pending = ordered.as_mut_slice();
     while let Some((&first, rest)) = pending.split_first() {
-        let mut end = first.interval_end_ms;
-        let mut count = 1usize;
-        for next in rest {
-            if next.resource != first.resource || next.component != first.component {
-                break;
-            }
-            let Some(merged) = decision::merge_overlapping_intervals(
-                end,
-                next.interval_start_ms,
-                next.interval_end_ms,
-            ) else {
-                break;
-            };
-            if next.alternative_group != first.alternative_group {
-                return Err(AssessmentError::OverlappingIntervals);
-            }
-            end = merged;
-            count = count.saturating_add(1);
-        }
+        let (end, count) = overlapping_group(first, rest)?;
         let (group, tail) = pending
             .split_at_mut_checked(count)
             .ok_or(AssessmentError::InvalidInterval)?;
@@ -463,24 +481,14 @@ pub fn deduplicate(
         .map(|(resource, scope)| ScopeEvidence {
             resource: (*resource).clone(),
             outcome: scope.outcome,
-            source_evidence: scope
-                .source_evidence
-                .iter()
-                .map(|source| (*source).to_owned())
-                .collect::<Vec<_>>()
-                .into_boxed_slice(),
+            source_evidence: scope.owned_sources(),
         })
         .collect::<Vec<_>>();
     let unknown_scopes = scope_map
         .into_iter()
         .filter(|(_, scope)| scope.outcome != ScopeOutcome::Complete)
         .map(|(resource, scope)| UnknownScope {
-            source_evidence: scope
-                .source_evidence
-                .iter()
-                .map(|source| (*source).to_owned())
-                .collect::<Vec<_>>()
-                .into_boxed_slice(),
+            source_evidence: scope.owned_sources(),
             resource: resource.clone(),
             outcome: scope.outcome,
         })

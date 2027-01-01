@@ -1012,117 +1012,102 @@ mod native {
         }
     }
 
-    fn disposition_for(check: CheckId, outcome: CoreOutcome) -> Disposition {
-        match outcome {
-            CoreOutcome::Waste { .. } => Disposition::Finding {
-                class: FindingClass::Waste,
-                reason: finding_reason_for(check),
-            },
-            CoreOutcome::ExclusionProtected { .. } => Disposition::Finding {
-                class: FindingClass::Exclusion,
-                reason: FindingReason::ProtectedResource,
-            },
-            CoreOutcome::BelowAgeThreshold { newest_age_days } => {
-                Disposition::NoFinding(NoFindingReason::PredicateFalse {
-                    observed: PredicateObserved::NewestAgeDays(newest_age_days),
-                    threshold_or_counterexample: PredicateObserved::AgeThresholdDays(
-                        STALE_AMI_AGE_DAYS,
-                    ),
-                })
+    fn incomplete(source: &'static str, window_end_epoch_day: i64) -> Disposition {
+        Disposition::NotAssessed(NotAssessedReason::IncompleteCoverage {
+            source,
+            window_end_epoch_day,
+        })
+    }
+
+    fn finding(class: FindingClass, reason: FindingReason) -> Disposition {
+        Disposition::Finding { class, reason }
+    }
+
+    fn invalid(newest_epoch_day: i64, lookback_epoch_day: i64) -> Disposition {
+        Disposition::NotAssessed(NotAssessedReason::InvalidObservation {
+            newest_epoch_day,
+            lookback_epoch_day,
+        })
+    }
+
+    fn predicate_false(
+        observed: PredicateObserved,
+        threshold_or_counterexample: PredicateObserved,
+    ) -> Disposition {
+        Disposition::NoFinding(NoFindingReason::PredicateFalse {
+            observed,
+            threshold_or_counterexample,
+        })
+    }
+
+    fn missing(field: MissingField) -> Disposition {
+        Disposition::NotAssessed(NotAssessedReason::MissingEvidence(field))
+    }
+
+    fn distinct_schedule() -> Disposition {
+        predicate_false(
+            PredicateObserved::ScheduleValuesDistinct,
+            PredicateObserved::ScheduleValuesIdentical,
+        )
+    }
+
+    fn live_reference() -> Disposition {
+        predicate_false(
+            PredicateObserved::LiveLaunchTemplateReference,
+            PredicateObserved::LiveLaunchTemplateReference,
+        )
+    }
+
+    fn disposition_for(check: CheckId, outcome: &CoreOutcome) -> Disposition {
+        use CoreOutcome as Outcome;
+        use MissingField as Field;
+        use PredicateObserved as Value;
+        match *outcome {
+            Outcome::Waste { .. } => finding(FindingClass::Waste, finding_reason_for(check)),
+            Outcome::ExclusionProtected { .. } => {
+                finding(FindingClass::Exclusion, FindingReason::ProtectedResource)
             }
-            CoreOutcome::DistinctScheduleValue => {
-                Disposition::NoFinding(NoFindingReason::PredicateFalse {
-                    observed: PredicateObserved::ScheduleValuesDistinct,
-                    threshold_or_counterexample: PredicateObserved::ScheduleValuesIdentical,
-                })
+            Outcome::BelowAgeThreshold { newest_age_days } => predicate_false(
+                Value::NewestAgeDays(newest_age_days),
+                Value::AgeThresholdDays(STALE_AMI_AGE_DAYS),
+            ),
+            Outcome::DistinctScheduleValue => distinct_schedule(),
+            Outcome::UniqueSchedule { occurrence_count } => predicate_false(
+                Value::DuplicateCount(occurrence_count),
+                Value::DuplicateThreshold(DUPLICATE_SCHEDULE_COUNT),
+            ),
+            Outcome::IncompleteChainCoverage {
+                window_end_epoch_day: end,
+            } => incomplete(AMI_CHAIN_SOURCE, end),
+            Outcome::IncompletePlanCoverage {
+                window_end_epoch_day: end,
             }
-            CoreOutcome::UniqueSchedule { occurrence_count } => {
-                Disposition::NoFinding(NoFindingReason::PredicateFalse {
-                    observed: PredicateObserved::DuplicateCount(occurrence_count),
-                    threshold_or_counterexample: PredicateObserved::DuplicateThreshold(
-                        DUPLICATE_SCHEDULE_COUNT,
-                    ),
-                })
-            }
-            CoreOutcome::IncompleteChainCoverage {
-                window_end_epoch_day,
-            } => Disposition::NotAssessed(NotAssessedReason::IncompleteCoverage {
-                source: AMI_CHAIN_SOURCE,
-                window_end_epoch_day,
-            }),
-            CoreOutcome::IncompletePlanCoverage {
-                window_end_epoch_day,
-            } => Disposition::NotAssessed(NotAssessedReason::IncompleteCoverage {
-                source: PLAN_SCHEDULE_SOURCE,
-                window_end_epoch_day,
-            }),
-            CoreOutcome::IncompleteScheduleCoverage {
-                window_end_epoch_day,
-            } => Disposition::NotAssessed(NotAssessedReason::IncompleteCoverage {
-                source: PLAN_SCHEDULE_SOURCE,
-                window_end_epoch_day,
-            }),
-            CoreOutcome::MissingChainWindowStart => Disposition::NotAssessed(
-                NotAssessedReason::MissingEvidence(MissingField::ChainWindowStart),
+            | Outcome::IncompleteScheduleCoverage {
+                window_end_epoch_day: end,
+            } => incomplete(PLAN_SCHEDULE_SOURCE, end),
+            Outcome::MissingChainWindowStart => missing(Field::ChainWindowStart),
+            Outcome::MissingChainWindowEnd => missing(Field::ChainWindowEnd),
+            Outcome::MissingChainCompleteness => missing(Field::ChainCompleteness),
+            Outcome::MissingChainEntries => missing(Field::ChainEntries),
+            Outcome::MissingNewestSnapshot => missing(Field::NewestSnapshot),
+            Outcome::MissingAmiCreationDate => missing(Field::AmiCreationDate),
+            Outcome::MissingLaunchTemplateReferences => missing(Field::LaunchTemplateReferences),
+            Outcome::LiveLaunchTemplateReference => live_reference(),
+            Outcome::BelowAmiAgeThreshold { ami_age_days } => predicate_false(
+                Value::NewestAmiAgeDays(ami_age_days),
+                Value::AgeThresholdDays(STALE_AMI_AGE_DAYS),
             ),
-            CoreOutcome::MissingChainWindowEnd => Disposition::NotAssessed(
-                NotAssessedReason::MissingEvidence(MissingField::ChainWindowEnd),
-            ),
-            CoreOutcome::MissingChainCompleteness => Disposition::NotAssessed(
-                NotAssessedReason::MissingEvidence(MissingField::ChainCompleteness),
-            ),
-            CoreOutcome::MissingChainEntries => Disposition::NotAssessed(
-                NotAssessedReason::MissingEvidence(MissingField::ChainEntries),
-            ),
-            CoreOutcome::MissingNewestSnapshot => Disposition::NotAssessed(
-                NotAssessedReason::MissingEvidence(MissingField::NewestSnapshot),
-            ),
-            CoreOutcome::MissingAmiCreationDate => Disposition::NotAssessed(
-                NotAssessedReason::MissingEvidence(MissingField::AmiCreationDate),
-            ),
-            CoreOutcome::MissingLaunchTemplateReferences => Disposition::NotAssessed(
-                NotAssessedReason::MissingEvidence(MissingField::LaunchTemplateReferences),
-            ),
-            CoreOutcome::LiveLaunchTemplateReference => {
-                Disposition::NoFinding(NoFindingReason::PredicateFalse {
-                    observed: PredicateObserved::LiveLaunchTemplateReference,
-                    threshold_or_counterexample: PredicateObserved::LiveLaunchTemplateReference,
-                })
-            }
-            CoreOutcome::BelowAmiAgeThreshold { ami_age_days } => {
-                Disposition::NoFinding(NoFindingReason::PredicateFalse {
-                    observed: PredicateObserved::NewestAmiAgeDays(ami_age_days),
-                    threshold_or_counterexample: PredicateObserved::AgeThresholdDays(
-                        STALE_AMI_AGE_DAYS,
-                    ),
-                })
-            }
-            CoreOutcome::MissingBackupPlanWindowEnd => Disposition::NotAssessed(
-                NotAssessedReason::MissingEvidence(MissingField::BackupPlanWindowEnd),
-            ),
-            CoreOutcome::MissingBackupPlanEntries => Disposition::NotAssessed(
-                NotAssessedReason::MissingEvidence(MissingField::BackupPlanEntries),
-            ),
-            CoreOutcome::MissingBackupPlanSchedules => Disposition::NotAssessed(
-                NotAssessedReason::MissingEvidence(MissingField::BackupPlanScheduleSet),
-            ),
-            CoreOutcome::MissingPlanWindowStart => Disposition::NotAssessed(
-                NotAssessedReason::MissingEvidence(MissingField::PlanWindowStart),
-            ),
-            CoreOutcome::MissingSchedulePairs => Disposition::NotAssessed(
-                NotAssessedReason::MissingEvidence(MissingField::SchedulePairs),
-            ),
-            CoreOutcome::MissingProtectionState => Disposition::NotAssessed(
-                NotAssessedReason::MissingEvidence(MissingField::ProtectionState),
-            ),
-            CoreOutcome::InvalidObservation {
-                newest_epoch_day,
-                lookback_epoch_day,
-            } => Disposition::NotAssessed(NotAssessedReason::InvalidObservation {
-                newest_epoch_day,
-                lookback_epoch_day,
-            }),
-            CoreOutcome::ArithmeticOverflow => {
+            Outcome::MissingBackupPlanWindowEnd => missing(Field::BackupPlanWindowEnd),
+            Outcome::MissingBackupPlanEntries => missing(Field::BackupPlanEntries),
+            Outcome::MissingBackupPlanSchedules => missing(Field::BackupPlanScheduleSet),
+            Outcome::MissingPlanWindowStart => missing(Field::PlanWindowStart),
+            Outcome::MissingSchedulePairs => missing(Field::SchedulePairs),
+            Outcome::MissingProtectionState => missing(Field::ProtectionState),
+            Outcome::InvalidObservation {
+                newest_epoch_day: day,
+                lookback_epoch_day: limit,
+            } => invalid(day, limit),
+            Outcome::ArithmeticOverflow => {
                 Disposition::NotAssessed(NotAssessedReason::ArithmeticOverflow)
             }
         }
@@ -1141,6 +1126,25 @@ mod native {
         )
     }
 
+    fn schedule_occurrences(ev: &Wbackup03Evidence, schedule_count: Observed<i64>) -> Option<i64> {
+        let scopes_complete = matches!(ev.entries_complete, Observed::Known(true))
+            && matches!(ev.schedules_complete, Observed::Known(true))
+            && matches!(
+                (ev.window_start_epoch_day, ev.window_end_epoch_day),
+                (Observed::Known(start), Observed::Known(end))
+                    if start <= end
+                && matches!(
+                    i128::from(end).checked_sub(i128::from(start)),
+                    Some(days)
+                        if days >= i128::from(DUPLICATE_SCHEDULE_LOOKBACK_DAYS)
+                )
+            );
+        match schedule_count {
+            Observed::Known(n) if scopes_complete && n >= 0 => Some(n),
+            Observed::Known(_) | Observed::Missing | Observed::Partial => None,
+        }
+    }
+
     fn evidence_summary_for(
         check: CheckId,
         ev: &Wbackup03Evidence,
@@ -1156,30 +1160,7 @@ mod native {
                     (present, age, None)
                 }
                 CheckId::DuplicatePolicySchedules => {
-                    let scopes_complete = matches!(ev.entries_complete, Observed::Known(true))
-                        && matches!(ev.schedules_complete, Observed::Known(true))
-                        && matches!(
-                            (ev.window_start_epoch_day, ev.window_end_epoch_day),
-                            (Observed::Known(start), Observed::Known(end))
-                                if start <= end
-                            && matches!(
-                                i128::from(end).checked_sub(i128::from(start)),
-                                Some(days)
-                                    if days >= i128::from(DUPLICATE_SCHEDULE_LOOKBACK_DAYS)
-                            )
-                        );
-                    (
-                        false,
-                        None,
-                        if scopes_complete {
-                            match schedule_count {
-                                Observed::Known(n) if n >= 0 => Some(n),
-                                Observed::Known(_) | Observed::Missing | Observed::Partial => None,
-                            }
-                        } else {
-                            None
-                        },
-                    )
+                    (false, None, schedule_occurrences(ev, schedule_count))
                 }
             }
         };
@@ -1250,7 +1231,7 @@ mod native {
         };
         CheckResult {
             id: check,
-            disposition: disposition_for(check, outcome),
+            disposition: disposition_for(check, &outcome),
             evidence: evidence_summary_for(check, ev, eligible, schedule_count),
             economic_effect: effect_for(check, &outcome),
             remediation: remediation_for(check, &outcome),

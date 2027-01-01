@@ -248,12 +248,13 @@ impl Evidence {
         }
     }
 
-    fn status(
+    fn status<'a>(
         &self,
         kind: &str,
         operations: &BTreeSet<String>,
-        selection: Selection<'_>,
+        requested: impl std::borrow::Borrow<Selection<'a>>,
     ) -> Status<'_> {
+        let selection = requested.borrow();
         let scoped = operations
             .iter()
             .filter_map(|operation| self.obligations.get(operation));
@@ -325,7 +326,7 @@ impl Evidence {
         &self,
         kind: &str,
         operations: &BTreeSet<String>,
-        selection: Selection<'_>,
+        selection: &Selection<'_>,
     ) -> Status<'_> {
         let probes = || {
             operations
@@ -487,7 +488,7 @@ pub(super) fn publish(
     evidence: &Evidence,
     selection: Selection<'_>,
 ) -> Result<(), HarnessError> {
-    let text = render(plans, evidence, selection)?;
+    let text = render(plans, evidence, &selection)?;
     crate::files::publish_file(path, |file| {
         use std::io::Write;
         file.write_all(text.as_bytes())?;
@@ -508,7 +509,7 @@ pub(super) fn publish_strict(
 fn render(
     plans: &Plans,
     evidence: &Evidence,
-    selection: Selection<'_>,
+    selection: &Selection<'_>,
 ) -> Result<String, HarnessError> {
     let rows: Vec<_> = plans
         .iter()

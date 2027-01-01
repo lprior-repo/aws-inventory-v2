@@ -100,7 +100,7 @@ impl FindingLog {
     pub(super) fn reject_observation(
         &mut self,
         input: &ObservationInput<'_>,
-        error: FactError,
+        error: &FactError,
     ) -> Result<(), FactError> {
         let Ok(stable_id) = identity_digest(input.rule_id, input.rule_version, input.subject_key)
         else {
@@ -130,9 +130,9 @@ impl FindingLog {
             return Ok(());
         }
         let timestamp =
-            (error != FactError::InvalidObservationTime).then_some(input.observed_at_ms);
+            (*error != FactError::InvalidObservationTime).then_some(input.observed_at_ms);
         let tracking = if timestamp.is_none() {
-            self.remember_invalid_clock(key, input)
+            self.remember_invalid_clock(&key, input)
         } else {
             Ok(true)
         };
@@ -167,18 +167,19 @@ impl FindingLog {
 
     fn remember_invalid_clock(
         &mut self,
-        key: ObservationKey,
+        key: &ObservationKey,
         input: &ObservationInput<'_>,
     ) -> Result<bool, FactError> {
         let fingerprint = observation_fingerprint(input)?;
         let mut count = 0_usize;
         for (prior_key, prior) in &self.invalid_replays {
-            if *prior_key == key {
-                if *prior == fingerprint {
-                    return Ok(false);
-                }
-                count = count.saturating_add(1);
+            if prior_key != key {
+                continue;
             }
+            if *prior == fingerprint {
+                return Ok(false);
+            }
+            count = count.saturating_add(1);
         }
         if count >= MAX_PROVENANCE_SOURCES {
             return Err(FactError::ProvenanceFull {
@@ -191,7 +192,7 @@ impl FindingLog {
             });
         }
         self.invalid_replays.try_reserve(1)?;
-        self.invalid_replays.push((key, fingerprint));
+        self.invalid_replays.push((*key, fingerprint));
         Ok(true)
     }
 

@@ -15,46 +15,55 @@ use std::collections::BTreeSet;
 
 pub(crate) fn validate(checked: &CheckedOverlays, kinds: &KindMap) -> Result<(), CheckError> {
     checked.services().iter().try_for_each(|service| {
-        service.callable().iter().try_for_each(|parent| {
-            parent.plan().skip.iter().try_for_each(|target| {
-                let name = target.as_str();
-                if !enumeration(parent, kinds) {
-                    return Err(invalid(
-                        parent,
-                        name,
-                        "only enumeration plans can carry skips",
-                    ));
-                }
-                let child = service.callable().iter().find(|op| op.operation() == name);
-                let Some(present_child) = child else {
-                    return Err(invalid(parent, name, "skip child is not callable"));
-                };
-                if !enumeration(present_child, kinds) {
-                    return Err(invalid(
-                        parent,
-                        name,
-                        "skip child is not an enumeration plan",
-                    ));
-                }
-                if !parent
-                    .plan()
-                    .skip_evidence
-                    .get(target)
-                    .is_some_and(|receipt| {
-                        receipt.service == parent.service()
-                            && receipt.list.as_str() == parent.operation()
-                            && receipt.describe.as_str() == name
-                    })
-                {
-                    return Err(invalid(
-                        parent,
-                        name,
-                        "skip receipt is for a different operation pair",
-                    ));
-                }
-                validate_emissions(parent, present_child, kinds)
+        let operations = service.callable();
+        operations
+            .iter()
+            .try_for_each(|parent| validate_skips(parent, operations, kinds))
+    })
+}
+
+fn validate_skips(
+    parent: &CallableOperation,
+    operations: &[CallableOperation],
+    kinds: &KindMap,
+) -> Result<(), CheckError> {
+    parent.plan().skip.iter().try_for_each(|target| {
+        let name = target.as_str();
+        if !enumeration(parent, kinds) {
+            return Err(invalid(
+                parent,
+                name,
+                "only enumeration plans can carry skips",
+            ));
+        }
+        let child = operations.iter().find(|op| op.operation() == name);
+        let Some(present_child) = child else {
+            return Err(invalid(parent, name, "skip child is not callable"));
+        };
+        if !enumeration(present_child, kinds) {
+            return Err(invalid(
+                parent,
+                name,
+                "skip child is not an enumeration plan",
+            ));
+        }
+        if !parent
+            .plan()
+            .skip_evidence
+            .get(target)
+            .is_some_and(|receipt| {
+                receipt.service == parent.service()
+                    && receipt.list.as_str() == parent.operation()
+                    && receipt.describe.as_str() == name
             })
-        })
+        {
+            return Err(invalid(
+                parent,
+                name,
+                "skip receipt is for a different operation pair",
+            ));
+        }
+        validate_emissions(parent, present_child, kinds)
     })
 }
 

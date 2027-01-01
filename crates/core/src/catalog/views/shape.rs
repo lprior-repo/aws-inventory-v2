@@ -159,7 +159,7 @@ impl<'a> Shape<'a> {
         let members = optional_list(self.map, CatalogKey::Members)?;
         let mut previous = None;
         Ok(members.into_iter().flatten().map(move |value| {
-            let member = read_member(value, self.count, self.field_names, self.field_offsets)?;
+            let member = read_member(&value?, self.count, self.field_names, self.field_offsets)?;
             if previous.is_some_and(|id| id >= member.id) {
                 return Err(CatalogError::Reference);
             }
@@ -309,12 +309,12 @@ impl<'a> Member<'a> {
     }
 }
 fn read_member<'a>(
-    value: Result<ValueRef<'a>, crate::record::RecordError>,
+    value: &ValueRef<'a>,
     count: usize,
     field_names: &'a [u8],
     field_offsets: &'a [u8],
 ) -> Result<Member<'a>, CatalogError> {
-    let ValueRef::Map(map) = value? else {
+    let ValueRef::Map(map) = *value else {
         return Err(CatalogError::Reference);
     };
     let id = member_id(
@@ -322,7 +322,7 @@ fn read_member<'a>(
             .ok_or(CatalogError::Reference)?,
     )?;
     let target_value = map.get_field(CatalogKey::MemberTarget.field()?)?;
-    let target_raw = number(target_value.ok_or(CatalogError::Reference)?)?;
+    let target_raw = number(&target_value.ok_or(CatalogError::Reference)?)?;
     let target = target(target_raw, count)?;
     let required_value = map.get_field(CatalogKey::MemberRequired.field()?)?;
     let Some(ValueRef::Bool(required)) = required_value else {
@@ -339,6 +339,6 @@ fn read_member<'a>(
 }
 
 fn member_id(value: &ValueRef<'_>) -> Result<FieldId, CatalogError> {
-    let raw = u32::try_from(number(*value)?).map_err(|_| CatalogError::Reference)?;
+    let raw = u32::try_from(number(value)?).map_err(|_| CatalogError::Reference)?;
     Ok(FieldId::new(raw)?)
 }

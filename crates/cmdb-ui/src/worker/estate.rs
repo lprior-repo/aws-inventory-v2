@@ -277,7 +277,7 @@ impl Deployed {
                 classified.disposition = EstateDisposition::Excluded;
                 classified.reason = EstateReason::RuleExcluded;
             }
-            self.record_classification(classified, parts)?;
+            self.record_classification(classified, &parts)?;
         }
         classifier
             .finish_classification()
@@ -287,12 +287,12 @@ impl Deployed {
     fn record_classification(
         &mut self,
         classified: inventory_assessment::evidence::estate::EstateRecord,
-        parts: [&str; 4],
+        parts: &[&str; 4],
     ) -> Result<(), String> {
         match classified.disposition {
             EstateDisposition::Deployed => {
                 self.keys
-                    .push(resource_key(parts).map_err(|error| error.to_string())?);
+                    .push(resource_key(*parts).map_err(|error| error.to_string())?);
             }
             EstateDisposition::Excluded => self.excluded = self.excluded.saturating_add(1),
             EstateDisposition::Unknown => self.unclassified = self.unclassified.saturating_add(1),
@@ -405,13 +405,14 @@ impl Deployed {
             })
             .await
             .map_err(connection_read_error)?;
-        if connections.error.is_none() && !connections.truncated {
-            for edge in &self.observed_links {
-                if edge.relation != "SCOPES"
-                    && !connections.record(&edge.from, &edge.to, &edge.relation, &edge.provenance)
-                {
-                    break;
-                }
+        for edge in &self.observed_links {
+            if connections.error.is_some() || connections.truncated {
+                break;
+            }
+            if edge.relation != "SCOPES"
+                && !connections.record(&edge.from, &edge.to, &edge.relation, &edge.provenance)
+            {
+                break;
             }
         }
         if connections.error.is_none() && !connections.truncated {

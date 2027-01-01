@@ -1,3 +1,4 @@
+use std::borrow::Borrow;
 use std::cmp::Ordering;
 use std::ops::Range;
 
@@ -43,11 +44,12 @@ fn count(value: usize) -> f64 {
     f64::from(u32::try_from(value).unwrap_or(u32::MAX))
 }
 
-#[allow(clippy::arithmetic_side_effects)]
 fn visible_world(map: &EstateMap) -> [f32; 4] {
     let (rect, all) = (map.map_rect, map.rect);
     let (x0, y0) = map.view.to_world(rect, all.pos);
-    let (x1, y1) = map.view.to_world(rect, all.pos + all.size);
+    let (x1, y1) = map
+        .view
+        .to_world(rect, dvec2(all.pos.x + all.size.x, all.pos.y + all.size.y));
     [x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)]
 }
 
@@ -134,11 +136,16 @@ fn for_each_visible_edge(
     }
 }
 
-fn overlaps(a: Rect, b: Rect) -> bool {
+fn overlaps(left: impl Borrow<Rect>, right: impl Borrow<Rect>) -> bool {
+    let (a, b) = (left.borrow(), right.borrow());
     a.pos.x < b.pos.x + b.size.x
         && b.pos.x < a.pos.x + a.size.x
         && a.pos.y < b.pos.y + b.size.y
         && b.pos.y < a.pos.y + a.size.y
+}
+
+fn clear_of(placed: &[Rect], area: &Rect) -> bool {
+    placed.iter().all(|seen| !overlaps(seen, area))
 }
 
 #[derive(Default)]
@@ -174,11 +181,8 @@ impl LabelBands {
     }
 
     fn available(&self, area: Rect) -> bool {
-        self.indexes(&area).all(|index| {
-            self.rows
-                .get(index)
-                .is_none_or(|row| row.iter().all(|&other| !overlaps(other, area)))
-        })
+        self.indexes(&area)
+            .all(|index| self.rows.get(index).is_none_or(|row| clear_of(row, &area)))
     }
 }
 
@@ -187,7 +191,7 @@ fn label_clear(placed: &[Rect], area: Rect, skip: &Range<usize>) -> bool {
         .iter()
         .take(skip.start)
         .chain(placed.get(skip.end..).unwrap_or_default())
-        .all(|seen| !overlaps(*seen, area))
+        .all(|seen| !overlaps(seen, area))
 }
 
 fn finite_point(point: DVec2) -> bool {
@@ -485,8 +489,8 @@ impl EstateMap {
     fn paint_dots(&mut self, cx: &mut Cx2d, bounds: [f32; 4], reserve: bool) -> Range<usize> {
         let scale = f64::from(self.view.scale);
         let (gap, ring) = recent_ring(scale);
-        let dense = super::input::is_dense(self.model.layout(), self.view);
-        let minimum = super::input::minimum_dot(self.model.layout(), self.view);
+        let dense = super::input::is_dense(self.model.layout(), self.view.scale);
+        let minimum = super::input::minimum_dot(self.model.layout(), self.view.scale);
         let hovering = self.focus_active();
         let scope = self.scope_rank();
         let first = self.placed.len();
@@ -599,7 +603,7 @@ impl EstateMap {
             else {
                 continue;
             };
-            if self.placed.iter().any(|seen| overlaps(*seen, area)) {
+            if !clear_of(&self.placed, &area) {
                 continue;
             }
             self.placed.push(area);
@@ -670,20 +674,19 @@ impl EstateMap {
             let lit = focus && self.is_lit(node);
             let in_scope = scope.is_none_or(|rank| self.model.rank(node) == rank);
             let wanted = !featured.contains(&Some(node)) && (in_scope || lit);
-            let fits = if wanted && (hub || lit || everyone) {
-                let skip = if hub || lit { &dots } else { &none };
-                self.place_name(
-                    cx,
-                    slot,
-                    bounds,
-                    &LabelPlacement {
-                        skip,
-                        lit: lit || !focus,
-                    },
-                )
-            } else {
-                None
-            };
+            if !wanted || !(hub || lit || everyone) {
+                continue;
+            }
+            let skip = if hub || lit { &dots } else { &none };
+            let fits = self.place_name(
+                cx,
+                slot,
+                bounds,
+                &LabelPlacement {
+                    skip,
+                    lit: lit || !focus,
+                },
+            );
             if let Some(placed) = fits {
                 self.label_bands.insert(placed.plate);
                 self.drawn_labels.push(placed);
@@ -790,7 +793,7 @@ impl EstateMap {
         let line = text_line(LABEL_FONT);
         let size = dvec2(name.width.max(kind.width) + pad * 2.0, line * 2.0 + pad);
         let plate = label_plate(self.rect, centre, radius, size, true, |plate| {
-            self.placed.iter().all(|other| !overlaps(*other, plate))
+            clear_of(&self.placed, &plate)
         })?;
         Some(Featured {
             plate,

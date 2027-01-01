@@ -165,8 +165,8 @@ impl EvidenceContext {
 impl EvidenceProvenance {
     fn new(
         source: &[u8],
-        evidence_reference: EvidenceReference,
-        observation: SnapshotEnvelope,
+        evidence_reference: &EvidenceReference,
+        observation: &SnapshotEnvelope,
     ) -> Result<Self, FactError> {
         let source_bytes = fixed_field::<MAX_EVIDENCE_SOURCE_BYTES>(source, Field::EvidenceSource)?;
         let source_len = u16::try_from(source.len()).map_err(|_| FactError::FieldTooLong {
@@ -177,8 +177,8 @@ impl EvidenceProvenance {
         Ok(Self {
             source: source_bytes,
             source_len,
-            evidence_reference,
-            observation,
+            evidence_reference: *evidence_reference,
+            observation: *observation,
         })
     }
 
@@ -339,8 +339,8 @@ impl Finding {
         let snapshot_envelope_envelope = SnapshotEnvelope(envelope.0);
         let provenance = EvidenceProvenance::new(
             evidence_source,
-            evidence_reference,
-            snapshot_envelope_envelope,
+            &evidence_reference,
+            &snapshot_envelope_envelope,
         )?;
         Ok(Self {
             rule_id: fixed_field::<MAX_RULE_ID_BYTES>(rule_id, Field::RuleId)?,
@@ -449,7 +449,7 @@ impl FindingLog {
             Ok(finding) => self.record(&finding),
             Err(error) => {
                 if validate_field(input.evidence_source, Field::EvidenceSource).is_ok() {
-                    self.reject_observation(&input, error)?;
+                    self.reject_observation(&input, &error)?;
                 }
                 Err(error)
             }

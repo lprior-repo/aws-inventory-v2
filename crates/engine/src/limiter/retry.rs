@@ -29,21 +29,38 @@ impl ApiExecutor {
             tracing::trace!(target: "inventory_sched", kind = "api_admission",
                 class = ?policy.class, attempt, waited_us = present_started.elapsed().as_micros());
         }
-        let epoch = permit.epoch();
-        let service_epoch = permit.service_epoch();
         increment(&self.counters.attempts);
         if attempt > 0 {
             increment(&self.counters.retries);
         }
         let attempt_timing = TimingSample::new(observer, TimingPhase::Attempt);
+        let outcome = self.run_attempt(bucket, &policy, operation).await;
+        if let Some(timing) = attempt_timing {
+            timing.finish(outcome.result.is_ok());
+        }
+
+        self.finish_attempt(bucket, outcome, &policy, &permit)
+    }
+
+    async fn run_attempt<'a, T, F, Fut>(
+        &'a self,
+        bucket: &'a Bucket,
+        policy: &AdmissionPolicy,
+        operation: &mut F,
+    ) -> Hedged<'a, T>
+    where
+        F: FnMut() -> Fut,
+        Fut: Future<Output = Result<T, ApiError>>,
+    {
         let limit = Duration::from_millis(self.config.attempt_timeout_ms);
-        let outcome = if self.hedging {
+        if self.hedging {
             tokio::select! {
                 biased;
                 () = self.cancellation.cancelled() => Hedged::alone(Err(ApiError::Cancelled)),
                 () = bucket.rejected.cancelled() => Hedged::alone(Err(bucket.rejection_error())),
-                outcome = timeout(limit, self.raced(bucket, policy, operation)) => {
-                    outcome.unwrap_or_else(|_| Hedged::alone(Err(ApiError::Timeout)))
+                outcome = timeout(limit, self.raced(bucket, policy, operation)) => match outcome {
+                    Ok(result) => result,
+                    Err(_) => Hedged::alone(Err(ApiError::Timeout)),
                 }
             }
         } else {
@@ -57,33 +74,29 @@ impl ApiExecutor {
                 },
             };
             Hedged::alone(result)
-        };
-        if let Some(timing) = attempt_timing {
-            timing.finish(outcome.result.is_ok());
         }
-
-        self.finish_attempt(bucket, outcome, policy, epoch, service_epoch)
     }
 
     fn finish_attempt<T>(
         &self,
         bucket: &Bucket,
         outcome: Hedged<'_, T>,
-        policy: AdmissionPolicy,
-        epoch: u64,
-        service_epoch: Option<u64>,
+        policy: &AdmissionPolicy,
+        permit: &admission::AttemptPermit<'_>,
     ) -> Result<T, ApiError> {
+        let epoch = permit.epoch();
+        let service_epoch = permit.service_epoch();
         let Hedged {
             result,
             hedge,
             primary_error,
         } = outcome;
-        self.feedback(bucket, &result, policy, epoch, service_epoch)?;
+        self.feedback(bucket, &result, *policy, epoch, service_epoch)?;
         if let Some(present_primary_error) = primary_error
             && carries_pressure(&present_primary_error)
         {
             let primary_result: Result<(), ApiError> = Err(present_primary_error);
-            self.feedback(bucket, &primary_result, policy, epoch, service_epoch)?;
+            self.feedback(bucket, &primary_result, *policy, epoch, service_epoch)?;
         }
         // A throttled hedge, or one carrying a server retry directive, still
         // tells the send gate that AWS pushed back, so its pressure is not
@@ -94,7 +107,7 @@ impl ApiExecutor {
             self.feedback(
                 bucket,
                 &hedge_result,
-                policy,
+                *policy,
                 hedge_permit.epoch(),
                 hedge_permit.service_epoch(),
             )?;
@@ -109,7 +122,7 @@ impl ApiExecutor {
     async fn raced<'a, T, F, Fut>(
         &'a self,
         bucket: &'a Bucket,
-        policy: AdmissionPolicy,
+        policy: &AdmissionPolicy,
         operation: &mut F,
     ) -> Hedged<'a, T>
     where
@@ -138,7 +151,7 @@ impl ApiExecutor {
                 self.observe_attempt(started.elapsed(), &result);
                 return Hedged::alone(result);
             }
-            admitted = self.admit(bucket, policy) => match admitted {
+            admitted = self.admit(bucket, *policy) => match admitted {
                 Ok(permit) => permit,
                 Err(_) => {
                     // The send gate refused a duplicate; the primary still owns
@@ -154,22 +167,11 @@ impl ApiExecutor {
         reservation.commit();
         let hedge = operation();
         tokio::pin!(hedge);
-        let race = tokio::select! {
-            biased;
-            result = &mut primary => match result {
-                Ok(value) => Race::Primary(value),
-                Err(error) => Race::PrimaryFailed(error, hedge.await),
-            },
-            result = &mut hedge => match result {
-                Ok(value) => Race::Duplicate(value),
-                Err(error) => Race::DuplicateFailed(error, primary.await),
-            },
-        };
         let Resolution {
             result,
             hedge_result,
             primary_error,
-        } = race.resolve();
+        } = resolve_race(primary, hedge).await.resolve();
         self.observe_attempt(started.elapsed(), &result);
         Hedged {
             result,
@@ -249,20 +251,7 @@ impl ApiExecutor {
         observer: Option<&dyn ExecutionTimingObserver>,
     ) -> Result<(), ApiError> {
         let milliseconds = jitter_ms(self.jitter_seed, nonce, attempt, backoff_ceiling_ms)?;
-        if tracing::enabled!(tracing::Level::DEBUG) {
-            let wait = bucket
-                .due_at()
-                .ok()
-                .flatten()
-                .map_or(milliseconds, |deadline| {
-                    wait_at(Instant::now(), deadline, milliseconds)
-                });
-            tracing::debug!(
-                bucket = key,
-                retry_wait_remaining_ms = wait,
-                "earliest possible retry before another admission check"
-            );
-        }
+        trace_backoff(key, bucket, milliseconds);
         let retry_sleep = TimingSample::new(observer, TimingPhase::RetrySleep);
         let result = tokio::select! {
             biased;
@@ -272,6 +261,20 @@ impl ApiExecutor {
         };
         drop(retry_sleep);
         result
+    }
+}
+
+fn trace_backoff(key: &str, bucket: &Bucket, milliseconds: u64) {
+    if tracing::enabled!(tracing::Level::DEBUG) {
+        let wait = match bucket.due_at() {
+            Ok(Some(deadline)) => wait_at(Instant::now(), deadline, milliseconds),
+            Ok(None) | Err(_) => milliseconds,
+        };
+        tracing::debug!(
+            bucket = key,
+            retry_wait_remaining_ms = wait,
+            "earliest possible retry before another admission check"
+        );
     }
 }
 
@@ -299,6 +302,26 @@ fn next_p99(current: u64, elapsed: Duration, timeout_ms: u64) -> u64 {
     };
     let ceiling = timeout_ms.max(HEDGE_P99_FLOOR_MS);
     updated.clamp(HEDGE_P99_FLOOR_MS, ceiling)
+}
+
+async fn resolve_race<T, Fut>(
+    mut primary: std::pin::Pin<&mut Fut>,
+    mut hedge: std::pin::Pin<&mut Fut>,
+) -> Race<T>
+where
+    Fut: Future<Output = Result<T, ApiError>>,
+{
+    tokio::select! {
+        biased;
+        result = &mut primary => match result {
+            Ok(value) => Race::Primary(value),
+            Err(error) => Race::PrimaryFailed(error, hedge.await),
+        },
+        result = &mut hedge => match result {
+            Ok(value) => Race::Duplicate(value),
+            Err(error) => Race::DuplicateFailed(error, primary.await),
+        },
+    }
 }
 
 enum Race<T> {

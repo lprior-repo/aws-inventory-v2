@@ -1395,8 +1395,8 @@ fn minor_units_as_decimal(minor_units: i128, fractional_digits: u8) -> Option<St
 #[cfg(all(not(inventory_verus), not(flux)))]
 fn evidence_link_matches(
     check: CheckId,
-    evidence: BackupEvidence<'_>,
-    finding_view: FindingView<'_>,
+    evidence: &BackupEvidence<'_>,
+    finding_view: &FindingView<'_>,
 ) -> bool {
     let (Some(recovery_point_id), Some(dependency_scope)) =
         (evidence.recovery_point_id, evidence.dependency_scope)
@@ -1477,7 +1477,7 @@ pub(super) fn priced_recommendation_for_amount<'a>(
     amount_out: &'a mut String,
 ) -> Result<Option<SavingsRecommendationInput<'a>>, RecommendationError> {
     amount_out.clear();
-    if !evidence_link_matches(check, evidence, finding_view) {
+    if !evidence_link_matches(check, &evidence, &finding_view) {
         return Err(RecommendationError::EvidenceLinkMismatch);
     }
     CurrencyCode::new(currency)?;

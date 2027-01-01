@@ -126,7 +126,7 @@ impl IncompleteEvidence {
 
 fn mark_incomplete_owned(
     incomplete_evidence: &mut HashMap<String, HashMap<String, IncompleteEvidence>>,
-    stored: Stored<'_>,
+    stored: &Stored<'_>,
     family: EvidenceFamily,
 ) -> Result<(), EstateError> {
     if !incomplete_evidence.contains_key(stored.account) {
@@ -196,7 +196,7 @@ struct InputBudget {
 }
 
 impl InputBudget {
-    fn include(&mut self, stored: Stored<'_>) -> Result<(), EstateError> {
+    fn include(&mut self, stored: &Stored<'_>) -> Result<(), EstateError> {
         let rows = self.rows.checked_add(1).ok_or(EstateError::TooManyRows {
             actual: usize::MAX,
             max: MAX_ESTATE_ROWS,
@@ -278,9 +278,9 @@ impl EstateClassifier {
     }
 
     pub fn observe(&mut self, stored: Stored<'_>, catalog: Catalog<'_>) -> Result<(), EstateError> {
-        self.observe_within_bounds(stored)?;
+        self.observe_within_bounds(&stored)?;
         self.input_verified = false;
-        let identity = record_identity(stored);
+        let identity = record_identity(&stored);
         let fingerprint: [u8; 32] = Sha256::digest(stored.record).into();
         if let Some(observed) = self.input_fingerprints.get_mut(&identity) {
             observed.inconsistent = true;
@@ -313,18 +313,18 @@ impl EstateClassifier {
         if (observation_failed || incomplete_role)
             && let Some(family) = evidence_family(stored.kind)
         {
-            mark_incomplete_owned(&mut self.incomplete_evidence, stored, family)?;
+            mark_incomplete_owned(&mut self.incomplete_evidence, &stored, family)?;
         }
         Ok(())
     }
 
-    fn observe_within_bounds(&mut self, stored: Stored<'_>) -> Result<(), EstateError> {
+    fn observe_within_bounds(&mut self, stored: &Stored<'_>) -> Result<(), EstateError> {
         self.observed.include(stored)
     }
 
     pub fn verify_classification_input(&mut self, stored: Stored<'_>) -> Result<(), EstateError> {
-        self.verified.include(stored)?;
-        let identity = record_identity(stored);
+        self.verified.include(&stored)?;
+        let identity = record_identity(&stored);
         let duplicate = self
             .input_fingerprints
             .get(&identity)
@@ -404,7 +404,7 @@ impl EstateClassifier {
                 id,
                 record: &[],
             };
-            mark_incomplete_owned(&mut self.incomplete_evidence, stored, family)?;
+            mark_incomplete_owned(&mut self.incomplete_evidence, &stored, family)?;
         }
         Ok(())
     }
@@ -435,8 +435,8 @@ impl EstateClassifier {
         stored: Stored<'_>,
         catalog: Catalog<'_>,
     ) -> Result<EstateRecord, EstateError> {
-        self.classified.include(stored)?;
-        let identity = record_identity(stored);
+        self.classified.include(&stored)?;
+        let identity = record_identity(&stored);
         let fingerprint: [u8; 32] = Sha256::digest(stored.record).into();
         let input_matches = self.input_verified
             && !self.input_failed
@@ -460,7 +460,7 @@ impl EstateClassifier {
         let (classified, row_readable) = if unreadable_evidence_row {
             (EstateDecision::Unreadable, false)
         } else {
-            classify_row_with_rule(stored, catalog, &self.evidence, self.rule)
+            classify_row_with_rule(&stored, &catalog, &self.evidence, self.rule)
         };
         let evidence_complete =
             self.input_verified && evidence_complete_for_owned(&self.incomplete_evidence, &stored);
@@ -487,7 +487,7 @@ impl EstateClassifier {
     }
 }
 
-fn record_identity(stored: Stored<'_>) -> [String; 4] {
+fn record_identity(stored: &Stored<'_>) -> [String; 4] {
     [stored.account, stored.region, stored.kind, stored.id].map(str::to_owned)
 }
 
@@ -501,8 +501,8 @@ fn estate_disposition(decision: EstateDecision) -> EstateDisposition {
 }
 
 fn classify_row_with_rule(
-    stored: Stored<'_>,
-    catalog: Catalog<'_>,
+    stored: &Stored<'_>,
+    catalog: &Catalog<'_>,
     evidence: &Evidence,
     rule: fn(
         Stored<'_>,
@@ -510,7 +510,7 @@ fn classify_row_with_rule(
         &Evidence,
     ) -> Result<Deployment, inventory_deployment::ClassifyError>,
 ) -> (EstateDecision, bool) {
-    match rule(stored, catalog, evidence) {
+    match rule(*stored, *catalog, evidence) {
         Ok(Deployment::Deployed) => (EstateDecision::Deployed, true),
         Ok(Deployment::Excluded) => (EstateDecision::Excluded, true),
         Ok(Deployment::Unclassified) => (EstateDecision::Unknown, true),

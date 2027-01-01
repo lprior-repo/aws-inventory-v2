@@ -16,9 +16,9 @@ pub(super) fn validate(
             input: request,
             output: response,
             truncated,
-        }) => validate_last_item(service, (input, output), (request, response), truncated),
+        }) => validate_last_item(&service, (input, output), (request, response), truncated),
         Some(Paginator::Tokens { pairs, truncated }) => {
-            validate_token_pairs(service, input, output, pairs, truncated.as_ref())
+            validate_token_pairs(&service, input, output, pairs, truncated.as_ref())
         }
         Some(Paginator::None) | None => Ok(()),
     }
@@ -34,16 +34,16 @@ fn validate_token_pair(
     let response_str = pair.output.as_str();
     map_path_error(
         request_str,
-        model_path::resolve(*service, input, request_str).map(|_| ()),
+        model_path::resolve(service, input, request_str).map(|_| ()),
     )?;
     map_path_error(
         response_str,
-        model_path::resolve(*service, output, response_str).map(|_| ()),
+        model_path::resolve(service, output, response_str).map(|_| ()),
     )
 }
 
 fn validate_token_pairs(
-    service: Service<'_>,
+    service: &Service<'_>,
     input: Target,
     output: Target,
     pairs: &[crate::overlay::TokenPair],
@@ -51,12 +51,12 @@ fn validate_token_pairs(
 ) -> Result<(), RuntimeCatalogCompileError> {
     pairs
         .iter()
-        .try_for_each(|pair| validate_token_pair(&service, input, output, pair))?;
+        .try_for_each(|pair| validate_token_pair(service, input, output, pair))?;
     validate_truncated_path(service, output, truncated)
 }
 
 fn validate_truncated_path(
-    service: Service<'_>,
+    service: &Service<'_>,
     output: Target,
     path: Option<&crate::overlay::MemberPath>,
 ) -> Result<(), RuntimeCatalogCompileError> {
@@ -70,7 +70,7 @@ fn validate_truncated_path(
 }
 
 fn validate_last_item(
-    service: Service<'_>,
+    service: &Service<'_>,
     (input, output): (Target, Target),
     (request, response): (&crate::overlay::MemberPath, &crate::overlay::MemberPath),
     truncated: &crate::overlay::MemberPath,
@@ -85,7 +85,7 @@ fn validate_last_item(
 }
 
 fn validate_last_item_response(
-    service: Service<'_>,
+    service: &Service<'_>,
     output: Target,
     response: &crate::overlay::MemberPath,
     truncated: &crate::overlay::MemberPath,

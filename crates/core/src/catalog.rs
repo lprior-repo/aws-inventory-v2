@@ -76,7 +76,7 @@ impl<'a> Catalog<'a> {
         let services = list(root, CatalogKey::Services)?;
         services
             .iter()?
-            .try_for_each(|value| bytes_value(value?).map(|_| ()))?;
+            .try_for_each(|value| bytes_value(&value?).map(|_| ()))?;
         Ok(Self {
             root,
             services,
@@ -102,12 +102,12 @@ impl<'a> Catalog<'a> {
         Ok(self
             .services
             .iter()?
-            .map(move |value| visit(bytes_value(value?)?, self.field_names, self.field_offsets)))
+            .map(move |value| visit(bytes_value(&value?)?, self.field_names, self.field_offsets)))
     }
 
     pub fn service(self, name: &str) -> Result<Option<Service<'a>>, CatalogError> {
         let found = self.services.iter()?.try_fold(None, |found, value| {
-            let bytes = bytes_value(value?)?;
+            let bytes = bytes_value(&value?)?;
             if text(MapRef::from_bytes_bounded(bytes)?, CatalogKey::Name)? != name {
                 return Ok(found);
             }
@@ -198,14 +198,14 @@ fn validate_field_registry(names: &[u8], offsets: &[u8]) -> Result<(), CatalogEr
     }
     Ok(())
 }
-fn bytes_value(value: ValueRef<'_>) -> Result<&[u8], CatalogError> {
+fn bytes_value<'a>(value: &ValueRef<'a>) -> Result<&'a [u8], CatalogError> {
     value
         .as_bytes()
         .ok_or(CatalogError::Field(CatalogKey::Services))
 }
-fn map_value(value: ValueRef<'_>) -> Result<MapRef<'_>, CatalogError> {
+fn map_value<'a>(value: &ValueRef<'a>) -> Result<MapRef<'a>, CatalogError> {
     value.as_map().ok_or(CatalogError::Reference)
 }
-fn number(value: ValueRef<'_>) -> Result<i64, CatalogError> {
+fn number(value: &ValueRef<'_>) -> Result<i64, CatalogError> {
     value.as_int().ok_or(CatalogError::Reference)
 }

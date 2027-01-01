@@ -160,8 +160,8 @@ pub struct NeighborhoodAssessment<'query, 'index, 'data, 'scope> {
 
 impl<'query, 'index, 'data, 'scope> NeighborhoodAssessment<'query, 'index, 'data, 'scope> {
     fn from_neighborhood(
-        endpoint: Endpoint<'data>,
-        neighborhood: Neighborhood<'query, 'index, 'data, 'scope>,
+        endpoint: &Endpoint<'data>,
+        neighborhood: &Neighborhood<'query, 'index, 'data, 'scope>,
     ) -> Self {
         let ambiguous_claims = neighborhood
             .forward()
@@ -169,7 +169,7 @@ impl<'query, 'index, 'data, 'scope> NeighborhoodAssessment<'query, 'index, 'data
             .filter(|outcome| matches!(outcome.claimed_resolution(), Resolution::Ambiguous(_)))
             .count();
         Self {
-            identity: NeighborhoodIdentity::from_endpoint(endpoint),
+            identity: NeighborhoodIdentity::from_endpoint(*endpoint),
             forward: neighborhood.forward(),
             reverse: neighborhood.reverse(),
             reference_state: neighborhood.reference_state(),
@@ -438,12 +438,12 @@ impl<'index, 'data, 'scope> EdgeIndex<'index, 'data, 'scope> {
 
     #[must_use]
     pub fn forward(&self, source: Endpoint<'_>) -> &[&'index ReferenceOutcome<'data>] {
-        lookup(&self.forward, &self.forward_offsets, source)
+        lookup(&self.forward, &self.forward_offsets, &source)
     }
 
     #[must_use]
     pub fn reverse(&self, target: Endpoint<'_>) -> &[ReverseReference<'index, 'data>] {
-        lookup(&self.reverse, &self.reverse_offsets, target)
+        lookup(&self.reverse, &self.reverse_offsets, &target)
     }
 
     #[must_use]
@@ -451,7 +451,7 @@ impl<'index, 'data, 'scope> EdgeIndex<'index, 'data, 'scope> {
         &self,
         endpoint: Endpoint<'data>,
     ) -> NeighborhoodAssessment<'_, 'index, 'data, 'scope> {
-        NeighborhoodAssessment::from_neighborhood(endpoint, self.neighborhood(endpoint))
+        NeighborhoodAssessment::from_neighborhood(&endpoint, &self.neighborhood(endpoint))
     }
 
     #[must_use]
@@ -975,9 +975,9 @@ fn append_offset_groups<'data>(
 fn lookup<'query, 'data, T>(
     entries: &'query [T],
     offsets: &[EndpointOffset<'data>],
-    endpoint: Endpoint<'_>,
+    endpoint: &Endpoint<'_>,
 ) -> &'query [T] {
-    match offsets.binary_search_by(|(key, _, _)| endpoint_order(key, &endpoint)) {
+    match offsets.binary_search_by(|(key, _, _)| endpoint_order(key, endpoint)) {
         Ok(index) => offsets
             .get(index)
             .and_then(|(_, (start, end), _)| {

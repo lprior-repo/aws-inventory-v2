@@ -19,15 +19,15 @@ pub(super) fn compile(
     let (fields, target) = if path_str == "$" {
         (Vec::new(), item)
     } else {
-        resolve(service, item, path_str)?
+        resolve(&service, item, path_str)?
     };
     let path_iter = Value::List(fields.into_iter().map(field_value).collect());
     let shape = model_path::resolve_shape(service, target, "tags shape")?;
     match shape.kind()? {
-        "list" => list(service, shape, path_iter).map(Some),
+        "list" => list(&service, &shape, path_iter).map(Some),
         "map" => {
-            string(service, shape.map_key()?)?;
-            string(service, shape.map_value()?)?;
+            string(&service, shape.map_key()?.as_ref())?;
+            string(&service, shape.map_value()?.as_ref())?;
             encode::map([(1, Value::Int(1)), (2, path_iter)]).map(Some)
         }
         _ => Err(RuntimeCatalogCompileError::path(path_str)),
@@ -35,7 +35,7 @@ pub(super) fn compile(
 }
 
 fn resolve(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     path: &str,
 ) -> Result<(Vec<FieldId>, Target), RuntimeCatalogCompileError> {
@@ -61,8 +61,8 @@ fn resolve(
 }
 
 fn list(
-    service: Service<'_>,
-    tags: Shape<'_>,
+    service: &Service<'_>,
+    tags: &Shape<'_>,
     path: Value,
 ) -> Result<Value, RuntimeCatalogCompileError> {
     let element = model_path::resolve_shape(
@@ -76,8 +76,8 @@ fn list(
     }
     let key = tag_member(&element, &["Key", "key", "TagKey", "tagKey"])?;
     let value = tag_member(&element, &["Value", "value", "TagValue", "tagValue"])?;
-    string(service, Some(key.target))?;
-    string(service, Some(value.target))?;
+    string(service, Some(&key.target))?;
+    string(service, Some(&value.target))?;
     encode::map([
         (1, Value::Int(0)),
         (2, path),
@@ -105,10 +105,13 @@ fn tag_member<'a>(
         .ok_or_else(|| RuntimeCatalogCompileError::path("tag member"))
 }
 
-fn string(service: Service<'_>, target: Option<Target>) -> Result<(), RuntimeCatalogCompileError> {
+fn string(
+    service: &Service<'_>,
+    target: Option<&Target>,
+) -> Result<(), RuntimeCatalogCompileError> {
     model_path::string_target(
         service,
-        target.ok_or_else(|| RuntimeCatalogCompileError::path("tags string target"))?,
+        *target.ok_or_else(|| RuntimeCatalogCompileError::path("tags string target"))?,
     )
 }
 

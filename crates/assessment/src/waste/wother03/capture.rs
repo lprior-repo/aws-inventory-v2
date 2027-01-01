@@ -452,7 +452,7 @@ pub(crate) fn prepare_captures<'a>(
         .try_reserve_exact(captures.len())
         .map_err(|_| CaptureError::Allocation)?;
     for capture in captures {
-        if let Some(present_capture) = prepare_capture(view, *capture)? {
+        if let Some(present_capture) = prepare_capture(view, capture)? {
             prepared.push(present_capture);
         }
     }
@@ -461,7 +461,7 @@ pub(crate) fn prepare_captures<'a>(
 
 fn prepare_capture<'a, 'metrics>(
     view: &AssessmentView<'a>,
-    capture: CapturedAssessment<'a, 'metrics>,
+    capture: &CapturedAssessment<'a, 'metrics>,
 ) -> Result<Option<PreparedCapture<'a>>, CaptureError> {
     if capture.metrics.len() > MAX_CAPTURED_METRICS {
         return Err(CaptureError::TooManyMetrics(capture.metrics.len()));
@@ -480,125 +480,12 @@ fn prepare_capture<'a, 'metrics>(
         KINESIS_KIND => (Policy::Kinesis, KINESIS_SOURCE),
         _ => return Ok(None),
     };
-    let mut has_associated_metric = false;
-    let mut metrics_complete = true;
-    let mut interval = None;
-    let mut unrelated_interval = None;
-    let mut free_bytes = None;
-    let mut incoming_bytes = None;
-    let mut incoming_records = None;
-    for metric in capture.metrics {
-        if metric.identity.resource_key != &stored.key {
-            continue;
-        }
-        let Some(role) = metric_role(
-            policy,
-            metric.identity.namespace,
-            metric.identity.metric_name,
-        ) else {
-            let current_interval = (metric.interval_start_ms, metric.interval_end_ms);
-            if metric.interval_end_ms.checked_sub(metric.interval_start_ms)
-                != Some(super::LOOKBACK_MS)
-                || unrelated_interval.is_some_and(|prior| prior != current_interval)
-            {
-                return Err(CaptureError::InvalidInterval);
-            }
-            unrelated_interval = Some(current_interval);
-            continue;
-        };
-        has_associated_metric = true;
-        let [dimension] = metric.identity.dimensions else {
-            return Err(CaptureError::InvalidMetricBinding);
-        };
-        if dimension.name != role.dimension() || dimension.value != stored.key.id.as_str() {
-            return Err(CaptureError::InvalidMetricBinding);
-        }
-        let value = match (role, metric.value) {
-            (MetricRole::FsxFree, MetricValue::MinimumBytes(value))
-            | (MetricRole::KinesisBytes, MetricValue::TotalBytes(value))
-            | (MetricRole::KinesisRecords, MetricValue::TotalRecords(value)) => value,
-            _ => return Err(CaptureError::InvalidMetricValue(role.name())),
-        };
-        let current_interval = (metric.interval_start_ms, metric.interval_end_ms);
-        if metric.interval_end_ms.checked_sub(metric.interval_start_ms) != Some(super::LOOKBACK_MS)
-            || interval.is_some_and(|prior| prior != current_interval)
-        {
-            return Err(CaptureError::InvalidInterval);
-        }
-        interval = Some(current_interval);
-        let slot = match role {
-            MetricRole::FsxFree => &mut free_bytes,
-            MetricRole::KinesisBytes => &mut incoming_bytes,
-            MetricRole::KinesisRecords => &mut incoming_records,
-        };
-        if slot.replace(value).is_some() {
-            return Err(CaptureError::DuplicateMetric(role.name()));
-        }
-        if metric.provenance != MetricProvenance::Complete {
-            metrics_complete = false;
-        }
-    }
-    if !has_associated_metric {
-        if capture.metrics.is_empty() {
-            return Err(CaptureError::MissingMetric(match policy {
-                Policy::Fsx => MetricRole::FsxFree.name(),
-                Policy::Kinesis => MetricRole::KinesisBytes.name(),
-            }));
-        }
-        let Some(present_unrelated_interval) = unrelated_interval else {
-            return Ok(None);
-        };
-        interval = Some(present_unrelated_interval);
-    }
-    let (interval_start_ms, interval_end_ms) = interval.ok_or(CaptureError::InvalidInterval)?;
-    let fields = resource_fields(stored, capture.resource.catalog)?;
-    let evidence = match policy {
-        Policy::Fsx => Evidence::Fsx {
-            capacity_gib: optional_u64(fields.storage_capacity, "StorageCapacity")?,
-            minimum_free_bytes: free_bytes.filter(|_| metrics_complete),
-            interval_complete: metrics_complete,
-            dependency_scope_complete: capture.dependency_scope_complete,
-            protected: optional_bool(fields.deletion_protection, "DeletionProtectionEnabled")?,
-            replica_present: optional_bool(fields.replicas_configured, "ReplicasConfigured")?,
-            unexpired_snapshots_present: optional_bool(
-                fields.unexpired_snapshots,
-                "UnexpiredSnapshots",
-            )?,
-            performance_floor_required: optional_bool(
-                fields.performance_floor_required,
-                "PerformanceFloorRequired",
-            )?,
-        },
-        Policy::Kinesis => Evidence::Kinesis {
-            incoming_bytes: incoming_bytes.filter(|_| metrics_complete),
-            incoming_records: incoming_records.filter(|_| metrics_complete),
-            shard_count: optional_u64(fields.open_shard_count, "OpenShardCount")?,
-            mode: optional_mode(fields.stream_mode)?,
-            interval_complete: metrics_complete,
-            dependency_scope_complete: capture.dependency_scope_complete,
-            consumer_days: super::consumer_days_from_snapshots(
-                capture.consumer_samples.iter().copied().chain(
-                    optional_u32(fields.consumer_count, "ConsumerCount")?.map(|count| {
-                        super::ConsumerSnapshot {
-                            observed_at_ms: interval_end_ms,
-                            count,
-                        }
-                    }),
-                ),
-                interval_start_ms,
-                interval_end_ms,
-            ),
-            deletion_protected: optional_bool(
-                fields.deletion_protection,
-                "DeletionProtectionEnabled",
-            )?,
-            retention_hours: optional_u64(fields.retention_hours, "RetentionPeriodHours")?,
-            producer_outage: optional_bool(
-                fields.producer_outage_observed,
-                "ProducerOutageObserved",
-            )?,
-        },
+    let Some(metrics) = capture_metrics(capture, policy)? else {
+        return Ok(None);
     };
+    let interval_start_ms = metrics.interval_start_ms;
+    let interval_end_ms = metrics.interval_end_ms;
+    let evidence = capture_evidence(capture, policy, &metrics)?;
     let mut matches = view.findings().filter(|finding| {
         finding.resource() == &stored.key
             && finding_binding_matches(Observation {
@@ -629,6 +516,180 @@ fn prepare_capture<'a, 'metrics>(
     }))
 }
 
+struct CaptureMetrics {
+    interval_start_ms: u64,
+    interval_end_ms: u64,
+    metrics_complete: bool,
+    free_bytes: Option<u64>,
+    incoming_bytes: Option<u64>,
+    incoming_records: Option<u64>,
+}
+
+fn record_interval(
+    interval: &mut Option<(u64, u64)>,
+    metric: &CapturedMetric<'_>,
+) -> Result<(), CaptureError> {
+    let current = (metric.interval_start_ms, metric.interval_end_ms);
+    if metric.interval_end_ms.checked_sub(metric.interval_start_ms) != Some(super::LOOKBACK_MS)
+        || interval.is_some_and(|prior| prior != current)
+    {
+        return Err(CaptureError::InvalidInterval);
+    }
+    *interval = Some(current);
+    Ok(())
+}
+
+fn bound_metric_value(
+    metric: &CapturedMetric<'_>,
+    role: MetricRole,
+    resource_id: &str,
+) -> Result<u64, CaptureError> {
+    let [dimension] = metric.identity.dimensions else {
+        return Err(CaptureError::InvalidMetricBinding);
+    };
+    if dimension.name != role.dimension() || dimension.value != resource_id {
+        return Err(CaptureError::InvalidMetricBinding);
+    }
+    match (role, metric.value) {
+        (MetricRole::FsxFree, MetricValue::MinimumBytes(value))
+        | (MetricRole::KinesisBytes, MetricValue::TotalBytes(value))
+        | (MetricRole::KinesisRecords, MetricValue::TotalRecords(value)) => Ok(value),
+        _ => Err(CaptureError::InvalidMetricValue(role.name())),
+    }
+}
+
+fn capture_metrics(
+    capture: &CapturedAssessment<'_, '_>,
+    policy: Policy,
+) -> Result<Option<CaptureMetrics>, CaptureError> {
+    let stored = capture.resource.stored;
+    let mut has_associated_metric = false;
+    let mut metrics_complete = true;
+    let mut interval = None;
+    let mut unrelated_interval = None;
+    let mut free_bytes = None;
+    let mut incoming_bytes = None;
+    let mut incoming_records = None;
+    for metric in capture.metrics {
+        if metric.identity.resource_key != &stored.key {
+            continue;
+        }
+        let Some(role) = metric_role(
+            policy,
+            metric.identity.namespace,
+            metric.identity.metric_name,
+        ) else {
+            record_interval(&mut unrelated_interval, metric)?;
+            continue;
+        };
+        has_associated_metric = true;
+        let value = bound_metric_value(metric, role, stored.key.id.as_str())?;
+        record_interval(&mut interval, metric)?;
+        let slot = match role {
+            MetricRole::FsxFree => &mut free_bytes,
+            MetricRole::KinesisBytes => &mut incoming_bytes,
+            MetricRole::KinesisRecords => &mut incoming_records,
+        };
+        if slot.replace(value).is_some() {
+            return Err(CaptureError::DuplicateMetric(role.name()));
+        }
+        if metric.provenance != MetricProvenance::Complete {
+            metrics_complete = false;
+        }
+    }
+    if !has_associated_metric {
+        if capture.metrics.is_empty() {
+            return Err(CaptureError::MissingMetric(match policy {
+                Policy::Fsx => MetricRole::FsxFree.name(),
+                Policy::Kinesis => MetricRole::KinesisBytes.name(),
+            }));
+        }
+        let Some(present_unrelated_interval) = unrelated_interval else {
+            return Ok(None);
+        };
+        interval = Some(present_unrelated_interval);
+    }
+    let (interval_start_ms, interval_end_ms) = interval.ok_or(CaptureError::InvalidInterval)?;
+    Ok(Some(CaptureMetrics {
+        interval_start_ms,
+        interval_end_ms,
+        metrics_complete,
+        free_bytes,
+        incoming_bytes,
+        incoming_records,
+    }))
+}
+
+fn capture_evidence(
+    capture: &CapturedAssessment<'_, '_>,
+    policy: Policy,
+    metrics: &CaptureMetrics,
+) -> Result<Evidence, CaptureError> {
+    let CaptureMetrics {
+        interval_start_ms,
+        interval_end_ms,
+        metrics_complete,
+        free_bytes,
+        incoming_bytes,
+        incoming_records,
+    } = *metrics;
+    let fields = resource_fields(capture.resource.stored, capture.resource.catalog.as_ref())?;
+    let evidence = match policy {
+        Policy::Fsx => Evidence::Fsx {
+            capacity_gib: optional_u64(fields.storage_capacity.as_ref(), "StorageCapacity")?,
+            minimum_free_bytes: free_bytes.filter(|_| metrics_complete),
+            interval_complete: metrics_complete,
+            dependency_scope_complete: capture.dependency_scope_complete,
+            protected: optional_bool(
+                fields.deletion_protection.as_ref(),
+                "DeletionProtectionEnabled",
+            )?,
+            replica_present: optional_bool(
+                fields.replicas_configured.as_ref(),
+                "ReplicasConfigured",
+            )?,
+            unexpired_snapshots_present: optional_bool(
+                fields.unexpired_snapshots.as_ref(),
+                "UnexpiredSnapshots",
+            )?,
+            performance_floor_required: optional_bool(
+                fields.performance_floor_required.as_ref(),
+                "PerformanceFloorRequired",
+            )?,
+        },
+        Policy::Kinesis => Evidence::Kinesis {
+            incoming_bytes: incoming_bytes.filter(|_| metrics_complete),
+            incoming_records: incoming_records.filter(|_| metrics_complete),
+            shard_count: optional_u64(fields.open_shard_count.as_ref(), "OpenShardCount")?,
+            mode: optional_mode(fields.stream_mode.as_ref())?,
+            interval_complete: metrics_complete,
+            dependency_scope_complete: capture.dependency_scope_complete,
+            consumer_days: super::consumer_days_from_snapshots(
+                capture.consumer_samples.iter().copied().chain(
+                    optional_u32(fields.consumer_count.as_ref(), "ConsumerCount")?.map(|count| {
+                        super::ConsumerSnapshot {
+                            observed_at_ms: interval_end_ms,
+                            count,
+                        }
+                    }),
+                ),
+                interval_start_ms,
+                interval_end_ms,
+            ),
+            deletion_protected: optional_bool(
+                fields.deletion_protection.as_ref(),
+                "DeletionProtectionEnabled",
+            )?,
+            retention_hours: optional_u64(fields.retention_hours.as_ref(), "RetentionPeriodHours")?,
+            producer_outage: optional_bool(
+                fields.producer_outage_observed.as_ref(),
+                "ProducerOutageObserved",
+            )?,
+        },
+    };
+    Ok(evidence)
+}
+
 fn metric_role(policy: Policy, namespace: &str, metric_name: &str) -> Option<MetricRole> {
     match (policy, namespace, metric_name) {
         (Policy::Fsx, "AWS/FSx", "FreeStorageCapacity") => Some(MetricRole::FsxFree),
@@ -654,7 +715,7 @@ struct ResourceFields<'a> {
 
 fn resource_fields<'a>(
     stored: &'a StoredResource,
-    catalog: Option<Catalog<'_>>,
+    catalog: Option<&Catalog<'_>>,
 ) -> Result<ResourceFields<'a>, CaptureError> {
     let mut fields = ResourceFields::default();
     for entry in stored
@@ -722,12 +783,12 @@ fn put<'a>(
 }
 
 fn optional_u64(
-    value: Option<ValueRef<'_>>,
+    value: Option<&ValueRef<'_>>,
     name: &'static str,
 ) -> Result<Option<u64>, CaptureError> {
     match value {
         None => Ok(None),
-        Some(ValueRef::Int(int_value)) => u64::try_from(int_value)
+        Some(ValueRef::Int(int_value)) => u64::try_from(*int_value)
             .map(Some)
             .map_err(|_| CaptureError::InvalidField(name)),
         Some(_) => Err(CaptureError::InvalidField(name)),
@@ -735,12 +796,12 @@ fn optional_u64(
 }
 
 fn optional_u32(
-    value: Option<ValueRef<'_>>,
+    value: Option<&ValueRef<'_>>,
     name: &'static str,
 ) -> Result<Option<u32>, CaptureError> {
     match value {
         None => Ok(None),
-        Some(ValueRef::Int(int_value)) => u32::try_from(int_value)
+        Some(ValueRef::Int(int_value)) => u32::try_from(*int_value)
             .map(Some)
             .map_err(|_| CaptureError::InvalidField(name)),
         Some(_) => Err(CaptureError::InvalidField(name)),
@@ -748,17 +809,17 @@ fn optional_u32(
 }
 
 fn optional_bool(
-    value: Option<ValueRef<'_>>,
+    value: Option<&ValueRef<'_>>,
     name: &'static str,
 ) -> Result<Option<bool>, CaptureError> {
     match value {
         None => Ok(None),
-        Some(ValueRef::Bool(bool_value)) => Ok(Some(bool_value)),
+        Some(ValueRef::Bool(bool_value)) => Ok(Some(*bool_value)),
         Some(_) => Err(CaptureError::InvalidField(name)),
     }
 }
 
-fn optional_mode(value: Option<ValueRef<'_>>) -> Result<Option<StreamMode>, CaptureError> {
+fn optional_mode(value: Option<&ValueRef<'_>>) -> Result<Option<StreamMode>, CaptureError> {
     match value {
         None => Ok(None),
         Some(ValueRef::Text("PROVISIONED")) => Ok(Some(StreamMode::Provisioned)),

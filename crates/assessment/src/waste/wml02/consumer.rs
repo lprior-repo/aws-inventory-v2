@@ -460,25 +460,7 @@ fn notebook_usage_encoding_matches(
 }
 
 #[cfg(not(inventory_verus))]
-fn notebook_billing_row_matches(
-    usage_line: bool,
-    quantity_matches: bool,
-    resource_matches: bool,
-    service_matches: bool,
-    region_matches: bool,
-    account_matches: bool,
-    usage_matches: bool,
-) -> bool {
-    super::flux_core::notebook_billing_row_matches(
-        usage_line,
-        quantity_matches,
-        resource_matches,
-        service_matches,
-        region_matches,
-        account_matches,
-        usage_matches,
-    )
-}
+use super::flux_core::notebook_billing_row_matches;
 
 #[cfg(not(inventory_verus))]
 fn source_usage_matches(check: CheckId, usage: &str, region: &str) -> bool {
@@ -705,7 +687,7 @@ impl MonthlyEvidence {
             file,
             row_index,
             check,
-            finding,
+            &finding,
             BilledResource {
                 id: finding.resource().id.as_str(),
                 digest: resource_digest,
@@ -718,7 +700,7 @@ impl MonthlyEvidence {
         file: &BillFile<'_, '_>,
         row_index: usize,
         check: CheckId,
-        finding: FindingView<'_>,
+        finding: &FindingView<'_>,
         billed: BilledResource<'_>,
     ) -> Result<Self, SavingsProjectionError> {
         let line = file
@@ -835,7 +817,7 @@ impl MonthlyEvidence {
             file,
             row_index,
             CheckId::InactiveNotebook,
-            finding,
+            &finding,
             BilledResource {
                 id: storage.id.as_str(),
                 digest: storage_digest,
@@ -1042,9 +1024,9 @@ impl From<EncodeError> for SavingsProjectionError {
 fn validate_signal(
     view: &AssessmentView<'_>,
     safe_report: &ShareSafeReport<'_>,
-    signal: MlSignal<'_>,
+    signal: &MlSignal<'_>,
 ) -> Result<(), SavingsProjectionError> {
-    validate_finding(view, safe_report, &signal)?;
+    validate_finding(view, safe_report, signal)?;
     let rows = [(signal.check, signal.evidence)];
     let assessment = assess_batch(&rows);
     let [(check, classification)] = assessment.items() else {
@@ -1103,7 +1085,7 @@ pub fn project_savings_batch(
     rows.try_reserve_exact(signals.len())
         .map_err(|_| SavingsProjectionError::Allocation)?;
     for signal in signals {
-        validate_signal(view, safe_report, *signal)?;
+        validate_signal(view, safe_report, signal)?;
         rows.push((signal.finding, None));
     }
     Ok(encode_monthly_usd(view, safe_report, &rows)?)

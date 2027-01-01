@@ -132,42 +132,51 @@ impl CommitmentUtilizationSummary {
         pending: &mut PendingSignedTotals,
     ) -> Result<(), CommitmentUtilizationSummaryError> {
         match outcome {
-            CommitmentUtilizationOutcome::Complete(value) => {
-                self.record_complete(value.committed(), value.utilized(), value.unused(), pending)
-            }
-            CommitmentUtilizationOutcome::Partial(value) => self.record_partial(
-                value.observed_committed(),
-                value.observed_utilized(),
-                pending,
-            ),
+            CommitmentUtilizationOutcome::Complete(super::CommitmentUtilization {
+                committed,
+                utilized,
+                unused,
+                ..
+            }) => self.record_complete(committed, utilized, unused, pending),
+            CommitmentUtilizationOutcome::Partial(super::PartialCommitmentUtilization {
+                observed_committed,
+                observed_utilized,
+                ..
+            }) => self.record_partial(observed_committed, observed_utilized, pending),
             CommitmentUtilizationOutcome::Unknown(reason) => {
                 self.record_unknown(*reason, charge, pending)
             }
         }
     }
 
-    fn record_complete(
+    fn record_complete<M: core::borrow::Borrow<Money>>(
         &mut self,
-        committed: Money,
-        utilized: Money,
-        unused: Money,
+        committed: M,
+        utilized: M,
+        unused: M,
         pending: &mut PendingSignedTotals,
     ) -> Result<(), CommitmentUtilizationSummaryError> {
         increment(&mut self.complete_count)?;
-        push_signed(&mut pending.complete_committed, &committed)?;
-        push_signed(&mut pending.complete_utilized, &utilized)?;
-        push_signed(&mut pending.complete_unused, &unused)
+        push_signed(&mut pending.complete_committed, committed.borrow())?;
+        push_signed(&mut pending.complete_utilized, utilized.borrow())?;
+        push_signed(&mut pending.complete_unused, unused.borrow())
     }
 
-    fn record_partial(
+    fn record_partial<M: core::borrow::Borrow<Money>>(
         &mut self,
-        observed_committed: Money,
-        observed_utilized: Money,
+        observed_committed: M,
+        observed_utilized: M,
         pending: &mut PendingSignedTotals,
     ) -> Result<(), CommitmentUtilizationSummaryError> {
         increment(&mut self.partial_count)?;
-        push_signed(&mut pending.partial_observed_committed, &observed_committed)?;
-        push_signed(&mut pending.partial_observed_utilized, &observed_utilized)
+        push_signed(
+            &mut pending.partial_observed_committed,
+            observed_committed.borrow(),
+        )?;
+        push_signed(
+            &mut pending.partial_observed_utilized,
+            observed_utilized.borrow(),
+        )
     }
 
     fn finish_utilization(

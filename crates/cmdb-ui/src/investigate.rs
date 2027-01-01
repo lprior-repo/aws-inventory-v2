@@ -183,6 +183,16 @@ impl InvestigationPanel {
         self.view.redraw(cx);
     }
 
+    fn set_loaded_state(&mut self, has_value: bool) {
+        if has_value {
+            self.state = PanelState::Ready;
+            self.expanded.insert(String::from("$"));
+            self.selected_path = String::from("$");
+        } else {
+            self.state = PanelState::Oversized;
+        }
+    }
+
     pub fn poll(&mut self, cx: &mut Cx) {
         let Some(reader) = &self.reader else { return };
         let (events, stopped) = reader.drain();
@@ -199,13 +209,7 @@ impl InvestigationPanel {
                     self.record = None;
                 }
                 ReaderEvent::Loaded { record, .. } => {
-                    if record.value.is_some() {
-                        self.state = PanelState::Ready;
-                        self.expanded.insert("$".to_owned());
-                        self.selected_path = "$".to_owned();
-                    } else {
-                        self.state = PanelState::Oversized;
-                    }
+                    self.set_loaded_state(record.value.is_some());
                     let status = match (self.state, record.fields.unavailable_reason()) {
                         (PanelState::Ready, None) => "Record ready",
                         (PanelState::Ready, Some(_)) => "Record ready · field IDs only",
@@ -673,7 +677,7 @@ impl InvestigationPanel {
         }
     }
 
-    fn handle_action_events(&mut self, cx: &mut Cx, actions: &Actions) {
+    fn handle_search_actions(&mut self, cx: &mut Cx, actions: &Actions) {
         if let Some(text) = self
             .view
             .text_input(cx, ids!(record_search))
@@ -693,6 +697,10 @@ impl InvestigationPanel {
             self.sync_labels(cx);
             self.view.redraw(cx);
         }
+    }
+
+    fn handle_action_events(&mut self, cx: &mut Cx, actions: &Actions) {
+        self.handle_search_actions(cx, actions);
         if self.view.button(cx, ids!(copy_value)).clicked(actions) {
             let (message, role) = if self.copy_selected_value(cx) {
                 ("Field copied", StatusRole::Success)
@@ -775,10 +783,9 @@ impl InvestigationPanel {
                 self.pressed = Some(index);
             }
             if let Some(up) = head.finger_up(actions) {
-                if up.is_over && up.device.is_primary_hit() && self.pressed == Some(index) {
-                    clicked = Some((index, false));
-                }
+                let hit = up.is_over && up.device.is_primary_hit() && self.pressed == Some(index);
                 self.pressed = None;
+                clicked = hit.then_some((index, false)).or(clicked);
             }
         }
         let Some((index, toggle)) = clicked else {
@@ -802,22 +809,26 @@ impl InvestigationPanel {
         self.view.redraw(cx);
     }
 
+    fn draw_empty_tree(&mut self, cx: &mut Cx2d, list: &mut PortalList) {
+        list.set_item_range(cx, 0, 1);
+        while let Some(item_id) = list.next_visible_item(cx) {
+            if item_id != 0 {
+                continue;
+            }
+            let item = list.item(cx, item_id, id!(Empty));
+            let message = if self.state == PanelState::Ready && !self.search.is_empty() {
+                "No fields match this search."
+            } else {
+                state_message(self.state, &self.error)
+            };
+            item.label(cx, ids!(empty_tree)).set_text(cx, message);
+            item.draw_all_unscoped(cx);
+        }
+    }
+
     fn draw_rows(&mut self, cx: &mut Cx2d, list: &mut PortalList) {
         if self.rows.is_empty() {
-            list.set_item_range(cx, 0, 1);
-            while let Some(item_id) = list.next_visible_item(cx) {
-                if item_id != 0 {
-                    continue;
-                }
-                let item = list.item(cx, item_id, id!(Empty));
-                let message = if self.state == PanelState::Ready && !self.search.is_empty() {
-                    "No fields match this search."
-                } else {
-                    state_message(self.state, &self.error)
-                };
-                item.label(cx, ids!(empty_tree)).set_text(cx, message);
-                item.draw_all_unscoped(cx);
-            }
+            self.draw_empty_tree(cx, list);
             return;
         }
         list.set_item_range(cx, 0, self.rows.len());
@@ -830,7 +841,7 @@ impl InvestigationPanel {
             let hovered = self.hover == Some(index) || self.pressed == Some(index);
             let paint = row_paint(row, row.direct_search_hit, selected, hovered);
             if !existed || self.painted.get(index).copied().flatten() != Some(paint) {
-                apply_row_paint(cx, &item, row.kind, paint);
+                apply_row_paint(cx, &item, row.kind, &paint);
                 remember_slot(&mut self.painted, index, paint);
             }
             item.label(cx, ids!(node_label)).set_text(cx, &row.label);
@@ -898,7 +909,7 @@ pub fn remember_slot<T: Copy>(slots: &mut Vec<Option<T>>, index: usize, value: T
     }
 }
 
-fn apply_row_paint(cx: &mut Cx, item: &WidgetRef, kind: &str, paint: RowPaint) {
+fn apply_row_paint(cx: &mut Cx, item: &WidgetRef, kind: &str, paint: &RowPaint) {
     let open = paint.open;
     let leaf = paint.leaf;
     let mut expand = item.button(cx, ids!(expand));

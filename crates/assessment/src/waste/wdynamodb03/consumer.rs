@@ -39,13 +39,13 @@ impl DynamoDbBinding {
             && live_consumer::binding_matches_identity(
                 &self.resource,
                 &self.source,
-                self.stable_id,
+                &self.stable_id,
                 finding,
             )
     }
 
     fn matches_observation(&self, finding: &FindingView<'_>) -> bool {
-        live_consumer::binding_matches_observation(self.evidence_reference, self.period, finding)
+        live_consumer::binding_matches_observation(&self.evidence_reference, self.period, finding)
     }
 }
 
@@ -356,7 +356,7 @@ where
     let Some(validated) = live_consumer::validated_savings(
         live_consumer::verified_result(
             view,
-            recommendation.finding,
+            &recommendation.finding,
             assessment.items(),
             |result| {
                 (result.check == recommendation.check

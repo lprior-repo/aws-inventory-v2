@@ -74,7 +74,7 @@ pub(in crate::catalog::views) fn validate<'a>(
         .list(CatalogKey::Operations)?
         .iter()?
         .try_for_each(|item| {
-            let operation = Operation::new(map_value(item?)?, shape_count);
+            let operation = Operation::new(map_value(&item?)?, shape_count);
             visit(operation.validate()?, operation);
             Ok::<_, CatalogError>(())
         })?;

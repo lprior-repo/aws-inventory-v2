@@ -373,14 +373,6 @@ fn error_assessment(request: &Request, decision: &Decision) -> Assessment {
     }
 }
 
-fn unknown(request: Request, reason: UnknownReason) -> Assessment {
-    error_assessment(&request, &Decision::Unknown(reason))
-}
-
-fn no_match(request: Request, reason: NoMatchReason) -> Assessment {
-    error_assessment(&request, &Decision::NoMatch(reason))
-}
-
 fn remediation_for(validated: &Validated) -> Remediation {
     match validated.request.evidence.protection {
         Protection::None => policy(validated.request.check).remediation,
@@ -408,9 +400,8 @@ fn unpriced(validated: &Validated, reason: UnpricedReason) -> Assessment {
     assessed(validated, &Decision::Unpriced(reason))
 }
 
-#[allow(clippy::result_large_err)]
-fn admitted_quantity(request: Request, signal: Signal) -> Result<Option<i128>, Assessment> {
-    match signal {
+fn admitted_quantity(signal: &Signal) -> Result<Option<i128>, Decision> {
+    match *signal {
         Signal::TargetGroup {
             listeners,
             rules,
@@ -419,17 +410,17 @@ fn admitted_quantity(request: Request, signal: Signal) -> Result<Option<i128>, A
             let (Some(present_listeners), Some(present_rules), Some(present_asgs)) =
                 (listeners, rules, asgs)
             else {
-                return Err(unknown(request, UnknownReason::MissingSignal));
+                return Err(Decision::Unknown(UnknownReason::MissingSignal));
             };
             if !present_listeners.complete || !present_rules.complete || !present_asgs.complete {
-                return Err(unknown(request, UnknownReason::IncompleteReferenceClosure));
+                return Err(Decision::Unknown(UnknownReason::IncompleteReferenceClosure));
             }
             if !target_group_unreferenced(
                 present_listeners.count,
                 present_rules.count,
                 present_asgs.count,
             ) {
-                return Err(no_match(request, NoMatchReason::ActiveCounterexample));
+                return Err(Decision::NoMatch(NoMatchReason::ActiveCounterexample));
             }
             Ok(None)
         }
@@ -445,51 +436,50 @@ fn admitted_quantity(request: Request, signal: Signal) -> Result<Option<i128>, A
                 attached_targets,
                 availability_reserve_units,
             ) else {
-                return Err(unknown(request, UnknownReason::MissingSignal));
+                return Err(Decision::Unknown(UnknownReason::MissingSignal));
             };
             if units == 0 || !reserved_quantity_within(hours, i128::from(units)) {
-                return Err(unknown(request, UnknownReason::InvalidQuantity));
+                return Err(Decision::Unknown(UnknownReason::InvalidQuantity));
             }
             if !reserved_units_agree(units, hours) {
-                return Err(unknown(request, UnknownReason::ConflictingEvidence));
+                return Err(Decision::Unknown(UnknownReason::ConflictingEvidence));
             }
             if availability_fully_reserved(units, availability) {
-                return Err(no_match(request, NoMatchReason::NotEligible));
+                return Err(Decision::NoMatch(NoMatchReason::NotEligible));
             }
             if availability_partially_reserved(units, availability) {
-                return Err(unknown(request, UnknownReason::ConflictingEvidence));
+                return Err(Decision::Unknown(UnknownReason::ConflictingEvidence));
             }
             if !load_balancer_unattached(attached) {
-                return Err(no_match(request, NoMatchReason::ActiveCounterexample));
+                return Err(Decision::NoMatch(NoMatchReason::ActiveCounterexample));
             }
             Ok(Some(hours))
         }
     }
 }
 
-#[allow(clippy::result_large_err)]
-fn validate(request: Request) -> Result<Validated, Assessment> {
+fn validate(request: Request) -> Result<Validated, Decision> {
     let evidence = request.evidence;
     let Some(subject) = evidence.subject else {
-        return Err(unknown(request, UnknownReason::MissingSubject));
+        return Err(Decision::Unknown(UnknownReason::MissingSubject));
     };
     let Some(interval) = evidence.interval else {
-        return Err(unknown(request, UnknownReason::MissingInterval));
+        return Err(Decision::Unknown(UnknownReason::MissingInterval));
     };
     let Some(source) = evidence.source else {
-        return Err(unknown(request, UnknownReason::MissingSource));
+        return Err(Decision::Unknown(UnknownReason::MissingSource));
     };
     let Some(unit) = evidence.unit else {
-        return Err(unknown(request, UnknownReason::MissingUnit));
+        return Err(Decision::Unknown(UnknownReason::MissingUnit));
     };
     let Some(provenance) = evidence.provenance else {
-        return Err(unknown(request, UnknownReason::MissingProvenance));
+        return Err(Decision::Unknown(UnknownReason::MissingProvenance));
     };
     let Some(dependency) = evidence.dependency_scope else {
-        return Err(unknown(request, UnknownReason::MissingDependencyScope));
+        return Err(Decision::Unknown(UnknownReason::MissingDependencyScope));
     };
     let Some(signal) = evidence.signal else {
-        return Err(unknown(request, UnknownReason::MissingSignal));
+        return Err(Decision::Unknown(UnknownReason::MissingSignal));
     };
     let policy = policy(request.check);
     if !inputs_admitted(
@@ -498,22 +488,22 @@ fn validate(request: Request) -> Result<Validated, Assessment> {
         unit == policy.unit,
         signal.kind() == policy.kind,
     ) {
-        return Err(no_match(request, NoMatchReason::NotEligible));
+        return Err(Decision::NoMatch(NoMatchReason::NotEligible));
     }
     if !evidence_provenance_valid(provenance) {
-        return Err(unknown(request, UnknownReason::UnverifiedProvenance));
+        return Err(Decision::Unknown(UnknownReason::UnverifiedProvenance));
     }
     if !dependency.complete {
-        return Err(unknown(request, UnknownReason::IncompleteDependencyScope));
+        return Err(Decision::Unknown(UnknownReason::IncompleteDependencyScope));
     }
     if !scope_matches(dependency.complete, dependency.scope, subject.scope) {
-        return Err(unknown(request, UnknownReason::DependencyScopeMismatch));
+        return Err(Decision::Unknown(UnknownReason::DependencyScopeMismatch));
     }
     if !interval.complete {
-        return Err(unknown(request, UnknownReason::IncompleteInterval));
+        return Err(Decision::Unknown(UnknownReason::IncompleteInterval));
     }
     if interval.start_ms >= interval.end_ms {
-        return Err(unknown(request, UnknownReason::InvalidInterval));
+        return Err(Decision::Unknown(UnknownReason::InvalidInterval));
     }
     if !interval_matches(
         interval.complete,
@@ -521,9 +511,9 @@ fn validate(request: Request) -> Result<Validated, Assessment> {
         interval.end_ms,
         policy.lookback_ms,
     ) {
-        return Err(unknown(request, UnknownReason::IntervalMismatch));
+        return Err(Decision::Unknown(UnknownReason::IntervalMismatch));
     }
-    let quantity = admitted_quantity(request, signal)?;
+    let quantity = admitted_quantity(&signal)?;
     Ok(Validated {
         request,
         subject,
@@ -594,9 +584,9 @@ fn evaluate_at(
             {
                 decide(&validated, &quote)
             }
-            _ => unknown(request, UnknownReason::StaleInterval),
+            _ => error_assessment(&request, &Decision::Unknown(UnknownReason::StaleInterval)),
         },
-        Err(assessment) => assessment,
+        Err(decision) => error_assessment(&request, &decision),
     }
 }
 
@@ -622,11 +612,6 @@ pub enum BatchError {
 }
 
 #[cfg(not(inventory_verus))]
-#[allow(
-    clippy::result_large_err,
-    clippy::indexing_slicing,
-    clippy::arithmetic_side_effects
-)]
 pub fn consume_batch(
     requests: &[Request],
     prices: &[Result<ProductionPrice, UnpricedReason>],
@@ -642,25 +627,15 @@ pub fn consume_batch(
         rows.push(consume(*request, *price));
     }
     rows.sort_by_key(|row| (row.id, subject_key(row.subject)));
-    let mut write = 0;
-    for read in 0..rows.len() {
-        let current = rows[read];
-        if write > 0 {
-            let previous = rows[write - 1];
-            if previous.id == current.id && previous.subject == current.subject {
-                if previous != current {
-                    return Err(BatchError::ConflictingEvidence {
-                        check: current.id,
-                        subject: current.subject,
-                    });
-                }
-                continue;
-            }
+    for (previous, current) in rows.iter().zip(rows.iter().skip(1)) {
+        if previous.id == current.id && previous.subject == current.subject && previous != current {
+            return Err(BatchError::ConflictingEvidence {
+                check: current.id,
+                subject: current.subject,
+            });
         }
-        rows[write] = current;
-        write += 1;
     }
-    rows.truncate(write);
+    rows.dedup();
     Ok(rows)
 }
 

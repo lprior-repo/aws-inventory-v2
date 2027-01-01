@@ -43,7 +43,7 @@ pub enum ProjectionError {
     Projection(#[from] SavingsProjectionError),
 }
 
-fn same_finding(candidate: FindingView<'_>, requested: FindingView<'_>) -> bool {
+fn same_finding(candidate: &FindingView<'_>, requested: &FindingView<'_>) -> bool {
     crate::waste::priced_consumer::same_finding(candidate, requested)
         && candidate.finding().period() == requested.finding().period()
         && candidate
@@ -74,46 +74,21 @@ impl<'view> CurrentFindings<'view> {
         Ok(Self(by_id))
     }
 
-    fn ordinal(&self, requested: FindingView<'_>) -> Option<u32> {
+    fn ordinal(&self, requested: &FindingView<'_>) -> Option<u32> {
         let (ordinal, _) = self
             .0
             .get(requested.stable_id().as_bytes())?
             .iter()
-            .find(|(_, candidate)| same_finding(*candidate, requested))?;
+            .find(|(_, candidate)| same_finding(candidate, requested))?;
         u32::try_from(*ordinal).ok()
     }
 }
 
-fn validated_amount(
-    check: CheckId,
-    current: &CurrentFindings<'_>,
-    safe_report: &ShareSafeReport<'_>,
-    finding: FindingView<'_>,
-    evidence: EndpointEvidence,
-    quote: RateQuote,
-) -> Result<String, ProjectionError> {
-    let ordinal = current
-        .ordinal(finding)
-        .ok_or(ProjectionError::NotCurrentFinding)?;
-    if finding.finding().rule_id() != check.finding_rule_id() {
-        return Err(ProjectionError::FindingRuleMismatch);
-    }
-    if finding.resource().kind.as_str() != ELIGIBLE_KIND {
-        return Err(ProjectionError::ResourceKindMismatch);
-    }
-    let evidence_reference = *finding
-        .finding()
-        .selected_provenance()
-        .evidence_reference()
-        .as_bytes();
-    if evidence.deployed_digest != Some(*finding.resource().digest().as_bytes())
-        || evidence.period != Some(finding.finding().period())
-        || evidence.evidence_reference != Some(evidence_reference)
-        || evidence.finding_id != Some(*finding.stable_id().as_bytes())
-        || evidence.kind != finding.resource().kind.as_str()
-    {
-        return Err(ProjectionError::EvidenceBindingMismatch);
-    }
+fn validate_quote(
+    row: &SavingsBatchRow<'_>,
+    evidence_reference: &[u8; 32],
+) -> Result<(), ProjectionError> {
+    let (check, finding, evidence, quote) = row;
     let subject_scope =
         pricing_scope_digest(finding.resource().region.as_str(), ELIGIBLE_SERVICE_CODE);
     if quote.pricing_scope != Some(subject_scope) {
@@ -138,7 +113,7 @@ fn validated_amount(
     let expected = super::decision::QuoteBinding::new(
         *finding.resource().digest().as_bytes(),
         *finding.stable_id().as_bytes(),
-        evidence_reference,
+        *evidence_reference,
         finding.finding().period(),
         evidence
             .instance_type_digest
@@ -150,7 +125,39 @@ fn validated_amount(
     if expected_binding != expected {
         return Err(ProjectionError::QuoteBindingMismatch);
     }
-    let classification = classify(check, &evidence, quote);
+    Ok(())
+}
+
+fn validated_amount(
+    current: &CurrentFindings<'_>,
+    safe_report: &ShareSafeReport<'_>,
+    row: &SavingsBatchRow<'_>,
+) -> Result<String, ProjectionError> {
+    let (check, finding, evidence, quote) = row;
+    let ordinal = current
+        .ordinal(finding)
+        .ok_or(ProjectionError::NotCurrentFinding)?;
+    if finding.finding().rule_id() != check.finding_rule_id() {
+        return Err(ProjectionError::FindingRuleMismatch);
+    }
+    if finding.resource().kind.as_str() != ELIGIBLE_KIND {
+        return Err(ProjectionError::ResourceKindMismatch);
+    }
+    let evidence_reference = *finding
+        .finding()
+        .selected_provenance()
+        .evidence_reference()
+        .as_bytes();
+    if evidence.deployed_digest != Some(*finding.resource().digest().as_bytes())
+        || evidence.period != Some(finding.finding().period())
+        || evidence.evidence_reference != Some(evidence_reference)
+        || evidence.finding_id != Some(*finding.stable_id().as_bytes())
+        || evidence.kind != finding.resource().kind.as_str()
+    {
+        return Err(ProjectionError::EvidenceBindingMismatch);
+    }
+    validate_quote(row, &evidence_reference)?;
+    let classification = classify(*check, evidence, *quote);
     let Classification::Priced {
         monthly_savings_micros,
     } = classification
@@ -184,11 +191,12 @@ fn validate_rows<'data>(
     seen.try_reserve(rows.len())
         .map_err(|_| ProjectionError::AmountNotRepresentable)?;
     let current = CurrentFindings::of(view)?;
-    for (check, finding, evidence, quote) in rows {
+    for row in rows {
+        let finding = &row.1;
         if !seen.insert(*finding.resource().digest().as_bytes()) {
             return Err(ProjectionError::DuplicateBinding);
         }
-        let amount = validated_amount(*check, &current, safe_report, *finding, *evidence, *quote)?;
+        let amount = validated_amount(&current, safe_report, row)?;
         validated.push((*finding, amount));
     }
     Ok(())

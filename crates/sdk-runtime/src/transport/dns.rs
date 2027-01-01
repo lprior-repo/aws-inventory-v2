@@ -26,6 +26,16 @@ struct SharedError {
     raw_os_error: Option<i32>,
 }
 
+impl SharedError {
+    fn semaphore(error: tokio::sync::AcquireError) -> Self {
+        SharedError {
+            kind: io::ErrorKind::Other,
+            message: error.to_string(),
+            raw_os_error: None,
+        }
+    }
+}
+
 type SharedResult = Result<Arc<[SocketAddr]>, SharedError>;
 
 struct Flight {
@@ -44,9 +54,26 @@ impl Drop for Flight {
         let Some(flights) = self.flights.upgrade() else {
             return;
         };
-        let mut inner_flights = flights
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        self.remove_from(&flights);
+    }
+}
+
+impl Flight {
+    fn new(name: Name, flights: Weak<Mutex<HashMap<Name, Weak<Flight>>>>) -> Arc<Self> {
+        Arc::new(Self {
+            result: OnceCell::new(),
+            recovery_at: std::sync::OnceLock::new(),
+            elapsed: std::sync::OnceLock::new(),
+            flights,
+            name,
+        })
+    }
+
+    fn remove_from(&self, flights: &Mutex<HashMap<Name, Weak<Flight>>>) {
+        let mut inner_flights = match flights.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
         if inner_flights
             .get(&self.name)
             .is_some_and(|current| std::ptr::eq(current.as_ptr(), self))
@@ -117,14 +144,32 @@ impl<R> SharedResolver<R> {
         tokio::spawn(async move {
             futures_util::stream::iter(names)
                 .for_each_concurrent(PREFETCH_IN_FLIGHT, move |name| {
-                    let mut resolver_copy = resolver.clone();
-                    async move {
-                        report_prefetch(resolver_copy.call(name).await);
-                    }
+                    prefetch_one(resolver.clone(), name)
                 })
                 .await;
         })
     }
+}
+
+async fn prefetch_one(
+    mut resolver: impl Service<Name, Response = SharedAddrs, Error = io::Error>,
+    name: Name,
+) {
+    report_prefetch(resolver.call(name).await);
+}
+
+fn localhost_addrs() -> Arc<[SocketAddr]> {
+    let addrs: Arc<[SocketAddr]> = Arc::new([
+        SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 0)),
+        SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, 0)),
+    ]);
+    addrs
+}
+
+async fn cached_addrs(addrs: Arc<[SocketAddr]>) -> io::Result<SharedAddrs> {
+    super::deadline::dns_result(Duration::ZERO, true);
+    super::deadline::enter(super::deadline::Phase::Tcp);
+    Ok(SharedAddrs { addrs, index: 0 })
 }
 
 fn report_prefetch(result: io::Result<SharedAddrs>) {
@@ -161,6 +206,32 @@ where
     Ok(addrs.into_iter().collect::<Vec<_>>().into())
 }
 
+async fn confirmed_lookup<R>(resolver: &mut R, name: &Name, flight: &Flight) -> SharedResult
+where
+    R: Service<Name, Error = io::Error>,
+    R::Response: IntoIterator<Item = SocketAddr>,
+{
+    super::deadline::enter(super::deadline::Phase::Dns);
+    let started = Instant::now();
+    let resolved = lookup(resolver, name).await;
+    let inner_resolved = match resolved {
+        Err(error) if crate::error::is_name_resolution_error(&error) => {
+            super::deadline::before_confirmation(name.as_str(), &flight.recovery_at).await;
+            lookup(resolver, name).await
+        }
+        result => result,
+    };
+    let result = inner_resolved.map_err(|error| SharedError {
+        kind: error.kind(),
+        message: error.to_string(),
+        raw_os_error: error.raw_os_error(),
+    });
+    let elapsed = Instant::now().saturating_duration_since(started);
+    flight.elapsed.get_or_init(|| elapsed);
+
+    result
+}
+
 impl<R> Service<Name> for SharedResolver<R>
 where
     R: Service<Name, Error = io::Error> + Clone + Send + 'static,
@@ -180,15 +251,8 @@ where
 
     fn call(&mut self, name: Name) -> Self::Future {
         if name.as_str().ends_with(".localhost") {
-            let addrs: Arc<[SocketAddr]> = Arc::new([
-                SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 0)),
-                SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, 0)),
-            ]);
-            return Box::pin(async move {
-                super::deadline::dns_result(Duration::ZERO, true);
-                super::deadline::enter(super::deadline::Phase::Tcp);
-                Ok(SharedAddrs { addrs, index: 0 })
-            });
+            let addrs = localhost_addrs();
+            return Box::pin(cached_addrs(addrs));
         }
         let flight = {
             let cache = self
@@ -200,11 +264,7 @@ where
             {
                 let addrs = Arc::clone(&entry.addrs);
                 drop(cache);
-                return Box::pin(async move {
-                    super::deadline::dns_result(Duration::ZERO, true);
-                    super::deadline::enter(super::deadline::Phase::Tcp);
-                    Ok(SharedAddrs { addrs, index: 0 })
-                });
+                return Box::pin(cached_addrs(addrs));
             }
             let mut flights = self
                 .flights
@@ -214,13 +274,7 @@ where
             if let Some(flight) = flights.get(&name).and_then(Weak::upgrade) {
                 flight
             } else {
-                let flight = Arc::new(Flight {
-                    result: OnceCell::new(),
-                    recovery_at: std::sync::OnceLock::new(),
-                    elapsed: std::sync::OnceLock::new(),
-                    flights: Arc::downgrade(&self.flights),
-                    name: name.clone(),
-                });
+                let flight = Flight::new(name.clone(), Arc::downgrade(&self.flights));
                 flights.insert(name.clone(), Arc::downgrade(&flight));
                 flight
             }
@@ -230,54 +284,18 @@ where
         let cache = Arc::clone(&self.cache);
         let lookups = Arc::clone(&self.lookups);
         let timed_flight = Arc::clone(&flight);
-
+        let initialize = move || async move {
+            let _permit = lookups.acquire().await.map_err(SharedError::semaphore)?;
+            let mut resolver = inner;
+            let result = confirmed_lookup(&mut resolver, &name, &timed_flight).await;
+            if let Ok(addrs) = &result {
+                cache_success(&cache, name, Arc::clone(addrs));
+            }
+            timed_flight.remove_from(&flights);
+            result
+        };
         Box::pin(async move {
-            let recovery_at = &flight.recovery_at;
-            let result = flight
-                .result
-                .get_or_init(|| async move {
-                    let _permit = lookups.acquire().await.map_err(|error| SharedError {
-                        kind: io::ErrorKind::Other,
-                        message: error.to_string(),
-                        raw_os_error: None,
-                    })?;
-                    super::deadline::enter(super::deadline::Phase::Dns);
-                    let started = Instant::now();
-                    let mut resolver = inner;
-                    let resolved = lookup(&mut resolver, &name).await;
-                    let inner_resolved = match resolved {
-                        Err(error) if crate::error::is_name_resolution_error(&error) => {
-                            super::deadline::before_confirmation(name.as_str(), recovery_at).await;
-                            lookup(&mut resolver, &name).await
-                        }
-                        result => result,
-                    };
-                    let result = inner_resolved.map_err(|error| SharedError {
-                        kind: error.kind(),
-                        message: error.to_string(),
-                        raw_os_error: error.raw_os_error(),
-                    });
-                    let elapsed = Instant::now().saturating_duration_since(started);
-                    timed_flight.elapsed.get_or_init(|| elapsed);
-
-                    if let Ok(addrs) = &result {
-                        cache_success(&cache, name, Arc::clone(addrs));
-                    }
-                    let mut inner_flights = flights
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
-                    if inner_flights
-                        .get(&timed_flight.name)
-                        .is_some_and(|current| {
-                            std::ptr::eq(current.as_ptr(), Arc::as_ptr(&timed_flight))
-                        })
-                    {
-                        inner_flights.remove(&timed_flight.name);
-                    }
-                    result
-                })
-                .await;
-
+            let result = flight.result.get_or_init(initialize).await;
             let elapsed = flight.elapsed.get().copied().unwrap_or(Duration::ZERO);
             super::deadline::dns_result(elapsed, false);
             super::deadline::enter(super::deadline::Phase::Tcp);

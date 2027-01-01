@@ -1758,7 +1758,7 @@ where
         .try_reserve_exact(candidates.len())
         .map_err(|_| CloudWatchSavingsError::Allocation)?;
     for candidate in candidates {
-        if !crate::waste::priced_consumer::is_current_finding(view, candidate.finding) {
+        if !crate::waste::priced_consumer::is_current_finding(view, &candidate.finding) {
             continue;
         }
         let key = (

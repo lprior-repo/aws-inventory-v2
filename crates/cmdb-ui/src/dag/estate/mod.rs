@@ -278,23 +278,18 @@ impl EstateMap {
         {
             cached.refresh_recent(crate::age::now_ms());
             cached
-        } else {
-            let display;
-            let input = if (all && !estate.records.is_empty()) || sample {
-                let mut view = Estate {
-                    nodes: std::sync::Arc::clone(&estate.nodes),
-                    edges: estate.edges.clone(),
-                    ..Estate::default()
-                };
-                if sample {
-                    view.nodes = std::sync::Arc::new(sample_rows(estate));
-                }
-                display = view;
-                &display
-            } else {
-                estate
+        } else if (all && !estate.records.is_empty()) || sample {
+            let mut view = Estate {
+                nodes: std::sync::Arc::clone(&estate.nodes),
+                edges: estate.edges.clone(),
+                ..Estate::default()
             };
-            EstateModel::build_with_fingerprint(input, converted_fingerprint)
+            if sample {
+                view.nodes = std::sync::Arc::new(sample_rows(estate));
+            }
+            EstateModel::build_with_fingerprint(&view, converted_fingerprint)
+        } else {
+            EstateModel::build_with_fingerprint(estate, converted_fingerprint)
         };
         let old = std::mem::replace(&mut self.model, replacement);
         if (all && old.fingerprint() == (converted_fingerprint ^ (1_u64 << 63)))
@@ -456,7 +451,7 @@ impl EstateMap {
         ViewTransform::zoom_floor(self.map_rect, layout.width(), layout.height())
     }
 
-    fn bounded(&self, view: ViewTransform) -> ViewTransform {
+    fn bounded(&self, view: &ViewTransform) -> ViewTransform {
         let layout = self.model.layout();
         view.kept_in_view(self.map_rect, layout.width(), layout.height(), PAN_KEEP)
     }
@@ -470,7 +465,7 @@ impl EstateMap {
         let moving = self.camera.is_active();
         if moving {
             let stepped = self.camera.step(self.view, self.map_rect, dt);
-            self.view = self.bounded(stepped);
+            self.view = self.bounded(&stepped);
             self.hover_at_pointer();
         }
         self.selection_age = self
@@ -603,10 +598,6 @@ impl EstateMap {
     fn is_lit(&self, node: usize) -> bool {
         self.lit.get(node).copied().unwrap_or(false)
     }
-
-    const fn split(&mut self, rect: Rect) {
-        self.map_rect = rect;
-    }
 }
 
 pub(super) fn relight(
@@ -637,7 +628,7 @@ impl Widget for EstateMap {
             return DrawStep::done();
         }
         let previous = self.map_rect;
-        self.split(self.rect);
+        self.map_rect = self.rect;
         let resized = previous.size != self.map_rect.size && previous.size.x > 1.0;
         let refit = self.needs_fit || (resized && self.at_home);
         if refit {
@@ -647,7 +638,7 @@ impl Widget for EstateMap {
             self.at_home = true;
         } else if resized {
             self.camera.stop();
-            self.view = self.bounded(self.view.resized(previous, self.map_rect));
+            self.view = self.bounded(&self.view.resized(previous, self.map_rect));
         }
         if refit || resized {
             self.hover_at_pointer();

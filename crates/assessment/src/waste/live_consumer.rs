@@ -98,7 +98,7 @@ pub(super) fn unique_current_finding<'data>(
 
 pub(super) fn verified_result<'a, 'data, T>(
     view: &AssessmentView<'data>,
-    finding: FindingView<'data>,
+    finding: &FindingView<'data>,
     items: &'a [T],
     matching_source: impl Fn(&T) -> Option<&[u8]>,
     resolve: impl FnOnce(&AssessmentView<'data>, &T) -> Option<FindingView<'data>>,
@@ -106,24 +106,24 @@ pub(super) fn verified_result<'a, 'data, T>(
     let Some(section) = view
         .sections()
         .iter()
-        .find(|s| s.findings().contains(&finding))
+        .find(|s| s.findings().contains(finding))
     else {
         return Ok(None);
     };
-    if is_historical(view, &finding)
-        || !source_link_matches(section, &finding, finding.finding().evidence_source())
+    if is_historical(view, finding)
+        || !source_link_matches(section, finding, finding.finding().evidence_source())
     {
         return Ok(None);
     }
     let mut results = items.iter().filter(|item| {
-        matching_source(item).is_some_and(|source| source_link_matches(section, &finding, source))
+        matching_source(item).is_some_and(|source| source_link_matches(section, finding, source))
     });
     let result = results.next().ok_or(SavingsInputError::InvalidAmount)?;
     if results.next().is_some() {
         return Err(SavingsInputError::InvalidAmount);
     }
     let expected = resolve(view, result).ok_or(SavingsInputError::InvalidAmount)?;
-    if finding != expected {
+    if finding != &expected {
         return Err(SavingsInputError::InvalidAmount);
     }
     Ok(Some((result, expected)))
@@ -162,21 +162,21 @@ impl<Reason> SavingsOutcome<Reason> {
 pub(crate) fn binding_matches_identity(
     resource: &ResourceKey,
     source: &str,
-    stable_id: StableId,
+    stable_id: &StableId,
     finding: &FindingView<'_>,
 ) -> bool {
     resource == finding.resource()
         && resource.id.as_str().as_bytes() == finding.finding().subject_key()
         && source.as_bytes() == finding.finding().evidence_source()
-        && stable_id == finding.stable_id()
+        && stable_id == &finding.stable_id()
 }
 
 pub(crate) fn binding_matches_observation(
-    evidence_reference: EvidenceReference,
+    evidence_reference: &EvidenceReference,
     period: u64,
     finding: &FindingView<'_>,
 ) -> bool {
-    evidence_reference == finding.finding().selected_provenance().evidence_reference()
+    evidence_reference == &finding.finding().selected_provenance().evidence_reference()
         && period == finding.finding().period()
 }
 
@@ -257,7 +257,7 @@ macro_rules! impl_savings_input {
             let Some(validated) = live_consumer::validated_savings(
                 live_consumer::verified_result(
                     view,
-                    recommendation.finding,
+                    &recommendation.finding,
                     assessment.items(),
                     |result| {
                         (result.check == recommendation.check
@@ -443,14 +443,14 @@ macro_rules! impl_binding_matches {
                 $crate::waste::live_consumer::binding_matches_identity(
                     &self.resource,
                     &self.source,
-                    self.stable_id,
+                    &self.stable_id,
                     finding,
                 )
             }
 
             fn matches_observation(&self, finding: &FindingView<'_>) -> bool {
                 $crate::waste::live_consumer::binding_matches_observation(
-                    self.evidence_reference,
+                    &self.evidence_reference,
                     self.period,
                     finding,
                 )

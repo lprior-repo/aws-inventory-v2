@@ -7,6 +7,7 @@ use inventory_core::{
     catalog::{Service, Shape, Target},
     record::FieldId,
 };
+use std::borrow::Borrow;
 pub(super) use validation::validate_reviewed_paths;
 pub(super) use validation_context::ValidationContext;
 
@@ -17,8 +18,8 @@ pub(super) fn map_path_error<T>(
     result.map_err(|error| error.with_path_context(|_| RuntimeCatalogCompileError::path(path)))
 }
 
-pub(super) fn resolve(
-    service: Service<'_>,
+pub(super) fn resolve<'a>(
+    service: impl Borrow<Service<'a>>,
     target: Target,
     path: &str,
 ) -> Result<(Vec<FieldId>, Target), RuntimeCatalogCompileError> {
@@ -26,7 +27,7 @@ pub(super) fn resolve(
     if segments.iter().any(|part| part.is_empty()) {
         return Err(RuntimeCatalogCompileError::path(path));
     }
-    resolve_segments(&service, target, path, &segments)
+    resolve_segments(service.borrow(), target, path, &segments)
         .map(|(fields, terminal)| (fields, terminal.target))
 }
 
@@ -98,16 +99,16 @@ fn optional_member(
     mut target: Target,
     segment: &str,
 ) -> Result<Option<Target>, RuntimeCatalogCompileError> {
-    if kind(*service, target)? == "list" {
-        let element = list_element(*service, target)?;
-        if kind(*service, element)? != "structure" {
+    if kind(service, target)? == "list" {
+        let element = list_element(service, target)?;
+        if kind(service, element)? != "structure" {
             return Err(RuntimeCatalogCompileError::path(
                 "optional_resolve list element is not a structure",
             ));
         }
         target = element;
     }
-    match kind(*service, target)? {
+    match kind(service, target)? {
         "string" | "enum" | "intEnum" | "boolean" | "byte" | "short" | "integer" | "long"
         | "float" | "double" | "bigInteger" | "bigDecimal" | "timestamp" | "blob" => {
             return Ok(None);
@@ -132,11 +133,11 @@ fn optional_member(
         .map_err(RuntimeCatalogCompileError::Catalog)
 }
 
-pub(super) fn list_element(
-    service: Service<'_>,
+pub(super) fn list_element<'a>(
+    service: impl Borrow<Service<'a>>,
     target: Target,
 ) -> Result<Target, RuntimeCatalogCompileError> {
-    let list = shape_for(&service, target)?;
+    let list = shape_for(service.borrow(), target)?;
     if list.kind()? != "list" {
         return Err(RuntimeCatalogCompileError::path("list_element kind"));
     }
@@ -144,19 +145,19 @@ pub(super) fn list_element(
         .ok_or_else(|| RuntimeCatalogCompileError::path("list_element element"))
 }
 
-pub(super) fn kind(
-    service: Service<'_>,
+pub(super) fn kind<'a>(
+    service: impl Borrow<Service<'a>>,
     target: Target,
 ) -> Result<&'static str, RuntimeCatalogCompileError> {
     match target {
         Target::Prelude(kind) => Ok(kind),
-        Target::Shape(_) => Ok(shape_for(&service, target)?.kind()?),
+        Target::Shape(_) => Ok(shape_for(service.borrow(), target)?.kind()?),
         _ => Err(RuntimeCatalogCompileError::path("kind target")),
     }
 }
 
-pub(super) fn string_target(
-    service: Service<'_>,
+pub(super) fn string_target<'a>(
+    service: impl Borrow<Service<'a>>,
     target: Target,
 ) -> Result<(), RuntimeCatalogCompileError> {
     let kind = match target {
@@ -188,11 +189,11 @@ fn shape_for<'a>(
 }
 
 pub(super) fn resolve_shape<'a>(
-    service: Service<'a>,
+    service: impl Borrow<Service<'a>>,
     target: Target,
     path: &str,
 ) -> Result<Shape<'a>, RuntimeCatalogCompileError> {
-    map_path_error(path, shape_for(&service, target))
+    map_path_error(path, shape_for(service.borrow(), target))
 }
 
 fn member<'a>(

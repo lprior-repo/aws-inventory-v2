@@ -44,8 +44,7 @@ impl<'a> Service<'a> {
             shapes,
             shapes_storage,
             offsets,
-            field_names,
-            field_offsets,
+            &(field_names, field_offsets),
             Shape::validate_raw,
         )?;
         let service = Self {
@@ -132,7 +131,7 @@ impl<'a> Service<'a> {
     ) -> Result<impl Iterator<Item = Result<Operation<'a>, CatalogError>>, CatalogError> {
         Ok(list(self.map, CatalogKey::Operations)?
             .iter()?
-            .map(move |value| Ok(Operation::new(map_value(value?)?, self.shape_count))))
+            .map(move |value| Ok(Operation::new(map_value(&value?)?, self.shape_count))))
     }
 
     #[must_use]
@@ -147,7 +146,7 @@ impl<'a> Service<'a> {
             .iter()?
             .map(move |value| {
                 Shape::new(
-                    map_value(value?)?,
+                    map_value(&value?)?,
                     self.shape_count,
                     self.field_names,
                     self.field_offsets,
@@ -170,7 +169,7 @@ impl<'a> Service<'a> {
             return Err(CatalogError::Reference);
         }
         Shape::new(
-            map_value(value)?,
+            map_value(&value)?,
             self.shape_count,
             self.field_names,
             self.field_offsets,
@@ -207,8 +206,7 @@ fn validate_shapes<'a>(
     shapes: ListRef<'a>,
     encoded: &'a [u8],
     offsets: &[u8],
-    field_names: &'a [u8],
-    field_offsets: &'a [u8],
+    field_registry: &(&'a [u8], &'a [u8]),
     validate: impl Fn(MapRef<'a>, usize, &'a [u8], &'a [u8]) -> Result<(), CatalogError>,
 ) -> Result<(usize, &'a [u8]), CatalogError> {
     let count = shapes.count()?;
@@ -219,7 +217,7 @@ fn validate_shapes<'a>(
         count,
         shapes.header_len()?,
         (encoded, offsets),
-        (field_names, field_offsets),
+        field_registry,
         &validate,
     )?;
     Ok((count, encoded.get(..end).ok_or(CatalogError::Reference)?))
@@ -228,7 +226,7 @@ fn scan_shapes<'a>(
     count: usize,
     header: usize,
     (encoded, offsets): (&'a [u8], &[u8]),
-    field_registry: (&'a [u8], &'a [u8]),
+    field_registry: &(&'a [u8], &'a [u8]),
     validate: &impl Fn(MapRef<'a>, usize, &'a [u8], &'a [u8]) -> Result<(), CatalogError>,
 ) -> Result<usize, CatalogError> {
     (0..count).try_fold(header, |end, index| {
@@ -250,13 +248,18 @@ fn validate_shape_item<'a>(
     encoded: &'a [u8],
     start: usize,
     count: usize,
-    field_registry: (&'a [u8], &'a [u8]),
+    field_registry: &(&'a [u8], &'a [u8]),
     validate: &impl Fn(MapRef<'a>, usize, &'a [u8], &'a [u8]) -> Result<(), CatalogError>,
 ) -> Result<usize, CatalogError> {
     let suffix = encoded.get(start..).ok_or(CatalogError::Reference)?;
     let (value, consumed) = read_one(suffix)?;
     let end = start.checked_add(consumed).ok_or(CatalogError::Overflow)?;
-    validate(map_value(value)?, count, field_registry.0, field_registry.1)?;
+    validate(
+        map_value(&value)?,
+        count,
+        field_registry.0,
+        field_registry.1,
+    )?;
     if consumed == 0 || end > encoded.len() {
         return Err(CatalogError::Reference);
     }

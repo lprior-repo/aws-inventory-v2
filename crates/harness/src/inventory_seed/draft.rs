@@ -95,7 +95,7 @@ pub fn generate(runtime: &RuntimeCatalog<'_>, service_name: &str) -> Result<Stri
                 considered = true;
                 write_step(
                     &mut text,
-                    disabled_table(inner_operation, kind.as_deref())?,
+                    disabled_table(&inner_operation, kind.as_deref())?,
                     Some(reason),
                 )?;
             }
@@ -623,7 +623,7 @@ fn identity_members(
     Ok(())
 }
 
-fn disabled_table(operation: Operation<'_>, kind: Option<&str>) -> Result<Table, SeedError> {
+fn disabled_table(operation: &Operation<'_>, kind: Option<&str>) -> Result<Table, SeedError> {
     Ok(Table::from_iter([
         (
             String::from("id"),

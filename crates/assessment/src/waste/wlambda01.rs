@@ -396,7 +396,7 @@ where
     let Some(validated) = live_consumer::validated_savings(
         live_consumer::verified_result(
             view,
-            recommendation.finding,
+            &recommendation.finding,
             assessment.items(),
             |result| {
                 (result.check == recommendation.check

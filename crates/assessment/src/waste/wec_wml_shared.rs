@@ -41,6 +41,11 @@ impl<C: Debug + PartialEq + Eq> From<EncodeError> for SavingsProjectionError<C> 
     }
 }
 
+pub(crate) struct RateRequirements {
+    quantity_hours: Option<i128>,
+    instance_type_digest: Option<[u8; 32]>,
+}
+
 pub(crate) trait ProjectionPolicy {
     type Check: Copy + PartialEq;
     type Classification: Debug + PartialEq + Eq;
@@ -74,9 +79,8 @@ pub(crate) trait ProjectionPolicy {
     fn is_bound_to(
         rate: Self::Rate,
         check: Self::Check,
-        finding: FindingView<'_>,
-        required_quantity_hours: Option<i128>,
-        instance_type_digest: Option<[u8; 32]>,
+        finding: &FindingView<'_>,
+        requirements: &RateRequirements,
     ) -> bool;
     fn instance_type_digest(evidence: Self::Evidence) -> Option<[u8; 32]>;
     fn missing_rate_binding() -> Self::Classification;
@@ -105,16 +109,10 @@ macro_rules! ec2_projection_methods {
         fn is_bound_to(
             rate: Self::Rate,
             check: Self::Check,
-            finding: $crate::evidence::view::FindingView<'_>,
-            required_quantity_hours: Option<i128>,
-            instance_type_digest: Option<[u8; 32]>,
+            finding: &$crate::evidence::view::FindingView<'_>,
+            requirements: &$crate::waste::wec_wml_shared::RateRequirements,
         ) -> bool {
-            rate.is_bound_to(
-                check,
-                finding,
-                required_quantity_hours,
-                instance_type_digest,
-            )
+            rate.is_bound_to(check, finding, requirements)
         }
 
         fn instance_type_digest(evidence: Self::Evidence) -> Option<[u8; 32]> {
@@ -160,13 +158,9 @@ macro_rules! ec2_projection_api {
             threshold: i128,
         ) -> Result<String, SavingsProjectionError> {
             $crate::waste::wec_wml_shared::project_savings_row::<Policy>(
-                check,
                 view,
                 safe_report,
-                finding,
-                evidence,
-                rate,
-                threshold,
+                &(check, finding, evidence, rate, threshold),
             )
         }
     };
@@ -175,28 +169,22 @@ macro_rules! ec2_projection_api {
 pub(crate) use ec2_projection_api;
 
 fn priced_amount<P: ProjectionPolicy>(
-    check: P::Check,
     report_local_id: u32,
     safe_report: &ShareSafeReport<'_>,
-    finding: FindingView<'_>,
-    evidence: P::Evidence,
-    rate: P::Rate,
-    threshold: i128,
+    row: &ProjectionRow<'_, P>,
 ) -> Result<String, SavingsProjectionError<P::Classification>> {
+    let (check, finding, evidence, rate, threshold) = *row;
     if finding.finding().rule_id() != P::finding_rule_id(check) {
         return Err(SavingsProjectionError::FindingRuleMismatch);
     }
     P::pre_classify(check, finding, evidence)?;
     let classification = P::classify(check, evidence, rate, threshold);
     let monthly_savings = P::priced_monthly_savings(check, classification, finding, evidence)?;
-    let required_quantity_hours = P::required_quantity_hours(check, evidence)?;
-    if !P::is_bound_to(
-        rate,
-        check,
-        finding,
-        required_quantity_hours,
-        P::instance_type_digest(evidence),
-    ) {
+    let requirements = RateRequirements {
+        quantity_hours: P::required_quantity_hours(check, evidence)?,
+        instance_type_digest: P::instance_type_digest(evidence),
+    };
+    if !P::is_bound_to(rate, check, &finding, &requirements) {
         return Err(SavingsProjectionError::NotPriced(P::missing_rate_binding()));
     }
     if finding.resource().kind.as_str() != super::EC2_INSTANCE
@@ -232,23 +220,16 @@ pub(crate) fn project_savings_batch<P: ProjectionPolicy>(
         crate::try_vec_exact(rows.len(), SavingsProjectionError::AmountNotRepresentable)?;
     let mut priced =
         crate::try_vec_exact(rows.len(), SavingsProjectionError::AmountNotRepresentable)?;
-    for &(check, finding, evidence, rate, threshold) in rows {
+    for row in rows {
+        let (check, finding, ..) = *row;
         let ordinal = current_finding_ordinal(view, finding)
             .ok_or(SavingsProjectionError::NotCurrentFinding)?;
         let binding = (check, *finding.resource().digest().as_bytes());
         if seen.contains(&binding) {
             return Err(SavingsProjectionError::DuplicateBinding);
         }
-        let amount = priced_amount::<P>(
-            check,
-            ordinal,
-            safe_report,
-            finding,
-            evidence,
-            rate,
-            threshold,
-        )
-        .map_err(|_| SavingsProjectionError::BatchRowNotPriced)?;
+        let amount = priced_amount::<P>(ordinal, safe_report, row)
+            .map_err(|_| SavingsProjectionError::BatchRowNotPriced)?;
         priced.push((finding, Some(amount)));
         seen.push(binding);
     }
@@ -261,25 +242,14 @@ pub(crate) fn project_savings_batch<P: ProjectionPolicy>(
 }
 
 pub(crate) fn project_savings_row<P: ProjectionPolicy>(
-    check: P::Check,
     view: &AssessmentView<'_>,
     safe_report: &ShareSafeReport<'_>,
-    finding: FindingView<'_>,
-    evidence: P::Evidence,
-    rate: P::Rate,
-    threshold: i128,
+    row: &ProjectionRow<'_, P>,
 ) -> Result<String, SavingsProjectionError<P::Classification>> {
+    let finding = row.1;
     let ordinal =
         current_finding_ordinal(view, finding).ok_or(SavingsProjectionError::NotCurrentFinding)?;
-    let amount = priced_amount::<P>(
-        check,
-        ordinal,
-        safe_report,
-        finding,
-        evidence,
-        rate,
-        threshold,
-    )?;
+    let amount = priced_amount::<P>(ordinal, safe_report, row)?;
     Ok(encode_monthly_usd(
         view,
         safe_report,
@@ -307,9 +277,36 @@ pub(super) struct RateBinding {
 }
 
 impl RateBinding {
+    fn matches_subject(
+        price: &crate::prices::p04::Ec2Price<'_>,
+        finding: &FindingView<'_>,
+    ) -> bool {
+        finding.resource().kind.as_str() == super::EC2_INSTANCE
+            && finding.finding().subject_key() == finding.resource().id.as_str().as_bytes()
+            && !finding.finding().rule_id().is_empty()
+            && price
+                .source()
+                .partition()
+                .accepts_region(finding.resource().region.as_str())
+            && price.source().region() == &finding.resource().region
+    }
+
+    fn matches_instance_type(
+        price: &crate::prices::p04::Ec2Price<'_>,
+        instance_type: &str,
+    ) -> bool {
+        let offer = price.offer();
+        let mut types = offer
+            .dimensions()
+            .iter()
+            .filter(|(name, _)| name == "instanceType")
+            .map(|(_, value)| value.as_str());
+        !instance_type.is_empty() && types.next() == Some(instance_type) && types.next().is_none()
+    }
+
     pub(super) fn from_ec2_quote(
-        price: crate::prices::p04::Ec2Price<'_>,
-        finding: crate::evidence::view::FindingView<'_>,
+        price: &crate::prices::p04::Ec2Price<'_>,
+        finding: &crate::evidence::view::FindingView<'_>,
         instance_type: &str,
         usage_hours: i128,
     ) -> Result<Self, crate::prices::p04::Ec2PriceError> {
@@ -320,40 +317,18 @@ impl RateBinding {
         let Some(resolved_rate) = price.rate().as_rate() else {
             return Err(crate::prices::p04::Ec2PriceError::Unpriced);
         };
-        if finding.resource().kind.as_str() != super::EC2_INSTANCE
-            || finding.finding().subject_key() != finding.resource().id.as_str().as_bytes()
-            || finding.finding().rule_id().is_empty()
-            || !price
-                .source()
-                .partition()
-                .accepts_region(finding.resource().region.as_str())
-            || price
-                .offer()
-                .dimensions()
-                .iter()
-                .filter(|(name, _)| name == "instanceType")
-                .count()
-                != 1
-            || price.source().region() != &finding.resource().region
+        if !Self::matches_subject(price, finding)
+            || !Self::matches_instance_type(price, instance_type)
             || resolved_rate.amount().currency() != Currency::USD
             || resolved_rate.unit() != Unit::Hours
             || price.hours().amount().scaled_units() != quantity_scaled
             || price.rate_date() > price.source().source_date()
-            || !super::priced_consumer::date_is_current_for_finding(finding, price.rate_date())
+            || !super::priced_consumer::date_is_current_for_finding(*finding, price.rate_date())
             || !super::priced_consumer::date_is_current_for_finding(
-                finding,
+                *finding,
                 price.source().source_date(),
             )
         {
-            return Err(crate::prices::p04::Ec2PriceError::Unpriced);
-        }
-        let offer_type = price
-            .offer()
-            .dimensions()
-            .iter()
-            .find(|(name, _)| name == "instanceType")
-            .map(|(_, value)| value.as_str());
-        if offer_type != Some(instance_type) || instance_type.is_empty() {
             return Err(crate::prices::p04::Ec2PriceError::Unpriced);
         }
         let hourly_scaled = resolved_rate.amount().scaled_units();
@@ -390,10 +365,9 @@ impl RateBinding {
     pub(super) fn is_bound_to(
         &self,
         rule_id: &[u8],
-        hourly: Option<i128>,
-        finding: crate::evidence::view::FindingView<'_>,
-        required_quantity_hours: Option<i128>,
-        instance_type_digest: Option<[u8; 32]>,
+        hourly: Option<&i128>,
+        finding: &crate::evidence::view::FindingView<'_>,
+        requirements: &RateRequirements,
     ) -> bool {
         self.resource_digest == *finding.resource().digest().as_bytes()
             && finding.finding().subject_key() == finding.resource().id.as_str().as_bytes()
@@ -412,17 +386,18 @@ impl RateBinding {
                 .source_partition
                 .accepts_region(finding.resource().region.as_str())
             && self.effective_date <= self.source_date
-            && super::priced_consumer::date_is_current_for_finding(finding, self.source_date)
-            && super::priced_consumer::date_is_current_for_finding(finding, self.effective_date)
+            && super::priced_consumer::date_is_current_for_finding(*finding, self.source_date)
+            && super::priced_consumer::date_is_current_for_finding(*finding, self.effective_date)
             && self.sku_digest != [0; 32]
             && self.effective_date.year() >= 1970
             && self.source_sha256 != [0; 32]
             && self.instance_type_digest != [0; 32]
-            && Some(self.usd_scaled_per_hour) == hourly
+            && Some(&self.usd_scaled_per_hour) == hourly
             && self.currency == crate::prices::p01::Currency::USD
             && finding.finding().rule_id() == rule_id
-            && instance_type_digest == Some(self.instance_type_digest)
-            && required_quantity_hours
+            && requirements.instance_type_digest == Some(self.instance_type_digest)
+            && requirements
+                .quantity_hours
                 .and_then(UsageHours::new)
                 .and_then(UsageHours::scaled)
                 == Some(self.quantity_scaled)
@@ -439,7 +414,7 @@ macro_rules! impl_ec2_rate_binding {
                 usage_hours: i128,
             ) -> Result<Self, crate::prices::p04::Ec2PriceError> {
                 let binding =
-                    RateBinding::from_ec2_quote(price, finding, instance_type, usage_hours)?;
+                    RateBinding::from_ec2_quote(&price, &finding, instance_type, usage_hours)?;
                 Ok(Self {
                     usd_scaled_per_hour: Some(binding.usd_scaled_per_hour),
                     binding: Some(binding),
@@ -449,17 +424,15 @@ macro_rules! impl_ec2_rate_binding {
             pub(crate) fn is_bound_to(
                 &self,
                 check: CheckId,
-                finding: crate::evidence::view::FindingView<'_>,
-                required_quantity_hours: Option<i128>,
-                instance_type_digest: Option<[u8; 32]>,
+                finding: &$crate::evidence::view::FindingView<'_>,
+                requirements: &$crate::waste::wec_wml_shared::RateRequirements,
             ) -> bool {
                 self.binding.as_ref().is_some_and(|binding| {
                     binding.is_bound_to(
                         check.finding_rule_id(),
-                        self.usd_scaled_per_hour,
+                        self.usd_scaled_per_hour.as_ref(),
                         finding,
-                        required_quantity_hours,
-                        instance_type_digest,
+                        requirements,
                     )
                 })
             }

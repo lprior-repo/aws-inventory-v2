@@ -81,9 +81,9 @@ fn date_millis(date: PriceDate) -> Option<i64> {
 
 fn resolve_monthly_rate<'a>(
     index: &'a PriceIndex,
-    lookup: BackupPriceLookup<'_>,
-    finding: FindingView<'_>,
-    evidence: BackupEvidence<'a>,
+    lookup: &BackupPriceLookup<'_>,
+    finding: &FindingView<'_>,
+    evidence: &BackupEvidence<'a>,
 ) -> Option<ScopedMonthlyRate<'a>> {
     let scope = evidence.dependency_scope?;
     if scope.is_empty()
@@ -129,7 +129,7 @@ fn resolve_monthly_rate<'a>(
         return None;
     }
     let unit_amount = rate.amount().scaled_units();
-    validate_monthly_charge(index, &query, &evidence, unit_amount)?;
+    validate_monthly_charge(index, &query, evidence, unit_amount)?;
     let start = date_millis(rate.effective_interval().starts_on())?;
     let end = match rate.effective_interval().ends_before() {
         Some(date) => date_millis(date)?.checked_sub(1)?,
@@ -193,12 +193,28 @@ fn source_matches_evidence(
     if !scope.starts_with("aws/") {
         return false;
     }
+    references_match(
+        check,
+        evidence,
+        scope,
+        resource.kind.as_str(),
+        resource.id.as_str(),
+    )
+}
+
+fn references_match(
+    check: CheckId,
+    evidence: &BackupEvidence<'_>,
+    scope: &str,
+    kind: &str,
+    id: &str,
+) -> bool {
     let resource_matches = |reference: Option<&str>, field: &str| {
         reference.is_none_or(|item_reference| {
             super::resource_evidence_reference_matches(
                 Some(scope),
-                Some(resource.id.as_str()),
-                resource.kind.as_str(),
+                Some(id),
+                kind,
                 field,
                 Some(item_reference),
             )
@@ -222,7 +238,7 @@ fn source_matches_evidence(
 
 pub(super) fn evidence_source_matches(
     check: CheckId,
-    evidence: BackupEvidence<'_>,
+    evidence: &BackupEvidence<'_>,
     account: &str,
     region: &str,
     kind: &str,
@@ -236,67 +252,7 @@ pub(super) fn evidence_source_matches(
     if scope != expected_scope || source != expected_scope.as_bytes() {
         return false;
     }
-    match check {
-        CheckId::OrphanedClusterSnapshot => {
-            evidence
-                .measured_monthly_charge_ref
-                .is_none_or(|reference| {
-                    super::resource_evidence_reference_matches(
-                        Some(scope),
-                        Some(id),
-                        kind,
-                        "measured-monthly-charge",
-                        Some(reference),
-                    )
-                })
-                && evidence.binding_quote_ref.is_none_or(|reference| {
-                    super::resource_evidence_reference_matches(
-                        Some(scope),
-                        Some(id),
-                        kind,
-                        "binding-quote",
-                        Some(reference),
-                    )
-                })
-                && evidence.cluster_inventory_ref.is_none_or(|reference| {
-                    super::resource_evidence_reference_matches(
-                        Some(scope),
-                        Some(id),
-                        kind,
-                        "cluster-inventory",
-                        Some(reference),
-                    )
-                })
-                && evidence.cluster_absence_ref.is_none_or(|reference| {
-                    super::resource_evidence_reference_matches(
-                        Some(scope),
-                        Some(id),
-                        kind,
-                        "cluster-absence",
-                        Some(reference),
-                    )
-                })
-        }
-        CheckId::VaultLockExcludedCleanup => {
-            evidence.vault_lock_mode_ref.is_none_or(|reference| {
-                super::resource_evidence_reference_matches(
-                    Some(scope),
-                    Some(id),
-                    kind,
-                    "vault-lock-mode",
-                    Some(reference),
-                )
-            }) && evidence.retention_expires_at_ref.is_none_or(|reference| {
-                super::resource_evidence_reference_matches(
-                    Some(scope),
-                    Some(id),
-                    kind,
-                    "retention-expires-at",
-                    Some(reference),
-                )
-            })
-        }
-    }
+    references_match(check, evidence, scope, kind, id)
 }
 
 fn finding_matches(
@@ -345,7 +301,7 @@ fn finding_matches(
                 None => true,
                 Some(_) => evidence_source_matches(
                     check,
-                    *evidence,
+                    evidence,
                     resource.account.as_str(),
                     resource.region.as_str(),
                     resource.kind.as_str(),
@@ -442,8 +398,9 @@ fn assess_batch_row<'data>(
     let (check, finding, evidence, price, threshold, _) = row;
     let resource = finding.resource();
     let mut current_evidence = *evidence;
-    current_evidence.rate =
-        price.and_then(|(index, lookup)| resolve_monthly_rate(index, lookup, *finding, *evidence));
+    current_evidence.rate = price
+        .as_ref()
+        .and_then(|(index, lookup)| resolve_monthly_rate(index, lookup, finding, evidence));
     let mut assessment = assess(current_evidence, *threshold, policy(*check).lookback_days);
     assessment.resource = Some(resource.clone());
     let finding_result = assessment
@@ -455,7 +412,7 @@ fn assess_batch_row<'data>(
         && (evidence.recovery_point_id != Some(resource.id.as_str())
             || !evidence_source_matches(
                 *check,
-                *evidence,
+                evidence,
                 resource.account.as_str(),
                 resource.region.as_str(),
                 resource.kind.as_str(),
@@ -527,7 +484,7 @@ pub fn assess_current_batch<'data>(
     for row in rows {
         let (check, finding, evidence, _, _, lookback_days) = row;
         if *lookback_days != policy(*check).lookback_days
-            || !crate::waste::priced_consumer::is_current_finding(view, *finding)
+            || !crate::waste::priced_consumer::is_current_finding(view, finding)
             || !finding_matches(*check, evidence, finding)
         {
             return Err(BackupConsumerError::FindingBinding);

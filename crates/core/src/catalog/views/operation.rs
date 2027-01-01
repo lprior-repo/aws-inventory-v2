@@ -117,7 +117,7 @@ impl<'a> Operation<'a> {
             .into_iter()
             .flatten()
             .map(move |value| {
-                super::shape::target(super::super::number(value?)?, self.shape_count)
+                super::shape::target(super::super::number(&value?)?, self.shape_count)
             }))
     }
     pub(super) fn validate(self) -> Result<&'a str, CatalogError> {

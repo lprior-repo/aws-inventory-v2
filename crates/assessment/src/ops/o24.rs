@@ -202,14 +202,12 @@ impl<'a> SupportRateItem<'a> {
             ("extendedSupportPricingYear", year.dimension_value()),
             ("servicename", "Amazon Relational Database Service"),
         ];
-        let exact_dimensions = |next_expected: &[(&str, &str)]| {
-            self.dimensions.len() == next_expected.len()
-                && next_expected.iter().all(|(key, value)| {
+        let exact_dimensions = |expected_pairs: &[(&str, &str)]| {
+            self.dimensions.len() == expected_pairs.len()
+                && expected_pairs.iter().all(|pair| {
                     self.dimensions
                         .iter()
-                        .filter(|(actual_key, actual_value)| {
-                            actual_key == key && actual_value == value
-                        })
+                        .filter(|actual| *actual == pair)
                         .count()
                         == 1
                 })
@@ -483,7 +481,7 @@ pub fn assess_extended_support<'a>(
             });
         }
     }
-    let lifecycle_ids = match validate_support_coverage(request)? {
+    let lifecycle_ids = match validate_support_coverage(&request)? {
         Ok(ids) => ids,
         Err(reason) => {
             return Ok(ExtendedSupportAssessment::Conditional {
@@ -498,7 +496,7 @@ pub fn assess_extended_support<'a>(
     )?;
     let mut total: Option<Money> = None;
     for segment in request.segments {
-        let Some(charge) = price_segment(request, *segment, lifecycle_ids)? else {
+        let Some(charge) = price_segment(&request, segment, &lifecycle_ids)? else {
             return Ok(ExtendedSupportAssessment::Conditional {
                 reason: ConditionalReason::TierUnproven,
                 source_id: request.enrollment.source_id,
@@ -520,7 +518,7 @@ pub fn assess_extended_support<'a>(
 }
 
 fn validate_support_coverage<'a>(
-    request: ExtendedSupportRequest<'a>,
+    request: &ExtendedSupportRequest<'a>,
 ) -> Result<Result<[&'a str; 2], ConditionalReason>, AssessmentInputError> {
     let Some((start, end, lifecycle_ids)) = lifecycle_window(request.deployment, request.lifecycle)
     else {
@@ -683,7 +681,7 @@ fn tier_windows_cover(
             return Ok(false);
         }
         let parsed = UsageType::parse(window.usage_type)?;
-        if parsed.tier != window.tier || !usage_type_matches(parsed, deployment) {
+        if parsed.tier != window.tier || !usage_type_matches(&parsed, deployment) {
             return Ok(false);
         }
         prior_end = window_end;
@@ -777,7 +775,7 @@ fn tiers_cover_usage(
     false
 }
 
-fn usage_type_matches(value: UsageType<'_>, deployment: &RdsDeployment<'_>) -> bool {
+fn usage_type_matches(value: &UsageType<'_>, deployment: &RdsDeployment<'_>) -> bool {
     let engine_name = match deployment.engine().as_str() {
         "postgres" => "PostgreSQL",
         "mysql" => "MySQL",
@@ -873,9 +871,9 @@ fn price_segment_offer<'a>(
 }
 
 fn price_segment<'a>(
-    request: ExtendedSupportRequest<'a>,
-    segment: SupportUsageSegment<'a>,
-    lifecycle_ids: [&'a str; 2],
+    request: &ExtendedSupportRequest<'a>,
+    segment: &SupportUsageSegment<'a>,
+    lifecycle_ids: &[&'a str; 2],
 ) -> Result<Option<SupportCharge<'a>>, AssessmentInputError> {
     if !same_deployment(request.deployment, segment.deployment) {
         return Err(AssessmentInputError::DeploymentMismatch);
@@ -884,7 +882,7 @@ fn price_segment<'a>(
         return Err(AssessmentInputError::ItemMismatch);
     }
     let usage_type = UsageType::parse(segment.tier_window.usage_type)?;
-    if !usage_type_matches(usage_type, request.deployment) {
+    if !usage_type_matches(&usage_type, request.deployment) {
         return Err(AssessmentInputError::ItemMismatch);
     }
     let item_spec = segment.tier_window.item;
@@ -893,7 +891,7 @@ fn price_segment<'a>(
     {
         return Err(AssessmentInputError::ItemMismatch);
     }
-    let Some(price) = price_segment_offer(&request, &segment, &item_spec)? else {
+    let Some(price) = price_segment_offer(request, segment, &item_spec)? else {
         return Ok(None);
     };
     let total = price.priced().amount();
@@ -917,7 +915,7 @@ fn price_segment<'a>(
         rate_effective_start: rate_dates.1,
         rate_effective_end: price.selected().rate().effective_interval().ends_at(),
         enrollment_source_id: request.enrollment.source_id,
-        lifecycle_source_ids: lifecycle_ids,
+        lifecycle_source_ids: *lifecycle_ids,
         usage_source_id: segment.source_id,
         tier_source_id: segment.tier_window.source_id,
     }))

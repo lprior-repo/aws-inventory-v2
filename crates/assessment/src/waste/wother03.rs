@@ -630,7 +630,7 @@ pub fn encode_current_savings_csv<'view, 'data>(
     > = None;
     for projection in projections {
         let current =
-            crate::waste::priced_consumer::is_current_finding(current_view, projection.finding);
+            crate::waste::priced_consumer::is_current_finding(current_view, &projection.finding);
         if !current {
             return Err(CurrentSavingsError::Projection(
                 ProjectionError::FindingEvidenceMismatch,
@@ -699,7 +699,7 @@ pub fn savings_projection<'data>(
 ) -> SavingsProjection<'data> {
     let assessment = assess(observation);
     let finding_bound =
-        crate::waste::priced_consumer::is_current_finding(current_view, observation.finding)
+        crate::waste::priced_consumer::is_current_finding(current_view, &observation.finding)
             && finding_binding_matches(observation);
     let unpriced_reason = match assessment.price_component() {
         PriceComponent::NotApplicable => None,
