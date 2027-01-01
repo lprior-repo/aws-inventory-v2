@@ -266,6 +266,21 @@ fn now_ms() -> Result<i64, StoreError> {
 }
 
 impl Active {
+    fn active_state(
+        active: &Self,
+        sweep: &SweepId,
+        plan: Option<&SweepPlan>,
+    ) -> Result<(), StoreError> {
+        if &active.sweep != sweep {
+            return Err(StoreError::ActiveSweepConflict);
+        }
+        if active.plan.as_ref() == plan {
+            Ok(())
+        } else {
+            Err(StoreError::Invalid("memory sweep plan does not match"))
+        }
+    }
+
     fn start_at(
         state: &mut Option<Self>,
         sweep: &SweepId,
@@ -275,13 +290,7 @@ impl Active {
         started_at_ms: i64,
     ) -> Result<(), StoreError> {
         if let Some(active) = state.as_ref() {
-            return if &active.sweep == sweep && active.plan.as_ref() == plan {
-                Ok(())
-            } else if &active.sweep == sweep {
-                Err(StoreError::Invalid("memory sweep plan does not match"))
-            } else {
-                Err(StoreError::ActiveSweepConflict)
-            };
+            return Self::active_state(active, sweep, plan);
         }
         let queue = Queue::new(
             sweep.clone(),

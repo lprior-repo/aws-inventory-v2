@@ -322,14 +322,15 @@ fn record_cases(profile: Profile) -> Vec<Case> {
 }
 
 fn append_record_cases(cases: &mut Vec<Case>, fields: u16, payload: u16, shapes: &[Shape]) {
-    for &shape in shapes {
-        if shape == Shape::Mixed && fields < 4 {
-            continue;
-        }
-        for operation in record_operations() {
-            if operation == RecordOperation::HashExcludeHalf && fields < 4 {
-                continue;
-            }
+    for shape in shapes
+        .iter()
+        .copied()
+        .filter(|&shape| shape != Shape::Mixed || fields >= 4)
+    {
+        for operation in record_operations()
+            .into_iter()
+            .filter(|operation| *operation != RecordOperation::HashExcludeHalf || fields >= 4)
+        {
             cases.push(Case::Record {
                 operation,
                 fields,
@@ -339,15 +340,16 @@ fn append_record_cases(cases: &mut Vec<Case>, fields: u16, payload: u16, shapes:
         }
     }
     cases.push(Case::RecordBuilder { fields, payload });
-    for position in [
+    let positions = [
         Position::First,
         Position::Middle,
         Position::Last,
         Position::Missing,
-    ] {
-        if fields < 4 && matches!(position, Position::Middle | Position::Last) {
-            continue;
-        }
+    ];
+    for position in positions
+        .into_iter()
+        .filter(|position| fields >= 4 || !matches!(position, Position::Middle | Position::Last))
+    {
         cases.push(Case::Lookup {
             fields,
             payload,

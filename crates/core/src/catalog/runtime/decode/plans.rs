@@ -59,13 +59,7 @@ pub(super) fn read<'a>(
 ) -> Result<Vec<CallablePlan<'a>>, RuntimeCatalogError> {
     let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(16));
     let mut plans = if workers > 1 {
-        let mut items = Vec::new();
-        for entry in list.iter()? {
-            if items.len() >= metadata::MAX_ITEMS {
-                return Err(RuntimeCatalogError::Bounds);
-            }
-            items.push(entry?);
-        }
+        let items = bounded_items(list)?;
         if items.len() >= 64 {
             parallel_plans(version, services, &items, workers)?
         } else {
@@ -86,6 +80,19 @@ pub(super) fn read<'a>(
     dependencies::validate(&mut plans)?;
     skips::validate(&plans)?;
     Ok(plans)
+}
+
+fn bounded_items(
+    list: crate::record::ListRef<'_>,
+) -> Result<Vec<ValueRef<'_>>, RuntimeCatalogError> {
+    let mut items = Vec::new();
+    for entry in list.iter()? {
+        if items.len() >= metadata::MAX_ITEMS {
+            return Err(RuntimeCatalogError::Bounds);
+        }
+        items.push(entry?);
+    }
+    Ok(items)
 }
 
 fn parallel_plans<'a>(

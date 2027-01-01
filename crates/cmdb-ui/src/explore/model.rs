@@ -363,11 +363,7 @@ impl ExploreGraph {
     pub fn neighbours(&self, id: &str) -> Vec<NeighbourGroup> {
         let mut groups: BTreeMap<(String, bool, String), Vec<String>> = BTreeMap::new();
         for edge in &self.edges {
-            let (other, outgoing) = if edge.from == id {
-                (edge.to.as_str(), true)
-            } else if edge.to == id {
-                (edge.from.as_str(), false)
-            } else {
+            let Some((other, outgoing)) = neighbour(edge, id) else {
                 continue;
             };
             let Some(node) = self.nodes.get(other) else {
@@ -380,17 +376,23 @@ impl ExploreGraph {
         }
         groups
             .into_iter()
-            .map(|((relation, outgoing, kind), mut members)| {
-                members.sort_by(|a, b| self.name_of(a).cmp(self.name_of(b)).then_with(|| a.cmp(b)));
-                members.dedup();
-                NeighbourGroup {
-                    relation,
-                    outgoing,
-                    kind,
-                    members,
-                }
-            })
+            .map(|(key, members)| self.neighbour_group(key, members))
             .collect()
+    }
+
+    fn neighbour_group(
+        &self,
+        (relation, outgoing, kind): (String, bool, String),
+        mut members: Vec<String>,
+    ) -> NeighbourGroup {
+        members.sort_by(|a, b| self.name_of(a).cmp(self.name_of(b)).then_with(|| a.cmp(b)));
+        members.dedup();
+        NeighbourGroup {
+            relation,
+            outgoing,
+            kind,
+            members,
+        }
     }
 
     pub fn toggle_pin(&mut self, id: &str) -> bool {
@@ -449,6 +451,16 @@ impl ExploreGraph {
             self.hidden_relations.remove(relation);
         }
     }
+}
+
+fn neighbour<'a>(edge: &'a HoodEdge, id: &'a str) -> Option<(&'a str, bool)> {
+    if edge.from == id {
+        return Some((edge.to.as_str(), true));
+    }
+    if edge.to == id {
+        return Some((edge.from.as_str(), false));
+    }
+    None
 }
 
 fn tally<'a>(names: impl Iterator<Item = &'a str>) -> BTreeMap<&'a str, usize> {

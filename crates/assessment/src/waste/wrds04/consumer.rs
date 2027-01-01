@@ -769,6 +769,13 @@ impl<'a> CandidateResults<'a> {
     }
 }
 
+fn same_candidate(left: &RdsSavingsCandidate<'_>, right: &RdsSavingsCandidate<'_>) -> bool {
+    left.check == right.check
+        && left.finding == right.finding
+        && left.evidence == right.evidence
+        && left.query == right.query
+}
+
 fn price_candidates<'a>(
     view: &AssessmentView<'_>,
     safe_report: &ShareSafeReport<'_>,
@@ -785,16 +792,14 @@ fn price_candidates<'a>(
             candidate.check.as_str(),
             *candidate.finding.resource().digest().as_bytes(),
         );
-        if let Some(previous) = seen.prior(identity, candidate) {
-            if candidate.check == previous.check
-                && candidate.finding == previous.finding
-                && candidate.evidence == previous.evidence
-                && candidate.query == previous.query
-            {
-                continue;
-            }
+        let previous = seen.get(&identity);
+        if previous.is_some_and(|previous| same_candidate(candidate, previous)) {
+            continue;
+        }
+        if previous.is_some() {
             return Err(SavingsProjectionError::DuplicateBinding);
         }
+        seen.prior(identity, candidate);
         let row = DeployedSavingsRow {
             check: candidate.check,
             finding: candidate.finding,
@@ -889,12 +894,14 @@ pub fn project_deployed_savings_batch(
             row.check.as_str(),
             *row.finding.resource().digest().as_bytes(),
         );
-        if let Some(previous_row) = seen.prior(identity, row) {
-            if same_row(row, previous_row) {
-                continue;
-            }
+        let previous_row = seen.get(&identity);
+        if previous_row.is_some_and(|previous_row| same_row(row, previous_row)) {
+            continue;
+        }
+        if previous_row.is_some() {
             return Err(SavingsProjectionError::DuplicateBinding);
         }
+        seen.prior(identity, row);
         let amount = priced_amount(view, safe_report, row)?;
         priced.push((row.finding, Some(amount)));
     }

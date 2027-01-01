@@ -41,30 +41,45 @@ pub(super) fn plan(graph: &DagGraph) -> Vec<Lane> {
     }
     let mut lanes = vec![Lane::default(); graph.edges().len()];
     for side in sides {
-        let total = side.values().map(Vec::len).sum();
-        let mut start = 0usize;
-        for group in side.into_values() {
-            for (position, &slot) in group.iter().enumerate() {
-                let inner = offset(start.saturating_add(position), total);
-                let outer = offset(position, group.len());
-                if let Some((lane, edge)) = lanes.get_mut(slot).zip(graph.edges().get(slot)) {
-                    *lane = if edge.from == center {
-                        Lane {
-                            start: inner,
-                            end: outer,
-                        }
-                    } else {
-                        Lane {
-                            start: outer,
-                            end: inner,
-                        }
-                    };
-                }
-            }
-            start = start.saturating_add(group.len());
-        }
+        fill_side(&mut lanes, graph, center, side);
     }
     lanes
+}
+
+fn fill_side(
+    lanes: &mut [Lane],
+    graph: &DagGraph,
+    center: usize,
+    side: BTreeMap<usize, Vec<usize>>,
+) {
+    let total = side.values().map(Vec::len).sum();
+    let mut start = 0usize;
+    for group in side.into_values() {
+        for (position, &slot) in group.iter().enumerate() {
+            let inner = offset(start.saturating_add(position), total);
+            let outer = offset(position, group.len());
+            assign_lane(lanes, graph, center, slot, (inner, outer));
+        }
+        start = start.saturating_add(group.len());
+    }
+}
+
+fn assign_lane(
+    lanes: &mut [Lane],
+    graph: &DagGraph,
+    center: usize,
+    slot: usize,
+    (inner, outer): (f64, f64),
+) {
+    let Some((lane, edge)) = lanes.get_mut(slot).zip(graph.edges().get(slot)) else {
+        return;
+    };
+    let (start, end) = if edge.from == center {
+        (inner, outer)
+    } else {
+        (outer, inner)
+    };
+    *lane = Lane { start, end };
 }
 
 impl DagView {

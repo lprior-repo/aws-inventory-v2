@@ -389,17 +389,7 @@ fn assign_report_local_ids(
             let Some(findings) = section.get_mut("findings").and_then(Value::as_array_mut) else {
                 continue;
             };
-            for finding in findings {
-                bindings
-                    .get(ordinal)
-                    .ok_or(RedactionError::ReportEncoding)?;
-                let local_id =
-                    u32::try_from(ordinal).map_err(|_| RedactionError::FindingBindingLimit)?;
-                assign_finding_id(finding, local_id)?;
-                ordinal = ordinal
-                    .checked_add(1)
-                    .ok_or(RedactionError::FindingBindingLimit)?;
-            }
+            ordinal = assign_section_finding_ids(findings, bindings, ordinal)?;
         }
     }
     if ordinal == bindings.len() {
@@ -407,6 +397,24 @@ fn assign_report_local_ids(
     } else {
         Err(RedactionError::ReportEncoding)
     }
+}
+
+fn assign_section_finding_ids(
+    findings: &mut [Value],
+    bindings: &[FindingView<'_>],
+    mut ordinal: usize,
+) -> Result<usize, RedactionError> {
+    for finding in findings {
+        bindings
+            .get(ordinal)
+            .ok_or(RedactionError::ReportEncoding)?;
+        let local_id = u32::try_from(ordinal).map_err(|_| RedactionError::FindingBindingLimit)?;
+        assign_finding_id(finding, local_id)?;
+        ordinal = ordinal
+            .checked_add(1)
+            .ok_or(RedactionError::FindingBindingLimit)?;
+    }
+    Ok(ordinal)
 }
 
 struct FindingIdentity<'a>(&'a Finding);
@@ -441,20 +449,31 @@ fn unique_finding_bindings(bindings: &[FindingView<'_>]) -> Result<Vec<bool>, Re
             binding.rank(),
             FindingIdentity(binding.finding()),
         );
-        match first_seen.entry(identity) {
+        let previous = match first_seen.entry(identity) {
+            Entry::Occupied(slot) => Some(*slot.get()),
             Entry::Vacant(slot) => {
                 slot.insert(ordinal);
+                None
             }
-            Entry::Occupied(slot) => {
-                for repeated in [*slot.get(), ordinal] {
-                    *unique
-                        .get_mut(repeated)
-                        .ok_or(RedactionError::ReportEncoding)? = false;
-                }
-            }
+        };
+        if let Some(previous) = previous {
+            mark_repeated(&mut unique, previous, ordinal)?;
         }
     }
     Ok(unique)
+}
+
+fn mark_repeated(
+    unique: &mut [bool],
+    previous: usize,
+    ordinal: usize,
+) -> Result<(), RedactionError> {
+    for repeated in [previous, ordinal] {
+        *unique
+            .get_mut(repeated)
+            .ok_or(RedactionError::ReportEncoding)? = false;
+    }
+    Ok(())
 }
 
 fn collect_finding_bindings<'data>(

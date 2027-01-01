@@ -268,13 +268,21 @@ fn collect_extension(
         return Ok(());
     }
     for entry in fs::read_dir(directory)? {
-        let resolved_entry = entry?;
-        let path = resolved_entry.path();
-        if resolved_entry.file_type()?.is_dir() {
-            collect_extension(&path, extension, files)?;
-        } else if path.extension().and_then(|value| value.to_str()) == Some(extension) {
-            files.insert(path);
-        }
+        visit_entry(entry?, extension, files)?;
+    }
+    Ok(())
+}
+
+fn visit_entry(
+    entry: fs::DirEntry,
+    extension: &str,
+    files: &mut BTreeSet<PathBuf>,
+) -> Result<(), HarnessError> {
+    let path = entry.path();
+    if entry.file_type()?.is_dir() {
+        collect_extension(&path, extension, files)?;
+    } else if path.extension().and_then(|value| value.to_str()) == Some(extension) {
+        files.insert(path);
     }
     Ok(())
 }

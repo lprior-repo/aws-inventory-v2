@@ -110,15 +110,9 @@ impl DagView {
         if self.graph.grid_layout() {
             return self.view.scale < LABEL_MIN_SCALE;
         }
-        let nodes = self.graph.nodes().len();
-        let edges = self.graph.edges().len();
-        let threshold = if nodes >= MAX_OVERVIEW_NODES || edges >= MAX_OVERVIEW_EDGES {
-            1.15
-        } else if nodes >= MEDIUM_OVERVIEW_NODES || edges >= MEDIUM_OVERVIEW_EDGES {
-            0.98
-        } else if nodes >= SMALL_OVERVIEW_NODES && edges >= SMALL_OVERVIEW_EDGES {
-            0.84
-        } else {
+        let Some(threshold) =
+            overview_threshold(self.graph.nodes().len(), self.graph.edges().len())
+        else {
             return false;
         };
         overview_below(self.view.scale, threshold)
@@ -304,21 +298,20 @@ impl DagView {
             rgb(color)
         };
         let grid = self.graph.grid_layout();
-        let (inner_alpha, line_width) = if center.is_some() {
-            self.centered_edge_style(alpha, chosen || highlighted, accent_neighbor)
-        } else if grid && quiet {
-            (alpha * 0.60, 1.3)
-        } else if grid && emphasized {
-            (alpha, style_width + 1.0 + glow * 0.9)
-        } else if quiet {
-            (alpha * QUIET_EDGE_ALPHA, 0.8)
-        } else if overview && !emphasized {
-            (alpha * 0.42, 0.8)
-        } else if chosen {
-            (alpha, style_width + 1.6 + glow * 0.9)
-        } else {
-            (alpha, style_width + glow * 0.9)
-        };
+        let (inner_alpha, line_width) = edge_style_weights(
+            EdgeStyleContext {
+                alpha,
+                style_width,
+                glow,
+                grid,
+                quiet,
+                emphasized,
+                overview,
+                chosen,
+                centered: center.is_some(),
+            },
+            || self.centered_edge_style(alpha, chosen || highlighted, accent_neighbor),
+        );
         let next_color = vec4(red, green, blue, inner_alpha);
         (line_width, next_color, emphasized, is_tag)
     }
@@ -334,15 +327,8 @@ impl DagView {
     }
 
     fn centered_edge_style(&self, alpha: f32, active: bool, accent_neighbor: bool) -> (f32, f32) {
-        let opacity = if active {
-            alpha
-        } else if self.selected_edge.is_some() {
-            alpha * 0.35
-        } else if accent_neighbor {
-            alpha * 1.0
-        } else {
-            alpha * 0.82
-        };
+        let opacity =
+            centered_opacity(alpha, active, self.selected_edge.is_some(), accent_neighbor);
         (opacity, if active || accent_neighbor { 2.8 } else { 1.8 })
     }
 
@@ -510,15 +496,12 @@ impl DagView {
     }
 
     fn halo_strength(&self, index: usize) -> f32 {
-        if self.selection == Some(index) {
-            HALO_SELECTED
-        } else if self.hover == Some(index) {
-            HALO_HOVER * as_f32(self.hover_fade.value)
-        } else if self.marked.get(index).copied().unwrap_or(false) {
-            HALO_HOVER
-        } else {
-            0.0
-        }
+        halo_strength_for(
+            self.selection == Some(index),
+            self.hover == Some(index),
+            self.marked.get(index).copied().unwrap_or(false),
+            as_f32(self.hover_fade.value),
+        )
     }
 
     fn paint_recent_ring(&mut self, cx: &mut Cx2d, geometry: &NodeGeometry) {
@@ -765,15 +748,7 @@ impl DagView {
     }
 
     fn title_limit(&self, focused_kinds: bool, room: f64, title_line_height: f64) -> usize {
-        if focused_kinds && room >= title_line_height * 2.0 {
-            2
-        } else if self.detailed_cards && room >= title_line_height * 3.0 {
-            3
-        } else if self.detailed_cards && room >= title_line_height * 2.0 {
-            2
-        } else {
-            1
-        }
+        title_limit_for(focused_kinds, self.detailed_cards, room, title_line_height)
     }
 
     fn label_padding(&self, width: f64, grid: bool) -> f64 {
@@ -965,6 +940,85 @@ mod tests {
         assert!(!viewport.contains(0.0, 100.0));
         assert!(viewport.contains(135.0, 50.0));
         assert!(curve.intersects(viewport));
+    }
+}
+
+fn overview_threshold(nodes: usize, edges: usize) -> Option<f32> {
+    match () {
+        _ if nodes >= MAX_OVERVIEW_NODES || edges >= MAX_OVERVIEW_EDGES => Some(1.15),
+        _ if nodes >= MEDIUM_OVERVIEW_NODES || edges >= MEDIUM_OVERVIEW_EDGES => Some(0.98),
+        _ if nodes >= SMALL_OVERVIEW_NODES && edges >= SMALL_OVERVIEW_EDGES => Some(0.84),
+        _ => None,
+    }
+}
+
+struct EdgeStyleContext {
+    alpha: f32,
+    style_width: f32,
+    glow: f32,
+    grid: bool,
+    quiet: bool,
+    emphasized: bool,
+    overview: bool,
+    chosen: bool,
+    centered: bool,
+}
+
+fn edge_style_weights(
+    ctx: EdgeStyleContext,
+    centered_style: impl FnOnce() -> (f32, f32),
+) -> (f32, f32) {
+    let EdgeStyleContext {
+        alpha,
+        style_width,
+        glow,
+        grid,
+        quiet,
+        emphasized,
+        overview,
+        chosen,
+        centered,
+    } = ctx;
+    match () {
+        _ if centered => centered_style(),
+        _ if grid && quiet => (alpha * 0.60, 1.3),
+        _ if grid && emphasized => (alpha, style_width + 1.0 + glow * 0.9),
+        _ if quiet => (alpha * QUIET_EDGE_ALPHA, 0.8),
+        _ if overview && !emphasized => (alpha * 0.42, 0.8),
+        _ if chosen => (alpha, style_width + 1.6 + glow * 0.9),
+        _ => (alpha, style_width + glow * 0.9),
+    }
+}
+
+fn centered_opacity(alpha: f32, active: bool, selected_edge: bool, accent_neighbor: bool) -> f32 {
+    match () {
+        _ if active => alpha,
+        _ if selected_edge => alpha * 0.35,
+        _ if accent_neighbor => alpha * 1.0,
+        _ => alpha * 0.82,
+    }
+}
+
+fn halo_strength_for(selected: bool, hovered: bool, marked: bool, fade: f32) -> f32 {
+    match () {
+        _ if selected => HALO_SELECTED,
+        _ if hovered => HALO_HOVER * fade,
+        _ if marked => HALO_HOVER,
+        _ => 0.0,
+    }
+}
+
+fn title_limit_for(
+    focused_kinds: bool,
+    detailed: bool,
+    room: f64,
+    title_line_height: f64,
+) -> usize {
+    match () {
+        _ if focused_kinds && room >= title_line_height * 2.0 => 2,
+        _ if detailed && room >= title_line_height * 3.0 => 3,
+        _ if detailed && room >= title_line_height * 2.0 => 2,
+        _ => 1,
     }
 }
 

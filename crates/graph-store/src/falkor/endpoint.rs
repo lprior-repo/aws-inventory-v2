@@ -14,28 +14,24 @@ pub(super) fn connect(endpoint: &str) -> Result<(Client, String), GraphError> {
             .split(['?', '#'])
             .next()
             .is_some_and(|path| path.ends_with("/0"));
-    let mut identity = if let ConnectionAddr::Tcp(host, port) = info.addr()
-        && loopback(host)
-    {
-        identity("redis", host, *port, db)
-    } else if let ConnectionAddr::TcpTls {
-        host,
-        port,
-        insecure: false,
-        ..
-    } = info.addr()
-    {
-        identity("rediss", host, *port, db)
-    } else if let ConnectionAddr::Unix(path) = info.addr() {
-        let inner_path = path
-            .to_str()
-            .filter(|s| !s.chars().any(char::is_control))
-            .ok_or_else(invalid_endpoint)?;
-        format!("redis+unix://{inner_path}?db={db}")
-    } else {
-        return Err(GraphError::Command(
-            "remote graph endpoints require verified TLS (rediss://)".into(),
-        ));
+    let mut identity = match info.addr() {
+        ConnectionAddr::Tcp(host, port) if loopback(host) => identity("redis", host, *port, db),
+        ConnectionAddr::TcpTls {
+            host,
+            port,
+            insecure: false,
+            ..
+        } => identity("rediss", host, *port, db),
+        ConnectionAddr::Unix(path) => {
+            let inner_path = path
+                .to_str()
+                .filter(|s| !s.chars().any(char::is_control))
+                .ok_or_else(invalid_endpoint)?;
+            format!("redis+unix://{inner_path}?db={db}")
+        }
+        _ => {
+            return Err(unverified_tls());
+        }
     };
     if explicit_zero
         && matches!(
@@ -50,6 +46,9 @@ pub(super) fn connect(endpoint: &str) -> Result<(Client, String), GraphError> {
 
 fn invalid_endpoint() -> GraphError {
     GraphError::Command("invalid graph endpoint".into())
+}
+fn unverified_tls() -> GraphError {
+    GraphError::Command("remote graph endpoints require verified TLS (rediss://)".into())
 }
 
 fn loopback(host: &str) -> bool {

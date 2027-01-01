@@ -133,12 +133,10 @@ pub fn dependencies<'a, 'e, R: Resource>(
     for resource in resources {
         let key = resource.resource_key();
         if !key.is_empty() {
-            match nodes.entry(key) {
-                alloc::collections::btree_map::Entry::Vacant(entry) => {
-                    entry.insert(resource);
-                }
-                alloc::collections::btree_map::Entry::Occupied(_) => continue,
-            }
+            let alloc::collections::btree_map::Entry::Vacant(entry) = nodes.entry(key) else {
+                continue;
+            };
+            entry.insert(resource);
         }
         aggregate.include(resource.kind(), Node::Resource(resource));
     }
@@ -257,28 +255,7 @@ fn index_links(relations: &[RelationSample<Endpoint>]) -> LinkIndex {
             (&group.from_kind, &group.to_kind, Direction::Destinations),
             (&group.to_kind, &group.from_kind, Direction::Sources),
         ] {
-            let mut peers = group
-                .pairs
-                .iter()
-                .filter_map(|(from, to)| {
-                    let endpoint = match direction {
-                        Direction::Sources => from,
-                        Direction::Destinations => to,
-                    };
-                    match endpoint {
-                        Endpoint::Resource(index) => Some(*index),
-                        Endpoint::Tag => None,
-                    }
-                })
-                .peekable();
-            if peers.peek().is_some() {
-                links
-                    .entry(center.clone())
-                    .or_default()
-                    .entry(other.clone())
-                    .or_default()
-                    .extend(peers);
-            }
+            index_direction(&mut links, center, other, &group.pairs, direction);
         }
     }
     for rows in links.values_mut().flat_map(BTreeMap::values_mut) {
@@ -292,6 +269,38 @@ fn index_links(relations: &[RelationSample<Endpoint>]) -> LinkIndex {
 enum Direction {
     Sources,
     Destinations,
+}
+
+fn peer_index(direction: Direction, from: &Endpoint, to: &Endpoint) -> Option<usize> {
+    let endpoint = match direction {
+        Direction::Sources => from,
+        Direction::Destinations => to,
+    };
+    match *endpoint {
+        Endpoint::Resource(index) => Some(index),
+        Endpoint::Tag => None,
+    }
+}
+
+fn index_direction(
+    links: &mut LinkIndex,
+    center: &str,
+    other: &str,
+    pairs: &[(Endpoint, Endpoint)],
+    direction: Direction,
+) {
+    let mut peers = pairs
+        .iter()
+        .filter_map(|(from, to)| peer_index(direction, from, to))
+        .peekable();
+    if peers.peek().is_some() {
+        links
+            .entry(center.into())
+            .or_default()
+            .entry(other.into())
+            .or_default()
+            .extend(peers);
+    }
 }
 
 const fn resource(endpoint: &Endpoint) -> Option<Entry> {

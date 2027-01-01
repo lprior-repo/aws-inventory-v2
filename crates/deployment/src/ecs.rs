@@ -11,13 +11,14 @@ fn exact<'a>(bytes: &'a [u8], catalog: &Catalog<'_>, name: &str) -> Option<&'a s
             KeyRef::Field(id) => catalog.field_name(id).ok()?,
             KeyRef::Name(name_key) => name_key,
         };
-        if inner_key == name {
-            let ValueRef::Text(text_value) = value else {
-                return None;
-            };
-            if found.replace(text_value).is_some() {
-                return None;
-            }
+        if inner_key != name {
+            continue;
+        }
+        let ValueRef::Text(text_value) = value else {
+            return None;
+        };
+        if found.replace(text_value).is_some() {
+            return None;
         }
     }
     found
@@ -25,12 +26,19 @@ fn exact<'a>(bytes: &'a [u8], catalog: &Catalog<'_>, name: &str) -> Option<&'a s
 
 fn resource<'a>(arn: &'a str, row: &Stored<'_>) -> Option<&'a str> {
     let mut parts = arn.strip_prefix("arn:")?.splitn(5, ':');
-    if parts.next()? != regional_partition(row.region)?
-        || parts.next()? != "ecs"
-        || parts.next()? != row.region
-        || parts.next()? != row.account
-        || !AccountId::is_valid(row.account)
-    {
+    if parts.next()? != regional_partition(row.region)? {
+        return None;
+    }
+    if parts.next()? != "ecs" {
+        return None;
+    }
+    if parts.next()? != row.region {
+        return None;
+    }
+    if parts.next()? != row.account {
+        return None;
+    }
+    if !AccountId::is_valid(row.account) {
         return None;
     }
     parts.next()
@@ -40,14 +48,25 @@ fn revision(arn: &str, row: &Stored<'_>) -> Option<()> {
     let (family, number) = resource(arn, row)?
         .strip_prefix("task-definition/")?
         .split_once(':')?;
-    ((1..=255).contains(&family.len())
-        && family
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-        && number.starts_with(|c: char| matches!(c, '1'..='9'))
-        && number.bytes().all(|b| b.is_ascii_digit())
-        && number.parse::<u32>().is_ok())
-    .then_some(())
+    if !(1..=255).contains(&family.len()) {
+        return None;
+    }
+    if !family
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    {
+        return None;
+    }
+    if !number.starts_with(|c: char| matches!(c, '1'..='9')) {
+        return None;
+    }
+    if !number.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    if number.parse::<u32>().is_err() {
+        return None;
+    }
+    Some(())
 }
 
 pub fn inactive_definition(

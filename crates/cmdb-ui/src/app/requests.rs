@@ -69,36 +69,42 @@ impl App {
         if !accepted {
             let accepted_filter = self.filter(cx);
             self.sync_filter_inputs(cx, &accepted_filter);
-        } else {
-            self.navigation.pending = None;
-            self.map_history.clear();
-            if crate::data::deployed_only() {
-                self.topology_worker.set_deployment_count(None);
-                if previous
-                    .as_ref()
-                    .is_some_and(|old| old.class != filter.class)
-                {
-                    self.invalidate_topology_scope();
-                    self.reset_explorer(cx);
-                    self.explore_failed = None;
-                }
-            }
-            let current = self
-                .table(cx)
-                .borrow::<ResourceTable>()
-                .map(|table| table.filter());
-            if let Some(present_current) = current
-                && Self::clears_investigation_bookmark(previous.as_ref(), &present_current)
-            {
-                self.investigation_override = None;
-            }
-            self.reset_copy_feedback(cx);
+            self.sync_inventory_panels(cx);
+            self.refresh(cx);
+            return false;
         }
+        self.finish_accepted_filter(cx, previous.as_ref(), &filter);
         self.sync_inventory_panels(cx);
         self.refresh(cx);
-        accepted
+        true
     }
 
+    fn finish_accepted_filter(&mut self, cx: &mut Cx, previous: Option<&Filter>, filter: &Filter) {
+        self.navigation.pending = None;
+        self.map_history.clear();
+        if crate::data::deployed_only() {
+            self.sync_deployed_scope(cx, previous, filter);
+        }
+        let current = self
+            .table(cx)
+            .borrow::<ResourceTable>()
+            .map(|table| table.filter());
+        if let Some(present_current) = current
+            && Self::clears_investigation_bookmark(previous, &present_current)
+        {
+            self.investigation_override = None;
+        }
+        self.reset_copy_feedback(cx);
+    }
+
+    fn sync_deployed_scope(&mut self, cx: &mut Cx, previous: Option<&Filter>, filter: &Filter) {
+        self.topology_worker.set_deployment_count(None);
+        if previous.is_some_and(|old| old.class != filter.class) {
+            self.invalidate_topology_scope();
+            self.reset_explorer(cx);
+            self.explore_failed = None;
+        }
+    }
     fn clears_investigation_bookmark(previous: Option<&Filter>, accepted: &Filter) -> bool {
         previous != Some(accepted)
     }

@@ -337,24 +337,30 @@ fn legacy_queue_region(region: &str) -> bool {
 
 fn partition(region: &str) -> Option<(&'static str, &'static str, &'static str)> {
     if region.starts_with("cn-") {
-        Some(("aws-cn", "amazonaws.com.cn", "api.amazonwebservices.com.cn"))
-    } else if region.starts_with("us-gov-") {
-        Some(("aws-us-gov", "amazonaws.com", "api.aws"))
-    } else if region.starts_with("us-isob-") {
-        Some(("aws-iso-b", "sc2s.sgov.gov", "api.aws.scloud"))
-    } else if region.starts_with("us-iso-") {
-        Some(("aws-iso", "c2s.ic.gov", "api.aws.ic.gov"))
-    } else if region.starts_with("eu-isoe-") {
-        Some(("aws-iso-e", "cloud.adc-e.uk", "api.cloud-aws.adc-e.uk"))
-    } else if region.starts_with("us-isof-") {
-        Some(("aws-iso-f", "csp.hci.ic.gov", "api.aws.hci.ic.gov"))
-    } else if region.starts_with("eusc-") {
-        Some(("aws-eusc", "amazonaws.eu", "api.amazonwebservices.eu"))
-    } else if super::commercial_region(region) {
-        Some(("aws", "amazonaws.com", "api.aws"))
-    } else {
-        None
+        return Some(("aws-cn", "amazonaws.com.cn", "api.amazonwebservices.com.cn"));
     }
+    if region.starts_with("us-gov-") {
+        return Some(("aws-us-gov", "amazonaws.com", "api.aws"));
+    }
+    if region.starts_with("us-isob-") {
+        return Some(("aws-iso-b", "sc2s.sgov.gov", "api.aws.scloud"));
+    }
+    if region.starts_with("us-iso-") {
+        return Some(("aws-iso", "c2s.ic.gov", "api.aws.ic.gov"));
+    }
+    if region.starts_with("eu-isoe-") {
+        return Some(("aws-iso-e", "cloud.adc-e.uk", "api.cloud-aws.adc-e.uk"));
+    }
+    if region.starts_with("us-isof-") {
+        return Some(("aws-iso-f", "csp.hci.ic.gov", "api.aws.hci.ic.gov"));
+    }
+    if region.starts_with("eusc-") {
+        return Some(("aws-eusc", "amazonaws.eu", "api.amazonwebservices.eu"));
+    }
+    if super::commercial_region(region) {
+        return Some(("aws", "amazonaws.com", "api.aws"));
+    }
+    None
 }
 
 #[cfg(test)]

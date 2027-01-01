@@ -138,23 +138,32 @@ impl<'a> Inventory<'a> {
             let Some(references) = scoped.get_mut(&scope(resource)) else {
                 continue;
             };
-            match resource.kind.as_str() {
-                kinds::EC2_VOLUME => match reference(record.root(), fields.volume_snapshot) {
-                    Ok(id) => references.volume.extend(id),
-                    Err(()) => references.unreadable = true,
-                },
-                kinds::API_ONLY_EC2_IMAGE => {
-                    if image_references(record.root(), fields.image, &mut references.ami).is_err() {
-                        references.unreadable = true;
-                    }
-                }
-                kinds::API_ONLY_EC2_SNAPSHOT_LOCK => {
-                    references.locked.insert(resource.id.as_str());
-                }
-                _ => (),
-            }
+            apply_record(resource, record, &fields, references);
         }
         Some(Self { fields, scoped })
+    }
+}
+
+fn apply_record<'a>(
+    resource: &'a ResourceKey,
+    record: &'a Record,
+    fields: &Fields<'_>,
+    references: &mut References<'a>,
+) {
+    match resource.kind.as_str() {
+        kinds::EC2_VOLUME => match reference(record.root(), fields.volume_snapshot) {
+            Ok(id) => references.volume.extend(id),
+            Err(()) => references.unreadable = true,
+        },
+        kinds::API_ONLY_EC2_IMAGE => {
+            if image_references(record.root(), fields.image, &mut references.ami).is_err() {
+                references.unreadable = true;
+            }
+        }
+        kinds::API_ONLY_EC2_SNAPSHOT_LOCK => {
+            references.locked.insert(resource.id.as_str());
+        }
+        _ => (),
     }
 }
 

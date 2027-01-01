@@ -7,7 +7,7 @@ use crate::explore::pending::Purpose;
 use crate::explore::{ExploreGraph, Hood, LegendRow, NeighbourRow, PageRequest, source_words};
 use crate::table::badge::badge_colour;
 use makepad_widgets::{
-    Actions, ButtonWidgetRefExt, Cx, LabelWidgetRefExt, LiveId, ScriptApply, ScriptMod,
+    Actions, ButtonWidgetRefExt, Cx, LabelWidgetRefExt, LiveId, Rect, ScriptApply, ScriptMod,
     TextInputWidgetRefExt, TooltipPosition, ViewWidgetRefExt, ids, script_apply_eval,
 };
 
@@ -370,16 +370,11 @@ impl App {
             if row.finger_hover_in(actions).is_some() {
                 let text = kind.text();
                 let cut = crate::tips::label_is_cut_short(cx, &kind);
-                let request = match crate::tips::group_tip(cut, &[&text]) {
-                    Some(tip) => crate::tips::TipRequest::Show {
-                        rect: row.area().rect(cx),
-                        text: tip,
-                        side: TooltipPosition::Left,
-                    },
-                    None => crate::tips::TipRequest::Hide,
-                };
+                let request = neighbour_tip_request(cut, &text, row.area().rect(cx));
                 self.apply_tip(cx, request);
-            } else if row.finger_hover_out(actions).is_some() {
+                continue;
+            }
+            if row.finger_hover_out(actions).is_some() {
                 self.apply_tip(cx, crate::tips::TipRequest::Hide);
             }
         }
@@ -853,11 +848,7 @@ impl App {
         let target = match pending.purpose {
             Purpose::Seed => {
                 self.explore_failed = Some(pending.row);
-                if let Some(present_graph) = graph {
-                    self.apply_scoped_graph(cx, present_graph, Some(message));
-                } else if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
-                    table.graph_request_failed(cx, message);
-                }
+                self.fail_seed_load(cx, graph, message);
                 return;
             }
             Purpose::Expand => pending.root,
@@ -868,6 +859,15 @@ impl App {
         }
     }
 
+    fn fail_seed_load(&mut self, cx: &mut Cx, graph: Option<Graph>, message: String) {
+        let Some(present_graph) = graph else {
+            if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
+                table.graph_request_failed(cx, message);
+            }
+            return;
+        };
+        self.apply_scoped_graph(cx, present_graph, Some(message));
+    }
     fn send_explore_loads(&mut self, cx: &mut Cx, first: Load) {
         let mut next = Some(first);
         while let Some(load) = next.take() {
@@ -1113,13 +1113,7 @@ impl App {
         } else if self.explore.is_empty() {
             String::new()
         } else {
-            let mut totals: Totals = canvas::totals(&self.explore);
-            if marks.is_some()
-                && let Some(dag) = self.ui.widget(cx, ids!(dag)).borrow::<DagView>()
-            {
-                (totals.resources, totals.relationships) = dag.displayed_resources_and_links();
-            }
-            canvas::status_text(totals, self.explore.any_truncated(), limit)
+            self.explore_status_text(cx, marks, limit)
         };
         let mut status_label = self.ui.label(cx, ids!(explore_status));
         status_label.set_text(cx, &status);
@@ -1234,6 +1228,20 @@ impl App {
         self.sync_edge_card(cx);
         self.sync_find_count(cx);
     }
+    fn explore_status_text(
+        &mut self,
+        cx: &mut Cx,
+        marks: Option<&Marks>,
+        limit: Option<&str>,
+    ) -> String {
+        let mut totals: Totals = canvas::totals(&self.explore);
+        if marks.is_some()
+            && let Some(dag) = self.ui.widget(cx, ids!(dag)).borrow::<DagView>()
+        {
+            (totals.resources, totals.relationships) = dag.displayed_resources_and_links();
+        }
+        canvas::status_text(totals, self.explore.any_truncated(), limit)
+    }
     fn sync_neighbour_rows(&mut self, cx: &mut Cx, rows: &[NeighbourRow]) {
         for (index, row_id) in NEIGHBOUR_ROW_IDS.iter().enumerate() {
             let row = rows.get(index);
@@ -1265,13 +1273,7 @@ impl App {
                 .stack
                 .as_deref()
                 .is_some_and(|stack| self.explore.page_refused(stack));
-            let (text, enabled) = if refused {
-                ("Limit", false)
-            } else if present_row.stack.is_some() {
-                ("Add", true)
-            } else {
-                ("Shown", false)
-            };
+            let (text, enabled) = neighbour_add_control(refused, present_row.stack.is_some());
             let button = self.ui.button(cx, add);
             button.set_text(cx, text);
             button.set_visible(cx, true);
@@ -1424,5 +1426,25 @@ impl App {
                 .set_text(cx, if present_row.hidden { "Show" } else { "Hide" });
         }
         rows.len().saturating_sub(LEGEND_ROWS)
+    }
+}
+
+fn neighbour_tip_request(cut: bool, text: &str, rect: Rect) -> crate::tips::TipRequest {
+    match crate::tips::group_tip(cut, &[text]) {
+        Some(tip) => crate::tips::TipRequest::Show {
+            rect,
+            text: tip,
+            side: TooltipPosition::Left,
+        },
+        None => crate::tips::TipRequest::Hide,
+    }
+}
+fn neighbour_add_control(refused: bool, stacked: bool) -> (&'static str, bool) {
+    if refused {
+        ("Limit", false)
+    } else if stacked {
+        ("Add", true)
+    } else {
+        ("Shown", false)
     }
 }

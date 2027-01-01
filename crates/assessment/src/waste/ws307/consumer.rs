@@ -87,6 +87,17 @@ pub fn assess(check: CheckId, evidence: Evidence<'_>, _observed_at_ms: u64) -> A
     }
 }
 
+fn inventory_no_finding_reason(evidence: &InventoryDestinationEvidence<'_>) -> NoFindingReason {
+    if evidence.active_inventory_config_in_window == Some(true)
+        || evidence.active_report_destination == Some(true)
+        || evidence.retention == RetentionStatus::Active
+    {
+        NoFindingReason::ActiveCounterexample
+    } else {
+        NoFindingReason::PredicateFalse
+    }
+}
+
 fn assess_inventory_destination(evidence: &InventoryDestinationEvidence<'_>) -> Classification {
     let retention = match evidence.retention {
         RetentionStatus::Unknown => None,
@@ -104,16 +115,7 @@ fn assess_inventory_destination(evidence: &InventoryDestinationEvidence<'_>) -> 
         retention,
     ) {
         Some(true) => Classification::Finding,
-        Some(false) => {
-            if evidence.active_inventory_config_in_window == Some(true)
-                || evidence.active_report_destination == Some(true)
-                || evidence.retention == RetentionStatus::Active
-            {
-                Classification::NoFinding(NoFindingReason::ActiveCounterexample)
-            } else {
-                Classification::NoFinding(NoFindingReason::PredicateFalse)
-            }
-        }
+        Some(false) => Classification::NoFinding(inventory_no_finding_reason(evidence)),
         None => Classification::NotAssessed(inventory_not_assessed_reason(evidence)),
     }
 }
@@ -154,17 +156,19 @@ fn assess_analytics_exports(evidence: &AnalyticsExportEvidence<'_>) -> Classific
         retention,
     ) {
         Some(true) => Classification::Finding,
-        Some(false) => {
-            if evidence.consumer_reads != Some(0)
-                || evidence.registered_consumers != Some(0)
-                || evidence.retention == RetentionStatus::Active
-            {
-                Classification::NoFinding(NoFindingReason::ActiveCounterexample)
-            } else {
-                Classification::NoFinding(NoFindingReason::PredicateFalse)
-            }
-        }
+        Some(false) => Classification::NoFinding(analytics_no_finding_reason(evidence)),
         None => Classification::NotAssessed(analytics_not_assessed_reason(evidence)),
+    }
+}
+
+fn analytics_no_finding_reason(evidence: &AnalyticsExportEvidence<'_>) -> NoFindingReason {
+    if evidence.consumer_reads != Some(0)
+        || evidence.registered_consumers != Some(0)
+        || evidence.retention == RetentionStatus::Active
+    {
+        NoFindingReason::ActiveCounterexample
+    } else {
+        NoFindingReason::PredicateFalse
     }
 }
 

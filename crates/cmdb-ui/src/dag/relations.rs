@@ -52,45 +52,68 @@ pub fn relation_labels(graph: &DagGraph, related: &[bool]) -> Vec<EdgeLabel> {
 fn bundled(labels: Vec<EdgeLabel>) -> Vec<EdgeLabel> {
     let mut groups: Vec<Option<(LabelAnchor, usize, usize)>> = vec![None; labels.len()];
     for anchor in [LabelAnchor::Target, LabelAnchor::Source] {
-        let mut fans: BTreeMap<(usize, &str), (usize, usize)> = BTreeMap::new();
-        for (index, label) in labels.iter().enumerate() {
-            if groups.get(index).is_some_and(Option::is_some) {
-                continue;
-            }
-            let fan = fans
-                .entry((shared_end(label, anchor), label.text.as_str()))
-                .or_insert((0, index));
-            fan.0 = fan.0.saturating_add(1);
-        }
-        for (index, label) in labels.iter().enumerate() {
-            let Some(&(members, first)) =
-                fans.get(&(shared_end(label, anchor), label.text.as_str()))
-            else {
-                continue;
-            };
-            if let Some(group) = groups.get_mut(index)
-                && group.is_none()
-                && members >= BUNDLE_MIN
-            {
-                *group = Some((anchor, first, members));
-            }
-        }
+        assign_anchor_groups(&mut groups, &labels, anchor);
     }
+    collect_groups(labels, &groups)
+}
+
+fn assign_anchor_groups(
+    groups: &mut [Option<(LabelAnchor, usize, usize)>],
+    labels: &[EdgeLabel],
+    anchor: LabelAnchor,
+) {
+    let mut fans: BTreeMap<(usize, &str), (usize, usize)> = BTreeMap::new();
+    for (index, label) in labels.iter().enumerate() {
+        if groups.get(index).is_some_and(Option::is_some) {
+            continue;
+        }
+        let fan = fans
+            .entry((shared_end(label, anchor), label.text.as_str()))
+            .or_insert((0, index));
+        fan.0 = fan.0.saturating_add(1);
+    }
+    for (index, label) in labels.iter().enumerate() {
+        assign_group(groups, index, label, anchor, &fans);
+    }
+}
+
+fn collect_groups(
+    labels: Vec<EdgeLabel>,
+    groups: &[Option<(LabelAnchor, usize, usize)>],
+) -> Vec<EdgeLabel> {
     let mut out = Vec::with_capacity(labels.len());
     for (index, mut label) in labels.into_iter().enumerate() {
-        match groups.get(index).copied().flatten() {
-            None => out.push(label),
-            Some((anchor, first, members)) if first == index => {
-                label.text = format!("{} ×{members}", label.text);
-                label.anchor = anchor;
-                out.push(label);
-            }
-            Some(_) => {}
+        let Some((anchor, first, members)) = groups.get(index).copied().flatten() else {
+            out.push(label);
+            continue;
+        };
+        if first == index {
+            label.text = format!("{} ×{members}", label.text);
+            label.anchor = anchor;
+            out.push(label);
         }
     }
     out
 }
 
+fn assign_group(
+    groups: &mut [Option<(LabelAnchor, usize, usize)>],
+    index: usize,
+    label: &EdgeLabel,
+    anchor: LabelAnchor,
+    fans: &BTreeMap<(usize, &str), (usize, usize)>,
+) {
+    let Some(&(members, first)) = fans.get(&(shared_end(label, anchor), label.text.as_str()))
+    else {
+        return;
+    };
+    if let Some(group) = groups.get_mut(index)
+        && group.is_none()
+        && members >= BUNDLE_MIN
+    {
+        *group = Some((anchor, first, members));
+    }
+}
 fn shared_end(label: &EdgeLabel, anchor: LabelAnchor) -> usize {
     match anchor {
         LabelAnchor::Source => label.from,

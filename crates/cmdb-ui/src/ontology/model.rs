@@ -39,27 +39,27 @@ pub(crate) type InventoryDetails = BTreeMap<String, KindDetails>;
 
 // Seed the graph with deployed types. Other types enter through actual links;
 // neither the number of edges nor the sample of endpoints is a record count.
+fn is_hidden(class: RecordClass, r: &EstateRecord) -> bool {
+    class == RecordClass::WithoutBenchmarks && !class.includes(r.disposition, &r.id)
+}
 pub(crate) fn inventory_by_kind(
     records: &[EstateRecord],
     class: RecordClass,
 ) -> (Vec<(String, usize)>, InventoryDetails) {
     let mut kinds = BTreeMap::<&str, (usize, KindDetails)>::new();
     for record in records {
+        let hidden = is_hidden(class, record);
         let (resources, details) = kinds.entry(&record.kind).or_default();
-        let count = match record.disposition {
-            EstateDisposition::Deployed
-                if class == RecordClass::WithoutBenchmarks
-                    && !class.includes(record.disposition, &record.id) =>
-            {
-                &mut details.hidden
-            }
-            EstateDisposition::Deployed => resources,
-            EstateDisposition::Excluded => &mut details.metadata,
-            EstateDisposition::Unknown => &mut details.unclassified,
-            EstateDisposition::Unreadable => &mut details.unreadable,
+        let count = match (record.disposition, hidden) {
+            (EstateDisposition::Deployed, true) => &mut details.hidden,
+            (EstateDisposition::Deployed, false) => resources,
+            (EstateDisposition::Excluded, _) => &mut details.metadata,
+            (EstateDisposition::Unknown, _) => &mut details.unclassified,
+            (EstateDisposition::Unreadable, _) => &mut details.unreadable,
         };
         *count = count.saturating_add(1);
     }
+
     let mut deployed = Vec::new();
     let mut other = InventoryDetails::new();
     for (kind, (resources, details)) in kinds {

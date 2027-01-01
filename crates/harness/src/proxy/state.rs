@@ -227,40 +227,57 @@ impl State {
     ) -> Result<PlannedDecision, ProxyError> {
         let rate = config.rate(scope);
         let shared_rate = config.shared_rate_limit();
-        let ordinal = {
-            let ordinal_rate = if shared_rate.is_some() || config.shared_admission().is_some() {
-                RatePolicy::Unlimited
-            } else {
-                rate
-            };
-            self.bucket(config, scope, now, ordinal_rate)?
-                .next_ordinal()?
-        };
-        let mut decision = super::plan::decide(config, scope, ordinal);
-        let throttled = if let Some(admission) = config.shared_admission() {
-            let next_rate = shared_rate.ok_or(ProxyError::Configuration(
-                "shared admission requires a configured rate",
-            ))?;
-            !admission.admit(next_rate, now)?
-        } else if let Some(present_rate) = shared_rate {
-            let shared = self
-                .shared_bucket
-                .as_ref()
-                .ok_or(ProxyError::Limit("shared rate state"))?;
-            shared.configure(present_rate, now)?;
-            !shared.admit(present_rate, now)?
-        } else if let RatePolicy::Limited(limited_rate) = rate {
-            !self
-                .bucket(config, scope, now, RatePolicy::Limited(limited_rate))?
-                .admit(limited_rate, now)?
+        let ordinal_rate = if shared_rate.is_some() || config.shared_admission().is_some() {
+            RatePolicy::Unlimited
         } else {
-            false
+            rate
         };
-        if throttled {
+        let ordinal = self
+            .bucket(config, scope, now, ordinal_rate)?
+            .next_ordinal()?;
+        let mut decision = super::plan::decide(config, scope, ordinal);
+        if self.throttle(config, scope, now)? {
             decision.fault = Some(Fault::Throttle);
             self.counters.rate_limited = self.counters.rate_limited.saturating_add(1);
         }
         Ok((ordinal, decision))
+    }
+
+    fn throttle(
+        &mut self,
+        config: &ValidatedConfig,
+        scope: &Scope,
+        now: Instant,
+    ) -> Result<bool, ProxyError> {
+        let shared_rate = config.shared_rate_limit();
+        if let Some(admission) = config.shared_admission() {
+            let next_rate = shared_rate.ok_or(ProxyError::Configuration(
+                "shared admission requires a configured rate",
+            ))?;
+            return Ok(!admission.admit(next_rate, now)?);
+        }
+        let Some(present_rate) = shared_rate else {
+            return self.local_throttle(config, scope, now);
+        };
+        let shared = self
+            .shared_bucket
+            .as_ref()
+            .ok_or(ProxyError::Limit("shared rate state"))?;
+        shared.configure(present_rate, now)?;
+        Ok(!shared.admit(present_rate, now)?)
+    }
+
+    fn local_throttle(
+        &mut self,
+        config: &ValidatedConfig,
+        scope: &Scope,
+        now: Instant,
+    ) -> Result<bool, ProxyError> {
+        let RatePolicy::Limited(limited_rate) = config.rate(scope) else {
+            return Ok(false);
+        };
+        let bucket = self.bucket(config, scope, now, RatePolicy::Limited(limited_rate))?;
+        Ok(!bucket.admit(limited_rate, now)?)
     }
     fn bucket(
         &mut self,

@@ -92,17 +92,16 @@ fn compiled_catalog_sha256(bytes: &[u8]) -> Result<[u8; 32], RuntimeCatalogError
         let extension = matches!(decoder.probe().u32(), Ok(60_000));
         decoder.skip().map_err(crate::record::RecordError::from)?;
         decoder.skip().map_err(crate::record::RecordError::from)?;
-        if extension {
-            if found {
-                return Err(RuntimeCatalogError::Capability);
-            }
-            found = true;
-        } else {
+        if !extension {
             hash.update(
                 bytes
                     .get(start..decoder.position())
                     .ok_or(RuntimeCatalogError::Bounds)?,
             );
+        } else if found {
+            return Err(RuntimeCatalogError::Capability);
+        } else {
+            found = true;
         }
     }
     if !found || decoder.position() != bytes.len() {

@@ -50,23 +50,24 @@ fn sampled(plan: &CallablePlan<'_>, items: u64, errors: &[SweepError]) -> Outcom
 }
 
 pub(super) fn failed(plan: &CallablePlan<'_>, error: &SweepError) -> Outcome {
-    match detail(plan, error) {
-        Ok(detail) => {
-            if matches!(error, SweepError::Absent(_)) {
-                Outcome::EmptyReason(detail)
-            } else if matches!(error, SweepError::Api(ApiError::UnsupportedType(_))) {
-                Outcome::Unsupported(detail)
-            } else {
-                Outcome::Failed {
-                    class: class(error),
-                    detail,
-                }
-            }
+    let detail = match detail(plan, error) {
+        Ok(detail) => detail,
+        Err(failed_error) => {
+            return Outcome::Failed {
+                class: "format",
+                detail: failed_error.to_string(),
+            };
         }
-        Err(failed_error) => Outcome::Failed {
-            class: "format",
-            detail: failed_error.to_string(),
-        },
+    };
+    if matches!(error, SweepError::Absent(_)) {
+        return Outcome::EmptyReason(detail);
+    }
+    if matches!(error, SweepError::Api(ApiError::UnsupportedType(_))) {
+        return Outcome::Unsupported(detail);
+    }
+    Outcome::Failed {
+        class: class(error),
+        detail,
     }
 }
 

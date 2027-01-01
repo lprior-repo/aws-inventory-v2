@@ -282,15 +282,20 @@ impl Control {
         } else {
             0
         };
+        self.verdict_from_counters(stalled)
+    }
+
+    fn verdict_from_counters(&self, stalled: u32) -> Verdict {
         if stalled >= STALL_FLOOR {
-            Verdict::Stalled
-        } else if self.lossy >= LOSS_EPOCHS {
-            Verdict::Lossy
-        } else if self.lagging >= LAG_EPOCHS {
-            Verdict::Behind
-        } else {
-            Verdict::Clear
+            return Verdict::Stalled;
         }
+        if self.lossy >= LOSS_EPOCHS {
+            return Verdict::Lossy;
+        }
+        if self.lagging >= LAG_EPOCHS {
+            return Verdict::Behind;
+        }
+        Verdict::Clear
     }
 
     fn adjust_clear(&mut self, flow: u64, delta: Option<&TcpCounters>) {
@@ -308,13 +313,10 @@ impl Control {
 
     pub(super) fn adjust(&mut self, now: Instant, sample: Sample, waiting: usize) {
         let previous = self.rate;
-        let delta = match (self.base, sample.tcp) {
-            (Some(base), Some(tcp)) => Some(TcpCounters {
-                out_segments: tcp.out_segments.saturating_sub(base.out_segments),
-                retransmitted: tcp.retransmitted.saturating_sub(base.retransmitted),
-            }),
-            _ => None,
-        };
+        let delta = self.base.zip(sample.tcp).map(|(base, tcp)| TcpCounters {
+            out_segments: tcp.out_segments.saturating_sub(base.out_segments),
+            retransmitted: tcp.retransmitted.saturating_sub(base.retransmitted),
+        });
         let first = !self.primed;
         self.base = sample.tcp;
         self.primed = true;
@@ -334,15 +336,7 @@ impl Control {
         let verdict = self.verdict(sample.stalled, lossy);
         let recovered = now >= self.hold_until;
         if !self.pinned {
-            match verdict {
-                Verdict::Stalled if recovered => self.cut(now, flow, 4, 5),
-                Verdict::Lossy if recovered => self.cut(now, flow, 7, 8),
-                Verdict::Behind => self.startup = false,
-                Verdict::Clear if recovered && self.limited => {
-                    self.adjust_clear(flow, delta.as_ref());
-                }
-                Verdict::Stalled | Verdict::Lossy | Verdict::Clear => {}
-            }
+            self.apply_verdict(now, flow, delta.as_ref(), recovered, verdict);
         }
         tracing::trace!(target: "inventory_sched", kind = "send_rate", rate = self.rate,
             previous, startup = self.startup, limited = self.limited, verdict = ?verdict,
@@ -355,6 +349,23 @@ impl Control {
         self.limited = false;
         self.released = 0;
         self.settled = 0;
+    }
+
+    fn apply_verdict(
+        &mut self,
+        now: Instant,
+        flow: u64,
+        delta: Option<&TcpCounters>,
+        recovered: bool,
+        verdict: Verdict,
+    ) {
+        match verdict {
+            Verdict::Stalled if recovered => self.cut(now, flow, 4, 5),
+            Verdict::Lossy if recovered => self.cut(now, flow, 7, 8),
+            Verdict::Behind => self.startup = false,
+            Verdict::Clear if recovered && self.limited => self.adjust_clear(flow, delta),
+            Verdict::Stalled | Verdict::Lossy | Verdict::Clear => {}
+        }
     }
 }
 

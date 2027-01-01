@@ -40,31 +40,35 @@ pub(in crate::inventory) fn proof(
         hash.update(kind.as_str().len().to_le_bytes());
         hash.update(kind.as_str().as_bytes());
     }
-    if !reference.target.components().is_empty()
+    let typed = !reference.target.components().is_empty()
         || !matches!(
             reference.target.mode(),
             inventory_core::catalog::runtime::RelationTargetMode::SelectedFields
                 | inventory_core::catalog::runtime::RelationTargetMode::SelectedRootText
-        )
-    {
+        );
+    if typed {
         hash.update(b"typed-reference-v4");
-        let target = &reference.target;
-        for (mode, path, value) in std::iter::once((target.mode(), target.path(), target.value()))
-            .chain(
-                target
-                    .components()
-                    .iter()
-                    .map(|term| (term.mode, term.path.as_ref(), &term.value)),
-            )
-        {
-            hash.update([crate::inventory::reference_candidates::mode_code(mode)]);
-            hash.update(path.len().to_le_bytes());
-            for field in path {
-                hash.update(field.value().to_le_bytes());
-            }
-            hash.update(value.as_str().len().to_le_bytes());
-            hash.update(value.as_str().as_bytes());
-        }
+        hash_typed_terms(&mut hash, reference);
     }
     hash.finalize().into()
+}
+
+fn hash_typed_terms(hash: &mut Sha256, reference: &UnresolvedReference) {
+    let target = &reference.target;
+    for (mode, path, value) in std::iter::once((target.mode(), target.path(), target.value()))
+        .chain(
+            target
+                .components()
+                .iter()
+                .map(|term| (term.mode, term.path.as_ref(), &term.value)),
+        )
+    {
+        hash.update([crate::inventory::reference_candidates::mode_code(mode)]);
+        hash.update(path.len().to_le_bytes());
+        for field in path {
+            hash.update(field.value().to_le_bytes());
+        }
+        hash.update(value.as_str().len().to_le_bytes());
+        hash.update(value.as_str().as_bytes());
+    }
 }

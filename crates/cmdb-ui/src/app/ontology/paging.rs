@@ -78,18 +78,23 @@ impl Controls {
             return false;
         }
         let clicked = |id: &[LiveId]| ui.button(cx, id).clicked(actions);
-        *current = if clicked(self.first) {
-            0
-        } else if clicked(self.previous) {
-            current.saturating_sub(1)
-        } else if clicked(self.next) {
-            current.saturating_add(1)
-        } else if clicked(self.last) {
-            usize::MAX
-        } else {
-            return false;
-        };
-        true
+        if clicked(self.first) {
+            *current = 0;
+            return true;
+        }
+        if clicked(self.previous) {
+            *current = (*current).saturating_sub(1);
+            return true;
+        }
+        if clicked(self.next) {
+            *current = (*current).saturating_add(1);
+            return true;
+        }
+        if clicked(self.last) {
+            *current = usize::MAX;
+            return true;
+        }
+        false
     }
 }
 

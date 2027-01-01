@@ -118,13 +118,16 @@ fn deduplicate_rows<'view>(
     for row in rows {
         let check = super::decision::report_check_for_lifecycle(row.deployed.lifecycle)
             .ok_or(ReportAssessmentError::NotCurrentFinding)?;
-        if let Some(previous) = index.prior((row.deployed.subject, check.as_str()), *row) {
-            if previous.deployed != row.deployed || !same_finding(&previous.finding, &row.finding) {
-                return Err(ReportAssessmentError::ConflictingDuplicate);
-            }
-        } else {
-            unique.push(row.deployed);
+        let previous = index.prior((row.deployed.subject, check.as_str()), *row);
+        if previous.is_some_and(|previous| {
+            previous.deployed != row.deployed || !same_finding(&previous.finding, &row.finding)
+        }) {
+            return Err(ReportAssessmentError::ConflictingDuplicate);
         }
+        if previous.is_some() {
+            continue;
+        }
+        unique.push(row.deployed);
     }
     Ok((unique, index))
 }

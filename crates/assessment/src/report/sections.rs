@@ -91,13 +91,14 @@ pub fn select_sections<'view, 'data>(
             Some(present_section) => decision::stage_selected(&mut selected, present_section),
             None => decision::selection_code(false),
         };
+        if selection_code == decision::UNAVAILABLE
+            && decision::publish_selected(&mut selected, selection_code) == decision::UNAVAILABLE
+        {
+            return Err(SectionSelectionError::UnavailableSection {
+                section: *section_id,
+            });
+        }
         if selection_code == decision::UNAVAILABLE {
-            let publish_code = decision::publish_selected(&mut selected, selection_code);
-            if publish_code == decision::UNAVAILABLE {
-                return Err(SectionSelectionError::UnavailableSection {
-                    section: *section_id,
-                });
-            }
             return Err(SectionSelectionError::Allocation);
         }
     }

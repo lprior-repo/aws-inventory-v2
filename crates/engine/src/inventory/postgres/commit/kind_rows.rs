@@ -41,14 +41,14 @@ async fn persist_groups(
             staged(tx, schema, &rows, &statements).await?;
             statements.clear();
             bind_count = 0;
-        } else {
-            if bind_count.saturating_add(kind_bind_count) > MAX_BIND_PARAMETERS {
-                flush(tx, &mut statements).await?;
-                bind_count = 0;
-            }
-            bind_count = bind_count.saturating_add(kind_bind_count);
-            statements.push((schema, rows));
+            continue;
         }
+        if bind_count.saturating_add(kind_bind_count) > MAX_BIND_PARAMETERS {
+            flush(tx, &mut statements).await?;
+            bind_count = 0;
+        }
+        bind_count = bind_count.saturating_add(kind_bind_count);
+        statements.push((schema, rows));
     }
     flush(tx, &mut statements).await
 }

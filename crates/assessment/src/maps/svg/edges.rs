@@ -141,12 +141,7 @@ fn render_reference_components(
             "<component index=\"{index}\" mode=\"{}\" path=\"",
             mode_label(component.mode())
         )?;
-        for (path_index, field) in component.path().iter().enumerate() {
-            if path_index > 0 {
-                output.write_char('.')?;
-            }
-            write!(output, "{field}")?;
-        }
+        write_component_path(output, component.path())?;
         output.write_str("\" value=\"")?;
         escaped(output, component.value())?;
         output.write_str("\"/>")?;
@@ -155,6 +150,16 @@ fn render_reference_components(
         write!(output, "<candidate-kind index=\"{index}\">")?;
         escaped(output, kind)?;
         output.write_str("</candidate-kind>")?;
+    }
+    Ok(())
+}
+
+fn write_component_path(output: &mut impl FmtWrite, path: &[u32]) -> Result<(), RenderError> {
+    for (path_index, field) in path.iter().enumerate() {
+        if path_index > 0 {
+            output.write_char('.')?;
+        }
+        write!(output, "{field}")?;
     }
     Ok(())
 }

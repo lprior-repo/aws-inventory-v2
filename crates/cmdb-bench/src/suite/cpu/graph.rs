@@ -24,10 +24,10 @@ pub(super) fn cases(profile: Profile) -> Vec<Case> {
 
 fn append_node_cases(cases: &mut Vec<Case>, id_bytes: u16, names: &[u16]) {
     for &name_chars in names {
-        for escaping in [false, true] {
-            if name_chars == 0 && escaping {
-                continue;
-            }
+        for escaping in [false, true]
+            .into_iter()
+            .filter(|&escaping| name_chars != 0 || !escaping)
+        {
             cases.push(Case::GraphNode {
                 id_bytes,
                 name_chars,
@@ -72,14 +72,13 @@ fn append_hierarchy_cases(
             let groups = u32::from(current_accounts)
                 .saturating_mul(u32::from(current_regions))
                 .saturating_mul(3);
-            if current_nodes < groups {
-                continue;
+            if current_nodes >= groups {
+                cases.push(Case::Hierarchy {
+                    nodes: current_nodes,
+                    accounts: current_accounts,
+                    regions: current_regions,
+                });
             }
-            cases.push(Case::Hierarchy {
-                nodes: current_nodes,
-                accounts: current_accounts,
-                regions: current_regions,
-            });
         }
     }
 }

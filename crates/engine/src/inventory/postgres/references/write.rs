@@ -55,8 +55,17 @@ pub(super) async fn batch(
             }
         }
     }
+    flush_edges(tx, &mut edges).await?;
+    Ok(())
+}
+
+async fn flush_edges(
+    tx: &mut Transaction<'_, Postgres>,
+    edges: &mut Vec<Edge<'_>>,
+) -> Result<(), StoreError> {
     if !edges.is_empty() {
-        persist(tx, &edges).await?;
+        persist(tx, edges).await?;
+        edges.clear();
     }
     Ok(())
 }

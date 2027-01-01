@@ -43,22 +43,23 @@ pub struct FreshnessPanel {
 pub fn format_age(age_ms: u64) -> String {
     let seconds = Duration::from_millis(age_ms).as_secs();
     if seconds < SECONDS_PER_MINUTE {
-        format!("{seconds}s")
-    } else if seconds < SECONDS_PER_HOUR {
-        format!("{}m", seconds / SECONDS_PER_MINUTE)
-    } else if seconds < SECONDS_PER_DAY {
-        format!(
+        return format!("{seconds}s");
+    }
+    if seconds < SECONDS_PER_HOUR {
+        return format!("{}m", seconds / SECONDS_PER_MINUTE);
+    }
+    if seconds < SECONDS_PER_DAY {
+        return format!(
             "{}h {:02}m",
             seconds / SECONDS_PER_HOUR,
             (seconds % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE
-        )
-    } else {
-        format!(
-            "{}d {:02}h",
-            seconds / SECONDS_PER_DAY,
-            (seconds % SECONDS_PER_DAY) / SECONDS_PER_HOUR
-        )
+        );
     }
+    format!(
+        "{}d {:02}h",
+        seconds / SECONDS_PER_DAY,
+        (seconds % SECONDS_PER_DAY) / SECONDS_PER_HOUR
+    )
 }
 
 fn row(scope: &ScopeFreshness) -> FreshnessRow {

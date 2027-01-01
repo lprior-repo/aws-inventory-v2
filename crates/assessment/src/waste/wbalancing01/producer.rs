@@ -47,6 +47,102 @@ pub enum ProducerError {
     ResourceMismatch,
 }
 
+type EvidenceParts = (
+    Option<AwsSource>,
+    Option<AwsSource>,
+    Option<Signal>,
+    EvidenceScope,
+    Option<Interval>,
+    Option<Provenance>,
+);
+
+fn no_targets_evidence(deployed: &DeployedBalancerEvidence<'_>) -> EvidenceParts {
+    let source = deployed
+        .target_groups
+        .is_some()
+        .then_some(AwsSource::DescribeTargetGroups);
+    let dependency_source = deployed
+        .target_health_complete
+        .then_some(AwsSource::DescribeTargetHealth);
+    let targets = if source.is_some()
+        && dependency_source.is_some()
+        && deployed
+            .target_groups
+            .is_some_and(|groups| groups.len() <= MAX_DEPLOYED_RECORDS)
+    {
+        deployed
+            .target_groups
+            .and_then(|groups| registered_target_count(groups, deployed.load_balancer_arn))
+    } else {
+        None
+    };
+    let scope = if source.is_none() {
+        EvidenceScope::Unknown
+    } else if dependency_source.is_none() || targets.is_none() {
+        EvidenceScope::Partial
+    } else {
+        EvidenceScope::Complete
+    };
+    (
+        source,
+        dependency_source,
+        targets.map(|count| Signal {
+            unit: SignalUnit::RegisteredTargets,
+            count,
+        }),
+        scope,
+        paired_interval(
+            deployed.target_groups_interval,
+            deployed.target_health_interval,
+        ),
+        paired_provenance(
+            deployed.target_groups_provenance,
+            deployed.target_health_provenance,
+        ),
+    )
+}
+
+fn empty_listeners_evidence(deployed: &DeployedBalancerEvidence<'_>) -> EvidenceParts {
+    let source = deployed
+        .load_balancer_observed
+        .then_some(AwsSource::DescribeLoadBalancers);
+    let dependency_source = (deployed.listeners_complete && deployed.listeners.is_some())
+        .then_some(AwsSource::DescribeListeners);
+    let listeners = if source.is_some()
+        && dependency_source.is_some()
+        && deployed
+            .listeners
+            .is_some_and(|listeners| listeners.len() <= MAX_DEPLOYED_RECORDS)
+    {
+        deployed
+            .listeners
+            .and_then(|listeners| listener_count(listeners, deployed.load_balancer_arn))
+    } else {
+        None
+    };
+    let scope = if source.is_none() {
+        EvidenceScope::Unknown
+    } else if dependency_source.is_none() || listeners.is_none() {
+        EvidenceScope::Partial
+    } else {
+        EvidenceScope::Complete
+    };
+    (
+        source,
+        dependency_source,
+        listeners.map(|count| Signal {
+            unit: SignalUnit::Listeners,
+            count,
+        }),
+        scope,
+        paired_interval(deployed.load_balancer_interval, deployed.listeners_interval),
+        paired_provenance(
+            deployed.load_balancer_provenance,
+            deployed.listeners_provenance,
+        ),
+    )
+}
+
 pub fn observation_from_deployed_evidence(
     id: CheckId,
     finding: &Finding,
@@ -65,91 +161,8 @@ pub fn observation_from_deployed_evidence(
     }
 
     let (source, dependency_source, signal, scope, interval, provenance) = match id {
-        CheckId::LoadBalancerNoTargets => {
-            let source = deployed
-                .target_groups
-                .is_some()
-                .then_some(AwsSource::DescribeTargetGroups);
-            let dependency_source = deployed
-                .target_health_complete
-                .then_some(AwsSource::DescribeTargetHealth);
-            let targets = if source.is_some()
-                && dependency_source.is_some()
-                && deployed
-                    .target_groups
-                    .is_some_and(|groups| groups.len() <= MAX_DEPLOYED_RECORDS)
-            {
-                deployed
-                    .target_groups
-                    .and_then(|groups| registered_target_count(groups, deployed.load_balancer_arn))
-            } else {
-                None
-            };
-            let scope = if source.is_none() {
-                EvidenceScope::Unknown
-            } else if dependency_source.is_none() || targets.is_none() {
-                EvidenceScope::Partial
-            } else {
-                EvidenceScope::Complete
-            };
-            (
-                source,
-                dependency_source,
-                targets.map(|count| Signal {
-                    unit: SignalUnit::RegisteredTargets,
-                    count,
-                }),
-                scope,
-                paired_interval(
-                    deployed.target_groups_interval,
-                    deployed.target_health_interval,
-                ),
-                paired_provenance(
-                    deployed.target_groups_provenance,
-                    deployed.target_health_provenance,
-                ),
-            )
-        }
-        CheckId::LoadBalancerEmptyListeners => {
-            let source = deployed
-                .load_balancer_observed
-                .then_some(AwsSource::DescribeLoadBalancers);
-            let dependency_source = (deployed.listeners_complete && deployed.listeners.is_some())
-                .then_some(AwsSource::DescribeListeners);
-            let listeners = if source.is_some()
-                && dependency_source.is_some()
-                && deployed
-                    .listeners
-                    .is_some_and(|listeners| listeners.len() <= MAX_DEPLOYED_RECORDS)
-            {
-                deployed
-                    .listeners
-                    .and_then(|listeners| listener_count(listeners, deployed.load_balancer_arn))
-            } else {
-                None
-            };
-            let scope = if source.is_none() {
-                EvidenceScope::Unknown
-            } else if dependency_source.is_none() || listeners.is_none() {
-                EvidenceScope::Partial
-            } else {
-                EvidenceScope::Complete
-            };
-            (
-                source,
-                dependency_source,
-                listeners.map(|count| Signal {
-                    unit: SignalUnit::Listeners,
-                    count,
-                }),
-                scope,
-                paired_interval(deployed.load_balancer_interval, deployed.listeners_interval),
-                paired_provenance(
-                    deployed.load_balancer_provenance,
-                    deployed.listeners_provenance,
-                ),
-            )
-        }
+        CheckId::LoadBalancerNoTargets => no_targets_evidence(deployed),
+        CheckId::LoadBalancerEmptyListeners => empty_listeners_evidence(deployed),
     };
 
     Ok(Observation {

@@ -122,28 +122,10 @@ fn merge_conflicting(current: Classification, new: Classification) -> Classifica
 pub fn assess(inputs: &[LambdaInput], min_lookback_days: i128) -> LambdaAssessment {
     let mut results = Vec::new();
     for (index, input) in inputs.iter().enumerate() {
-        if inputs
-            .iter()
-            .take(index)
-            .any(|previous| previous.check == input.check && previous.subject == input.subject)
-        {
+        if is_duplicate(inputs, index, input) {
             continue;
         }
-        let mut classification = classify_input(input, min_lookback_days);
-        let mut conflicted = false;
-        for other in inputs
-            .iter()
-            .skip(index)
-            .skip(1)
-            .filter(|other| other.check == input.check && other.subject == input.subject)
-        {
-            if !conflicted && other == input {
-                continue;
-            }
-            conflicted = true;
-            let new = classify_input(other, min_lookback_days);
-            classification = merge_conflicting(classification, new);
-        }
+        let classification = resolve_classification(inputs, index, input, min_lookback_days);
         results.push(LambdaResult {
             subject: input.subject,
             check: input.check,
@@ -174,6 +156,37 @@ pub fn assess(inputs: &[LambdaInput], min_lookback_days: i128) -> LambdaAssessme
         recommendations,
         publication,
     }
+}
+
+fn is_duplicate(inputs: &[LambdaInput], index: usize, input: &LambdaInput) -> bool {
+    inputs
+        .iter()
+        .take(index)
+        .any(|previous| previous.check == input.check && previous.subject == input.subject)
+}
+
+fn resolve_classification(
+    inputs: &[LambdaInput],
+    index: usize,
+    input: &LambdaInput,
+    min_lookback_days: i128,
+) -> Classification {
+    let mut classification = classify_input(input, min_lookback_days);
+    let mut conflicted = false;
+    for other in inputs
+        .iter()
+        .skip(index)
+        .skip(1)
+        .filter(|other| other.check == input.check && other.subject == input.subject)
+    {
+        if !conflicted && other == input {
+            continue;
+        }
+        conflicted = true;
+        classification =
+            merge_conflicting(classification, classify_input(other, min_lookback_days));
+    }
+    classification
 }
 
 fn expected_kind(check: CheckId) -> &'static str {

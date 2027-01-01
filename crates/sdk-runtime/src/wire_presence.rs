@@ -26,14 +26,18 @@ pub(crate) fn scan(
     if protocol == WireProtocol::QueryXml && success && names.iter().any(|name| name == "Tags") {
         let evidence = query_tags::scan(body)?;
         for (name, found) in names.iter().zip(&mut present) {
-            match name.as_str() {
-                "Tags" => *found = evidence.tags,
-                "IsTruncated" => *found = evidence.truncated,
-                _ => {}
-            }
+            apply_tag_evidence(name, found, &evidence);
         }
     }
     Ok(present)
+}
+
+fn apply_tag_evidence(name: &str, found: &mut bool, evidence: &query_tags::Evidence) {
+    match name {
+        "Tags" => *found = evidence.tags,
+        "IsTruncated" => *found = evidence.truncated,
+        _ => {}
+    }
 }
 
 fn json_members(body: &[u8], names: &[String]) -> Vec<bool> {
@@ -41,25 +45,49 @@ fn json_members(body: &[u8], names: &[String]) -> Vec<bool> {
     let mut depth = 0usize;
     let mut bytes = body.iter().copied().enumerate();
     while let Some((start, byte)) = bytes.next() {
-        match byte {
-            b'"' => {
-                let Some(end) = string_end(&mut bytes) else {
-                    break;
-                };
-                if depth == 1
-                    && is_object_key(body, end.saturating_add(1))
-                    && let Some(key) = body.get(start.saturating_add(1)..end)
-                    && json_key_matches(key, names, &mut found)
-                {
-                    break;
-                }
+        if byte == b'"' {
+            let mut scan = JsonScan {
+                body,
+                depth,
+                names,
+                found: &mut found,
+            };
+            if scan.string_completes(start, &mut bytes) {
+                break;
             }
-            b'{' | b'[' => depth = depth.saturating_add(1),
-            b'}' | b']' => depth = depth.saturating_sub(1),
-            _ => {}
+        } else if matches!(byte, b'{' | b'[') {
+            depth = depth.saturating_add(1);
+        } else if matches!(byte, b'}' | b']') {
+            depth = depth.saturating_sub(1);
         }
     }
     found
+}
+
+struct JsonScan<'a> {
+    body: &'a [u8],
+    depth: usize,
+    names: &'a [String],
+    found: &'a mut [bool],
+}
+
+impl JsonScan<'_> {
+    fn string_completes(
+        &mut self,
+        start: usize,
+        bytes: &mut impl Iterator<Item = (usize, u8)>,
+    ) -> bool {
+        let Some(end) = string_end(bytes) else {
+            return true;
+        };
+        if self.depth != 1 || !is_object_key(self.body, end.saturating_add(1)) {
+            return false;
+        }
+        let Some(key) = self.body.get(start.saturating_add(1)..end) else {
+            return false;
+        };
+        json_key_matches(key, self.names, self.found)
+    }
 }
 
 fn string_end(bytes: &mut impl Iterator<Item = (usize, u8)>) -> Option<usize> {
@@ -138,24 +166,29 @@ fn decode_unicode_escape(raw: &[u8], hex: usize, out: &mut Vec<u8>) -> usize {
     };
     let mut index = hex.saturating_add(4);
     let code_point = if (0xD800..=0xDBFF).contains(&high) {
-        let paired = raw.get(index).is_some_and(|byte| *byte == b'\\')
-            && raw
-                .get(index.saturating_add(1))
-                .is_some_and(|byte| *byte == b'u');
-        match read_hex4(raw, index.saturating_add(2)) {
-            Some(low) if paired && (0xDC00..=0xDFFF).contains(&low) => {
-                index = index.saturating_add(6);
-                0x10000_u32
-                    .saturating_add(u32::from(high.saturating_sub(0xD800)).saturating_mul(0x400))
-                    .saturating_add(u32::from(low.saturating_sub(0xDC00)))
-            }
-            _ => u32::from(high),
-        }
+        surrogate_code_point(raw, high, &mut index)
     } else {
         u32::from(high)
     };
     push_utf8(code_point, out);
     index
+}
+
+fn surrogate_code_point(raw: &[u8], high: u16, index: &mut usize) -> u32 {
+    let paired = raw.get(*index).is_some_and(|byte| *byte == b'\\')
+        && raw
+            .get(index.saturating_add(1))
+            .is_some_and(|byte| *byte == b'u');
+    let Some(low) = read_hex4(raw, index.saturating_add(2)) else {
+        return u32::from(high);
+    };
+    if !paired || !(0xDC00..=0xDFFF).contains(&low) {
+        return u32::from(high);
+    }
+    *index = index.saturating_add(6);
+    0x10000_u32
+        .saturating_add(u32::from(high.saturating_sub(0xD800)).saturating_mul(0x400))
+        .saturating_add(u32::from(low.saturating_sub(0xDC00)))
 }
 
 fn read_hex4(raw: &[u8], start: usize) -> Option<u16> {
@@ -196,36 +229,34 @@ fn xml_members(body: &[u8], names: &[String], query_wrapped: bool) -> Vec<bool> 
         let Ok(resolved_token) = token else { break };
         match resolved_token {
             Token::ElementStart { local, .. } => {
-                let member_depth = if query_wrapped { result_depth } else { Some(1) };
-                if member_depth == Some(depth)
-                    && mark_member(local.as_str().as_bytes(), names, &mut found)
-                {
+                let state = XmlState {
+                    result_depth,
+                    result_candidate,
+                    depth,
+                };
+                let mut helper = XmlBreak {
+                    query_wrapped,
+                    names,
+                    found: &mut found,
+                };
+                if helper.start_breaks(local.as_str(), &state) {
                     break;
                 }
                 result_candidate =
                     query_wrapped && depth == 1 && local.as_str().ends_with("Result");
                 depth = depth.saturating_add(1);
             }
-            Token::ElementEnd { end, .. } => match end {
-                ElementEnd::Open => {
-                    if std::mem::take(&mut result_candidate) {
-                        result_depth = Some(depth);
-                    }
-                }
-                ElementEnd::Empty => {
-                    result_candidate = false;
-                    depth = depth.saturating_sub(1);
-                }
-                ElementEnd::Close(_, local) => {
-                    if query_wrapped
-                        && result_depth == Some(depth)
-                        && local.as_str().ends_with("Result")
-                    {
-                        result_depth = None;
-                    }
-                    depth = depth.saturating_sub(1);
-                }
-            },
+            Token::ElementEnd { end, .. } => {
+                let state = XmlState {
+                    result_depth,
+                    result_candidate,
+                    depth,
+                };
+                let next = xml_end(end, query_wrapped, state);
+                result_depth = next.result_depth;
+                result_candidate = next.result_candidate;
+                depth = next.depth;
+            }
             Token::Declaration { .. }
             | Token::ProcessingInstruction { .. }
             | Token::Comment { .. }
@@ -239,6 +270,55 @@ fn xml_members(body: &[u8], names: &[String], query_wrapped: bool) -> Vec<bool> 
         }
     }
     found
+}
+
+struct XmlBreak<'a> {
+    query_wrapped: bool,
+    names: &'a [String],
+    found: &'a mut [bool],
+}
+
+impl XmlBreak<'_> {
+    fn start_breaks(&mut self, local: &str, state: &XmlState) -> bool {
+        let member_depth = if self.query_wrapped {
+            state.result_depth
+        } else {
+            Some(1)
+        };
+        member_depth == Some(state.depth) && mark_member(local.as_bytes(), self.names, self.found)
+    }
+}
+
+struct XmlState {
+    result_depth: Option<usize>,
+    result_candidate: bool,
+    depth: usize,
+}
+
+fn xml_end(end: ElementEnd<'_>, query_wrapped: bool, mut state: XmlState) -> XmlState {
+    match end {
+        ElementEnd::Open => {
+            if std::mem::take(&mut state.result_candidate) {
+                state.result_depth = Some(state.depth);
+            }
+            state
+        }
+        ElementEnd::Empty => {
+            state.result_candidate = false;
+            state.depth = state.depth.saturating_sub(1);
+            state
+        }
+        ElementEnd::Close(_, local) => {
+            if query_wrapped
+                && state.result_depth == Some(state.depth)
+                && local.as_str().ends_with("Result")
+            {
+                state.result_depth = None;
+            }
+            state.depth = state.depth.saturating_sub(1);
+            state
+        }
+    }
 }
 
 #[cfg(test)]

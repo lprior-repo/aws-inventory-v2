@@ -112,16 +112,25 @@ fn requests(references: &[Reference]) -> Result<Vec<Request<'_>>, StoreError> {
                     "reference matching input exceeds bounds",
                 ));
             }
-            requests.push(Request {
-                reference,
-                expected: expected.as_ref(),
-                owner,
-                matched: None,
-                ambiguous: false,
-            });
+            push_request(&mut requests, reference, expected.as_ref(), owner);
         }
     }
     Ok(requests)
+}
+
+fn push_request<'a>(
+    requests: &mut Vec<Request<'a>>,
+    reference: &'a Reference,
+    expected: Option<&'a ResourceId>,
+    owner: usize,
+) {
+    requests.push(Request {
+        reference,
+        expected,
+        owner,
+        matched: None,
+        ambiguous: false,
+    });
 }
 
 fn groups<'a>(
@@ -227,16 +236,21 @@ fn resolutions(count: usize, requests: Vec<Request<'_>>) -> Result<Vec<Resolutio
     .take(count)
     .collect();
     for request in requests {
-        let resolution = resolutions
-            .get_mut(request.owner)
-            .ok_or(StoreError::Invalid("reference index exceeds bounds"))?;
-        if request.ambiguous {
-            resolution.ambiguous = true;
-        } else if let Some(target) = request.matched {
-            resolution.targets.insert(target);
-        }
+        apply_request(&mut resolutions, request)?;
     }
     Ok(resolutions)
+}
+
+fn apply_request(resolutions: &mut [Resolution], request: Request<'_>) -> Result<(), StoreError> {
+    let resolution = resolutions
+        .get_mut(request.owner)
+        .ok_or(StoreError::Invalid("reference index exceeds bounds"))?;
+    if request.ambiguous {
+        resolution.ambiguous = true;
+    } else if let Some(target) = request.matched {
+        resolution.targets.insert(target);
+    }
+    Ok(())
 }
 
 fn terms(

@@ -683,10 +683,12 @@ fn preview_pulumi(
         .filter(|row| row.get("delete").and_then(Value::as_bool) != Some(true));
     let mut inner_live = live;
     for (urn, resource_type) in export.into_declarations() {
-        let row = inner_live
-            .next()
-            .filter(|row| row.get("urn").and_then(Value::as_str) == Some(&urn))
-            .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
+        let Some(row) = inner_live.next() else {
+            return Err(DeclaredConfigPreviewError::MalformedSource);
+        };
+        if row.get("urn").and_then(Value::as_str) != Some(&urn) {
+            return Err(DeclaredConfigPreviewError::MalformedSource);
+        }
         let source = if matches!(row.get("custom"), Some(Value::Bool(false))) {
             DeclaredConfigSource::PulumiComponent
         } else {
@@ -1052,28 +1054,41 @@ fn inspect_plaintext_value(
         Value::Array(values) => inspect_plaintext_children(values, inspect_child),
         Value::Object(values) => match values.get(PULUMI_SIGNATURE_KEY) {
             None => inspect_plaintext_children(values.values(), inspect_child),
-            Some(signature) => match pulumi_envelope(signature, values) {
-                Some(PulumiEnvelope::Plaintext(text)) => {
-                    budget.remaining_nested_plaintext_bytes = budget
-                        .remaining_nested_plaintext_bytes
-                        .checked_sub(text.len())
-                        .ok_or(UnknownReason::ValueLimitExceeded)?;
-                    inspect_pulumi_plaintext(text, decode_budget, child_depth, budget)
-                }
-                Some(PulumiEnvelope::Output {
-                    value: present_value,
-                    ..
-                }) => inspect_plaintext_value(
-                    decoded,
-                    present_value,
-                    decode_budget,
-                    child_depth,
-                    budget,
-                ),
-                None => Ok(Unknown(UnknownReason::UnsupportedExpression)),
-            },
+            Some(signature) => inspect_signed_plaintext_object(
+                decoded,
+                values,
+                signature,
+                decode_budget,
+                child_depth,
+                budget,
+            ),
         },
         Value::Bool(_) | Value::Number(_) | Value::String(_) => Ok(NonNull),
+    }
+}
+
+fn inspect_signed_plaintext_object(
+    decoded: &Decoded,
+    values: &Map<String, Value>,
+    signature: &Value,
+    decode_budget: &PulumiDecodeBudget<'_>,
+    child_depth: usize,
+    budget: &mut ConfigBudget,
+) -> Result<PlaintextEvidence, UnknownReason> {
+    use PlaintextEvidence::Unknown;
+    match pulumi_envelope(signature, values) {
+        Some(PulumiEnvelope::Plaintext(text)) => {
+            budget.remaining_nested_plaintext_bytes = budget
+                .remaining_nested_plaintext_bytes
+                .checked_sub(text.len())
+                .ok_or(UnknownReason::ValueLimitExceeded)?;
+            inspect_pulumi_plaintext(text, decode_budget, child_depth, budget)
+        }
+        Some(PulumiEnvelope::Output {
+            value: present_value,
+            ..
+        }) => inspect_plaintext_value(decoded, present_value, decode_budget, child_depth, budget),
+        None => Ok(Unknown(UnknownReason::UnsupportedExpression)),
     }
 }
 
@@ -1157,7 +1172,7 @@ fn scan_plaintext(
     remaining: &mut usize,
     cutoff: &mut bool,
 ) -> Result<(), UnknownReason> {
-    use UnknownReason::{NestingLimitExceeded, UnsupportedExpression, ValueLimitExceeded};
+    use UnknownReason::{NestingLimitExceeded, UnsupportedExpression};
     let mut frames = [PlaintextContainer::Array; MAX_PREVIEW_DEPTH];
     let mut depth = root_depth;
     let mut step = PlaintextStep::Value;
@@ -1170,16 +1185,12 @@ fn scan_plaintext(
                 if depth >= MAX_PREVIEW_DEPTH {
                     *cutoff = true;
                     input = skip_cutoff_value(input, container)?;
-                    step = PlaintextStep::AfterValue;
-                    continue;
-                }
-                *remaining = remaining.checked_sub(1).ok_or(ValueLimitExceeded)?;
-                if let Some(present_container) = container {
-                    *frames.get_mut(depth).ok_or(NestingLimitExceeded)? = present_container;
-                    depth = depth.saturating_add(1);
-                    PlaintextStep::FirstChild
-                } else {
                     PlaintextStep::AfterValue
+                } else {
+                    let (next_depth, next_step) =
+                        scan_open_value(remaining, &mut frames, depth, container)?;
+                    depth = next_depth;
+                    next_step
                 }
             }
             PlaintextStep::Key => {
@@ -1210,6 +1221,21 @@ fn scan_plaintext(
     Err(UnsupportedExpression)
 }
 
+fn scan_open_value(
+    remaining: &mut usize,
+    frames: &mut [PlaintextContainer; MAX_PREVIEW_DEPTH],
+    depth: usize,
+    container: Option<PlaintextContainer>,
+) -> Result<(usize, PlaintextStep), UnknownReason> {
+    use UnknownReason::{NestingLimitExceeded, ValueLimitExceeded};
+    *remaining = remaining.checked_sub(1).ok_or(ValueLimitExceeded)?;
+    if let Some(present_container) = container {
+        *frames.get_mut(depth).ok_or(NestingLimitExceeded)? = present_container;
+        return Ok((depth.saturating_add(1), PlaintextStep::FirstChild));
+    }
+    Ok((depth, PlaintextStep::AfterValue))
+}
+
 fn skip_cutoff_value(
     input: &[u8],
     container: Option<PlaintextContainer>,
@@ -1232,6 +1258,8 @@ fn skip_cutoff_container(mut input: &[u8]) -> Result<&[u8], UnknownReason> {
                 open = open
                     .checked_add(1)
                     .ok_or(UnknownReason::ValueLimitExceeded)?;
+                input = rest;
+                continue;
             }
             b']' | b'}' => {
                 open = open.saturating_sub(1);

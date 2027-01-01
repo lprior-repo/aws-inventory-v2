@@ -260,11 +260,7 @@ fn validate_result_graph(
         return Err(HtmlPathRenderError::InvalidPath);
     }
     for path in result.paths() {
-        for edge in path.edges() {
-            if !edge_belongs_to_graph(graph, edge) {
-                return Err(HtmlPathRenderError::InvalidPath);
-            }
-        }
+        validate_path_edges(graph, path)?;
     }
     for step in result.unresolved() {
         if !graph.nodes().iter().any(|node| *node == step.source())
@@ -272,6 +268,20 @@ fn validate_result_graph(
         {
             return Err(HtmlPathRenderError::InvalidPath);
         }
+    }
+    Ok(())
+}
+
+fn validate_path_edges(
+    graph: &CanonicalGraph<'_>,
+    path: &Path<'_>,
+) -> Result<(), HtmlPathRenderError> {
+    let edge_outside_graph = path
+        .edges()
+        .iter()
+        .any(|edge| !edge_belongs_to_graph(graph, edge));
+    if edge_outside_graph {
+        return Err(HtmlPathRenderError::InvalidPath);
     }
     Ok(())
 }

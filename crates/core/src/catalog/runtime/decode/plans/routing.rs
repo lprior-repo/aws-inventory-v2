@@ -164,47 +164,55 @@ fn validate_route_service(parts: &super::PlanParts<'_>) -> Result<(), RuntimeCat
 }
 
 fn validate_branch_bindings(parts: &super::PlanParts<'_>) -> Result<(), RuntimeCatalogError> {
-    use crate::catalog::runtime::BindingSource;
     for branch in &parts.branches {
         for (index, binding) in branch.bindings.iter().enumerate() {
-            let target =
-                super::tags::resolve(&parts.service, parts.operation.input()?, &binding.path)?;
-            if let BindingSource::Fixed(value) = &binding.source {
-                super::fixed_input::validate(&parts.service, target, value)?;
-            }
-            let conflicts = parts
+            validate_branch_binding(parts, branch, index, binding)?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_branch_binding(
+    parts: &super::PlanParts<'_>,
+    branch: &crate::catalog::runtime::ExecutionBranch,
+    index: usize,
+    binding: &crate::catalog::runtime::BindingPlan,
+) -> Result<(), RuntimeCatalogError> {
+    let target = super::tags::resolve(&parts.service, parts.operation.input()?, &binding.path)?;
+    if let crate::catalog::runtime::BindingSource::Fixed(value) = &binding.source {
+        super::fixed_input::validate(&parts.service, target, value)?;
+    }
+    let conflicts = parts
+        .bindings
+        .iter()
+        .filter(|base| base.path != binding.path)
+        .map(|base| base.path.as_ref())
+        .chain(
+            parts
+                .pagination
+                .tokens
+                .iter()
+                .map(|token| token.request_path.as_ref()),
+        )
+        .chain(
+            parts
+                .pagination
+                .page_size
+                .iter()
+                .map(|size| size.path.as_ref()),
+        )
+        .chain(
+            branch
                 .bindings
                 .iter()
-                .filter(|base| base.path != binding.path)
-                .map(|base| base.path.as_ref())
-                .chain(
-                    parts
-                        .pagination
-                        .tokens
-                        .iter()
-                        .map(|token| token.request_path.as_ref()),
-                )
-                .chain(
-                    parts
-                        .pagination
-                        .page_size
-                        .iter()
-                        .map(|size| size.path.as_ref()),
-                )
-                .chain(
-                    branch
-                        .bindings
-                        .iter()
-                        .take(index)
-                        .map(|earlier| earlier.path.as_ref()),
-                );
-            if conflicts
-                .into_iter()
-                .any(|prior| binding.path.starts_with(prior) || prior.starts_with(&binding.path))
-            {
-                return Err(RuntimeCatalogError::Capability);
-            }
-        }
+                .take(index)
+                .map(|earlier| earlier.path.as_ref()),
+        );
+    if conflicts
+        .into_iter()
+        .any(|prior| binding.path.starts_with(prior) || prior.starts_with(&binding.path))
+    {
+        return Err(RuntimeCatalogError::Capability);
     }
     Ok(())
 }
@@ -214,45 +222,53 @@ pub(super) fn validate_plans(
     indices: &super::dependencies::PlanIndex<'_>,
 ) -> Result<(), RuntimeCatalogError> {
     for plan in plans {
-        let RequestRouting::Discovered {
-            operation,
-            endpoints_path,
-            address_path,
-            cache_minutes_path,
-            ..
-        } = plan.routing()
-        else {
-            continue;
-        };
-        let discovery = indices
-            .get(plan.service_name(), operation.as_str())
-            .and_then(|index| plans.get(index))
-            .ok_or(RuntimeCatalogError::Capability)?;
-        if !matches!(
-            discovery.purpose(),
-            crate::catalog::runtime::PlanPurpose::EndpointDiscovery
-        ) || !matches!(discovery.routing(), RequestRouting::Regional)
-            || !discovery.branches().is_empty()
-            || endpoints_path.is_empty()
-            || address_path.is_empty()
-            || cache_minutes_path.is_empty()
-        {
-            return Err(RuntimeCatalogError::Capability);
-        }
-        let service = &discovery.service();
-        let target =
-            super::tags::resolve(service, discovery.operation().output()?, endpoints_path)?;
-        let item = super::tags::list_element(service, target)?;
-        let address = super::tags::resolve(service, item, address_path)?;
-        let cache = super::tags::resolve(service, item, cache_minutes_path)?;
-        if !validation::text_kind(super::tags::target_kind(service, address)?)
-            || !matches!(
-                super::tags::target_kind(service, cache)?,
-                "integer" | "long" | "short"
-            )
-        {
-            return Err(RuntimeCatalogError::Capability);
-        }
+        validate_discovered_plan(plans, indices, plan)?;
+    }
+    Ok(())
+}
+
+fn validate_discovered_plan(
+    plans: &[super::CallablePlan<'_>],
+    indices: &super::dependencies::PlanIndex<'_>,
+    plan: &super::CallablePlan<'_>,
+) -> Result<(), RuntimeCatalogError> {
+    let RequestRouting::Discovered {
+        operation,
+        endpoints_path,
+        address_path,
+        cache_minutes_path,
+        ..
+    } = plan.routing()
+    else {
+        return Ok(());
+    };
+    let discovery = indices
+        .get(plan.service_name(), operation.as_str())
+        .and_then(|index| plans.get(index))
+        .ok_or(RuntimeCatalogError::Capability)?;
+    if !matches!(
+        discovery.purpose(),
+        crate::catalog::runtime::PlanPurpose::EndpointDiscovery
+    ) || !matches!(discovery.routing(), RequestRouting::Regional)
+        || !discovery.branches().is_empty()
+        || endpoints_path.is_empty()
+        || address_path.is_empty()
+        || cache_minutes_path.is_empty()
+    {
+        return Err(RuntimeCatalogError::Capability);
+    }
+    let service = &discovery.service();
+    let target = super::tags::resolve(service, discovery.operation().output()?, endpoints_path)?;
+    let item = super::tags::list_element(service, target)?;
+    let address = super::tags::resolve(service, item, address_path)?;
+    let cache = super::tags::resolve(service, item, cache_minutes_path)?;
+    if !validation::text_kind(super::tags::target_kind(service, address)?)
+        || !matches!(
+            super::tags::target_kind(service, cache)?,
+            "integer" | "long" | "short"
+        )
+    {
+        return Err(RuntimeCatalogError::Capability);
     }
     Ok(())
 }

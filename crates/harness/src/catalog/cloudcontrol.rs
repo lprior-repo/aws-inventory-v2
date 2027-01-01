@@ -28,19 +28,16 @@ pub(super) fn handler_schema<'a>(schema: &'a Value, operation: &str) -> Option<&
 }
 
 pub(super) fn permissions(schema: &Value, operation: &str) -> Vec<String> {
-    let mut values: BTreeSet<String> = BTreeSet::new();
-    if let Some(list) = schema
+    let values: BTreeSet<String> = schema
         .get("handlers")
         .and_then(|handlers| handlers.get(operation))
         .and_then(|handler| handler.get("permissions"))
         .and_then(Value::as_array)
-    {
-        for value in list {
-            if let Some(name) = value.as_str() {
-                values.insert(name.to_string());
-            }
-        }
-    }
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .collect();
     values.into_iter().collect()
 }
 

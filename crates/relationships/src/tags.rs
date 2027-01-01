@@ -205,12 +205,9 @@ pub fn project<'a, R: TaggedResource>(
                 coverage = Coverage::Partial;
                 break 'rows;
             }
-            if new_resource {
-                nodes.push(Node::Resource(resource));
-            }
-            if new_hub {
-                nodes.push(Node::Hub(tag));
-            }
+            let hub = new_hub.then_some(Node::Hub(tag));
+            nodes.extend(new_resource.then_some(Node::Resource(resource)));
+            nodes.extend(hub);
             memberships.push(Membership { resource, tag });
         }
     }

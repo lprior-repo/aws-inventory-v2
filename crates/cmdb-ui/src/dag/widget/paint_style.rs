@@ -30,17 +30,17 @@ const SELECTION_FLOW_END: f64 = 3.0;
 
 pub(crate) fn selection_flow(seconds_since_selection: f64) -> f32 {
     if seconds_since_selection.is_nan() || seconds_since_selection < 0.0 {
-        0.0
-    } else if seconds_since_selection <= SELECTION_FLOW_FULL {
-        1.0
-    } else if seconds_since_selection >= SELECTION_FLOW_END {
-        0.0
-    } else {
-        f32_of(
-            (SELECTION_FLOW_END - seconds_since_selection)
-                / (SELECTION_FLOW_END - SELECTION_FLOW_FULL),
-        )
+        return 0.0;
     }
+    if seconds_since_selection <= SELECTION_FLOW_FULL {
+        return 1.0;
+    }
+    if seconds_since_selection >= SELECTION_FLOW_END {
+        return 0.0;
+    }
+    f32_of(
+        (SELECTION_FLOW_END - seconds_since_selection) / (SELECTION_FLOW_END - SELECTION_FLOW_FULL),
+    )
 }
 
 pub(crate) fn flow_strength(
@@ -51,14 +51,15 @@ pub(crate) fn flow_strength(
     reduced_motion: bool,
 ) -> f32 {
     if reduced_motion {
-        0.0
-    } else if hovered_edge || on_overlay_path {
-        1.0
-    } else if bursting_edge {
-        burst_age.map_or(0.0, selection_flow)
-    } else {
-        0.0
+        return 0.0;
     }
+    if hovered_edge || on_overlay_path {
+        return 1.0;
+    }
+    if bursting_edge {
+        return burst_age.map_or(0.0, selection_flow);
+    }
+    0.0
 }
 
 pub(crate) fn flow_live(
@@ -107,14 +108,15 @@ pub(super) fn edge_box(a: LayoutRect, b: LayoutRect) -> LayoutRect {
 pub(super) fn edge_style(edge: &LayoutEdge, selection: Option<usize>) -> (u32, f32) {
     let selected = selection.is_some_and(|s| s == edge.from || s == edge.to);
     if edge.back {
-        (EDGE_BACK, 2.0)
-    } else if selected {
-        (ACCENT, 2.8)
-    } else if edge.overlay {
-        (OVERLAY_COLOR, 1.6)
-    } else {
-        (EDGE_COLOR, 1.8)
+        return (EDGE_BACK, 2.0);
     }
+    if selected {
+        return (ACCENT, 2.8);
+    }
+    if edge.overlay {
+        return (OVERLAY_COLOR, 1.6);
+    }
+    (EDGE_COLOR, 1.8)
 }
 
 #[cfg(test)]

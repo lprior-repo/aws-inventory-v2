@@ -162,6 +162,20 @@ pub(super) fn write_reference<W: Write>(
     Ok(())
 }
 
+fn decode_components<'a>(
+    decoder: &mut Decoder<'a>,
+    resolved_count: usize,
+    terms: &mut Vec<ReferenceTerm<'a>>,
+) -> Result<(), CodecError> {
+    for _ in 0..resolved_count {
+        if decoder.array()? != Some(3) {
+            return Err(CodecError::Malformed);
+        }
+        terms.push(ReferenceTerm::decode(decoder)?);
+    }
+    Ok(())
+}
+
 pub(super) fn decode_reference<'a>(decoder: &mut Decoder<'a>) -> Result<Reference<'a>, CodecError> {
     let compound = match decoder.array()? {
         Some(7) => false,
@@ -187,12 +201,7 @@ pub(super) fn decode_reference<'a>(decoder: &mut Decoder<'a>) -> Result<Referenc
         terms
             .try_reserve_exact(resolved_count)
             .map_err(|_| CodecError::Bound)?;
-        for _ in 0..resolved_count {
-            if decoder.array()? != Some(3) {
-                return Err(CodecError::Malformed);
-            }
-            terms.push(ReferenceTerm::decode(decoder)?);
-        }
+        decode_components(decoder, resolved_count, &mut terms)?;
     }
     Ok(Reference {
         account,

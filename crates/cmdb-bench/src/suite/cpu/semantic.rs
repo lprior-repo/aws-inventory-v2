@@ -22,32 +22,35 @@ pub(super) fn cases(profile: Profile) -> Vec<Case> {
             append_tag_cases(&mut cases, count, value_chars);
         }
     }
-    for &current_statements in statements {
-        for &current_principals in principals {
-            if u32::from(current_statements).saturating_mul(u32::from(current_principals)) > 256 {
-                continue;
-            }
-            for encoded in [false, true] {
-                cases.push(Case::Trust {
-                    statements: current_statements,
-                    principals: current_principals,
-                    encoded,
-                });
-            }
+    let pairs = statements.iter().flat_map(|&current_statements| {
+        principals
+            .iter()
+            .map(move |&current_principals| (current_statements, current_principals))
+    });
+    for (current_statements, current_principals) in pairs.filter(|(statements, principals)| {
+        u32::from(*statements).saturating_mul(u32::from(*principals)) <= 256
+    }) {
+        for encoded in [false, true] {
+            cases.push(Case::Trust {
+                statements: current_statements,
+                principals: current_principals,
+                encoded,
+            });
         }
     }
     cases
 }
 
 fn append_tag_cases(cases: &mut Vec<Case>, count: u16, value_chars: u16) {
-    for order in [Order::Sorted, Order::Reverse, Order::Permuted] {
-        if count < 3 && order != Order::Sorted {
-            continue;
-        }
-        for unicode in [false, true] {
-            if value_chars == 0 && unicode {
-                continue;
-            }
+    let orders = [Order::Sorted, Order::Reverse, Order::Permuted];
+    for order in orders
+        .into_iter()
+        .filter(|&order| count >= 3 || order == Order::Sorted)
+    {
+        for unicode in [false, true]
+            .into_iter()
+            .filter(|&unicode| value_chars != 0 || !unicode)
+        {
             cases.push(Case::Tags {
                 count,
                 value_chars,

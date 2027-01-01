@@ -110,31 +110,40 @@ fn write_paths(output: &mut BoundedText, paths: &[Path<'_>]) -> Result<(), PathR
             output.append_fmt(format_args!("\n"))?;
         }
         for (edge_index, edge) in path.edges().iter().enumerate() {
-            let source = path
-                .nodes()
-                .get(edge_index)
-                .ok_or(PathReportRenderError::InconsistentPath)?;
-            let target_index = edge_index
-                .checked_add(1)
-                .ok_or(PathReportRenderError::InconsistentPath)?;
-            let target = path
-                .nodes()
-                .get(target_index)
-                .ok_or(PathReportRenderError::InconsistentPath)?;
-            if !edge_matches(source, target, edge) {
-                return Err(PathReportRenderError::InconsistentPath);
-            }
-            output.append_fmt(format_args!(
-                "edge[{edge_index}]=relation:{:?} provenance:{} status:{} evidence=",
-                edge.relation(),
-                edge.provenance().as_str(),
-                status_name(edge.resolution())
-            ))?;
-            write_evidence(output, edge)?;
-            output.append_fmt(format_args!("\n"))?;
+            write_path_edge(output, path, edge_index, edge)?;
         }
     }
     Ok(())
+}
+
+fn write_path_edge(
+    output: &mut BoundedText,
+    path: &Path<'_>,
+    edge_index: usize,
+    edge: &ReferenceOutcome<'_>,
+) -> Result<(), PathReportRenderError> {
+    let source = path
+        .nodes()
+        .get(edge_index)
+        .ok_or(PathReportRenderError::InconsistentPath)?;
+    let target_index = edge_index
+        .checked_add(1)
+        .ok_or(PathReportRenderError::InconsistentPath)?;
+    let target = path
+        .nodes()
+        .get(target_index)
+        .ok_or(PathReportRenderError::InconsistentPath)?;
+    if !edge_matches(source, target, edge) {
+        return Err(PathReportRenderError::InconsistentPath);
+    }
+    output.append_fmt(format_args!(
+        "edge[{edge_index}]=relation:{:?} provenance:{} status:{} evidence=",
+        edge.relation(),
+        edge.provenance().as_str(),
+        status_name(edge.resolution())
+    ))?;
+    write_evidence(output, edge)?;
+    output.append_fmt(format_args!("\n"))
 }
 
 fn write_unresolved(

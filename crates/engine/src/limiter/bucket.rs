@@ -129,22 +129,7 @@ impl Bucket {
         epoch: u64,
     ) -> Result<(), ApiError> {
         let throttled = result.as_ref().err().and_then(retry_kind) == Some(RetryKind::Throttled);
-        if result.is_ok() {
-            self.concurrency.success();
-        } else if throttled {
-            increment(&self.throttles);
-            let mut first = self
-                .in_flight_at_first_throttle
-                .lock()
-                .map_err(|_| poisoned_pacing())?;
-            if first.is_none() {
-                *first = Some(gauge(self.concurrency.in_flight()));
-                increment(&counters.throttled_buckets);
-            }
-            self.concurrency.throttle(epoch);
-        } else {
-            self.concurrency.reset_successes();
-        }
+        self.record_outcome(result, counters, throttled, epoch)?;
         let hint = matches!(result, Err(ApiError::RetryAfter { .. }));
         let adjust = policy.adjustable();
         if !hint && !throttled && !(result.is_ok() && adjust && self.concurrency.throttled()) {
@@ -155,6 +140,42 @@ impl Bucket {
         if !hint {
             return Ok(());
         }
+        self.apply_hint(result, &mut state)
+    }
+
+    fn record_outcome<T>(
+        &self,
+        result: &Result<T, ApiError>,
+        counters: &Counters,
+        throttled: bool,
+        epoch: u64,
+    ) -> Result<(), ApiError> {
+        if result.is_ok() {
+            self.concurrency.success();
+            return Ok(());
+        }
+        if !throttled {
+            self.concurrency.reset_successes();
+            return Ok(());
+        }
+        increment(&self.throttles);
+        let mut first = self
+            .in_flight_at_first_throttle
+            .lock()
+            .map_err(|_| poisoned_pacing())?;
+        if first.is_none() {
+            *first = Some(gauge(self.concurrency.in_flight()));
+            increment(&counters.throttled_buckets);
+        }
+        self.concurrency.throttle(epoch);
+        Ok(())
+    }
+
+    fn apply_hint<T>(
+        &self,
+        result: &Result<T, ApiError>,
+        state: &mut PacingState,
+    ) -> Result<(), ApiError> {
         let outcome = state.feedback(result, Instant::now());
         if matches!(outcome, Err(ApiError::RetryAfterRejected(_))) {
             self.rejected.cancel();
@@ -192,13 +213,14 @@ impl Bucket {
     }
 
     pub(super) fn rejection_error(&self) -> ApiError {
-        match self.state.lock() {
-            Ok(state) => state.rejected.map_or_else(
-                || ApiError::Permanent("missing bucket rejection cause".into()),
-                RejectedHint::error,
-            ),
-            Err(_) => poisoned_pacing(),
-        }
+        let state = match self.state.lock() {
+            Ok(state) => state,
+            Err(_) => return poisoned_pacing(),
+        };
+        state.rejected.map_or_else(
+            || ApiError::Permanent("missing bucket rejection cause".into()),
+            RejectedHint::error,
+        )
     }
 }
 
@@ -265,7 +287,9 @@ impl PacingState {
             if policy.adjustable() {
                 self.back_off(policy.throttle_spacing);
             }
-        } else if success && policy.adjustable() {
+            return;
+        }
+        if success && policy.adjustable() {
             self.spacing = if policy.throttle_spacing.is_some() {
                 Duration::ZERO
             } else {

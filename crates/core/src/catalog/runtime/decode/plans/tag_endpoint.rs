@@ -204,32 +204,36 @@ pub(super) fn validate_parents(
                         && parent.emission() != crate::catalog::runtime::Emission::DiscoveryOnly
                 })
                 .ok_or(RuntimeCatalogError::Capability)?;
-            source
-                .request
-                .as_ref()
-                .map_or(Ok(()), |request| match request.source {
-                    TagEndpointSource::Response => super::validation::source_compatible(
-                        parent,
-                        &request.parent,
-                        child,
-                        &request.input,
-                    ),
-                    TagEndpointSource::Request => string(
-                        &parent.service(),
-                        tags::resolve(
-                            &parent.service(),
-                            parent.operation().input()?,
-                            &request.parent,
-                        )?,
-                    ),
-                    TagEndpointSource::OwnerIdentity if request.parent.is_empty() => Ok(()),
-                    TagEndpointSource::OwnerIdentity => Err(RuntimeCatalogError::Capability),
-                })?;
+            if let Some(request) = source.request.as_ref() {
+                validate_parent_request(parent, child, request)?;
+            }
             accepted.push((source.operation.clone(), accepted_kinds(parent)?));
         }
         updates.push((child_index, accepted));
     }
     Ok(updates)
+}
+
+fn validate_parent_request(
+    parent: &CallablePlan<'_>,
+    child: &CallablePlan<'_>,
+    request: &crate::catalog::runtime::TagEndpointRequestPlan,
+) -> Result<(), RuntimeCatalogError> {
+    match request.source {
+        TagEndpointSource::Response => {
+            super::validation::source_compatible(parent, &request.parent, child, &request.input)
+        }
+        TagEndpointSource::Request => string(
+            &parent.service(),
+            tags::resolve(
+                &parent.service(),
+                parent.operation().input()?,
+                &request.parent,
+            )?,
+        ),
+        TagEndpointSource::OwnerIdentity if request.parent.is_empty() => Ok(()),
+        TagEndpointSource::OwnerIdentity => Err(RuntimeCatalogError::Capability),
+    }
 }
 
 fn accepted_kinds(

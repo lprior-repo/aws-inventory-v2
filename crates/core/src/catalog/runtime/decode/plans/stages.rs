@@ -12,17 +12,7 @@ pub(super) fn depths(plans: &[CallablePlan<'_>]) -> Result<Vec<u16>, RuntimeCata
     let mut nodes = Vec::new();
     let mut keys = BTreeMap::new();
     for plan in plans {
-        for branch in plan.execution_scopes() {
-            let key = (
-                plan.service_name(),
-                plan.operation_name(),
-                branch.map(|stage| stage.discriminator.as_str()),
-            );
-            if keys.insert(key, nodes.len()).is_some() {
-                return Err(RuntimeCatalogError::Capability);
-            }
-            nodes.push(Node { plan, branch });
-        }
+        add_nodes(&mut nodes, &mut keys, plan)?;
     }
     let mut parents_by_node = Vec::new();
     parents_by_node
@@ -43,20 +33,51 @@ pub(super) fn depths(plans: &[CallablePlan<'_>]) -> Result<Vec<u16>, RuntimeCata
     for plan in plans {
         let mut maximum = 0;
         for branch in plan.execution_scopes() {
-            let key = (
+            maximum = maximum.max(node_depth(
+                &keys,
+                &node_depths,
                 plan.service_name(),
                 plan.operation_name(),
                 branch.map(|stage| stage.discriminator.as_str()),
-            );
-            let index = keys.get(&key).ok_or(RuntimeCatalogError::Capability)?;
-            let depth = *node_depths
-                .get(*index)
-                .ok_or(RuntimeCatalogError::Capability)?;
-            maximum = maximum.max(depth);
+            )?);
         }
         result.push(maximum);
     }
     Ok(result)
+}
+
+fn node_depth(
+    keys: &BTreeMap<StageKey<'_>, usize>,
+    node_depths: &[u16],
+    service: &str,
+    operation: &str,
+    discriminator: Option<&str>,
+) -> Result<u16, RuntimeCatalogError> {
+    let key = (service, operation, discriminator);
+    let index = keys.get(&key).ok_or(RuntimeCatalogError::Capability)?;
+    let depth = node_depths
+        .get(*index)
+        .ok_or(RuntimeCatalogError::Capability)?;
+    Ok(*depth)
+}
+
+fn add_nodes<'a>(
+    nodes: &mut Vec<Node<'_, 'a>>,
+    keys: &mut BTreeMap<StageKey<'a>, usize>,
+    plan: &'a CallablePlan<'a>,
+) -> Result<(), RuntimeCatalogError> {
+    for branch in plan.execution_scopes() {
+        let key = (
+            plan.service_name(),
+            plan.operation_name(),
+            branch.map(|stage| stage.discriminator.as_str()),
+        );
+        if keys.insert(key, nodes.len()).is_some() {
+            return Err(RuntimeCatalogError::Capability);
+        }
+        nodes.push(Node { plan, branch });
+    }
+    Ok(())
 }
 
 fn longest_path_depths(parents: &[Vec<usize>]) -> Result<Vec<u16>, RuntimeCatalogError> {

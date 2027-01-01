@@ -199,19 +199,31 @@ where
             if !source.is_bound_child(child) {
                 return Ok(Comparison::Unverified(count, UnverifiedReason::Unbound));
             }
-            let (resources, difference) = compare_resources(&source, parent, child).await?;
-            if resources == 0 {
-                return Ok(Comparison::Unverified(count, UnverifiedReason::Empty));
-            }
-            count = count
-                .checked_add(resources)
-                .ok_or(ProbeError::TotalOverflow)?;
-            if let Some(path) = difference {
-                return Ok(Comparison::Different(path));
+            if let Some(result) = compare_branch_pair(&source, parent, child, &mut count).await? {
+                return Ok(result);
             }
         }
     }
     Ok(Comparison::Equal(count))
+}
+
+async fn compare_branch_pair<'catalog, S: ResourceSource<'catalog>>(
+    source: &S,
+    parent: &CallablePlan<'catalog>,
+    child: &CallablePlan<'catalog>,
+    count: &mut u32,
+) -> Result<Option<Comparison>, ProbeError> {
+    let (resources, difference) = compare_resources(source, parent, child).await?;
+    if resources == 0 {
+        return Ok(Some(Comparison::Unverified(
+            *count,
+            UnverifiedReason::Empty,
+        )));
+    }
+    *count = count
+        .checked_add(resources)
+        .ok_or(ProbeError::TotalOverflow)?;
+    Ok(difference.map(Comparison::Different))
 }
 
 async fn compare_resources<'catalog, S: ResourceSource<'catalog>>(
@@ -222,16 +234,29 @@ async fn compare_resources<'catalog, S: ResourceSource<'catalog>>(
     let mut page = Some(source.root_page().await?);
     let mut count = 0u32;
     while let Some(current) = page {
-        for row in S::items(&current) {
-            let described = source.describe(child, &current, row).await?;
-            count = count.checked_add(1).ok_or(ProbeError::TotalOverflow)?;
-            if let Some(path) = values::difference(parent.service(), row, &described)? {
-                return Ok((count, Some(path)));
-            }
+        if let Some(path) = compare_page_rows(source, parent, child, &current, &mut count).await? {
+            return Ok((count, Some(path)));
         }
         page = source.next_page(&current).await?;
     }
     Ok((count, None))
+}
+
+async fn compare_page_rows<'catalog, S: ResourceSource<'catalog>>(
+    source: &S,
+    parent: &CallablePlan<'catalog>,
+    child: &CallablePlan<'catalog>,
+    page: &S::Page,
+    count: &mut u32,
+) -> Result<Option<String>, ProbeError> {
+    for row in S::items(page) {
+        let described = source.describe(child, page, row).await?;
+        *count = count.checked_add(1).ok_or(ProbeError::TotalOverflow)?;
+        if let Some(path) = values::difference(parent.service(), row, &described)? {
+            return Ok(Some(path));
+        }
+    }
+    Ok(None)
 }
 
 fn result_row(

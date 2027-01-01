@@ -51,7 +51,8 @@ impl Decimal {
                 Style::Cents | Style::WholeCents => return emit(format_args!("{sign}{whole}.00")),
                 Style::Fixed => {}
             }
-        } else if matches!(style, Style::Compact | Style::Cents) {
+        }
+        if matches!(style, Style::Compact | Style::Cents) {
             let minimum = if matches!(style, Style::Cents) { 2 } else { 1 };
             while width > minimum && fraction.is_multiple_of(10) {
                 fraction /= 10;

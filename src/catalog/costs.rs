@@ -287,6 +287,55 @@ fn parse_trace_fields(fields: &str) -> TraceFields<'_> {
         })
 }
 
+fn observe_attempt(sample: &mut Measured, fields: &TraceFields<'_>) -> Result<()> {
+    let number = |value: Option<&str>| -> Result<u64> {
+        Ok(value.context("missing timing field")?.parse()?)
+    };
+    sample.attempts = sample.attempts.saturating_add(1);
+    sample.throttles = sample
+        .throttles
+        .saturating_add(u64::from(fields.class == Some("throttled")));
+    let elapsed = number(fields.elapsed_us)?;
+    sample.attempt_us_sum = sample.attempt_us_sum.saturating_add(elapsed);
+    let start = number(fields.start_us)?;
+    let end = start
+        .checked_add(elapsed)
+        .context("invalid attempt timing")?;
+    sample.first_attempt_us = minimum(sample.first_attempt_us, Some(start));
+    sample.last_response_us = maximum(sample.last_response_us, Some(end));
+    Ok(())
+}
+
+fn commit_row_timing(sample: &mut Measured, end: u64, rows: u64) {
+    if rows == 0 {
+        return;
+    }
+    sample.first_row_commit_us = minimum(sample.first_row_commit_us, Some(end));
+    sample.last_row_commit_us = maximum(sample.last_row_commit_us, Some(end));
+    if end <= 12_000_000 {
+        sample.rows_by_12s = sample.rows_by_12s.saturating_add(rows);
+    }
+}
+
+fn observe_page_commit(sample: &mut Measured, fields: &TraceFields<'_>) -> Result<()> {
+    if fields.ok != Some("true") {
+        return Ok(());
+    }
+    let number = |value: Option<&str>| -> Result<u64> {
+        Ok(value.context("missing timing field")?.parse()?)
+    };
+    let elapsed = number(fields.elapsed_us)?;
+    let end = number(fields.start_us)?
+        .checked_add(elapsed)
+        .context("invalid page commit timing")?;
+    let rows = number(fields.rows)?;
+    sample.commit_us_sum = sample.commit_us_sum.saturating_add(elapsed);
+    sample.committed_rows = sample.committed_rows.saturating_add(rows);
+    sample.last_page_commit_us = maximum(sample.last_page_commit_us, Some(end));
+    commit_row_timing(sample, end, rows);
+    Ok(())
+}
+
 fn observe(catalog: &RuntimeCatalog<'_>, metrics: &mut [Measured], line: &str) -> Result<()> {
     let Some((_, fields)) = line.split_once("inventory_timing: ") else {
         return Ok(());
@@ -303,42 +352,9 @@ fn observe(catalog: &RuntimeCatalog<'_>, metrics: &mut [Measured], line: &str) -
         return Ok(());
     };
     let sample = metrics.get_mut(i).context("unknown trace index")?;
-    let number = |value: Option<&str>| -> Result<u64> {
-        Ok(value.context("missing timing field")?.parse()?)
-    };
     match kind {
-        "attempt" => {
-            sample.attempts = sample.attempts.saturating_add(1);
-            sample.throttles = sample
-                .throttles
-                .saturating_add(u64::from(inner_fields.class == Some("throttled")));
-            let elapsed = number(inner_fields.elapsed_us)?;
-            sample.attempt_us_sum = sample.attempt_us_sum.saturating_add(elapsed);
-            let start = number(inner_fields.start_us)?;
-            let end = start
-                .checked_add(elapsed)
-                .context("invalid attempt timing")?;
-            sample.first_attempt_us = minimum(sample.first_attempt_us, Some(start));
-            sample.last_response_us = maximum(sample.last_response_us, Some(end));
-        }
-        "page_commit" if inner_fields.ok == Some("true") => {
-            let elapsed = number(inner_fields.elapsed_us)?;
-            let end = number(inner_fields.start_us)?
-                .checked_add(elapsed)
-                .context("invalid page commit timing")?;
-            let rows = number(inner_fields.rows)?;
-            sample.commit_us_sum = sample.commit_us_sum.saturating_add(elapsed);
-            sample.committed_rows = sample.committed_rows.saturating_add(rows);
-            sample.last_page_commit_us = maximum(sample.last_page_commit_us, Some(end));
-            if rows != 0 {
-                sample.first_row_commit_us = minimum(sample.first_row_commit_us, Some(end));
-                sample.last_row_commit_us = maximum(sample.last_row_commit_us, Some(end));
-                if end <= 12_000_000 {
-                    sample.rows_by_12s = sample.rows_by_12s.saturating_add(rows);
-                }
-            }
-        }
-        "page_commit" => {}
+        "attempt" => observe_attempt(sample, &inner_fields)?,
+        "page_commit" => observe_page_commit(sample, &inner_fields)?,
         _ => sample.derived = sample.derived.saturating_add(1),
     }
     Ok(())
