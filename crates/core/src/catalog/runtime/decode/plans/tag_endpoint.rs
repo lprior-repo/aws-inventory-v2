@@ -175,7 +175,7 @@ pub(super) type ParentKindUpdate = (usize, Vec<(Box<str>, Box<[crate::inventory:
 
 pub(super) fn validate_parents(
     plans: &[CallablePlan<'_>],
-    indices: &std::collections::HashMap<(&str, &str), usize>,
+    indices: &super::dependencies::PlanIndex<'_>,
 ) -> Result<Vec<ParentKindUpdate>, RuntimeCatalogError> {
     let mut updates = Vec::new();
     for (child_index, child) in plans.iter().enumerate() {
@@ -188,8 +188,8 @@ pub(super) fn validate_parents(
             .map_err(|_| RuntimeCatalogError::Bounds)?;
         for source in endpoint.parents.iter() {
             let parent = indices
-                .get(&(child.service_name(), source.operation.as_ref()))
-                .and_then(|&index| plans.get(index))
+                .get((child.service_name(), source.operation.as_ref()))
+                .and_then(|index| plans.get(index))
                 .filter(|parent| {
                     matches!(parent.purpose(), PlanPurpose::Enumeration)
                         && parent.emission() != crate::catalog::runtime::Emission::DiscoveryOnly

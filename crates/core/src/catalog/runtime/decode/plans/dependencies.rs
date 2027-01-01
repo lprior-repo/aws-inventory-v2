@@ -108,16 +108,50 @@ impl CallablePlan<'_> {
     }
 }
 
-pub(super) fn validate(plans: &mut [CallablePlan<'_>]) -> Result<(), RuntimeCatalogError> {
-    let mut indices = std::collections::HashMap::new();
-    indices
-        .try_reserve(plans.len())
-        .map_err(|_| RuntimeCatalogError::Bounds)?;
-    for (index, plan) in plans.iter().enumerate() {
-        indices
-            .entry((plan.service_name(), plan.operation_name()))
-            .or_insert(index);
+type OperationKey<'a> = (&'a str, &'a str);
+
+pub(super) struct PlanIndex<'a>(Vec<(OperationKey<'a>, usize)>);
+
+impl<'a> PlanIndex<'a> {
+    fn new(
+        keys: impl ExactSizeIterator<Item = OperationKey<'a>>,
+    ) -> Result<Self, RuntimeCatalogError> {
+        let mut entries = Vec::new();
+        entries
+            .try_reserve_exact(keys.len())
+            .map_err(|_| RuntimeCatalogError::Bounds)?;
+        entries.extend(keys.enumerate().map(|(index, key)| (key, index)));
+        entries.sort_unstable();
+        entries.dedup_by_key(|(key, _)| *key);
+        Ok(Self(entries))
     }
+
+    pub(super) fn get(&self, key: OperationKey<'_>) -> Option<usize> {
+        let position = self
+            .0
+            .binary_search_by(|(candidate, _)| candidate.cmp(&key))
+            .ok()?;
+        self.0.get(position).map(|(_, index)| *index)
+    }
+}
+
+#[test]
+fn plan_index_preserves_first_match_and_service_boundary() -> Result<(), RuntimeCatalogError> {
+    let keys = [("b", "get"), ("a", "list"), ("a", "get"), ("b", "get")];
+    let index = PlanIndex::new(keys.into_iter())?;
+    assert_eq!(index.get(("a", "get")), Some(2));
+    assert_eq!(index.get(("b", "get")), Some(0));
+    assert_eq!(index.get(("b", "list")), None);
+    assert_eq!(PlanIndex::new(std::iter::empty())?.get(("a", "get")), None);
+    Ok(())
+}
+
+pub(super) fn validate(plans: &mut [CallablePlan<'_>]) -> Result<(), RuntimeCatalogError> {
+    let indices = PlanIndex::new(
+        plans
+            .iter()
+            .map(|plan| (plan.service_name(), plan.operation_name())),
+    )?;
     let tag_updates = super::tag_endpoint::validate_parents(plans, &indices)?;
     super::routing::validate_plans(plans, &indices)?;
     super::context::validate(plans, &indices)?;

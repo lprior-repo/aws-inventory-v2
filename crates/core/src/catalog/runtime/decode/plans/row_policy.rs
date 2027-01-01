@@ -245,7 +245,7 @@ fn validate_type(
 
 pub(super) fn validate_parents(
     plans: &[CallablePlan<'_>],
-    indices: &std::collections::HashMap<(&str, &str), usize>,
+    indices: &super::dependencies::PlanIndex<'_>,
 ) -> Result<(), RuntimeCatalogError> {
     plans.iter().try_for_each(|plan| {
         std::iter::once((None, plan.row_policy()))
@@ -269,8 +269,8 @@ pub(super) fn validate_parents(
                     return Err(RuntimeCatalogError::Capability);
                 }
                 let source = indices
-                    .get(&(plan.service_name(), child.operation.as_ref()))
-                    .and_then(|&index| plans.get(index))
+                    .get((plan.service_name(), child.operation.as_ref()))
+                    .and_then(|index| plans.get(index))
                     .ok_or(RuntimeCatalogError::Capability)?;
                 if !plan
                     .bindings()

@@ -11,12 +11,11 @@ use crate::{
 
 pub(super) fn validate(
     plans: &[CallablePlan<'_>],
-    indices: &std::collections::HashMap<(&str, &str), usize>,
+    indices: &super::dependencies::PlanIndex<'_>,
 ) -> Result<(), RuntimeCatalogError> {
     let parent_index = |service: &str, operation: &str| {
         indices
-            .get(&(service, operation))
-            .copied()
+            .get((service, operation))
             .ok_or(RuntimeCatalogError::Capability)
     };
     let mut visited = vec![usize::MAX; plans.len()];

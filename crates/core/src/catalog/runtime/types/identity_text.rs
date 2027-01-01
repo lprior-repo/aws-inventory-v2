@@ -4,14 +4,14 @@ use crate::{
     record::{FieldId, ValueRef},
 };
 use regex::{Regex, RegexBuilder};
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc};
 
 const MAX_PATTERN_BYTES: usize = 16_384;
 const REGEX_SIZE_LIMIT: usize = 1_048_576;
 
 #[derive(Default)]
 pub(crate) struct IdentityPatternCache<'a> {
-    patterns: HashMap<&'a str, Arc<Regex>>,
+    patterns: BTreeMap<&'a str, Arc<Regex>>,
 }
 
 impl<'a> IdentityPatternCache<'a> {

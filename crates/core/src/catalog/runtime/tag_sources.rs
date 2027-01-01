@@ -1,9 +1,9 @@
 use super::{PlanPurpose, RuntimeCatalog};
 use crate::inventory::Kind;
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 pub fn kinds_without_tag_source(catalog: &RuntimeCatalog<'_>) -> Vec<Kind> {
-    let mut sourced = HashSet::new();
+    let mut sourced = BTreeSet::new();
     for plan in catalog.plans() {
         let own = plan
             .resource_emissions()

@@ -1,7 +1,7 @@
 use super::{RuntimeCatalogError, map, metadata};
 use crate::inventory::{Column, Kind, KindSchema, ScalarType, SqlName};
 use crate::record::{ListRef, ValueRef};
-use std::{collections::HashSet, sync::Arc};
+use std::sync::Arc;
 
 pub(super) struct SchemaData {
     pub(super) schemas: Vec<Arc<KindSchema>>,
@@ -10,14 +10,17 @@ pub(super) struct SchemaData {
 
 pub(super) fn read(list: ListRef<'_>) -> Result<SchemaData, RuntimeCatalogError> {
     let entries = metadata::bounded(list, schema, metadata::MAX_ITEMS)?;
-    let mut kinds = HashSet::new();
+    let mut kinds = Vec::new();
     kinds
-        .try_reserve(entries.len())
+        .try_reserve_exact(entries.len())
         .map_err(|_| RuntimeCatalogError::Bounds)?;
-    for (schema, _) in &entries {
-        if !kinds.insert(schema.kind().as_str()) {
-            return Err(RuntimeCatalogError::Capability);
-        }
+    kinds.extend(entries.iter().map(|(schema, _)| schema.kind()));
+    kinds.sort_unstable();
+    if kinds
+        .windows(2)
+        .any(|pair| matches!(pair, [left, right] if left == right))
+    {
+        return Err(RuntimeCatalogError::Capability);
     }
     drop(kinds);
     let mut schemas = Vec::new();
@@ -25,6 +28,9 @@ pub(super) fn read(list: ListRef<'_>) -> Result<SchemaData, RuntimeCatalogError>
         .try_reserve_exact(entries.len())
         .map_err(|_| RuntimeCatalogError::Bounds)?;
     let mut name_paths = Vec::new();
+    name_paths
+        .try_reserve_exact(entries.iter().filter(|(_, path)| path.is_some()).count())
+        .map_err(|_| RuntimeCatalogError::Bounds)?;
     for (schema, name_path) in entries {
         if let Some(path) = name_path {
             name_paths.push(super::super::KindNamePath {

@@ -224,7 +224,7 @@ fn validate_branch_bindings(parts: &super::PlanParts<'_>) -> Result<(), RuntimeC
 
 pub(super) fn validate_plans(
     plans: &[super::CallablePlan<'_>],
-    indices: &std::collections::HashMap<(&str, &str), usize>,
+    indices: &super::dependencies::PlanIndex<'_>,
 ) -> Result<(), RuntimeCatalogError> {
     for plan in plans {
         let RequestRouting::Discovered {
@@ -238,8 +238,8 @@ pub(super) fn validate_plans(
             continue;
         };
         let discovery = indices
-            .get(&(plan.service_name(), operation.as_str()))
-            .and_then(|&index| plans.get(index))
+            .get((plan.service_name(), operation.as_str()))
+            .and_then(|index| plans.get(index))
             .ok_or(RuntimeCatalogError::Capability)?;
         if !matches!(
             discovery.purpose(),
