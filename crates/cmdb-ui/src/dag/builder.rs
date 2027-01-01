@@ -28,6 +28,11 @@ pub fn from_filtered(view: crate::data::FilteredGraph<'_>) -> (DagGraph, bool) {
     )
 }
 
+#[must_use]
+pub fn from_filtered_relationships(view: crate::data::FilteredGraph<'_>) -> DagGraph {
+    project(view.nodes, view.edges.into_iter(), true)
+}
+
 fn project<'a>(
     mut rows: Vec<&Row>,
     edges: impl Iterator<Item = &'a Edge>,

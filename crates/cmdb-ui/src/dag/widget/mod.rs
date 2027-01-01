@@ -290,6 +290,21 @@ impl DagView {
         self.apply_dag(cx, dag, mode);
     }
 
+    pub fn set_filtered_explored(
+        &mut self,
+        cx: &mut Cx,
+        view: crate::data::FilteredGraph<'_>,
+        marks: Marks,
+    ) {
+        self.apply_dag_with(
+            cx,
+            builder::from_filtered_relationships(view),
+            Presentation::Relationships,
+            marks,
+            false,
+        );
+    }
+
     pub fn set_explored(
         &mut self,
         cx: &mut Cx,
