@@ -1,6 +1,30 @@
 use makepad_widgets::{DVec2, dvec2};
 
+#[cfg(test)]
 const SAMPLES: u32 = 24;
+
+pub(super) fn rendered_steps(
+    chord: f64,
+    bend: f64,
+    detailed: bool,
+    overview: bool,
+    emphasized: bool,
+) -> u32 {
+    let complexity = chord + bend.abs() * 0.55;
+    if detailed {
+        16
+    } else if overview && !emphasized {
+        4
+    } else if overview {
+        8
+    } else if complexity < 260.0 {
+        3
+    } else if complexity < 416.0 {
+        6
+    } else {
+        10
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct EdgeCurve {
@@ -40,21 +64,29 @@ pub(crate) fn find_edge(slots: &[Option<EdgeKey>], key: &EdgeKey) -> Option<usiz
 
 #[cfg(test)]
 pub(crate) fn nearest_edge(point: DVec2, edges: &[EdgeCurve], tolerance: f64) -> Option<usize> {
-    nearest(point, edges.iter().copied().enumerate(), tolerance)
+    nearest(
+        point,
+        edges
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(slot, curve)| (slot, curve, SAMPLES)),
+        tolerance,
+    )
 }
 
 pub(super) fn nearest(
     point: DVec2,
-    edges: impl Iterator<Item = (usize, EdgeCurve)>,
+    edges: impl Iterator<Item = (usize, EdgeCurve, u32)>,
     tolerance: f64,
 ) -> Option<usize> {
     let mut best: Option<(usize, f64)> = None;
-    for (index, curve) in edges {
+    for (index, curve, steps) in edges {
         let margin = best.map_or(tolerance, |(_, distance)| distance);
         if !curve.near_bounds(point, margin) {
             continue;
         }
-        let distance = curve_distance(point, &curve);
+        let distance = curve_distance(point, &curve, steps);
         if distance <= tolerance && best.is_none_or(|(_, nearest)| distance < nearest) {
             best = Some((index, distance));
         }
@@ -83,18 +115,18 @@ impl EdgeCurve {
     }
 }
 
-fn curve_distance(point: DVec2, curve: &EdgeCurve) -> f64 {
+fn curve_distance(point: DVec2, curve: &EdgeCurve, steps: u32) -> f64 {
     let mut previous = curve.start;
     let mut nearest = f64::INFINITY;
-    for step in 1..=SAMPLES {
-        let current = bezier_point(curve, f64::from(step) / f64::from(SAMPLES));
+    for step in 1..=steps {
+        let current = bezier_point(curve, f64::from(step) / f64::from(steps));
         nearest = nearest.min(segment_distance(point, previous, current));
         previous = current;
     }
     nearest
 }
 
-fn bezier_point(curve: &EdgeCurve, t: f64) -> DVec2 {
+pub(super) fn bezier_point(curve: &EdgeCurve, t: f64) -> DVec2 {
     let u = 1.0 - t;
     let (w0, w1, w2, w3) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
     let x = curve.start.x * w0 + curve.control1.x * w1 + curve.control2.x * w2 + curve.end.x * w3;
@@ -192,6 +224,19 @@ mod tests {
     }
 
     #[test]
+    fn rendered_chord_can_be_hit_when_finer_curve_misses_it() {
+        let start = dvec2(100.0, 100.0);
+        let end = dvec2(187.5, 268.0);
+        let bend = 43.75;
+        let link = curve(start, end, bend);
+        let steps = rendered_steps((end - start).length(), bend, false, false, false);
+        assert_eq!(steps, 3);
+        let point = (start + bezier_point(&link, 1.0 / 3.0)) * 0.5;
+        assert!(curve_distance(point, &link, SAMPLES) > 6.0);
+        assert_eq!(nearest(point, [(7, link, steps)].into_iter(), 6.0), Some(7));
+    }
+
+    #[test]
     fn bounds_pruning_preserves_bent_curve_hits_and_sparse_slot_ids() {
         let cases = [
             flat(4.0),
@@ -204,10 +249,10 @@ mod tests {
                 let indexed = cases
                     .into_iter()
                     .zip([2, 5, 9])
-                    .map(|(curve, slot)| (slot, curve));
+                    .map(|(curve, slot)| (slot, curve, SAMPLES));
                 let expected = indexed
                     .clone()
-                    .map(|(slot, link)| (slot, curve_distance(point, &link)))
+                    .map(|(slot, link, steps)| (slot, curve_distance(point, &link, steps)))
                     .filter(|(_, distance)| *distance <= 6.0)
                     .min_by(|(_, a), (_, b)| a.total_cmp(b))
                     .map(|(slot, _)| slot);
