@@ -177,8 +177,8 @@ impl FleetTotals {
         }
 
         let ordinal = outcome.target.ordinal();
-        let (word, remainder) = (ordinal.div_euclid(64), ordinal.rem_euclid(64));
-        let word = usize::try_from(word).map_err(|_| Error::Overflow("result bitset"))?;
+        let (quotient, remainder) = (ordinal.div_euclid(64), ordinal.rem_euclid(64));
+        let word = usize::try_from(quotient).map_err(|_| Error::Overflow("result bitset"))?;
         let mask = 1_u64
             .checked_shl(remainder)
             .ok_or(Error::Overflow("result bitset"))?;
