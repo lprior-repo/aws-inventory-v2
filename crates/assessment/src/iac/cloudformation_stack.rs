@@ -368,6 +368,29 @@ const MAX_NEXT_TOKEN_CHARS: usize = 1024;
 const MAX_NEXT_TOKEN_BYTES: usize = 4 * MAX_NEXT_TOKEN_CHARS;
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result is Ok ==> match (value, result->Ok_0) {
+        (None, None) | (Some(Value::Null), None) => true,
+        (Some(Value::String(raw)), Some(parsed)) => raw@ == parsed@,
+        _ => false,
+    },
+))]
+pub(super) fn parse_next_token(value: Option<&Value>) -> Result<Option<&str>, StackParseError> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(token))
+            if !token.is_empty()
+                && token.len() <= MAX_NEXT_TOKEN_BYTES
+                && (token.len() <= MAX_NEXT_TOKEN_CHARS
+                    || token.chars().count() <= MAX_NEXT_TOKEN_CHARS) =>
+        {
+            Ok(Some(token.as_str()))
+        }
+        Some(_) => Err(StackParseError::InvalidNextToken),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum StackParseError {
     #[error("stack record is not a JSON object")]
@@ -433,18 +456,18 @@ pub fn parse_stack_list_response(
     response: &Value,
     region: Region,
 ) -> Result<StackListPage, StackParseError> {
-    parse_stack_list_with_budget(response, region, MAX_STACKS_PER_RESPONSE)?
+    parse_stack_list_with_budget(response, &region, MAX_STACKS_PER_RESPONSE)?
         .ok_or(StackParseError::TooManyStackSummaries)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result is Ok && result->Ok_0 is Some ==>
-        stack_page_matches_response(response, &region, &result->Ok_0->Some_0),
+        stack_page_matches_response(response, region, &result->Ok_0->Some_0),
 ))]
 pub(super) fn parse_stack_list_with_budget(
     response: &Value,
-    region: Region,
+    region: &Region,
     available: usize,
 ) -> Result<Option<StackListPage>, StackParseError> {
     let Value::Object(object) = response else {
@@ -459,36 +482,25 @@ pub(super) fn parse_stack_list_with_budget(
     if summaries.len() > available {
         return Ok(None);
     }
-    if summaries.is_empty() && !valid_capture_region(&region) {
+    if summaries.is_empty() && !valid_capture_region(region) {
         return Err(StackParseError::InvalidCaptureRegion);
     }
-    let next_token = match object.get("NextToken") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(token))
-            if !token.is_empty()
-                && token.len() <= MAX_NEXT_TOKEN_BYTES
-                && (token.len() <= MAX_NEXT_TOKEN_CHARS
-                    || token.chars().count() <= MAX_NEXT_TOKEN_CHARS) =>
-        {
-            Some(token.as_str())
-        }
-        Some(_) => return Err(StackParseError::InvalidNextToken),
-    };
+    let next_token = parse_next_token(object.get("NextToken"))?;
     let mut remaining = MAX_SUMMARY_BYTES;
     let mut records = Vec::new();
+    records
+        .try_reserve_exact(summaries.len())
+        .map_err(|_| StackParseError::TooManyStackSummaries)?;
     #[cfg_attr(inventory_verus, verus_spec(
         invariant records@.len() <= summaries@.len(),
             forall|i:int| 0 <= i < records@.len()
                 ==> stack_record_matches_summary(
-                    &summaries[i], &region, &records@[i],
+                    &summaries[i], region, &records@[i],
                 ),
         decreases summaries@.len() - records@.len(),
     ))]
     while let Some(summary) = summaries.get(records.len()) {
         let record = parse_summary(summary, region.clone(), &mut remaining)?;
-        records
-            .try_reserve(1)
-            .map_err(|_| StackParseError::TooManyStackSummaries)?;
         records.push(record);
     }
     Ok(Some(StackListPage {

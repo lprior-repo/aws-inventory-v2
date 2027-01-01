@@ -50,7 +50,7 @@ pub fn classify_stack_coverage<'a>(
     region: &'a Region,
     evidence: StackListEvidence<'_>,
 ) -> StackCoverage<'a> {
-    coverage_for_decision(region, decide_evidence(region, evidence))
+    coverage_for_decision(region, decide_evidence(region, &evidence))
 }
 
 fn coverage_for_decision<'a>(
@@ -88,8 +88,8 @@ fn classify_stack_list_summary(
     coverage_for_decision(region, decision)
 }
 
-fn decide_evidence(region: &Region, evidence: StackListEvidence<'_>) -> decision::Decision {
-    let (request, pagination, pages, stacks) = match evidence {
+fn decide_evidence(region: &Region, evidence: &StackListEvidence<'_>) -> decision::Decision {
+    let (request, pagination, pages, stacks) = match *evidence {
         StackListEvidence::NotRequested => {
             (decision::REQUEST_ABSENT, PAGINATION_UNKNOWN, 0, &[][..])
         }

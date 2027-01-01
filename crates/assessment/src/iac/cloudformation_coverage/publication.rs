@@ -135,79 +135,34 @@ where
     if !valid_capture_region(region) {
         return failed(region, 0, StackListCaptureFailure::InvalidRegion);
     }
-
-    let mut pages = Vec::new();
-    let mut record_count = 0u32;
-    let mut used = HashSet::new();
-    let mut cursor: Option<String> = None;
-
+    let mut staged = StagedListing::default();
     for page_count in 1..=MAX_STACK_LIST_PAGES {
-        let response = match fetch(cursor.as_deref()) {
+        let response = match fetch(staged.cursor.as_deref()) {
             Ok(response) => response,
-            Err(StackListSourceError::Request(error)) => {
-                return failed(
-                    region,
-                    page_count.saturating_sub(1),
-                    StackListCaptureFailure::Request(error),
-                );
-            }
-            Err(StackListSourceError::Interrupted) => {
-                return failed(
-                    region,
-                    page_count.saturating_sub(1),
-                    StackListCaptureFailure::Interrupted,
-                );
-            }
-        };
-
-        let available = MAX_STACK_LIST_RECORDS.saturating_sub(record_count);
-        let budget = usize::try_from(available).unwrap_or(usize::MAX);
-        let page = match parse_stack_list_with_budget(&response, region.clone(), budget) {
-            Ok(Some(page)) => page,
-            Ok(None) => return failed(region, page_count, StackListCaptureFailure::RecordLimit),
             Err(error) => {
-                return failed(
-                    region,
-                    page_count,
-                    StackListCaptureFailure::InvalidResponse(error),
-                );
+                let failure = match error {
+                    StackListSourceError::Request(cause) => StackListCaptureFailure::Request(cause),
+                    StackListSourceError::Interrupted => StackListCaptureFailure::Interrupted,
+                };
+                return failed(region, page_count.saturating_sub(1), failure);
             }
         };
-        let Ok(page_record_count) = u32::try_from(page.records().len()) else {
-            return failed(region, page_count, StackListCaptureFailure::RecordLimit);
-        };
-        record_count = record_count.saturating_add(page_record_count);
-        let (records, next) = page.into_parts();
-        if !records.is_empty() {
-            if pages.try_reserve(1).is_err() {
-                return failed(region, page_count, StackListCaptureFailure::Allocation);
-            }
-            pages.push(records);
+        if let Err(failure) = staged.accept(region, &response) {
+            return failed(region, page_count, failure);
         }
-        if let Some(token) = next {
-            if let Some(previous) = cursor.take() {
-                if used.try_reserve(1).is_err() {
-                    return failed(region, page_count, StackListCaptureFailure::Allocation);
-                }
-                used.insert(previous);
-            }
-            if used.contains(&token) {
-                return failed(region, page_count, StackListCaptureFailure::RepeatedToken);
-            }
-            cursor = Some(token);
-        } else {
+        if staged.cursor.is_none() {
             let coverage = classify_stack_list_summary(
                 region,
                 PaginationOutcome::Exhausted,
                 page_count,
-                record_count,
+                staged.record_count,
             );
             if coverage.state() != CoverageState::Complete {
                 return failed(region, page_count, StackListCaptureFailure::InvalidEvidence);
             }
             return StackListPublication {
                 coverage,
-                pages,
+                pages: staged.pages,
                 failure: None,
             };
         }
@@ -217,6 +172,63 @@ where
         MAX_STACK_LIST_PAGES,
         StackListCaptureFailure::PageLimit,
     )
+}
+
+#[derive(Default)]
+struct StagedListing {
+    pages: Vec<Vec<StackRecord>>,
+    record_count: u32,
+    cursor: Option<String>,
+    used: HashSet<String>,
+}
+
+impl StagedListing {
+    fn accept<E>(
+        &mut self,
+        region: &Region,
+        response: &Value,
+    ) -> Result<(), StackListCaptureFailure<E>> {
+        let remaining = MAX_STACK_LIST_RECORDS
+            .checked_sub(self.record_count)
+            .ok_or(StackListCaptureFailure::RecordLimit)?;
+        let available =
+            usize::try_from(remaining).map_err(|_| StackListCaptureFailure::RecordLimit)?;
+        let page = parse_stack_list_with_budget(response, region, available)
+            .map_err(StackListCaptureFailure::InvalidResponse)?
+            .ok_or(StackListCaptureFailure::RecordLimit)?;
+        let (records, next) = page.into_parts();
+        let added =
+            u32::try_from(records.len()).map_err(|_| StackListCaptureFailure::RecordLimit)?;
+        let total = self
+            .record_count
+            .checked_add(added)
+            .filter(|count| *count <= MAX_STACK_LIST_RECORDS)
+            .ok_or(StackListCaptureFailure::RecordLimit)?;
+        if let Some(token) = &next {
+            if self.cursor.as_ref() == Some(token) || self.used.contains(token) {
+                return Err(StackListCaptureFailure::RepeatedToken);
+            }
+            if self.cursor.is_some() {
+                self.used
+                    .try_reserve(1)
+                    .map_err(|_| StackListCaptureFailure::Allocation)?;
+            }
+        }
+        if !records.is_empty() {
+            self.pages
+                .try_reserve(1)
+                .map_err(|_| StackListCaptureFailure::Allocation)?;
+            self.pages.push(records);
+        }
+        if next.is_some()
+            && let Some(previous) = self.cursor.take()
+        {
+            self.used.insert(previous);
+        }
+        self.cursor = next;
+        self.record_count = total;
+        Ok(())
+    }
 }
 
 fn failed<'a, E>(
