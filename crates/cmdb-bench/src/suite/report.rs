@@ -142,13 +142,16 @@ pub(super) fn read_bounded(path: &Path, limit: u64) -> SuiteResult<Vec<u8>> {
 }
 
 pub(super) fn fingerprint(path: &Path) -> SuiteResult<String> {
+    const BUFFER_SIZE: usize = 65_536;
     let file = std::fs::File::open(path)?;
     if file.metadata()?.len() > 1_073_741_824 {
         return Err("fingerprint input exceeds 1 GiB".into());
     }
     let mut reader = std::io::BufReader::new(file);
     let mut hash = Sha256::new();
-    let mut buffer = [0_u8; 65_536];
+    let mut buffer = Vec::new();
+    buffer.try_reserve_exact(BUFFER_SIZE)?;
+    buffer.resize(BUFFER_SIZE, 0_u8);
     for _ in 0..=16_384 {
         let count = reader.read(&mut buffer)?;
         if count == 0 {
