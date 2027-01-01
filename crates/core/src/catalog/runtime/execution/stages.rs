@@ -92,10 +92,14 @@ impl<'a> Stages<'a> {
     }
 
     pub(super) fn for_plan(&self, id: PlanId) -> &[ExecutionStage<'a>] {
-        id.index()
+        let Some(stages) = id
+            .index()
             .and_then(|index| self.ranges.get(index))
-            .and_then(|range| self.items.get(range.clone()))
-            .unwrap_or(&[])
+            .and_then(|range| self.items.get(range.start..range.end))
+        else {
+            return &[];
+        };
+        stages
     }
 
     pub(super) fn find(&self, plan: PlanId, branch: Option<&str>) -> Option<StageId> {

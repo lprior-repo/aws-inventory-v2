@@ -63,7 +63,9 @@ impl Index {
             if raw == EMPTY {
                 return None;
             }
-            let position = usize::try_from(raw).ok()?;
+            let Ok(position) = usize::try_from(raw) else {
+                return None;
+            };
             let plan = plans.get(position)?;
             if plan.service_name() == service && plan.operation_name() == operation {
                 return Some(position);
@@ -89,7 +91,9 @@ impl Index {
             if raw == EMPTY {
                 return None;
             }
-            let position = usize::try_from(raw).ok()?;
+            let Ok(position) = usize::try_from(raw) else {
+                return None;
+            };
             let entry = name_paths.get(position)?;
             if &entry.kind == kind {
                 return Some(entry);
@@ -159,6 +163,14 @@ fn table_capacity(items: usize) -> Result<usize, RuntimeCatalogError> {
         .ok_or(RuntimeCatalogError::Bounds)
 }
 
+fn bucket_position(position: usize) -> Result<u32, RuntimeCatalogError> {
+    let encoded = u32::try_from(position).map_err(|_| RuntimeCatalogError::Bounds)?;
+    if encoded == EMPTY {
+        return Err(RuntimeCatalogError::Bounds);
+    }
+    Ok(encoded)
+}
+
 fn build_plan_buckets(plans: &[CallablePlan<'_>]) -> Result<Box<[u32]>, RuntimeCatalogError> {
     let cap = table_capacity(plans.len())?;
     if cap == 0 {
@@ -171,10 +183,7 @@ fn build_plan_buckets(plans: &[CallablePlan<'_>]) -> Result<Box<[u32]>, RuntimeC
     buckets.resize(cap, EMPTY);
     let mask = cap.saturating_sub(1);
     for (position, plan) in plans.iter().enumerate() {
-        let encoded = u32::try_from(position)
-            .ok()
-            .filter(|&val| val != EMPTY)
-            .ok_or(RuntimeCatalogError::Bounds)?;
+        let encoded = bucket_position(position)?;
         let mut slot = hash_pair(plan.service_name(), plan.operation_name()) & mask;
         for _ in 0..cap {
             let cell = buckets.get_mut(slot).ok_or(RuntimeCatalogError::Bounds)?;
@@ -207,10 +216,7 @@ fn build_name_buckets(name_paths: &[KindNamePath]) -> Result<Box<[u32]>, Runtime
     buckets.resize(cap, EMPTY);
     let mask = cap.saturating_sub(1);
     for (position, entry) in name_paths.iter().enumerate() {
-        let encoded = u32::try_from(position)
-            .ok()
-            .filter(|&val| val != EMPTY)
-            .ok_or(RuntimeCatalogError::Bounds)?;
+        let encoded = bucket_position(position)?;
         let mut slot = hash_str(entry.kind.as_str()) & mask;
         for _ in 0..cap {
             let cell = buckets.get_mut(slot).ok_or(RuntimeCatalogError::Bounds)?;
@@ -244,10 +250,7 @@ fn build_relation_buckets(
             .get(pos)
             .ok_or(RuntimeCatalogError::Bounds)?
             .source_kind;
-        let start = u32::try_from(offset).map_err(|_| RuntimeCatalogError::Bounds)?;
-        if start == EMPTY {
-            return Err(RuntimeCatalogError::Bounds);
-        }
+        let start = bucket_position(offset)?;
         let end = start.checked_add(1).ok_or(RuntimeCatalogError::Bounds)?;
         if let Some((_, _, previous_end)) = ranges.last_mut().filter(|range| range.0 == kind) {
             *previous_end = end;
@@ -290,8 +293,16 @@ fn finalize(mut hash: u64) -> usize {
     hash ^= hash >> 33;
     hash = hash.wrapping_mul(0xff51_afd7_ed55_8ccd);
     hash ^= hash >> 33;
-    usize::try_from(hash)
-        .unwrap_or_else(|_| usize::try_from(hash & u64::from(u32::MAX)).unwrap_or(0))
+    bucket_hash(hash)
+}
+
+#[inline]
+fn bucket_hash(hash: u64) -> usize {
+    let Ok(slot) = usize::try_from(hash).or_else(|_| usize::try_from(hash & u64::from(u32::MAX)))
+    else {
+        return 0;
+    };
+    slot
 }
 
 #[inline]

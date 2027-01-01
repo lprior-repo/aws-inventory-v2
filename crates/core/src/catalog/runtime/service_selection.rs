@@ -12,9 +12,7 @@ impl RuntimeCatalog<'_> {
             .into_vec()
             .into_iter()
             .enumerate()
-            .filter(|(index, plan)| {
-                selected.get(*index).copied().unwrap_or(false) || bootstrap(plan)
-            })
+            .filter(|(index, plan)| selected.get(*index) == Some(&true) || bootstrap(plan))
             .map(|(_, plan)| plan)
             .collect();
         self.index = self.index.with_plans(&self.plans)?;
@@ -27,9 +25,7 @@ impl RuntimeCatalog<'_> {
             .plans
             .iter()
             .enumerate()
-            .filter(|(index, plan)| {
-                selected.get(*index).copied().unwrap_or(false) || bootstrap(plan)
-            })
+            .filter(|(index, plan)| selected.get(*index) == Some(&true) || bootstrap(plan))
             .count();
         let mut plans = Vec::new();
         plans
@@ -39,9 +35,7 @@ impl RuntimeCatalog<'_> {
             self.plans
                 .iter()
                 .enumerate()
-                .filter(|(index, plan)| {
-                    selected.get(*index).copied().unwrap_or(false) || bootstrap(plan)
-                })
+                .filter(|(index, plan)| selected.get(*index) == Some(&true) || bootstrap(plan))
                 .map(|(_, plan)| plan.clone()),
         );
         let inner_plans = plans.into_boxed_slice();
@@ -98,10 +92,10 @@ fn roots(names: &[Name<'_>], selectors: &[String]) -> Result<Vec<bool>, RuntimeC
         by_operation.insert((service, operation), index);
     }
     let mut selected = vec![false; names.len()];
-    for selector in selectors {
+    for selector in selectors.iter().map(String::as_str) {
         let (service, operation) = selector
             .split_once(':')
-            .map_or((selector.as_str(), None), |(service, operation)| {
+            .map_or((selector, None), |(service, operation)| {
                 (service, Some(operation))
             });
         let mut found = false;
@@ -121,7 +115,7 @@ fn roots(names: &[Name<'_>], selectors: &[String]) -> Result<Vec<bool>, RuntimeC
             }
         }
         if !found {
-            return Err(RuntimeCatalogError::Selection(selector.clone()));
+            return Err(RuntimeCatalogError::Selection(selector.into()));
         }
     }
     Ok(selected)

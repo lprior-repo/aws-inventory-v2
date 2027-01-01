@@ -89,7 +89,7 @@ fn compiled_catalog_sha256(bytes: &[u8]) -> Result<[u8; 32], RuntimeCatalogError
     let mut found = false;
     for _ in 0..count {
         let start = decoder.position();
-        let extension = decoder.clone().u32().ok() == Some(60_000);
+        let extension = matches!(decoder.probe().u32(), Ok(60_000));
         decoder.skip().map_err(crate::record::RecordError::from)?;
         decoder.skip().map_err(crate::record::RecordError::from)?;
         if extension {

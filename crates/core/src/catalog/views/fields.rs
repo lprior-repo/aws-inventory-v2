@@ -51,11 +51,13 @@ impl<'a> Fields<'a> {
 
     pub(super) fn lacks_all(&self, keys: &[CatalogKey]) -> bool {
         keys.iter().all(|key| {
-            key.field()
-                .ok()
-                .and_then(|field| usize::try_from(field.value()).ok())
-                .and_then(|index| self.positions.get(index))
-                .is_some_and(|position| *position == 0)
+            let Ok(field) = key.field() else {
+                return false;
+            };
+            let Ok(index) = usize::try_from(field.value()) else {
+                return false;
+            };
+            self.positions.get(index) == Some(&0)
         })
     }
 

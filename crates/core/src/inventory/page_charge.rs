@@ -429,9 +429,13 @@ pub fn encode_scope_key(scope: &ScopeKey) -> Result<Vec<u8>, PageChargeError> {
             size.text(part)?;
         }
     }
-    if scope.branch().is_some() || scope.context().is_some() {
+    let encoded_branch = match (scope.branch(), scope.context()) {
+        (Some(branch), _) => Some(branch),
+        (None, Some(_)) => Some(""),
+        (None, None) => None,
+    };
+    if let Some(branch) = encoded_branch {
         size.add(2)?;
-        let branch = scope.branch().unwrap_or_default();
         size.add(4)?;
         u32::try_from(branch.len()).map_err(|_| PageChargeError::Identity)?;
         size.text(branch)?;
@@ -455,13 +459,13 @@ pub fn encode_scope_key(scope: &ScopeKey) -> Result<Vec<u8>, PageChargeError> {
         }
         None => encoded.push(0),
     }
-    if scope.branch().is_some() || scope.context().is_some() {
+    if let Some(branch) = encoded_branch {
         encoded.push(1);
-        put_scope_text(&mut encoded, scope.branch().unwrap_or_default())?;
+        put_scope_text(&mut encoded, branch)?;
         match scope.context() {
             Some(context) => {
                 encoded.push(1);
-                encoded.extend_from_slice(context.as_bytes());
+                encoded.extend(context.as_bytes());
             }
             None => encoded.push(0),
         }
@@ -509,8 +513,12 @@ fn strip_scope<'a>(encoded: &'a [u8], scope: &ScopeKey) -> Option<&'a [u8]> {
 }
 
 fn strip_text<'a>(encoded: &'a [u8], text: &str) -> Option<&'a [u8]> {
-    let length = u32::try_from(text.len()).ok()?.to_be_bytes();
-    encoded.strip_prefix(&length)?.strip_prefix(text.as_bytes())
+    let Ok(length) = u32::try_from(text.len()) else {
+        return None;
+    };
+    encoded
+        .strip_prefix(&length.to_be_bytes())?
+        .strip_prefix(text.as_bytes())
 }
 
 #[cfg(test)]

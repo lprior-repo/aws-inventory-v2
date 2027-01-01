@@ -61,9 +61,11 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
 
     #[must_use]
     pub fn plan_id(&self, service: &str, operation: &str) -> Option<PlanId> {
-        self.catalog
-            .plan_index(service, operation)
-            .and_then(|index| PlanId::new(index).ok())
+        let index = self.catalog.plan_index(service, operation)?;
+        let Ok(id) = PlanId::new(index) else {
+            return None;
+        };
+        Some(id)
     }
 
     #[must_use]

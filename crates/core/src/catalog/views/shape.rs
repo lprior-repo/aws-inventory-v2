@@ -21,22 +21,20 @@ pub enum Target {
     Prelude(&'static str),
 }
 pub(super) fn target(raw: i64, count: usize) -> Result<Target, CatalogError> {
+    if raw < -14 {
+        return Err(CatalogError::Reference);
+    }
     if raw >= 0 {
         let index = usize::try_from(raw).map_err(|_| CatalogError::Reference)?;
-        return if index < count {
-            Ok(Target::Shape(index))
-        } else {
-            Err(CatalogError::Reference)
-        };
+        if index >= count {
+            return Err(CatalogError::Reference);
+        }
+        return Ok(Target::Shape(index));
     }
-    let code = raw
-        .checked_neg()
-        .and_then(|n| n.checked_sub(1))
-        .and_then(|n| usize::try_from(n).ok())
-        .ok_or(CatalogError::Reference)?;
+    let ordinal = (-1_i64).checked_sub(raw).ok_or(CatalogError::Reference)?;
+    let code = usize::try_from(ordinal).map_err(|_| CatalogError::Reference)?;
     SHAPE_KINDS
         .get(code)
-        .filter(|_| code <= 13)
         .map(|kind| Target::Prelude(kind))
         .ok_or(CatalogError::Reference)
 }

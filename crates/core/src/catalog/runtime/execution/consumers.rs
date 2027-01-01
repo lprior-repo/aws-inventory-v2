@@ -171,7 +171,9 @@ impl Iterator for Candidates<'_> {
 }
 
 fn advance(values: &mut &[PlanId], value: PlanId) {
-    if values.first() == Some(&value) {
-        *values = values.get(1..).unwrap_or(&[]);
+    if let Some((first, rest)) = values.split_first()
+        && *first == value
+    {
+        *values = rest;
     }
 }

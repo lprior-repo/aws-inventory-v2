@@ -17,7 +17,10 @@ impl PlanId {
     }
 
     pub(super) fn index(self) -> Option<usize> {
-        usize::try_from(self.0).ok()
+        let Ok(index) = usize::try_from(self.0) else {
+            return None;
+        };
+        Some(index)
     }
 }
 
@@ -37,7 +40,10 @@ impl StageId {
     }
 
     pub(super) fn index(self) -> Option<usize> {
-        usize::try_from(self.0).ok()
+        let Ok(index) = usize::try_from(self.0) else {
+            return None;
+        };
+        Some(index)
     }
 }
 

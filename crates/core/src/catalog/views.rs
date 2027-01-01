@@ -197,9 +197,7 @@ fn indexed_shape_bytes<'a>(
     let end = offsets
         .get(table_end..)
         .and_then(|tail| tail.get(..4))
-        .map(decode_offset)
-        .transpose()?
-        .unwrap_or(shapes.len());
+        .map_or(Ok(shapes.len()), decode_offset)?;
     shapes
         .get(start..end)
         .map(Some)

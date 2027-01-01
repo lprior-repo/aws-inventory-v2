@@ -108,7 +108,7 @@ pub(super) fn container(
         }
         let bytes = frame
             .arena
-            .get(entry.range.clone())
+            .get(entry.range.start..entry.range.end)
             .ok_or(BuildError::State("invalid entry range"))?;
         encoder.writer_mut().write_all(bytes)?;
     }

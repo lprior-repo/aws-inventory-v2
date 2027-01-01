@@ -146,7 +146,7 @@ impl<'a> Counts<'a> {
     }
 
     fn add_protocol(&mut self, name: &'a str) -> Result<(), CatalogError> {
-        let count = self.protocols.get(name).copied().unwrap_or_default();
+        let count = self.protocols.get(name).map_or(0, |count| *count);
         self.protocols
             .insert(name, count.checked_add(1).ok_or(CatalogError::Overflow)?);
         Ok(())

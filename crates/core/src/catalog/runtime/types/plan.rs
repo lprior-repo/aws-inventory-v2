@@ -245,10 +245,10 @@ impl<'a> CallablePlan<'a> {
 
     #[must_use]
     pub fn quota_group(&self) -> &str {
-        self.parts
-            .quota_group
-            .as_deref()
-            .unwrap_or(&self.parts.service_name)
+        let Some(group) = self.explicit_quota_group() else {
+            return &self.parts.service_name;
+        };
+        group
     }
 
     #[must_use]
@@ -297,9 +297,10 @@ impl<'a> CallablePlan<'a> {
 
     #[must_use]
     pub fn effective_emission(&self, branch: Option<&ExecutionBranch>) -> Emission {
-        branch
-            .and_then(|stage| stage.emission)
-            .unwrap_or_else(|| self.emission())
+        let Some(emission) = branch.and_then(|stage| stage.emission) else {
+            return self.emission();
+        };
+        emission
     }
     pub(in crate::catalog::runtime) const fn new(parts: PlanParts<'a>) -> Self {
         Self { parts }

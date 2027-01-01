@@ -52,9 +52,10 @@ impl<'a, const N: usize> IndexedFields<'a, N> {
     }
 
     fn field_index(key: u32) -> Option<usize> {
-        usize::try_from(key.checked_sub(1)?)
-            .ok()
-            .filter(|index| *index < N)
+        let Ok(index) = usize::try_from(key.checked_sub(1)?) else {
+            return None;
+        };
+        (index < N).then_some(index)
     }
 
     pub(super) fn get(self, key: u32) -> Result<Option<ValueRef<'a>>, RuntimeCatalogError> {
@@ -250,7 +251,7 @@ pub(super) fn coverage(
         entry
             .cfn_type
             .as_ref()
-            .is_none_or(|name| names.insert(name.clone()))
+            .is_none_or(|name| names.insert(name))
     });
     if !unique {
         return Err(RuntimeCatalogError::Capability);
@@ -336,13 +337,8 @@ fn decision<'a>(
     fields.only_fields(&[1, 2, 3, 4])?;
     let kind = fields.integer(3)?;
     let reason = match fields.get(4)? {
-        Some(ValueRef::Text(text_value_2))
-            if !text_value_2.is_empty() && text_value_2.len() <= 16_384 =>
-        {
-            Some(text_value_2.to_owned())
-        }
         Some(ValueRef::Null) | None => None,
-        _ => return Err(RuntimeCatalogError::Capability),
+        Some(reason_value) => Some(text_value(reason_value)?),
     };
     let disposition = match kind {
         0 if reason.is_none() => ReviewDisposition::Callable,
@@ -364,11 +360,8 @@ fn decision<'a>(
 
 fn optional_text(map_value: &MapRef<'_>, key: u32) -> Result<Option<String>, RuntimeCatalogError> {
     match map_value.get_field(FieldId::new(key)?)? {
-        Some(ValueRef::Text(value)) if !value.is_empty() && value.len() <= 16_384 => {
-            Ok(Some(value.to_owned()))
-        }
         Some(ValueRef::Null) | None => Ok(None),
-        _ => Err(RuntimeCatalogError::Capability),
+        Some(value) => text_value(value).map(Some),
     }
 }
 

@@ -293,19 +293,21 @@ impl Frame {
         let Some(key) = entry.key.as_ref() else {
             return Ok(());
         };
-        if frame.dense_fields {
-            let field = match key {
-                Key::Field(id) => usize::try_from(id.value()).ok(),
-                Key::Name(_) => None,
-            };
-            if field.is_some_and(|id| id <= frame.entries.len()) {
+        if !frame.dense_fields {
+            if frame.contains_key(key)? {
                 return Err(BuildError::State("duplicate map key"));
             }
-            frame.dense_fields = field.is_some() && field == frame.entries.len().checked_add(1);
             return Ok(());
         }
-        if frame.contains_key(key)? {
-            return Err(BuildError::State("duplicate map key"));
+        if let Key::Field(id) = key
+            && let Ok(field) = usize::try_from(id.value())
+        {
+            if field <= frame.entries.len() {
+                return Err(BuildError::State("duplicate map key"));
+            }
+            frame.dense_fields = Some(field) == frame.entries.len().checked_add(1);
+        } else {
+            frame.dense_fields = false;
         }
         Ok(())
     }

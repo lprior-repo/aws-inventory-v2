@@ -163,9 +163,11 @@ fn entry<'a>(
 
 fn equal_run<'s, T>(sorted: &'s [T], key_of: impl Fn(&T) -> &str, key: &str) -> &'s [T] {
     let start = sorted.partition_point(|item| key_of(item) < key);
-    let rest = sorted.get(start..).unwrap_or_default();
-    rest.get(..rest.partition_point(|item| key_of(item) == key))
-        .unwrap_or_default()
+    let end = sorted.partition_point(|item| key_of(item) <= key);
+    let Some(run) = sorted.get(start..end) else {
+        return &[];
+    };
+    run
 }
 
 #[cfg(test)]

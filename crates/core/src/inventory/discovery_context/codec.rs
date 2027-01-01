@@ -173,7 +173,7 @@ fn frame_encoded_len(frame: &DiscoveryFrame) -> Result<usize, ContextError> {
     .try_fold(total, |size, length| {
         let converted_length = u64::try_from(length).map_err(|_| ContextError::Bounds)?;
         size.checked_add(argument_len(converted_length))
-            .and_then(|item_size| item_size.checked_add(usize::try_from(converted_length).ok()?))
+            .and_then(|item_size| item_size.checked_add(length))
             .filter(|item_size| *item_size <= MAX_DISCOVERY_CONTEXT_BYTES)
             .ok_or(ContextError::Bounds)
     })

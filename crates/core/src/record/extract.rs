@@ -3,9 +3,9 @@ use minicbor::{Decoder, data::Type, len};
 
 pub(super) fn canonical_bytes(map: MapRef<'_>) -> Option<&[u8]> {
     let mut decoder = Decoder::new(map.bytes);
-    if decoder.datatype().ok()? != Type::Map {
+    let Ok(Type::Map) = decoder.datatype() else {
         return None;
-    }
+    };
     check(&mut decoder, 0)?;
     map.bytes
         .get(..decoder.position())
@@ -47,7 +47,9 @@ fn check(d: &mut Decoder<'_>, depth: usize) -> Option<()> {
                 continue;
             }
         }
-        let kind = d.datatype().ok()?;
+        let Ok(kind) = d.datatype() else {
+            return None;
+        };
         if matches!(kind, Type::Map | Type::Array) {
             let slot = stack.get_mut(level)?;
             *slot = container(d, kind == Type::Map)?;
@@ -64,7 +66,9 @@ fn check(d: &mut Decoder<'_>, depth: usize) -> Option<()> {
 
 fn container<'a>(d: &mut Decoder<'a>, is_map: bool) -> Option<Frame<'a>> {
     let start = d.position();
-    let remaining = if is_map { d.map() } else { d.array() }.ok()??;
+    let Ok(Some(remaining)) = (if is_map { d.map() } else { d.array() }) else {
+        return None;
+    };
     width(d, start, len(remaining))?;
     Some(Frame {
         remaining,
@@ -75,7 +79,9 @@ fn container<'a>(d: &mut Decoder<'a>, is_map: bool) -> Option<Frame<'a>> {
 
 fn check_key<'a>(d: &mut Decoder<'a>, previous: &mut Option<KeyRef<'a>>) -> Option<()> {
     let offset = d.position();
-    let key = readers::read_key(d).ok()?;
+    let Ok(key) = readers::read_key(d) else {
+        return None;
+    };
     if previous.is_some_and(|prior| prior >= key) {
         return None;
     }
@@ -90,10 +96,10 @@ fn check_key<'a>(d: &mut Decoder<'a>, previous: &mut Option<KeyRef<'a>>) -> Opti
 
 fn check_scalar(d: &mut Decoder<'_>, depth: usize) -> Option<()> {
     let start = d.position();
-    let size = match readers::read_value(d).ok()? {
-        ValueRef::Null | ValueRef::Bool(_) => 1,
-        ValueRef::Int(n) => len(n),
-        ValueRef::Float(n) => {
+    let size = match readers::read_value(d) {
+        Ok(ValueRef::Null | ValueRef::Bool(_)) => 1,
+        Ok(ValueRef::Int(n)) => len(n),
+        Ok(ValueRef::Float(n)) => {
             if n.to_f64().is_nan()
                 && d.input().get(start.checked_add(1)?..d.position())? != n.bits().to_be_bytes()
             {
@@ -101,12 +107,12 @@ fn check_scalar(d: &mut Decoder<'_>, depth: usize) -> Option<()> {
             }
             9
         }
-        ValueRef::Text(text) => len(text),
-        ValueRef::Bytes(bytes) => len(bytes.len()).checked_add(bytes.len())?,
-        ValueRef::Time(time) if depth < MAX_DEPTH => 2_usize
+        Ok(ValueRef::Text(text)) => len(text),
+        Ok(ValueRef::Bytes(bytes)) => len(bytes.len()).checked_add(bytes.len())?,
+        Ok(ValueRef::Time(time)) if depth < MAX_DEPTH => 2_usize
             .checked_add(len(time.seconds()))?
             .checked_add(len(time.nanoseconds()))?,
-        ValueRef::Time(_) | ValueRef::List(_) | ValueRef::Map(_) => return None,
+        Ok(ValueRef::Time(_) | ValueRef::List(_) | ValueRef::Map(_)) | Err(_) => return None,
     };
     width(d, start, size)
 }

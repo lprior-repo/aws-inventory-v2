@@ -46,7 +46,10 @@ impl<'a> SweepCursor<'a> {
         if !matches!(bytes.first(), Some(0xa0..=0xbf)) {
             return Self::Opaque;
         }
-        Self::read_map(bytes).unwrap_or(Self::Malformed)
+        let Ok(cursor) = Self::read_map(bytes) else {
+            return Self::Malformed;
+        };
+        cursor
     }
 
     fn read_map(bytes: &'a [u8]) -> Result<Self, crate::record::RecordError> {

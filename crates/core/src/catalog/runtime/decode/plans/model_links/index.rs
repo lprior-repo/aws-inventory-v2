@@ -50,20 +50,22 @@ impl<'p, 'a> Index<'p, 'a> {
         Ok(index)
     }
 
-    fn position(&self, kind: &Kind) -> Option<usize> {
+    fn position(&self, kind: &Kind) -> Result<usize, RuntimeCatalogError> {
         self.0
             .binary_search_by(|link| link.schema.kind().cmp(kind))
-            .ok()
+            .map_err(|_| RuntimeCatalogError::Capability)
     }
 
     fn lookup_mut(&mut self, kind: &Kind) -> Option<&mut Links<'p, 'a>> {
-        let position = self.position(kind)?;
+        let Ok(position) = self.position(kind) else {
+            return None;
+        };
         self.0.get_mut(position)
     }
 
     pub(super) fn lookup(&self, kind: &Kind) -> Result<&Links<'p, 'a>, RuntimeCatalogError> {
-        self.position(kind)
-            .and_then(|index| self.0.get(index))
+        self.0
+            .get(self.position(kind)?)
             .ok_or(RuntimeCatalogError::Capability)
     }
 
@@ -78,13 +80,24 @@ impl<'p, 'a> Index<'p, 'a> {
                 continue;
             }
             for emission in plan.resource_emissions().iter() {
-                self.add_source(emission.kind(), plan, emission, emits)?;
-                if let Some(classification) = emission.classification() {
-                    for (_, kind) in &classification.variants {
-                        self.add_source(kind, plan, emission, emits)?;
-                    }
-                }
+                self.add_emission(plan, emission, emits)?;
             }
+        }
+        Ok(())
+    }
+
+    fn add_emission(
+        &mut self,
+        plan: &'p CallablePlan<'a>,
+        emission: &'p ResourceEmissionPlan,
+        emits: bool,
+    ) -> Result<(), RuntimeCatalogError> {
+        self.add_source(emission.kind(), plan, emission, emits)?;
+        let Some(classification) = emission.classification() else {
+            return Ok(());
+        };
+        for (_, kind) in &classification.variants {
+            self.add_source(kind, plan, emission, emits)?;
         }
         Ok(())
     }

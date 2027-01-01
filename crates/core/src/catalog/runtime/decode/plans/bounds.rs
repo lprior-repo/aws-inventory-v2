@@ -13,8 +13,9 @@ pub(super) fn optional_u32(
 }
 
 pub(super) fn positive_u32(value: i64) -> Result<u32, RuntimeCatalogError> {
-    u32::try_from(value)
-        .ok()
-        .filter(|number| *number > 0)
-        .ok_or(RuntimeCatalogError::Capability)
+    let number = u32::try_from(value).map_err(|_| RuntimeCatalogError::Capability)?;
+    if number == 0 {
+        return Err(RuntimeCatalogError::Capability);
+    }
+    Ok(number)
 }

@@ -133,10 +133,12 @@ impl<'a> PlanIndex<'a> {
     }
 
     pub(super) fn get(&self, service: &str, operation: &str) -> Option<usize> {
-        let position = self
+        let Ok(position) = self
             .0
             .binary_search_by(|(candidate, _)| candidate.cmp(&(service, operation)))
-            .ok()?;
+        else {
+            return None;
+        };
         self.0.get(position).map(|(_, index)| *index)
     }
 }
