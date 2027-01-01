@@ -32,6 +32,40 @@ fn assert_target(record: &Record) -> TestResult {
 }
 
 #[test]
+fn borrowed_catalog_projections_never_coerce_scalar_kinds() {
+    let raw: &[u8] = b"\xffA\xfe";
+    for value in [
+        ValueRef::Null,
+        ValueRef::Bool(true),
+        ValueRef::Bool(false),
+        ValueRef::Int(i64::MIN),
+        ValueRef::Int(0),
+        ValueRef::Int(i64::MAX),
+        ValueRef::Text(""),
+        ValueRef::Text("9223372036854775807"),
+        ValueRef::Bytes(b""),
+        ValueRef::Bytes(b"7"),
+        ValueRef::Bytes(raw),
+    ] {
+        assert_eq!(
+            value.as_text().is_some(),
+            matches!(value, ValueRef::Text(_))
+        );
+        assert_eq!(
+            value.as_bytes().is_some(),
+            matches!(value, ValueRef::Bytes(_))
+        );
+        assert_eq!(value.as_int().is_some(), matches!(value, ValueRef::Int(_)));
+        assert!(value.as_map().is_none());
+        assert!(value.as_list().is_none());
+    }
+    assert_eq!(ValueRef::Text("7").as_text(), Some("7"));
+    assert_eq!(ValueRef::Bytes(raw).as_bytes(), Some(raw));
+    assert_eq!(ValueRef::Int(i64::MIN).as_int(), Some(i64::MIN));
+    assert_eq!(ValueRef::Int(i64::MAX).as_int(), Some(i64::MAX));
+}
+
+#[test]
 fn adding_a_text_field_splices_canonical_entries_in_key_order() -> TestResult {
     let first = FieldId::new(1)?;
     let middle = FieldId::new(3)?;

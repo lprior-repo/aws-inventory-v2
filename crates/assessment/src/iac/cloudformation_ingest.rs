@@ -172,6 +172,51 @@ mod bounded_retention_tests {
     }
 
     #[test]
+    fn live_and_replay_stop_at_the_first_cycle() -> Result<(), Box<dyn std::error::Error>> {
+        let region = Region::parse("us-east-1")?;
+        for (length, repeated) in [(1, 0), (2, 1), (16, 8), (127, 0), (127, 63), (127, 126)] {
+            let tokens = (0..length)
+                .map(|index| format!("token-{index}"))
+                .collect::<Vec<_>>();
+            let duplicate = tokens.get(repeated).ok_or("missing repeated cursor")?;
+            let responses = tokens
+                .iter()
+                .chain(std::iter::once(duplicate))
+                .map(|token| {
+                    json!({
+                        "StackSummaries": [{"StackId": STACK_ID, "StackStatus": "CREATE_COMPLETE"}],
+                        "NextToken": token
+                    })
+                })
+                .chain(std::iter::once(json!({"StackSummaries": []})))
+                .collect::<Vec<_>>();
+            let evidence = build_evidence(&responses);
+            assert_eq!(
+                CloudFormationSnapshotPageSet::from_evidence(
+                    Region::parse("us-east-1")?,
+                    Some(&evidence),
+                ),
+                Err(CloudFormationIngestError::RepeatedNextToken)
+            );
+            let mut expected = std::iter::once(None).chain(tokens.iter().map(|s| Some(s.as_str())));
+            let mut pages = responses.into_iter();
+            let live = capture_stack_list::<(), _>(&region, |cursor| {
+                assert_eq!(expected.next(), Some(cursor));
+                pages.next().ok_or(StackListSourceError::Interrupted)
+            });
+            assert_eq!(expected.next(), None);
+            assert_eq!(pages.len(), 1);
+            assert_eq!(live.coverage().state(), CoverageState::Failed);
+            assert_eq!(live.records().next(), None);
+            assert!(matches!(
+                live.failure(),
+                Some(StackListCaptureFailure::RepeatedToken)
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn maximum_opaque_tokens_round_trip_in_live_and_replayed_pages()
     -> Result<(), Box<dyn std::error::Error>> {
         let region = Region::parse("us-east-1")?;

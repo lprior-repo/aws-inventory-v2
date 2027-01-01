@@ -246,6 +246,28 @@ mod throttle_tests {
     use std::error::Error;
     use std::fmt;
 
+    #[test]
+    fn redacted_cache_failures_preserve_the_retry_decision() {
+        for (name, error, retryable) in [
+            ("busy", CredentialError::Busy, true),
+            ("timeout", CredentialError::Timeout, true),
+            ("expired", CredentialError::Expired, true),
+            ("identity", CredentialError::InvalidCredentials, false),
+            ("region", CredentialError::InvalidRegion, false),
+            ("cache", CredentialError::CacheUnavailable, false),
+            ("profile", CredentialError::InvalidProfile, false),
+            ("options", CredentialError::InvalidCacheOptions, false),
+            ("role", CredentialError::InvalidRoleOptions, false),
+            ("unresolved", CredentialError::UnresolvedRegion, false),
+            ("provider", CredentialError::MissingProvider, false),
+            ("clock", CredentialError::MissingTimeSource, false),
+        ] {
+            assert_eq!(error.is_retryable(), retryable, "initial {name}");
+            let replayed = Failure::capture(&error).error();
+            assert_eq!(replayed.is_retryable(), retryable, "replayed {name}");
+        }
+    }
+
     #[derive(Debug)]
     struct UnhandledSts {
         code: &'static str,
