@@ -124,15 +124,20 @@ fn update_dag(
     };
     if evidence {
         dag.set_evidence(cx, graph);
+    } else if let Some(present_explored) = explored {
+        let marks = present_explored.marks.clone();
+        if let Some(view) = filtered {
+            dag.set_filtered_explored(cx, view, marks);
+        } else {
+            dag.set_explored(
+                cx,
+                present_explored.graph,
+                marks,
+                present_explored.keep_camera,
+            );
+        }
     } else if let Some(view) = filtered {
         dag.set_filtered(cx, view);
-    } else if let Some(present_explored) = explored {
-        dag.set_explored(
-            cx,
-            present_explored.graph,
-            present_explored.marks.clone(),
-            present_explored.keep_camera,
-        );
     } else {
         dag.set_graph(cx, graph);
     }
@@ -318,6 +323,46 @@ mod tests {
                 counts(&ui, &mut cx),
                 "PostgreSQL · 3 nodes · 2 relationships · model(2)"
             );
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn explored_filter_matching_nothing_preserves_relationship_presentation() -> TestResult {
+        supervised(|| {
+            let (mut cx, ui) = view()?;
+            let graph = chain();
+            let mut marks = Marks::default();
+            marks.pinned.insert("a".to_owned());
+            ui.text_input(&cx, ids!(map_relation))
+                .set_text(&mut cx, "no such relation");
+            sync(
+                &ui,
+                &mut cx,
+                "PostgreSQL",
+                None,
+                Direction::All,
+                Some(Explored {
+                    graph: &graph,
+                    error: None,
+                    marks: &marks,
+                    keep_camera: false,
+                    stack: Some("a".into()),
+                }),
+            );
+            assert_eq!(
+                counts(&ui, &mut cx),
+                "PostgreSQL · 3 nodes · 2 relationships · model(2) · showing 0 matching edges"
+            );
+            let (nodes, edges, selected) = dag(&ui, &mut cx, |dag| {
+                (
+                    dag.node_count(),
+                    dag.edge_count(),
+                    dag.selected_id().map(str::to_owned),
+                )
+            })?;
+            assert_eq!(selected, Some("a".to_owned()));
+            assert_eq!((nodes, edges), (1, 0));
             Ok(())
         })
     }

@@ -177,7 +177,10 @@ impl ExploreGraph {
             let existing = self.stacks.contains_key(&id);
             let over = if wide { WIDE_FOLD_OVER } else { FOLD_OVER };
             let folds = existing || members.len() > over || total.is_some_and(|t| t > held);
-            if !folds {
+            let admitted = members.len().min(inner_held_room);
+            let visible_room = keep_each.min(budget.saturating_sub(1));
+            let needs_stack = folds && (existing || total.is_some() || admitted > visible_room);
+            if !needs_stack {
                 for node in members {
                     if budget == 0 {
                         result.limit_reached = true;
@@ -195,9 +198,6 @@ impl ExploreGraph {
                 continue;
             }
 
-            if !existing && held_room == 0 && total.is_none() {
-                continue;
-            }
             let reserve = usize::from(!existing);
             if budget < reserve {
                 result.limit_reached = true;
@@ -721,6 +721,80 @@ mod tests {
                 .edges
                 .iter()
                 .any(|edge| edge.from == stack || edge.to == stack)
+        );
+    }
+
+    #[test]
+    fn given_earlier_group_consumes_held_room_then_later_group_has_no_empty_stack() {
+        let mut graph = ExploreGraph::default();
+        graph.seed(&fan("hub", "n", "Node", MAX_HELD - 2));
+        let mut hood = fan("n000", "z", "Z", 13);
+        hood.nodes.push(node("a", "A"));
+        hood.edges.push(link("n000", "a", "uses"));
+
+        let merge = graph.merge(&hood);
+
+        assert!(merge.limit_reached);
+        assert!(graph.truncated);
+        assert_eq!(graph.held(), MAX_HELD);
+        let visible = graph.visible();
+        let stack = "stack:n000:uses:out:Z";
+        assert!(visible.nodes.iter().any(|node| node.id == "a"));
+        assert!(!visible.nodes.iter().any(|node| node.id == stack));
+        assert!(
+            !visible
+                .edges
+                .iter()
+                .any(|edge| edge.from == stack || edge.to == stack)
+        );
+    }
+
+    #[test]
+    fn given_held_room_fits_only_visible_members_then_no_empty_stack() {
+        let mut graph = ExploreGraph::default();
+        graph.seed(&fan("hub", "n", "Node", MAX_HELD - 2));
+
+        let merge = graph.merge(&fan("n000", "z", "Z", 13));
+
+        assert!(merge.limit_reached);
+        assert!(graph.truncated);
+        assert_eq!(graph.held(), MAX_HELD);
+        let visible = graph.visible();
+        let stack = "stack:n000:uses:out:Z";
+        assert!(visible.nodes.iter().any(|node| node.id == "z000"));
+        assert!(!visible.nodes.iter().any(|node| node.id == stack));
+        assert!(
+            !visible
+                .edges
+                .iter()
+                .any(|edge| edge.from == stack || edge.to == stack)
+        );
+    }
+
+    #[test]
+    fn given_full_held_cap_when_group_total_is_known_then_placeholder_remains() {
+        let mut graph = ExploreGraph::default();
+        graph.seed(&fan("hub", "n", "Node", MAX_HELD - 1));
+
+        let merge = graph.merge(&with_total(fan("n000", "z", "Db", 13), 13));
+
+        assert!(merge.limit_reached);
+        assert_eq!(graph.held(), MAX_HELD);
+        let visible = graph.visible();
+        let stack = "stack:n000:uses:out:Db";
+        assert_eq!(
+            visible
+                .nodes
+                .iter()
+                .find(|node| node.id == stack)
+                .and_then(|node| node.stack),
+            Some(13)
+        );
+        assert!(
+            visible
+                .edges
+                .iter()
+                .any(|edge| edge.from == "n000" && edge.to == stack)
         );
     }
 
