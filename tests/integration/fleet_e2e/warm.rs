@@ -248,5 +248,5 @@ async fn report(
 ) -> Result<Value> {
     let mut output = tokio::fs::File::create(path).await?;
     client.report_to(id, &mut output, cancel).await?;
-    Ok(crate::decode_report(&tokio::fs::read(path).await?)?)
+    crate::decode_report(&tokio::fs::read(path).await?)
 }

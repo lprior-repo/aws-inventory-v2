@@ -195,9 +195,9 @@ fn ensure_discovery_pair(first: &str, second: &str) -> Result<()> {
 }
 
 async fn next_action(arrivals: &mut mpsc::Receiver<String>) -> Result<String> {
-    Ok(tokio::time::timeout(DEADLINE, arrivals.recv())
+    tokio::time::timeout(DEADLINE, arrivals.recv())
         .await?
-        .context("peer stopped before expected AWS action")?)
+        .context("peer stopped before expected AWS action")
 }
 
 async fn ensure_instance_collection(arrivals: &mut mpsc::Receiver<String>) -> Result<()> {
