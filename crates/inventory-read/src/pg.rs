@@ -25,7 +25,16 @@ pub use scope_outcomes::{
 pub use sweep_evidence::{LatestScopeObservation, ScopedObservation, SweepMetadata};
 
 use crate::error::StoreError;
-use crate::model::*;
+use crate::model::{
+    DatabaseCounts, EdgeDirection, EdgePage, EdgePageRequest, FRONTIER_BATCH, GraphEdge, GraphNode,
+    LodSummary, MAX_PAGE_LIMIT, PageRequest, PendingScopeCounts, ResourceFilter, ResourcePage,
+    ResourceRow, ResourceRowPage, ResourceRowSlice, ResourceTag, ScopeCoverageReport,
+    ScopeFreshness, ScopeFreshnessReport, ScopeOutcomeCounts, StoredResource, StoredTagObservation,
+    next_edge_cursor, next_resource_cursor, next_row_cursor, resource_key, stored_hash,
+    validate_page_limit,
+};
+#[cfg(test)]
+use crate::model::{ScopeFreshnessQuery, TagFilter};
 use futures_util::{TryStreamExt, stream};
 use inventory_core::inventory::{ResourceKey, SqlName, TagCoverage};
 use inventory_core::record::{ContentHash, Record};

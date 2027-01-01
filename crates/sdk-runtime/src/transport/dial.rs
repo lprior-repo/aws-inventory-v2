@@ -547,11 +547,12 @@ impl Pace {
         }
         let before = self.rate;
         self.adjust(now);
+        self.trace_rate_change(before);
         self.trace_epoch(before, mix);
         self.reset_epoch(now);
     }
 
-    fn trace_epoch(&self, before: u32, mix: &Mix) {
+    fn trace_rate_change(&self, before: u32) {
         if self.rate != before {
             tracing::trace!(target: "inventory_sched", kind = "dial_rate", rate = self.rate,
                 previous = before, connected = self.connected, slow = self.slow,
@@ -559,6 +560,9 @@ impl Pace {
                 waiting = self.waiting, bytes_written = self.bytes_written,
                 over_one_second = self.over_one_second, budget = self.rate);
         }
+    }
+
+    fn trace_epoch(&self, before: u32, mix: &Mix) {
         if self.left > 0 || self.connected > 0 || self.abandoned > 0 || self.bytes_written > 0 {
             tracing::trace!(target: "inventory_sched", kind = "dial", rate = before,
                 left = self.left, connected = self.connected, slow = self.slow,
@@ -682,16 +686,12 @@ impl Pace {
         self.next = at.checked_add(self.interval()).unwrap_or(at);
     }
 
-    fn sample(
-        &mut self,
-        now: Instant,
-        host: &str,
-        (tcp, tls): (Duration, Duration),
-        slow: bool,
-        mix: &Mix,
-    ) {
+    fn begin_sample(&mut self, now: Instant, mix: &Mix) {
         self.roll(now, mix);
         self.connected = self.connected.saturating_add(1);
+    }
+
+    fn sample(&mut self, now: Instant, host: &str, tcp: Duration, tls: Duration, slow: bool) {
         self.region_sample(host, tcp);
         if tcp >= Duration::from_secs(1) || tls >= Duration::from_secs(1) {
             self.over_one_second = self.over_one_second.saturating_add(1);
@@ -704,19 +704,8 @@ impl Pace {
         }
     }
 
-    fn stalled(
-        &mut self,
-        now: Instant,
-        host: &str,
-        mix: &Mix,
-        (waiting, bytes): (usize, u64),
-        failure: &super::deadline::SetupFailure,
-    ) {
+    fn stalled(&mut self, now: Instant, host: &str, failure: &super::deadline::SetupFailure) {
         let super::deadline::Timing { tcp, tls, .. } = failure.timing;
-        self.waiting = waiting;
-        self.add_bytes(bytes);
-        self.roll(now, mix);
-        self.connected = self.connected.saturating_add(1);
         if failure.phase == super::deadline::Phase::Tls && !tcp.is_zero() {
             self.region_sample(host, tcp);
         }
@@ -856,7 +845,14 @@ impl DialGate {
     pub(super) fn failed(&self, host: &str, failure: super::deadline::SetupFailure) {
         let waiting = self.turn.waiting();
         let bytes = self.bytes_written.swap(0, Ordering::Relaxed);
-        lock(&self.pace).stalled(Instant::now(), host, &self.mix, (waiting, bytes), &failure);
+        {
+            let mut pace = lock(&self.pace);
+            let now = Instant::now();
+            pace.waiting = waiting;
+            pace.add_bytes(bytes);
+            pace.begin_sample(now, &self.mix);
+            pace.stalled(now, host, &failure);
+        }
         if let Some(upstream) = &self.upstream {
             upstream.stalled();
         }
@@ -872,7 +868,9 @@ impl DialGate {
             let mut pace = lock(&self.pace);
             pace.waiting = waiting;
             pace.add_bytes(bytes);
-            pace.sample(Instant::now(), host, (tcp, tls), stalled, &self.mix);
+            let now = Instant::now();
+            pace.begin_sample(now, &self.mix);
+            pace.sample(now, host, tcp, tls, stalled);
         }
         if (stalled || tcp >= Duration::from_secs(1))
             && let Some(upstream) = &self.upstream

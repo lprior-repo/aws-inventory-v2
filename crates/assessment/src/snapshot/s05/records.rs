@@ -1,4 +1,13 @@
-use super::*;
+use super::{
+    BoundContext, CodecError, Decoder, EdgeSource, Encoder, Endpoint, EndpointEvidence,
+    EndpointEvidenceSet, MAX_BOUND_CONTEXTS, MAX_CANDIDATES, MAX_RESOURCE_COUNT,
+    MAX_SECTION_ENTRIES, MapRef, Observation, RecordOutcome, Reference, ReferenceOutcome,
+    ReferenceSection, ReferenceTerm, Relation, RelationTargetMode, Resolution, ResourceId,
+    ResourceKey, SectionDirectory, SectionKind, Size, VERSION, VerifiedResolution, Write, decision,
+    decode_endpoint, provenance_code, read_text, write_endpoint, write_reference,
+};
+#[cfg(test)]
+use super::{ResolutionStatus, ValueRef};
 use minicbor::data::Type;
 use std::ops::Range;
 

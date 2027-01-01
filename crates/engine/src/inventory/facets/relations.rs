@@ -115,8 +115,8 @@ fn candidate_kinds(
         }
     };
     list.iter()?
-        .map(|value| {
-            let ValueRef::Text(kind) = value? else {
+        .map(|candidate| {
+            let ValueRef::Text(kind) = candidate? else {
                 return Err(StoreError::Invalid("facet reference candidate is invalid"));
             };
             Ok(inventory_core::inventory::Kind::parse(kind)?)

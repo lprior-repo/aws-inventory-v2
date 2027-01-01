@@ -211,7 +211,10 @@ fn encode_rows<'data>(
     }
     encode_savings_csv(view, safe_report, &recommendations).map_err(|error| match error {
         SavingsProjectionError::OutputTooLarge => ProjectionError::OutputTooLarge,
-        other => ProjectionError::Projection(other),
+        SavingsProjectionError::TooManyRecommendations { .. }
+        | SavingsProjectionError::UnboundEvidence
+        | SavingsProjectionError::Field(_)
+        | SavingsProjectionError::Allocation => ProjectionError::Projection(error),
     })
 }
 

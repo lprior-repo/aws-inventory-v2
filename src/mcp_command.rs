@@ -62,9 +62,9 @@ async fn dispatch(
         q09::ToolMethod::NamedQuery => {
             named_query(arguments, budget, cancel, catalog, connection).await
         }
-        q09::ToolMethod::Search => search(arguments, budget, cancel, connection).await,
-        q09::ToolMethod::History => history(arguments, budget, cancel, connection).await,
-        q09::ToolMethod::Path => path(arguments, budget, cancel, connection).await,
+        q09::ToolMethod::Search => search(arguments, &budget, cancel, connection).await,
+        q09::ToolMethod::History => history(arguments, &budget, cancel, connection).await,
+        q09::ToolMethod::Path => path(arguments, &budget, cancel, connection).await,
     }?;
     budget::enforce_result_bytes(result, budget.max_bytes)
 }
@@ -88,7 +88,7 @@ async fn named_query(
             question,
             started,
         };
-        let result = library_query(arguments, budget, &cancel, connection, call).await;
+        let result = library_query(arguments, &budget, &cancel, connection, call).await;
         if cancel.is_cancelled() {
             return Err(render::cancelled_error());
         }
@@ -120,7 +120,7 @@ struct LibraryCall<'lib, 'schema> {
 
 async fn library_query(
     arguments: Value,
-    budget: q09::ToolBudget,
+    budget: &q09::ToolBudget,
     cancel: &CancellationToken,
     connection: &ReadConnectionArgs,
     call: LibraryCall<'_, '_>,
@@ -129,7 +129,7 @@ async fn library_query(
     let request =
         parse::parse_library_request(call.subject, call.question, url.is_some(), &arguments)
             .map_err(render::refused_message)?;
-    let options = budget::reader_options(connection, budget);
+    let options = budget::reader_options(connection, *budget);
     let runtime = RuntimeCatalog::from_bytes(aws_inventory::catalog::embedded())
         .map_err(|error| error.to_string())?;
     let remaining_ms = budget::remaining_deadline_ms(budget.deadline_ms, call.started.elapsed());
@@ -138,7 +138,7 @@ async fn library_query(
         &request,
         url.as_deref().unwrap_or_default(),
         options,
-        budget::query_budget(budget, remaining_ms),
+        budget::query_budget(*budget, remaining_ms),
         cancel,
     )
     .await
@@ -157,7 +157,7 @@ async fn library_query(
 
 async fn search(
     arguments: Value,
-    budget: q09::ToolBudget,
+    budget: &q09::ToolBudget,
     cancel: CancellationToken,
     connection: &ReadConnectionArgs,
 ) -> Result<Value, String> {
@@ -179,14 +179,14 @@ async fn search_reader(
     reader: &Reader,
     spec: QuerySpec,
     cursor: Option<&inventory_read::Cursor>,
-    budget: q09::ToolBudget,
+    budget: &q09::ToolBudget,
     cancel: &CancellationToken,
 ) -> Result<Value, String> {
     if cancel.is_cancelled() {
         return Err(render::cancelled_error());
     }
     let query = reader.prepare(spec).map_err(|error| error.to_string())?;
-    let page_budget = budget::search_page_budget(budget)?;
+    let page_budget = budget::search_page_budget(*budget)?;
     let page = reader
         .live_page(&query, cursor, page_budget, cancel)
         .await
@@ -199,7 +199,7 @@ async fn search_reader(
 
 async fn history(
     arguments: Value,
-    budget: q09::ToolBudget,
+    budget: &q09::ToolBudget,
     cancel: CancellationToken,
     connection: &ReadConnectionArgs,
 ) -> Result<Value, String> {
@@ -227,12 +227,12 @@ async fn history(
 
 async fn path(
     arguments: Value,
-    budget: q09::ToolBudget,
+    budget: &q09::ToolBudget,
     cancel: CancellationToken,
     connection: &ReadConnectionArgs,
 ) -> Result<Value, String> {
     tokio::time::timeout(
-        budget::topology_deadline(budget),
+        budget::topology_deadline(*budget),
         path_with_deadline(arguments, budget, cancel, connection),
     )
     .await
@@ -241,7 +241,7 @@ async fn path(
 
 async fn path_with_deadline(
     arguments: Value,
-    budget: q09::ToolBudget,
+    budget: &q09::ToolBudget,
     cancel: CancellationToken,
     connection: &ReadConnectionArgs,
 ) -> Result<Value, String> {
@@ -251,43 +251,43 @@ async fn path_with_deadline(
     let database = tokio::select! {
         biased;
         () = cancel.cancelled() => return Err(render::cancelled_error()),
-        result = inventory_read::pg::Database::open_topology(&url, budget::topology_deadline(budget)) => {
-            result.map_err(|_| "PostgreSQL read failed".to_owned())?
+        result = inventory_read::pg::Database::open_topology(&url, budget::topology_deadline(*budget)) => {
+            result.map_err(|_| String::from("PostgreSQL read failed"))?
         }
     };
+    let result = snapshot_path(&database, &from, &to, budget, &cancel).await;
+    database.close().await;
+    result
+}
+
+async fn snapshot_path(
+    database: &inventory_read::pg::Database,
+    from: &GraphNode,
+    to: &GraphNode,
+    budget: &q09::ToolBudget,
+    cancel: &CancellationToken,
+) -> Result<Value, String> {
     if cancel.is_cancelled() {
-        database.close().await;
         return Err(render::cancelled_error());
     }
     let mut snapshot = tokio::select! {
         biased;
-        () = cancel.cancelled() => {
-            database.close().await;
-            return Err(render::cancelled_error());
-        }
-        result = database.snapshot() => match result {
-            Ok(snapshot) => snapshot,
-            Err(_) => {
-                database.close().await;
-                return Err("PostgreSQL read failed".to_owned());
-            }
-        }
+        () = cancel.cancelled() => return Err(render::cancelled_error()),
+        result = database.snapshot() => result.map_err(|_| String::from("PostgreSQL read failed"))?,
     };
     if cancel.is_cancelled() {
         let _finished = snapshot.finish().await;
-        database.close().await;
         return Err(render::cancelled_error());
     }
     let outcome = tokio::select! {
         biased;
         () = cancel.cancelled() => Err(render::cancelled_error()),
-        result = search_path(&mut snapshot, &from, &to, budget, &cancel) => result,
+        result = search_path(&mut snapshot, from, to, budget, cancel) => result,
     };
     let finish = snapshot
         .finish()
         .await
-        .map_err(|_| "PostgreSQL read failed".to_owned());
-    database.close().await;
+        .map_err(|_| String::from("PostgreSQL read failed"));
     let value = outcome?;
     finish?;
     Ok(value)
@@ -297,7 +297,7 @@ async fn search_path(
     snapshot: &mut inventory_read::pg::Snapshot,
     from: &GraphNode,
     to: &GraphNode,
-    budget: q09::ToolBudget,
+    budget: &q09::ToolBudget,
     cancel: &CancellationToken,
 ) -> Result<Value, String> {
     let from_key = from.resource_key().map_err(|error| error.to_string())?;
@@ -320,7 +320,7 @@ async fn walk_path(
     snapshot: &mut inventory_read::pg::Snapshot,
     from_key: inventory_core::inventory::ResourceKey,
     to_key: inventory_core::inventory::ResourceKey,
-    budget: q09::ToolBudget,
+    budget: &q09::ToolBudget,
     cancel: &CancellationToken,
 ) -> Result<Value, String> {
     let mut search = PathSearch::new(from_key, to_key, budget.max_rows)?;
@@ -399,7 +399,7 @@ async fn read_frontier(
 
 async fn open_reader_cancelled(
     connection: &ReadConnectionArgs,
-    budget: q09::ToolBudget,
+    budget: &q09::ToolBudget,
     cancel: &CancellationToken,
 ) -> Result<Reader, String> {
     let reader = tokio::select! {
@@ -416,11 +416,11 @@ async fn open_reader_cancelled(
 
 async fn open_reader(
     connection: &ReadConnectionArgs,
-    budget: q09::ToolBudget,
+    budget: &q09::ToolBudget,
 ) -> Result<Reader, String> {
     let url = parse::non_empty_env(std::env::var(&connection.database_env))
         .ok_or_else(|| render::missing_database_env(&connection.database_env))?;
-    Reader::open(&url, budget::reader_options(connection, budget))
+    Reader::open(&url, budget::reader_options(connection, *budget))
         .await
         .map_err(|_| "PostgreSQL read failed".to_owned())
 }

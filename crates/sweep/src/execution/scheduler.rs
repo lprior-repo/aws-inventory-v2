@@ -66,6 +66,12 @@ impl ScheduleState {
         self.first_error.is_none() && self.availability == ClaimAvailability::MayHaveWork
     }
 
+    fn next_probe(&mut self, generation: u64, force_final: bool) -> Option<bool> {
+        self.refresh_generation(generation);
+        let final_probe = force_final && !self.failed();
+        (self.can_claim() || final_probe).then_some(final_probe)
+    }
+
     fn refresh_generation(&mut self, generation: u64) {
         if matches!(
             self.availability,
@@ -177,6 +183,22 @@ struct ClaimLoop<'a, MayClaim, Gen, Clock, ClaimF, ProcessF, CompletedF> {
     completed: &'a mut CompletedF,
 }
 
+async fn await_claim<T, F: Future>(
+    pending_claim: impl Future<Output = T>,
+    in_flight: &mut FuturesUnordered<F>,
+    mut record: impl FnMut(F::Output, usize),
+) -> T {
+    tokio::pin!(pending_claim);
+    for _ in 0..in_flight.len() {
+        tokio::select! {
+            biased;
+            result = &mut pending_claim => return result,
+            Some(page) = in_flight.next() => record(page, in_flight.len()),
+        }
+    }
+    pending_claim.await
+}
+
 async fn try_claim<L, ClaimFut, PageFut, Page, MayClaim, Gen, Clock, ClaimF, ProcessF, CompletedF>(
     in_flight: &mut FuturesUnordered<PageFut>,
     ctx: ClaimLoop<'_, MayClaim, Gen, Clock, ClaimF, ProcessF, CompletedF>,
@@ -203,32 +225,19 @@ async fn try_claim<L, ClaimFut, PageFut, Page, MayClaim, Gen, Clock, ClaimF, Pro
         completed,
     } = ctx;
     let mut final_claimed = false;
-    loop {
-        state.refresh_generation(generation());
-        let final_probe = force_final && !final_claimed && !state.failed();
-        let claim_ok = (state.can_claim() || final_probe)
-            && has_claim_capacity(concurrency, in_flight.len())
-            && may_claim();
-        if !claim_ok {
+    while let Some(final_probe) = state.next_probe(generation(), force_final && !final_claimed) {
+        if !has_claim_capacity(concurrency, in_flight.len()) || !may_claim() {
             break;
         }
         let before = in_flight.len();
         let claim_generation = generation();
         let work_version = state.work_version;
         let want = claim_limit(concurrency, before);
-        let claim = claim(want);
-        tokio::pin!(claim);
-        let claimed = loop {
-            tokio::select! {
-                biased;
-                result = &mut claim => break result,
-                Some(result) = in_flight.next(), if !in_flight.is_empty() => {
-                    let pages_remain = !in_flight.is_empty();
-                    state.record_page(result, generation(), now(), pages_remain);
-                    completed(in_flight.len());
-                }
-            }
-        };
+        let claimed = await_claim(claim(want), in_flight, |result, remaining| {
+            state.record_page(result, generation(), now(), remaining != 0);
+            completed(remaining);
+        })
+        .await;
         match claimed {
             Err(error) => state.fail(error),
             Ok(_) if state.first_error.is_some() => break,

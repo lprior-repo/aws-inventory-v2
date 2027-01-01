@@ -58,7 +58,12 @@ pub(super) fn validate_compute(value: &Value) -> Result<(), JsonError> {
         JsonError::InvalidField(field) if field.starts_with("finance_attribution") => {
             JsonError::InvalidField("compute_finance_attribution")
         }
-        other => other,
+        JsonError::InvalidRoot
+        | JsonError::InvalidSchemaVersion
+        | JsonError::UnsupportedSchemaVersion { .. }
+        | JsonError::InvalidField(_)
+        | JsonError::Allocation
+        | JsonError::Serde(_) => error,
     })?;
     if value
         .get("evidence")

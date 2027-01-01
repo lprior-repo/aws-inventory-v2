@@ -125,19 +125,14 @@ pub struct Observation<'a> {
     pub observed_at_ms: u64,
 }
 
-pub fn assess_observation(
-    log: &mut FindingLog,
-    observation: Observation<'_>,
-) -> Result<RecordedAssessment, FactError> {
+fn assess_evidence(observation: &Observation<'_>) -> DecisionAssessment {
     if observation.resource.kind.as_str() != observation.check.policy().eligible_kind {
-        return Ok(RecordedAssessment {
-            check: observation.check,
+        return DecisionAssessment {
             classification: Classification::NotEligible,
             economic_effect: EconomicEffect::Unpriced,
-            finding: None,
-        });
+        };
     }
-    let result = match observation.evidence {
+    match observation.evidence {
         Evidence::TemporaryExport(_) if observation.check != CheckId::TemporaryExportExpiry => {
             DecisionAssessment {
                 classification: Classification::NotEligible,
@@ -161,8 +156,19 @@ pub fn assess_observation(
                 economic_effect: EconomicEffect::HygieneOnly,
             }
         }
-        evidence => assess(observation.check, evidence, observation.observed_at_ms),
-    };
+        Evidence::DuplicateReplica(_) | Evidence::TemporaryExport(_) => assess(
+            observation.check,
+            observation.evidence,
+            observation.observed_at_ms,
+        ),
+    }
+}
+
+pub fn assess_observation(
+    log: &mut FindingLog,
+    observation: Observation<'_>,
+) -> Result<RecordedAssessment, FactError> {
+    let result = assess_evidence(&observation);
     let (coverage_class, reason_code, amount_basis) = match result.classification {
         Classification::Finding | Classification::NoFinding => (
             CoverageClass::Fresh,

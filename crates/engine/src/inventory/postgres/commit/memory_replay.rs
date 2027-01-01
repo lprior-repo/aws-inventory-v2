@@ -127,47 +127,7 @@ impl PgStore {
         let prepared = tokio::select! {
             biased;
             () = cancellation.cancelled() => Err(StoreError::Cancelled),
-            result = async {
-                let mut fences = locking::ShadowFences::acquire(&mut tx).await?;
-                sqlx::query("SET LOCAL synchronous_commit=on")
-                    .execute(&mut **fences.tx())
-                    .await?;
-                admit(
-                    fences.tx(),
-                    &trace.account,
-                    &trace.sweep,
-                    first,
-                    trace.plan.as_ref().map(|plan| plan.selection().partition()),
-                )
-                .await?;
-                if let Some(plan) = &trace.plan {
-                    work::record_memory_plan(
-                        fences.tx(),
-                        &trace.sweep,
-                        &trace.account,
-                        plan,
-                        &self.registry,
-                    )
-                    .await?;
-                }
-                let mut pending = outbox::Pending::default();
-                let mut stats = self
-                    .replay_shadow(&mut fences, trace, &mut pending, first)
-                    .await?;
-                let completed = completion::drain(
-                    self,
-                    fences.tx(),
-                    &trace.sweep,
-                    &trace.account,
-                    last,
-                    &mut pending,
-                )
-                .await?;
-                completion::add(&mut stats, completed)?;
-                verify(fences.tx(), trace).await?;
-                pending.flush(fences.tx()).await?;
-                Ok::<_, StoreError>(stats)
-            } => result,
+            result = self.prepare_shadow(&mut tx, trace, first, last) => result,
         };
         let stats = match prepared {
             Ok(stats) => stats,
@@ -187,7 +147,55 @@ impl PgStore {
         }
     }
 
-    fn validate_shadow(&self, trace: &MemoryTrace) -> Result<(i64, i64), StoreError> {
+    async fn prepare_shadow(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        trace: &mut MemoryTrace,
+        first: i64,
+        last: i64,
+    ) -> Result<ChangeStats, StoreError> {
+        let mut fences = locking::ShadowFences::acquire(tx).await?;
+        sqlx::query("SET LOCAL synchronous_commit=on")
+            .execute(&mut **fences.tx())
+            .await?;
+        admit(
+            fences.tx(),
+            &trace.account,
+            &trace.sweep,
+            first,
+            trace.plan.as_ref().map(|plan| plan.selection().partition()),
+        )
+        .await?;
+        if let Some(plan) = &trace.plan {
+            work::record_memory_plan(
+                fences.tx(),
+                &trace.sweep,
+                &trace.account,
+                plan,
+                &self.registry,
+            )
+            .await?;
+        }
+        let mut pending = outbox::Pending::default();
+        let mut stats = self
+            .replay_shadow(&mut fences, trace, &mut pending, first)
+            .await?;
+        let completed = completion::drain(
+            self,
+            fences.tx(),
+            &trace.sweep,
+            &trace.account,
+            last,
+            &mut pending,
+        )
+        .await?;
+        completion::add(&mut stats, completed)?;
+        verify(fences.tx(), trace).await?;
+        pending.flush(fences.tx()).await?;
+        Ok(stats)
+    }
+
+    fn validate_shadow_summary(&self, trace: &MemoryTrace) -> Result<(), StoreError> {
         if self.registry.digest() != &trace.catalog_digest {
             return Err(StoreError::CatalogMismatch);
         }
@@ -220,6 +228,10 @@ impl PgStore {
                 "memory shadow requires complete collection",
             ));
         }
+        Ok(())
+    }
+
+    fn validate_shadow_seeds(&self, trace: &MemoryTrace) -> Result<usize, StoreError> {
         let mut items = add_bound(0, trace.work.len(), TRACE_ITEMS)?;
         let mut bytes = 0;
         if let Some(plan) = &trace.plan {
@@ -241,24 +253,7 @@ impl PgStore {
             prior = event.before_item;
             items = add_bound(items, event.work.len(), TRACE_ITEMS)?;
             for work in &event.work {
-                work.validate_context()?;
-                if work.scope().account() != &trace.account
-                    || work.sweep() != &trace.sweep
-                    || !self.registry.allows(work.scope())
-                {
-                    return Err(StoreError::Invalid(
-                        "memory shadow contains a foreign or unknown seed",
-                    ));
-                }
-                for len in [
-                    encode_scope(work.scope())?.len(),
-                    work.bindings.len(),
-                    work.context.len(),
-                    work.token.as_ref().map_or(0, Vec::len),
-                    work.scope_member.as_ref().map_or(0, |id| id.as_str().len()),
-                ] {
-                    bytes = add_bound(bytes, len, TRACE_BYTES)?;
-                }
+                bytes = self.validate_shadow_seed(trace, work, bytes)?;
             }
         }
         if trace.work.is_empty() && !only_excluded_seeds(trace, items)? {
@@ -266,6 +261,39 @@ impl PgStore {
                 "memory shadow requires complete collection",
             ));
         }
+        Ok(bytes)
+    }
+
+    fn validate_shadow_seed(
+        &self,
+        trace: &MemoryTrace,
+        work: &WorkSpec,
+        mut bytes: usize,
+    ) -> Result<usize, StoreError> {
+        work.validate_context()?;
+        if work.scope().account() != &trace.account
+            || work.sweep() != &trace.sweep
+            || !self.registry.allows(work.scope())
+        {
+            return Err(StoreError::Invalid(
+                "memory shadow contains a foreign or unknown seed",
+            ));
+        }
+        for len in [
+            encode_scope(work.scope())?.len(),
+            work.bindings.len(),
+            work.context.len(),
+            work.token.as_ref().map_or(0, Vec::len),
+            work.scope_member.as_ref().map_or(0, |id| id.as_str().len()),
+        ] {
+            bytes = add_bound(bytes, len, TRACE_BYTES)?;
+        }
+        Ok(bytes)
+    }
+
+    fn validate_shadow(&self, trace: &MemoryTrace) -> Result<(i64, i64), StoreError> {
+        self.validate_shadow_summary(trace)?;
+        let mut bytes = self.validate_shadow_seeds(trace)?;
         let mut first = trace.started_at_ms;
         let mut last = trace.started_at_ms;
         for item in &trace.work {
@@ -305,7 +333,10 @@ impl PgStore {
         let mut stats = ChangeStats::default();
         let mut offset = 0;
         let mut claim_windows = 0usize;
-        while offset < work_count {
+        for _ in 0..work_count {
+            if offset == work_count {
+                break;
+            }
             seed_at_offset(fences.tx(), &trace.sweep, &mut seeds, offset, seed_at).await?;
             let next_seed = seeds.peek().map_or(work_count, |seed| seed.before_item);
             let available = trace
@@ -324,61 +355,16 @@ impl PgStore {
                     .ok_or(StoreError::StaleLease)?;
                 claims::apply_fence(fences.tx(), item.lease(), change).await?;
             }
-            let leases = claims::acquire(fences.tx(), &trace.sweep, window).await?;
+            claim_window(fences.tx(), &trace.sweep, window).await?;
             claim_windows = claim_windows.saturating_add(1);
-            for (work, lease) in window.iter_mut().zip(leases) {
-                match work {
-                    WorkCommit::Page(item) | WorkCommit::PageWithExpectedChildren { item, .. } => {
-                        item.page.lease = lease
-                    }
-                    WorkCommit::Finish(item) => item.lease = lease,
-                }
-            }
-            let continuing_window = window.iter().all(|work| {
-                matches!(work, WorkCommit::Page(item) | WorkCommit::PageWithExpectedChildren { item, .. }
-                    if !item.page.done && item.page.children.is_empty())
-            });
-            for group in window.chunk_by(|left, right| {
-                continuing_window
-                    || (is_empty_terminal(left) && is_empty_terminal(right))
-                    || (is_populated_terminal(left) && is_populated_terminal(right))
-            }) {
-                let prepared = batching::Prepared::work(&self.registry, group)?;
-                let mut plan = locking::Plan::new(&prepared);
-                let Some(_drains) = plan.acquire_shadow(fences, &prepared).await? else {
-                    return Err(StoreError::Invalid(
-                        "memory shadow exclusive lock plan failed",
-                    ));
-                };
-                let Some(results) = persist_and_drain(
-                    self,
-                    fences.tx(),
-                    &prepared,
-                    &mut plan,
-                    pending,
-                    Vec::new(),
-                    TerminalMode::Shadow,
-                )
-                .await?
-                else {
-                    return Err(StoreError::Invalid(
-                        "memory shadow exclusive persistence failed",
-                    ));
-                };
-                if results.len() != group.len()
-                    || results.iter().any(|result| result.repeated_token)
-                {
-                    return Err(StoreError::Invalid(
-                        "memory shadow missing result or repeated cursor",
-                    ));
-                }
-                for result in results {
-                    completion::add(&mut stats, result.stats)?;
-                }
-            }
+            self.persist_shadow_window(fences, window, pending, &mut stats)
+                .await?;
             offset = offset
                 .checked_add(len)
                 .ok_or(StoreError::Invalid("memory shadow claim offset overflow"))?;
+        }
+        if offset != work_count {
+            return Err(StoreError::Invalid("invalid memory shadow claim window"));
         }
         tracing::debug!(
             work_items = work_count,
@@ -388,6 +374,73 @@ impl PgStore {
         seed_at_offset(fences.tx(), &trace.sweep, &mut seeds, work_count, seed_at).await?;
         Ok(stats)
     }
+
+    async fn persist_shadow_window(
+        &self,
+        fences: &mut locking::ShadowFences<'_, '_>,
+        window: &[WorkCommit],
+        pending: &mut outbox::Pending,
+        stats: &mut ChangeStats,
+    ) -> Result<(), StoreError> {
+        let continuing_window = window.iter().all(|work| {
+            matches!(work, WorkCommit::Page(item) | WorkCommit::PageWithExpectedChildren { item, .. }
+                if !item.page.done && item.page.children.is_empty())
+        });
+        for group in window.chunk_by(|left, right| {
+            continuing_window
+                || (is_empty_terminal(left) && is_empty_terminal(right))
+                || (is_populated_terminal(left) && is_populated_terminal(right))
+        }) {
+            let prepared = batching::Prepared::work(&self.registry, group)?;
+            let mut plan = locking::Plan::new(&prepared);
+            let Some(_drains) = plan.acquire_shadow(fences, &prepared).await? else {
+                return Err(StoreError::Invalid(
+                    "memory shadow exclusive lock plan failed",
+                ));
+            };
+            let Some(results) = persist_and_drain(
+                self,
+                fences.tx(),
+                &prepared,
+                &mut plan,
+                pending,
+                Vec::new(),
+                TerminalMode::Shadow,
+            )
+            .await?
+            else {
+                return Err(StoreError::Invalid(
+                    "memory shadow exclusive persistence failed",
+                ));
+            };
+            if results.len() != group.len() || results.iter().any(|result| result.repeated_token) {
+                return Err(StoreError::Invalid(
+                    "memory shadow missing result or repeated cursor",
+                ));
+            }
+            for result in results {
+                completion::add(stats, result.stats)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+async fn claim_window(
+    tx: &mut Transaction<'_, Postgres>,
+    sweep: &SweepId,
+    window: &mut [WorkCommit],
+) -> Result<(), StoreError> {
+    let leases = claims::acquire(tx, sweep, window).await?;
+    for (work, lease) in window.iter_mut().zip(leases) {
+        match work {
+            WorkCommit::Page(item) | WorkCommit::PageWithExpectedChildren { item, .. } => {
+                item.page.lease = lease
+            }
+            WorkCommit::Finish(item) => item.lease = lease,
+        }
+    }
+    Ok(())
 }
 
 fn only_excluded_seeds(trace: &MemoryTrace, items: usize) -> Result<bool, StoreError> {

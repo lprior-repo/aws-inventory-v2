@@ -6,8 +6,15 @@ use toml::Value;
 const MAX_NODES: usize = 4096;
 const MAX_STRING: usize = 4096;
 
+struct Visit<'a> {
+    target: Target,
+    constraints: ValueConstraints<'a>,
+    depth: usize,
+    path: String,
+}
+
 enum Task<'a> {
-    Visit(Target, ValueConstraints<'a>, usize, String),
+    Visit(Visit<'a>),
     Member(Member<'a>, String, usize),
     Finish(Option<Vec<String>>, usize),
 }
@@ -22,12 +29,12 @@ pub(super) struct Synthesis<'a, 's> {
 
 impl Synthesis<'_, '_> {
     pub fn input(&self, target: Target) -> Result<Value, SeedError> {
-        let mut tasks = vec![Task::Visit(
+        let mut tasks = vec![Task::Visit(Visit {
             target,
-            ValueConstraints::default(),
-            0,
-            String::new(),
-        )];
+            constraints: ValueConstraints::default(),
+            depth: 0,
+            path: String::new(),
+        })];
         let mut values = Vec::new();
         std::iter::from_fn(|| {
             let task = tasks.pop()?;
@@ -65,19 +72,19 @@ impl Synthesis<'_, '_> {
                 {
                     return Err(SeedError::Message(format!("sensitive member {path}")));
                 }
-                if let Some(value) = self.reference(member, member_shape, &path, depth)? {
+                if let Some(value) = self.reference(&member, member_shape.as_ref(), &path, depth)? {
                     values.push(value);
                 } else {
-                    tasks.push(Task::Visit(
-                        member.target,
-                        member.value_constraints()?,
+                    tasks.push(Task::Visit(Visit {
+                        target: member.target,
+                        constraints: member.value_constraints()?,
                         depth,
                         path,
-                    ));
+                    }));
                 }
             }
-            Task::Visit(target, constraints, depth, path) => {
-                self.visit(target, constraints, depth, path, tasks, values)?;
+            Task::Visit(visit) => {
+                self.visit(&visit, tasks, values)?;
             }
             Task::Finish(keys, count) => {
                 let start = values
@@ -98,16 +105,16 @@ impl Synthesis<'_, '_> {
 
     fn visit<'a>(
         &self,
-        target: Target,
-        constraints: ValueConstraints<'a>,
-        depth: usize,
-        path: String,
+        visit: &Visit<'a>,
         tasks: &mut Vec<Task<'a>>,
         values: &mut Vec<Value>,
     ) -> Result<(), SeedError>
     where
         Self: 'a,
     {
+        let target = visit.target;
+        let depth = visit.depth;
+        let path = visit.path.as_str();
         if depth > 4 {
             return Err(SeedError::Invalid("draft required input exceeds depth 4"));
         }
@@ -124,34 +131,34 @@ impl Synthesis<'_, '_> {
             return Err(SeedError::Invalid("sensitive input shape"));
         }
         if let Some(value) = shape.map(Shape::first_enum_value).transpose()?.flatten() {
-            values.push(enum_value(value)?);
+            values.push(enum_value(&value)?);
             return Ok(());
         }
         match (kind, shape) {
             ("structure", Some(present_shape)) => {
-                Self::structure(present_shape, depth, &path, tasks)?
+                Self::structure(&present_shape, depth, path, tasks)?
             }
             ("list", Some(present_shape)) => {
                 if present_shape.element_wire()?.sensitive()? {
                     return Err(SeedError::Invalid("sensitive list element"));
                 }
                 tasks.push(Task::Finish(None, 1));
-                tasks.push(Task::Visit(
-                    present_shape
+                tasks.push(Task::Visit(Visit {
+                    target: present_shape
                         .element()?
                         .ok_or(SeedError::Invalid("draft list element is missing"))?,
-                    present_shape.element_constraints()?,
-                    depth.saturating_add(1),
-                    format!("{path}.0"),
-                ));
+                    constraints: present_shape.element_constraints()?,
+                    depth: depth.saturating_add(1),
+                    path: format!("{path}.0"),
+                }));
             }
-            _ => values.push(scalar(kind, shape, constraints, self.step)?),
+            _ => values.push(scalar(kind, shape.as_ref(), &visit.constraints, self.step)?),
         }
         Ok(())
     }
 
     fn structure<'a>(
-        shape: Shape<'a>,
+        shape: &Shape<'a>,
         depth: usize,
         path: &str,
         tasks: &mut Vec<Task<'a>>,
@@ -184,8 +191,8 @@ impl Synthesis<'_, '_> {
 
     fn reference(
         &self,
-        member: Member<'_>,
-        member_shape: Option<Shape<'_>>,
+        member: &Member<'_>,
+        member_shape: Option<&Shape<'_>>,
         path: &str,
         depth: usize,
     ) -> Result<Option<Value>, SeedError> {
@@ -226,7 +233,7 @@ impl Synthesis<'_, '_> {
         }))
     }
 
-    fn reference_list(&self, list: Shape<'_>) -> Result<bool, SeedError> {
+    fn reference_list(&self, list: &Shape<'_>) -> Result<bool, SeedError> {
         if list.element_wire()?.sensitive()? {
             return Err(SeedError::Invalid("sensitive list element"));
         }
@@ -292,10 +299,10 @@ fn prelude(target: Target) -> Result<&'static str, SeedError> {
     }
 }
 
-fn enum_value(value: ValueRef<'_>) -> Result<Value, SeedError> {
+fn enum_value(value: &ValueRef<'_>) -> Result<Value, SeedError> {
     match value {
-        ValueRef::Text(text) => Ok(Value::String(text.into())),
-        ValueRef::Int(int_value) => Ok(Value::Integer(int_value)),
+        ValueRef::Text(text) => Ok(Value::String((*text).into())),
+        ValueRef::Int(int_value) => Ok(Value::Integer(*int_value)),
         ValueRef::Null
         | ValueRef::Bool(_)
         | ValueRef::Float(_)
@@ -308,24 +315,22 @@ fn enum_value(value: ValueRef<'_>) -> Result<Value, SeedError> {
 
 fn scalar(
     kind: &str,
-    shape: Option<Shape<'_>>,
-    constraints: ValueConstraints<'_>,
+    shape: Option<&Shape<'_>>,
+    constraints: &ValueConstraints<'_>,
     step: &str,
 ) -> Result<Value, SeedError> {
+    let target_constraints = || match shape {
+        Some(item) => item.value_constraints(),
+        None => Ok(ValueConstraints::default()),
+    };
     match kind {
         "string" => {
-            let target = shape
-                .map(Shape::value_constraints)
-                .transpose()?
-                .unwrap_or_default();
-            Ok(Value::String(string(step, target, constraints)?))
+            let target = target_constraints()?;
+            Ok(Value::String(string(step, target, *constraints)?))
         }
         "byte" | "short" | "integer" | "long" | "bigInteger" => {
-            let target = shape
-                .map(Shape::value_constraints)
-                .transpose()?
-                .unwrap_or_default();
-            integer(target, constraints)
+            let target = target_constraints()?;
+            integer(&target, constraints)
         }
         "boolean" => Ok(Value::Boolean(false)),
         "unit" => Ok(Value::Table(Table::new())),
@@ -335,7 +340,10 @@ fn scalar(
     }
 }
 
-fn integer(target: ValueConstraints<'_>, member: ValueConstraints<'_>) -> Result<Value, SeedError> {
+fn integer(
+    target: &ValueConstraints<'_>,
+    member: &ValueConstraints<'_>,
+) -> Result<Value, SeedError> {
     if target.integer_range_unrepresentable || member.integer_range_unrepresentable {
         return Err(SeedError::Invalid(
             "draft integer range is not representable as i64",

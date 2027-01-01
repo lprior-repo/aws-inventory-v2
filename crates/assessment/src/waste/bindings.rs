@@ -49,15 +49,91 @@ fn reduce<'a, I, R, S, K: Ord + Hash, C: FnMut(&'a I) -> (R, S)>(
     grouped(inputs, identity, create, is_final, merge)
 }
 
+struct Groups<R, C, F, M> {
+    results: Vec<R>,
+    create: C,
+    is_final: F,
+    merge: M,
+}
+
+impl<R, C, F, M> Groups<R, C, F, M> {
+    fn update<'a, I, S>(&mut self, index: usize, state: &mut S, input: &'a I)
+    where
+        F: Fn(&S) -> bool,
+        M: FnMut(&mut C, &mut R, &mut S, &'a I),
+    {
+        if !(self.is_final)(state)
+            && let Some(existing) = self.results.get_mut(index)
+        {
+            (self.merge)(&mut self.create, existing, state, input);
+        }
+    }
+}
+
+fn spill<'a, I: 'a, S, K: Ord + Hash, R, C, F, M>(
+    mut groups: Groups<R, C, F, M>,
+    mut tree: std::collections::BTreeMap<K, (usize, S)>,
+    mut rest: impl Iterator<Item = &'a I>,
+    identity: impl Fn(&'a I) -> K,
+    capacity: usize,
+) -> Vec<R>
+where
+    C: FnMut(&'a I) -> (R, S),
+    F: Fn(&S) -> bool,
+    M: FnMut(&mut C, &mut R, &mut S, &'a I),
+{
+    const TREE_LIMIT: usize = 128;
+    for row in rest.by_ref() {
+        match tree.entry(identity(row)) {
+            std::collections::btree_map::Entry::Vacant(slot) => {
+                let (result, state) = (groups.create)(row);
+                slot.insert((groups.results.len(), state));
+                groups.results.push(result);
+            }
+            std::collections::btree_map::Entry::Occupied(slot) => {
+                let (i, state) = slot.into_mut();
+                groups.update(*i, state, row);
+            }
+        }
+        if tree.len() >= TREE_LIMIT {
+            break;
+        }
+    }
+    if tree.len() < TREE_LIMIT {
+        return groups.results;
+    }
+    let mut indexed = HashMap::with_capacity(capacity.min(4096));
+    indexed.extend(tree);
+    for current_input in rest {
+        match indexed.entry(identity(current_input)) {
+            Entry::Vacant(entry) => {
+                let (result, state) = (groups.create)(current_input);
+                entry.insert((groups.results.len(), state));
+                groups.results.push(result);
+            }
+            Entry::Occupied(entry) => {
+                let (i, state) = entry.into_mut();
+                groups.update(*i, state, current_input);
+            }
+        }
+    }
+    groups.results
+}
+
 fn grouped<'a, I, R, S, K: Ord + Hash, C: FnMut(&'a I) -> (R, S)>(
     inputs: &'a [I],
     identity: impl Fn(&'a I) -> K,
-    mut create: C,
+    create: C,
     is_final: impl Fn(&S) -> bool,
-    mut merge: impl FnMut(&mut C, &mut R, &mut S, &'a I),
+    merge: impl FnMut(&mut C, &mut R, &mut S, &'a I),
 ) -> Vec<R> {
     const INLINE: usize = 16;
-    let mut results = Vec::with_capacity(inputs.len().min(INLINE));
+    let mut groups = Groups {
+        results: Vec::with_capacity(inputs.len().min(INLINE)),
+        create,
+        is_final,
+        merge,
+    };
     let mut remaining = inputs.iter();
     let mut slots: [Option<(&I, S)>; INLINE] = [const { None }; INLINE];
     let mut next = 0;
@@ -75,76 +151,29 @@ fn grouped<'a, I, R, S, K: Ord + Hash, C: FnMut(&'a I) -> (R, S)>(
                     .is_none_or(|(prior, _)| identity(prior) == key)
             })
         };
-        if let Some(i) = index
-            && let Some(slot) = slots.get_mut(i)
-        {
-            let following = i.saturating_add(1);
-            next = if following < results.len() {
-                following
-            } else {
-                0
-            };
-            if let Some((_, state)) = slot {
-                if !is_final(state)
-                    && let Some(existing) = results.get_mut(i)
-                {
-                    merge(&mut create, existing, state, input);
-                }
-            } else {
-                let (result, state) = create(input);
-                *slot = Some((input, state));
-                results.push(result);
-            }
-        } else {
+        let Some((i, slot)) = index.and_then(|i| slots.get_mut(i).map(|slot| (i, slot))) else {
             let mut tree = std::collections::BTreeMap::new();
             for (current_index, (prior, state)) in slots.into_iter().flatten().enumerate() {
                 tree.insert(identity(prior), (current_index, state));
             }
-            let mut rest = std::iter::once(input).chain(remaining);
-            const TREE_LIMIT: usize = 128;
-            while tree.len() < TREE_LIMIT {
-                let Some(row) = rest.next() else {
-                    return results;
-                };
-                match tree.entry(identity(row)) {
-                    std::collections::btree_map::Entry::Vacant(slot) => {
-                        let (result, state) = create(row);
-                        slot.insert((results.len(), state));
-                        results.push(result);
-                    }
-                    std::collections::btree_map::Entry::Occupied(slot) => {
-                        let (i, state) = slot.into_mut();
-                        if !is_final(state)
-                            && let Some(existing) = results.get_mut(*i)
-                        {
-                            merge(&mut create, existing, state, row);
-                        }
-                    }
-                }
-            }
-            let mut indexed = HashMap::with_capacity(inputs.len().min(4096));
-            indexed.extend(tree);
-            for current_input in rest {
-                match indexed.entry(identity(current_input)) {
-                    Entry::Vacant(entry) => {
-                        let (result, state) = create(current_input);
-                        entry.insert((results.len(), state));
-                        results.push(result);
-                    }
-                    Entry::Occupied(entry) => {
-                        let (i, state) = entry.into_mut();
-                        if !is_final(state)
-                            && let Some(existing) = results.get_mut(*i)
-                        {
-                            merge(&mut create, existing, state, current_input);
-                        }
-                    }
-                }
-            }
-            return results;
+            let rest = std::iter::once(input).chain(remaining);
+            return spill(groups, tree, rest, identity, inputs.len());
+        };
+        let following = i.saturating_add(1);
+        next = if following < groups.results.len() {
+            following
+        } else {
+            0
+        };
+        if let Some((_, state)) = slot {
+            groups.update(i, state, input);
+        } else {
+            let (result, state) = (groups.create)(input);
+            *slot = Some((input, state));
+            groups.results.push(result);
         }
     }
-    results
+    groups.results
 }
 
 #[inline]

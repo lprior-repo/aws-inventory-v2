@@ -163,42 +163,44 @@ fn matches_type(
     path: &str,
     value_type: RowValueType,
 ) -> bool {
-    let target = root.and_then(|inner_root| {
-        if path == "$" {
-            Some(inner_root)
-        } else {
-            path.split('.').try_fold(inner_root, |current, segment| {
-                if !matches!(shape_type(current.value), Some("structure" | "union")) {
-                    return None;
-                }
-                let target = current
-                    .value
-                    .get("members")?
-                    .get(segment)?
-                    .get("target")?
-                    .as_str()?;
-                model.shape(target)
-            })
-        }
-    });
+    let target_type = root
+        .as_ref()
+        .and_then(|shape| path_type(model, shape, path));
     matches!(
-        (
-            value_type,
-            target.and_then(|item_target| shape_type(item_target.value))
-        ),
+        (value_type, target_type),
         (RowValueType::String, Some("string" | "enum"))
             | (RowValueType::Boolean, Some("boolean"))
             | (RowValueType::Structure, Some("structure" | "union"))
     )
 }
 
+fn path_type<'m>(model: &Model<'m>, root: &ShapeRef<'m>, path: &str) -> Option<&'m str> {
+    let mut value = root.value;
+    if path == "$" {
+        return shape_type(value);
+    }
+    for segment in path.split('.') {
+        if !matches!(shape_type(value), Some("structure" | "union")) {
+            return None;
+        }
+        let target = value
+            .get("members")?
+            .get(segment)?
+            .get("target")?
+            .as_str()?;
+        value = model.shape(target)?.value;
+    }
+    shape_type(value)
+}
+
 fn consumes(binding: &Binding, operation: &str) -> bool {
-    let inner_binding = match binding {
-        Binding::Transformed {
-            binding: matched_binding,
-            ..
-        } => matched_binding.as_ref(),
-        matched_binding => matched_binding,
+    let inner_binding = if let Binding::Transformed {
+        binding: source, ..
+    } = binding
+    {
+        source.as_ref()
+    } else {
+        binding
     };
     match inner_binding {
         Binding::From {
@@ -222,6 +224,11 @@ fn consumes(binding: &Binding, operation: &str) -> bool {
         Binding::FromAny(alternatives) => alternatives
             .iter()
             .any(|alternative| alternative.operation.as_str() == operation),
-        _ => false,
+        Binding::FromService { .. }
+        | Binding::Transformed { .. }
+        | Binding::Account
+        | Binding::AccountList
+        | Binding::Region
+        | Binding::RegionList => false,
     }
 }

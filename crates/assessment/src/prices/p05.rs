@@ -516,7 +516,9 @@ fn resolve_component<'a>(
         RateResolveError::Unpriced => {
             StoragePricingError::Unknown(StorageUnknownReason::UnpricedDimension)
         }
-        other => StoragePricingError::Selection(other),
+        RateResolveError::RegionMismatch | RateResolveError::Ambiguous => {
+            StoragePricingError::Selection(error)
+        }
     })
 }
 

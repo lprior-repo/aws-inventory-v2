@@ -358,6 +358,24 @@ pub fn share_view_json(
     share_view(view, policy).map(ShareSafeReport::into_parts)
 }
 
+fn assign_finding_id(finding: &mut Value, local_id: u32) -> Result<(), RedactionError> {
+    let object = finding
+        .as_object_mut()
+        .ok_or(RedactionError::ReportEncoding)?;
+    object.insert(String::from("report_local_id"), Value::from(local_id));
+    object.remove("stable_id");
+    let provenance = object
+        .get_mut("provenance")
+        .and_then(Value::as_array_mut)
+        .ok_or(RedactionError::ReportEncoding)?;
+    for item in provenance {
+        let resolved_object = item.as_object_mut().ok_or(RedactionError::ReportEncoding)?;
+        resolved_object.insert(String::from("report_local_id"), Value::from(local_id));
+        resolved_object.remove("evidence_reference");
+    }
+    Ok(())
+}
+
 fn assign_report_local_ids(
     report: &mut Value,
     bindings: &[FindingView<'_>],
@@ -377,21 +395,7 @@ fn assign_report_local_ids(
                     .ok_or(RedactionError::ReportEncoding)?;
                 let local_id =
                     u32::try_from(ordinal).map_err(|_| RedactionError::FindingBindingLimit)?;
-                let object = finding
-                    .as_object_mut()
-                    .ok_or(RedactionError::ReportEncoding)?;
-                object.insert("report_local_id".to_owned(), Value::from(local_id));
-                object.remove("stable_id");
-                let provenance = object
-                    .get_mut("provenance")
-                    .and_then(Value::as_array_mut)
-                    .ok_or(RedactionError::ReportEncoding)?;
-                for item in provenance {
-                    let resolved_object =
-                        item.as_object_mut().ok_or(RedactionError::ReportEncoding)?;
-                    resolved_object.insert("report_local_id".to_owned(), Value::from(local_id));
-                    resolved_object.remove("evidence_reference");
-                }
+                assign_finding_id(finding, local_id)?;
                 ordinal = ordinal
                     .checked_add(1)
                     .ok_or(RedactionError::FindingBindingLimit)?;
@@ -471,11 +475,11 @@ fn collect_finding_bindings<'data>(
     }
     Ok(output)
 }
-fn collect_owner_bindings(
+
+fn validate_owner_inventory(
     view: &AssessmentView<'_>,
     bindings: &[(&ResourceKey, Option<&str>)],
-    tracker: &mut RedactionTracker,
-) -> Result<Vec<Vec<OwnerBinding>>, RedactionError> {
+) -> Result<(), RedactionError> {
     if bindings.len() > MAX_OWNER_BINDING_ROWS {
         return Err(RedactionError::OwnerBindingLimit);
     }
@@ -516,11 +520,18 @@ fn collect_owner_bindings(
     {
         return Err(RedactionError::OwnerBindingUnmatched);
     }
+    Ok(())
+}
+
+fn ordered_owner_inputs<'a>(
+    bindings: &[(&'a ResourceKey, Option<&'a str>)],
+) -> Result<Vec<OwnerInput<'a>>, RedactionError> {
     let mut ordered = crate::try_vec(bindings.len(), RedactionError::ReportTooLarge)?;
-    ordered.extend(bindings.iter().map(|(resource, owner)| OwnerInput {
-        resource,
-        owner: *owner,
-    }));
+    ordered.extend(
+        bindings
+            .iter()
+            .map(|&(resource, owner)| OwnerInput { resource, owner }),
+    );
     ordered.sort_unstable_by(|left, right| {
         left.resource
             .cmp(right.resource)
@@ -534,28 +545,63 @@ fn collect_owner_bindings(
         return Err(RedactionError::OwnerBindingDuplicate);
     }
     if ordered
-        .iter()
-        .any(|input| inventory_keys.binary_search(&input.resource).is_err())
+        .chunk_by(|left, right| left.resource == right.resource)
+        .any(|group| group.len() > MAX_OWNER_BINDINGS_PER_RESOURCE)
     {
-        return Err(RedactionError::OwnerBindingUnmatched);
+        return Err(RedactionError::OwnerBindingLimit);
     }
-    let mut group_start = 0;
-    while group_start < ordered.len() {
-        let resource = ordered
-            .get(group_start)
-            .ok_or(RedactionError::OwnerBindingUnmatched)?
-            .resource;
-        let group_len = ordered
-            .get(group_start..)
-            .ok_or(RedactionError::OwnerBindingUnmatched)?
-            .partition_point(|input| input.resource == resource);
-        if group_len > MAX_OWNER_BINDINGS_PER_RESOURCE {
-            return Err(RedactionError::OwnerBindingLimit);
-        }
-        group_start = group_start
-            .checked_add(group_len)
-            .ok_or(RedactionError::OwnerBindingLimit)?;
+    Ok(ordered)
+}
+
+fn safe_owner_group(
+    ordered: &[OwnerInput<'_>],
+    resource: &ResourceKey,
+    eligible: bool,
+    tracker: &mut RedactionTracker,
+) -> Result<Vec<OwnerBinding>, RedactionError> {
+    let start = ordered.partition_point(|input| input.resource < resource);
+    let candidates = ordered
+        .get(start..)
+        .ok_or(RedactionError::OwnerBindingMissing)?;
+    let count = candidates.partition_point(|input| input.resource == resource);
+    let group = candidates
+        .get(..count)
+        .ok_or(RedactionError::OwnerBindingMissing)?;
+    if group.is_empty() {
+        return Err(RedactionError::OwnerBindingMissing);
     }
+    let mut safe_group = crate::try_vec(group.len(), RedactionError::ReportTooLarge)?;
+    for input in group {
+        let Some(owner) = input.owner else {
+            safe_group.push(OwnerBinding {
+                resolved: false,
+                owner: None,
+            });
+            continue;
+        };
+        let mut sanitized = String::new();
+        sanitized.try_reserve(owner.len())?;
+        sanitized.push_str(owner);
+        let had_sensitive_value = redact_text(&mut sanitized, tracker)?;
+        safe_group.push(OwnerBinding {
+            resolved: true,
+            owner: (!had_sensitive_value
+                && !owner.chars().any(char::is_control)
+                && !owner.is_empty()
+                && eligible)
+                .then_some(sanitized),
+        });
+    }
+    Ok(safe_group)
+}
+
+fn collect_owner_bindings(
+    view: &AssessmentView<'_>,
+    bindings: &[(&ResourceKey, Option<&str>)],
+    tracker: &mut RedactionTracker,
+) -> Result<Vec<Vec<OwnerBinding>>, RedactionError> {
+    validate_owner_inventory(view, bindings)?;
+    let ordered = ordered_owner_inputs(bindings)?;
     let mut output = Vec::new();
     output.try_reserve(
         MAX_REPORT_RESOURCE_ROWS.min(
@@ -571,47 +617,14 @@ fn collect_owner_bindings(
             continue;
         }
         for row in section.resource_coverage() {
-            let group = {
-                let start = ordered.partition_point(|input| input.resource < row.resource());
-                let candidates = ordered.get(start..).unwrap_or(&[]);
-                let count = candidates.partition_point(|input| input.resource == row.resource());
-                let matches = candidates.get(..count).unwrap_or(&[]);
-                if matches.is_empty() {
-                    return Err(RedactionError::OwnerBindingMissing);
-                }
-                matches
-            };
-            if group.is_empty() {
-                output.push(Vec::new());
-                continue;
-            }
-            if group.len() > MAX_OWNER_BINDINGS_PER_RESOURCE {
-                return Err(RedactionError::OwnerBindingLimit);
-            }
-            let mut safe_group = crate::try_vec(group.len(), RedactionError::ReportTooLarge)?;
-            for input in group {
-                let Some(owner) = input.owner else {
-                    safe_group.push(OwnerBinding {
-                        resolved: false,
-                        owner: None,
-                    });
-                    continue;
-                };
-                let mut sanitized = String::new();
-                sanitized.try_reserve(owner.len())?;
-                sanitized.push_str(owner);
-                let had_sensitive_value = redact_text(&mut sanitized, tracker)?;
-                safe_group.push(OwnerBinding {
-                    resolved: true,
-                    owner: (!had_sensitive_value
-                        && !owner.chars().any(char::is_control)
-                        && !owner.is_empty()
-                        && row.observed()
-                        && row.eligibility() != crate::evidence::fact::Eligibility::Unknown)
-                        .then_some(sanitized),
-                });
-            }
-            output.push(safe_group);
+            let eligible =
+                row.observed() && row.eligibility() != crate::evidence::fact::Eligibility::Unknown;
+            output.push(safe_owner_group(
+                &ordered,
+                row.resource(),
+                eligible,
+                tracker,
+            )?);
         }
     }
     Ok(output)
@@ -793,8 +806,7 @@ impl<'a, 'filter> Iterator for SafeResourceIter<'a, 'filter> {
     type Item = SafeResourceRow<'a>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            let section = self.sections.get(self.section_index)?;
+        while let Some(section) = self.sections.get(self.section_index) {
             let matches_filter = self
                 .section_filter
                 .is_none_or(|filter| section.get("id").and_then(Value::as_str) == Some(filter));
@@ -802,25 +814,26 @@ impl<'a, 'filter> Iterator for SafeResourceIter<'a, 'filter> {
                 .get("coverage")
                 .and_then(|coverage| coverage.get("resources"))
                 .and_then(Value::as_array);
-            if let Some(row) = rows.and_then(|present_rows| present_rows.get(self.row_index)) {
-                self.row_index = self.row_index.checked_add(1)?;
-                let binding_index = self.binding_index;
-                self.binding_index = self.binding_index.checked_add(1)?;
-                if matches_filter {
-                    return Some(SafeResourceRow {
-                        row,
-                        section,
-                        owner_bindings: self
-                            .owner_bindings
-                            .get(binding_index)
-                            .map_or(&[], Vec::as_slice),
-                    });
-                }
+            let Some(row) = rows.and_then(|present_rows| present_rows.get(self.row_index)) else {
+                self.section_index = self.section_index.checked_add(1)?;
+                self.row_index = 0;
                 continue;
+            };
+            self.row_index = self.row_index.checked_add(1)?;
+            let binding_index = self.binding_index;
+            self.binding_index = self.binding_index.checked_add(1)?;
+            if matches_filter {
+                return Some(SafeResourceRow {
+                    row,
+                    section,
+                    owner_bindings: self
+                        .owner_bindings
+                        .get(binding_index)
+                        .map_or(&[], Vec::as_slice),
+                });
             }
-            self.section_index = self.section_index.checked_add(1)?;
-            self.row_index = 0;
         }
+        None
     }
 }
 
@@ -985,35 +998,36 @@ impl<'a> SafeFindingIter<'a> {
     }
 }
 
-impl<'a> Iterator for SafeFindingIter<'a> {
-    type Item = SafeFindingRow<'a>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            let sections = if self.history {
-                self.historical
-            } else {
-                self.current
-            };
-            if let Some(section) = sections.get(self.section_index) {
-                let findings = section
-                    .get("findings")
-                    .and_then(Value::as_array)
-                    .map_or_else(|| &[][..], Vec::as_slice);
-                if let Some(finding) = findings.get(self.finding_index) {
-                    self.finding_index = self.finding_index.checked_add(1)?;
-                    return Some(SafeFindingRow { finding });
-                }
-                self.section_index = self.section_index.checked_add(1)?;
-                self.finding_index = 0;
-                continue;
-            }
-            if self.history {
-                return None;
+impl<'a> SafeFindingIter<'a> {
+    fn current_section(&mut self) -> Option<&'a Value> {
+        if !self.history {
+            if let Some(section) = self.current.get(self.section_index) {
+                return Some(section);
             }
             self.history = true;
             self.section_index = 0;
         }
+        self.historical.get(self.section_index)
+    }
+}
+
+impl<'a> Iterator for SafeFindingIter<'a> {
+    type Item = SafeFindingRow<'a>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        while let Some(section) = self.current_section() {
+            let findings = section
+                .get("findings")
+                .and_then(Value::as_array)
+                .map_or_else(|| &[][..], Vec::as_slice);
+            if let Some(finding) = findings.get(self.finding_index) {
+                self.finding_index = self.finding_index.checked_add(1)?;
+                return Some(SafeFindingRow { finding });
+            }
+            self.section_index = self.section_index.checked_add(1)?;
+            self.finding_index = 0;
+        }
+        None
     }
 }
 
@@ -1235,6 +1249,40 @@ fn known_string_field(field: &str) -> bool {
     )
 }
 
+fn redact_object<'a>(
+    fields: &'a mut serde_json::Map<String, Value>,
+    tracker: &mut RedactionTracker,
+    pending: &mut Vec<(&'a mut Value, Option<&'a str>)>,
+) -> Result<(), RedactionError> {
+    fields.retain(|key, item_value| {
+        ALLOWED_FIELDS.contains(&key.as_str())
+            && (!matches!(item_value, Value::String(_)) || known_string_field(key))
+    });
+    if !tracker.cost_consent {
+        fields.remove("amount_basis");
+        fields.remove("usd_micros");
+    }
+    if let Some(Value::Array(source)) = fields.get("evidence_source") {
+        let bytes = byte_array_bytes(source)?;
+        let categories = tracker.matcher.matching_categories(&bytes)?;
+        if categories != 0 {
+            tracker.record(categories, bytes.len())?;
+            fields.insert(
+                String::from("evidence_source"),
+                serde_json::json!({"state": "available"}),
+            );
+        }
+    }
+    pending.try_reserve(fields.len())?;
+    for (key, child) in fields.iter_mut() {
+        if fixed_code_field(key) && child.as_str().is_some_and(fixed_code_value) {
+            continue;
+        }
+        pending.push((child, Some(key.as_str())));
+    }
+    Ok(())
+}
+
 fn redact_tree(root: &mut Value, tracker: &mut RedactionTracker) -> Result<(), RedactionError> {
     let mut pending = crate::try_vec(1, RedactionError::ReportTooLarge)?;
     pending.push((root, None));
@@ -1256,32 +1304,7 @@ fn redact_tree(root: &mut Value, tracker: &mut RedactionTracker) -> Result<(), R
                 pending.extend(items.iter_mut().map(|item| (item, None)));
             }
             Value::Object(fields) => {
-                fields.retain(|key, item_value| {
-                    ALLOWED_FIELDS.contains(&key.as_str())
-                        && (!matches!(item_value, Value::String(_)) || known_string_field(key))
-                });
-                if !tracker.cost_consent {
-                    fields.remove("amount_basis");
-                    fields.remove("usd_micros");
-                }
-                if let Some(Value::Array(source)) = fields.get("evidence_source") {
-                    let bytes = byte_array_bytes(source)?;
-                    let categories = tracker.matcher.matching_categories(&bytes)?;
-                    if categories != 0 {
-                        tracker.record(categories, bytes.len())?;
-                        fields.insert(
-                            "evidence_source".to_owned(),
-                            serde_json::json!({"state": "available"}),
-                        );
-                    }
-                }
-                pending.try_reserve(fields.len())?;
-                for (key, child) in fields.iter_mut() {
-                    if fixed_code_field(key) && child.as_str().is_some_and(fixed_code_value) {
-                        continue;
-                    }
-                    pending.push((child, Some(key.as_str())));
-                }
+                redact_object(fields, tracker, &mut pending)?;
             }
             Value::Null | Value::Bool(_) | Value::Number(_) => {}
         }

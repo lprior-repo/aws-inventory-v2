@@ -5,6 +5,8 @@ use super::{
 #[cfg(test)]
 use super::{cursor, preparation};
 
+use inventory_engine::limiter::ApiError;
+
 pub(super) async fn finish_error(
     store: &impl InventoryStore,
     lease: WorkLease,
@@ -14,10 +16,7 @@ pub(super) async fn finish_error(
     if matches!(&error, SweepError::Absent(_)) {
         return finish_absent(store, lease, error).await;
     }
-    if matches!(
-        &error,
-        SweepError::Api(inventory_engine::limiter::ApiError::Cancelled)
-    ) {
+    if matches!(&error, SweepError::Api(ApiError::Cancelled)) {
         release(store, lease).await?;
         return Err(error);
     }
@@ -49,22 +48,43 @@ fn failure_outcome(error: &SweepError, continued: bool) -> StoredOutcome {
         return StoredOutcome::Partial;
     }
     match error {
-        SweepError::Api(inventory_engine::limiter::ApiError::EndpointAbsent) => {
-            StoredOutcome::Unobserved
-        }
-        SweepError::Api(inventory_engine::limiter::ApiError::Permanent(_))
+        SweepError::Api(ApiError::EndpointAbsent) => StoredOutcome::Unobserved,
+        SweepError::Api(ApiError::Permanent(_))
             if crate::error_detail::is_confirmed_disabled(error) =>
         {
             StoredOutcome::Inaccessible
         }
-        SweepError::Api(
-            inventory_engine::limiter::ApiError::Denied(_)
-            | inventory_engine::limiter::ApiError::Prerequisite(_),
-        ) => StoredOutcome::Inaccessible,
-        SweepError::Api(inventory_engine::limiter::ApiError::UnsupportedType(_)) => {
-            StoredOutcome::Unsupported
+        SweepError::Api(ApiError::Denied(_) | ApiError::Prerequisite(_)) => {
+            StoredOutcome::Inaccessible
         }
-        _ => StoredOutcome::Failed,
+        SweepError::Api(ApiError::UnsupportedType(_)) => StoredOutcome::Unsupported,
+        SweepError::Api(
+            ApiError::Throttled(_)
+            | ApiError::Transient(_)
+            | ApiError::Permanent(_)
+            | ApiError::Timeout
+            | ApiError::Cancelled
+            | ApiError::Exhausted(_)
+            | ApiError::RetryExhausted { .. }
+            | ApiError::InvalidConfig(_)
+            | ApiError::RetryAfter { .. }
+            | ApiError::RetryAfterRejected(_),
+        )
+        | SweepError::InvalidConfig(_)
+        | SweepError::InvalidIdleTimeout { .. }
+        | SweepError::InvalidPoolIdlePerHost { .. }
+        | SweepError::Inventory(_)
+        | SweepError::Record(_)
+        | SweepError::Build(_)
+        | SweepError::Allocation(_)
+        | SweepError::Catalog(_)
+        | SweepError::Model(_)
+        | SweepError::Store(_)
+        | SweepError::Absent(_)
+        | SweepError::Operation(_)
+        | SweepError::WorkerStart(_)
+        | SweepError::WorkerPanicked
+        | SweepError::ShutdownIncomplete { .. } => StoredOutcome::Failed,
     }
 }
 

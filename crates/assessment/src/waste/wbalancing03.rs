@@ -384,7 +384,9 @@ fn no_match(request: Request, reason: NoMatchReason) -> Assessment {
 fn remediation_for(validated: &Validated) -> Remediation {
     match validated.request.evidence.protection {
         Protection::None => policy(validated.request.check).remediation,
-        protection => Remediation::Blocked(protection),
+        Protection::DeleteProtection | Protection::RetentionLock => {
+            Remediation::Blocked(validated.request.evidence.protection)
+        }
     }
 }
 

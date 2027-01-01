@@ -218,33 +218,32 @@ pub trait OperationKinds {
 
 impl OperationKinds for inventory_core::catalog::runtime::RuntimeCatalog<'_> {
     fn supports(&self, scope: &ScopeKey, kind: &Kind) -> bool {
-        self.lookup(scope.service().as_str(), scope.operation().as_str())
-            .is_some_and(|plan| {
-                let branch = if plan.branches().is_empty() {
-                    if scope.branch().is_some() {
-                        return false;
-                    }
-                    None
-                } else {
-                    let Some(name) = scope.branch() else {
-                        return false;
-                    };
-                    let Some(branch) = plan
-                        .branches()
-                        .iter()
-                        .find(|branch| branch.discriminator == name)
-                    else {
-                        return false;
-                    };
-                    Some(branch)
-                };
-                plan.effective_emission(branch)
-                    == inventory_core::catalog::runtime::Emission::EmitMetadata
-                    && plan
-                        .resource_emissions()
-                        .iter()
-                        .any(|emission| emission.emits_kind(kind))
-            })
+        let Some(plan) = self.lookup(scope.service().as_str(), scope.operation().as_str()) else {
+            return false;
+        };
+        let branch = if plan.branches().is_empty() {
+            if scope.branch().is_some() {
+                return false;
+            }
+            None
+        } else {
+            let Some(name) = scope.branch() else {
+                return false;
+            };
+            let Some(branch) = plan
+                .branches()
+                .iter()
+                .find(|branch| branch.discriminator == name)
+            else {
+                return false;
+            };
+            Some(branch)
+        };
+        plan.effective_emission(branch) == inventory_core::catalog::runtime::Emission::EmitMetadata
+            && plan
+                .resource_emissions()
+                .iter()
+                .any(|emission| emission.emits_kind(kind))
     }
 }
 
@@ -940,6 +939,59 @@ fn scope_state_for_outcome<'a>(outcome: ScopeOutcome, source: &'a ScopeKey) -> S
     }
 }
 
+fn conflicting_runs<'a, T>(
+    group: &[&'a T],
+    limit: usize,
+    same: impl Fn(&T, &T) -> bool,
+) -> Result<Vec<&'a T>, PlanError> {
+    let mut distinct = Vec::new();
+    if let Some((first, last)) = group.first().zip(group.last())
+        && !same(first, last)
+    {
+        distinct.try_reserve_exact(limit)?;
+        distinct.extend(
+            group
+                .chunk_by(|left, right| same(left, right))
+                .filter_map(|run| run.first().copied()),
+        );
+    }
+    Ok(distinct)
+}
+
+fn scope_group<'a>(
+    inner_operation: &'a ScopeKey,
+    group: &[&'a ScopeEvidence<'a>],
+) -> Result<ScopeAssessment<'a>, PlanError> {
+    let first = group.first().copied();
+    let outcome = first.map(|item| item.outcome);
+    let conflicting_observations =
+        conflicting_runs(group, 6, |left, right| left.outcome == right.outcome)?;
+    let conflicting_outcome = conflicting_observations.get(1).copied();
+    let state = if conflicting_outcome.is_some() {
+        ScopeState::Unknown {
+            reason: UnknownReason::ConflictingScopeEvidence,
+            source: inner_operation,
+        }
+    } else {
+        match outcome {
+            None => ScopeState::Pending,
+            Some(value) => scope_state_for_outcome(value, inner_operation),
+        }
+    };
+    Ok(ScopeAssessment {
+        scope: inner_operation,
+        state,
+        outcome: if conflicting_outcome.is_some() {
+            None
+        } else {
+            outcome
+        },
+        evidence: first,
+        conflicting_evidence: conflicting_outcome,
+        conflicting_observations,
+    })
+}
+
 fn assess_scopes<'a>(
     operations: &[&'a ScopeKey],
     evidence: &'a [ScopeEvidence<'a>],
@@ -970,47 +1022,11 @@ fn assess_scopes<'a>(
         {
             cursor = cursor.saturating_add(1);
         }
-        let group = ordered.get(start..cursor).unwrap_or(&[]);
-        let first = group.first().copied();
-        let outcome = first.map(|item| item.outcome);
-        let outcomes_conflict = group.last().map(|item| item.outcome) != outcome;
-        let mut distinct = Vec::new();
-        if outcomes_conflict {
-            distinct.try_reserve_exact(6)?;
-            for item in group {
-                if distinct
-                    .last()
-                    .is_none_or(|previous: &&ScopeEvidence<'_>| previous.outcome != item.outcome)
-                {
-                    distinct.push(*item);
-                }
-            }
-        }
-        let conflicting_outcome = distinct.get(1).copied();
-        let conflicting_observations = distinct;
-        let state = if conflicting_outcome.is_some() {
-            ScopeState::Unknown {
-                reason: UnknownReason::ConflictingScopeEvidence,
-                source: inner_operation,
-            }
-        } else {
-            match outcome {
-                None => ScopeState::Pending,
-                Some(value) => scope_state_for_outcome(value, inner_operation),
-            }
+        let group = match ordered.get(start..cursor) {
+            Some(items) => items,
+            None => &[],
         };
-        result.push(ScopeAssessment {
-            scope: inner_operation,
-            state,
-            outcome: if conflicting_outcome.is_some() {
-                None
-            } else {
-                outcome
-            },
-            evidence: first,
-            conflicting_evidence: conflicting_outcome,
-            conflicting_observations,
-        });
+        result.push(scope_group(inner_operation, group)?);
     }
     Ok(result)
 }
@@ -1036,10 +1052,7 @@ fn scope_evidence_for<'s, 'e>(
         .and_then(|index| scopes.get(index))
 }
 
-fn assess_bulk_fields<'a>(
-    bulk: &'a [BulkField<'a>],
-    scopes: &[ScopeAssessment<'a>],
-) -> Result<Vec<BulkFieldAssessment<'a>>, PlanError> {
+fn ordered_bulk<'a>(bulk: &'a [BulkField<'a>]) -> Result<Vec<&'a BulkField<'a>>, PlanError> {
     let mut ordered: Vec<&BulkField<'_>> = crate::try_vec_exact(bulk.len(), PlanError::Allocation)?;
     ordered.extend(bulk.iter());
     ordered.sort_unstable_by(|left, right| {
@@ -1049,7 +1062,14 @@ fn assess_bulk_fields<'a>(
             .then_with(|| left.source_scope.cmp(right.source_scope))
             .then_with(|| bulk_status_rank(left.status).cmp(&bulk_status_rank(right.status)))
     });
+    Ok(ordered)
+}
 
+fn assess_bulk_fields<'a>(
+    bulk: &'a [BulkField<'a>],
+    scopes: &[ScopeAssessment<'a>],
+) -> Result<Vec<BulkFieldAssessment<'a>>, PlanError> {
+    let ordered = ordered_bulk(bulk)?;
     let mut result = crate::try_vec_exact(bulk.len(), PlanError::Allocation)?;
     for group in ordered.chunk_by(|left, right| {
         left.resource == right.resource
@@ -1060,19 +1080,9 @@ fn assess_bulk_fields<'a>(
             continue;
         };
         let scope = scope_evidence_for(first.source_scope, scopes);
-        let conflicting_statuses = group.last().is_some_and(|item| item.status != first.status);
-        let mut conflicting_evidence = Vec::new();
-        if conflicting_statuses {
-            conflicting_evidence.try_reserve_exact(3)?;
-            for item in group {
-                if conflicting_evidence
-                    .last()
-                    .is_none_or(|previous: &&BulkField<'_>| previous.status != item.status)
-                {
-                    conflicting_evidence.push(*item);
-                }
-            }
-        }
+        let conflicting_evidence =
+            conflicting_runs(group, 3, |left, right| left.status == right.status)?;
+        let conflicting_statuses = !conflicting_evidence.is_empty();
         let conflicting_scope = scope.is_some_and(|item| {
             matches!(
                 item.state,
@@ -1159,6 +1169,35 @@ fn field_coverage_capacity(
     })
 }
 
+fn consume_field_coverage(
+    resource: &ResourceKey,
+    field: FieldId,
+    bulk: &[BulkFieldAssessment<'_>],
+    cursor: &mut usize,
+) -> BulkEvidenceState {
+    let mut state = None;
+    while let Some(item) = bulk.get(*cursor) {
+        match item
+            .resource
+            .cmp(resource)
+            .then_with(|| item.field.cmp(&field))
+        {
+            std::cmp::Ordering::Less => {}
+            std::cmp::Ordering::Equal => {
+                state = Some(state.map_or(item.state, |previous| {
+                    decision::merge_coverage(previous, item.state)
+                }));
+            }
+            std::cmp::Ordering::Greater => break,
+        }
+        *cursor = cursor.saturating_add(1);
+    }
+    match state {
+        Some(value) => value,
+        None => BulkEvidenceState::Pending,
+    }
+}
+
 fn assess_field_coverage<'a>(
     eligible: &[&'a ResourceKey],
     fields: &[FieldRequirement],
@@ -1172,31 +1211,10 @@ fn assess_field_coverage<'a>(
         let end = fields.partition_point(|item| item.kind <= resource.kind);
         for requirement in fields.get(start..end).unwrap_or(&[]) {
             let field = requirement.field;
-            while bulk.get(bulk_cursor).is_some_and(|item| {
-                item.resource
-                    .cmp(*resource)
-                    .then_with(|| item.field.cmp(&field))
-                    .is_lt()
-            }) {
-                bulk_cursor = bulk_cursor.saturating_add(1);
-            }
-            let mut state = None;
-            while bulk
-                .get(bulk_cursor)
-                .is_some_and(|item| item.resource == *resource && item.field == field)
-            {
-                let Some(item) = bulk.get(bulk_cursor) else {
-                    break;
-                };
-                state = Some(state.map_or(item.state, |previous| {
-                    decision::merge_coverage(previous, item.state)
-                }));
-                bulk_cursor = bulk_cursor.saturating_add(1);
-            }
             coverage.push(FieldCoverageAssessment {
                 resource,
                 field,
-                state: state.unwrap_or(BulkEvidenceState::Pending),
+                state: consume_field_coverage(resource, field, bulk, &mut bulk_cursor),
             });
         }
     }

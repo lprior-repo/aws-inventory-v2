@@ -308,7 +308,10 @@ pub fn record_cloudwatch_observation(
         DedupOutcome::Duplicate { .. } => CloudWatchIntakeOutcome::Duplicate,
         DedupOutcome::Replaced { .. } => match outcome {
             CloudWatchIntakeOutcome::Published => CloudWatchIntakeOutcome::Replaced,
-            unavailable => unavailable,
+            CloudWatchIntakeOutcome::Duplicate
+            | CloudWatchIntakeOutcome::Replaced
+            | CloudWatchIntakeOutcome::NotAssessed(_)
+            | CloudWatchIntakeOutcome::NoMatch => outcome,
         },
     })
 }

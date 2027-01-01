@@ -158,7 +158,6 @@ impl DagView {
         as_f32(self.focus_fade.value)
     }
 
-    #[allow(clippy::arithmetic_side_effects)]
     fn paint_edge_quads(&mut self, cx: &mut Cx2d, visible: LayoutRect) {
         self.draw_line.begin_many_instances(cx);
         let overview = self.overview_mode();
@@ -184,7 +183,7 @@ impl DagView {
             let (line_width, next_color, emphasized, is_tag) =
                 self.edge_paint(edge, slot, overview, center);
             let steps = edge_hit::rendered_steps(
-                (end - start).length(),
+                end.distance(&start),
                 bend,
                 self.detailed_cards || center.is_some(),
                 overview,
@@ -199,20 +198,30 @@ impl DagView {
             self.stroke_curve(cx, &curve, steps, (line_width, next_color));
             self.draw_line.flow = 0.0;
             if (!overview || emphasized) && !is_tag {
-                let size = if self.detailed_cards {
-                    (8.0 * self.view.scale).clamp(8.0, 14.0)
-                } else {
-                    (6.0 * self.view.scale).clamp(6.0, 12.0)
-                };
-                let direction = if forward { -1.0 } else { 1.0 };
-                let base = dvec2(end.x + f64::from(size) * direction, end.y);
-                let half = f64::from(size) * 0.5;
-                for y in [base.y - half, base.y + half] {
-                    self.append_line_quad(cx, (end, dvec2(base.x, y)), line_width, next_color);
-                }
+                self.paint_arrow(cx, end, forward, (line_width, next_color));
             }
         }
         self.draw_line.end_many_instances(cx);
+    }
+
+    fn paint_arrow(&mut self, cx: &mut Cx2d, end: DVec2, forward: bool, stroke: (f32, Vec4f)) {
+        let size = if self.detailed_cards {
+            (8.0 * self.view.scale).clamp(8.0, 14.0)
+        } else {
+            (6.0 * self.view.scale).clamp(6.0, 12.0)
+        };
+        let direction = if forward { -1.0 } else { 1.0 };
+        let base = dvec2(end.x + f64::from(size) * direction, end.y);
+        let half = f64::from(size) * 0.5;
+        for y in [base.y - half, base.y + half] {
+            segment::draw_segment(
+                &mut self.draw_line,
+                cx,
+                self.rect,
+                (end, dvec2(base.x, y)),
+                stroke,
+            );
+        }
     }
 
     fn stroke_curve(
@@ -250,7 +259,13 @@ impl DagView {
             };
             self.draw_line.along = f32_of(along);
             self.draw_line.span = f32_of(span);
-            self.append_line_quad(cx, (previous, point), line_width, next_color);
+            segment::draw_segment(
+                &mut self.draw_line,
+                cx,
+                self.rect,
+                (previous, point),
+                (line_width, next_color),
+            );
             walked += piece;
             previous = point;
         }
@@ -277,13 +292,7 @@ impl DagView {
         let accent = chosen
             || highlighted
             || (center.is_some() && accent_neighbor && self.selected_edge.is_none());
-        let color = match center {
-            _ if accent => AMBER,
-            Some(node) if node == edge.to => 0x49c8bb,
-            Some(_) => 0x83acff,
-            None if is_tag => 0x60bda5,
-            None => style,
-        };
+        let color = Self::edge_color(center, edge.to, accent, is_tag, style);
         let (alpha, on_path) = self.edge_emphasis(edge.from, edge.to);
         let emphasized =
             self.edge_render_emphasized(edge.from, edge.to, chosen, on_path, highlighted);
@@ -296,17 +305,7 @@ impl DagView {
         };
         let grid = self.graph.grid_layout();
         let (inner_alpha, line_width) = if center.is_some() {
-            let active = chosen || highlighted;
-            let opacity = if active {
-                alpha
-            } else if self.selected_edge.is_some() {
-                alpha * 0.35
-            } else if accent_neighbor {
-                alpha * 1.0
-            } else {
-                alpha * 0.82
-            };
-            (opacity, if active || accent_neighbor { 2.8 } else { 1.8 })
+            self.centered_edge_style(alpha, chosen || highlighted, accent_neighbor)
         } else if grid && quiet {
             (alpha * 0.60, 1.3)
         } else if grid && emphasized {
@@ -324,20 +323,27 @@ impl DagView {
         (line_width, next_color, emphasized, is_tag)
     }
 
-    fn append_line_quad(
-        &mut self,
-        cx: &mut Cx2d,
-        endpoints: (DVec2, DVec2),
-        width: f32,
-        color: Vec4f,
-    ) {
-        segment::draw_segment(
-            &mut self.draw_line,
-            cx,
-            self.rect,
-            endpoints,
-            (width, color),
-        );
+    fn edge_color(center: Option<usize>, to: usize, accent: bool, is_tag: bool, style: u32) -> u32 {
+        match center {
+            _ if accent => AMBER,
+            Some(node) if node == to => 0x49c8bb,
+            Some(_) => 0x83acff,
+            None if is_tag => 0x60bda5,
+            None => style,
+        }
+    }
+
+    fn centered_edge_style(&self, alpha: f32, active: bool, accent_neighbor: bool) -> (f32, f32) {
+        let opacity = if active {
+            alpha
+        } else if self.selected_edge.is_some() {
+            alpha * 0.35
+        } else if accent_neighbor {
+            alpha * 1.0
+        } else {
+            alpha * 0.82
+        };
+        (opacity, if active || accent_neighbor { 2.8 } else { 1.8 })
     }
 
     fn paint_node_quads(&mut self, cx: &mut Cx2d, visible: LayoutRect) {
@@ -345,64 +351,61 @@ impl DagView {
         let overview = self.overview_mode();
         for column in self.dag.visible_columns(visible) {
             for slot in self.dag.visible_rows(column, visible) {
-                let Some((index, rect)) = self.node_at_slot(slot) else {
-                    continue;
-                };
-                let geometry = self.node_geometry(rect);
-                let style = self.node_style(index);
-                let halo = self.halo_strength(index);
-                if self
-                    .graph
-                    .node(index)
-                    .is_some_and(DagNode::recently_changed)
-                {
-                    self.paint_recent_ring(cx, geometry);
-                }
-                if halo > 0.0 {
-                    self.paint_halo(cx, geometry, style.stroke, halo);
-                }
-                let mark = self.explore_mark(index);
-                if mark.stack {
-                    self.paint_stack_cards(cx, geometry, style.stroke);
-                }
-                let (fill, border, border_size, radius) =
-                    if overview && !self.node_emphasized(index) {
-                        let accent = self
-                            .graph
-                            .node(index)
-                            .map_or(FALLBACK_ACCENT, DagNode::accent);
-                        let [r, g, b] = rgb(accent);
-                        (
-                            vec4(r, g, b, self.emphasis(index) * 0.78),
-                            vec4(0.0, 0.0, 0.0, 0.0),
-                            0.0,
-                            0.0,
-                        )
-                    } else {
-                        let [r, g, b] = style.fill;
-                        let [sr, sg, sb] = rgb(style.stroke);
-                        (
-                            vec4(r, g, b, style.alpha),
-                            vec4(sr, sg, sb, style.stroke_alpha * style.alpha),
-                            style.width,
-                            geometry.radius,
-                        )
-                    };
-                self.draw_node.fill = fill;
-                self.draw_node.border = border;
-                self.draw_node.border_size = border_size;
-                self.draw_node.radius = radius;
-                self.draw_node.draw_abs(
-                    cx,
-                    Rect {
-                        pos: dvec2(f64::from(geometry.x), f64::from(geometry.y)),
-                        size: dvec2(f64::from(geometry.width), f64::from(geometry.height)),
-                    },
-                );
-                self.paint_explore_marks(cx, geometry, mark);
+                self.paint_node_slot(cx, slot, overview);
             }
         }
         self.draw_node.end_many_instances(cx);
+    }
+
+    fn paint_node_slot(&mut self, cx: &mut Cx2d, slot: usize, overview: bool) {
+        let Some((index, rect)) = self.node_at_slot(slot) else {
+            return;
+        };
+        let geometry = self.node_geometry(rect);
+        let style = self.node_style(index);
+        let halo = self.halo_strength(index);
+        if self
+            .graph
+            .node(index)
+            .is_some_and(DagNode::recently_changed)
+        {
+            self.paint_recent_ring(cx, &geometry);
+        }
+        if halo > 0.0 {
+            self.paint_halo(cx, &geometry, style.stroke, halo);
+        }
+        let mark = self.explore_mark(index);
+        if mark.stack {
+            self.paint_stack_cards(cx, &geometry, style.stroke);
+        }
+        let (fill, border, border_size, radius) = if overview && !self.node_emphasized(index) {
+            let accent = self
+                .graph
+                .node(index)
+                .map_or(FALLBACK_ACCENT, DagNode::accent);
+            let [r, g, b] = rgb(accent);
+            (
+                vec4(r, g, b, self.emphasis(index) * 0.78),
+                vec4(0.0, 0.0, 0.0, 0.0),
+                0.0,
+                0.0,
+            )
+        } else {
+            let [r, g, b] = style.fill;
+            let [sr, sg, sb] = rgb(style.stroke);
+            (
+                vec4(r, g, b, style.alpha),
+                vec4(sr, sg, sb, style.stroke_alpha * style.alpha),
+                style.width,
+                geometry.radius,
+            )
+        };
+        self.draw_node.fill = fill;
+        self.draw_node.border = border;
+        self.draw_node.border_size = border_size;
+        self.draw_node.radius = radius;
+        self.draw_node.draw_abs(cx, grown_rect(&geometry, 0.0));
+        self.paint_explore_marks(cx, &geometry, mark);
     }
 
     fn explore_mark(&self, index: usize) -> ExploreMark {
@@ -417,7 +420,7 @@ impl DagView {
         }
     }
 
-    fn paint_stack_cards(&mut self, cx: &mut Cx2d, geometry: NodeGeometry, stroke: u32) {
+    fn paint_stack_cards(&mut self, cx: &mut Cx2d, geometry: &NodeGeometry, stroke: u32) {
         let [sr, sg, sb] = rgb(stroke);
         let [fr, fg, fb] = rgb(NODE_FILL);
         for step in [2.0_f32, 1.0] {
@@ -440,7 +443,7 @@ impl DagView {
         }
     }
 
-    fn paint_explore_marks(&mut self, cx: &mut Cx2d, geometry: NodeGeometry, mark: ExploreMark) {
+    fn paint_explore_marks(&mut self, cx: &mut Cx2d, geometry: &NodeGeometry, mark: ExploreMark) {
         let left = f64::from(geometry.x);
         let top = f64::from(geometry.y);
         let right = left + f64::from(geometry.width);
@@ -518,12 +521,12 @@ impl DagView {
         }
     }
 
-    fn paint_recent_ring(&mut self, cx: &mut Cx2d, geometry: NodeGeometry) {
+    fn paint_recent_ring(&mut self, cx: &mut Cx2d, geometry: &NodeGeometry) {
         let outer = RECENT_RING_GAP + RECENT_RING_WIDTH;
         let [tr, tg, tb] = rgb(RECENT_RING);
         self.draw_shape(
             cx,
-            grown_rect(&geometry, outer),
+            grown_rect(geometry, outer),
             vec4(tr, tg, tb, 1.0),
             vec4(0.0, 0.0, 0.0, 0.0),
             0.0,
@@ -532,7 +535,7 @@ impl DagView {
         let [cr, cg, cb] = rgb(CANVAS);
         self.draw_shape(
             cx,
-            grown_rect(&geometry, RECENT_RING_GAP),
+            grown_rect(geometry, RECENT_RING_GAP),
             vec4(cr, cg, cb, 1.0),
             vec4(0.0, 0.0, 0.0, 0.0),
             0.0,
@@ -540,7 +543,7 @@ impl DagView {
         );
     }
 
-    fn paint_halo(&mut self, cx: &mut Cx2d, geometry: NodeGeometry, stroke: u32, strength: f32) {
+    fn paint_halo(&mut self, cx: &mut Cx2d, geometry: &NodeGeometry, stroke: u32, strength: f32) {
         let [r, g, b] = rgb(stroke);
         self.draw_node.fill = vec4(r, g, b, 1.0);
         self.draw_node.border = vec4(0.0, 0.0, 0.0, 0.0);
@@ -549,16 +552,7 @@ impl DagView {
         self.draw_node.halo = strength;
         self.draw_node.halo_reach = HALO_REACH;
         let reach = f64::from(HALO_REACH);
-        self.draw_node.draw_abs(
-            cx,
-            Rect {
-                pos: dvec2(f64::from(geometry.x) - reach, f64::from(geometry.y) - reach),
-                size: dvec2(
-                    f64::from(geometry.width) + reach * 2.0,
-                    f64::from(geometry.height) + reach * 2.0,
-                ),
-            },
-        );
+        self.draw_node.draw_abs(cx, grown_rect(geometry, reach));
         self.draw_node.halo = 0.0;
     }
 
@@ -732,21 +726,36 @@ impl DagView {
             self.drawn_node_labels = drawn;
             return;
         }
-        'columns: for column in self.dag.visible_columns(visible) {
-            for slot in self.dag.visible_rows(column, visible) {
-                if drawn >= MAX_LABELS {
-                    break 'columns;
-                }
-                if let Some((index, rect)) = self.node_at_slot(slot)
-                    && !priority.contains(&Some(index))
-                    && (full || self.label_kept_zoomed_out(index))
-                    && self.paint_label(cx, index, rect, font)
-                {
-                    drawn = drawn.saturating_add(1);
-                }
+        self.drawn_node_labels = drawn;
+        for column in self.dag.visible_columns(visible) {
+            if self.drawn_node_labels >= MAX_LABELS {
+                break;
+            }
+            let rows = self.dag.visible_rows(column, visible);
+            self.paint_column_labels(cx, rows, &priority, full);
+        }
+    }
+
+    fn paint_column_labels(
+        &mut self,
+        cx: &mut Cx2d,
+        rows: std::ops::Range<usize>,
+        priority: &[Option<usize>],
+        full: bool,
+    ) {
+        let font = self.draw_text.text_style.font_size;
+        for slot in rows {
+            if self.drawn_node_labels >= MAX_LABELS {
+                break;
+            }
+            if let Some((index, rect)) = self.node_at_slot(slot)
+                && !priority.contains(&Some(index))
+                && (full || self.label_kept_zoomed_out(index))
+                && self.paint_label(cx, index, rect, font)
+            {
+                self.drawn_node_labels = self.drawn_node_labels.saturating_add(1);
             }
         }
-        self.drawn_node_labels = drawn;
     }
 
     fn label_kept_zoomed_out(&self, index: usize) -> bool {
@@ -755,34 +764,29 @@ impl DagView {
             .is_some_and(|node| self.marks.expanded.contains(node.id()))
     }
 
-    fn paint_label(&mut self, cx: &mut Cx2d, index: usize, rect: LayoutRect, font: f32) -> bool {
-        let Some(node) = self.graph.node(index) else {
-            return false;
-        };
-        let (top_left, width, height) = self.label_metrics(rect);
-        let grid = self.graph.grid_layout();
-        let pad = if self.presentation.relationships() && width < 100.0 {
+    fn title_limit(&self, focused_kinds: bool, room: f64, title_line_height: f64) -> usize {
+        if focused_kinds && room >= title_line_height * 2.0 {
+            2
+        } else if self.detailed_cards && room >= title_line_height * 3.0 {
+            3
+        } else if self.detailed_cards && room >= title_line_height * 2.0 {
+            2
+        } else {
+            1
+        }
+    }
+
+    fn label_padding(&self, width: f64, grid: bool) -> f64 {
+        if self.presentation.relationships() && width < 100.0 {
             4.0
         } else if (grid && width < 140.0) || (self.detailed_cards && width < 180.0) {
             5.0
         } else {
             LABEL_PAD_X
-        };
-        let text_width = width - pad * 2.0;
-        if text_width <= 0.0 {
-            return false;
         }
-        let label = node.label();
-        let (title, kind) = label.split_once('\n').unwrap_or((label, ""));
-        let inner_title = if grid {
-            title
-                .strip_prefix(inventory_relationships::tags::TAG_KIND_PREFIX)
-                .unwrap_or(title)
-        } else {
-            title
-        };
-        let selected = self.selection == Some(index);
-        let alpha = self.emphasis(index);
+    }
+
+    fn label_fonts(&self, font: f32, height: f64, kind: &str) -> (f32, Option<f32>, f64, usize) {
         let title_font = font.min(as_f32(height / 1.6).max(6.5));
         let kind_font = if self.detailed_cards {
             (title_font * 0.8).clamp(6.5, 8.0)
@@ -794,31 +798,67 @@ impl DagView {
         let focused_kinds = self.graph.kind_center().is_some();
         let show_kind =
             !kind.is_empty() && (focused_kinds || self.view.scale >= 0.78) && height >= line_height;
-        self.draw_text.text_style.font_size = title_font;
-        self.draw_text.color = label_color(selected || grid, alpha);
         let kind_height = if show_kind {
             f64::from(kind_font) * 1.45
         } else {
             0.0
         };
         let room = height - kind_height;
-        let limit = if focused_kinds && room >= title_line_height * 2.0 {
-            2
-        } else if self.detailed_cards && room >= title_line_height * 3.0 {
-            3
-        } else if self.detailed_cards && room >= title_line_height * 2.0 {
-            2
-        } else {
-            1
+        let limit = self.title_limit(focused_kinds, room, title_line_height);
+        (title_font, show_kind.then_some(kind_font), room, limit)
+    }
+
+    fn label_parts(label: &str, grid: bool) -> (&str, &str) {
+        fn title_text(title: &str, grid: bool) -> &str {
+            if grid
+                && let Some(inner) =
+                    title.strip_prefix(inventory_relationships::tags::TAG_KIND_PREFIX)
+            {
+                return inner;
+            }
+            title
+        }
+        match label.split_once('\n') {
+            Some((title, kind)) => (title_text(title, grid), kind),
+            None => (title_text(label, grid), ""),
+        }
+    }
+
+    fn fit_single_title(
+        text: &mut makepad_widgets::DrawText,
+        cx: &mut Cx2d,
+        inner_title: &str,
+        text_width: f64,
+    ) {
+        let full = text_fit::measure(text, cx, inner_title, f64::MAX);
+        if full.width > text_width {
+            text.font_scale *= as_f32(text_width / full.width)
+                .next_down()
+                .clamp(2.0 / 3.0, 1.0);
+        }
+    }
+
+    fn paint_label(&mut self, cx: &mut Cx2d, index: usize, rect: LayoutRect, font: f32) -> bool {
+        let Some(node) = self.graph.node(index) else {
+            return false;
         };
+        let (top_left, width, height) = self.label_metrics(rect);
+        let grid = self.graph.grid_layout();
+        let pad = self.label_padding(width, grid);
+        let text_width = width - pad * 2.0;
+        if text_width <= 0.0 {
+            return false;
+        }
+        let (inner_title, kind) = Self::label_parts(node.label(), grid);
+        let selected = self.selection == Some(index);
+        let alpha = self.emphasis(index);
+        let (title_font, kind_font, room, limit) = self.label_fonts(font, height, kind);
+        let title_line_height = f64::from(title_font) * 1.6;
+        self.draw_text.text_style.font_size = title_font;
+        self.draw_text.color = label_color(selected || grid, alpha);
         let original_scale = self.draw_text.font_scale;
         if self.detailed_cards && limit == 1 {
-            let full = text_fit::measure(&self.draw_text, cx, inner_title, f64::MAX);
-            if full.width > text_width {
-                self.draw_text.font_scale *= as_f32(text_width / full.width)
-                    .next_down()
-                    .clamp(2.0 / 3.0, 1.0);
-            }
+            Self::fit_single_title(&mut self.draw_text, cx, inner_title, text_width);
         }
         let lines = text_fit::title_lines(inner_title, limit, |text, reserve_ellipsis| {
             text_fit::measure_with_ellipsis(&self.draw_text, cx, text, text_width, reserve_ellipsis)
@@ -851,8 +891,8 @@ impl DagView {
             y += title_line_height;
         }
         self.draw_text.font_scale = original_scale;
-        if show_kind {
-            self.draw_text.text_style.font_size = kind_font;
+        if let Some(kind_size) = kind_font {
+            self.draw_text.text_style.font_size = kind_size;
             self.draw_text.color = label_color(selected, alpha * 0.82);
             let fitted = text_fit::measure(&self.draw_text, cx, kind, text_width);
             text_fit::draw(&mut self.draw_text, cx, dvec2(text_x, y), kind, fitted);

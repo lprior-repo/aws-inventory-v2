@@ -146,7 +146,7 @@ fn deny_reason(context: &OperationContext<'_, '_, '_>) -> Option<String> {
     reason
         .or(match context.class {
             Class::Denied(denied_reason) => Some(denied_reason),
-            _ => None,
+            Class::Enumerate | Class::Expand | Class::Unclassified => None,
         })
         .map(deny_reason_text)
 }

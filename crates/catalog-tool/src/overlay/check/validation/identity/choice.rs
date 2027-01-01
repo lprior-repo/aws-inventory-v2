@@ -68,7 +68,7 @@ pub(super) fn valid<'m>(
                     }),
                 }
         }
-        _ => false,
+        Identity::Arn(_) | Identity::Template(_) | Identity::Key(_) => false,
     }
 }
 fn leaf<'m>(operation: &str, model: &Model<'m>, item: &ShapeRef<'m>, leaf: &IdentityLeaf) -> bool {

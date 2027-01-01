@@ -60,8 +60,8 @@ async fn next_bounded_frame(
         if let Some(eof) = body_eof.as_ref() {
             eof.mark_complete();
         }
-        if let Some(activity) = activity.as_ref() {
-            activity.finish();
+        if let Some(request) = activity.as_ref() {
+            request.finish();
         }
         return Ok(None);
     };

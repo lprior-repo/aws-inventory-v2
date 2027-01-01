@@ -148,7 +148,7 @@ pub async fn execute(args: Args, admin: &str) -> Result<Value, HarnessError> {
 async fn execute_with_snapshot(
     mut args: Args,
     admin: &str,
-    snapshot: impl FnOnce(&Args) -> Result<Value, HarnessError> + Send + 'static,
+    take_snapshot: impl FnOnce(&Args) -> Result<Value, HarnessError> + Send + 'static,
 ) -> Result<Value, HarnessError> {
     let mut signals = StopSignals::register()?;
     e2e::prepare_work(&args.work)?;
@@ -167,7 +167,7 @@ async fn execute_with_snapshot(
         )
         .collect::<Result<Vec<_>, _>>()?;
     let task = tokio::task::spawn_blocking(move || {
-        let dataset = snapshot(&args)?;
+        let dataset = take_snapshot(&args)?;
         Ok::<_, HarnessError>((args, dataset))
     });
     let snapshot = async move {

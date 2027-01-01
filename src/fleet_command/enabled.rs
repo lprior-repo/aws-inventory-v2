@@ -101,12 +101,12 @@ async fn execute(
         }
     };
     let handle = writer.as_ref().map(Writer::handle);
-    let next_started = std::time::Instant::now();
+    let collect_started = std::time::Instant::now();
     let result = match validate_store_catalog(&store, &full_catalog, &options, cancel).await {
         Ok(()) => collect(&plan, catalog, &store, shard, options, handle, cancel).await,
         Err(error) => Err(error),
     };
-    timings.collect_ms = elapsed_ms(next_started);
+    timings.collect_ms = elapsed_ms(collect_started);
     let report = settle(result, writer, store, grace, timings).await?;
     Ok(Collected {
         report,

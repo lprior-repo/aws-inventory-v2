@@ -203,7 +203,7 @@ pub enum Webs04InputError {
 fn guidance_for(protection: ProtectionState) -> Guidance {
     match protection {
         ProtectionState::Unprotected => Guidance::Available,
-        other => Guidance::BlockedBy(other),
+        ProtectionState::Protected | ProtectionState::Retained => Guidance::BlockedBy(protection),
     }
 }
 

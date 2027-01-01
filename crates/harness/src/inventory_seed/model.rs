@@ -18,7 +18,7 @@ use inventory_core::{
     inventory::{Kind, Relation},
     record::FieldId,
 };
-use members::*;
+use members::field_path;
 pub(super) use output::{Selector, output_path};
 #[cfg(test)]
 pub(super) use template::PreparedNestedBinding;

@@ -1,4 +1,4 @@
-use super::{expand::Bindings, *};
+use super::{SeedError, SeedInputValue, expand::Bindings, field, keys, path};
 use inventory_core::record::{Float, Value};
 
 enum Task<'a> {
@@ -86,7 +86,11 @@ fn visit<'a>(
         toml::Value::Table(items) => {
             visit_table(items, tasks, values, bindings, (position, index))?
         }
-        matched_value => values.push(scalar(matched_value, index)?),
+        toml::Value::String(_)
+        | toml::Value::Integer(_)
+        | toml::Value::Boolean(_)
+        | toml::Value::Float(_)
+        | toml::Value::Datetime(_) => values.push(scalar(value, index)?),
     }
     Ok(())
 }

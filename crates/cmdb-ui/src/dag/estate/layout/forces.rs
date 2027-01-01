@@ -38,6 +38,10 @@ pub(super) fn force_directed(points: &mut [[f64; 2]], links: &[(usize, usize)]) 
     checks
 }
 
+fn coincident_push(index: usize, other: usize) -> f64 {
+    if index < other { -LINK } else { LINK }
+}
+
 fn repel(points: &[[f64; 2]], displacement: &mut [[f64; 2]], grid: &Grid) -> usize {
     let k2 = LINK * LINK;
     let reach2 = REPEL_REACH * REPEL_REACH;
@@ -58,7 +62,7 @@ fn repel(points: &[[f64; 2]], displacement: &mut [[f64; 2]], grid: &Grid) -> usi
                 return;
             }
             if distance2 < 1e-6 {
-                total[0] += if index < other_index { -LINK } else { LINK };
+                total[0] += coincident_push(index, other_index);
                 return;
             }
             total[0] += dx * k2 / distance2;
@@ -95,43 +99,8 @@ pub(super) fn separate(points: &mut [[f64; 2]], radii: &[f64]) -> usize {
     let mut grid = Grid::default();
     let mut checks = 0_usize;
     for _ in 0..SEPARATION_PASSES {
-        let mut overlapping = false;
         grid.rebuild(points, reach);
-        for (index, push) in displacement.iter_mut().enumerate() {
-            let (Some(point), Some(radius)) = (points.get(index), radii.get(index)) else {
-                continue;
-            };
-            let mut total = [0.0_f64, 0.0];
-            grid.near(*point, |other_index| {
-                let (Some(other), Some(other_radius)) =
-                    (points.get(other_index), radii.get(other_index))
-                else {
-                    return;
-                };
-                if other_index == index {
-                    return;
-                }
-                checks = checks.saturating_add(1);
-                let need = radius + other_radius + gap;
-                let (dx, dy) = (point[0] - other[0], point[1] - other[1]);
-                let distance = dx.hypot(dy);
-                if distance >= need {
-                    return;
-                }
-                overlapping = true;
-                let (ux, uy) = if distance > 1e-9 {
-                    (dx / distance, dy / distance)
-                } else if index < other_index {
-                    (-1.0, 0.0)
-                } else {
-                    (1.0, 0.0)
-                };
-                let amount = (need - distance) * 0.52;
-                total[0] += ux * amount;
-                total[1] += uy * amount;
-            });
-            *push = total;
-        }
+        let overlapping = separation_pass(points, radii, &grid, &mut displacement, &mut checks);
         if !overlapping {
             break;
         }
@@ -141,6 +110,55 @@ pub(super) fn separate(points: &mut [[f64; 2]], radii: &[f64]) -> usize {
         }
     }
     checks
+}
+
+fn separation_pass(
+    points: &[[f64; 2]],
+    radii: &[f64],
+    grid: &Grid,
+    displacement: &mut [[f64; 2]],
+    checks: &mut usize,
+) -> bool {
+    let mut overlapping = false;
+    let gap = f64::from(DOT_GAP);
+    for (index, push) in displacement.iter_mut().enumerate() {
+        let (Some(point), Some(radius)) = (points.get(index), radii.get(index)) else {
+            continue;
+        };
+        let (mut total_x, mut total_y) = (0.0_f64, 0.0_f64);
+        grid.near(*point, |other_index| {
+            let (Some(other), Some(other_radius)) =
+                (points.get(other_index), radii.get(other_index))
+            else {
+                return;
+            };
+            if other_index == index {
+                return;
+            }
+            *checks = checks.saturating_add(1);
+            let need = radius + other_radius + gap;
+            let &[x, y] = point;
+            let &[other_x, other_y] = other;
+            let (dx, dy) = (x - other_x, y - other_y);
+            let distance = dx.hypot(dy);
+            if distance >= need {
+                return;
+            }
+            overlapping = true;
+            let (ux, uy) = if distance > 1e-9 {
+                (dx / distance, dy / distance)
+            } else if index < other_index {
+                (-1.0, 0.0)
+            } else {
+                (1.0, 0.0)
+            };
+            let amount = (need - distance) * 0.52;
+            total_x += ux * amount;
+            total_y += uy * amount;
+        });
+        *push = [total_x, total_y];
+    }
+    overlapping
 }
 
 #[derive(Default)]

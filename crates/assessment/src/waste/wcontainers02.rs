@@ -565,10 +565,10 @@ verus! {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == task_families_match(requested, candidate)))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == task_families_match(*requested, *candidate)))]
 fn task_families_match_exec(
-    requested: TaskDefinitionFamily,
-    candidate: TaskDefinitionFamily,
+    requested: &TaskDefinitionFamily,
+    candidate: &TaskDefinitionFamily,
 ) -> bool {
     #[cfg(inventory_verus)]
     let bytes_equal = {
@@ -598,15 +598,15 @@ fn task_families_match_exec(
         assert(bytes_equal == (requested.bytes@ =~= candidate.bytes@));
         reveal(task_families_match);
         assert((requested.length == candidate.length && bytes_equal)
-            == task_families_match(requested, candidate));
+            == task_families_match(*requested, *candidate));
     }
     requested.length == candidate.length && bytes_equal
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == observed_equal(left, right)))]
-fn observed_equal_exec(left: Observed, right: Observed) -> bool {
-    match (left, right) {
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == observed_equal(*left, *right)))]
+fn observed_equal_exec(left: &Observed, right: &Observed) -> bool {
+    match (*left, *right) {
         (Observed::Known(left_value), Observed::Known(right_value)) => left_value == right_value,
         (Observed::Missing, Observed::Missing) => true,
         (Observed::Partial, Observed::Partial) => true,
@@ -623,20 +623,20 @@ fn observed_equal_exec(left: Observed, right: Observed) -> bool {
 )))]
 fn observed_families_complete(ev: &ContainerEvidence) -> bool {
     observed_families_match_exec(
-        ev.task_definition_family,
-        ev.active_task_definition_family,
-        ev.metric_task_definition_family,
-        ev.memory_window_task_definition_family,
+        &ev.task_definition_family,
+        &ev.active_task_definition_family,
+        &ev.metric_task_definition_family,
+        &ev.memory_window_task_definition_family,
     )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == observed_families_match(requested, active, metric, window)))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == observed_families_match(*requested, *active, *metric, *window)))]
 fn observed_families_match_exec(
-    requested: ObservedFamily,
-    active: ObservedFamily,
-    metric: ObservedFamily,
-    window: ObservedFamily,
+    requested: &ObservedFamily,
+    active: &ObservedFamily,
+    metric: &ObservedFamily,
+    window: &ObservedFamily,
 ) -> bool {
     let result = match (requested, active, metric, window) {
         (
@@ -667,18 +667,18 @@ fn observed_families_match_exec(
     proof! {
         reveal(observed_families_match);
         reveal(task_families_match);
-        assert(result == observed_families_match(requested, active, metric, window));
+        assert(result == observed_families_match(*requested, *active, *metric, *window));
     }
     result
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == windows_match(memory_start, memory_end, p95_start, p95_end)))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == windows_match(*memory_start, *memory_end, *p95_start, *p95_end)))]
 fn memory_and_p95_windows_match(
-    memory_start: Observed,
-    memory_end: Observed,
-    p95_start: Observed,
-    p95_end: Observed,
+    memory_start: &Observed,
+    memory_end: &Observed,
+    p95_start: &Observed,
+    p95_end: &Observed,
 ) -> bool {
     let result =
         observed_equal_exec(p95_start, memory_start) && observed_equal_exec(p95_end, memory_end);
@@ -686,7 +686,7 @@ fn memory_and_p95_windows_match(
     proof! {
         reveal(windows_match);
         reveal(observed_equal);
-        assert(result == windows_match(memory_start, memory_end, p95_start, p95_end));
+        assert(result == windows_match(*memory_start, *memory_end, *p95_start, *p95_end));
     }
     result
 }
@@ -752,7 +752,7 @@ labels! { CheckId(&self)
 pub fn classify(check: CheckId, ev: ContainerEvidence) -> Classification {
     match (check, ev.kind) {
         (CheckId::LowRequestedMemory, ResourceKind::EcsTaskDefinition) => {
-            let result = mem_classify(ev);
+            let result = mem_classify(&ev);
             #[cfg(inventory_verus)]
             proof! {
                 assert(ev.kind == ResourceKind::EcsTaskDefinition);
@@ -771,7 +771,7 @@ pub fn classify(check: CheckId, ev: ContainerEvidence) -> Classification {
             Classification::NotEligible
         }
         (CheckId::UnscheduledReservedCapacity, ResourceKind::EcsService) => {
-            let result = res_classify(ev);
+            let result = res_classify(&ev);
             #[cfg(inventory_verus)]
             proof! {
                 assert(result == res_classification_model(ev));
@@ -794,13 +794,16 @@ pub fn classify(check: CheckId, ev: ContainerEvidence) -> Classification {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == reservation_window_complete(start, end, covered_days)))]
-fn reservation_window_complete_exec(
-    start: Observed,
-    end: Observed,
-    covered_days: Observed,
-) -> bool {
-    let result = match (start, end, covered_days) {
+struct ObservedWindow<'a> {
+    start: &'a Observed,
+    end: &'a Observed,
+    covered_days: &'a Observed,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == reservation_window_complete(*window.start, *window.end, *window.covered_days)))]
+fn reservation_window_complete_exec(window: &ObservedWindow<'_>) -> bool {
+    let result = match (*window.start, *window.end, *window.covered_days) {
         (Observed::Known(start_day), Observed::Known(end_day), Observed::Known(days)) => {
             match flux_core::checked_sub_i128(end_day, start_day) {
                 Some(duration) => flux_core::reservation_window_coverage(start_day, duration, days),
@@ -816,41 +819,56 @@ fn reservation_window_complete_exec(
     result
 }
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == reservation_windows_match_fields(schedule_start, schedule_end, schedule_covered, history_start, history_end, history_covered)))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == reservation_windows_match_fields(
+    *schedule.start, *schedule.end, *schedule.covered_days,
+    *history.start, *history.end, *history.covered_days,
+)))]
 fn reservation_windows_match_exec(
-    schedule_start: Observed,
-    schedule_end: Observed,
-    schedule_covered: Observed,
-    history_start: Observed,
-    history_end: Observed,
-    history_covered: Observed,
+    schedule: &ObservedWindow<'_>,
+    history: &ObservedWindow<'_>,
 ) -> bool {
-    let result = reservation_window_complete_exec(schedule_start, schedule_end, schedule_covered)
-        && reservation_window_complete_exec(history_start, history_end, history_covered)
-        && observed_equal_exec(schedule_start, history_start)
-        && observed_equal_exec(schedule_end, history_end);
+    let result = reservation_window_complete_exec(schedule)
+        && reservation_window_complete_exec(history)
+        && observed_equal_exec(schedule.start, history.start)
+        && observed_equal_exec(schedule.end, history.end);
     #[cfg(inventory_verus)]
     proof! {
         reveal(reservation_window_complete);
         reveal(reservation_windows_match_fields);
         assert(result == reservation_windows_match_fields(
-            schedule_start, schedule_end, schedule_covered,
-            history_start, history_end, history_covered,
+            *schedule.start, *schedule.end, *schedule.covered_days,
+            *history.start, *history.end, *history.covered_days,
         ));
     }
     result
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == complete_memory_coverage(observed, required, covered_days, start, end)))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == reservation_windows_match(*ev)))]
+fn reservation_windows_complete(ev: &ContainerEvidence) -> bool {
+    let schedule = ObservedWindow {
+        start: &ev.schedule_window_start_day,
+        end: &ev.schedule_window_end_day,
+        covered_days: &ev.schedule_window_covered_day_count,
+    };
+    let history = ObservedWindow {
+        start: &ev.task_history_start_day,
+        end: &ev.task_history_end_day,
+        covered_days: &ev.task_history_covered_day_count,
+    };
+    reservation_windows_match_exec(&schedule, &history)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == complete_memory_coverage(*observed, *required, *covered_days, *start, *end)))]
 fn observed_coverage_complete(
-    observed: Observed,
-    required: Observed,
-    covered_days: Observed,
-    start: Observed,
-    end: Observed,
+    observed: &Observed,
+    required: &Observed,
+    covered_days: &Observed,
+    start: &Observed,
+    end: &Observed,
 ) -> bool {
-    match (observed, required, covered_days, start, end) {
+    match (*observed, *required, *covered_days, *start, *end) {
         (
             Observed::Known(count),
             Observed::Known(expected),
@@ -865,9 +883,9 @@ fn observed_coverage_complete(
     }
 }
 
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == complete_memory_window(start, end)))]
-fn memory_window_interval_complete(start: Observed, end: Observed) -> bool {
-    match (start, end) {
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == complete_memory_window(*start, *end)))]
+fn memory_window_interval_complete(start: &Observed, end: &Observed) -> bool {
+    match (*start, *end) {
         (Observed::Known(start_day), Observed::Known(end_day)) => {
             flux_core::memory_interval_complete(start_day, end_day)
         }
@@ -876,8 +894,8 @@ fn memory_window_interval_complete(start: Observed, end: Observed) -> bool {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == mem_classification_model(ev)))]
-fn mem_classify(ev: ContainerEvidence) -> Classification {
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == mem_classification_model(*ev)))]
+fn mem_classify(ev: &ContainerEvidence) -> Classification {
     let requested = match ev.requested_mib {
         Observed::Known(v) => v,
         Observed::Missing => {
@@ -931,7 +949,7 @@ fn mem_classify(ev: ContainerEvidence) -> Classification {
     ) {
         return Classification::NotAssessed(NotAssessedReason::IncompleteWindow);
     }
-    classify_memory_window(&ev, requested, p95, requested_revision)
+    classify_memory_window(ev, requested, p95, requested_revision)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -963,25 +981,25 @@ fn classify_memory_window(
         return Classification::NotAssessed(NotAssessedReason::IncompleteWindow);
     }
     let interval_complete =
-        memory_window_interval_complete(ev.memory_window_start_day, ev.memory_window_end_day);
+        memory_window_interval_complete(&ev.memory_window_start_day, &ev.memory_window_end_day);
     #[cfg(inventory_verus)]
     proof! {
         reveal(complete_memory_coverage);
         reveal(complete_p95_coverage);
     }
     let memory_coverage_complete = observed_coverage_complete(
-        ev.memory_window_sample_count,
-        ev.memory_window_required_sample_count,
-        ev.memory_window_covered_day_count,
-        ev.memory_window_start_day,
-        ev.memory_window_end_day,
+        &ev.memory_window_sample_count,
+        &ev.memory_window_required_sample_count,
+        &ev.memory_window_covered_day_count,
+        &ev.memory_window_start_day,
+        &ev.memory_window_end_day,
     );
     let p95_coverage_complete = observed_coverage_complete(
-        ev.p95_sample_count,
-        ev.p95_required_sample_count,
-        ev.p95_covered_day_count,
-        ev.p95_window_start_day,
-        ev.p95_window_end_day,
+        &ev.p95_sample_count,
+        &ev.p95_required_sample_count,
+        &ev.p95_covered_day_count,
+        &ev.p95_window_start_day,
+        &ev.p95_window_end_day,
     );
     if !ev.memory_window_complete || !interval_complete {
         #[cfg(inventory_verus)]
@@ -1096,10 +1114,10 @@ fn classify_matching_windows(
     requested_revision: i128,
 ) -> Classification {
     let windows_match = memory_and_p95_windows_match(
-        ev.memory_window_start_day,
-        ev.memory_window_end_day,
-        ev.p95_window_start_day,
-        ev.p95_window_end_day,
+        &ev.memory_window_start_day,
+        &ev.memory_window_end_day,
+        &ev.p95_window_start_day,
+        &ev.p95_window_end_day,
     );
     if !windows_match {
         #[cfg(inventory_verus)]
@@ -1205,47 +1223,36 @@ fn classify_memory_savings(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == reservation_windows_match(*ev)))]
-fn reservation_windows_complete(ev: &ContainerEvidence) -> bool {
-    reservation_windows_match_exec(
-        ev.schedule_window_start_day,
-        ev.schedule_window_end_day,
-        ev.schedule_window_covered_day_count,
-        ev.task_history_start_day,
-        ev.task_history_end_day,
-        ev.task_history_covered_day_count,
-    )
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == res_classification_model(ev)))]
-fn res_classify(ev: ContainerEvidence) -> Classification {
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == res_classification_model(*ev)))]
+fn res_classify(ev: &ContainerEvidence) -> Classification {
+    use Classification::NotAssessed;
+    use NotAssessedReason as Reason;
     let units = match ev.reserved_units {
         Observed::Missing => {
-            return Classification::NotAssessed(NotAssessedReason::MissingReservedUnits);
+            return NotAssessed(Reason::MissingReservedUnits);
         }
         Observed::Partial => {
-            return Classification::NotAssessed(NotAssessedReason::IncompleteWindow);
+            return NotAssessed(Reason::IncompleteWindow);
         }
         Observed::Known(units) => units,
     };
     if !flux_core::quantity_admissible(units) {
-        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+        return NotAssessed(Reason::InvalidQuantity);
     }
     let assigned = match ev.assigned_tasks {
         Observed::Missing => {
-            return Classification::NotAssessed(NotAssessedReason::MissingAssignedTaskCount);
+            return NotAssessed(Reason::MissingAssignedTaskCount);
         }
         Observed::Partial => {
-            return Classification::NotAssessed(NotAssessedReason::IncompleteWindow);
+            return NotAssessed(Reason::IncompleteWindow);
         }
         Observed::Known(assigned) => assigned,
     };
     if !flux_core::quantity_admissible(assigned) {
-        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+        return NotAssessed(Reason::InvalidQuantity);
     }
-    if !reservation_windows_complete(&ev) {
-        return Classification::NotAssessed(NotAssessedReason::IncompleteWindow);
+    if !reservation_windows_complete(ev) {
+        return NotAssessed(Reason::IncompleteWindow);
     }
     if ev.standby {
         return Classification::Excluded {
@@ -1264,7 +1271,7 @@ fn res_classify(ev: ContainerEvidence) -> Classification {
             };
         }
         CleanupSafety::Unknown => {
-            return Classification::NotAssessed(NotAssessedReason::MissingCleanupSafety);
+            return NotAssessed(Reason::MissingCleanupSafety);
         }
         CleanupSafety::Clear => {}
     }
@@ -1272,17 +1279,17 @@ fn res_classify(ev: ContainerEvidence) -> Classification {
         return Classification::BelowThreshold { delta: assigned };
     }
     let rate = match ev.reserved_unit_rate_per_month {
-        None => return Classification::NotAssessed(NotAssessedReason::MissingUnitRate),
+        None => return NotAssessed(Reason::MissingUnitRate),
         Some(rate) => rate,
     };
     if !flux_core::rate_admissible(rate) {
-        return Classification::NotAssessed(NotAssessedReason::InvalidRate);
+        return NotAssessed(Reason::InvalidRate);
     }
     match flux_core::price_nonnegative(units, rate) {
         Some(savings) => Classification::Priced {
             monthly_savings: savings,
         },
-        None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+        None => NotAssessed(Reason::ArithmeticOverflow),
     }
 }
 

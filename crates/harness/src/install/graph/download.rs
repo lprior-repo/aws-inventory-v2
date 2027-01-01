@@ -192,18 +192,18 @@ fn require_existing(path: &Path, digest: &str) -> Result<(), HarnessError> {
 }
 
 fn curl(url: &str, output: UnixStream) -> Command {
+    const HTTPS: &str = "=https";
     #[cfg(not(test))]
-    let program = "curl";
+    let (program, allowed) = ("curl", HTTPS);
     #[cfg(test)]
     let program = super::archive::download_program("curl");
-    let allowed = "=https";
     #[cfg(test)]
     let allowed = if url.starts_with("file://") {
         "=file"
     } else if url.starts_with("http://127.0.0.1:") {
         "=http"
     } else {
-        allowed
+        HTTPS
     };
     let mut command = Command::new(program);
     command
@@ -215,7 +215,7 @@ fn curl(url: &str, output: UnixStream) -> Command {
             "--proto",
             allowed,
             "--proto-redir",
-            "=https",
+            HTTPS,
             "--silent",
             "--show-error",
             "--globoff",

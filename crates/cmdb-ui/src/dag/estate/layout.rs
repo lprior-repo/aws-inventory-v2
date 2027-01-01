@@ -209,13 +209,10 @@ impl EstateLayout {
         let mut connected = Vec::new();
         let mut alone: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
         for &start in &order {
-            if visited.get(start).copied().unwrap_or(true) {
+            if !visit(&mut visited, start) {
                 continue;
             }
             if self.degree(start) == 0 {
-                if let Some(flag) = visited.get_mut(start) {
-                    *flag = true;
-                }
                 let service = service_of.get(start).copied().unwrap_or(usize::MAX);
                 alone.entry(service).or_default().push(start);
                 continue;
@@ -251,20 +248,16 @@ impl EstateLayout {
     fn component(&self, start: usize, visited: &mut [bool]) -> (Vec<usize>, Vec<usize>) {
         let mut members = vec![start];
         let mut depth = vec![0_usize];
-        if let Some(flag) = visited.get_mut(start) {
-            *flag = true;
-        }
         let mut head = 0;
         while let Some(&node) = members.get(head) {
             let level = depth.get(head).copied().unwrap_or(0).saturating_add(1);
-            for &next in self.neighbours_of(node) {
-                if let Some(flag) = visited.get_mut(next)
-                    && !*flag
-                {
-                    *flag = true;
-                    members.push(next);
-                    depth.push(level);
-                }
+            for &next in self
+                .neighbours_of(node)
+                .iter()
+                .filter(|&&next| visit(visited, next))
+            {
+                members.push(next);
+                depth.push(level);
             }
             head = head.saturating_add(1);
         }
@@ -291,13 +284,12 @@ impl EstateLayout {
         }
         let mut links = Vec::new();
         for (local, &node) in members_iter.iter().enumerate() {
-            for &next in self.neighbours_of(node) {
-                if let Some(Some(other)) = slot.get(next).copied()
-                    && local < other
-                {
-                    links.push((local, other));
-                }
-            }
+            let neighbours = self
+                .neighbours_of(node)
+                .iter()
+                .filter_map(|&next| slot.get(next).copied().flatten())
+                .filter(|&other| local < other);
+            links.extend(neighbours.map(|other| (local, other)));
         }
         links.sort_unstable();
         let radii: Vec<f64> = members_iter
@@ -367,9 +359,7 @@ impl EstateLayout {
                 min_y = min_y.min(point[1] - radius);
                 max_x = max_x.max(point[0] + radius);
                 max_y = max_y.max(point[1] + radius);
-                if let Some(slot) = points.get_mut(node) {
-                    *slot = point;
-                }
+                store_point(&mut points, node, point);
             }
             if item.service.is_some() {
                 max_y = max_y.max(centre[1] + item.radius + f64::from(CAPTION_ROOM));
@@ -538,24 +528,20 @@ impl EstateLayout {
             return self.hit_test_linear(x, y, slop, minimum);
         };
         let mut best: Option<(usize, f32)> = None;
-        for cell_x in min_x..=max_x {
-            for cell_y in min_y..=max_y {
-                let Some(nodes) = self.hit_grid.cells.get(&(cell_x, cell_y)) else {
-                    continue;
-                };
-                for &node in nodes {
-                    let Some((point, radius)) = self.points.get(node).zip(self.radii.get(node))
-                    else {
-                        continue;
-                    };
-                    let distance = (point[0] - x).hypot(point[1] - y);
-                    let nearer = best.is_none_or(|(nearest_node, nearest)| {
-                        distance < nearest || (distance == nearest && node < nearest_node)
-                    });
-                    if distance <= radius.max(minimum) + slop && nearer {
-                        best = Some((node, distance));
-                    }
-                }
+        let nodes = (min_x..=max_x)
+            .flat_map(|cell_x| (min_y..=max_y).map(move |cell_y| (cell_x, cell_y)))
+            .filter_map(|cell| self.hit_grid.cells.get(&cell))
+            .flatten();
+        for &node in nodes {
+            let Some((point, radius)) = self.points.get(node).zip(self.radii.get(node)) else {
+                continue;
+            };
+            let distance = (point[0] - x).hypot(point[1] - y);
+            let nearer = best.is_none_or(|(nearest_node, nearest)| {
+                distance < nearest || (distance == nearest && node < nearest_node)
+            });
+            if distance <= radius.max(minimum) + slop && nearer {
+                best = Some((node, distance));
             }
         }
         best.map(|(node, _)| node)
@@ -572,6 +558,18 @@ impl EstateLayout {
             }
         }
         best.map(|(node, _)| node)
+    }
+}
+
+fn visit(visited: &mut [bool], node: usize) -> bool {
+    visited
+        .get_mut(node)
+        .is_some_and(|flag| !std::mem::replace(flag, true))
+}
+
+fn store_point(points: &mut [[f64; 2]], node: usize, point: [f64; 2]) {
+    if let Some(slot) = points.get_mut(node) {
+        *slot = point;
     }
 }
 
@@ -851,27 +849,15 @@ fn spatial_clear(
             (candidate[0] - centre[0]).hypot(candidate[1] - centre[1]) >= radius + other + PACK_GAP
         });
     };
-    for dx in -2..=2 {
-        let Some(x) = cell_x.checked_add(dx) else {
-            continue;
-        };
-        for dy in -2..=2 {
-            let Some(y) = cell_y.checked_add(dy) else {
-                continue;
-            };
-            if let Some(indices) = cells.get(&(x, y)) {
-                for &index in indices {
-                    if let Some((centre, other)) = placed.get(index)
-                        && (candidate[0] - centre[0]).hypot(candidate[1] - centre[1])
-                            < radius + other + PACK_GAP
-                    {
-                        return false;
-                    }
-                }
-            }
-        }
-    }
-    true
+    let neighbours = |cell: i32| (-2..=2).filter_map(move |offset| cell.checked_add(offset));
+    let mut nearby = neighbours(cell_x)
+        .flat_map(|x| neighbours(cell_y).map(move |y| (x, y)))
+        .filter_map(|cell| cells.get(&cell))
+        .flatten()
+        .filter_map(|&index| placed.get(index));
+    !nearby.any(|(centre, other)| {
+        (candidate[0] - centre[0]).hypot(candidate[1] - centre[1]) < radius + other + PACK_GAP
+    })
 }
 
 fn free_spot(placed: &[([f64; 2], f64)], first: f64, radius: f64) -> Option<[f64; 2]> {

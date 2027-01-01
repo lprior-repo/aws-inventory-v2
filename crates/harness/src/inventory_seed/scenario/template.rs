@@ -53,8 +53,8 @@ fn select<'a>(value: &'a Value, path: &[SeedValuePart]) -> Result<&'a Value, See
     path.iter().try_fold(value, |item_value, part| {
         let next = match (item_value, part) {
             (Value::Map(items), SeedValuePart::Field(name)) => {
-                items.iter().find_map(|(key, item_value)| {
-                    matches!(key, Key::Name(name_key) if name_key == name).then_some(item_value)
+                items.iter().find_map(|(key, field_value)| {
+                    matches!(key, Key::Name(name_key) if name_key == name).then_some(field_value)
                 })
             }
             (Value::List(items), SeedValuePart::Index(index)) => items.get(*index),

@@ -145,7 +145,12 @@ pub(super) fn identity_path(identity: &Identity, format: &str) -> Option<String>
         }
         Identity::Template(template) if format != "arn" => template_path(template),
         Identity::CorrelatedKey(fields) if format != "arn" => field_path(fields),
-        _ => None,
+        Identity::Arn(_)
+        | Identity::Key(_)
+        | Identity::Template(_)
+        | Identity::CorrelatedKey(_)
+        | Identity::Choice(IdentityChoice::Discriminated(_))
+        | Identity::MapArn { .. } => None,
     }
 }
 

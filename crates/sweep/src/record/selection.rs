@@ -200,8 +200,8 @@ fn selected_source(
     value: ValueRef<'_>,
 ) -> Result<Source<'_>, SweepError> {
     match (kind, value) {
-        (None | Some(SelectionKind::Structure), value @ ValueRef::Map(_)) => {
-            Ok(Source::Single(value))
+        (None | Some(SelectionKind::Structure), structure @ ValueRef::Map(_)) => {
+            Ok(Source::Single(structure))
         }
         (None | Some(SelectionKind::List), ValueRef::List(list)) => Ok(Source::List(list)),
         (Some(SelectionKind::Scalar), present_value)
