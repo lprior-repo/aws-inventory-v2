@@ -4,6 +4,11 @@ version = "0.0.0"
 publish = false
 edition = "2024"
 rust-version = "1.100"
+description = "Fuzz targets for AWS inventory assessments and reports"
+license = "MIT"
+repository = "https://github.com/lprior-repo/aws-inventory-v2"
+keywords = ["aws", "inventory"]
+categories = ["development-tools::testing"]
 
 [lints.rust]
 unsafe_code = "forbid"

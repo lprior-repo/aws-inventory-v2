@@ -3,6 +3,11 @@ name = "aws-inventory-fuzz"
 version = "0.0.0"
 publish = false
 edition = "2024"
+description = "Fuzz targets for AWS inventory collection and data processing"
+license = "MIT"
+repository = "https://github.com/lprior-repo/aws-inventory-v2"
+keywords = ["aws", "inventory"]
+categories = ["development-tools::testing"]
 
 [package.metadata]
 cargo-fuzz = true

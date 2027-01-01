@@ -3,6 +3,11 @@ name = "client-report-kani"
 version = "0.0.0"
 publish = false
 edition = "2024"
+description = "Kani verification harness for inventory client reports"
+license = "MIT"
+repository = "https://github.com/lprior-repo/aws-inventory-v2"
+keywords = ["aws", "inventory"]
+categories = ["development-tools::testing"]
 
 [workspace]
 resolver = "3"

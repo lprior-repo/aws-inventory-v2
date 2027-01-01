@@ -4,6 +4,10 @@ version = "0.0.0"
 publish = false
 edition = "2024"
 description = "Runs the Kani harnesses of the dependency-free cost_command modules on their own: `cargo kani` here."
+license = "MIT"
+repository = "https://github.com/lprior-repo/aws-inventory-v2"
+keywords = ["aws", "inventory"]
+categories = ["development-tools::testing"]
 
 [workspace]
 resolver = "3"

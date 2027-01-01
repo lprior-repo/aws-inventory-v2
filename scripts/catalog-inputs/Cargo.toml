@@ -4,6 +4,11 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
 publish = false
+description = "Prepare AWS service model inputs for the inventory catalog"
+license = "MIT"
+repository = "https://github.com/lprior-repo/aws-inventory-v2"
+keywords = ["aws", "inventory"]
+categories = ["command-line-utilities"]
 
 [workspace]
 

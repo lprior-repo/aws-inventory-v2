@@ -312,3 +312,56 @@ tasks:
       cache: false
       runInCI: false
       shell: false
+
+  titania-fmt:
+    command: [titania-check, run-lane, fmt]
+    options:
+      cache: false
+      runInCI: true
+  titania-compile:
+    command: [titania-check, run-lane, compile]
+    options:
+      cache: false
+      runInCI: true
+  titania-clippy:
+    command: [titania-check, run-lane, clippy]
+    options:
+      cache: false
+      runInCI: true
+  titania-ast-grep:
+    command: [titania-check, run-lane, ast-grep]
+    options:
+      cache: false
+      runInCI: true
+  titania-dylint:
+    command: [titania-check, run-lane, dylint]
+    env:
+      TITANIA_DYLINT_NIGHTLY: nightly-2026-08-21
+    options:
+      cache: false
+      runInCI: true
+  titania-panic-scan:
+    command: [titania-check, run-lane, panic-scan]
+    options:
+      cache: false
+      runInCI: true
+  titania-policy-scan:
+    command: [titania-check, run-lane, policy-scan]
+    options:
+      cache: false
+      runInCI: true
+  titania-test:
+    command: [cargo, run, --locked, -p, inventory-harness, --bin, inventory-harness, --, postgres, fixture, --, titania-check, run-lane, test]
+    options:
+      cache: false
+      runInCI: true
+  titania-deny:
+    command: [titania-check, run-lane, deny]
+    options:
+      cache: false
+      runInCI: true
+  titania-build:
+    command: [titania-check, run-lane, build]
+    options:
+      cache: false
+      runInCI: true
