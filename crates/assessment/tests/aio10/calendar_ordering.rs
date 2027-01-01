@@ -67,12 +67,12 @@ fn same_utc_day_orders_by_instant_before_source() {
             ))
             .expect("valid same-day expiry")
         });
-        let expected = expected
+        let inner_expected = expected
             .map(|(source, instant)| (source, "cert-1", 2031, time::Month::April, 5, instant));
         for _ in 0..2 {
             let calendar =
                 build_calendar_entries(&[], &[], &expiries, &[]).expect("same-day calendar");
-            assert_certificate_expiry_calendar(&calendar, &expected);
+            assert_certificate_expiry_calendar(&calendar, &inner_expected);
             expiries.reverse();
         }
     }
@@ -93,8 +93,8 @@ fn tied_certificate_expiries_have_permutation_independent_calendar_order() {
         expiry("cert-a", "same-source", "2031-04-05T12:00:00.126Z"),
         expiry("cert-m", "other-source", "2031-04-05T12:00:00.125Z"),
     ];
-    let assert_calendar = |expiries: &[certificate_expiry::CertificateExpiry]| {
-        let calendar = build_calendar_entries(&[], &[], expiries, &[])
+    let assert_calendar = |next_expiries: &[certificate_expiry::CertificateExpiry]| {
+        let calendar = build_calendar_entries(&[], &[], next_expiries, &[])
             .expect("calendar accepts tied expiries");
         assert_eq!(calendar.dated().len(), 3);
         assert!(calendar.undated().is_empty());

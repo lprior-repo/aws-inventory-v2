@@ -109,15 +109,22 @@ async fn given_a_persisted_child_page_when_a_mixed_native_continuation_is_reject
             .apply(&catalog, callable, lease, &request, roots)
             .await?;
         if let Some((operation, response)) = middle {
-            let lease = scenario.claim().await?;
-            assert_eq!(lease.scope().operation().as_str(), operation);
-            let callable = plan(&catalog, service, operation)?;
-            let (request, _) = scenario.request(callable, &lease).await?;
+            let resolved_lease = scenario.claim().await?;
+            assert_eq!(resolved_lease.scope().operation().as_str(), operation);
+            let resolved_callable = plan(&catalog, service, operation)?;
+            let (resolved_request, _) =
+                scenario.request(resolved_callable, &resolved_lease).await?;
             scenario
-                .apply(&catalog, callable, lease, &request, response)
+                .apply(
+                    &catalog,
+                    resolved_callable,
+                    resolved_lease,
+                    &resolved_request,
+                    response,
+                )
                 .await?;
         }
-        let scenario = reject_continuation(
+        let inner_scenario = reject_continuation(
             scenario,
             &catalog,
             plan(&catalog, service, child)?,
@@ -127,7 +134,7 @@ async fn given_a_persisted_child_page_when_a_mixed_native_continuation_is_reject
             valid,
         )
         .await?;
-        assert_eq!(scenario.stored(root_kind).await?.0.len(), 1);
+        assert_eq!(inner_scenario.stored(root_kind).await?.0.len(), 1);
     }
     Ok(())
 }
@@ -164,18 +171,19 @@ async fn reject_continuation<'a, 'catalog>(
             json!({(items):[row(field, valid)],(token_field):token}),
         )
         .await?;
-    let scenario = scenario.reopen(catalog).await?;
-    let lease = scenario.claim().await?;
-    let checkpoint = lease
+    let resolved_scenario = scenario.reopen(catalog).await?;
+    let resolved_lease = resolved_scenario.claim().await?;
+    let checkpoint = resolved_lease
         .token()
         .ok_or("successful first page lost its continuation")?
         .to_vec();
-    let before = boundary_snapshot(&scenario).await?;
-    let saved = scenario.stored(child_kind).await?;
+    let before = boundary_snapshot(&resolved_scenario).await?;
+    let saved = resolved_scenario.stored(child_kind).await?;
     assert_eq!(saved.0.len(), 1);
     assert_eq!(saved.1.len(), 1);
-    let (request, wire) = scenario.request(callable, &lease).await?;
-    assert_boundary_cursor(&wire, token_field, &token)?;
+    let (resolved_request, resolved_wire) =
+        resolved_scenario.request(callable, &resolved_lease).await?;
+    assert_boundary_cursor(&resolved_wire, token_field, &token)?;
     let fresh = match field {
         "botAliasId" => "ALIAS00002",
         "botVersion" => "2",
@@ -185,8 +193,14 @@ async fn reject_continuation<'a, 'catalog>(
     };
     let response =
         json!({(items):[row(field, fresh),row(field, "")],(token_field):"must-not-commit"});
-    let error = scenario
-        .apply(catalog, callable, lease.clone(), &request, response)
+    let error = resolved_scenario
+        .apply(
+            catalog,
+            callable,
+            resolved_lease.clone(),
+            &resolved_request,
+            response,
+        )
         .await
         .err()
         .ok_or("empty correlated continuation was committed")?;
@@ -196,19 +210,22 @@ async fn reject_continuation<'a, 'catalog>(
             .contains("modeled identity text operand is empty"),
         "{error}"
     );
-    let scenario = scenario.reopen(catalog).await?;
-    assert_eq!(boundary_snapshot(&scenario).await?, before);
-    assert_eq!(scenario.stored(child_kind).await?, saved);
-    scenario.store.release_lease(lease).await?;
-    let retry = scenario.claim().await?;
+    let resolved_scenario_2 = resolved_scenario.reopen(catalog).await?;
+    assert_eq!(boundary_snapshot(&resolved_scenario_2).await?, before);
+    assert_eq!(resolved_scenario_2.stored(child_kind).await?, saved);
+    resolved_scenario_2
+        .store
+        .release_lease(resolved_lease)
+        .await?;
+    let retry = resolved_scenario_2.claim().await?;
     assert_eq!(
         retry.scope().operation().as_str(),
         callable.operation_name()
     );
     assert_eq!(retry.token(), Some(checkpoint.as_slice()));
-    let (_, wire) = scenario.request(callable, &retry).await?;
-    assert_boundary_cursor(&wire, token_field, &token)?;
-    Ok(scenario)
+    let (_, resolved_wire) = resolved_scenario_2.request(callable, &retry).await?;
+    assert_boundary_cursor(&resolved_wire, token_field, &token)?;
+    Ok(resolved_scenario_2)
 }
 
 fn assert_boundary_cursor(

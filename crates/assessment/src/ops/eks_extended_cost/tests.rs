@@ -261,13 +261,13 @@ fn rejects_inexact_hours_and_checked_cost_overflow() -> Result<(), Box<dyn Error
         .value()
         .checked_add(1)
         .ok_or("timestamp overflow")?;
-    let one_millisecond = EpochMillis::new(one_millisecond)?;
+    let resolved_one_millisecond = EpochMillis::new(one_millisecond)?;
     let inexact = evidence(
         &region,
         &scope,
         &cluster,
         epoch("2026-12-15")?,
-        one_millisecond,
+        resolved_one_millisecond,
         exposure("2026-12-14", "2026-12-17")?,
         PriceInstant::parse("2026-12-15")?,
     )?;

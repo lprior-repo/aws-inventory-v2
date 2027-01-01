@@ -498,12 +498,12 @@ fn consumer_deduplicates_and_rejects_conflicts() -> Result<(), Box<dyn Error>> {
             Observed::Known(2),
         ),
     );
-    let mut log = FindingLog::new();
+    let mut next_log = FindingLog::new();
     assert!(matches!(
-        publish(&mut log, &[first, conflicting]),
+        publish(&mut next_log, &[first, conflicting]),
         Err(PublishError::ConflictingDuplicate)
     ));
-    assert!(log.is_empty());
+    assert!(next_log.is_empty());
     Ok(())
 }
 
@@ -536,13 +536,13 @@ fn non_findings_and_bad_sources_do_not_write_findings() -> Result<(), Box<dyn Er
         ),
     );
     bad_source.evidence_source = b"s3:ListObjectsV2";
-    let mut log = FindingLog::new();
-    let publication = publish(&mut log, std::slice::from_ref(&bad_source))?;
+    let mut next_log = FindingLog::new();
+    let resolved_publication = publish(&mut next_log, std::slice::from_ref(&bad_source))?;
     assert_eq!(
-        publication.rows[0].disposition,
+        resolved_publication.rows[0].disposition,
         Disposition::NotAssessed(NotAssessedReason::EvidenceSourceMismatch)
     );
-    drop(publication);
-    assert!(log.is_empty());
+    drop(resolved_publication);
+    assert!(next_log.is_empty());
     Ok(())
 }

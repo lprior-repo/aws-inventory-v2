@@ -584,42 +584,42 @@ fn calculate_drift<'a>(
             DriftUnavailable::CurrentPeriodIncomplete,
         ));
     }
-    let (previous, previous_period, previous_coverage) =
+    let (inner_previous, inner_previous_period, inner_previous_coverage) =
         match previous_baseline(previous, previous_period, previous_coverage) {
             Ok(baseline) => baseline,
             Err(reason) => return Ok(Drift::Unavailable(reason)),
         };
     if matches!(
-        previous_coverage,
+        inner_previous_coverage,
         PeriodCoverage::Missing | PeriodCoverage::Unobserved
     ) {
         return Ok(Drift::Unavailable(DriftUnavailable::PreviousPeriodGap));
     }
-    if previous_coverage == PeriodCoverage::Partial {
+    if inner_previous_coverage == PeriodCoverage::Partial {
         return Ok(Drift::Unavailable(
             DriftUnavailable::PreviousPeriodIncomplete,
         ));
     }
     if !decision::drift_allowed(
         current_coverage == PeriodCoverage::Complete,
-        previous_coverage == PeriodCoverage::Complete,
+        inner_previous_coverage == PeriodCoverage::Complete,
     ) {
         return Ok(Drift::Unavailable(
             DriftUnavailable::PreviousPeriodIncomplete,
         ));
     }
-    if !periods_are_adjacent(previous_period, period) {
+    if !periods_are_adjacent(inner_previous_period, period) {
         return Ok(Drift::Unavailable(DriftUnavailable::NonAdjacentPeriods));
     }
-    let Some(delta) = decision::checked_sub_units(current.scaled_units(), previous) else {
+    let Some(delta) = decision::checked_sub_units(current.scaled_units(), inner_previous) else {
         return Ok(Drift::Unavailable(DriftUnavailable::Overflow));
     };
-    let relative = if previous == 0 {
+    let relative = if inner_previous == 0 {
         RelativeDrift::ZeroBaseline
     } else {
         RelativeDrift::Exact(ExactRatio {
             numerator: delta,
-            denominator: previous.unsigned_abs(),
+            denominator: inner_previous.unsigned_abs(),
         })
     };
     Ok(Drift::Observed {
@@ -633,7 +633,7 @@ const fn previous_baseline<'a>(
     period: Option<BillingPeriod<'a>>,
     coverage: Option<PeriodCoverage>,
 ) -> Result<(i128, BillingPeriod<'a>, PeriodCoverage), DriftUnavailable> {
-    let Some(amount) = amount else {
+    let Some(present_amount) = amount else {
         let reason = match coverage {
             Some(PeriodCoverage::Missing | PeriodCoverage::Unobserved) => {
                 DriftUnavailable::PreviousPeriodGap
@@ -643,11 +643,13 @@ const fn previous_baseline<'a>(
         };
         return Err(reason);
     };
-    let Some(period) = period else {
+    let Some(present_period) = period else {
         return Err(DriftUnavailable::NoBaseline);
     };
     match coverage {
-        Some(PeriodCoverage::Complete) => Ok((amount, period, PeriodCoverage::Complete)),
+        Some(PeriodCoverage::Complete) => {
+            Ok((present_amount, present_period, PeriodCoverage::Complete))
+        }
         Some(PeriodCoverage::Missing | PeriodCoverage::Unobserved) => {
             Err(DriftUnavailable::PreviousPeriodGap)
         }

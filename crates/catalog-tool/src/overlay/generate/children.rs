@@ -79,7 +79,7 @@ fn pass(
             let result = child_entry(model, operation, scope, vocabulary, deny, parents);
             let callable = result.is_ok();
             *entry = match result {
-                Ok(entry) => entry,
+                Ok(resolved_entry) => resolved_entry,
                 Err(reason) => deferred(reason),
             };
             Ok(changed || callable)
@@ -96,7 +96,7 @@ fn child_entry(
 ) -> super::Derived {
     scope.map_or_else(
         || Err("endpoint: not resolved".to_owned()),
-        |scope| expand::derive(model, operation, scope, vocabulary, deny, parents),
+        |item_scope| expand::derive(model, operation, item_scope, vocabulary, deny, parents),
     )
 }
 

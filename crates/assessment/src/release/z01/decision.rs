@@ -160,9 +160,11 @@ pub(crate) fn kind_delta(
             KindDelta::LimitReached
         }
         (Some(_), Some(_)) if !proven => KindDelta::Unproven,
-        (Some(base), Some(head)) => match count_delta(effective(base), effective(head))? {
-            0 => KindDelta::Unchanged,
-            change => KindDelta::Changed(change),
-        },
+        (Some(present_base), Some(present_head)) => {
+            match count_delta(effective(present_base), effective(present_head))? {
+                0 => KindDelta::Unchanged,
+                change => KindDelta::Changed(change),
+            }
+        }
     })
 }

@@ -129,11 +129,11 @@ async fn execute_cli(server: &Server, work: &Path) -> Result {
         tokio::join!(command.output(), server.serve(&replies))
     })
     .await?;
-    let output = output?;
+    let resolved_output = output?;
     assert!(
-        output.status.success(),
+        resolved_output.status.success(),
         "{}",
-        String::from_utf8_lossy(&output.stderr)
+        String::from_utf8_lossy(&resolved_output.stderr)
     );
     assert_eq!(requests?.len(), 4);
     Ok(())

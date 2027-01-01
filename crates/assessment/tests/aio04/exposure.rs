@@ -341,8 +341,8 @@ fn comparison_and_input_limits_are_inclusive_for_unequal_dimensions()
 -> Result<(), Box<dyn std::error::Error>> {
     let runtime = RuntimeId::parse("python3.13")?;
     let function = key("bounded-handler");
-    let function = function_use(&function, "bounded-handler", &runtime);
-    let functions = vec![function; 4097];
+    let inner_function = function_use(&function, "bounded-handler", &runtime);
+    let functions = vec![inner_function; 4097];
     let future_milestone = milestone(
         "python3.13",
         MilestoneKind::Deprecation,

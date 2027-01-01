@@ -68,9 +68,11 @@ impl HostMemory {
         let host = readings.meminfo.and_then(mem_available_bytes);
         let cgroup = cgroup_room(readings.cgroup_max, readings.cgroup_current);
         match (host, cgroup) {
-            (Some(host), Some(cgroup)) if cgroup < host => headroom(cgroup, MemorySource::Cgroup),
-            (Some(host), _) => headroom(host, MemorySource::MemAvailable),
-            (None, Some(cgroup)) => headroom(cgroup, MemorySource::Cgroup),
+            (Some(present_host), Some(present_cgroup)) if present_cgroup < present_host => {
+                headroom(present_cgroup, MemorySource::Cgroup)
+            }
+            (Some(present_host), _) => headroom(present_host, MemorySource::MemAvailable),
+            (None, Some(present_cgroup)) => headroom(present_cgroup, MemorySource::Cgroup),
             (None, None) => Self {
                 bytes: FALLBACK_PAGE_MEMORY,
                 source: MemorySource::Fallback,
@@ -120,13 +122,13 @@ fn cgroup_v2_path(cgroup: &str) -> Option<&str> {
 }
 
 fn cgroup_room(max: Option<&str>, current: Option<&str>) -> Option<u64> {
-    let max = max?.trim().parse::<u64>().ok()?;
+    let parsed_max = max?.trim().parse::<u64>().ok()?;
     let room = match current {
-        Some(current) => current
+        Some(present_current) => present_current
             .trim()
             .parse::<u64>()
-            .map_or(max, |used| max.saturating_sub(used)),
-        None => max,
+            .map_or(parsed_max, |used| parsed_max.saturating_sub(used)),
+        None => parsed_max,
     };
     Some(room)
 }

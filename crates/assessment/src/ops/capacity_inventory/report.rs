@@ -162,7 +162,7 @@ fn increment_scope_count(
     unit: Option<CapacityUnit>,
     resources: bool,
 ) -> Result<(), CapacityReportError> {
-    let Some(unit) = unit else {
+    let Some(present_unit) = unit else {
         let sought = (account, region);
         let start = rows.partition_point(|row| (row.account, row.region) < sought);
         for row in rows
@@ -174,7 +174,7 @@ fn increment_scope_count(
         }
         return Ok(());
     };
-    let sought = (account, region, unit);
+    let sought = (account, region, present_unit);
     let start = rows.partition_point(|row| (row.account, row.region, row.unit) < sought);
     for row in rows
         .iter_mut()

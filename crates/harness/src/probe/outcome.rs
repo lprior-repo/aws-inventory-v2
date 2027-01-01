@@ -9,9 +9,9 @@ pub(super) fn child(plan: &CallablePlan<'_>, result: ChildProbeOutcome) -> Outco
         ChildProbeOutcome::Called { items, errors } => sampled(plan, items, &errors),
         ChildProbeOutcome::NoParentItems => skip("no parent items", None),
         ChildProbeOutcome::Unbound(error) => {
-            let detail = error.and_then(|error| {
+            let detail = error.and_then(|inner_error| {
                 let mut detail = Detail(String::new());
-                detail.write_str(&error).ok().map(|()| detail.0)
+                detail.write_str(&inner_error).ok().map(|()| detail.0)
             });
             skip(
                 "no sampled parent item satisfies all bindings and row eligibility",
@@ -59,9 +59,9 @@ pub(super) fn failed(plan: &CallablePlan<'_>, error: &SweepError) -> Outcome {
                 detail,
             },
         },
-        Err(error) => Outcome::Failed {
+        Err(failed_error) => Outcome::Failed {
             class: "format",
-            detail: error.to_string(),
+            detail: failed_error.to_string(),
         },
     }
 }
@@ -139,7 +139,7 @@ struct Detail(String);
 impl Write for Detail {
     fn write_str(&mut self, value: &str) -> fmt::Result {
         for character in value.chars() {
-            let character = if character.is_control() || character.is_whitespace() {
+            let inner_character = if character.is_control() || character.is_whitespace() {
                 ' '
             } else {
                 character
@@ -147,12 +147,12 @@ impl Write for Detail {
             if self
                 .0
                 .len()
-                .checked_add(character.len_utf8())
+                .checked_add(inner_character.len_utf8())
                 .is_none_or(|length| length > 1024)
             {
                 break;
             }
-            self.0.push(character);
+            self.0.push(inner_character);
         }
         Ok(())
     }

@@ -720,14 +720,14 @@ fn qs_modeled_deferrals_match_legacy_bytes_without_changing_decisions() -> TestR
     }
     let mut digest = Sha256::new();
     let mut count = 0;
-    for (service, recipes) in recipes {
+    for (service, current_recipes) in recipes {
         let value = values.get(service).ok_or("missing pinned model")?;
         let original = originals
             .iter()
             .find(|policy| policy.service() == service)
             .ok_or("missing reviewed policy")?;
         let mut policy = original.clone();
-        for (names, format) in &recipes {
+        for (names, format) in &current_recipes {
             add_diagnostics(&mut policy, value, names, *format)?;
         }
         assert_eq!(policy.operations().len(), original.operations().len());
@@ -735,7 +735,7 @@ fn qs_modeled_deferrals_match_legacy_bytes_without_changing_decisions() -> TestR
         for (name, old) in original.operations() {
             let entry = policy.operations().get(name).ok_or("missing operation")?;
             let mut expected = old.clone();
-            if recipes
+            if current_recipes
                 .iter()
                 .any(|(names, _)| names.binary_search(&name.as_str()).is_ok())
             {
@@ -751,7 +751,10 @@ fn qs_modeled_deferrals_match_legacy_bytes_without_changing_decisions() -> TestR
         }
         assert_eq!(
             count - before,
-            recipes.iter().map(|(names, _)| names.len()).sum::<usize>()
+            current_recipes
+                .iter()
+                .map(|(names, _)| names.len())
+                .sum::<usize>()
         );
     }
     assert_eq!(count, 846);

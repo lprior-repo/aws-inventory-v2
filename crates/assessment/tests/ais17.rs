@@ -177,13 +177,13 @@ fn tag_observation(
     coverage: TagCoverage,
     tags: &[(&str, &str)],
 ) -> TestResult<TagObservation> {
-    let tags = tags
+    let inner_tags = tags
         .iter()
         .map(|&(key, value)| Tag::new(key, value))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(match source {
-        TagSource::Inline => TagObservation::new(resource, coverage, tags)?,
-        TagSource::Dedicated => TagObservation::dedicated(resource, coverage, tags)?,
+        TagSource::Inline => TagObservation::new(resource, coverage, inner_tags)?,
+        TagSource::Dedicated => TagObservation::dedicated(resource, coverage, inner_tags)?,
     })
 }
 
@@ -529,7 +529,7 @@ fn reconcile_local_tags(
         .map_err(|_| TagReconcileError::InvalidHistory)?;
     let listing_snapshot =
         read_snapshot(&listing_file).map_err(|_| TagReconcileError::InvalidHistory)?;
-    let listing =
+    let next_listing =
         sweep_history(&listing_snapshot).map_err(|_| TagReconcileError::InvalidHistory)?;
     let dedicated_file = dedicated
         .map(|history| snapshot_file_from_history(history, "sweep-current"))
@@ -540,12 +540,12 @@ fn reconcile_local_tags(
         .map(read_snapshot)
         .transpose()
         .map_err(|_| TagReconcileError::InvalidHistory)?;
-    let dedicated = dedicated_snapshot
+    let next_dedicated = dedicated_snapshot
         .as_ref()
         .map(sweep_history)
         .transpose()
         .map_err(|_| TagReconcileError::InvalidHistory)?;
-    listing_snapshot.reconcile_tag_histories(&listing, dedicated.as_ref())
+    listing_snapshot.reconcile_tag_histories(&next_listing, next_dedicated.as_ref())
 }
 
 fn reconcile_snapshot_pair(
@@ -568,10 +568,11 @@ fn reconcile_snapshot_pair_in_sweeps(
     let snapshot = read_snapshot(&listing_file).map_err(|_| TagReconcileError::InvalidHistory)?;
     let dedicated_snapshot =
         read_snapshot(&dedicated_file).map_err(|_| TagReconcileError::InvalidHistory)?;
-    let listing = sweep_history(&snapshot).map_err(|_| TagReconcileError::InvalidHistory)?;
-    let dedicated =
+    let resolved_listing =
+        sweep_history(&snapshot).map_err(|_| TagReconcileError::InvalidHistory)?;
+    let next_dedicated =
         sweep_history(&dedicated_snapshot).map_err(|_| TagReconcileError::InvalidHistory)?;
-    snapshot.reconcile_tag_histories(&listing, Some(&dedicated))
+    snapshot.reconcile_tag_histories(&resolved_listing, Some(&next_dedicated))
 }
 fn read_snapshot<'a>(file: &'a [u8]) -> Result<Snapshot<'a>, SnapshotError> {
     let digest = [0x41; 32];
@@ -623,7 +624,7 @@ fn assert_denied(
     assert_observation_identity(observation, expected_resource, source);
     assert_eq!(observation.coverage(), coverage);
     match expected {
-        Some(expected) => assert_tags(observation, expected),
+        Some(present_expected) => assert_tags(observation, present_expected),
         None => {
             assert!(observation.tags().is_empty());
             Ok(())
@@ -716,9 +717,9 @@ fn snapshot_public_boundary_rejects_same_time_foreign_sweep_evidence() -> TestRe
     let older_file = snapshot_file_from_history(&dedicated, "snapshot-older")?;
     let current = read_snapshot(&current_file)?;
     let older = read_snapshot(&older_file)?;
-    let listing = sweep_history(&current)?;
-    let dedicated = sweep_history(&older)?;
-    let result = current.reconcile_tag_histories(&listing, Some(&dedicated))?;
+    let resolved_listing = sweep_history(&current)?;
+    let resolved_dedicated = sweep_history(&older)?;
+    let result = current.reconcile_tag_histories(&resolved_listing, Some(&resolved_dedicated))?;
     assert_published(
         &result,
         &resource,

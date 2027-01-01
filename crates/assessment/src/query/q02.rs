@@ -383,7 +383,7 @@ pub fn query<'a>(
     } else {
         None
     };
-    let coverage = if page_cap_truncated
+    let inner_coverage = if page_cap_truncated
         || !unknown_kinds.is_empty()
         || scan_coverage == q01::ScopeCoverageState::Partial
     {
@@ -397,7 +397,7 @@ pub fn query<'a>(
         rows,
         unknown_kinds,
         next,
-        coverage,
+        coverage: inner_coverage,
         mapping_version: MAPPING_VERSION,
     })
 }
@@ -600,7 +600,7 @@ fn validate_identity(identity: q01::ResourceIdentity<'_>) -> Result<(), Projecti
 fn map_relation_error(error: RelationError) -> ProjectionError {
     match error {
         RelationError::Cancelled => ProjectionError::Cancelled,
-        RelationError::Query(error) => ProjectionError::Query(error),
+        RelationError::Query(query_error) => ProjectionError::Query(query_error),
     }
 }
 
@@ -640,7 +640,7 @@ fn project_record<'a>(
     for mapped in mapping {
         let mut value = project_path(root, mapped)?;
         if mapped.view_name == "id" {
-            if value.is_some_and(|value| value != ProjectedValue::Text(identity_id)) {
+            if value.is_some_and(|item_value| item_value != ProjectedValue::Text(identity_id)) {
                 return Err(ProjectionError::KindMismatch);
             }
             value = Some(ProjectedValue::Text(identity_id));
@@ -675,18 +675,20 @@ fn projected_field<'a>(
         }
         _ => None,
     };
-    let state = if state.present {
+    let inner_state = if state.present {
         FieldState::Present
     } else {
         FieldState::Absent
     };
-    let value = match (field_type, value) {
-        (FieldType::Text, Some(ProjectedValue::Text(value))) => FieldValue::Text(Some(value)),
-        (FieldType::Integer, Some(ProjectedValue::Integer(value))) => {
-            FieldValue::Integer(Some(value))
+    let inner_value = match (field_type, value) {
+        (FieldType::Text, Some(ProjectedValue::Text(text_value))) => {
+            FieldValue::Text(Some(text_value))
         }
-        (FieldType::Boolean, Some(ProjectedValue::Boolean(value))) => {
-            FieldValue::Boolean(Some(value))
+        (FieldType::Integer, Some(ProjectedValue::Integer(integer_value))) => {
+            FieldValue::Integer(Some(integer_value))
+        }
+        (FieldType::Boolean, Some(ProjectedValue::Boolean(boolean_value))) => {
+            FieldValue::Boolean(Some(boolean_value))
         }
         (FieldType::Timestamp, Some(ProjectedValue::Timestamp(seconds, nanos))) => {
             FieldValue::Timestamp(Some((seconds, nanos)))
@@ -697,13 +699,19 @@ fn projected_field<'a>(
         (FieldType::Timestamp, None) => FieldValue::Timestamp(None),
         _ => return Err(ProjectionError::MalformedRecord),
     };
-    if let Some(numeric) = numeric
-        && (!decision::presence_matches_value(state == FieldState::Present, numeric.value_present)
-            || (numeric.is_zero && !numeric.value_present))
+    if let Some(present_numeric) = numeric
+        && (!decision::presence_matches_value(
+            inner_state == FieldState::Present,
+            present_numeric.value_present,
+        ) || (present_numeric.is_zero && !present_numeric.value_present))
     {
         return Err(ProjectionError::MalformedRecord);
     }
-    Ok(ProjectedField { name, value, state })
+    Ok(ProjectedField {
+        name,
+        value: inner_value,
+        state: inner_state,
+    })
 }
 
 fn project_path<'a>(
@@ -738,16 +746,22 @@ fn project_path<'a>(
     if !resolution.projected {
         return Ok(None);
     }
-    let value = value.ok_or(ProjectionError::MalformedRecord)?;
-    match (field.field_type, value) {
-        (FieldType::Text, ValueRef::Text(value)) if value.len() <= MAX_PROJECTED_STRING_BYTES => {
-            Ok(Some(ProjectedValue::Text(value)))
+    let resolved_value = value.ok_or(ProjectionError::MalformedRecord)?;
+    match (field.field_type, resolved_value) {
+        (FieldType::Text, ValueRef::Text(text_value))
+            if text_value.len() <= MAX_PROJECTED_STRING_BYTES =>
+        {
+            Ok(Some(ProjectedValue::Text(text_value)))
         }
-        (FieldType::Integer, ValueRef::Int(value)) => Ok(Some(ProjectedValue::Integer(value))),
-        (FieldType::Boolean, ValueRef::Bool(value)) => Ok(Some(ProjectedValue::Boolean(value))),
-        (FieldType::Timestamp, ValueRef::Time(value)) => Ok(Some(ProjectedValue::Timestamp(
-            value.seconds(),
-            value.nanoseconds(),
+        (FieldType::Integer, ValueRef::Int(int_value)) => {
+            Ok(Some(ProjectedValue::Integer(int_value)))
+        }
+        (FieldType::Boolean, ValueRef::Bool(bool_value)) => {
+            Ok(Some(ProjectedValue::Boolean(bool_value)))
+        }
+        (FieldType::Timestamp, ValueRef::Time(time_value)) => Ok(Some(ProjectedValue::Timestamp(
+            time_value.seconds(),
+            time_value.nanoseconds(),
         ))),
         _ => Err(ProjectionError::MalformedRecord),
     }
@@ -792,7 +806,7 @@ fn source_path_segment(
 fn copy_source_path(path: &[SourcePathSegment]) -> Result<Vec<SourcePathSegment>, ProjectionError> {
     let mut owned = crate::try_vec_exact(path.len(), ProjectionError::Allocation)?;
     for segment in path {
-        let segment = match segment {
+        let inner_segment = match segment {
             SourcePathSegment::Field(id) => SourcePathSegment::Field(*id),
             SourcePathSegment::Name(name) => {
                 let mut copy = String::new();
@@ -802,7 +816,7 @@ fn copy_source_path(path: &[SourcePathSegment]) -> Result<Vec<SourcePathSegment>
                 SourcePathSegment::Name(copy)
             }
         };
-        owned.push(segment);
+        owned.push(inner_segment);
     }
     Ok(owned)
 }
@@ -838,7 +852,7 @@ fn collect_unknown_fields(
                     .iter()
                     .take(path.len())
                     .zip(path.iter())
-                    .all(|(source, segment)| matches!(segment, SourcePathSegment::Field(id) if source.id == *id))
+                    .all(|(source, item_segment)| matches!(item_segment, SourcePathSegment::Field(field_id_2) if source.id == *field_id_2))
         });
         if mapped_prefix {
             if let ValueRef::Map(nested) = value {
@@ -850,10 +864,10 @@ fn collect_unknown_fields(
                 )?;
             }
         } else {
-            let source_matches_schema = id.is_some_and(|id| {
+            let source_matches_schema = id.is_some_and(|inner_id| {
                 mapping
                     .iter()
-                    .any(|field| field.source_path.iter().any(|source| source.id == id))
+                    .any(|field| field.source_path.iter().any(|source| source.id == inner_id))
             });
             if !decision::source_is_additive(source_matches_schema) {
                 return Err(ProjectionError::KindMismatch);
@@ -865,8 +879,8 @@ fn collect_unknown_fields(
             unknown
                 .try_reserve(1)
                 .map_err(|_| ProjectionError::Allocation)?;
-            let catalog_known = decision::unmapped_source_decision(id.is_some_and(|id| {
-                FieldId::new(id).is_ok_and(|field| catalog.field_name(field).is_ok())
+            let catalog_known = decision::unmapped_source_decision(id.is_some_and(|inner_id| {
+                FieldId::new(inner_id).is_ok_and(|field| catalog.field_name(field).is_ok())
             }));
             unknown.push(UnknownSourceField {
                 path: owned_path,

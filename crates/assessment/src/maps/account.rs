@@ -126,12 +126,12 @@ pub fn project_account_snapshot<'a>(
     graph: &SnapshotEvidence<'a>,
     scopes: &'a [(ScopeKey, ScopeOutcome)],
 ) -> Result<AccountSnapshot<'a>, AccountError> {
-    let outcome = checked_outcome(account, outcome)?;
-    let graph = CanonicalGraph::from_snapshot(graph)?;
+    let resolved_outcome = checked_outcome(account, outcome)?;
+    let resolved_graph = CanonicalGraph::from_snapshot(graph)?;
     let evidence = AccountEvidence {
         account,
-        outcome: Some(outcome),
-        graph: &graph,
+        outcome: Some(resolved_outcome),
+        graph: &resolved_graph,
         scopes,
     };
     project_account(&evidence)
@@ -141,11 +141,11 @@ fn checked_outcome<'a>(
     account: &'a AccountId,
     outcome: Option<AccountOutcome<'a>>,
 ) -> Result<AccountOutcome<'a>, AccountError> {
-    let outcome = outcome.ok_or(AccountError::AccountAbsent)?;
-    if outcome.account != account {
+    let resolved_outcome = outcome.ok_or(AccountError::AccountAbsent)?;
+    if resolved_outcome.account != account {
         return Err(AccountError::OutcomeAccountMismatch);
     }
-    Ok(outcome)
+    Ok(resolved_outcome)
 }
 
 pub fn project_account<'a, 'graph>(

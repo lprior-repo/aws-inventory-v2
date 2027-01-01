@@ -95,8 +95,11 @@ impl<'a> MapRef<'a> {
     {
         let mut decoder = Decoder::new(self.bytes);
         let count = readers::definite(decoder.map()?, 0)?;
-        Ok(iter::entries(decoder, count, |decoder| {
-            Ok((readers::read_key(decoder)?, readers::read_value(decoder)?))
+        Ok(iter::entries(decoder, count, |item_decoder| {
+            Ok((
+                readers::read_key(item_decoder)?,
+                readers::read_value(item_decoder)?,
+            ))
         }))
     }
 

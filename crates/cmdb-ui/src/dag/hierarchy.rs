@@ -194,7 +194,7 @@ fn kind_groups<'a>(
             let node = chunk.first().ok_or(LayoutError::Capacity)?;
             let first_child = count32(groups.len())?;
             let (columns, rows) = pack::grid(chunk.len())?;
-            chunk.iter().enumerate().try_for_each(|(i, node)| {
+            chunk.iter().enumerate().try_for_each(|(i, item_node)| {
                 let [x, y] = pack::cell(i, columns)?;
                 groups.push(Group {
                     level: 4,
@@ -202,7 +202,7 @@ fn kind_groups<'a>(
                     first_child: 0,
                     child_count: 0,
                     node_count: 1,
-                    label: node.index,
+                    label: item_node.index,
                 });
                 Ok::<(), LayoutError>(())
             })?;
@@ -250,8 +250,8 @@ fn parent_groups<'a>(
                 Parent::Region => u32::from(first.key.region),
                 Parent::Account => u32::from(first.key.account),
             };
-            let node_count = chunk.iter().try_fold(0_u32, |count, entry| {
-                count
+            let node_count = chunk.iter().try_fold(0_u32, |count_iter, entry| {
+                count_iter
                     .checked_add(entry.group.node_count)
                     .ok_or(LayoutError::Capacity)
             })?;

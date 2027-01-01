@@ -116,10 +116,10 @@ impl<'a, 'c> Scenario<'a, 'c> {
             last_request,
         } = self;
         store.close().await;
-        let store = crate::test_store::open(&database).await?;
+        let resolved_store = crate::test_store::open(&database).await?;
         Ok(Self {
             database,
-            store,
+            store: resolved_store,
             sweep,
             account,
             home,

@@ -415,17 +415,17 @@ fn s05_candidate_and_index_bounds_reject_then_recover() -> TestResult {
         bounded_index.reference_state(source),
         ReferenceState::Unresolved
     );
-    let complete_scope_outcomes = [ScopeOutcome::Complete];
-    let complete_scope = ScopeEvidence::new(
+    let next_complete_scope_outcomes = [ScopeOutcome::Complete];
+    let next_complete_scope = ScopeEvidence::new(
         source,
         1,
-        &complete_scope_outcomes,
+        &next_complete_scope_outcomes,
         outcomes.first().ok_or("missing unresolved outcome")?,
     )?;
-    assert_eq!(complete_scope.state(), ScopeState::Incomplete);
+    assert_eq!(next_complete_scope.state(), ScopeState::Incomplete);
     let scoped_index = EdgeIndex::build_with_scope_evidence(
         &outcomes[..MAX_SECTION_ENTRIES],
-        std::slice::from_ref(&complete_scope),
+        std::slice::from_ref(&next_complete_scope),
     )?;
     assert_eq!(
         scoped_index.neighborhood(source).decision(),

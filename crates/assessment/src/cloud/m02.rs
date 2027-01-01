@@ -164,14 +164,14 @@ pub fn plan_azure(
     pages: &[AzurePage],
     max_pages: NonZeroU16,
 ) -> AzureCoverage {
-    let max_pages = bounded_page_budget(max_pages.get());
+    let inner_max_pages = bounded_page_budget(max_pages.get());
     let mut selection = selected_scopes(selected);
     let mut scopes = selection
         .values()
-        .map(|selected| {
+        .map(|item_selected| {
             (
-                selected.key.clone(),
-                if selected.valid {
+                item_selected.key.clone(),
+                if item_selected.valid {
                     ScopeOutcome::Unobserved
                 } else {
                     ScopeOutcome::Failed
@@ -184,7 +184,7 @@ pub fn plan_azure(
     let mut keys = BTreeSet::new();
     {
         let mut processing = PageProcessing {
-            max_pages,
+            max_pages: inner_max_pages,
             scopes: &mut scopes,
             errors: &mut errors,
             keys: &mut keys,
@@ -319,15 +319,15 @@ fn admit_and_commit_page(
 ) {
     let rows_valid = page_keys.is_ok();
     let admission = page_admission(page, selected, processing.max_pages, rows_valid);
-    let page_keys = match (admission, page_keys) {
-        (decision::PageAdmission::Accept, Ok(page_keys)) => page_keys,
+    let inner_page_keys = match (admission, page_keys) {
+        (decision::PageAdmission::Accept, Ok(resolved_page_keys)) => resolved_page_keys,
         (decision::PageAdmission::RejectRows, Err(error)) => {
             fail_scope(selected, processing, error);
             return;
         }
         _ => return,
     };
-    commit_page(page, selected, page_keys, processing);
+    commit_page(page, selected, inner_page_keys, processing);
 }
 
 fn page_admission(
@@ -374,7 +374,7 @@ fn commit_page(
         page.skip_token.is_none(),
         processing.max_pages,
     );
-    let Some(progress) = progress else {
+    let Some(present_progress) = progress else {
         fail_scope(selected, processing, CloudKeyError::RowShape);
         return;
     };
@@ -384,7 +384,7 @@ fn commit_page(
         }
     }
     selected.accepted_pages = accepted_pages;
-    match progress {
+    match present_progress {
         decision::PageProgress::Complete => {
             selected.progress = Progress::Complete;
             processing
@@ -764,8 +764,8 @@ fn accept_response_status(
         decision::ResponseAdmission::Status => Some(AzureAdapterError::HttpStatus),
         decision::ResponseAdmission::TooLarge => Some(AzureAdapterError::ResponseTooLarge),
     };
-    if let Some(error) = error {
-        record_adapter_failure(run, subscription, index, error);
+    if let Some(present_error) = error {
+        record_adapter_failure(run, subscription, index, present_error);
         false
     } else {
         true

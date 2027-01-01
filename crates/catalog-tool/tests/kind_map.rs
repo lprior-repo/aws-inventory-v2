@@ -127,13 +127,16 @@ fn completed_cfn_denominator_changes_fingerprint_but_source_order_does_not() -> 
         br#"{"resource_types":[{"type_name":"AWS::EC2::VPC"},{"type_name":"AWS::EC2::Subnet"}]}"#;
     let expanded = br#"{"resource_types":[{"type_name":"AWS::EC2::VPC"},{"type_name":"AWS::EC2::Subnet"},{"type_name":"AWS::S3::Bucket"}]}"#;
     let reordered = br#"{"resource_types":[{"type_name":"AWS::S3::Bucket"},{"type_name":"AWS::EC2::Subnet"},{"type_name":"AWS::EC2::VPC"}]}"#;
-    let base = MAP.compile_with_cfn(base, &Exceptions::none())?;
-    let expanded = MAP.compile_with_cfn(expanded, &Exceptions::none())?;
-    let reordered = MAP.compile_with_cfn(reordered, &Exceptions::none())?;
-    assert_eq!(base.entries().len(), 2);
-    assert_eq!(expanded.entries().len(), 3);
-    assert_ne!(base.source_sha256(), expanded.source_sha256());
-    assert_eq!(expanded, reordered);
+    let resolved_base = MAP.compile_with_cfn(base, &Exceptions::none())?;
+    let resolved_expanded = MAP.compile_with_cfn(expanded, &Exceptions::none())?;
+    let resolved_reordered = MAP.compile_with_cfn(reordered, &Exceptions::none())?;
+    assert_eq!(resolved_base.entries().len(), 2);
+    assert_eq!(resolved_expanded.entries().len(), 3);
+    assert_ne!(
+        resolved_base.source_sha256(),
+        resolved_expanded.source_sha256()
+    );
+    assert_eq!(resolved_expanded, resolved_reordered);
     Ok(())
 }
 

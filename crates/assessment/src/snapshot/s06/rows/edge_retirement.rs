@@ -106,15 +106,17 @@ impl<'a> EdgeOwnerCensus<'a> {
 
     fn wire_size(&self) -> Result<usize, Error> {
         let size = checked_size_add(cbor_array_size(11)?, 1)?;
-        let size = self
+        let inner_size = self
             .counts_and_indices()
             .into_iter()
-            .try_fold(size, |size, value| {
-                checked_size_add(size, cbor_uint_size(u64::from(value)))
+            .try_fold(size, |item_size, value| {
+                checked_size_add(item_size, cbor_uint_size(u64::from(value)))
             })?;
-        self.texts().into_iter().try_fold(size, |size, field| {
-            checked_size_add(size, cbor_text_size(field.len())?)
-        })
+        self.texts()
+            .into_iter()
+            .try_fold(inner_size, |item_size, field| {
+                checked_size_add(item_size, cbor_text_size(field.len())?)
+            })
     }
 
     fn encode(&self, out: &mut Encoder<AuthorityWriter>) -> Result<(), Error> {
@@ -173,11 +175,11 @@ impl<'a> EdgeRetirement<'a> {
             cbor_array_size(7)?,
             cbor_uint_size(u64::from(self.parent_scope)),
         )?;
-        let size = checked_size_add(size, self.owner_census.wire_size()?)?;
+        let resolved_size = checked_size_add(size, self.owner_census.wire_size()?)?;
         self.text_fields()
             .into_iter()
-            .try_fold(size, |size, field| {
-                checked_size_add(size, cbor_text_size(field.len())?)
+            .try_fold(resolved_size, |item_size, field| {
+                checked_size_add(item_size, cbor_text_size(field.len())?)
             })
     }
 
@@ -271,7 +273,7 @@ impl<'a> MembershipLifetime<'a> {
         let Some(entry) = entries.get(..end).and_then(|prefix| prefix.last()) else {
             return false;
         };
-        entry.key.0 == owner && entry.prefix_end.is_none_or(|end| drain < end)
+        entry.key.0 == owner && entry.prefix_end.is_none_or(|item_end| drain < item_end)
     }
 }
 
@@ -326,14 +328,14 @@ impl<'a> ScopeContext<'a> {
             let resource = named.next_if(|(identity, _)| *identity == &parent);
             let bit = u32::try_from(ordinal)
                 .ok()
-                .and_then(|ordinal| 1_u64.checked_shl(ordinal));
-            let Some(((_, resource), bit)) = resource.zip(bit) else {
+                .and_then(|item_ordinal| 1_u64.checked_shl(item_ordinal));
+            let Some(((_, present_resource), present_bit)) = resource.zip(bit) else {
                 continue;
             };
-            for &(_, ordinal) in group.iter().flatten() {
-                if let Some(Some(scope)) = scopes.get_mut(ordinal) {
-                    scope.parent_resource = Some(resource);
-                    scope.parent_bit = bit;
+            for &(_, current_ordinal) in group.iter().flatten() {
+                if let Some(Some(scope)) = scopes.get_mut(current_ordinal) {
+                    scope.parent_resource = Some(present_resource);
+                    scope.parent_bit = present_bit;
                 }
             }
         }
@@ -706,8 +708,9 @@ impl<'a, 'i> EdgeRetirementIndex<'a, 'i> {
                 pending.push((cut, ordinal));
             } else {
                 let cache = native.get_mut(scope).ok_or(INVALID_RESOURCE_EVIDENCE)?;
-                let native = native_sequences(cache, index, row)?;
-                source.chronology = SourceChronology::new(row, index, inherited, drains, native);
+                let resolved_native = native_sequences(cache, index, row)?;
+                source.chronology =
+                    SourceChronology::new(row, index, inherited, drains, resolved_native);
             }
         }
         pending.sort_unstable();
@@ -885,8 +888,11 @@ impl<'a, 'i> EdgeRetirementIndex<'a, 'i> {
     }
 
     fn scope(&self, scope: u32) -> Option<(&ScopeContext<'a>, &SweepIndex<'a>)> {
-        let scope = usize::try_from(scope).ok()?;
-        Some((self.scopes.get(scope)?.as_ref()?, self.indices.get(scope)?))
+        let converted_scope = usize::try_from(scope).ok()?;
+        Some((
+            self.scopes.get(converted_scope)?.as_ref()?,
+            self.indices.get(converted_scope)?,
+        ))
     }
 }
 
@@ -1087,24 +1093,24 @@ mod tests {
         let detached = snapshot.retirement_members.get_mut(1).ok_or(INVALID)?;
         let edge = detached.edge_retirement.take();
         assert_eq!(snapshot.validate(), Err(INVALID));
-        let detached = snapshot.retirement_members.get_mut(1).ok_or(INVALID)?;
-        detached.evidence.missing_complete = 1;
+        let resolved_detached = snapshot.retirement_members.get_mut(1).ok_or(INVALID)?;
+        resolved_detached.evidence.missing_complete = 1;
         assert_eq!(snapshot.validate(), Ok(()));
-        let [_, detached, survivor] = snapshot.retirement_members.as_mut_slice() else {
+        let [_, next_detached, survivor] = snapshot.retirement_members.as_mut_slice() else {
             return Err(INVALID);
         };
-        detached.evidence.missing_complete = 2;
-        detached.edge_retirement = edge;
+        next_detached.evidence.missing_complete = 2;
+        next_detached.edge_retirement = edge;
         survivor.resource = 2;
         survivor.parent_identity = Some(identity("sibling"));
         assert_eq!(snapshot.validate(), Err(INVALID));
-        let survivor = snapshot.retirement_members.last_mut().ok_or(INVALID)?;
-        survivor.resource = 0;
-        survivor.parent_identity = Some(identity("child"));
-        survivor.evidence.observed_sweep = "later";
+        let resolved_survivor = snapshot.retirement_members.last_mut().ok_or(INVALID)?;
+        resolved_survivor.resource = 0;
+        resolved_survivor.parent_identity = Some(identity("child"));
+        resolved_survivor.evidence.observed_sweep = "later";
         assert_eq!(snapshot.validate(), Err(INVALID));
-        let survivor = snapshot.retirement_members.last_mut().ok_or(INVALID)?;
-        survivor.evidence.observed_sweep = "cut";
+        let resolved_survivor = snapshot.retirement_members.last_mut().ok_or(INVALID)?;
+        resolved_survivor.evidence.observed_sweep = "cut";
         snapshot.scopes.last_mut().ok_or(INVALID)?.key = FOREIGN;
         assert_eq!(snapshot.validate(), Err(INVALID));
         Ok(())
@@ -1179,25 +1185,25 @@ mod tests {
         assert_eq!(restore_into(&invalid, &mut slot), Err(INVALID));
         assert_eq!(slot.as_ref(), Some(&snapshot));
 
-        let detached = snapshot.retirement_members.get_mut(1).ok_or(INVALID)?;
-        detached
+        let resolved_detached = snapshot.retirement_members.get_mut(1).ok_or(INVALID)?;
+        resolved_detached
             .edge_retirement
             .as_mut()
             .ok_or(INVALID)?
             .owner_census
             .drain_sweep = "latest";
         assert_eq!(snapshot.validate(), Err(INVALID));
-        let detached = snapshot.retirement_members.get_mut(1).ok_or(INVALID)?;
-        detached
+        let resolved_detached = snapshot.retirement_members.get_mut(1).ok_or(INVALID)?;
+        resolved_detached
             .edge_retirement
             .as_mut()
             .ok_or(INVALID)?
             .owner_census
             .drain_sweep = "cut";
-        detached.evidence.completed_sweeps = vec!["cut"];
+        resolved_detached.evidence.completed_sweeps = vec!["cut"];
         assert_eq!(snapshot.validate(), Err(INVALID));
-        let detached = snapshot.retirement_members.get_mut(1).ok_or(INVALID)?;
-        detached.evidence.completed_sweeps = vec!["cut", "latest"];
+        let resolved_detached = snapshot.retirement_members.get_mut(1).ok_or(INVALID)?;
+        resolved_detached.evidence.completed_sweeps = vec!["cut", "latest"];
         snapshot
             .scopes
             .get_mut(1)
@@ -1345,7 +1351,7 @@ mod tests {
             snapshot.retirement_members.reverse();
         }
 
-        let [_, _, relay, second, _] = snapshot.retirement_members.as_mut_slice() else {
+        let [_, _, next_relay, next_second, _] = snapshot.retirement_members.as_mut_slice() else {
             return Err(INVALID);
         };
         snapshot
@@ -1360,15 +1366,15 @@ mod tests {
             .ok_or(INVALID)?
             .sweeps
             .push(sweep("cut", 3));
-        relay.evidence.observed_sweep = "seen";
-        relay.evidence.completed_sweeps = vec!["cut"];
-        relay
+        next_relay.evidence.observed_sweep = "seen";
+        next_relay.evidence.completed_sweeps = vec!["cut"];
+        next_relay
             .edge_retirement
             .as_mut()
             .ok_or(INVALID)?
             .owner_census
             .drain_sweep = "cut";
-        second.evidence.completed_sweeps = vec!["first", "cut"];
+        next_second.evidence.completed_sweeps = vec!["first", "cut"];
         assert_eq!(snapshot.encode(), Err(INVALID));
         Ok(())
     }

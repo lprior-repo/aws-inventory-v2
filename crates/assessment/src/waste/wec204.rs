@@ -141,9 +141,9 @@ fn hash_optional_bool(hasher: &mut Sha256, value: Option<bool>) {
 #[cfg(not(inventory_verus))]
 fn hash_optional_i128(hasher: &mut Sha256, value: Option<i128>) {
     match value {
-        Some(value) => {
+        Some(present_value) => {
             hasher.update([1]);
-            hasher.update(value.to_le_bytes());
+            hasher.update(present_value.to_le_bytes());
         }
         None => hasher.update([0]),
     }
@@ -798,7 +798,7 @@ pub enum IntakeError {
 #[cfg(not(inventory_verus))]
 fn same_resource_key(left: Option<&ResourceKey>, right: Option<&ResourceKey>) -> bool {
     match (left, right) {
-        (Some(left), Some(right)) => left == right,
+        (Some(present_left), Some(present_right)) => present_left == present_right,
         (None, None) => true,
         _ => false,
     }

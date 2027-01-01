@@ -225,7 +225,7 @@ impl App {
         } else {
             None
         };
-        let Some(row) = row else {
+        let Some(present_row) = row else {
             if !finished {
                 self.navigation.pending = Some(key);
             }
@@ -240,7 +240,7 @@ impl App {
         let changed = table.selected_key().as_deref() != Some(&key);
         drop(table);
         if changed {
-            self.request_selection(cx, row);
+            self.request_selection(cx, present_row);
         }
         if self.view_mode == ViewMode::Graph
             && self.topology_graph().is_none()

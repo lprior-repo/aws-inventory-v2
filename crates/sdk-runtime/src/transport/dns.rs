@@ -44,14 +44,14 @@ impl Drop for Flight {
         let Some(flights) = self.flights.upgrade() else {
             return;
         };
-        let mut flights = flights
+        let mut inner_flights = flights
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if flights
+        if inner_flights
             .get(&self.name)
             .is_some_and(|current| std::ptr::eq(current.as_ptr(), self))
         {
-            flights.remove(&self.name);
+            inner_flights.remove(&self.name);
         }
     }
 }
@@ -117,9 +117,9 @@ impl<R> SharedResolver<R> {
         tokio::spawn(async move {
             futures_util::stream::iter(names)
                 .for_each_concurrent(PREFETCH_IN_FLIGHT, move |name| {
-                    let mut resolver = resolver.clone();
+                    let mut resolver_copy = resolver.clone();
                     async move {
-                        if let Err(error) = resolver.call(name).await {
+                        if let Err(error) = resolver_copy.call(name).await {
                             tracing::debug!(target: "inventory_sched", kind = "dns_prefetch_failed",
                                 error_kind = ?error.kind());
                         }
@@ -131,16 +131,20 @@ impl<R> SharedResolver<R> {
 }
 
 fn cache_success(cache: &Mutex<LinkedHashMap<Name, Cached>>, name: Name, addrs: Arc<[SocketAddr]>) {
-    let mut cache = cache
+    let mut inner_cache = cache
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let now = Instant::now();
     let Some(expires) = now.checked_add(CACHE_TTL) else {
         return;
     };
-    cache.insert(name, Cached { addrs, expires });
-    if cache.len() > MAX_NAMES || cache.front().is_some_and(|(_, entry)| entry.expires <= now) {
-        cache.pop_front();
+    inner_cache.insert(name, Cached { addrs, expires });
+    if inner_cache.len() > MAX_NAMES
+        || inner_cache
+            .front()
+            .is_some_and(|(_, entry)| entry.expires <= now)
+    {
+        inner_cache.pop_front();
     }
 }
 
@@ -238,14 +242,14 @@ where
                     let started = Instant::now();
                     let mut resolver = inner;
                     let resolved = lookup(&mut resolver, &name).await;
-                    let resolved = match resolved {
+                    let inner_resolved = match resolved {
                         Err(error) if crate::error::is_name_resolution_error(&error) => {
                             super::deadline::before_confirmation(name.as_str(), recovery_at).await;
                             lookup(&mut resolver, &name).await
                         }
                         result => result,
                     };
-                    let result = resolved.map_err(|error| SharedError {
+                    let result = inner_resolved.map_err(|error| SharedError {
                         kind: error.kind(),
                         message: error.to_string(),
                         raw_os_error: error.raw_os_error(),
@@ -256,13 +260,16 @@ where
                     if let Ok(addrs) = &result {
                         cache_success(&cache, name, Arc::clone(addrs));
                     }
-                    let mut flights = flights
+                    let mut inner_flights = flights
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner());
-                    if flights.get(&timed_flight.name).is_some_and(|current| {
-                        std::ptr::eq(current.as_ptr(), Arc::as_ptr(&timed_flight))
-                    }) {
-                        flights.remove(&timed_flight.name);
+                    if inner_flights
+                        .get(&timed_flight.name)
+                        .is_some_and(|current| {
+                            std::ptr::eq(current.as_ptr(), Arc::as_ptr(&timed_flight))
+                        })
+                    {
+                        inner_flights.remove(&timed_flight.name);
                     }
                     result
                 })

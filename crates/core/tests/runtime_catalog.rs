@@ -76,11 +76,11 @@ fn source_digest_supports_concurrent_first_use() -> Result<(), Box<dyn std::erro
 fn field_map(
     entries: impl IntoIterator<Item = (u32, Value)>,
 ) -> Result<Value, Box<dyn std::error::Error>> {
-    let entries = entries
+    let inner_entries = entries
         .into_iter()
         .map(|(id, value)| Ok((Key::Field(FieldId::new(id)?), value)))
         .collect::<Result<BTreeMap<_, _>, inventory_core::record::RecordError>>()?;
-    Ok(Value::Map(entries))
+    Ok(Value::Map(inner_entries))
 }
 
 fn runtime_bytes(version: i64) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
@@ -89,7 +89,7 @@ fn runtime_bytes(version: i64) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
         inventory_core::catalog::MAX_CATALOG_BYTES,
     )?)
     .to_value()?;
-    let root = match &mut root {
+    let inner_root = match &mut root {
         Value::Map(fields) => fields,
         _ => return Err("base compiled catalog is not a map".into()),
     };
@@ -101,11 +101,11 @@ fn runtime_bytes(version: i64) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
         (5, Value::List(Vec::new())),
         (6, Value::List(Vec::new())),
     ])?;
-    root.insert(Key::Field(FieldId::new(60_000)?), extension);
-    let mut root = Value::Map(root.clone());
-    runtime_provenance::reseal(&mut root, base()?)?;
+    inner_root.insert(Key::Field(FieldId::new(60_000)?), extension);
+    let mut map_root = Value::Map(inner_root.clone());
+    runtime_provenance::reseal(&mut map_root, base()?)?;
     Ok(inventory_core::record::encode_container(
-        &root,
+        &map_root,
         inventory_core::catalog::MAX_CATALOG_BYTES,
     )?)
 }
@@ -131,7 +131,7 @@ fn denied_runtime_bytes() -> Result<Vec<u8>, Box<dyn std::error::Error>> {
         inventory_core::catalog::MAX_CATALOG_BYTES,
     )?)
     .to_value()?;
-    let root = match &mut root {
+    let inner_root = match &mut root {
         Value::Map(fields) => fields,
         _ => return Err("base compiled catalog is not a map".into()),
     };
@@ -143,11 +143,11 @@ fn denied_runtime_bytes() -> Result<Vec<u8>, Box<dyn std::error::Error>> {
         (5, Value::List(Vec::new())),
         (6, Value::List(vec![decision])),
     ])?;
-    root.insert(Key::Field(FieldId::new(60_000)?), extension);
-    let mut root = Value::Map(root.clone());
-    runtime_provenance::reseal(&mut root, base()?)?;
+    inner_root.insert(Key::Field(FieldId::new(60_000)?), extension);
+    let mut map_root = Value::Map(inner_root.clone());
+    runtime_provenance::reseal(&mut map_root, base()?)?;
     Ok(inventory_core::record::encode_container(
-        &root,
+        &map_root,
         inventory_core::catalog::MAX_CATALOG_BYTES,
     )?)
 }
@@ -246,7 +246,7 @@ fn incomplete_plan_metadata_is_rejected_as_a_closed_capability()
         inventory_core::catalog::MAX_CATALOG_BYTES,
     )?)
     .to_value()?;
-    let root = match &mut root {
+    let inner_root = match &mut root {
         Value::Map(fields) => fields,
         _ => return Err("base compiled catalog is not a map".into()),
     };
@@ -258,11 +258,11 @@ fn incomplete_plan_metadata_is_rejected_as_a_closed_capability()
         (5, Value::List(Vec::new())),
         (6, Value::List(Vec::new())),
     ])?;
-    root.insert(Key::Field(FieldId::new(60_000)?), extension);
-    let mut root = Value::Map(root.clone());
-    runtime_provenance::reseal(&mut root, base()?)?;
+    inner_root.insert(Key::Field(FieldId::new(60_000)?), extension);
+    let mut map_root = Value::Map(inner_root.clone());
+    runtime_provenance::reseal(&mut map_root, base()?)?;
     let bytes = inventory_core::record::encode_container(
-        &root,
+        &map_root,
         inventory_core::catalog::MAX_CATALOG_BYTES,
     )?;
     assert!(matches!(
@@ -567,9 +567,13 @@ fn loader_rejects_capability_when_valid_reviewed_metadata_changes_without_reseal
         &root,
         inventory_core::catalog::MAX_CATALOG_BYTES,
     )?;
-    let runtime = RuntimeCatalog::from_bytes(&sealed)?;
+    let resolved_runtime = RuntimeCatalog::from_bytes(&sealed)?;
     assert_eq!(
-        runtime.decisions().first().ok_or("decision")?.disposition,
+        resolved_runtime
+            .decisions()
+            .first()
+            .ok_or("decision")?
+            .disposition,
         ReviewDisposition::Denied {
             reason: "different but valid reviewed denial".to_owned(),
         }

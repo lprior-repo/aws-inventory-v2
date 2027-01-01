@@ -36,7 +36,7 @@ impl DagView {
         );
         let [Some(first), Some(middle), Some(last)] = self.resource_targets().map(|index| {
             index
-                .and_then(|index| self.dag.rect(index))
+                .and_then(|item_index| self.dag.rect(item_index))
                 .map(layout_center)
         }) else {
             return center;

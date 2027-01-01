@@ -59,11 +59,11 @@ fn derive_row(
 ) -> Result<SqlName, NameError> {
     let full = derive_full_name(type_name, exceptions, used)?;
     if full.len() > MAX_SQL_NAME_BYTES
-        && let Some(report) = report
+        && let Some(present_report) = report
     {
-        write!(report, "long {full} ")?;
+        write!(present_report, "long {full} ")?;
         let name = SqlName::new(full, type_name)?;
-        writeln!(report, "{name}")?;
+        writeln!(present_report, "{name}")?;
         return Ok(name);
     }
     SqlName::new(full, type_name)
@@ -93,7 +93,7 @@ fn check_used(exceptions: &Exceptions, used: &[bool]) -> Result<(), NameError> {
         .iter()
         .zip(used)
         .zip(1..)
-        .find(|((_, used), _)| !**used);
+        .find(|((_, item_used), _)| !**item_used);
     if let Some((((spelling, _), _), line)) = unused {
         return Err(NameError::UnusedException {
             line,

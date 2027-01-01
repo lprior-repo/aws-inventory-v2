@@ -232,14 +232,14 @@ async fn compare_grouped_and_reference(store: &PgStore, pool: &PgPool, _: &str) 
     let reference =
         fixture_pages(store, "reference-oracle", count, "oracle-resource", Some(1)).await?;
     let mut reference_stats = Vec::with_capacity(count);
-    let start_calls = calls(pool).await?;
+    let resolved_start_calls = calls(pool).await?;
     let start_commits = commits(pool).await?;
     for page in reference {
         reference_stats.push(store.commit_page(page).await?.stats);
     }
     let reference_calls = calls(pool)
         .await?
-        .checked_sub(start_calls)
+        .checked_sub(resolved_start_calls)
         .ok_or("statement counter reset")?;
     assert_eq!(
         commits(pool).await?.checked_sub(start_commits),
@@ -275,26 +275,26 @@ async fn compare_grouped_and_reference(store: &PgStore, pool: &PgPool, _: &str) 
     );
 
     let changed = fixture_pages(store, "changed-oracle", count, "oracle-resource", Some(2)).await?;
-    let before = kind_row_calls(pool).await?;
-    let total_before = calls(pool).await?;
+    let resolved_before = kind_row_calls(pool).await?;
+    let resolved_total_before = calls(pool).await?;
     let changed_outcomes = store.commit_pages(changed).await?;
-    let total_statements = calls(pool)
+    let next_total_statements = calls(pool)
         .await?
-        .checked_sub(total_before)
+        .checked_sub(resolved_total_before)
         .ok_or("statement count underflow")?;
-    let writes = kind_row_calls(pool)
+    let next_writes = kind_row_calls(pool)
         .await?
-        .checked_sub(before)
+        .checked_sub(resolved_before)
         .ok_or("kind-row statement count underflow")?;
-    assert!(total_statements <= MAX_RESOURCE_STATEMENTS);
-    assert_eq!(writes, 1);
+    assert!(next_total_statements <= MAX_RESOURCE_STATEMENTS);
+    assert_eq!(next_writes, 1);
     assert!(
         changed_outcomes
             .iter()
             .all(|result| result.stats.resources_changed == 1)
     );
     println!(
-        "GROUPED_CHANGED_PERSISTENCE pages={count} total_statements={total_statements} kind_table_upserts={writes}"
+        "GROUPED_CHANGED_PERSISTENCE pages={count} total_statements={next_total_statements} kind_table_upserts={next_writes}"
     );
 
     let changed_snapshot = snapshot(pool).await?;
@@ -318,14 +318,17 @@ async fn compare_grouped_and_reference(store: &PgStore, pool: &PgPool, _: &str) 
     assert_eq!(changed_snapshot, snapshot(pool).await?);
 
     let duplicate_pages = fixture_duplicate_pages(store, "duplicate-fallback").await?;
-    let before = kind_row_calls(pool).await?;
+    let resolved_before = kind_row_calls(pool).await?;
     let duplicate_outcomes = store.commit_pages(duplicate_pages).await?;
-    let writes = kind_row_calls(pool)
+    let next_writes = kind_row_calls(pool)
         .await?
-        .checked_sub(before)
+        .checked_sub(resolved_before)
         .ok_or("duplicate fallback statement count underflow")?;
     assert_eq!(duplicate_outcomes.len(), 2);
-    assert_eq!(writes, 2, "duplicate identities stay on sequential path");
+    assert_eq!(
+        next_writes, 2,
+        "duplicate identities stay on sequential path"
+    );
     Ok(())
 }
 
@@ -356,7 +359,7 @@ async fn fixture_pages(
         .map(|(index, lease)| {
             let observation = pages::observation(
                 &format!("{id_prefix}-{index}"),
-                value.map(|value| (2, Value::Int(value))),
+                value.map(|int_value| (2, Value::Int(int_value))),
                 inventory_core::record::Exclusions::none(),
             )?;
             Ok(pages::terminal_page(lease, vec![observation], 2))
@@ -517,8 +520,8 @@ async fn late_outbox_failure_rolls_back_group_and_retry_matches_binary_copy() ->
         sqlx::query("DELETE FROM inventory.projection_outbox").execute(pool).await?;
         let config = PgWriteConfig::default().with_copy_min_rows(NonZeroUsize::MIN);
         let direct = super::catalog_store::open_store(url, config).await?;
-        let batch = fixture_pages(&direct, "direct-copy", 8, "retry-child", Some(7)).await?;
-        let copied = direct.commit_pages(batch).await?;
+        let resolved_batch = fixture_pages(&direct, "direct-copy", 8, "retry-child", Some(7)).await?;
+        let copied = direct.commit_pages(resolved_batch).await?;
         direct.close().await;
         if grouped.len() != 8 || copied.len() != grouped.len() {return Err("missing batch results".into());}
         for (left, right) in grouped.iter().zip(&copied) {
@@ -555,9 +558,9 @@ async fn retained_leases(
     let mut next = Vec::new();
     for ((result, lease), token) in first.into_iter().zip(1..=4) {
         super::verify(!result.repeated_token, true)?;
-        let lease = lease.ok_or("missing continuation")?;
-        super::verify(lease.token(), Some([token].as_slice()))?;
-        next.push(lease);
+        let resolved_lease = lease.ok_or("missing continuation")?;
+        super::verify(resolved_lease.token(), Some([token].as_slice()))?;
+        next.push(resolved_lease);
     }
     Ok(next)
 }
@@ -576,9 +579,9 @@ async fn renewed_continuations_advance_the_locked_deadline_and_rollback_overflow
             .bind(renewed)
             .execute(pool)
             .await?;
-        let mut leases = leases.into_iter();
+        let mut leases_iter = leases.into_iter();
         let mut serial = pages::page(
-            leases.next().ok_or("missing serial lease")?,
+            leases_iter.next().ok_or("missing serial lease")?,
             vec![],
             5,
             current,
@@ -588,13 +591,13 @@ async fn renewed_continuations_advance_the_locked_deadline_and_rollback_overflow
             .push(pages::work("mixed-token", Some(pages::key("new-child")?))?);
         let (_, serial_next) = store.commit_page_keeping(serial, 1).await?;
         let single = pages::page(
-            leases.next().ok_or("missing single lease")?,
+            leases_iter.next().ok_or("missing single lease")?,
             vec![],
             5,
             current,
         );
         let (_, single_next) = store.commit_page_keeping(single, 1).await?;
-        let batch = leases
+        let batch = leases_iter
             .map(|lease| pages::page(lease, vec![], 5, current))
             .collect();
         let grouped = store.commit_pages_keeping(batch, 1).await?;
@@ -606,27 +609,27 @@ async fn renewed_continuations_advance_the_locked_deadline_and_rollback_overflow
         .fetch_one(pool)
         .await?;
         super::verify(count, 4)?;
-        let single_next = single_next.ok_or("missing retained lease")?;
-        let expired = pages::terminal_page(single_next.clone(), vec![], expiry);
+        let resolved_single_next = single_next.ok_or("missing retained lease")?;
+        let expired = pages::terminal_page(resolved_single_next.clone(), vec![], expiry);
         assert!(matches!(
             store.commit_page(expired).await,
             Err(StoreError::StaleLease)
         ));
         store
-            .commit_page(pages::terminal_page(single_next, vec![], renewed))
+            .commit_page(pages::terminal_page(resolved_single_next, vec![], renewed))
             .await?;
         sqlx::query("UPDATE inventory.work_queue SET lease_until=$1 WHERE state=1")
             .bind(i64::MAX)
             .execute(pool)
             .await?;
-        let serial_next = serial_next.ok_or("missing serial continuation")?;
-        let overflow = pages::page(serial_next.clone(), vec![], 6, renewed);
+        let resolved_serial_next = serial_next.ok_or("missing serial continuation")?;
+        let overflow = pages::page(resolved_serial_next.clone(), vec![], 6, renewed);
         assert!(matches!(
             store.commit_page_keeping(overflow, 1).await,
             Err(StoreError::Invalid("lease interval overflow"))
         ));
         let result = store
-            .commit_page(pages::page(serial_next, vec![], 6, renewed))
+            .commit_page(pages::page(resolved_serial_next, vec![], 6, renewed))
             .await?;
         super::verify(result.repeated_token, false)?;
         for (_, next) in grouped {
@@ -636,8 +639,8 @@ async fn renewed_continuations_advance_the_locked_deadline_and_rollback_overflow
                 5,
                 renewed,
             );
-            let (result, retained) = store.commit_page_keeping(repeat, 1).await?;
-            super::verify(result.repeated_token, true)?;
+            let (resolved_result, retained) = store.commit_page_keeping(repeat, 1).await?;
+            super::verify(resolved_result.repeated_token, true)?;
             super::verify(retained.is_none(), true)?;
         }
         Ok(())
@@ -677,9 +680,9 @@ async fn check_continuations(store: &PgStore, pool: &PgPool, _: &str) -> TestRes
     for ((result, lease), token) in results.into_iter().zip(1..=4) {
         super::verify(result.repeated_token, token == 1)?;
         super::verify(lease.is_some(), token >= 3)?;
-        if let Some(lease) = lease {
-            super::verify(lease.token(), Some([5].as_slice()))?;
-            final_pages.push(pages::terminal_page(lease, vec![], prior));
+        if let Some(present_lease) = lease {
+            super::verify(present_lease.token(), Some([5].as_slice()))?;
+            final_pages.push(pages::terminal_page(present_lease, vec![], prior));
         }
     }
     let actual: (i64, i64, i64, i64) = sqlx::query_as(

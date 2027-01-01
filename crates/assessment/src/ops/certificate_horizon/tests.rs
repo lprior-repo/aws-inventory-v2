@@ -70,11 +70,11 @@ fn unknown_expiry_after_known_assessment_remains_unknown_without_stale_flags() {
 
     assert_eq!(adverse.conclusion(), CertificateHorizonConclusion::Unknown);
     assert!(adverse.flagged().is_empty());
-    let unknown = adverse
+    let next_unknown = adverse
         .unknown()
         .first()
         .expect("unknown expiry is retained");
-    assert_eq!(unknown.certificate_id(), "cert-1");
+    assert_eq!(next_unknown.certificate_id(), "cert-1");
 }
 
 #[test]

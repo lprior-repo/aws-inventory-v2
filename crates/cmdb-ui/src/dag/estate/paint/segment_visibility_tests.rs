@@ -25,9 +25,9 @@ fn a_large_hub_keeps_every_spoke_even_in_a_tiny_viewport() -> Result<(), &'stati
     let layout = super::EstateLayout::compute(&keys, &[], &edges);
     let [x, y] = layout.point(0).ok_or("missing hub")?;
     let bounds = [x - 1.0, y - 1.0, x + 1.0, y + 1.0];
-    let count = |bounds| {
+    let count = |next_bounds| {
         let mut count = 0;
-        super::for_each_visible_edge(&layout, bounds, |_, _, _| count += 1);
+        super::for_each_visible_edge(&layout, next_bounds, |_, _, _| count += 1);
         count
     };
     assert_eq!(count(bounds), 4_143);
@@ -131,9 +131,9 @@ fn invalid_label_geometry_is_discarded_before_clamping_or_collision_checks() {
     };
     let anchor = dvec2(100.0, 100.0);
     let size = dvec2(60.0, 20.0);
-    let rejected = |rect, point, size| {
-        assert!(super::caption_area(rect, point, size).is_none());
-        assert!(super::label_plate(rect, point, 3.0, size, true, |_| true).is_none());
+    let rejected = |rect, point, next_size| {
+        assert!(super::caption_area(rect, point, next_size).is_none());
+        assert!(super::label_plate(rect, point, 3.0, next_size, true, |_| true).is_none());
     };
     for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         for xy in [dvec2(bad, 10.0), dvec2(10.0, bad)] {

@@ -51,15 +51,15 @@ async fn live_charged_payload_limit_rejects_then_accepts_exact_maximum_retry() -
 
     let retry = exact_max_page(lease, &account)?;
     assert_eq!(retry.page_charge().payload_bytes()?, MAX_PAGE_PAYLOAD_BYTES);
-    let admitted = store.admit_page(&retry)?;
-    assert_eq!(admitted.catalog_digest(), &catalog);
+    let resolved_admitted = store.admit_page(&retry)?;
+    assert_eq!(resolved_admitted.catalog_digest(), &catalog);
     assert_eq!(
         commit_charged_page(
             &mut queue,
             &root.identity,
             pure_page(&root, &retry, None),
             Vec::new(),
-            admitted,
+            resolved_admitted,
         )?,
         Committed {
             repeated: false,
@@ -107,9 +107,9 @@ async fn pending_worker_fences_successor_until_cancellation_releases_its_permit(
     assert!(queue.bind_page_admission(PageAdmission::default()).is_err());
     let before = queue.checkpoint_digest();
     let commit =
-        |queue: &mut super::QueueState<'_>| -> TestResult<Result<Committed, PageCommitError>> {
+        |item_queue: &mut super::QueueState<'_>| -> TestResult<Result<Committed, PageCommitError>> {
             Ok(commit_charged_page(
-                queue,
+                item_queue,
                 &root.identity,
                 pure_page(&root, &page, None),
                 Vec::new(),

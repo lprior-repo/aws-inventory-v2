@@ -240,18 +240,20 @@ pub(super) fn follow_edges(
 
 pub(super) fn edge_order(left: &InheritanceEdge, right: &InheritanceEdge) -> std::cmp::Ordering {
     let relation_order = match (&left.relation, &right.relation) {
-        (InheritanceRelation::Allowed(left), InheritanceRelation::Allowed(right)) => {
-            allowed_relation_key(*left).cmp(allowed_relation_key(*right))
-        }
+        (
+            InheritanceRelation::Allowed(allowed_left),
+            InheritanceRelation::Allowed(allowed_right),
+        ) => allowed_relation_key(*allowed_left).cmp(allowed_relation_key(*allowed_right)),
         (InheritanceRelation::Allowed(_), InheritanceRelation::Unsupported(_)) => {
             std::cmp::Ordering::Less
         }
         (InheritanceRelation::Unsupported(_), InheritanceRelation::Allowed(_)) => {
             std::cmp::Ordering::Greater
         }
-        (InheritanceRelation::Unsupported(left), InheritanceRelation::Unsupported(right)) => {
-            left.as_str().cmp(right.as_str())
-        }
+        (
+            InheritanceRelation::Unsupported(unsupported_left),
+            InheritanceRelation::Unsupported(unsupported_right),
+        ) => unsupported_left.as_str().cmp(unsupported_right.as_str()),
     };
     left.from
         .cmp(&right.from)

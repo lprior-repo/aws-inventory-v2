@@ -1040,7 +1040,7 @@ fn evidence_fields(evidence: &Wec206Evidence) -> Wec206EvidenceFields {
 
 #[cfg(not(inventory_verus))]
 fn option_i128(value: Option<i128>) -> String {
-    value.map_or_else(|| "missing".to_owned(), |value| value.to_string())
+    value.map_or_else(|| "missing".to_owned(), |item_value| item_value.to_string())
 }
 
 #[cfg(not(inventory_verus))]
@@ -1402,7 +1402,7 @@ mod tests {
                 reason: Wec206NotAssessedReason::MissingRate
             }
         );
-        let r = Wec206Rates {
+        let next_r = Wec206Rates {
             stale_version_monthly_micros: Some(500),
             underused_storage_monthly_micros: None,
         };
@@ -1410,7 +1410,7 @@ mod tests {
             classify(
                 Wec206Check::UnderusedInstanceStorage,
                 is_(50, Some(6), false),
-                r
+                next_r
             ),
             Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal)
         );
@@ -1512,13 +1512,13 @@ mod tests {
             c,
             Wec206Classification::NotAssessed(Wec206NotAssessedReason::Protected)
         );
-        let c = classify(
+        let next_c = classify(
             Wec206Check::UnderusedInstanceStorage,
             is_(50, Some(6), true),
             rates(),
         );
         assert_eq!(
-            c,
+            next_c,
             Wec206Classification::NotAssessed(Wec206NotAssessedReason::Protected)
         );
     }

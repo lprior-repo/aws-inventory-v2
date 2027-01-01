@@ -220,10 +220,10 @@ impl<'a> GrantIndex<'a> {
                         .binary_search_by(|row| row.1.cmp(&Claim::Resolved(id)))
                         .is_ok()
                 },
-                |id, budget| {
+                |id, item_budget| {
                     for &(_, claim, _) in group {
-                        budget.debit(1)?;
-                        if claim.covers_ambiguity(grants, id, budget)? {
+                        item_budget.debit(1)?;
+                        if claim.covers_ambiguity(grants, id, item_budget)? {
                             return Ok(true);
                         }
                     }
@@ -255,7 +255,7 @@ impl<'a> GrantIndex<'a> {
             budget,
             || claim.verifies_wildcard(grants),
             |id| claim == Claim::Resolved(id),
-            |id, budget| claim.covers_ambiguity(grants, id, budget),
+            |id, item_budget| claim.covers_ambiguity(grants, id, item_budget),
         )
     }
 
@@ -339,7 +339,8 @@ impl<'a> GrantSet<'a> {
             return Err(CodecError::Malformed);
         }
         let key = decoder.bytes()?;
-        let key = ReferenceGrantKey(key.try_into().map_err(|_| CodecError::Malformed)?);
+        let reference_grant_key_key =
+            ReferenceGrantKey(key.try_into().map_err(|_| CodecError::Malformed)?);
         let kinds = decoder.u64()?;
         let count = read_count(decoder, MAX_GRANTS_PER_REFERENCE)?;
         totals.admit(kinds, count)?;
@@ -352,7 +353,7 @@ impl<'a> GrantSet<'a> {
             expected.push(id);
         }
         Ok(Self {
-            key,
+            key: reference_grant_key_key,
             kinds,
             expected,
         })
@@ -373,11 +374,11 @@ fn read_id<'a>(decoder: &mut Decoder<'a>) -> Result<Option<&'a str>, CodecError>
 
 fn read_count(decoder: &mut Decoder<'_>, maximum: usize) -> Result<usize, CodecError> {
     let count = decoder.array()?.ok_or(CodecError::Malformed)?;
-    let count = usize::try_from(count).map_err(|_| CodecError::Bound)?;
-    if count > maximum {
+    let converted_count = usize::try_from(count).map_err(|_| CodecError::Bound)?;
+    if converted_count > maximum {
         return Err(CodecError::Bound);
     }
-    Ok(count)
+    Ok(converted_count)
 }
 
 #[derive(Default)]
@@ -446,7 +447,7 @@ fn write_grant<W: Write>(
         previous = Some(id);
         match id {
             None => encoder.null(),
-            Some(id) => encoder.str(id.as_str()),
+            Some(present_id) => encoder.str(present_id.as_str()),
         }?;
     }
     Ok(())

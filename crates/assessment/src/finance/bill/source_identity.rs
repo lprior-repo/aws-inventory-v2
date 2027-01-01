@@ -63,9 +63,9 @@ fn update_optional_text<'rows>(
     value: Option<&str>,
 ) -> Result<(), BillError<'rows>> {
     match value {
-        Some(value) => {
+        Some(present_value) => {
             hasher.update([1]);
-            update_text(hasher, value)
+            update_text(hasher, present_value)
         }
         None => {
             hasher.update([0]);
@@ -100,8 +100,8 @@ fn update_text<'rows>(hasher: &mut Sha256, value: &str) -> Result<(), BillError<
 }
 
 fn update_number<'rows>(hasher: &mut Sha256, value: usize) -> Result<(), BillError<'rows>> {
-    let value = u128::try_from(value).map_err(|_| BillError::SourceIdentityOverflow)?;
-    hasher.update(value.to_le_bytes());
+    let converted_value = u128::try_from(value).map_err(|_| BillError::SourceIdentityOverflow)?;
+    hasher.update(converted_value.to_le_bytes());
     Ok(())
 }
 

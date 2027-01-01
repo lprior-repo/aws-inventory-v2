@@ -193,10 +193,10 @@ async fn given_account_and_resource_log_policies_when_branched_then_scoped_keys_
         );
         let response = &wire.record;
         let rows = item_records(&response, plan.items())?;
-        let row = rows.first().ok_or("log policy row missing")?;
-        let id = resource_id_with_context(row, plan.identity(), None, &context, &request)?;
+        let resolved_row = rows.first().ok_or("log policy row missing")?;
+        let id = resource_id_with_context(resolved_row, plan.identity(), None, &context, &request)?;
         assert!(
-            resource_id(row, plan.identity(), None).is_err(),
+            resource_id(resolved_row, plan.identity(), None).is_err(),
             "request-dependent identity must require trusted request"
         );
         if scope == "ACCOUNT" {
@@ -206,10 +206,12 @@ async fn given_account_and_resource_log_policies_when_branched_then_scoped_keys_
             let malformed = fixture_record(
                 &json!({"resourcePolicies":[{"policyName":"shared","policyScope":"RESOURCE"}]}),
             )?;
-            let rows = item_records(&malformed, plan.items())?;
+            let resolved_rows = item_records(&malformed, plan.items())?;
             assert!(
                 resource_id_with_context(
-                    rows.first().ok_or("malformed policy row missing")?,
+                    resolved_rows
+                        .first()
+                        .ok_or("malformed policy row missing")?,
                     plan.identity(),
                     None,
                     &context,
@@ -220,10 +222,10 @@ async fn given_account_and_resource_log_policies_when_branched_then_scoped_keys_
             let other = fixture_record(
                 &json!({"resourcePolicies":[{"policyName":"shared","resourceArn":"arn:aws:logs:us-east-1:123456789012:log-group:two"}]}),
             )?;
-            let rows = item_records(&other, plan.items())?;
+            let resolved_rows = item_records(&other, plan.items())?;
             assert_ne!(
                 resource_id_with_context(
-                    rows.first().ok_or("second policy row missing")?,
+                    resolved_rows.first().ok_or("second policy row missing")?,
                     plan.identity(),
                     None,
                     &context,
@@ -239,8 +241,8 @@ async fn given_account_and_resource_log_policies_when_branched_then_scoped_keys_
         let resumed = cursor::Cursor::decode(Some(next.cursor.as_bytes()))?;
         let fields = resumed.request_fields(plan.pagination())?;
         let resumed_input = crate::input::merge_input(&request, &fields)?;
-        let wire = sdk_request(&catalog, plan, &resumed_input, &response_body).await?;
-        let body: Json = serde_json::from_slice(&wire.body)?;
+        let resolved_wire = sdk_request(&catalog, plan, &resumed_input, &response_body).await?;
+        let body: Json = serde_json::from_slice(&resolved_wire.body)?;
         assert_eq!(body.get("policyScope"), Some(&json!(scope)));
         assert_eq!(
             body.get("nextToken"),

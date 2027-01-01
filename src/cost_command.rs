@@ -68,8 +68,11 @@ pub fn cost_report(
     stored: Option<&BTreeSet<CandidateKey>>,
 ) -> Result<report::Report, Refusal> {
     budget::with_ledger(export, |ledger| {
-        let verdicts = stored.map(|stored| {
-            report::verdicts(&report::candidate_keys(&ledger.reconciliation), stored)
+        let verdicts = stored.map(|inner_stored| {
+            report::verdicts(
+                &report::candidate_keys(&ledger.reconciliation),
+                inner_stored,
+            )
         });
         report::build_report(
             period,
@@ -107,12 +110,12 @@ fn read_manifest(cur_dir: &Path, period: &str) -> Result<Vec<u8>, Refusal> {
     let entries = std::fs::read_dir(&directory).map_err(|error| no_manifest(error.to_string()))?;
     let mut names = Vec::new();
     for entry in entries {
-        let entry = entry.map_err(|error| no_manifest(error.to_string()))?;
-        let name = entry.file_name();
+        let owned_entry = entry.map_err(|error| no_manifest(error.to_string()))?;
+        let name = owned_entry.file_name();
         if !manifest::is_manifest_name(&name) {
             continue;
         }
-        if entry
+        if owned_entry
             .file_type()
             .is_ok_and(|kind| !kind.is_file() && !kind.is_symlink())
         {
@@ -186,9 +189,9 @@ fn read_part_rows<R: ChunkReader + 'static>(
         .map_err(|error| unreadable(error.to_string()))?;
     let mut owned = Vec::new();
     for row in rows {
-        let row = row.map_err(|error| unreadable(error.to_string()))?;
+        let owned_row = row.map_err(|error| unreadable(error.to_string()))?;
         let number = budget.admit_row(file_id)?;
-        let projected = project_row(&row, &projection, period, number, file_id)?;
+        let projected = project_row(&owned_row, &projection, period, number, file_id)?;
         budget.retain_row(file_id, &projected)?;
         owned.push(projected);
     }

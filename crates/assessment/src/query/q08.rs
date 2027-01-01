@@ -212,10 +212,10 @@ impl LocalQueryCatalog {
         if decision::id_is_unknown(definition.is_some()) {
             return Err(CatalogLookupError::UnknownId(id));
         }
-        let Some(definition) = definition else {
+        let Some(present_definition) = definition else {
             return Err(CatalogLookupError::UnknownId(id));
         };
-        q07::validate_named_query(definition, &catalog).map_err(CatalogLookupError::from)
+        q07::validate_named_query(present_definition, &catalog).map_err(CatalogLookupError::from)
     }
 
     pub async fn execute(

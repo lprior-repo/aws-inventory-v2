@@ -133,16 +133,16 @@ fn exposure_from_decision(
             standard_support_end,
         },
         ExposureDecision::ExtendedSupport => match extended_support_end {
-            Some(extended_support_end) => EksExposure::ExtendedSupport {
+            Some(present_extended_support_end) => EksExposure::ExtendedSupport {
                 standard_support_end,
-                extended_support_end,
+                extended_support_end: present_extended_support_end,
             },
             None => EksExposure::Unknown(EksExposureUnknownReason::IncompleteSupportCalendar),
         },
         ExposureDecision::EndOfSupport => match extended_support_end {
-            Some(extended_support_end) => EksExposure::EndOfSupport {
+            Some(present_extended_support_end) => EksExposure::EndOfSupport {
                 standard_support_end,
-                extended_support_end,
+                extended_support_end: present_extended_support_end,
             },
             None => EksExposure::Unknown(EksExposureUnknownReason::IncompleteSupportCalendar),
         },
@@ -287,12 +287,12 @@ pub fn assess_eks_exposure(
 
     let standard_support_end = *milestone.standard_end().date();
     let extended_support_end = milestone.extended_end().map(|end| *end.date());
-    let Some(release_date) = release_date else {
+    let Some(present_release_date) = release_date else {
         return EksExposure::Unknown(EksExposureUnknownReason::ReleaseDateUnavailable);
     };
     let support_window_valid = date_on_or_before(
-        release_date.year(),
-        release_date.ordinal(),
+        present_release_date.year(),
+        present_release_date.ordinal(),
         standard_support_end.year(),
         standard_support_end.ordinal(),
     ) && extended_support_end.is_none_or(|end| {
@@ -311,8 +311,8 @@ pub fn assess_eks_exposure(
         );
     }
     if !date_on_or_before(
-        release_date.year(),
-        release_date.ordinal(),
+        present_release_date.year(),
+        present_release_date.ordinal(),
         assessment_date.year(),
         assessment_date.ordinal(),
     ) {

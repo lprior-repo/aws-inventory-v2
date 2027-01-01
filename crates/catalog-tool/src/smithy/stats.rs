@@ -27,12 +27,15 @@ pub(super) fn validate_inputs(model: &ModelFile, file: &Path) -> Result<(), Erro
         let ShapeKind::Operation { input, .. } = &shape.kind else {
             continue;
         };
-        operation_input(model, id, input.as_ref().map(|input| input.target.as_str())).map_err(
-            |source| Error::InvalidInput {
-                file: file.to_path_buf(),
-                source,
-            },
-        )?;
+        operation_input(
+            model,
+            id,
+            input.as_ref().map(|item_input| item_input.target.as_str()),
+        )
+        .map_err(|source| Error::InvalidInput {
+            file: file.to_path_buf(),
+            source,
+        })?;
     }
     Ok(())
 }
@@ -45,9 +48,12 @@ pub(super) fn compute_stats(model: &ModelFile) -> Result<ModelStats, Error> {
             .saturating_add(usize::from(shape.traits.contains_key("aws.api#arn")));
         match &shape.kind {
             ShapeKind::Operation { input, .. } => {
-                let (name, has_required) =
-                    operation_input(model, id, input.as_ref().map(|input| input.target.as_str()))
-                        .map_err(Error::InputResolution)?;
+                let (name, has_required) = operation_input(
+                    model,
+                    id,
+                    input.as_ref().map(|item_input| item_input.target.as_str()),
+                )
+                .map_err(Error::InputResolution)?;
                 count_metrics(&mut stats, name, shape, has_required);
             }
             ShapeKind::Resource { .. } => stats.resources = stats.resources.saturating_add(1),

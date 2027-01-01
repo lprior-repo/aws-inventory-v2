@@ -53,16 +53,16 @@ async fn released_owner_still_reports_running_until_recovery_requeues() -> TestR
         (recovered.queued, recovered.running, recovered.retained),
         (1, 0, 1)
     );
-    let claim = fixture
+    let next_claim = fixture
         .store
         .claim(&replacement)
         .await?
         .ok_or("requeued claim missing")?;
-    assert_eq!(claim.job.id, job.id);
-    assert_eq!(claim.job.attempt, 2);
+    assert_eq!(next_claim.job.id, job.id);
+    assert_eq!(next_claim.job.attempt, 2);
     fixture
         .store
-        .finish(&replacement, &claim, JobState::Complete, None, None)
+        .finish(&replacement, &next_claim, JobState::Complete, None, None)
         .await?;
     let finished = fixture.store.status().await?;
     assert_eq!(
@@ -96,14 +96,14 @@ async fn cancel_before_completion_wins_and_completion_before_cancel_is_preserved
         fixture.store.report_header(&job.id).await,
         Err(Error::ReportUnavailable)
     ));
-    let (job, _) = fixture.store.submit(&lease, &Id::new(), "").await?;
-    let claim = fixture.store.claim(&lease).await?.ok_or("claim")?;
+    let (resolved_job, _) = fixture.store.submit(&lease, &Id::new(), "").await?;
+    let resolved_claim = fixture.store.claim(&lease).await?.ok_or("claim")?;
     fixture
         .store
-        .finish(&lease, &claim, JobState::Complete, None, None)
+        .finish(&lease, &resolved_claim, JobState::Complete, None, None)
         .await?;
     assert_eq!(
-        fixture.store.cancel(&lease, &job.id).await?.state,
+        fixture.store.cancel(&lease, &resolved_job.id).await?.state,
         JobState::Complete
     );
     fixture.store.release(&lease).await?;
@@ -356,16 +356,22 @@ async fn migrate_report_format(fixture: &IsolatedDatabase) -> TestResult {
     .fetch_one(&fixture.pool)
     .await?;
     assert_eq!(format, 1);
-    let lease = store.acquire().await?;
-    let claim = store.claim(&lease).await?.ok_or("claim")?;
+    let resolved_lease = store.acquire().await?;
+    let claim = store.claim(&resolved_lease).await?.ok_or("claim")?;
     let report = Report::encode(&["migrated"], 1024)?;
     store
-        .finish(&lease, &claim, JobState::Complete, None, Some(&report))
+        .finish(
+            &resolved_lease,
+            &claim,
+            JobState::Complete,
+            None,
+            Some(&report),
+        )
         .await?;
     let header = store.report_header(&job.id).await?;
     assert_eq!(header.format, ReportFormat::Cbor);
     assert_eq!(usize::try_from(header.bytes)?, report.bytes().len());
-    store.release(&lease).await?;
+    store.release(&resolved_lease).await?;
     store.close().await;
     Ok(())
 }
@@ -410,7 +416,7 @@ async fn keyset_job_pages_have_no_duplicates_or_missing_tail() -> TestResult {
             ids.push(job.id);
         }
         match next {
-            Some(next) => cursor = next,
+            Some(present_next) => cursor = present_next,
             None => break,
         }
     }

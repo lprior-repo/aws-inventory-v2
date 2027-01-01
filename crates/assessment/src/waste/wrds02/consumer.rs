@@ -248,14 +248,18 @@ pub(super) fn request_price_identity_digest(dimensions: &[(&str, &str)]) -> Opti
             return None;
         }
     }
-    let (Some(engine), Some(instance_type), Some(region), Some("AmazonRDS")) =
-        (engine, instance_type, region, service)
+    let (
+        Some(present_engine),
+        Some(present_instance_type),
+        Some(present_region),
+        Some("AmazonRDS"),
+    ) = (engine, instance_type, region, service)
     else {
         return None;
     };
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"aws-inventory/wrds02/price-identity/v1\0");
-    for value in [engine, instance_type, region] {
+    for value in [present_engine, present_instance_type, present_region] {
         hasher.update(value.as_bytes());
         hasher.update(b"\0");
     }
@@ -357,10 +361,10 @@ fn resolve_monthly_rate(
         .as_rate()
         .filter(|rate| rate.unit() == Unit::Hours && rate.amount().currency() == request.currency)
         .ok_or(NotAssessedReason::PriceQuoteUnavailable)?;
-    let priced = priced.priced();
-    if priced.unit() != Unit::Hours
-        || priced.amount().currency() != request.currency
-        || priced.rate_date() != rate.rate_date()
+    let inner_priced = priced.priced();
+    if inner_priced.unit() != Unit::Hours
+        || inner_priced.amount().currency() != request.currency
+        || inner_priced.rate_date() != rate.rate_date()
     {
         return Err(NotAssessedReason::PriceQuoteUnavailable);
     }
@@ -370,7 +374,7 @@ fn resolve_monthly_rate(
         .ok_or(NotAssessedReason::PriceQuoteUnavailable)?;
     let priced_amount = super::decision::priced_amount_from_hours(product)
         .ok_or(NotAssessedReason::PriceQuoteUnavailable)?;
-    if priced_amount != priced.amount().scaled_units() {
+    if priced_amount != inner_priced.amount().scaled_units() {
         return Err(NotAssessedReason::PriceQuoteUnavailable);
     }
     let monthly_micros = super::decision::monthly_rate_from_scaled_amount(priced_amount)

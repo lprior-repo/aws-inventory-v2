@@ -76,8 +76,8 @@ impl Case {
             _ => return Err("unexpected IVS response page".into()),
         };
         let mut body = json!({self.items: rows});
-        if let (Some(token), Some(fields)) = (token, body.as_object_mut()) {
-            fields.insert("nextToken".to_owned(), json!(token));
+        if let (Some(present_token), Some(fields)) = (token, body.as_object_mut()) {
+            fields.insert("nextToken".to_owned(), json!(present_token));
         }
         Ok(body)
     }

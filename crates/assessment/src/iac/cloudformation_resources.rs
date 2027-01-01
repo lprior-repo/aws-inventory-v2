@@ -118,11 +118,11 @@ pub(super) fn parse_with_budget(
     if !decision::resources_map_admissible(resources.is_some()) {
         return Err(TemplateError::MissingOrInvalidResources);
     }
-    let resources = resources.ok_or(TemplateError::MissingOrInvalidResources)?;
-    if resources.len() > remaining.min(4096) {
+    let resolved_resources = resources.ok_or(TemplateError::MissingOrInvalidResources)?;
+    if resolved_resources.len() > remaining.min(4096) {
         return Err(TemplateError::LimitExceeded);
     }
-    declarations(resources.iter())
+    declarations(resolved_resources.iter())
 }
 
 pub(super) fn has_cloudformation_intrinsic_key(values: &serde_json::Map<String, Value>) -> bool {
@@ -184,9 +184,11 @@ pub(super) fn declaration_for(
         .ok_or(TemplateError::InvalidResourceType)?;
     let physical_id = match object.get("PhysicalResourceId") {
         None => None,
-        Some(value) => {
-            let raw_id = value.as_str().ok_or(TemplateError::InvalidPhysicalId)?;
-            Some(raw_id)
+        Some(present_value) => {
+            let resolved_raw_id = present_value
+                .as_str()
+                .ok_or(TemplateError::InvalidPhysicalId)?;
+            Some(resolved_raw_id)
         }
     };
     declaration_from_fields(raw_id, raw_type, physical_id)
@@ -199,11 +201,11 @@ pub(super) fn declaration_from_fields(
 ) -> Result<CfnDeclaration, TemplateError> {
     let logical_id = LogicalId::parse(raw_id)?;
     let resource_type = ResourceType::parse(raw_type)?;
-    let physical_id = physical_id.map(PhysicalId::parse).transpose()?;
+    let parsed_physical_id = physical_id.map(PhysicalId::parse).transpose()?;
     Ok(CfnDeclaration {
         logical_id,
         resource_type,
-        physical_id,
+        physical_id: parsed_physical_id,
     })
 }
 

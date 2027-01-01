@@ -795,13 +795,13 @@ proptest! {
         } else {
             0
         };
-        let expected_iops = expected_iops * 50_000_000;
-        let expected_throughput = expected_throughput * 200_000_000;
-        prop_assert_eq!(priced.excess_iops().total(), Money::new(expected_iops, Currency::USD));
-        prop_assert_eq!(priced.excess_throughput().total(), Money::new(expected_throughput, Currency::USD));
+        let inner_expected_iops = expected_iops * 50_000_000;
+        let inner_expected_throughput = expected_throughput * 200_000_000;
+        prop_assert_eq!(priced.excess_iops().total(), Money::new(inner_expected_iops, Currency::USD));
+        prop_assert_eq!(priced.excess_throughput().total(), Money::new(inner_expected_throughput, Currency::USD));
         prop_assert_eq!(priced.capacity().total(), Money::new(500_000_000_000, Currency::USD));
         prop_assert_eq!(priced.total(), Money::new(
-            500_000_000_000 + expected_iops + expected_throughput,
+            500_000_000_000 + inner_expected_iops + inner_expected_throughput,
             Currency::USD,
         ));
     }

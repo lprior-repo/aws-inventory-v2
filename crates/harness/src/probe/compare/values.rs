@@ -12,12 +12,12 @@ pub(super) fn difference(
     list: &Record,
     describe: &Record,
 ) -> Result<Option<String>, ProbeError> {
-    let list = inventory_core::record::ValueRef::Map(list.root()).to_value()?;
-    let describe = inventory_core::record::ValueRef::Map(describe.root()).to_value()?;
+    let map_list = inventory_core::record::ValueRef::Map(list.root()).to_value()?;
+    let map_describe = inventory_core::record::ValueRef::Map(describe.root()).to_value()?;
     compare(
         &|id| Ok(service.field_name(id)?.to_owned()),
-        &list,
-        &describe,
+        &map_list,
+        &map_describe,
     )
 }
 
@@ -29,10 +29,16 @@ fn compare(
     let mut tasks = vec![(Some(list), Some(describe), "$".to_owned())];
     (0..MAX_NODES)
         .find_map(|_| {
-            let Some((list, describe, path)) = tasks.pop() else {
+            let Some((present_list, present_describe, path)) = tasks.pop() else {
                 return Some(Ok(None));
             };
-            match visit(field_name, list, describe, &path, &mut tasks) {
+            match visit(
+                field_name,
+                present_list,
+                present_describe,
+                &path,
+                &mut tasks,
+            ) {
                 Ok(true) => Some(Ok(Some(path))),
                 Ok(false) => None,
                 Err(error) => Some(Err(error)),
@@ -49,11 +55,11 @@ fn visit<'a>(
     tasks: &mut Vec<Task<'a>>,
 ) -> Result<bool, ProbeError> {
     match (list, describe) {
-        (Some(Value::Map(list)), Some(Value::Map(describe))) => {
-            for (key, value) in list
+        (Some(Value::Map(map_list)), Some(Value::Map(map_describe))) => {
+            for (key, value) in map_list
                 .iter()
                 .rev()
-                .filter(|(key, _)| !describe.contains_key(*key))
+                .filter(|(key, _)| !map_describe.contains_key(*key))
             {
                 let name = match key {
                     Key::Field(id) => field_name(*id)?,
@@ -62,27 +68,37 @@ fn visit<'a>(
                 tasks.try_reserve(1)?;
                 tasks.push((Some(value), None, format!("{path}.{name}")));
             }
-            tasks.try_reserve(describe.len())?;
-            describe.iter().rev().try_for_each(|(key, value)| {
+            tasks.try_reserve(map_describe.len())?;
+            map_describe.iter().rev().try_for_each(|(key, value)| {
                 let name = match key {
                     Key::Field(id) => field_name(*id)?,
                     Key::Name(name) => name.clone(),
                 };
-                tasks.push((list.get(key), Some(value), format!("{path}.{name}")));
+                tasks.push((map_list.get(key), Some(value), format!("{path}.{name}")));
                 Ok::<_, ProbeError>(())
             })?;
             Ok(false)
         }
-        (Some(Value::List(list)), Some(Value::List(describe))) if list.len() == describe.len() => {
-            tasks.try_reserve(describe.len())?;
+        (Some(Value::List(list_list)), Some(Value::List(list_describe)))
+            if list_list.len() == list_describe.len() =>
+        {
+            tasks.try_reserve(list_describe.len())?;
             tasks.extend(
-                describe.iter().enumerate().rev().map(|(index, value)| {
-                    (list.get(index), Some(value), format!("{path}[{index}]"))
-                }),
+                list_describe
+                    .iter()
+                    .enumerate()
+                    .rev()
+                    .map(|(index, value)| {
+                        (
+                            list_list.get(index),
+                            Some(value),
+                            format!("{path}[{index}]"),
+                        )
+                    }),
             );
             Ok(false)
         }
-        (Some(list), Some(describe)) => Ok(list != describe),
+        (Some(present_list), Some(present_describe)) => Ok(present_list != present_describe),
         (None, None) => Ok(false),
         _ => Ok(true),
     }
@@ -107,10 +123,10 @@ mod tests {
     fn raw_null_and_filled_values_are_not_equal() -> Result<(), Box<dyn std::error::Error>> {
         let list = record([(1, Value::Null)])?;
         let describe = record([(1, Value::Text("filled".to_owned()))])?;
-        let list = inventory_core::record::ValueRef::Map(list.root()).to_value()?;
-        let describe = inventory_core::record::ValueRef::Map(describe.root()).to_value()?;
+        let map_list = inventory_core::record::ValueRef::Map(list.root()).to_value()?;
+        let map_describe = inventory_core::record::ValueRef::Map(describe.root()).to_value()?;
         assert_eq!(
-            compare(&|_| Ok("Member".into()), &list, &describe)?,
+            compare(&|_| Ok("Member".into()), &map_list, &map_describe)?,
             Some("$.Member".into())
         );
         Ok(())

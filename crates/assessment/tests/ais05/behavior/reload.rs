@@ -70,9 +70,9 @@ fn broken_endpoint_cannot_resolve_and_previous_success_is_not_reused()
         ReferenceSection::decode_with_evidence(&section_bytes, evidence)
     };
     let assert_replayed = || -> Result<(), CodecError> {
-        let section = consume(&valid_evidence)?;
+        let resolved_section = consume(&valid_evidence)?;
         for key in ["evidence-a", "evidence-b"] {
-            let mut edges = section.edges_for_evidence(key);
+            let mut edges = resolved_section.edges_for_evidence(key);
             assert_eq!(edges.next(), Some(expected));
             assert!(edges.next().is_none());
         }
@@ -137,19 +137,19 @@ fn broken_second_entry_rejects_the_whole_section() -> Result<(), Box<dyn std::er
     let source = observation("i-source", "source-value")?;
     let second_source = observation("i-source-2", "source-value")?;
     let target = observation("i-target", "i-field-value")?;
-    let [source, second_source, target] =
+    let [inner_source, inner_second_source, inner_target] =
         [&source, &second_source, &target].map(|observation| endpoint_evidence(observation, &[]));
     let valid_entries = [
         endpoint_evidence(&other, &[]),
-        source,
-        second_source,
-        target,
+        inner_source,
+        inner_second_source,
+        inner_target,
     ];
     let broken_entries = [
         endpoint_evidence(&broken_other, &[]),
-        source,
-        second_source,
-        target,
+        inner_source,
+        inner_second_source,
+        inner_target,
     ];
     let valid_records = committed(&valid_entries, &grants)?;
     let broken_records = committed(&broken_entries, &grants)?;
@@ -209,23 +209,24 @@ fn reload_preserves_live_edge_and_unresolved_claim_beside_retired_record()
 
     let mut retired_competitor_authority = complete_census(&entries)?;
     retire_resource(&mut retired_competitor_authority, 2)?;
-    let (directory, file) = committed_snapshot_with_authority(
+    let (next_directory, next_file) = committed_snapshot_with_authority(
         &entries,
         &grants,
         2,
         &bytes,
         Some(&retired_competitor_authority),
     )?;
-    let reloaded = SnapshotPins::new(&directory)?.reload(&directory, &file, &entries)?;
-    let [live, unresolved] = reloaded.entries() else {
+    let reloaded =
+        SnapshotPins::new(&next_directory)?.reload(&next_directory, &next_file, &entries)?;
+    let [next_live, next_unresolved] = reloaded.entries() else {
         return Err("expected the live and unresolved reference outcomes".into());
     };
-    assert_eq!(live.resolution(), ResolutionStatus::VerifiedResolved);
-    assert!(live.evidence_traceable());
-    assert_eq!(unresolved.resolution(), ResolutionStatus::Unresolved);
-    assert_eq!(unresolved.target().value(), "missing-value");
-    assert_eq!(unresolved.provenance(), EdgeSource::InferredExact);
-    assert!(unresolved.edge().is_none());
+    assert_eq!(next_live.resolution(), ResolutionStatus::VerifiedResolved);
+    assert!(next_live.evidence_traceable());
+    assert_eq!(next_unresolved.resolution(), ResolutionStatus::Unresolved);
+    assert_eq!(next_unresolved.target().value(), "missing-value");
+    assert_eq!(next_unresolved.provenance(), EdgeSource::InferredExact);
+    assert!(next_unresolved.edge().is_none());
     for key in ["evidence-a", "evidence-b"] {
         let mut edges = reloaded.edges_for_evidence(key);
         assert_eq!(
@@ -248,10 +249,10 @@ fn reload_preserves_live_edge_and_unresolved_claim_beside_retired_record()
     }
 
     let restored_authority = complete_authority(entries.len())?;
-    let (directory, file) =
+    let (next_directory, next_file) =
         committed_snapshot_with_authority(&entries, &grants, 2, &bytes, Some(&restored_authority))?;
     assert_eq!(
-        SnapshotPins::new(&directory)?.reload(&directory, &file, &entries),
+        SnapshotPins::new(&next_directory)?.reload(&next_directory, &next_file, &entries),
         Err(CodecError::Resolution),
         "restoring the competitor to live census must reject the resolution"
     );
@@ -262,7 +263,7 @@ fn reload_preserves_live_edge_and_unresolved_claim_beside_retired_record()
         if retired_member == 1 {
             retire_resource(&mut retired_endpoint_authority, 2)?;
         }
-        let (directory, file) = committed_snapshot_with_authority(
+        let (next_directory, next_file) = committed_snapshot_with_authority(
             &entries,
             &grants,
             2,
@@ -270,26 +271,27 @@ fn reload_preserves_live_edge_and_unresolved_claim_beside_retired_record()
             Some(&retired_endpoint_authority),
         )?;
         assert_eq!(
-            SnapshotPins::new(&directory)?.reload(&directory, &file, &entries),
+            SnapshotPins::new(&next_directory)?.reload(&next_directory, &next_file, &entries),
             Err(CodecError::Resolution),
             "retired {role} endpoint authorized a resolution"
         );
     }
 
-    let (directory, file) = committed_snapshot_with_authority(
+    let (next_directory, next_file) = committed_snapshot_with_authority(
         &entries,
         &grants,
         2,
         &bytes,
         Some(&retired_competitor_authority),
     )?;
-    let recovered = SnapshotPins::new(&directory)?.reload(&directory, &file, &entries)?;
-    let [live, unresolved] = recovered.entries() else {
+    let recovered =
+        SnapshotPins::new(&next_directory)?.reload(&next_directory, &next_file, &entries)?;
+    let [next_live, next_unresolved] = recovered.entries() else {
         return Err("expected the live and unresolved reference outcomes".into());
     };
-    assert_eq!(live.resolution(), ResolutionStatus::VerifiedResolved);
-    assert!(live.evidence_traceable());
-    assert!(live.edge().is_none());
+    assert_eq!(next_live.resolution(), ResolutionStatus::VerifiedResolved);
+    assert!(next_live.evidence_traceable());
+    assert!(next_live.edge().is_none());
     for key in ["evidence-a", "evidence-b"] {
         let mut edges = recovered.edges_for_evidence(key);
         let edge = edges.next().ok_or("recovered edge is absent")?;
@@ -300,8 +302,8 @@ fn reload_preserves_live_edge_and_unresolved_claim_beside_retired_record()
         assert_eq!(edge.evidence_keys(), ["evidence-a", "evidence-b"]);
         assert!(edges.next().is_none());
     }
-    assert_eq!(unresolved.resolution(), ResolutionStatus::Unresolved);
-    assert!(unresolved.edge().is_none());
+    assert_eq!(next_unresolved.resolution(), ResolutionStatus::Unresolved);
+    assert!(next_unresolved.edge().is_none());
     Ok(())
 }
 
@@ -549,9 +551,12 @@ fn bound_context_census_accepts_limit_and_rejects_one_past_without_losing_edge()
     ));
 
     let recovered = ReferenceSection::decode_with_evidence(&bytes, &evidence)?;
-    let mut edges = recovered.edges_for_evidence("evidence-a");
-    assert_eq!(edges.next().map(|edge| edge.to().id()), Some("i-target"));
-    assert!(edges.next().is_none());
+    let mut next_edges = recovered.edges_for_evidence("evidence-a");
+    assert_eq!(
+        next_edges.next().map(|item_edge| item_edge.to().id()),
+        Some("i-target")
+    );
+    assert!(next_edges.next().is_none());
     Ok(())
 }
 
@@ -684,13 +689,13 @@ fn complete_census_distinguishes_known_empty_and_unknown_contexts()
     let ineligible_records = committed(&ineligible_entries, &grants)?;
     let ineligible = ineligible_records.evidence(&ineligible_entries)?;
     let recovered = consume(&known)?;
-    let mut edges = recovered.edges_for_evidence("evidence-a");
-    assert_eq!(edges.next(), Some(expected));
-    assert!(edges.next().is_none());
-    let accepted = consume(&ineligible)?;
-    let mut edges = accepted.edges_for_evidence("evidence-a");
-    assert_eq!(edges.next(), Some(expected));
-    assert!(edges.next().is_none());
+    let mut next_edges = recovered.edges_for_evidence("evidence-a");
+    assert_eq!(next_edges.next(), Some(expected));
+    assert!(next_edges.next().is_none());
+    let resolved_accepted = consume(&ineligible)?;
+    let mut next_edges = resolved_accepted.edges_for_evidence("evidence-a");
+    assert_eq!(next_edges.next(), Some(expected));
+    assert!(next_edges.next().is_none());
     Ok(())
 }
 

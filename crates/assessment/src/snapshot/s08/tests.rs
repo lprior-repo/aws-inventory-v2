@@ -34,8 +34,8 @@ fn identity_payload(payload: &[u8]) -> Result<Vec<u8>, Box<dyn Error>> {
 }
 
 fn sealed(payload: &[u8]) -> Result<(Vec<u8>, usize), Box<dyn Error>> {
-    let payload = identity_payload(payload)?;
-    sealed_sections(&[(SectionKind::Identity, 1, &payload)])
+    let resolved_payload = identity_payload(payload)?;
+    sealed_sections(&[(SectionKind::Identity, 1, &resolved_payload)])
 }
 
 fn sealed_sections(
@@ -285,7 +285,7 @@ fn partial_write_and_file_sync_failures_preserve_sealed_baseline() -> Result<(),
     assert!(matches!(result, Err(PublishError::BeforeRename(e)) if e.raw_os_error() == Some(28)));
     assert_eq!(fs::read(&path)?, baseline);
     check_only_snapshot(&path, length, b"baseline")?;
-    let result = publish_with(
+    let next_result = publish_with(
         &path,
         &next,
         next_length,
@@ -295,7 +295,9 @@ fn partial_write_and_file_sync_failures_preserve_sealed_baseline() -> Result<(),
             File::sync_all,
         ),
     );
-    assert!(matches!(result, Err(PublishError::BeforeRename(e)) if e.raw_os_error() == Some(5)));
+    assert!(
+        matches!(next_result, Err(PublishError::BeforeRename(e)) if e.raw_os_error() == Some(5))
+    );
     assert_eq!(fs::read(&path)?, baseline);
     check_only_snapshot(&path, length, b"baseline")?;
     publish_snapshot(&path, &next, next_length)?;
@@ -908,7 +910,7 @@ fn publish_new_admission_lists_the_locked_directory_not_its_name() -> Result<(),
         let swapped = fs::rename(&locked, &moved).and_then(|()| fs::create_dir(&locked));
         let names = fs::read_dir(listed).and_then(|entries| {
             entries
-                .map(|entry| entry.map(|entry| entry.file_name()))
+                .map(|entry| entry.map(|item_entry| item_entry.file_name()))
                 .collect::<io::Result<Vec<_>>>()
         });
         Admission::Refuse((swapped.is_ok(), names.ok()))

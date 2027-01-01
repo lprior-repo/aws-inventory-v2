@@ -265,14 +265,14 @@ fn writes(profile: Profile, output: &mut Vec<Case>) {
     } else {
         &[1, 8, 32]
     };
-    for rows in rows {
+    for current_rows in rows {
         for pages in depths {
-            for scopes in scopes {
+            for current_scopes in scopes {
                 append_writes(
                     Shape {
-                        rows: *rows,
+                        rows: *current_rows,
                         pages: *pages,
-                        scopes: *scopes,
+                        scopes: *current_scopes,
                     },
                     output,
                 );

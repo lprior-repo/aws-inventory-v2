@@ -32,17 +32,17 @@ impl FixtureScopes {
             !selectors.is_empty(),
             "fixtures selected no collector operations"
         );
-        let selectors: Vec<_> = selectors.into_iter().collect();
-        let catalog = catalog.select_services(&selectors)?;
+        let selectors_iter: Vec<_> = selectors.into_iter().collect();
+        let resolved_catalog = catalog.select_services(&selectors_iter)?;
         let mut operations = BTreeMap::<_, BTreeSet<_>>::new();
-        catalog.plans().iter().for_each(|plan| {
+        resolved_catalog.plans().iter().for_each(|plan| {
             operations
                 .entry(plan.service_name().to_owned())
                 .or_default()
                 .insert(plan.operation_name().to_owned());
         });
         Ok(Self {
-            selectors,
+            selectors: selectors_iter,
             operations,
         })
     }

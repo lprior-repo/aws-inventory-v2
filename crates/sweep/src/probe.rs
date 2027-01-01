@@ -104,7 +104,7 @@ impl Probe<'_, '_> {
             self.plan,
             &scope,
             self.scope.region,
-            branch.map(|branch| branch.discriminator.as_str()),
+            branch.map(|item_branch| item_branch.discriminator.as_str()),
         )?;
         let endpoint = routing::resolve(self.plan, &region)?;
         let base =
@@ -249,7 +249,7 @@ fn branch_at<'a>(
     plan: &'a CallablePlan<'_>,
     ordinal: Option<usize>,
 ) -> Option<&'a ExecutionBranch> {
-    ordinal.and_then(|ordinal| plan.branches().get(ordinal))
+    ordinal.and_then(|item_ordinal| plan.branches().get(item_ordinal))
 }
 
 fn first_page_fields(plan: &CallablePlan<'_>) -> Vec<input::InputField> {

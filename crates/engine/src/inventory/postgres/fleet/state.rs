@@ -48,11 +48,11 @@ async fn read(
     let owner: Option<&str> = row.try_get("owner")?;
     let current = match owner {
         None => None,
-        Some(owner) => {
+        Some(present_owner) => {
             let hash: &[u8] = row.try_get("contract_hash")?;
             Some(FleetLease {
                 account: account.clone(),
-                owner: FleetOwner::parse(owner)?,
+                owner: FleetOwner::parse(present_owner)?,
                 epoch: row.try_get("epoch")?,
                 contract_hash: hash
                     .try_into()

@@ -231,7 +231,7 @@ fn assert_bulk_parts(parts: &crate::execution::page::PageParts, versions: &[Stri
             .map(|arn| ("AWS::Lambda::Version".to_owned(), arn.clone())),
     );
     assert_eq!(actual, expected, "assembled Lambda resource identities");
-    let actual = parts
+    let next_actual = parts
         .references
         .iter()
         .map(|reference| {
@@ -243,7 +243,7 @@ fn assert_bulk_parts(parts: &crate::execution::page::PageParts, versions: &[Stri
             )
         })
         .collect::<BTreeSet<_>>();
-    let expected = versions
+    let next_expected = versions
         .iter()
         .map(|arn| {
             (
@@ -254,7 +254,10 @@ fn assert_bulk_parts(parts: &crate::execution::page::PageParts, versions: &[Stri
             )
         })
         .collect::<BTreeSet<_>>();
-    assert_eq!(actual, expected, "assembled Lambda VERSION_OF references");
+    assert_eq!(
+        next_actual, next_expected,
+        "assembled Lambda VERSION_OF references"
+    );
 }
 
 async fn commit_bulk_page(

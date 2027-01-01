@@ -87,14 +87,14 @@ impl<'a> HtmlPathSelection<'a> {
         limits: super::path::PathLimits,
         result: PathSearch<'a>,
     ) -> Result<Self, PathError> {
-        let source = find_node(graph.nodes(), source).ok_or(PathError::SourceMissing)?;
-        let target = find_node(graph.nodes(), target).ok_or(PathError::TargetMissing)?;
-        let authoritative = graph.explain_paths(source, target, limits)?;
+        let resolved_source = find_node(graph.nodes(), source).ok_or(PathError::SourceMissing)?;
+        let resolved_target = find_node(graph.nodes(), target).ok_or(PathError::TargetMissing)?;
+        let authoritative = graph.explain_paths(resolved_source, resolved_target, limits)?;
         let result_matches_search = result == authoritative;
         Ok(Self::from_authoritative_search(
             graph,
-            source,
-            target,
+            resolved_source,
+            resolved_target,
             result,
             result_matches_search,
         ))
@@ -149,9 +149,9 @@ pub fn select_path<'a>(
     target: Option<&ResourceKey>,
     limits: super::path::PathLimits,
 ) -> Result<HtmlPathSelection<'a>, PathError> {
-    let source = source.and_then(|key| find_node(graph.nodes(), key));
-    let target = target.and_then(|key| find_node(graph.nodes(), key));
-    match decision::classify_selection(source.is_some(), target.is_some()) {
+    let inner_source = source.and_then(|key| find_node(graph.nodes(), key));
+    let inner_target = target.and_then(|key| find_node(graph.nodes(), key));
+    match decision::classify_selection(inner_source.is_some(), inner_target.is_some()) {
         decision::SelectionDecision::MissingSource => Ok(HtmlPathSelection {
             graph,
             outcome: SelectionOutcome::InvalidSelection(PathEndpoint::Source),
@@ -163,11 +163,15 @@ pub fn select_path<'a>(
             result_matches_search: true,
         }),
         decision::SelectionDecision::Ready => {
-            let source = source.ok_or(PathError::SourceMissing)?;
-            let target = target.ok_or(PathError::TargetMissing)?;
-            let result = graph.explain_paths(source, target, limits)?;
+            let resolved_source = inner_source.ok_or(PathError::SourceMissing)?;
+            let resolved_target = inner_target.ok_or(PathError::TargetMissing)?;
+            let result = graph.explain_paths(resolved_source, resolved_target, limits)?;
             Ok(HtmlPathSelection::from_authoritative_search(
-                graph, source, target, result, true,
+                graph,
+                resolved_source,
+                resolved_target,
+                result,
+                true,
             ))
         }
     }
@@ -450,8 +454,9 @@ fn render_path(
             route,
         }
     };
-    let route = publish_route(publication).map_err(|_| HtmlPathRenderError::InvalidPath)?;
-    render_route(output, path_index, &route)
+    let resolved_route =
+        publish_route(publication).map_err(|_| HtmlPathRenderError::InvalidPath)?;
+    render_route(output, path_index, &resolved_route)
 }
 
 fn render_route(

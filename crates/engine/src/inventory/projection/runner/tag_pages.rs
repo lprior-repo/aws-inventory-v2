@@ -11,17 +11,20 @@ pub(super) fn pages<'a>(
 ) -> impl Stream<Item = Result<Vec<ProjectionTag>, EntryError>> + 'a {
     stream::try_unfold(
         (snapshot, None, MAX_REBUILD_PAGES, false),
-        move |(snapshot, cursor, remaining, done)| async move {
+        move |(item_snapshot, cursor, remaining, done)| async move {
             if done {
                 return Ok(None);
             }
-            let remaining = remaining_pages(remaining)?;
-            let page = snapshot
+            let resolved_remaining = remaining_pages(remaining)?;
+            let page = item_snapshot
                 .tags_for(key, cursor, limit)
                 .await
                 .map_err(EntryError::Store)?;
-            let done = page.next.is_none();
-            Ok::<_, EntryError>(Some((page.tags, (snapshot, page.next, remaining, done))))
+            let next_done = page.next.is_none();
+            Ok::<_, EntryError>(Some((
+                page.tags,
+                (item_snapshot, page.next, resolved_remaining, next_done),
+            )))
         },
     )
 }

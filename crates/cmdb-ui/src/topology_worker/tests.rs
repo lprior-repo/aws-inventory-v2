@@ -109,10 +109,10 @@ fn topology_session_reuses_one_thread_and_refreshes_data_and_credentials() -> Te
         let id = thread_id(&worker)?;
         let mut repeated = Vec::new();
         for _ in 0..8 {
-            let started = Instant::now();
+            let next_started = Instant::now();
             let again = worker.path(fixture.url(), root(), root(), SignalToUI::default())?;
             result(&again)??;
-            repeated.push(started.elapsed());
+            repeated.push(next_started.elapsed());
             assert_eq!(id, thread_id(&worker)?);
         }
         eprintln!("one topology thread, first path {cold:?}, repeated paths {repeated:?}");

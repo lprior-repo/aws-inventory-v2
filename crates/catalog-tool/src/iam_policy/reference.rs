@@ -180,17 +180,18 @@ pub(super) fn validate_date(date: &str) -> Result<(), Error> {
     {
         return Err(invalid());
     }
-    let year: u16 = year.parse().map_err(|_| invalid())?;
-    let month: u16 = month.parse().map_err(|_| invalid())?;
-    let day: u16 = day.parse().map_err(|_| invalid())?;
-    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
-    let days = match month {
+    let parsed_year: u16 = year.parse().map_err(|_| invalid())?;
+    let parsed_month: u16 = month.parse().map_err(|_| invalid())?;
+    let parsed_day: u16 = day.parse().map_err(|_| invalid())?;
+    let leap = parsed_year.is_multiple_of(4)
+        && (!parsed_year.is_multiple_of(100) || parsed_year.is_multiple_of(400));
+    let days = match parsed_month {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
         4 | 6 | 9 | 11 => 30,
         2 => 28_u16.saturating_add(u16::from(leap)),
         _ => return Err(invalid()),
     };
-    if year == 0 || day == 0 || day > days {
+    if parsed_year == 0 || parsed_day == 0 || parsed_day > days {
         return Err(invalid());
     }
     Ok(())

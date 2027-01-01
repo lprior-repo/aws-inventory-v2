@@ -8,14 +8,14 @@ fn draw(cx: &mut Cx, root: &WidgetRef, size: DVec2) {
     pass.set_size(cx, size);
     let event = DrawEvent::default();
     let mut draw = CxDraw::new(cx, &event);
-    let mut cx = Cx2d::new(&mut draw);
-    cx.begin_pass(&pass, None);
-    list.begin_always(&mut cx);
-    cx.begin_root_turtle(size, Layout::flow_down());
-    root.draw_all(&mut cx, &mut Scope::empty());
-    cx.end_pass_sized_turtle();
-    list.end(&mut cx);
-    cx.end_pass(&pass);
+    let mut next_cx = Cx2d::new(&mut draw);
+    next_cx.begin_pass(&pass, None);
+    list.begin_always(&mut next_cx);
+    next_cx.begin_root_turtle(size, Layout::flow_down());
+    root.draw_all(&mut next_cx, &mut Scope::empty());
+    next_cx.end_pass_sized_turtle();
+    list.end(&mut next_cx);
+    next_cx.end_pass(&pass);
 }
 
 fn chain() -> Graph {
@@ -441,11 +441,11 @@ fn folded_incoming_fan_fits_after_panel_opens_and_keeps_camera_on_expansion()
         dag.view
     };
     explore.unfold(&stack);
-    let (expanded, marks) = canvas::drawn(&explore.visible());
+    let (expanded, next_marks) = canvas::drawn(&explore.visible());
     assert!(expanded.nodes.len() > drawn.nodes.len());
     root.borrow_mut::<DagView>()
         .ok_or("missing graph")?
-        .set_explored(&mut cx, &expanded, marks, true);
+        .set_explored(&mut cx, &expanded, next_marks, true);
     draw(&mut cx, &root, normal);
     let dag = root.borrow::<DagView>().ok_or("missing graph")?;
     assert_eq!(dag.view, adjusted);

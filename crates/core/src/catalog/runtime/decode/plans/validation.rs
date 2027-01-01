@@ -63,10 +63,12 @@ fn identity(parts: &PlanParts<'_>, item: Target) -> Result<(), RuntimeCatalogErr
         IdentityPlan::Key(paths) => paths
             .iter()
             .try_for_each(|path| scalar(service, tags::resolve(service, item, path)?)),
-        IdentityPlan::Template(parts) => parts.iter().try_for_each(|part| match part {
-            IdentityPart::Field(path) => scalar(service, tags::resolve(service, item, path)?),
-            _ => Ok(()),
-        }),
+        IdentityPlan::Template(template_parts) => {
+            template_parts.iter().try_for_each(|part| match part {
+                IdentityPart::Field(path) => scalar(service, tags::resolve(service, item, path)?),
+                _ => Ok(()),
+            })
+        }
         IdentityPlan::Choice(_) | IdentityPlan::CorrelatedKey(_) | IdentityPlan::MapArn { .. } => {
             super::selection::validate_identity(parts)
         }

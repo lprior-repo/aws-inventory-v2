@@ -416,7 +416,9 @@ fn qualified_provider_reference_leaf_is_preserved() -> Result<(), String> {
         "urn:pulumi:dev::proj::app:infra:Component$aws:s3/bucket:Bucket::child",
     )?;
     check_equal(
-        resource.provider().map(|provider| provider.as_str()),
+        resource
+            .provider()
+            .map(|item_provider| item_provider.as_str()),
         Some(QUALIFIED_PROVIDER_REF),
     )?;
     Ok(())
@@ -909,13 +911,13 @@ fn aws_resource_ids_accept_4096_bytes_without_controls() -> Result<(), String> {
     let overlong = format!("{id}x");
     check_equal(
         parse_resource_fields(urn, RESOURCE_TYPE, vec![("id", json!(overlong))])
-            .map(|export| export.resources().len()),
+            .map(|item_export| item_export.resources().len()),
         Err(PulumiError::InvalidId),
     )?;
     let controlled = format!("{}\u{7f}", &id[..id.len() - 1]);
     check_equal(
         parse_resource_fields(urn, RESOURCE_TYPE, vec![("id", json!(controlled))])
-            .map(|export| export.resources().len()),
+            .map(|item_export| item_export.resources().len()),
         Err(PulumiError::InvalidId),
     )?;
     Ok(())

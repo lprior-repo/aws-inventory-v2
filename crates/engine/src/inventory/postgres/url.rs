@@ -44,7 +44,7 @@ fn parse_options(value: &str) -> Result<PgConnectOptions, StoreError> {
     let override_address = url
         .query_pairs()
         .filter(|(key, _)| key == "hostaddr")
-        .filter_map(|(_, value)| value.parse::<IpAddr>().ok())
+        .filter_map(|(_, item_value)| item_value.parse::<IpAddr>().ok())
         .last()
         .or_else(|| std::env::var("PGHOSTADDR").ok()?.parse().ok());
     validate_transport(&options, override_address)?;
@@ -78,7 +78,10 @@ fn is_loopback(host: &str) -> bool {
         Some(inner) => inner,
         None => host,
     };
-    host.eq_ignore_ascii_case("localhost") || ip.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+    host.eq_ignore_ascii_case("localhost")
+        || ip
+            .parse::<IpAddr>()
+            .is_ok_and(|item_ip| item_ip.is_loopback())
 }
 
 #[cfg(test)]

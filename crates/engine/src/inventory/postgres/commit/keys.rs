@@ -12,7 +12,7 @@ impl<'a> Keys<'a> {
     pub(in crate::inventory::postgres) fn new(keys: impl Iterator<Item = &'a ResourceKey>) -> Self {
         let (lower, upper) = keys.size_hint();
         let capacity = match upper {
-            Some(upper) => upper,
+            Some(present_upper) => present_upper,
             None => lower,
         };
         let mut arrays = Self {

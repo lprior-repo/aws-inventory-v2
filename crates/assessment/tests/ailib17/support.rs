@@ -96,8 +96,11 @@ fn vault_record(vault_type: Option<&str>, type_path: &[FieldId]) -> TestResult<R
         .ok_or_else(|| std::io::Error::other("backup VaultType path is empty"))?;
     let mut builder = RecordBuilder::new(1024, 8, 2)?;
     builder.begin_map(None)?;
-    if let Some(vault_type) = vault_type {
-        builder.scalar(Some(KeyRef::Field(*field)), ValueRef::Text(vault_type))?;
+    if let Some(present_vault_type) = vault_type {
+        builder.scalar(
+            Some(KeyRef::Field(*field)),
+            ValueRef::Text(present_vault_type),
+        )?;
     }
     builder.end()?;
     Ok(builder.finish()?)

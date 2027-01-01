@@ -26,10 +26,10 @@ pub(crate) fn validate(checked: &CheckedOverlays, kinds: &KindMap) -> Result<(),
                     ));
                 }
                 let child = service.callable().iter().find(|op| op.operation() == name);
-                let Some(child) = child else {
+                let Some(present_child) = child else {
                     return Err(invalid(parent, name, "skip child is not callable"));
                 };
-                if !enumeration(child, kinds) {
+                if !enumeration(present_child, kinds) {
                     return Err(invalid(
                         parent,
                         name,
@@ -52,7 +52,7 @@ pub(crate) fn validate(checked: &CheckedOverlays, kinds: &KindMap) -> Result<(),
                         "skip receipt is for a different operation pair",
                     ));
                 }
-                validate_emissions(parent, child, kinds)
+                validate_emissions(parent, present_child, kinds)
             })
         })
     })
@@ -328,11 +328,11 @@ fn stages<'a>(
         .map(Some)
         .chain(plan.branches().is_empty().then_some(None))
         .map(move |branch| match branch {
-            Some(branch) => (
-                scope_rank(branch.scope),
-                branch.request_region.as_deref(),
-                branch.discriminator.as_str(),
-                emission_rank(plan.effective_emission(Some(branch))),
+            Some(present_branch) => (
+                scope_rank(present_branch.scope),
+                present_branch.request_region.as_deref(),
+                present_branch.discriminator.as_str(),
+                emission_rank(plan.effective_emission(Some(present_branch))),
             ),
             None => (
                 scope_rank(plan.scope()),
@@ -566,8 +566,8 @@ mod tests {
         let id = MemberPath::new("Id")?;
         let skip = Vec::<OperationName>::new();
         let skip_evidence = BTreeMap::new();
-        let (skip, skip_evidence) = match digest {
-            Some(digest) => (
+        let (inner_skip, inner_skip_evidence) = match digest {
+            Some(present_digest) => (
                 vec![OperationName::new("DescribeThing")?],
                 BTreeMap::from([(
                     OperationName::new("DescribeThing")?,
@@ -575,7 +575,7 @@ mod tests {
                         "example",
                         "ListThings",
                         "DescribeThing",
-                        digest,
+                        present_digest,
                         "ListThings.Items[] == DescribeThing.Items[]",
                         1,
                         "2026-12-24",
@@ -591,8 +591,8 @@ mod tests {
             identity: Some(Identity::Key(vec![id.clone()])),
             paginator: Some(Paginator::None),
             branches: parent_branches,
-            skip,
-            skip_evidence,
+            skip: inner_skip,
+            skip_evidence: inner_skip_evidence,
             ..OperationOverlay::default()
         };
         let describe_plan = OperationOverlay {

@@ -75,9 +75,9 @@ pub(super) async fn seeded(
     let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
     let registry = SchemaRegistry::new(&compiled.bytes, catalog.schemas().to_vec())?;
     let (database, store) = crate::test_store::create(registry).await?;
-    let sweep = SweepId::new(sweep.to_owned())?;
-    let owner = seed_sweep(&store, compiled, &catalog, &sweep).await?;
-    Ok((database, store, owner, sweep))
+    let owned_sweep = SweepId::new(sweep.to_owned())?;
+    let owner = seed_sweep(&store, compiled, &catalog, &owned_sweep).await?;
+    Ok((database, store, owner, owned_sweep))
 }
 
 pub(super) async fn seed_sweep(

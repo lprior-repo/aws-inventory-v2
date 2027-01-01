@@ -95,9 +95,9 @@ fn decode(bytes: &[u8], expected: &RuntimeCatalog<'_>) -> SuiteResult<Observatio
                     .plans()
                     .iter()
                     .zip(expected.plans())
-                    .all(|(actual, expected)| {
-                        actual.service_name() == expected.service_name()
-                            && actual.operation_name() == expected.operation_name()
+                    .all(|(item_actual, item_expected)| {
+                        item_actual.service_name() == item_expected.service_name()
+                            && item_actual.operation_name() == item_expected.operation_name()
                     }),
                 "decoded catalog plan identity mismatch",
             )?;
@@ -151,7 +151,7 @@ fn lookup(catalog: &RuntimeCatalog<'_>, missing: bool) -> SuiteResult<Observatio
         .iter()
         .try_fold(0_usize, |sum, (service, operation)| {
             sum.checked_add(service.len())
-                .and_then(|sum| sum.checked_add(operation.len()))
+                .and_then(|item_sum| item_sum.checked_add(operation.len()))
                 .ok_or("lookup input byte overflow")
         })?;
     let mut observation = measure(
@@ -190,8 +190,10 @@ fn consumers(index: &ExecutionIndex<'_, '_>, named: bool) -> SuiteResult<Observa
         queries.iter().try_fold(0_usize, |total, query| {
             total
                 .checked_add(query.service.len())
-                .and_then(|total| total.checked_add(query.operation.len()))
-                .and_then(|total| total.checked_add(query.branch.as_deref().map_or(0, str::len)))
+                .and_then(|item_total| item_total.checked_add(query.operation.len()))
+                .and_then(|item_total| {
+                    item_total.checked_add(query.branch.as_deref().map_or(0, str::len))
+                })
                 .ok_or("consumer lookup input byte overflow")
         })?
     } else {
@@ -298,9 +300,9 @@ fn verify_index(index: &ExecutionIndex<'_, '_>) -> SuiteResult {
         let branch = stage.branch().map(|branch| branch.discriminator.as_str());
         let mut named = index
             .candidates_for_branch(plan.service_name(), plan.operation_name(), branch)
-            .map(|plan| {
+            .map(|item_plan| {
                 index
-                    .plan_id(plan.service_name(), plan.operation_name())
+                    .plan_id(item_plan.service_name(), item_plan.operation_name())
                     .ok_or("consumer has no plan ordinal")
             })
             .collect::<Result<Vec<_>, _>>()?;

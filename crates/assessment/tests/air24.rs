@@ -219,8 +219,11 @@ fn empty_selection_and_rejected_selection_are_recoverable() -> Result<(), Box<dy
     ));
     let valid = Template::parse(&["inventory"])?;
     let no_match = ReportFilter::new(Some("210987654321"), None, None, None)?;
-    let empty = compose_report(&view, &valid, no_match, &metadata, &policy)?;
-    let empty_section = empty.sections().first().ok_or("selected section missing")?;
+    let resolved_empty = compose_report(&view, &valid, no_match, &metadata, &policy)?;
+    let empty_section = resolved_empty
+        .sections()
+        .first()
+        .ok_or("selected section missing")?;
     assert!(empty_section.resources().is_empty());
     assert!(empty_section.findings().is_empty());
     assert!(empty_section.evidence_links().is_empty());
@@ -250,7 +253,10 @@ fn empty_selection_and_rejected_selection_are_recoverable() -> Result<(), Box<dy
         }
     );
     assert_eq!(
-        empty.safe_json().get("is_green").and_then(Value::as_bool),
+        resolved_empty
+            .safe_json()
+            .get("is_green")
+            .and_then(Value::as_bool),
         Some(false)
     );
     let recovered = compose_report(&view, &valid, ReportFilter::default(), &metadata, &policy)?;

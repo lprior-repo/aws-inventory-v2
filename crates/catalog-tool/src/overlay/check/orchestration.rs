@@ -22,12 +22,12 @@ pub(super) fn check(root: &Path, source: &Path) -> Result<CheckedOverlays, Check
     let values = read_model_values(source)?;
     let text = super::super::generate::selection::deny_text(root)?;
     let deny = DenyList::parse(&text)?;
-    let (values, mut overlays) =
+    let (inner_values, mut overlays) =
         super::super::generate::policies_with_values(root, source, &deny, values)
             .map_err(|error| CheckError::Generation(error.to_string()))?;
     validate_policy_services(&overlays)?;
-    overlays.retain(|overlay| values.contains_key(overlay.service()));
-    let checked = check_model_policies(&values, &overlays, &deny)?;
+    overlays.retain(|overlay| inner_values.contains_key(overlay.service()));
+    let checked = check_model_policies(&inner_values, &overlays, &deny)?;
     crate::runtime_catalog::skips::check_root(root, &checked)?;
     Ok(checked)
 }
@@ -47,7 +47,7 @@ pub(crate) fn check_model_policies(
     overlays: &[crate::overlay::ServiceOverlay],
     deny: &DenyList<'_>,
 ) -> Result<CheckedOverlays, CheckError> {
-    let deny = deny.with_builtin();
+    let inner_deny = deny.with_builtin();
     let models = parse_models(values)?;
     enforce_model_limit(models.len())?;
     let vocabulary = model_vocabulary(&models)?;
@@ -57,7 +57,7 @@ pub(crate) fn check_model_policies(
         values,
         &models,
         overlays,
-        &deny,
+        &inner_deny,
         &vocabulary,
         &mut accumulation,
     )?;
@@ -187,8 +187,15 @@ fn process_model(
 ) -> Result<(), CheckError> {
     let facts = classifier(value, service_name, deny)?;
     let overlay = overlays.iter().find(|item| item.service() == service_name);
-    if let Some(overlay) = overlay {
-        review_service(overlay, model, &facts, deny, vocabulary, accumulation);
+    if let Some(present_overlay) = overlay {
+        review_service(
+            present_overlay,
+            model,
+            &facts,
+            deny,
+            vocabulary,
+            accumulation,
+        );
     } else {
         count_unreviewed(model, &facts, &mut accumulation.unreviewed)?;
     }

@@ -68,9 +68,9 @@ async fn resume_root(case: &cases::Case) -> TestResult {
         .apply(&catalog, case, reclaimed, 1, case.page(1)?, 12)
         .await?;
     scenario = scenario.reopen().await?;
-    let lease = scenario.claim(case, 13).await?;
+    let resolved_lease = scenario.claim(case, 13).await?;
     scenario
-        .apply(&catalog, case, lease, 2, case.page(2)?, 13)
+        .apply(&catalog, case, resolved_lease, 2, case.page(2)?, 13)
         .await?;
     scenario = scenario.reopen().await?;
     assert!(

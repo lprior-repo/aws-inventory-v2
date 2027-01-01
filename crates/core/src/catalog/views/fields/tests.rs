@@ -8,7 +8,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn owned(value: Option<ValueRef<'_>>) -> Result<Option<Value>, CatalogError> {
     value
-        .map(|value| value.to_value())
+        .map(|item_value| item_value.to_value())
         .transpose()
         .map_err(Into::into)
 }

@@ -155,7 +155,7 @@ async fn given_a_real_bound_vlan_page_when_identity_is_missing_noninteger_or_out
             if operation == "ListEnvironmentVlans" {
                 assert!(lease.scope().parent().is_some());
                 let body = json!({"environmentVlans":[invalid]});
-                if let Some(expected) = expected {
+                if let Some(present_expected) = expected {
                     let error = match scenario.apply(&catalog, plan, lease, &request, body).await {
                         Ok(()) => {
                             return Err(
@@ -168,7 +168,7 @@ async fn given_a_real_bound_vlan_page_when_identity_is_missing_noninteger_or_out
                     else {
                         return Err(format!("wrong native identity error: {error}").into());
                     };
-                    assert_eq!(*actual, expected);
+                    assert_eq!(*actual, present_expected);
                 } else {
                     let error = scenario
                         .sdk_response_error(plan, &lease, &request, body.clone())
@@ -180,7 +180,7 @@ async fn given_a_real_bound_vlan_page_when_identity_is_missing_noninteger_or_out
                         .await
                     {
                         Ok(()) => return Err("invalid native VLAN identity was committed".into()),
-                        Err(error) => error,
+                        Err(failed_error) => failed_error,
                     };
                     assert!(apply_error.is::<SweepError>());
                 }

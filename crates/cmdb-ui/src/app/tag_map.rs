@@ -17,12 +17,12 @@ pub(super) struct Cache {
 impl Cache {
     pub(super) fn get(&mut self, estate: &Estate, query: &str) -> (&Estate, u64) {
         let source = std::sync::Arc::downgrade(&estate.nodes);
-        let query = query.trim();
-        if !self.source.ptr_eq(&source) || self.query != query {
+        let trimmed_query = query.trim();
+        if !self.source.ptr_eq(&source) || self.query != trimmed_query {
             self.source = source;
             self.query.clear();
-            self.query.push_str(query);
-            self.graph = project(estate, query);
+            self.query.push_str(trimmed_query);
+            self.graph = project(estate, trimmed_query);
             self.fingerprint = crate::dag::estate::model::fingerprint(&self.graph);
         }
         (&self.graph, self.fingerprint)

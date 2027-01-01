@@ -48,14 +48,14 @@ impl Server {
                     "Cloud Control fixture ended before expected request",
                 )),
             };
-            let mut socket = self.acceptor.accept(socket).await?;
-            requests.push(request(&mut socket).await?);
+            let mut resolved_socket = self.acceptor.accept(socket).await?;
+            requests.push(request(&mut resolved_socket).await?);
             let response = format!(
                 "HTTP/1.1 {status} Response\r\nContent-Type: application/x-amz-json-1.0\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             );
-            socket.write_all(response.as_bytes()).await?;
-            socket.shutdown().await?;
+            resolved_socket.write_all(response.as_bytes()).await?;
+            resolved_socket.shutdown().await?;
         }
         tokio::select! {
             biased;

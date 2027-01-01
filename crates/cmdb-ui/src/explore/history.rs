@@ -1,7 +1,7 @@
 #[cfg_attr(flux, flux::sig(fn(drawn: &[bool][@n]) -> Option<usize{v: v < n}>))]
 #[must_use]
 pub fn back_index(drawn: &[bool]) -> Option<usize> {
-    drawn.iter().rposition(|drawn| *drawn)
+    drawn.iter().rposition(|item_drawn| *item_drawn)
 }
 
 #[cfg(test)]

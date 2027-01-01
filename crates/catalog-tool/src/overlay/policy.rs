@@ -16,7 +16,10 @@ pub(super) fn validate(
         .flat_map(|(name, plan)| {
             branches(plan).map(move |branch| {
                 (
-                    (name, branch.map(|branch| branch.discriminator.as_str())),
+                    (
+                        name,
+                        branch.map(|item_branch| item_branch.discriminator.as_str()),
+                    ),
                     (plan, branch),
                 )
             })
@@ -278,16 +281,16 @@ fn invalid(key: &str, value: &str) -> NameError {
 }
 
 fn binding_parents(binding: &Binding) -> Result<impl Iterator<Item = Stage<'_>>, NameError> {
-    let binding = match binding {
+    let inner_binding = match binding {
         Binding::Transformed {
-            binding,
+            binding: inner_binding_2,
             transform: super::BindingTransform::StripPrefix(prefix),
         } => {
             if prefix.is_empty()
                 || prefix.len() > 256
                 || prefix.chars().any(char::is_control)
                 || !matches!(
-                    binding.as_ref(),
+                    inner_binding_2.as_ref(),
                     Binding::From { .. }
                         | Binding::FromArn { .. }
                         | Binding::FromService { .. }
@@ -296,17 +299,17 @@ fn binding_parents(binding: &Binding) -> Result<impl Iterator<Item = Stage<'_>>,
             {
                 return Err(invalid("bind.transform", "invalid source or prefix"));
             }
-            binding.as_ref()
+            inner_binding_2.as_ref()
         }
         Binding::Transformed {
-            binding,
+            binding: inner_binding_2,
             transform: super::BindingTransform::FilterList(filter_name),
         } => {
             if filter_name.is_empty()
                 || filter_name.len() > 256
                 || filter_name.chars().any(char::is_control)
                 || !matches!(
-                    binding.as_ref(),
+                    inner_binding_2.as_ref(),
                     Binding::From { .. }
                         | Binding::FromArn { .. }
                         | Binding::FromService { .. }
@@ -315,11 +318,11 @@ fn binding_parents(binding: &Binding) -> Result<impl Iterator<Item = Stage<'_>>,
             {
                 return Err(invalid("bind.transform", "invalid filter name or source"));
             }
-            binding.as_ref()
+            inner_binding_2.as_ref()
         }
-        binding => binding,
+        matched_binding => matched_binding,
     };
-    let (parent, alternatives) = match binding {
+    let (parent, alternatives) = match inner_binding {
         Binding::From { operation, .. }
         | Binding::FromArn { operation, .. }
         | Binding::FromUrl { operation, .. }
@@ -569,18 +572,18 @@ mod tests {
         target: &str,
         context: bool,
     ) -> Result<Binding, NameError> {
-        let operation = OperationName::new(operation)?;
+        let resolved_operation = OperationName::new(operation)?;
         let path = MemberPath::new("Id")?;
         Ok(if context {
             Binding::ContextFromBranch {
-                operation,
+                operation: resolved_operation,
                 branch: target.into(),
                 source: ContextSource::Request,
                 path,
             }
         } else {
             Binding::FromBranch {
-                operation,
+                operation: resolved_operation,
                 branch: target.into(),
                 path,
             }
@@ -613,13 +616,13 @@ mod tests {
                     .len(),
                 1
             );
-            let a = staged_plan(Binding::From {
+            let next_a = staged_plan(Binding::From {
                 operation: OperationName::new("B")?,
                 path: MemberPath::new("Id")?,
             })?;
             let b = operation_with(staged_reference("A", "seed", context)?)?;
             assert_eq!(
-                ServiceOverlay::new("example", vec![("A", a), ("B", b)])?
+                ServiceOverlay::new("example", vec![("A", next_a), ("B", b)])?
                     .operations()
                     .len(),
                 2
@@ -637,21 +640,21 @@ mod tests {
                     .map(|overlay| overlay.operations().len()),
                 Err(invalid("operation", "self reference"))
             );
-            let a = staged_plan(staged_reference("A", "missing", context)?)?;
+            let resolved_a = staged_plan(staged_reference("A", "missing", context)?)?;
             assert_eq!(
-                ServiceOverlay::new("example", vec![("A", a)])
+                ServiceOverlay::new("example", vec![("A", resolved_a)])
                     .map(|overlay| overlay.operations().len()),
                 Err(invalid("bind.from_branch", "unknown branch"))
             );
-            let mut a = staged_plan(staged_reference("A", "seed", context)?)?;
-            let seed = a.branches.first_mut().ok_or("seed absent")?;
+            let mut resolved_a = staged_plan(staged_reference("A", "seed", context)?)?;
+            let seed = resolved_a.branches.first_mut().ok_or("seed absent")?;
             seed.fixed.clear();
             seed.bind.insert(
                 MemberPath::new("Id")?,
                 staged_reference("A", "detail", context)?,
             );
             assert_eq!(
-                ServiceOverlay::new("example", vec![("A", a)])
+                ServiceOverlay::new("example", vec![("A", resolved_a)])
                     .map(|overlay| overlay.operations().len()),
                 Err(invalid("bind", "cycle"))
             );

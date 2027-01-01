@@ -105,22 +105,28 @@ pub(super) fn aws_resource_type_matches_kind(resource_type: &str, inventory_kind
     let Some((kind_service, kind_name)) = kind.split_once("::") else {
         return false;
     };
-    let namespace = if namespace.eq_ignore_ascii_case("aws") {
+    let inner_namespace = if namespace.eq_ignore_ascii_case("aws") {
         "aws"
     } else {
         namespace
     };
-    let kind_service = if kind_service.eq_ignore_ascii_case(service) {
+    let inner_kind_service = if kind_service.eq_ignore_ascii_case(service) {
         service
     } else {
         kind_service
     };
-    let kind_name = if kind_name.eq_ignore_ascii_case(name) {
+    let inner_kind_name = if kind_name.eq_ignore_ascii_case(name) {
         name
     } else {
         kind_name
     };
-    aws_type_facts_match(service, name, namespace, kind_service, kind_name)
+    aws_type_facts_match(
+        service,
+        name,
+        inner_namespace,
+        inner_kind_service,
+        inner_kind_name,
+    )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

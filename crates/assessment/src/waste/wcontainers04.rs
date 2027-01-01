@@ -83,7 +83,7 @@ impl ObservedI128 {
     #[must_use]
     pub const fn from_option(value: Option<i128>) -> Self {
         match value {
-            Some(value) => Self::Present(value),
+            Some(present_value) => Self::Present(present_value),
             None => Self::Missing,
         }
     }
@@ -121,7 +121,7 @@ impl ObservedInterval {
     #[must_use]
     pub const fn from_option(value: Option<ObservationInterval>) -> Self {
         match value {
-            Some(value) => Self::Present(value),
+            Some(present_value) => Self::Present(present_value),
             None => Self::Missing,
         }
     }
@@ -1009,12 +1009,12 @@ impl<'view> ReportProjection<'view> {
             .map(|(finding, classification, amount)| {
                 let input = match classification {
                     Classification::Priced { .. } => {
-                        let amount = amount
+                        let inner_amount = amount
                             .as_deref()
                             .ok_or(ReportProjectionError::AmountBasisMismatch)?;
                         SavingsRecommendationInput::new(
                             *finding,
-                            Some(amount),
+                            Some(inner_amount),
                             "USD",
                             billing_period,
                         )
@@ -1598,7 +1598,7 @@ mod tests {
                 start_days_ago: hours.map_or(365, |value| {
                     value
                         .checked_sub(1i128)
-                        .and_then(|hours| hours.checked_div(24i128))
+                        .and_then(|item_hours| item_hours.checked_div(24i128))
                         .and_then(|days| days.checked_add(1i128))
                         .unwrap_or(365)
                         .max(365)
@@ -1954,10 +1954,10 @@ mod tests {
             policy: policy(),
             rates: no_rates(),
         }];
-        let unresolved = assess(&unresolved).unwrap();
-        assert_eq!(unresolved.total_savings, 0);
+        let inner_unresolved = assess(&unresolved).unwrap();
+        assert_eq!(inner_unresolved.total_savings, 0);
         assert_eq!(
-            unresolved.items[0].classification,
+            inner_unresolved.items[0].classification,
             Classification::NotAssessed(NotAssessedReason::MissingRate)
         );
 
@@ -1972,10 +1972,10 @@ mod tests {
             policy: policy(),
             rates: rates(),
         }];
-        let resolved = assess(&resolved).unwrap();
-        assert_eq!(resolved.total_savings, 100 * USD_SCALE);
+        let inner_resolved = assess(&resolved).unwrap();
+        assert_eq!(inner_resolved.total_savings, 100 * USD_SCALE);
         assert_eq!(
-            resolved.items[0].classification,
+            inner_resolved.items[0].classification,
             Classification::Priced {
                 monthly_savings_usd_scaled: 100 * USD_SCALE
             }
@@ -2385,14 +2385,14 @@ mod tests {
         cross_account.evidence.account_id = *b"210987654321";
         cross_account.identity.account_id = *b"210987654321";
         let [observation_0, observation_1, observation_2, observation_3] = observations;
-        let observations = [
+        let next_observations = [
             observation_0,
             observation_1,
             observation_2,
             observation_3,
             cross_account,
         ];
-        let report = assess(&observations).expect("assess");
+        let report = assess(&next_observations).expect("assess");
         assert_eq!(report.items.len(), 3);
         assert_eq!(report.total_savings, 400 * USD_SCALE);
         assert_eq!(report.items[0].identity.account_id, *b"123456789012");

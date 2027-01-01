@@ -84,7 +84,7 @@ pub fn parse_lambda_milestone(
         MilestoneKind::Block => Some(LambdaKind::Block),
         MilestoneKind::StandardSupportEnd | MilestoneKind::ExtendedSupportEnd => None,
     };
-    let (runtime, kind, date) = admit_milestone(
+    let (runtime, inner_kind, date) = admit_milestone(
         row.runtime,
         kind,
         parse_date(row.date),
@@ -106,7 +106,7 @@ pub fn parse_lambda_milestone(
 
     Ok(LambdaMilestone {
         runtime: RuntimeId(runtime),
-        kind,
+        kind: inner_kind,
         date,
         source_id,
     })

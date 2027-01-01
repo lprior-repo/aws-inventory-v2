@@ -270,7 +270,7 @@ fn set_private(_: &Path) -> std::io::Result<()> {
 
 fn names(directory: &Path) -> std::io::Result<Vec<String>> {
     let mut names = fs::read_dir(directory)?
-        .map(|entry| entry.map(|entry| entry.file_name().to_string_lossy().into_owned()))
+        .map(|entry| entry.map(|item_entry| item_entry.file_name().to_string_lossy().into_owned()))
         .collect::<std::io::Result<Vec<_>>>()?;
     names.sort();
     Ok(names)

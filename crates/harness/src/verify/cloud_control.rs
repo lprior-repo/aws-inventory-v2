@@ -85,10 +85,10 @@ async fn check(
                     not_comparable_seeded: 0,
                 },
             ),
-            |(reader, mut report), target| async move {
+            |(item_reader, mut report), target| async move {
                 let seeded = inputs.seeded.contains(&target.kind)
                     || inputs.seeded.contains(&target.type_name);
-                let row = check_type(client, reader, target, rules, args, seeded).await?;
+                let row = check_type(client, item_reader, target, rules, args, seeded).await?;
                 if seeded {
                     report.unexplained_seeded = report
                         .unexplained_seeded
@@ -98,7 +98,7 @@ async fn check(
                         .saturating_add(row.not_comparable_seeded);
                 }
                 report.text.push_str(&row.text);
-                Ok((reader, report))
+                Ok((item_reader, report))
             },
         )
         .await
@@ -131,17 +131,17 @@ async fn check_type(
     } else {
         Listed::NotListable
     };
-    let listed = match listed {
+    let inner_listed = match listed {
         Listed::Identities(identities) => identities,
         Listed::NotListable => return Ok(not_listable(&target.type_name)),
     };
     let stored = reader
         .identities(&target.kind, &args.region, args.account.as_deref())
         .await?;
-    if listed.is_empty() && !stored.is_empty() {
+    if inner_listed.is_empty() && !stored.is_empty() {
         return Ok(not_comparable(&target.type_name, stored.len(), seeded));
     }
-    let comparison = identities::compare(&listed, &stored).map_err(|source| {
+    let comparison = identities::compare(&inner_listed, &stored).map_err(|source| {
         CloudControlError::AmbiguousIdentity {
             type_name: target.type_name.clone(),
             source,

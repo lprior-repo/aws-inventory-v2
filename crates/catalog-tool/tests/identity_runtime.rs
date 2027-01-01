@@ -251,7 +251,9 @@ fn given_bounded_fixed_lists_when_compiled_then_empty_and_more_than_sixteen_valu
             .bindings()
             .iter()
             .find_map(|binding| match &binding.source {
-                BindingSource::Fixed(BindingValue::Strings(values)) => Some(values.as_ref()),
+                BindingSource::Fixed(BindingValue::Strings(strings_values)) => {
+                    Some(strings_values.as_ref())
+                }
                 _ => None,
             })
             .ok_or("fixed list absent")?;
@@ -260,10 +262,10 @@ fn given_bounded_fixed_lists_when_compiled_then_empty_and_more_than_sixteen_valu
     let error = compiled_fixed(key("Name")?, "active-wire", &["active-wire"; 65], false)
         .err()
         .ok_or("oversized fixed list was admitted")?;
-    let Some(error) = error.downcast_ref::<catalog_tool::overlay::NameError>() else {
+    let Some(present_error) = error.downcast_ref::<catalog_tool::overlay::NameError>() else {
         return Err(format!("unexpected oversized-list error: {error}").into());
     };
-    assert_eq!(error.value, "fixed: literal bounds exceeded");
+    assert_eq!(present_error.value, "fixed: literal bounds exceeded");
     Ok(())
 }
 
@@ -400,14 +402,14 @@ fn given_current_response_or_request_identity_context_when_loaded_then_exact_pro
         let Some(IdentityFieldPlan::Context {
             service,
             operation,
-            source,
+            source: next_source,
             path,
         }) = fields.first()
         else {
             return Err("current context field absent".into());
         };
         assert_eq!(
-            (service.as_ref(), operation.as_ref(), *source),
+            (service.as_ref(), operation.as_ref(), *next_source),
             ("things", "ListThings", expected_source)
         );
         let projected = match expected_source {

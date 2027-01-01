@@ -371,8 +371,8 @@ fn hash_bytes(hasher: &mut blake3::Hasher, bytes: &[u8]) {
 #[cfg(not(inventory_verus))]
 fn hash_optional(hasher: &mut blake3::Hasher, value: Option<&str>) {
     hasher.update(&[u8::from(value.is_some())]);
-    if let Some(value) = value {
-        hash_bytes(hasher, value.as_bytes());
+    if let Some(present_value) = value {
+        hash_bytes(hasher, present_value.as_bytes());
     }
 }
 
@@ -402,13 +402,13 @@ fn records_have_complete_endpoint_group_scopes(
     listener_arn_field: Option<FieldId>,
     scopes: &[ScopeOutcomeEvidence<'_>],
 ) -> Option<()> {
-    let records = records?;
-    let accelerator_arn_field = accelerator_arn_field?;
-    let listener_arn_field = listener_arn_field?;
+    let resolved_records = records?;
+    let resolved_accelerator_arn_field = accelerator_arn_field?;
+    let resolved_listener_arn_field = listener_arn_field?;
     let mut listener_count = 0usize;
     let mut subject_listener_present = false;
 
-    for listener in records.iter().filter(|record| {
+    for listener in resolved_records.iter().filter(|record| {
         let key = record.key();
         key.account.as_str() == subject.account
             && key.region.as_str() == subject.region
@@ -417,7 +417,7 @@ fn records_have_complete_endpoint_group_scopes(
         let Some(ValueRef::Text(accelerator_arn)) = listener
             .record()
             .root()
-            .get_field(accelerator_arn_field)
+            .get_field(resolved_accelerator_arn_field)
             .ok()
             .flatten()
         else {
@@ -479,7 +479,7 @@ fn records_have_complete_endpoint_group_scopes(
     }
 
     let mut subject_endpoint_group_present = false;
-    for endpoint_group in records.iter().filter(|record| {
+    for endpoint_group in resolved_records.iter().filter(|record| {
         let key = record.key();
         key.account.as_str() == subject.account
             && key.region.as_str() == subject.region
@@ -488,7 +488,7 @@ fn records_have_complete_endpoint_group_scopes(
         let Some(ValueRef::Text(listener_arn)) = endpoint_group
             .record()
             .root()
-            .get_field(listener_arn_field)
+            .get_field(resolved_listener_arn_field)
             .ok()
             .flatten()
         else {
@@ -496,7 +496,7 @@ fn records_have_complete_endpoint_group_scopes(
         };
         let mut belongs_to_accelerator = false;
         let mut listener_record_present = false;
-        for listener in records.iter().filter(|record| {
+        for listener in resolved_records.iter().filter(|record| {
             let key = record.key();
             key.account.as_str() == subject.account
                 && key.region.as_str() == subject.region
@@ -507,7 +507,7 @@ fn records_have_complete_endpoint_group_scopes(
             let Some(ValueRef::Text(accelerator_arn)) = listener
                 .record()
                 .root()
-                .get_field(accelerator_arn_field)
+                .get_field(resolved_accelerator_arn_field)
                 .ok()
                 .flatten()
             else {
@@ -662,20 +662,24 @@ fn route_attachment(
     if route_tables.peek().is_none() {
         return Some(AttachmentState::Unattached);
     }
-    let fields = fields?;
+    let resolved_fields = fields?;
     let mut row_budget = MAX_ROUTE_ROWS;
     let mut referenced = false;
     let mut excluded = false;
     for route_table in route_tables {
-        let vpc_id = fields.route_table_vpc_id(route_table).ok()??;
-        let (_, routes, status) = fields.parse(route_table, vpc_id, &mut row_budget);
+        let vpc_id = resolved_fields.route_table_vpc_id(route_table).ok()??;
+        let (_, routes, status) = resolved_fields.parse(route_table, vpc_id, &mut row_budget);
         if routes != RouteCollection::Present {
             return None;
         }
-        let RouteFactStatus::Observed { routes, .. } = status else {
+        let RouteFactStatus::Observed {
+            routes: next_routes,
+            ..
+        } = status
+        else {
             return None;
         };
-        for route in routes.iter() {
+        for route in next_routes.iter() {
             if route.target_kind != "gateway" || route.target_id != endpoint_id {
                 continue;
             }
@@ -710,13 +714,14 @@ fn parent_is_valid(subject: Subject<'_>, spec: SourceSpec, parent: Option<&Resou
     if matches!(spec.parent, ParentIdentity::Regional) {
         return parent.is_none();
     }
-    let (Some(parent), Some(expected_id)) = (parent, parent_id(subject, spec.parent)) else {
+    let (Some(present_parent), Some(expected_id)) = (parent, parent_id(subject, spec.parent))
+    else {
         return false;
     };
-    parent.account.as_str() == subject.account
-        && parent.region.as_str() == subject.region
-        && parent.kind.as_str() == spec.kind
-        && parent.id.as_str() == expected_id
+    present_parent.account.as_str() == subject.account
+        && present_parent.region.as_str() == subject.region
+        && present_parent.kind.as_str() == spec.kind
+        && present_parent.id.as_str() == expected_id
 }
 
 pub const CLOUDWATCH_TRAFFIC_BIT: u8 = 16;
@@ -747,7 +752,7 @@ pub const fn required_source_mask_for_subject(check_id: CheckId, subject: Subjec
 
 fn expected_source_mask(check_id: CheckId, subject: Option<Subject<'_>>) -> u8 {
     match subject {
-        Some(subject) => required_source_mask_for_subject(check_id, subject),
+        Some(present_subject) => required_source_mask_for_subject(check_id, present_subject),
         None => required_source_mask(check_id),
     }
 }
@@ -901,16 +906,18 @@ impl<'a> ObservationEvidence<'a> {
             {
                 return Self::Rejected(ObservationRejection::MissingScope);
             }
-            let Some(traffic) = traffic else {
+            let Some(present_traffic) = traffic else {
                 return Self::Rejected(ObservationRejection::MissingScope);
             };
-            if traffic.accelerator_id != subject.resource_id || traffic.interval != interval {
+            if present_traffic.accelerator_id != subject.resource_id
+                || present_traffic.interval != interval
+            {
                 return Self::Rejected(ObservationRejection::InvalidSource);
             }
-            let Some(evidence) = accelerator_traffic_evidence(traffic) else {
+            let Some(evidence) = accelerator_traffic_evidence(present_traffic) else {
                 return Self::Rejected(ObservationRejection::MissingScope);
             };
-            Some((traffic, evidence))
+            Some((present_traffic, evidence))
         } else {
             None
         };
@@ -924,11 +931,11 @@ impl<'a> ObservationEvidence<'a> {
         };
         let observed_attachment = if check_id == CheckId::FirewallEndpoint {
             match (record_fields.association_fields, records) {
-                (Some((firewall_arn_field, vpc_endpoint_id_field)), Some(records)) => {
+                (Some((firewall_arn_field, vpc_endpoint_id_field)), Some(present_records)) => {
                     firewall_attachment_from_records(
                         subject,
                         scope_state,
-                        records,
+                        present_records,
                         firewall_arn_field,
                         vpc_endpoint_id_field,
                         record_fields.route_table_fields,
@@ -948,7 +955,9 @@ impl<'a> ObservationEvidence<'a> {
         hash_bytes(&mut hasher, subject.kind.aws_kind().as_bytes());
         hash_bytes(&mut hasher, subject.resource_id.as_bytes());
         match accelerator_traffic {
-            Some((traffic, evidence)) => hash_accelerator_traffic(&mut hasher, traffic, evidence),
+            Some((matched_traffic, evidence)) => {
+                hash_accelerator_traffic(&mut hasher, matched_traffic, evidence)
+            }
             None => hash_bytes(&mut hasher, b"accelerator-traffic-missing\0"),
         }
         hash_optional(&mut hasher, subject.related.firewall_id);
@@ -990,12 +999,12 @@ impl<'a> ObservationEvidence<'a> {
             hash_bytes(&mut hasher, scope.service().as_str().as_bytes());
             hash_bytes(&mut hasher, scope.operation().as_str().as_bytes());
             match parent {
-                Some(parent) => {
+                Some(present_parent) => {
                     hash_bytes(&mut hasher, b"parent\0");
-                    hash_bytes(&mut hasher, parent.account.as_str().as_bytes());
-                    hash_bytes(&mut hasher, parent.region.as_str().as_bytes());
-                    hash_bytes(&mut hasher, parent.kind.as_str().as_bytes());
-                    hash_bytes(&mut hasher, parent.id.as_str().as_bytes());
+                    hash_bytes(&mut hasher, present_parent.account.as_str().as_bytes());
+                    hash_bytes(&mut hasher, present_parent.region.as_str().as_bytes());
+                    hash_bytes(&mut hasher, present_parent.kind.as_str().as_bytes());
+                    hash_bytes(&mut hasher, present_parent.id.as_str().as_bytes());
                 }
                 None => hash_bytes(&mut hasher, b"no-parent\0"),
             }
@@ -1391,21 +1400,23 @@ fn observation_states(
                 Some(ScopeState::Complete),
             ),
         },
-        Some(ObservationEvidence::Bound(observation)) => {
+        Some(ObservationEvidence::Bound(bound_observation)) => {
             let related_valid = match subject {
-                Some(subject) => related_path_valid(check_id, subject),
+                Some(present_subject) => related_path_valid(check_id, present_subject),
                 None => false,
             };
             let source = if related_valid
-                && observation.source_mask == expected_source_mask(check_id, subject)
+                && bound_observation.source_mask == expected_source_mask(check_id, subject)
             {
                 EvidenceState::Valid
             } else {
                 EvidenceState::Invalid
             };
-            let provenance = if observation.is_provenance_valid() {
+            let provenance = if bound_observation.is_provenance_valid() {
                 match subject {
-                    Some(subject) if observation.matches_identity(check_id, subject) => {
+                    Some(matched_subject)
+                        if bound_observation.matches_identity(check_id, matched_subject) =>
+                    {
                         EvidenceState::Valid
                     }
                     _ => EvidenceState::Invalid,
@@ -1413,7 +1424,7 @@ fn observation_states(
             } else {
                 EvidenceState::Invalid
             };
-            (source, provenance, Some(observation.scope()))
+            (source, provenance, Some(bound_observation.scope()))
         }
     }
 }
@@ -1425,25 +1436,28 @@ fn core_interval(
     observation: Option<ObservationEvidence<'_>>,
     price: Option<PriceEvidence<'_>>,
 ) -> Option<CoreInterval> {
-    let interval = interval?;
+    let resolved_interval = interval?;
     let observation_mismatch = match observation {
-        Some(ObservationEvidence::Bound(observation)) => !observation.matches_interval(interval),
+        Some(ObservationEvidence::Bound(bound_observation)) => {
+            !bound_observation.matches_interval(resolved_interval)
+        }
         Some(ObservationEvidence::Rejected(ObservationRejection::InvalidInterval)) => true,
         _ => false,
     };
     let price_mismatch = match price {
-        Some(PriceEvidence::Bound(price)) => !price.matches_interval(interval),
+        Some(PriceEvidence::Bound(bound_price)) => !bound_price.matches_interval(resolved_interval),
         _ => false,
     };
-    if !valid_absolute_interval(policy, interval) || observation_mismatch || price_mismatch {
+    if !valid_absolute_interval(policy, resolved_interval) || observation_mismatch || price_mismatch
+    {
         Some(CoreInterval {
             start_ms: 0,
             end_ms: 0,
         })
     } else {
         Some(CoreInterval {
-            start_ms: interval.start_ms,
-            end_ms: interval.end_ms,
+            start_ms: resolved_interval.start_ms,
+            end_ms: resolved_interval.end_ms,
         })
     }
 }
@@ -1466,28 +1480,31 @@ fn price_states(
         Some(PriceEvidence::Rejected(PriceRejection::InvalidPrice)) => {
             (QuantityState::Valid, PriceState::Invalid, None)
         }
-        Some(PriceEvidence::Bound(price)) => {
-            if !price.unit_valid {
+        Some(PriceEvidence::Bound(bound_price)) => {
+            if !bound_price.unit_valid {
                 return (
                     QuantityState::InvalidUnit,
                     PriceState::Invalid,
-                    Some(price.amount),
+                    Some(bound_price.amount),
                 );
             }
             let identity = match subject {
-                Some(subject) => price.matches_identity(check_id, subject),
+                Some(present_subject) => bound_price.matches_identity(check_id, present_subject),
                 None => false,
             };
             let interval_matches = match interval {
-                Some(interval) => price.matches_interval(interval) && price.rate_covers(interval),
+                Some(present_interval) => {
+                    bound_price.matches_interval(present_interval)
+                        && bound_price.rate_covers(present_interval)
+                }
                 None => false,
             };
             let valid = identity
                 && interval_matches
-                && price.amount_valid
-                && price.amount >= 0
-                && price.quantity_scaled >= 0
-                && price.rate_scaled >= 0;
+                && bound_price.amount_valid
+                && bound_price.amount >= 0
+                && bound_price.quantity_scaled >= 0
+                && bound_price.rate_scaled >= 0;
             (
                 QuantityState::Valid,
                 if valid {
@@ -1495,7 +1512,7 @@ fn price_states(
                 } else {
                     PriceState::Invalid
                 },
-                Some(price.amount),
+                Some(bound_price.amount),
             )
         }
     }

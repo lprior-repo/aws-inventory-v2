@@ -34,8 +34,10 @@ impl VerifiedEndpoint {
     }
 
     pub(super) fn bind_operation(&mut self, operation: String, endpoint: Option<Self>) {
-        self.operations
-            .insert(operation, endpoint.map(|endpoint| endpoint.service));
+        self.operations.insert(
+            operation,
+            endpoint.map(|item_endpoint| item_endpoint.service),
+        );
     }
 
     pub(super) fn without_host_label(mut self, label: &str, prefixed: bool) -> Option<Self> {
@@ -364,12 +366,12 @@ fn expanded_matches(template: &str, region: &str, actual: &str) -> bool {
         .split("{region}")
         .enumerate()
         .try_fold(actual, |remaining, (index, part)| {
-            let remaining = if index == 0 {
+            let inner_remaining = if index == 0 {
                 remaining
             } else {
                 remaining.strip_prefix(region)?
             };
-            remaining.strip_prefix(part)
+            inner_remaining.strip_prefix(part)
         })
         .is_some_and(str::is_empty)
 }

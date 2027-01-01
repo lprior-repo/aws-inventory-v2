@@ -65,13 +65,13 @@ fn offer_matches_storage_class(
 }
 
 fn date_millis(date: PriceDate) -> Option<i64> {
-    let date = time::Date::from_calendar_date(
+    let inner_date = time::Date::from_calendar_date(
         i32::from(date.year()),
         time::Month::try_from(date.month()).ok()?,
         date.day(),
     )
     .ok()?;
-    let millis = date.midnight().assume_utc().unix_timestamp_nanos() / 1_000_000;
+    let millis = inner_date.midnight().assume_utc().unix_timestamp_nanos() / 1_000_000;
     i64::try_from(millis).ok()
 }
 
@@ -186,13 +186,13 @@ fn source_matches_evidence(
         return false;
     }
     let resource_matches = |reference: Option<&str>, field: &str| {
-        reference.is_none_or(|reference| {
+        reference.is_none_or(|item_reference| {
             super::resource_evidence_reference_matches(
                 Some(scope),
                 Some(resource.id.as_str()),
                 resource.kind.as_str(),
                 field,
-                Some(reference),
+                Some(item_reference),
             )
         })
     };

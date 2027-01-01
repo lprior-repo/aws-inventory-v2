@@ -7,10 +7,10 @@ impl<'a> MapRef<'a> {
     ) -> Result<impl Iterator<Item = Result<(KeyRef<'a>, usize), RecordError>>, RecordError> {
         let mut decoder = Decoder::new(self.bytes);
         let count = readers::definite(decoder.map()?, 0)?;
-        Ok(iter::entries(decoder, count, |decoder| {
-            let key = readers::read_key(decoder)?;
-            let position = decoder.position();
-            skip::value(decoder)?;
+        Ok(iter::entries(decoder, count, |item_decoder| {
+            let key = readers::read_key(item_decoder)?;
+            let position = item_decoder.position();
+            skip::value(item_decoder)?;
             Ok((key, position))
         }))
     }

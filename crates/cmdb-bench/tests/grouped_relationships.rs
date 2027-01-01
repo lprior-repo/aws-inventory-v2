@@ -130,9 +130,11 @@ async fn measure(
                     )?;
                     if stage != "seed" && *region == "us-west-2" {
                         let context = inventory_core::inventory::DiscoveryContext::empty();
-                        let scope = scope.with_context(context.discriminator()?);
-                        return Ok(WorkSpec::new(sweep.clone(), scope, None, Vec::new())?
-                            .with_context(context.encode()?)?);
+                        let resolved_scope = scope.with_context(context.discriminator()?);
+                        return Ok(
+                            WorkSpec::new(sweep.clone(), resolved_scope, None, Vec::new())?
+                                .with_context(context.encode()?)?,
+                        );
                     }
                     Ok(WorkSpec::new(sweep.clone(), scope, None, Vec::new())?)
                 })
@@ -320,7 +322,7 @@ fn page(
 ) -> TestResult<PageCommit> {
     let mut observations = Vec::new();
     let mut unresolved = Vec::new();
-    if let Some(version) = version {
+    if let Some(present_version) = version {
         let subnet = catalog
             .lookup("ec2", "DescribeSubnets")
             .ok_or("missing subnet plan")?;
@@ -370,7 +372,7 @@ fn page(
         } else {
             for index in 0..count {
                 let source = key(subnet.kind().clone(), &format!("subnet-{index:017x}"))?;
-                let value = Record::encode(&Value::Map(BTreeMap::from([
+                let converted_value = Record::encode(&Value::Map(BTreeMap::from([
                     (
                         Key::Field(one(id_path)?),
                         Value::Text(source.id.as_str().into()),
@@ -381,12 +383,12 @@ fn page(
                     ),
                     (
                         Key::Name("nested".into()),
-                        Value::List(vec![Value::Int(version)]),
+                        Value::List(vec![Value::Int(present_version)]),
                     ),
                 ])))?;
                 observations.push(Observation::new(
                     source.clone(),
-                    value,
+                    converted_value,
                     subnet.hash_exclusions(),
                     None,
                 )?);

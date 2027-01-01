@@ -85,8 +85,8 @@ fn subnet_record(state: Option<&str>) -> TestResult<Record> {
     let field = FieldId::new(STATE_FIELD_ID)?;
     let mut builder = RecordBuilder::new(1024, 8, 2)?;
     builder.begin_map(None)?;
-    if let Some(state) = state {
-        builder.scalar(Some(KeyRef::Field(field)), ValueRef::Text(state))?;
+    if let Some(present_state) = state {
+        builder.scalar(Some(KeyRef::Field(field)), ValueRef::Text(present_state))?;
     }
     builder.end()?;
     Ok(builder.finish()?)

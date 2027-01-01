@@ -101,9 +101,12 @@ fn load_balancer_fixture()
         };
         let mut builder = RecordBuilder::new(1024, 16, 4)?;
         builder.begin_map(None)?;
-        if let Some(state) = state {
+        if let Some(present_state) = state {
             builder.begin_map(Some(KeyRef::Field(state_path[0])))?;
-            builder.scalar(Some(KeyRef::Field(state_path[1])), ValueRef::Text(state))?;
+            builder.scalar(
+                Some(KeyRef::Field(state_path[1])),
+                ValueRef::Text(present_state),
+            )?;
             builder.end()?;
         }
         builder.end()?;

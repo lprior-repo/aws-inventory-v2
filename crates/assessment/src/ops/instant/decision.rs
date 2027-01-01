@@ -59,14 +59,14 @@ pub fn checked_epoch_nanos_to_millis(nanoseconds: i128) -> Result<i64, EpochConv
         Some(milliseconds) => milliseconds,
         None => return Err(EpochConversionError::OutOfRange),
     };
-    let milliseconds = match i64::try_from(milliseconds) {
-        Ok(milliseconds) => milliseconds,
+    let converted_milliseconds = match i64::try_from(milliseconds) {
+        Ok(resolved_milliseconds) => resolved_milliseconds,
         Err(_) => return Err(EpochConversionError::OutOfRange),
     };
-    if milliseconds < 0 {
+    if converted_milliseconds < 0 {
         return Err(EpochConversionError::BeforeEpoch);
     }
-    Ok(milliseconds)
+    Ok(converted_milliseconds)
 }
 
 #[cfg_attr(flux, flux::sig(fn(byte_len: usize) -> bool[byte_len <= 256]))]

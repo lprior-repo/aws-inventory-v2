@@ -317,8 +317,8 @@ fn hash_str(text: &str) -> usize {
 #[inline]
 fn hash_pair(left: &str, right: &str) -> usize {
     let h = hash_bytes(FNV_OFFSET, left.as_bytes());
-    let h = hash_bytes(h, &[0xff]);
-    finalize(hash_bytes(h, right.as_bytes()))
+    let inner_h = hash_bytes(h, &[0xff]);
+    finalize(hash_bytes(inner_h, right.as_bytes()))
 }
 
 const fn source_kind(relation: &RelationshipPlan) -> &Kind {

@@ -30,23 +30,24 @@ pub(super) fn field(
         };
         let min = bound(length, "min")?;
         let max = bound(length, "max")?;
-        if matches!((min, max), (Some(min), Some(max)) if min > max) {
+        if matches!((min, max), (Some(present_min), Some(present_max)) if present_min > present_max)
+        {
             return Err(invalid(LENGTH));
         }
         for (id, value) in [(1, min), (2, max)] {
-            if let Some(value) = value.filter(|_| counted) {
-                fields.insert(Key::Field(FieldId::new(id)?), Value::Int(value));
+            if let Some(present_value) = value.filter(|_| counted) {
+                fields.insert(Key::Field(FieldId::new(id)?), Value::Int(present_value));
             }
         }
     }
     if let Some(pattern) = traits.get(PATTERN) {
-        let pattern = pattern
+        let inner_pattern = pattern
             .as_str()
             .filter(|text| text.len() <= MAX_PATTERN_BYTES)
             .ok_or_else(|| invalid(PATTERN))?;
         fields.insert(
             Key::Field(FieldId::new(3)?),
-            Value::Text(pattern.to_owned()),
+            Value::Text(inner_pattern.to_owned()),
         );
     }
     if integer {
@@ -66,14 +67,14 @@ fn integer_range(
     range: Option<&Json>,
     fields: &mut BTreeMap<Key, Value>,
 ) -> Result<(), CompileError> {
-    let Some(range) = range else {
+    let Some(present_range) = range else {
         return Ok(());
     };
-    let range = range.as_object().ok_or_else(|| invalid(RANGE))?;
+    let resolved_range = present_range.as_object().ok_or_else(|| invalid(RANGE))?;
     let mut min = None;
     let mut max = None;
     for (name, id) in [("min", 4), ("max", 5)] {
-        let Some(bound) = range.get(name) else {
+        let Some(bound) = resolved_range.get(name) else {
             continue;
         };
         if let Some(value) = bound.as_i64() {
@@ -89,7 +90,7 @@ fn integer_range(
             return Err(invalid(RANGE));
         }
     }
-    if matches!((min, max), (Some(min), Some(max)) if min > max) {
+    if matches!((min, max), (Some(present_min), Some(present_max)) if present_min > present_max) {
         return Err(invalid(RANGE));
     }
     Ok(())
@@ -101,7 +102,7 @@ fn bound(length: &Json, key: &str) -> Result<Option<i64>, CompileError> {
         .map(|value| {
             value
                 .as_i64()
-                .filter(|value| *value >= 0)
+                .filter(|item_value| *item_value >= 0)
                 .ok_or_else(|| invalid(LENGTH))
         })
         .transpose()
@@ -265,19 +266,22 @@ mod tests {
             if !length.is_null() {
                 traits.insert(LENGTH, length);
             }
-            if let Some(pattern) = pattern {
-                traits.insert(PATTERN, serde_json::json!(pattern));
+            if let Some(present_pattern) = pattern {
+                traits.insert(PATTERN, serde_json::json!(present_pattern));
             }
             let shape: crate::smithy::model::Shape =
                 serde_json::from_value(serde_json::json!({"type":"string","traits":traits}))?;
             let mut expected = BTreeMap::new();
             for (id, bound) in [(1, min), (2, max)] {
-                if let Some(bound) = bound {
-                    expected.insert(Key::Field(FieldId::new(id)?), Value::Int(bound));
+                if let Some(present_bound) = bound {
+                    expected.insert(Key::Field(FieldId::new(id)?), Value::Int(present_bound));
                 }
             }
-            if let Some(pattern) = pattern {
-                expected.insert(Key::Field(FieldId::new(3)?), Value::Text(pattern.into()));
+            if let Some(present_pattern) = pattern {
+                expected.insert(
+                    Key::Field(FieldId::new(3)?),
+                    Value::Text(present_pattern.into()),
+                );
             }
             assert_eq!(
                 field(&shape.traits, false)?,

@@ -224,8 +224,8 @@ impl CloudWatchRateQuote {
         dimension_code
             .get_mut(..dimension_bytes.len())?
             .copy_from_slice(dimension_bytes);
-        let mut service_code = [0; 32];
-        service_code
+        let mut next_service_code = [0; 32];
+        next_service_code
             .get_mut(..service_bytes.len())?
             .copy_from_slice(service_bytes);
         let mut unit = [0; 32];
@@ -248,7 +248,7 @@ impl CloudWatchRateQuote {
             sku_len: u16::try_from(sku_bytes.len()).ok()?,
             dimension_code,
             dimension_len: u16::try_from(dimension_bytes.len()).ok()?,
-            service_code,
+            service_code: next_service_code,
             service_len: u8::try_from(service_bytes.len()).ok()?,
             unit,
             unit_len: u8::try_from(unit_bytes.len()).ok()?,
@@ -409,10 +409,10 @@ impl CloudWatchRateQuote {
     #[cfg(test)]
     pub(crate) fn resolve_for_test(mut self, observed_at_ms: u64) -> Self {
         let date = observed_at_price_date(observed_at_ms);
-        if let Some(date) = date {
-            self.resolved_on = date;
-            self.catalog_date = date;
-            self.effective_date = date;
+        if let Some(present_date) = date {
+            self.resolved_on = present_date;
+            self.catalog_date = present_date;
+            self.effective_date = present_date;
         }
         self
     }
@@ -563,9 +563,9 @@ pub(crate) fn observed_at_price_date(observed_at_ms: u64) -> Option<(u16, u8, u8
     } else {
         month_prime.checked_sub(9)?
     };
-    let year = year.checked_add(u64::from(month <= 2))?;
+    let converted_year = year.checked_add(u64::from(month <= 2))?;
     Some((
-        u16::try_from(year).ok()?,
+        u16::try_from(converted_year).ok()?,
         u8::try_from(month).ok()?,
         u8::try_from(day).ok()?,
     ))

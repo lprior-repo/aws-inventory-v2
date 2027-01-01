@@ -148,8 +148,8 @@ fn decide(
             terminal,
             owner_path,
         } => {
-            if let Some(owner_path) = owner_path {
-                match text(root, owner_path, catalog)? {
+            if let Some(present_owner_path) = owner_path {
+                match text(root, present_owner_path, catalog)? {
                     Some(owner)
                         if AccountId::parse(owner).is_ok() && AccountId::parse(account).is_ok() =>
                     {
@@ -338,23 +338,23 @@ fn dhcp_options(
     let mut amazon_dns = false;
     let mut other = false;
     for configuration in configurations.iter()? {
-        let ValueRef::Map(configuration) = configuration? else {
+        let ValueRef::Map(map_configuration) = configuration? else {
             return Ok(Deployment::Unclassified);
         };
-        let Some(key) = text(configuration, &["Key"], catalog)? else {
+        let Some(key) = text(map_configuration, &["Key"], catalog)? else {
             return Ok(Deployment::Unclassified);
         };
         if key != "domain-name" && key != "domain-name-servers" {
             other = true;
         }
-        let Some(ValueRef::List(values)) = field(configuration, "Values", catalog)? else {
+        let Some(ValueRef::List(values)) = field(map_configuration, "Values", catalog)? else {
             return Ok(Deployment::Unclassified);
         };
         for entry in values.iter()? {
-            let ValueRef::Map(entry) = entry? else {
+            let ValueRef::Map(map_entry) = entry? else {
                 return Ok(Deployment::Unclassified);
             };
-            let Some(value) = text(entry, &["Value"], catalog)? else {
+            let Some(value) = text(map_entry, &["Value"], catalog)? else {
                 return Ok(Deployment::Unclassified);
             };
             match key {
@@ -415,14 +415,14 @@ fn field<'a>(
                 Ok(pair) => pair,
                 Err(error) => return Some(Err(error.into())),
             };
-            let key = match key {
-                KeyRef::Name(key) => key,
+            let inner_key = match key {
+                KeyRef::Name(name_key) => name_key,
                 KeyRef::Field(id) => match catalog.field_name(id) {
-                    Ok(key) => key,
+                    Ok(resolved_key) => resolved_key,
                     Err(error) => return Some(Err(error.into())),
                 },
             };
-            (key == name).then_some(Ok(value))
+            (inner_key == name).then_some(Ok(value))
         })
         .transpose()
 }

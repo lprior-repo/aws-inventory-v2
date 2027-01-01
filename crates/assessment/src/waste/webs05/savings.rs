@@ -367,9 +367,9 @@ pub fn current_finding<'a>(
             section = Some(candidate);
         }
     }
-    let section = section.ok_or(ProjectionError::IdentityNotBound)?;
+    let resolved_section = section.ok_or(ProjectionError::IdentityNotBound)?;
     let mut matched = None;
-    for view in section.findings() {
+    for view in resolved_section.findings() {
         let finding = view.finding();
         if finding.rule_id() == registered.as_bytes()
             && finding.rule_version() == rule_version
@@ -466,7 +466,7 @@ pub fn project_observations_csv<'data>(
         amounts.push(amount);
     }
     for (assessment, amount) in assessments.iter().zip(&amounts) {
-        let Some(amount) = amount.as_deref() else {
+        let Some(present_amount) = amount.as_deref() else {
             continue;
         };
         let has_canonical_priced_sibling = assessment.check == CheckId::UnclaimedKubernetesDisk
@@ -509,7 +509,7 @@ pub fn project_observations_csv<'data>(
             view.sections(),
             context,
             assessment.outcome,
-            amount,
+            present_amount,
         )? {
             recommendations.push(recommendation);
         }

@@ -58,12 +58,12 @@ pub(super) fn page_keys(
                 .get(case.id)
                 .and_then(Value::as_str)
                 .ok_or("native resource identity absent")?;
-            let id = if matches!(case.operation, "ListJobs" | "ListQuotaShares") {
+            let inner_id = if matches!(case.operation, "ListJobs" | "ListQuotaShares") {
                 id.to_owned()
             } else {
                 format!("{}:{parent}|{}:{id}", parent.len(), id.len())
             };
-            resource_key(account, region, case.kind, &id)
+            resource_key(account, region, case.kind, &inner_id)
         })
         .collect()
 }

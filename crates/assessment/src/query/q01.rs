@@ -118,14 +118,15 @@ impl<'a> Relation<'a> {
 
     #[must_use]
     pub fn tags_for(&self, resource: &ResourceRow<'_>) -> Option<&[Tag<'a>]> {
-        let resource = self.relation_row(resource)?;
-        self.tags.get(resource.tag_range.clone())
+        let resolved_resource = self.relation_row(resource)?;
+        self.tags.get(resolved_resource.tag_range.clone())
     }
 
     #[must_use]
     pub fn provenance_for(&self, resource: &ResourceRow<'_>) -> Option<&[Provenance<'a>]> {
-        let resource = self.relation_row(resource)?;
-        self.provenance.get(resource.provenance_range.clone())
+        let resolved_resource = self.relation_row(resource)?;
+        self.provenance
+            .get(resolved_resource.provenance_range.clone())
     }
 
     fn relation_row(&self, resource: &ResourceRow<'_>) -> Option<&ResourceRow<'a>> {
@@ -264,59 +265,66 @@ pub fn query<'a>(
             continue;
         }
         let schema = schema_for(catalog, row.kind);
-        let kind = decision::kind_state(schema.map(|schema| schema.kind().as_str()), row.kind);
+        let kind = decision::kind_state(
+            schema.map(|inner_schema| inner_schema.kind().as_str()),
+            row.kind,
+        );
         let identity = decision::resource_identity(row.account, row.region, kind, row.id);
         let history = find_history(&histories, &key);
-        let valid_history = match history.filter(|history| {
-            history.identity.first_seen() <= as_of && history.identity.last_changed() <= as_of
+        let valid_history = match history.filter(|inner_history| {
+            inner_history.identity.first_seen() <= as_of
+                && inner_history.identity.last_changed() <= as_of
         }) {
-            Some(history)
-                if observation_hash_matches(row.record, history.identity.content_hash())? =>
+            Some(present_history)
+                if observation_hash_matches(
+                    row.record,
+                    present_history.identity.content_hash(),
+                )? =>
             {
-                Some(history)
+                Some(present_history)
             }
             _ => None,
         };
         let tag_history = find_tag_history(&tag_histories, &key)
-            .filter(|history| history.observed_at_ms() <= snapshot.finished_at_ms());
+            .filter(|item_history| item_history.observed_at_ms() <= snapshot.finished_at_ms());
         let name = match (schema, valid_name_path(catalog, row.kind)) {
             (Some(_), Some(path)) => record_name(row.record, path)?,
             _ => None,
         };
         let tag_start = tags.len();
-        if let Some(history) = tag_history {
-            if history.tags().len() > MAX_TAGS_PER_RESOURCE {
+        if let Some(present_history) = tag_history {
+            if present_history.tags().len() > MAX_TAGS_PER_RESOURCE {
                 return Err(QueryError::TagLimit.into());
             }
-            tags.try_reserve_exact(history.tags().len())
+            tags.try_reserve_exact(present_history.tags().len())
                 .map_err(|_| QueryError::Allocation)?;
-            tags.extend(history.tags().iter().map(|tag| Tag {
+            tags.extend(present_history.tags().iter().map(|tag| Tag {
                 key: tag.key,
                 value: tag.value,
             }));
         }
         let tag_end = tags.len();
         let provenance_start = provenance.len();
-        if let Some(history) = valid_history {
+        if let Some(present_history) = valid_history {
             provenance
                 .try_reserve(1)
                 .map_err(|_| QueryError::Allocation)?;
             provenance.push(Provenance::ObservationHistory {
-                source: history.identity.provenance(),
-                content_hash: history.identity.content_hash(),
-                first_seen: history.identity.first_seen(),
-                last_changed: history.identity.last_changed(),
+                source: present_history.identity.provenance(),
+                content_hash: present_history.identity.content_hash(),
+                first_seen: present_history.identity.first_seen(),
+                last_changed: present_history.identity.last_changed(),
             });
         }
-        if let Some(history) = tag_history {
+        if let Some(present_history) = tag_history {
             provenance
                 .try_reserve(1)
                 .map_err(|_| QueryError::Allocation)?;
             provenance.push(Provenance::TagHistory {
-                source: history.source(),
-                coverage: history.coverage(),
-                observed_at_ms: history.observed_at_ms(),
-                last_complete_at_ms: history.last_complete_at_ms(),
+                source: present_history.source(),
+                coverage: present_history.coverage(),
+                observed_at_ms: present_history.observed_at_ms(),
+                last_complete_at_ms: present_history.last_complete_at_ms(),
             });
         }
         if provenance.len().saturating_sub(provenance_start) > MAX_PROVENANCE {
@@ -494,8 +502,8 @@ fn cursor_key(cursor: ResourceIdentity<'_>, partition: Partition) -> ResourceKey
 
 fn observation_hash_matches(record: &[u8], expected: &[u8; 32]) -> Result<bool, QueryError> {
     let map = MapRef::from_bytes_bounded(record).map_err(map_record_error)?;
-    let record = Record::from_map_ref(map).map_err(map_record_error)?;
-    let hash = record
+    let resolved_record = Record::from_map_ref(map).map_err(map_record_error)?;
+    let hash = resolved_record
         .content_hash(&Exclusions::none())
         .map_err(map_record_error)?;
     Ok(hash.as_bytes() == expected)

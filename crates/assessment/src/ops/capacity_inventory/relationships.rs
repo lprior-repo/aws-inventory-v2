@@ -400,7 +400,9 @@ fn build_relationship_group(
             .binary_search_by(|candidate| candidate.key.cmp(&row.resource))
             .ok()
             .and_then(|position| resources.get(position));
-        let Some(resource) = resource else { continue };
+        let Some(present_resource) = resource else {
+            continue;
+        };
         let measures = CapacityMeasure::for_unit(first.unit);
         for (((sum, known_resources), overflowed), measure) in sums
             .iter_mut()
@@ -408,9 +410,9 @@ fn build_relationship_group(
             .zip(overflow.iter_mut())
             .zip(measures)
         {
-            if let Some(value) = resource.measure(measure) {
+            if let Some(value) = present_resource.measure(measure) {
                 match sum.checked_add(value) {
-                    Some(value) => *sum = value,
+                    Some(present_value) => *sum = present_value,
                     None => *overflowed = true,
                 }
                 *known_resources = known_resources
@@ -507,7 +509,7 @@ fn relationship_measure(
 }
 
 fn resolution_order(status: Option<ResolutionStatus>) -> Option<u8> {
-    status.map(|status| match status {
+    status.map(|item_status| match item_status {
         ResolutionStatus::Unresolved => 0,
         ResolutionStatus::UnverifiedClaim => 1,
         ResolutionStatus::VerifiedResolved => 2,

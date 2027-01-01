@@ -82,8 +82,8 @@ async fn given_two_assistants_when_customer_prompt_versions_page_then_inherited_
         paginated(value,"nextToken",second)
     }).await?;
     assert_eq!(requests.len(), 12);
-    let scenario = scenario.reopen(&catalog).await?;
-    let saved = scenario.saved().await?;
+    let resolved_scenario = scenario.reopen(&catalog).await?;
+    let saved = resolved_scenario.saved().await?;
     assert_eq!(count(&saved, "AWS::Wisdom::AIPrompt"), 4);
     assert_eq!(count(&saved, "AWS::Wisdom::AIPromptVersion"), 8);
     assert_eq!(
@@ -95,7 +95,7 @@ async fn given_two_assistants_when_customer_prompt_versions_page_then_inherited_
             .count(),
         4
     );
-    let edges = scenario.edges().await?;
+    let edges = resolved_scenario.edges().await?;
     assert_eq!(
         edges
             .iter()

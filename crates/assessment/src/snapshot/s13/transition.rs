@@ -112,12 +112,12 @@ pub(super) fn commit_admitted_page_from<E: From<SweepError>, G>(
     children: Vec<Seed>,
     check_payload: impl FnOnce(&QueueState<'_>) -> Result<G, E>,
 ) -> Result<Committed, E> {
-    let children = bounded_children(children).ok_or(SweepError::ChildLimit)?;
+    let resolved_children = bounded_children(children).ok_or(SweepError::ChildLimit)?;
     let state = queue.scope_state(source, scope).ok_or(SweepError::Stale)?;
     if state.unavailable {
         return Err(SweepError::Stale.into());
     }
-    let plan = plan_page(queue, scope, state, page, children);
+    let plan = plan_page(queue, scope, state, page, resolved_children);
     let _permit = if matches!(
         plan,
         Ok(_) | Err(SweepError::HistoryLimit | SweepError::Deadline)
@@ -126,7 +126,8 @@ pub(super) fn commit_admitted_page_from<E: From<SweepError>, G>(
     } else {
         None
     };
-    let prepared = plan.and_then(|(update, children)| prepare_page(queue, state, update, children));
+    let prepared =
+        plan.and_then(|(update, next_children)| prepare_page(queue, state, update, next_children));
     let QueueState {
         scopes,
         tokens,
@@ -134,27 +135,27 @@ pub(super) fn commit_admitted_page_from<E: From<SweepError>, G>(
         inactive,
         ..
     } = queue;
-    let state = scopes
+    let next_state = scopes
         .iter_mut()
         .find(|(address, _)| address.matches(source, scope))
-        .map(|(_, state)| state)
+        .map(|(_, item_state)| item_state)
         .ok_or(SweepError::Stale)?;
     let publication = match prepared {
-        Ok((update, admission)) => prepare_publication(state, update, admission),
+        Ok((update, admission)) => prepare_publication(next_state, update, admission),
         Err(error) => Publication::Rejected(error),
     };
-    let (receipt, children) = publish_commit(
+    let (receipt, next_children) = publish_commit(
         publication,
-        &mut state.token,
-        &mut state.claimed_at_ms,
-        &mut state.until_ms,
-        &mut state.outcome,
+        &mut next_state.token,
+        &mut next_state.claimed_at_ms,
+        &mut next_state.until_ms,
+        &mut next_state.outcome,
         tokens,
         bytes,
     )?;
-    let became_inactive = state.outcome.is_some();
+    let became_inactive = next_state.outcome.is_some();
     let next_inactive = inactive.saturating_add(usize::from(became_inactive));
-    *inactive = install_prepared_children(scopes, children, next_inactive);
+    *inactive = install_prepared_children(scopes, next_children, next_inactive);
     Ok(receipt)
 }
 
@@ -195,14 +196,14 @@ fn prepare_page(
         .ok_or(SweepError::HistoryLimit)?;
     let digest_bytes = if records { DIGEST_BYTES } else { 0 };
     let bytes = queue.page_bytes(state.token(), update.effects.next.as_deref(), digest_bytes)?;
-    let (children, bytes) = queue.prepare_children(children, bytes)?;
+    let (resolved_children, resolved_bytes) = queue.prepare_children(children, bytes)?;
     update.effects.next = update.effects.next.map(try_compact_capacity).transpose()?;
     Ok((
         update,
         Admission {
-            children,
+            children: resolved_children,
             tokens,
-            bytes,
+            bytes: resolved_bytes,
         },
     ))
 }
@@ -236,7 +237,7 @@ fn plan_page(
         CursorMarker::Unmarked
     };
     let candidate = match digest {
-        Some((digest, Err(index))) => Some((index, digest)),
+        Some((matched_digest, Err(index))) => Some((index, matched_digest)),
         _ => None,
     };
     plan_commit_with_children(input, page.next_token, children, marker, candidate)
@@ -305,7 +306,7 @@ fn settle(
         scopes,
         ..
     } = queue;
-    let sweep = *sweep;
+    let inner_sweep = *sweep;
     let next_inactive = inactive.saturating_add(1);
     let state = scopes
         .iter_mut()
@@ -315,7 +316,7 @@ fn settle(
     if state.unavailable {
         return Err(SweepError::Stale);
     }
-    let identity_matches = matches_lease(sweep, scope, state, &lease);
+    let identity_matches = matches_lease(inner_sweep, scope, state, &lease);
     let marker = if identity_matches && matches!(requested, Outcome::Complete) {
         read_cursor_marker(state.token())
     } else {

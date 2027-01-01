@@ -428,7 +428,7 @@ impl DagView {
     }
 
     pub fn select_edge(&mut self, cx: &mut Cx, slot: Option<usize>) {
-        self.selected_key = slot.and_then(|slot| self.edge_key(slot));
+        self.selected_key = slot.and_then(|inner_slot| self.edge_key(inner_slot));
         if self.selected_edge != slot {
             self.selected_edge = slot;
             self.redraw(cx);
@@ -513,13 +513,13 @@ impl DagView {
 
     pub fn select_id(&mut self, cx: &mut Cx, id: &str) -> bool {
         let node = self.graph.index_of(id);
-        let Some(node) = node else {
+        let Some(present_node) = node else {
             return false;
         };
-        if self.selection == Some(node) {
+        if self.selection == Some(present_node) {
             return false;
         }
-        self.selection = Some(node);
+        self.selection = Some(present_node);
         self.flow_changed(cx);
         self.redraw(cx);
         true

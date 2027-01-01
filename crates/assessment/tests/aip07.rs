@@ -108,8 +108,8 @@ fn bytes_with_engine_and_service_code(
     attributes.insert("regionCode".into(), json!(REGION));
     attributes.insert("databaseEngine".into(), json!(engine));
     attributes.insert("deploymentOption".into(), json!(deployment));
-    if let Some(service_code) = service_code {
-        attributes.insert("servicecode".into(), json!(service_code));
+    if let Some(present_service_code) = service_code {
+        attributes.insert("servicecode".into(), json!(present_service_code));
     }
     let value = json!({
         "formatVersion": "v1.0",
@@ -569,7 +569,7 @@ fn exact_proration_holds_and_unrepresentable_durations_fail_closed() -> Result<(
             )?,
             _ => return Err("instance usage and amount expectations must agree".into()),
         }
-        let resolved = resolve_rds_managed_db(evidence(
+        let next_resolved = resolve_rds_managed_db(evidence(
             &resource,
             &engine,
             Some(2),
@@ -577,7 +577,7 @@ fn exact_proration_holds_and_unrepresentable_durations_fail_closed() -> Result<(
             Some(support),
         )?)?;
         let vcpu_index = indexed_with("Single-AZ", "Database vCPU hour on demand")?;
-        let vcpu = price_managed_db(&vcpu_index, resolved);
+        let vcpu = price_managed_db(&vcpu_index, next_resolved);
         match (vcpu_usage, vcpu_amount) {
             (Some(usage), Some(expected_amount)) => {
                 let priced = vcpu?;
@@ -633,12 +633,16 @@ fn resolver_rejects_invalid_or_unknown_support_and_component_evidence() -> Resul
 #[test]
 fn direct_price_preserves_representable_scaled_limit() -> Result<(), Box<dyn Error>> {
     let bytes = String::from_utf8(bytes("Single-AZ", "Database instance hour")?)?;
-    let bytes = bytes.replace(
+    let inner_bytes = bytes.replace(
         "\"0.0000000100\"",
         "\"17014118346046923173168730371.5884105727\"",
     );
     let region = Region::parse(REGION)?;
-    let index = ingest_offer_file(Partition::Aws, Region::parse(REGION)?, bytes.as_bytes())?;
+    let index = ingest_offer_file(
+        Partition::Aws,
+        Region::parse(REGION)?,
+        inner_bytes.as_bytes(),
+    )?;
     let at = PriceInstant::parse("2026-02-01T00:00:00Z")?;
     let query = direct_query(&region, DatabaseEngine::MySql, Deployment::Instance, at);
     let priced = price_managed_db(&index, query)?;

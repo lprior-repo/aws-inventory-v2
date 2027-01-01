@@ -53,8 +53,8 @@ mod tests {
 
     fn record(value: Option<Value>) -> Result<Record, crate::record::RecordError> {
         let mut fields = BTreeMap::new();
-        if let Some(value) = value {
-            fields.insert(Key::Field(FieldId::new(27)?), value);
+        if let Some(present_value) = value {
+            fields.insert(Key::Field(FieldId::new(27)?), present_value);
         }
         Record::encode(&Value::Map(fields))
     }

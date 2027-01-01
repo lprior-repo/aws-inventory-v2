@@ -124,14 +124,14 @@ pub fn rank_quota_pressure<'a>(
                     decision::at_least_percent(usage, limit, 80),
                     decision::at_least_percent(usage, limit, 95),
                 );
-                let (confidence, ratio) = match pressure {
+                let (confidence, next_ratio) = match pressure {
                     QuotaPressure::Unavailable => (Confidence::Unavailable, None),
                     QuotaPressure::Unknown => (Confidence::Unknown, None),
                     QuotaPressure::BelowWatch | QuotaPressure::High | QuotaPressure::Critical => {
                         (Confidence::Verified, Some((usage, limit)))
                     }
                 };
-                (pressure, confidence, ratio)
+                (pressure, confidence, next_ratio)
             }
             QuotaUtilizationValue::Undefined => (
                 decision::classify_ratio(denominator_undefined, false, false, false),

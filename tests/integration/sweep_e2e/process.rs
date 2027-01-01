@@ -60,10 +60,10 @@ async fn run_cli_with_status(
     arguments: &[String],
     expected_code: i32,
 ) -> Result<String> {
-    let environment = environment.clone();
-    let arguments = arguments.to_vec();
+    let environment_copy = environment.clone();
+    let inner_arguments = arguments.to_vec();
     tokio::task::spawn_blocking(move || {
-        let mut process = spawn_cli_sync(&environment, &arguments)?;
+        let mut process = spawn_cli_sync(&environment_copy, &inner_arguments)?;
         wait_cli_sync(&mut process, expected_code)
     })
     .await
@@ -74,9 +74,9 @@ pub(super) async fn spawn_cli(
     environment: &Environment,
     arguments: &[String],
 ) -> Result<RunningCli> {
-    let environment = environment.clone();
-    let arguments = arguments.to_vec();
-    tokio::task::spawn_blocking(move || spawn_cli_sync(&environment, &arguments))
+    let environment_copy = environment.clone();
+    let inner_arguments = arguments.to_vec();
+    tokio::task::spawn_blocking(move || spawn_cli_sync(&environment_copy, &inner_arguments))
         .await
         .context("spawning bounded sweep CLI runner")?
 }
@@ -89,8 +89,8 @@ pub(super) async fn cancel_cli(process: RunningCli) -> Result<()> {
 
 pub(super) async fn finish_cli(process: RunningCli) -> Result<String> {
     tokio::task::spawn_blocking(move || {
-        let mut process = process;
-        wait_cli_sync(&mut process, 0)
+        let mut inner_process = process;
+        wait_cli_sync(&mut inner_process, 0)
     })
     .await
     .context("joining durable-completion sweep CLI")?
@@ -141,10 +141,10 @@ pub(super) async fn run_cli_lease_blocked(
     environment: &Environment,
     arguments: &[String],
 ) -> Result<()> {
-    let environment = environment.clone();
-    let arguments = arguments.to_vec();
+    let environment_copy = environment.clone();
+    let inner_arguments = arguments.to_vec();
     tokio::task::spawn_blocking(move || {
-        let mut process = spawn_cli_sync(&environment, &arguments)?;
+        let mut process = spawn_cli_sync(&environment_copy, &inner_arguments)?;
         wait_cli_sync(&mut process, 1)?;
         let diagnostic = read_output(&mut process.stderr)?;
         ensure!(
@@ -181,11 +181,11 @@ fn wait_cli_sync(process: &mut RunningCli, expected_code: i32) -> Result<String>
             started.elapsed().as_millis()
         );
     }
-    let status = status.with_context(|| format!("sweep stderr: {diagnostic}"))?;
+    let resolved_status = status.with_context(|| format!("sweep stderr: {diagnostic}"))?;
     ensure!(
-        status.code() == Some(expected_code),
+        resolved_status.code() == Some(expected_code),
         "sweep CLI exited with {:?}, expected {expected_code}: {diagnostic}",
-        status.code()
+        resolved_status.code()
     );
     Ok(output)
 }

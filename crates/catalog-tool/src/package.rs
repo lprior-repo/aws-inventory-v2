@@ -60,21 +60,21 @@ pub fn package(
     root: &Path,
     destination: &Path,
 ) -> Result<PackageReceipt, Box<dyn std::error::Error>> {
-    let (root, destination) = destination::validate(root, destination)?;
-    let payloads = collect_payloads(&root, limits::DEFAULT)?;
+    let (resolved_root, resolved_destination) = destination::validate(root, destination)?;
+    let payloads = collect_payloads(&resolved_root, limits::DEFAULT)?;
     let manifest = build_manifest(&payloads);
     atomic_write(
-        &root.join(MANIFEST_NAME),
+        &resolved_root.join(MANIFEST_NAME),
         |file| -> Result<(), Box<dyn std::error::Error>> {
             use std::io::Write;
             file.write_all(manifest.as_bytes())?;
             Ok(())
         },
     )?;
-    atomic_write(&destination, |file| {
+    atomic_write(&resolved_destination, |file| {
         archive::write(file, &payloads, &manifest)?;
         archive::verify(file, &payloads, &manifest)?;
-        receipt(&destination, file, payloads.len())
+        receipt(&resolved_destination, file, payloads.len())
     })
 }
 
@@ -139,10 +139,10 @@ fn package_mode(_metadata: &Metadata) -> u32 {
 }
 
 fn read_snapshot(file: &mut File, length: u64) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
-    let length = usize::try_from(length)?;
+    let converted_length = usize::try_from(length)?;
     let mut bytes = Vec::new();
-    bytes.try_reserve_exact(length)?;
-    bytes.resize(length, 0);
+    bytes.try_reserve_exact(converted_length)?;
+    bytes.resize(converted_length, 0);
     file.read_exact(&mut bytes)?;
     Ok(bytes)
 }

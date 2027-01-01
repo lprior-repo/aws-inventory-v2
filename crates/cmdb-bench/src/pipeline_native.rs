@@ -74,12 +74,12 @@ pub(super) async fn consume_and_check(
     let pending = state.pending;
     let started = Instant::now();
     let backend = FalkorDb::connect(&target.endpoint, &target.graph)?;
-    let backend = &backend;
+    let backend_ref = &backend;
     let acknowledged = stream::try_unfold(pending, |remaining| async move {
         if remaining == 0 {
             return Ok::<_, Box<dyn std::error::Error + Send + Sync>>(None);
         }
-        let report = run_projection(store, backend, 1000).await?;
+        let report = run_projection(store, backend_ref, 1000).await?;
         if report.offline
             || report.rebuild_incomplete
             || report.acknowledged == 0
@@ -161,10 +161,10 @@ async fn run_count_queries(graph: &FalkorDb, counts: TopologyCounts) -> BenchRes
         (inspect::invalid_tag_scope_count(graph).await?, 0),
         (inspect::orphan_tag_count(graph).await?, 0),
     ];
-    for (actual, expected) in expected {
-        if actual != expected {
+    for (actual, current_expected) in expected {
+        if actual != current_expected {
             return Err(format!(
-                "native topology count mismatch: expected={expected} actual={actual}"
+                "native topology count mismatch: expected={current_expected} actual={actual}"
             )
             .into());
         }

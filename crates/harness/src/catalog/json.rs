@@ -174,16 +174,16 @@ impl Json {
     pub fn from_serde(value: &serde_json::Value) -> Self {
         match value {
             serde_json::Value::Null => Self::Null,
-            serde_json::Value::Bool(value) => Self::Bool(*value),
+            serde_json::Value::Bool(bool_value) => Self::Bool(*bool_value),
             serde_json::Value::Number(raw) => Self::Number(raw.to_string()),
-            serde_json::Value::String(value) => Self::String(value.clone()),
+            serde_json::Value::String(string_value) => Self::String(string_value.clone()),
             serde_json::Value::Array(items) => {
                 Self::Array(items.iter().map(Self::from_serde).collect())
             }
             serde_json::Value::Object(entries) => Self::Object(
                 entries
                     .iter()
-                    .map(|(key, value)| (key.clone(), Self::from_serde(value)))
+                    .map(|(key, item_value)| (key.clone(), Self::from_serde(item_value)))
                     .collect(),
             ),
         }

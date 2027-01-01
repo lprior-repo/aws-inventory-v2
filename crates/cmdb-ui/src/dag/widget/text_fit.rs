@@ -133,9 +133,9 @@ pub(super) fn title_lines(
     mut measure: impl FnMut(&str, bool) -> FittedText,
 ) -> [Option<(&str, FittedText)>; 3] {
     let mut lines = [None; 3];
-    let limit = limit.min(lines.len());
-    for (row, line) in lines.iter_mut().take(limit).enumerate() {
-        let final_row = row.saturating_add(1) >= limit;
+    let inner_limit = limit.min(lines.len());
+    for (row, line) in lines.iter_mut().take(inner_limit).enumerate() {
+        let final_row = row.saturating_add(1) >= inner_limit;
         let fit = measure(text, final_row);
         if fit.fit == LabelFit::Whole || final_row {
             if fit.fit != LabelFit::Hidden {
@@ -358,7 +358,10 @@ mod tests {
         let fit = fit_label(glyphs, width, 60.0, ellipsis);
         let fitted_width = match fit {
             LabelFit::Whole => width,
-            LabelFit::Truncated { width, .. } => width + ellipsis,
+            LabelFit::Truncated {
+                width: matched_width,
+                ..
+            } => matched_width + ellipsis,
             LabelFit::Hidden => 0.0,
         };
         super::FittedText {

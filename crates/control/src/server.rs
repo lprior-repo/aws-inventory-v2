@@ -65,7 +65,7 @@ impl Server {
                 biased;
                 ()=self.signals.stop.cancelled()=>break,
                 joined=tasks.join_next(),if !tasks.is_empty()=>{
-                    if joined.is_some_and(|joined|joined.is_err()) { failure=Some(Error::Task);break; }
+                    if joined.is_some_and(|item_joined|item_joined.is_err()) { failure=Some(Error::Task);break; }
                 }
                 accepted=self.listener.accept(),if tasks.len()<usize::from(self.store.options().spec().clients)=>{
                     match accepted {
@@ -151,8 +151,8 @@ async fn connection(
     signals: &ServerSignals,
     auth: Option<&AuthToken>,
 ) -> Result<()> {
-    if let Some(auth) = auth {
-        auth.accept(&mut stream).await?;
+    if let Some(present_auth) = auth {
+        present_auth.accept(&mut stream).await?;
     } else {
         let mut version = [0_u8; 1];
         stream.read_exact(&mut version).await?;

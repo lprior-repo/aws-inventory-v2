@@ -172,10 +172,10 @@ pub(super) fn model_relation_catalog(bytes: Vec<u8>) -> TestResult<Vec<u8>> {
         return Err("relationships missing".into());
     };
     let mut relation = relations.first().ok_or("relationship missing")?.clone();
-    let Value::Map(fields) = &mut relation else {
+    let Value::Map(map_fields) = &mut relation else {
         return Err("relationship is not a map".into());
     };
-    fields.insert(Key::Field(FieldId::new(7)?), Value::Int(0));
+    map_fields.insert(Key::Field(FieldId::new(7)?), Value::Int(0));
     relations.push(relation);
     seal_catalog(&mut root)?;
     Ok(Record::encode(&root)?.into_bytes())
@@ -216,7 +216,7 @@ fn modeled_catalog(scalar: Option<ScalarType>, dual: bool) -> TestResult<Vec<u8>
         .iter()
         .flat_map(|offset| offset.to_be_bytes())
         .collect();
-    let output = match scalar {
+    let next_output = match scalar {
         None => 1,
         Some(ScalarType::Bool) => -2,
         Some(ScalarType::Integer) => -7,
@@ -227,7 +227,7 @@ fn modeled_catalog(scalar: Option<ScalarType>, dual: bool) -> TestResult<Vec<u8>
         (CatalogKey::Name, Value::Text("ListThings".into())),
         (CatalogKey::Flags, Value::Int(31)),
         (CatalogKey::Input, Value::Int(0)),
-        (CatalogKey::Output, Value::Int(output)),
+        (CatalogKey::Output, Value::Int(next_output)),
     ])?;
     let service = catalog_map([
         (CatalogKey::Name, Value::Text("example".into())),
@@ -280,10 +280,10 @@ fn seal_catalog(root: &mut Value) -> TestResult {
     let encoded = Record::encode(extension)?;
     let reviewed = compiled_inputs_sha256(encoded.root())?;
     let source_hash = sha2::Sha256::digest(include_bytes!("fixture.rs"));
-    let Value::Map(extension) = extension else {
+    let Value::Map(map_extension) = extension else {
         return Err("runtime extension is not a map".into());
     };
-    extension.insert(
+    map_extension.insert(
         Key::Field(FieldId::new(7)?),
         wire_map([
             (1, Value::Int(1)),

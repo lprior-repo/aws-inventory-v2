@@ -18,19 +18,19 @@ pub(super) fn validate(map: MapRef<'_>, kind: &str) -> Result<(), CatalogError> 
 }
 
 pub(super) fn validate_value(values: Option<ValueRef<'_>>, kind: &str) -> Result<(), CatalogError> {
-    let Some(values) = values else {
+    let Some(present_values) = values else {
         return Ok(());
     };
-    if matches!(values, ValueRef::Null) && kind == "string" {
+    if matches!(present_values, ValueRef::Null) && kind == "string" {
         return Ok(());
     }
-    let ValueRef::List(values) = values else {
+    let ValueRef::List(list_values) = present_values else {
         return Err(CatalogError::Field(CatalogKey::EnumValues));
     };
     if !matches!(kind, "string" | "enum" | "intEnum") {
         return Err(CatalogError::Field(CatalogKey::EnumValues));
     }
-    values
+    list_values
         .iter()?
         .take(MAX_VALUES.saturating_add(1))
         .enumerate()
@@ -51,22 +51,26 @@ pub(super) fn accepts(
     if matches!(values, ValueRef::Null) && kind == "string" {
         return Ok(true);
     }
-    let ValueRef::List(values) = values else {
+    let ValueRef::List(list_values) = values else {
         return Err(CatalogError::Field(CatalogKey::EnumValues));
     };
-    values
+    list_values
         .iter()?
         .take(MAX_VALUES.saturating_add(1))
         .enumerate()
         .try_fold((false, 0usize), |(found, bytes), (index, value)| {
-            let value = value?;
-            let bytes = bounded(kind, value, bytes, index)?;
-            let matches = match (expected, value) {
-                (ValueRef::Text(expected), ValueRef::Text(candidate)) => expected == candidate,
-                (ValueRef::Int(expected), ValueRef::Int(candidate)) => expected == candidate,
+            let resolved_value = value?;
+            let resolved_bytes = bounded(kind, resolved_value, bytes, index)?;
+            let matches = match (expected, resolved_value) {
+                (ValueRef::Text(text_expected), ValueRef::Text(candidate)) => {
+                    text_expected == candidate
+                }
+                (ValueRef::Int(int_expected), ValueRef::Int(candidate)) => {
+                    int_expected == candidate
+                }
                 _ => false,
             };
-            Ok((found || matches, bytes))
+            Ok((found || matches, resolved_bytes))
         })
         .map(|(found, _)| found)
 }
@@ -80,16 +84,20 @@ fn bounded(
         return Err(CatalogError::Field(CatalogKey::EnumValues));
     }
     match (kind, value) {
-        ("string" | "enum", ValueRef::Text(value)) => {
-            let bytes = bytes
-                .checked_add(value.len())
+        ("string" | "enum", ValueRef::Text(text_value)) => {
+            let inner_bytes = bytes
+                .checked_add(text_value.len())
                 .ok_or(CatalogError::Field(CatalogKey::EnumValues))?;
-            if value.len() > BindingValue::MAX_STRING || bytes > BindingValue::MAX_TEXT_BYTES {
+            if text_value.len() > BindingValue::MAX_STRING
+                || inner_bytes > BindingValue::MAX_TEXT_BYTES
+            {
                 return Err(CatalogError::Field(CatalogKey::EnumValues));
             }
+            Ok(inner_bytes)
+        }
+        ("intEnum", ValueRef::Int(matched_value)) if i32::try_from(matched_value).is_ok() => {
             Ok(bytes)
         }
-        ("intEnum", ValueRef::Int(value)) if i32::try_from(value).is_ok() => Ok(bytes),
         _ => Err(CatalogError::Field(CatalogKey::EnumValues)),
     }
 }
@@ -107,7 +115,9 @@ mod tests {
         expected: ValueRef<'_>,
     ) -> Result<bool, CatalogError> {
         let fields = match values {
-            Some(values) => BTreeMap::from([(Key::Field(CatalogKey::EnumValues.field()?), values)]),
+            Some(present_values) => {
+                BTreeMap::from([(Key::Field(CatalogKey::EnumValues.field()?), present_values)])
+            }
             None => BTreeMap::new(),
         };
         let record = Record::encode(&Value::Map(fields))?;
@@ -130,17 +140,17 @@ mod tests {
             _ => None,
         };
         assert_eq!(text, Some("second"));
-        let record = Record::encode(&Value::Map(BTreeMap::from([(
+        let converted_record = Record::encode(&Value::Map(BTreeMap::from([(
             Key::Field(CatalogKey::EnumValues.field()?),
             Value::List(vec![Value::Int(7), Value::Int(2)]),
         )])))?;
-        let integer = match super::first(record.root(), "intEnum")? {
+        let integer = match super::first(converted_record.root(), "intEnum")? {
             Some(ValueRef::Int(integer)) => Some(integer),
             _ => None,
         };
         assert_eq!(integer, Some(7));
-        let record = Record::encode(&Value::Map(BTreeMap::new()))?;
-        assert!(super::first(record.root(), "string")?.is_none());
+        let resolved_record = Record::encode(&Value::Map(BTreeMap::new()))?;
+        assert!(super::first(resolved_record.root(), "string")?.is_none());
         Ok(())
     }
 
@@ -156,14 +166,14 @@ mod tests {
             .err()
             .ok_or("expected an error")?;
         assert_eq!(error.to_string(), "invalid catalog field EnumValues");
-        let record = Record::encode(&Value::Map(BTreeMap::from([(
+        let converted_record = Record::encode(&Value::Map(BTreeMap::from([(
             Key::Field(CatalogKey::EnumValues.field()?),
             Value::Text("wrong".into()),
         )])))?;
-        let error = super::first(record.root(), "enum")
+        let next_error = super::first(converted_record.root(), "enum")
             .err()
             .ok_or("expected an error")?;
-        assert_eq!(error.to_string(), "invalid catalog field EnumValues");
+        assert_eq!(next_error.to_string(), "invalid catalog field EnumValues");
         Ok(())
     }
 

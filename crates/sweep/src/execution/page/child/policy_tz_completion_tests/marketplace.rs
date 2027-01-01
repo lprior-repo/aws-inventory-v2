@@ -7,14 +7,14 @@ async fn given_agreement_search_when_fake_transport_pages_then_required_filter_s
     let compiled = compiled()?;
     let catalog = RuntimeCatalog::from_bytes(&compiled)?;
     let scenario = seeded(&catalog).await?;
-    let (scenario, seen) = scenario
+    let (inner_scenario, seen) = scenario
         .drain(&catalog, "marketplace-agreement", |_, _, wire, resumed| {
             respond(wire, resumed)
         })
         .await?;
     assert_eq!(seen.get("SearchAgreements"), Some(&8));
-    assert_agreements(&scenario).await?;
-    assert_complete(&scenario).await
+    assert_agreements(&inner_scenario).await?;
+    assert_complete(&inner_scenario).await
 }
 
 #[tokio::test]
@@ -23,7 +23,7 @@ async fn given_empty_agreement_search_when_fake_transport_returns_no_matches_the
     let compiled = compiled()?;
     let catalog = RuntimeCatalog::from_bytes(&compiled)?;
     let scenario = seeded(&catalog).await?;
-    let (scenario, seen) = scenario
+    let (inner_scenario, seen) = scenario
         .drain(&catalog, "marketplace-agreement", |_, _, wire, resumed| {
             assert!(!resumed);
             assert_input(wire, resumed)?;
@@ -31,10 +31,10 @@ async fn given_empty_agreement_search_when_fake_transport_returns_no_matches_the
         })
         .await?;
     assert_eq!(seen.get("SearchAgreements"), Some(&4));
-    scenario
+    inner_scenario
         .assert_ids_at("AWS::ApiOnly::MarketplaceAgreement", "global", vec![])
         .await?;
-    assert_complete(&scenario).await
+    assert_complete(&inner_scenario).await
 }
 
 fn respond(wire: &http::Request<bytes::Bytes>, resumed: bool) -> TestResult<Json> {

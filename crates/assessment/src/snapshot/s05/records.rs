@@ -552,14 +552,14 @@ pub(super) fn verify_resolved<'a>(
     } else {
         granted_scan(target, evidence, u64::MAX, None, budget)?
     };
-    let CensusScan::Unique(scan) = scan else {
+    let CensusScan::Unique(unique_scan) = scan else {
         return Err(CodecError::Resolution);
     };
     let verified = super::decision::verify_unique_endpoint(
         from.parts(),
         Some(source.parts()),
         endpoint.parts(),
-        scan,
+        unique_scan,
     )
     .ok_or(CodecError::Resolution)?;
     Ok(VerifiedResolution {
@@ -598,7 +598,7 @@ fn eligible<'s, 'e: 's>(
     let admitted = 1_u64
         .checked_shl(count)
         .map_or(u64::MAX, |limit| limit.saturating_sub(1));
-    let kinds = if exact
+    let inner_kinds = if exact
         .zip(canonical)
         .is_some_and(|(left, right)| left != right)
     {
@@ -606,11 +606,11 @@ fn eligible<'s, 'e: 's>(
     } else {
         kinds & admitted
     };
-    budget.debit(kind_lookup_cost(evidence.entries.len(), kinds))?;
+    budget.debit(kind_lookup_cost(evidence.entries.len(), inner_kinds))?;
     let id = exact.or(canonical);
     Ok(candidate_kinds
         .iter()
-        .scan(kinds, |mask, &kind| {
+        .scan(inner_kinds, |mask, &kind| {
             if *mask == 0 {
                 return None;
             }

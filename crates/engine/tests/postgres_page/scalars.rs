@@ -63,9 +63,9 @@ async fn excluded(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
         .commit_page(pages::page(lease, vec![timed(-1)?], 1, 2))
         .await?;
     let before = snapshot(pool).await?;
-    let lease = pages::claim(store, "excluded", 3).await?;
+    let resolved_lease = pages::claim(store, "excluded", 3).await?;
     let result = store
-        .commit_page(pages::page(lease, vec![timed(2)?], 2, 4))
+        .commit_page(pages::page(resolved_lease, vec![timed(2)?], 2, 4))
         .await?;
     assert_eq!(result.stats, Default::default());
     let after = snapshot(pool).await?;

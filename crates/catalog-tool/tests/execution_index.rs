@@ -100,7 +100,7 @@ fn stage_and_link_budgets_are_exact_before_deduplication() -> TestResult {
         max_consumer_links: 4,
     };
     assert!(ExecutionIndex::with_limits(&catalog, limits).is_ok());
-    for limits in [
+    for current_limits in [
         ExecutionIndexLimits {
             max_plans: 2,
             ..limits
@@ -119,7 +119,7 @@ fn stage_and_link_budgets_are_exact_before_deduplication() -> TestResult {
         },
     ] {
         assert!(matches!(
-            ExecutionIndex::with_limits(&catalog, limits),
+            ExecutionIndex::with_limits(&catalog, current_limits),
             Err(ExecutionIndexError::Bounds(_))
         ));
     }

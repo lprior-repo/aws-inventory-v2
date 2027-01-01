@@ -151,7 +151,7 @@ async fn check_version(url: &str, pool: &PgPool) -> TestResult {
     assert!(matches!(
         result,
         Err(error) if error.downcast_ref::<StoreError>()
-            .is_some_and(|error| matches!(error, StoreError::SchemaVersion { found: 99 }))
+            .is_some_and(|item_error| matches!(item_error, StoreError::SchemaVersion { found: 99 }))
     ));
     Ok(())
 }
@@ -167,7 +167,7 @@ async fn check_digest(url: &str, pool: &PgPool) -> TestResult {
     assert!(matches!(
         result,
         Err(error) if error.downcast_ref::<StoreError>()
-            .is_some_and(|error| matches!(error, StoreError::CatalogMismatch))
+            .is_some_and(|item_error| matches!(item_error, StoreError::CatalogMismatch))
     ));
     Ok(())
 }

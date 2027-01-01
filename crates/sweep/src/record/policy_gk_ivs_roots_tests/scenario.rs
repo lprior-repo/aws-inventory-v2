@@ -110,10 +110,10 @@ impl Scenario {
             home,
         } = self;
         store.close().await;
-        let store = test_store::open(&database).await?;
+        let resolved_store = test_store::open(&database).await?;
         Ok(Self {
             database,
-            store,
+            store: resolved_store,
             sweep,
             account,
             home,
@@ -214,8 +214,11 @@ impl Scenario {
             page == 2,
             "empty pages must preserve the native token"
         );
-        let (next_token, continuation_digest) = next.map_or((None, None), |next| {
-            (Some(next.cursor.into_bytes()), next.continuation_digest)
+        let (next_token, continuation_digest) = next.map_or((None, None), |inner_next| {
+            (
+                Some(inner_next.cursor.into_bytes()),
+                inner_next.continuation_digest,
+            )
         });
         self.store
             .commit_page(PageCommit {

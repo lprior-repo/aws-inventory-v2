@@ -33,24 +33,24 @@ fn claim_batch_preserves_claim_precedence_and_completion_depth() -> TestResult {
                 coordinator: None,
             });
         }
-        let leases = super::finish_claim_batch(leases, Some(999));
-        assert_eq!(leases.len(), count);
+        let inner_leases = super::finish_claim_batch(leases, Some(999));
+        assert_eq!(inner_leases.len(), count);
         assert!(
-            leases
+            inner_leases
                 .windows(2)
                 .all(|pair| pair[0].scope() > pair[1].scope())
         );
         assert_eq!(
-            leases.first().and_then(|lease| lease.pending_work),
+            inner_leases.first().and_then(|lease| lease.pending_work),
             Some(999)
         );
         assert!(
-            leases
+            inner_leases
                 .iter()
                 .skip(1)
                 .all(|lease| lease.pending_work.is_none())
         );
-        for (lease, index) in leases.iter().zip((0..count).rev()) {
+        for (lease, index) in inner_leases.iter().zip((0..count).rev()) {
             assert_eq!(lease.generation(), i64::try_from(index)?);
             assert_eq!(lease.lease_until_ms, 20_000 + i64::try_from(index)?);
         }

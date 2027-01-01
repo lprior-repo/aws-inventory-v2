@@ -23,10 +23,10 @@ impl Output {
             match character {
                 '\\' => self.append("\\\\")?,
                 '"' => self.append("\\\"")?,
-                character if character.is_control() => {
+                matched_character if matched_character.is_control() => {
                     return Err(invalid("control character in generated string"));
                 }
-                character => self.append(character.encode_utf8(&mut [0; 4]))?,
+                matched_character => self.append(matched_character.encode_utf8(&mut [0; 4]))?,
             }
         }
         self.append("\"")
@@ -50,9 +50,9 @@ impl Output {
         suffix: &str,
     ) -> Result<(), OverlayError> {
         self.append("[")?;
-        if let Some(service) = service {
+        if let Some(present_service) = service {
             self.append("service.")?;
-            self.quoted(service)?;
+            self.quoted(present_service)?;
             self.append(".")?;
         }
         self.append("operation.")?;
@@ -206,11 +206,11 @@ fn identity(
     name: &str,
     identity: Option<&Identity>,
 ) -> Result<(), OverlayError> {
-    let Some(identity) = identity else {
+    let Some(present_identity) = identity else {
         return Ok(());
     };
     output.table(name, ".identity")?;
-    match identity {
+    match present_identity {
         Identity::Arn(path) => output.line("arn", path.as_str()),
         Identity::Key(paths) => {
             output.append("key = [")?;
@@ -231,11 +231,11 @@ fn paginator(
     name: &str,
     paginator: Option<&Paginator>,
 ) -> Result<(), OverlayError> {
-    let Some(paginator) = paginator else {
+    let Some(present_paginator) = paginator else {
         return Ok(());
     };
     output.table(name, ".paginator")?;
-    match paginator {
+    match present_paginator {
         Paginator::None => output.line("kind", "none"),
         Paginator::Token(pair) if !pair.optional => {
             output.line("kind", "token")?;

@@ -180,9 +180,9 @@ fn run_strace_case(
         u64::try_from(expected_length)?,
     );
     let reopened = fs::read(&destination)?;
-    let (expected, expected_length) = super::restart::typed_fixture(400, RETRY_DIGEST)?;
+    let (expected, resolved_expected_length) = super::restart::typed_fixture(400, RETRY_DIGEST)?;
     assert_eq!(reopened, expected);
-    super::restart::verify_restart(&reopened, expected_length, &RETRY_DIGEST, 400)?;
+    super::restart::verify_restart(&reopened, resolved_expected_length, &RETRY_DIGEST, 400)?;
     assert_eq!(fs::read_dir(directory.path())?.count(), 1);
     Ok(())
 }
@@ -227,9 +227,9 @@ fn run_straced_child(
         .status()?;
     let trace = fs::read_to_string(&trace_path)?;
     if let Some(evidence_directory) = std::env::var_os(SYSCALL_EVIDENCE_DIR) {
-        let evidence_directory = PathBuf::from(evidence_directory);
-        fs::create_dir_all(&evidence_directory)?;
-        let evidence_path = evidence_directory.join(format!("{case}.strace.log"));
+        let converted_evidence_directory = PathBuf::from(evidence_directory);
+        fs::create_dir_all(&converted_evidence_directory)?;
+        let evidence_path = converted_evidence_directory.join(format!("{case}.strace.log"));
         let mut evidence = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -406,10 +406,16 @@ fn run_repeated_directory_sync_failure_case() -> Result<(), Box<dyn Error>> {
     let renames = assert_rename_sequence(&trace, directory.path(), &["success"]);
     assert_trace_order(&trace, &[syncs[0], renames[0], syncs[1]]);
 
-    let (expected, expected_length) = super::restart::typed_fixture(500, FINAL_RETRY_DIGEST)?;
+    let (expected, resolved_expected_length) =
+        super::restart::typed_fixture(500, FINAL_RETRY_DIGEST)?;
     let reopened = fs::read(&destination)?;
     assert_eq!(reopened, expected);
-    super::restart::verify_restart(&reopened, expected_length, &FINAL_RETRY_DIGEST, 500)?;
+    super::restart::verify_restart(
+        &reopened,
+        resolved_expected_length,
+        &FINAL_RETRY_DIGEST,
+        500,
+    )?;
     assert_eq!(fs::read_dir(directory.path())?.count(), 1);
     Ok(())
 }
@@ -730,9 +736,9 @@ fn run_fault_case(case: &str) -> Result<(), Box<dyn Error>> {
     };
     match case {
         "write_enospc" | "file_sync_eio" | "rename_eio" => {
-            let expected = if case == "write_enospc" { ENOSPC } else { EIO };
+            let next_expected = if case == "write_enospc" { ENOSPC } else { EIO };
             assert!(
-                matches!(error, PublishError::BeforeRename(e) if e.raw_os_error() == Some(expected))
+                matches!(error, PublishError::BeforeRename(e) if e.raw_os_error() == Some(next_expected))
             );
             let reopened = fs::read(&destination)?;
             assert_eq!(reopened, before);
@@ -769,12 +775,12 @@ fn run_fault_case(case: &str) -> Result<(), Box<dyn Error>> {
 }
 
 fn assert_private_stage_creation(trace: &str, directory: &Path) {
-    let directory = directory.display().to_string();
+    let owned_directory = directory.display().to_string();
     let creations: Vec<_> = trace
         .lines()
         .filter(|line| {
             (line.contains("open(") || line.contains("openat(") || line.contains("openat2("))
-                && line.contains(&directory)
+                && line.contains(&owned_directory)
                 && (line.contains(".tmp") || line.contains(".stage"))
                 && line.contains("O_CREAT")
         })

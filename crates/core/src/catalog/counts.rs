@@ -97,9 +97,12 @@ impl<'a> Counts<'a> {
         names: &mut BTreeSet<FieldId>,
     ) -> Result<(), CatalogError> {
         service.shapes()?.try_for_each(|shape| {
-            let shape = shape?;
-            self.add("arn_templates", usize::from(shape.arn()?.is_some()))?;
-            shape.members()?.try_for_each(|member| {
+            let resolved_shape = shape?;
+            self.add(
+                "arn_templates",
+                usize::from(resolved_shape.arn()?.is_some()),
+            )?;
+            resolved_shape.members()?.try_for_each(|member| {
                 names.insert(member?.id);
                 self.add("members", 1)
             })
@@ -123,13 +126,13 @@ impl<'a> Counts<'a> {
             service
                 .protocols()?
                 .try_fold((false, false, false), |(j, c, x), name| {
-                    let name = name?;
-                    if name == AWS_QUERY_COMPATIBLE {
+                    let resolved_name = name?;
+                    if resolved_name == AWS_QUERY_COMPATIBLE {
                         compatible = true;
                         return Ok::<_, CatalogError>((j, c, x));
                     }
-                    self.add_protocol(name)?;
-                    let (json, cbor, xml) = protocol_kind(name);
+                    self.add_protocol(resolved_name)?;
+                    let (json, cbor, xml) = protocol_kind(resolved_name);
                     Ok((j || json, c || cbor, x || xml))
                 })?;
         if compatible {

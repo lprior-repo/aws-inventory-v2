@@ -29,18 +29,18 @@ fn scheduled_change_utc_rollover_and_instant_bounds_are_preserved() {
         event("health:after-year", 1_956_528_000_000),
         event("health:before-year", 1_956_527_999_999),
     ];
-    let result = calendar(&year_rollover, &[], &[], &[]);
-    let [before, after] = result.dated() else {
+    let next_result = calendar(&year_rollover, &[], &[], &[]);
+    let [next_before, next_after] = next_result.dated() else {
         panic!("expected two events across year end");
     };
-    assert_eq!(before.source_id, "health:before-year");
+    assert_eq!(next_before.source_id, "health:before-year");
     assert_eq!(
-        before.date,
+        next_before.date,
         parse_date("2031-12-31").expect("valid year end")
     );
-    assert_eq!(after.source_id, "health:after-year");
+    assert_eq!(next_after.source_id, "health:after-year");
     assert_eq!(
-        after.date,
+        next_after.date,
         parse_date("2032-01-01").expect("valid first date of year")
     );
 
@@ -48,8 +48,8 @@ fn scheduled_change_utc_rollover_and_instant_bounds_are_preserved() {
         event("health:last-representable", 253_402_300_799_999),
         event("health:successor", 253_402_300_800_000),
     ];
-    let result = calendar(&changes, &[], &[], &[]);
-    let ([dated], [undated]) = (result.dated(), result.undated()) else {
+    let next_result = calendar(&changes, &[], &[], &[]);
+    let ([dated], [undated]) = (next_result.dated(), next_result.undated()) else {
         panic!("expected one representable date and its undated successor");
     };
     assert_eq!(dated.source_id, "health:last-representable");

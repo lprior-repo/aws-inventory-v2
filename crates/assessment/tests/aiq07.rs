@@ -686,9 +686,9 @@ fn parameter_schema_rejects_invalid_names_duplicates_and_type_drift() -> TestRes
         &schema,
     )?;
     let catalog = [invalid_name];
-    let catalog = q07::QueryCatalog::new(&catalog, &schema);
+    let inner_catalog = q07::QueryCatalog::new(&catalog, &schema);
     check!(matches!(
-        q07::validate_named_query(first(catalog.definitions())?, &catalog),
+        q07::validate_named_query(first(inner_catalog.definitions())?, &inner_catalog),
         Err(q07::NamedQueryError::InvalidParameterName)
     ));
 
@@ -707,10 +707,10 @@ fn parameter_schema_rejects_invalid_names_duplicates_and_type_drift() -> TestRes
         .with_required_relations(vec![q07::RelationId::new("resources")]),
         &schema,
     )?;
-    let catalog = [control_name];
-    let catalog = q07::QueryCatalog::new(&catalog, &schema);
+    let next_catalog = [control_name];
+    let inner_catalog = q07::QueryCatalog::new(&next_catalog, &schema);
     check!(matches!(
-        q07::validate_named_query(first(catalog.definitions())?, &catalog),
+        q07::validate_named_query(first(inner_catalog.definitions())?, &inner_catalog),
         Err(q07::NamedQueryError::InvalidParameterName)
     ));
 
@@ -729,10 +729,10 @@ fn parameter_schema_rejects_invalid_names_duplicates_and_type_drift() -> TestRes
         .with_required_relations(vec![q07::RelationId::new("resources")]),
         &schema,
     )?;
-    let catalog = [duplicate_parameters];
-    let catalog = q07::QueryCatalog::new(&catalog, &schema);
+    let next_catalog = [duplicate_parameters];
+    let inner_catalog = q07::QueryCatalog::new(&next_catalog, &schema);
     check!(
-        matches!(q07::validate_named_query(first(catalog.definitions())?, &catalog), Err(q07::NamedQueryError::DuplicateParameter(name)) if name == "region")
+        matches!(q07::validate_named_query(first(inner_catalog.definitions())?, &inner_catalog), Err(q07::NamedQueryError::DuplicateParameter(name)) if name == "region")
     );
 
     let wrong_type = q07::NamedQueryDefinition::new(
@@ -750,10 +750,10 @@ fn parameter_schema_rejects_invalid_names_duplicates_and_type_drift() -> TestRes
         .with_required_relations(vec![q07::RelationId::new("resources")]),
         &schema,
     )?;
-    let catalog = [wrong_type];
-    let catalog = q07::QueryCatalog::new(&catalog, &schema);
+    let next_catalog = [wrong_type];
+    let inner_catalog = q07::QueryCatalog::new(&next_catalog, &schema);
     check!(matches!(
-        q07::validate_named_query(first(catalog.definitions())?, &catalog),
+        q07::validate_named_query(first(inner_catalog.definitions())?, &inner_catalog),
         Err(q07::NamedQueryError::ParameterSchemaMismatch)
     ));
 
@@ -780,9 +780,9 @@ fn parameter_schema_rejects_invalid_names_duplicates_and_type_drift() -> TestRes
         ]),
         &schema,
     )?;
-    let catalog = [boundary];
-    let catalog = q07::QueryCatalog::new(&catalog, &schema);
-    check!(q07::validate_named_query(first(catalog.definitions())?, &catalog).is_ok());
+    let next_catalog = [boundary];
+    let inner_catalog = q07::QueryCatalog::new(&next_catalog, &schema);
+    check!(q07::validate_named_query(first(inner_catalog.definitions())?, &inner_catalog).is_ok());
     let missing_example = q07::NamedQueryDefinition::new(
         q07::NamedQueryInput::new(
             q07::QueryId::new(17)?,
@@ -804,9 +804,9 @@ fn parameter_schema_rejects_invalid_names_duplicates_and_type_drift() -> TestRes
         &schema,
     )?;
     let missing_example_catalog = [missing_example];
-    let catalog = q07::QueryCatalog::new(&missing_example_catalog, &schema);
+    let next_catalog = q07::QueryCatalog::new(&missing_example_catalog, &schema);
     check!(
-        matches!(q07::validate_named_query(first(&missing_example_catalog)?, &catalog),
+        matches!(q07::validate_named_query(first(&missing_example_catalog)?, &next_catalog),
         Err(q07::NamedQueryError::InvalidExampleBindings(q07::BindError::MissingParameter(name))) if name == "region")
     );
 
@@ -831,9 +831,9 @@ fn parameter_schema_rejects_invalid_names_duplicates_and_type_drift() -> TestRes
         &schema,
     )?;
     let wrong_type_example_catalog = [wrong_type_example];
-    let catalog = q07::QueryCatalog::new(&wrong_type_example_catalog, &schema);
+    let next_catalog = q07::QueryCatalog::new(&wrong_type_example_catalog, &schema);
     check!(
-        matches!(q07::validate_named_query(first(&wrong_type_example_catalog)?, &catalog),
+        matches!(q07::validate_named_query(first(&wrong_type_example_catalog)?, &next_catalog),
         Err(q07::NamedQueryError::InvalidExampleBindings(q07::BindError::WrongType(name))) if name == "region")
     );
 
@@ -864,10 +864,10 @@ fn parameter_schema_rejects_invalid_names_duplicates_and_type_drift() -> TestRes
         .with_examples(over_examples),
         &schema,
     )?;
-    let catalog = [oversized];
-    let catalog = q07::QueryCatalog::new(&catalog, &schema);
+    let next_catalog = [oversized];
+    let inner_catalog = q07::QueryCatalog::new(&next_catalog, &schema);
     check!(matches!(
-        q07::validate_named_query(first(catalog.definitions())?, &catalog),
+        q07::validate_named_query(first(inner_catalog.definitions())?, &inner_catalog),
         Err(q07::NamedQueryError::ExampleLimit)
     ));
     Ok(())
@@ -911,13 +911,13 @@ async fn catalog_validation_rejects_duplicates_actions_and_dependency_drift() ->
         &schema,
     )?;
     let unsupported_catalog = [unsupported];
-    let catalog = q07::QueryCatalog::new(&unsupported_catalog, &schema);
+    let next_catalog = q07::QueryCatalog::new(&unsupported_catalog, &schema);
     check!(matches!(
-        q07::validate_named_query(first(&unsupported_catalog)?, &catalog),
+        q07::validate_named_query(first(&unsupported_catalog)?, &next_catalog),
         Err(q07::NamedQueryError::UnsupportedAction)
     ));
     let unsupported_outcome = q07::run_named_query(
-        &catalog,
+        &next_catalog,
         q07::QueryId::new(2)?,
         &[],
         &snapshot()?,
@@ -948,13 +948,13 @@ async fn catalog_validation_rejects_duplicates_actions_and_dependency_drift() ->
         &schema,
     )?;
     let wrong_version_catalog = [wrong_version];
-    let catalog = q07::QueryCatalog::new(&wrong_version_catalog, &schema);
+    let next_catalog = q07::QueryCatalog::new(&wrong_version_catalog, &schema);
     check!(matches!(
-        q07::validate_named_query(first(&wrong_version_catalog)?, &catalog),
+        q07::validate_named_query(first(&wrong_version_catalog)?, &next_catalog),
         Err(q07::NamedQueryError::UnsupportedVersion(2))
     ));
     let unsupported_version_outcome = q07::run_named_query(
-        &catalog,
+        &next_catalog,
         q07::QueryId::new(4)?,
         &[],
         &snapshot()?,
@@ -986,9 +986,9 @@ async fn catalog_validation_rejects_duplicates_actions_and_dependency_drift() ->
     )?;
 
     let mismatched_catalog = [mismatched];
-    let catalog = q07::QueryCatalog::new(&mismatched_catalog, &schema);
+    let next_catalog = q07::QueryCatalog::new(&mismatched_catalog, &schema);
     check!(matches!(
-        q07::validate_named_query(first(&mismatched_catalog)?, &catalog),
+        q07::validate_named_query(first(&mismatched_catalog)?, &next_catalog),
         Err(q07::NamedQueryError::DependencyMismatch)
     ));
     Ok(())
@@ -1005,8 +1005,8 @@ proptest! {
         let value = format!("us-west-{suffix}");
         let region = q07::Region::new(value.clone());
         prop_assert!(region.is_ok());
-        if let Ok(region) = region {
-            prop_assert_eq!(region.as_str(), value.as_str());
+        if let Ok(resolved_region) = region {
+            prop_assert_eq!(resolved_region.as_str(), value.as_str());
         }
         let mutated = format!("{value}/");
         prop_assert!(q07::Region::new(mutated).is_err());

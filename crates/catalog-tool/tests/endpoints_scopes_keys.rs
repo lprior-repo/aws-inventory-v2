@@ -95,14 +95,14 @@ fn property_keys_accept_16384_bytes_and_reject_16385_before_expansion() -> TestR
         return Err("expected endpoint".into());
     };
     assert_eq!(endpoint.properties.get(&key), Some(&json!("value")));
-    let properties =
+    let next_properties =
         serde_json::Map::from_iter([("k".repeat(MAX_STRING.saturating_add(1)), json!("v"))]);
-    let document = rules(
+    let next_document = rules(
         json!({}),
         json!([{"type":"endpoint","conditions":[],
-        "endpoint":{"url":"https://keys.test","properties":properties}}]),
+        "endpoint":{"url":"https://keys.test","properties":next_properties}}]),
     );
-    assert_string_bound(RuleSet::parse(Path::new("keys.json"), &document))
+    assert_string_bound(RuleSet::parse(Path::new("keys.json"), &next_document))
 }
 
 #[test]
@@ -117,14 +117,14 @@ fn parameter_and_supplied_binding_identifiers_obey_the_same_exact_byte_limit() -
     let input = BTreeMap::from([(key, json!("https://identifier.test"))]);
     assert_eq!(parsed.evaluate(&input)?, result("https://identifier.test"));
     let over = "p".repeat(MAX_STRING.saturating_add(1));
-    let input = BTreeMap::from([(over.clone(), json!("value"))]);
-    assert_string_bound(parsed.evaluate(&input))?;
-    let parameters = serde_json::Map::from_iter([(over, json!({"type":"string"}))]);
-    let document = rules(
-        json!(parameters),
+    let converted_input = BTreeMap::from([(over.clone(), json!("value"))]);
+    assert_string_bound(parsed.evaluate(&converted_input))?;
+    let next_parameters = serde_json::Map::from_iter([(over, json!({"type":"string"}))]);
+    let next_document = rules(
+        json!(next_parameters),
         json!([endpoint(json!("unused"), json!([]))]),
     );
-    assert_string_bound(RuleSet::parse(Path::new("keys.json"), &document))
+    assert_string_bound(RuleSet::parse(Path::new("keys.json"), &next_document))
 }
 
 fn assert_string_bound<T>(actual: Result<T, Error>) -> TestResult {

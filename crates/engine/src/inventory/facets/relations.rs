@@ -37,7 +37,7 @@ pub(in crate::inventory) fn decode(
                     ));
                 }
             };
-            let source_authority = *source_authority.ok_or(StoreError::Invalid(
+            let inner_source_authority = *source_authority.ok_or(StoreError::Invalid(
                 "checked SQL facet source authority is absent",
             ))?;
             if !owns_dependencies(values.get(4), facet, owners)? {
@@ -50,8 +50,8 @@ pub(in crate::inventory) fn decode(
                     let fields = path
                         .iter()?
                         .map(|value| match value? {
-                            ValueRef::Int(value) => {
-                                Ok(FieldId::new(u32::try_from(value).map_err(|_| {
+                            ValueRef::Int(int_value) => {
+                                Ok(FieldId::new(u32::try_from(int_value).map_err(|_| {
                                     StoreError::Invalid("facet target path exceeds bounds")
                                 })?)?)
                             }
@@ -80,17 +80,17 @@ pub(in crate::inventory) fn decode(
                     ));
                 }
             };
-            let target = super::super::reference_candidates::decode_target(
+            let inner_target = super::super::reference_candidates::decode_target(
                 target.account,
                 target.region,
                 target.kind,
                 &target_path,
                 target.id,
             )?;
-            let target = if let Some(candidates) = candidates {
-                target.with_candidate_kinds(candidates)?
+            let inner_target_2 = if let Some(present_candidates) = candidates {
+                inner_target.with_candidate_kinds(present_candidates)?
             } else {
-                target
+                inner_target
             };
             let pin = match values.get(6) {
                 Some(ValueRef::Null) => None,
@@ -104,14 +104,14 @@ pub(in crate::inventory) fn decode(
             let provenance = super::super::relation_permissions::ReferenceProvenance {
                 authority,
                 source_facet: Arc::clone(source_facet),
-                source_authority,
+                source_authority: inner_source_authority,
             };
             Ok(Some((
                 UnresolvedReference {
                     from: from.clone(),
                     relation: relation(&values)?,
                     source: source(&values)?,
-                    target,
+                    target: inner_target_2,
                 },
                 pin,
                 provenance,
@@ -129,8 +129,8 @@ fn encode_dependencies(dependencies: Option<Vec<Vec<Vec<FieldId>>>>) -> Result<V
     Ok(Value::List(
         groups
             .into_iter()
-            .map(|dependencies| {
-                let paths = dependencies
+            .map(|item_dependencies| {
+                let paths = item_dependencies
                     .into_iter()
                     .map(|path| path.into_iter().map(Key::Field).collect::<Vec<_>>())
                     .collect::<Vec<_>>();
@@ -271,8 +271,8 @@ mod tests {
             Some(Value::Text("untrusted".to_owned())),
         ] {
             let mut entry = vec![Value::Null; 7];
-            if let Some(authority) = authority {
-                entry.push(authority);
+            if let Some(present_authority) = authority {
+                entry.push(present_authority);
             }
             let record = Record::encode(&Value::Map(BTreeMap::from([(
                 Key::Field(FieldId::new(2)?),

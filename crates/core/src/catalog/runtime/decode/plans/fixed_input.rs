@@ -22,23 +22,23 @@ pub(super) fn decode(value: ValueRef<'_>) -> Result<BindingValue, RuntimeCatalog
         };
         let result = (|| {
             match next {
-                Work::Read(value, depth) => {
+                Work::Read(read_value, depth) => {
                     nodes = nodes.checked_add(1).ok_or(RuntimeCatalogError::Bounds)?;
                     if nodes > BindingValue::MAX_NODES || depth > BindingValue::MAX_DEPTH {
                         return Err(RuntimeCatalogError::Bounds);
                     }
-                    read(value, depth, &mut work, &mut output, &mut bytes)?;
+                    read(read_value, depth, &mut work, &mut output, &mut bytes)?;
                 }
                 Work::List(length) => {
                     let children = split(&mut output, length)?;
-                    let value = if children
+                    let next_value = if children
                         .iter()
-                        .all(|value| matches!(value, BindingValue::String(_)))
+                        .all(|item_value| matches!(item_value, BindingValue::String(_)))
                     {
                         BindingValue::Strings(
                             children
                                 .into_iter()
-                                .map(|value| match value {
+                                .map(|item_value| match item_value {
                                     BindingValue::String(text) => Ok(text),
                                     _ => Err(RuntimeCatalogError::Capability),
                                 })
@@ -47,7 +47,7 @@ pub(super) fn decode(value: ValueRef<'_>) -> Result<BindingValue, RuntimeCatalog
                     } else {
                         BindingValue::List(children.into_boxed_slice())
                     };
-                    output.push(value);
+                    output.push(next_value);
                 }
                 Work::Object(keys) => {
                     let children = split(&mut output, keys.len())?;
@@ -83,18 +83,20 @@ fn read<'a>(
     bytes: &mut usize,
 ) -> Result<(), RuntimeCatalogError> {
     let scalar = match value {
-        ValueRef::Text(value) => {
-            text_bound(value.len(), bytes)?;
-            Some(BindingValue::String(value.to_owned()))
+        ValueRef::Text(text_value) => {
+            text_bound(text_value.len(), bytes)?;
+            Some(BindingValue::String(text_value.to_owned()))
         }
-        ValueRef::Int(value) => Some(BindingValue::Integer(value)),
-        ValueRef::Bool(value) => Some(BindingValue::Boolean(value)),
-        ValueRef::Float(value) if value.to_f64().is_finite() => Some(BindingValue::Float(value)),
-        ValueRef::Bytes(value) => {
-            text_bound(value.len(), bytes)?;
-            Some(BindingValue::Bytes(value.into()))
+        ValueRef::Int(int_value) => Some(BindingValue::Integer(int_value)),
+        ValueRef::Bool(bool_value) => Some(BindingValue::Boolean(bool_value)),
+        ValueRef::Float(float_value) if float_value.to_f64().is_finite() => {
+            Some(BindingValue::Float(float_value))
         }
-        ValueRef::Time(value) => Some(BindingValue::Timestamp(value)),
+        ValueRef::Bytes(bytes_value) => {
+            text_bound(bytes_value.len(), bytes)?;
+            Some(BindingValue::Bytes(bytes_value.into()))
+        }
+        ValueRef::Time(time_value) => Some(BindingValue::Timestamp(time_value)),
         ValueRef::List(values) => {
             let children = values
                 .iter()?
@@ -106,7 +108,7 @@ fn read<'a>(
                 children
                     .into_iter()
                     .rev()
-                    .map(|value| Work::Read(value, depth.saturating_add(1))),
+                    .map(|read_value| Work::Read(read_value, depth.saturating_add(1))),
             );
             None
         }
@@ -130,14 +132,14 @@ fn read<'a>(
                 entries
                     .into_iter()
                     .rev()
-                    .map(|(_, value)| Work::Read(value, depth.saturating_add(1))),
+                    .map(|(_, read_value)| Work::Read(read_value, depth.saturating_add(1))),
             );
             None
         }
         _ => return Err(RuntimeCatalogError::Capability),
     };
-    if let Some(value) = scalar {
-        output.push(value);
+    if let Some(present_value) = scalar {
+        output.push(present_value);
     }
     Ok(())
 }
@@ -273,7 +275,7 @@ fn scalar(
         {
             Ok(())
         }
-        BindingValue::Bytes(value) if kind == "blob" => text_bound(value.len(), bytes),
+        BindingValue::Bytes(bytes_value) if kind == "blob" => text_bound(bytes_value.len(), bytes),
         BindingValue::Timestamp(_) if kind == "timestamp" => Ok(()),
         _ => Err(RuntimeCatalogError::Capability),
     }
@@ -311,8 +313,12 @@ fn object<'a>(
     let shape = tags::shape(service, node.target)?;
     if kind == "structure" {
         shape.members()?.try_for_each(|member| {
-            let member = member?;
-            if member.required && !values.iter().any(|(key, _)| *key == Key::Field(member.id)) {
+            let resolved_member = member?;
+            if resolved_member.required
+                && !values
+                    .iter()
+                    .any(|(key, _)| *key == Key::Field(resolved_member.id))
+            {
                 return Err(RuntimeCatalogError::Capability);
             }
             Ok(())
@@ -345,11 +351,11 @@ fn object_child(
         ("structure", Key::Field(id)) => Ok(tags::member(shape, *id)?.target),
         ("map", Key::Name(name)) => {
             text_bound(name.len(), bytes)?;
-            let key = shape.map_key()?.ok_or(RuntimeCatalogError::Capability)?;
-            if !matches!(tags::target_kind(service, key)?, "string" | "enum") {
+            let resolved_key = shape.map_key()?.ok_or(RuntimeCatalogError::Capability)?;
+            if !matches!(tags::target_kind(service, resolved_key)?, "string" | "enum") {
                 return Err(RuntimeCatalogError::Capability);
             }
-            enum_value(service, key, ValueRef::Text(name))?;
+            enum_value(service, resolved_key, ValueRef::Text(name))?;
             shape.map_value()?.ok_or(RuntimeCatalogError::Capability)
         }
         _ => Err(RuntimeCatalogError::Capability),

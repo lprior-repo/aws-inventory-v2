@@ -167,11 +167,14 @@ fn request_checks_come_in_model_order_before_any_database_access() -> TestResult
     }
     let request = check(true, None, None)?;
     assert_eq!((request.account, request.region), (None, None));
-    let request = check(true, Some("111111111111"), Some("global"))?;
-    assert_eq!(request.account, Some(AccountId::parse("111111111111")?));
-    assert_eq!(request.region, Some(Region::Global));
-    assert_eq!(request.subject, Subject::Instances);
-    assert_eq!(request.question, Question::Identifiers);
+    let resolved_request = check(true, Some("111111111111"), Some("global"))?;
+    assert_eq!(
+        resolved_request.account,
+        Some(AccountId::parse("111111111111")?)
+    );
+    assert_eq!(resolved_request.region, Some(Region::Global));
+    assert_eq!(resolved_request.subject, Subject::Instances);
+    assert_eq!(resolved_request.question, Question::Identifiers);
     Ok(())
 }
 
@@ -197,9 +200,9 @@ proptest! {
                     Target::Library(subject, question) => question.id_value(subject),
                 };
                 let definition = definitions.iter().find(|definition| definition.id().get() == id);
-                let exact = definition.is_some_and(|definition| {
-                    definition.id().to_string() == selector
-                        || (surface == Surface::Cli && definition.name() == selector)
+                let exact = definition.is_some_and(|inner_definition| {
+                    inner_definition.id().to_string() == selector
+                        || (surface == Surface::Cli && inner_definition.name() == selector)
                 });
                 prop_assert!(exact);
             }

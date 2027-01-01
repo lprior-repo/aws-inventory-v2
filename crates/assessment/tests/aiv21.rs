@@ -232,8 +232,8 @@ fn label_and_output_caps_are_applied_to_escaped_xml_bytes_and_honor_absolute_cei
         max_output_bytes: usize::MAX,
         ..RenderLimits::default()
     };
-    let (edge_nodes, edge_list) = fixture()?;
-    let edge_graph = graph(&edge_nodes, &edge_list)?;
+    let (resolved_edge_nodes, edge_list) = fixture()?;
+    let edge_graph = graph(&resolved_edge_nodes, &edge_list)?;
     let too_many_edges = RenderLimits {
         max_edges: 0,
         ..RenderLimits::default()
@@ -438,29 +438,29 @@ fn exported_layout_uses_disjoint_pixel_bounds_and_wraps_at_64_columns()
     let document = oracle::parse(&xml)?;
     let col_63 = oracle::identity_id("n", nodes.get(63).ok_or("column 63 missing")?);
     let row_1 = oracle::identity_id("n", nodes.get(64).ok_or("row 1 missing")?);
-    let col_63 = document
+    let inner_col_63 = document
         .vertices
         .iter()
         .find(|cell| cell.id == col_63)
         .and_then(|cell| cell.geometry.as_ref())
         .ok_or("column 63 geometry missing")?;
-    let row_1 = document
+    let inner_row_1 = document
         .vertices
         .iter()
         .find(|cell| cell.id == row_1)
         .and_then(|cell| cell.geometry.as_ref())
         .ok_or("row 1 geometry missing")?;
-    assert_eq!(col_63.x.as_deref(), Some("12600"));
-    assert_eq!(col_63.y.as_deref(), Some("0"));
-    assert_eq!(row_1.x.as_deref(), Some("0"));
-    assert_eq!(row_1.y.as_deref(), Some("100"));
-    let bottom = col_63
+    assert_eq!(inner_col_63.x.as_deref(), Some("12600"));
+    assert_eq!(inner_col_63.y.as_deref(), Some("0"));
+    assert_eq!(inner_row_1.x.as_deref(), Some("0"));
+    assert_eq!(inner_row_1.y.as_deref(), Some("100"));
+    let bottom = inner_col_63
         .y
         .as_deref()
         .and_then(|value| value.parse::<usize>().ok())
         .and_then(|top| top.checked_add(60))
         .ok_or("last first-row bound overflow")?;
-    let next_top = row_1
+    let next_top = inner_row_1
         .y
         .as_deref()
         .and_then(|value| value.parse::<usize>().ok())
@@ -992,8 +992,8 @@ proptest! {
         prop_assert!(left.is_ok());
         prop_assert!(right.is_ok());
         match (left, right) {
-            (Ok(left), Ok(right)) if left_id != right_id => {
-                prop_assert_ne!(oracle::identity_id("n", &left), oracle::identity_id("n", &right));
+            (Ok(resolved_left), Ok(resolved_right)) if left_id != right_id => {
+                prop_assert_ne!(oracle::identity_id("n", &resolved_left), oracle::identity_id("n", &resolved_right));
             }
             _ => {}
         }

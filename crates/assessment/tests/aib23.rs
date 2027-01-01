@@ -610,22 +610,22 @@ fn missing_model_after_success_is_incomplete_and_retains_unknown_spend() {
     let missing_row = row(21, "2.25", "Amazon Bedrock", "123456789012", None);
 
     let lines = [adapt(&known_row), adapt(&missing_row)];
-    let accepted =
+    let next_accepted =
         aggregate_bedrock_spend(std::slice::from_ref(&lines[0]), &[Some(known(&lines[0]))])
             .expect("known model observations produce a complete result");
-    assert!(accepted.is_complete());
-    assert!(!accepted.report().has_unknown_model());
+    assert!(next_accepted.is_complete());
+    assert!(!next_accepted.report().has_unknown_model());
     assert_eq!(
-        accepted.report().totals()[0].spend(),
+        next_accepted.report().totals()[0].spend(),
         Money::new(10_000_000_000, Currency::USD)
     );
 
     let partial_evidence = [Some(known(&lines[0])), None];
-    let partial = aggregate_bedrock_spend(&lines, &partial_evidence)
+    let next_partial = aggregate_bedrock_spend(&lines, &partial_evidence)
         .expect("missing model evidence remains a visible partial report");
-    assert!(!partial.is_complete());
-    assert!(partial.report().has_unknown_model());
-    let unknown = partial
+    assert!(!next_partial.is_complete());
+    assert!(next_partial.report().has_unknown_model());
+    let unknown = next_partial
         .report()
         .totals()
         .iter()
@@ -635,7 +635,7 @@ fn missing_model_after_success_is_incomplete_and_retains_unknown_spend() {
     assert_eq!(unknown.source_count(), 1);
     assert_eq!(unknown.sources()[0].row_number(), 21);
 
-    let known_total = partial
+    let known_total = next_partial
         .report()
         .totals()
         .iter()
@@ -882,7 +882,7 @@ fn same_model_signed_spend_cancels_unrepresentable_prefixes() {
                 Some("anthropic.claude-3-haiku"),
             )
         });
-        let rows = rows
+        let inner_rows = rows
             .into_iter()
             .enumerate()
             .map(|(i, mut row)| {
@@ -894,7 +894,7 @@ fn same_model_signed_spend_cancels_unrepresentable_prefixes() {
                 row
             })
             .collect::<Vec<_>>();
-        let lines = rows.iter().map(adapt).collect::<Vec<_>>();
+        let lines = inner_rows.iter().map(adapt).collect::<Vec<_>>();
         let evidence = lines
             .iter()
             .map(|line| Some(known(line)))

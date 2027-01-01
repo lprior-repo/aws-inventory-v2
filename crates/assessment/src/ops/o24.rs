@@ -202,9 +202,9 @@ impl<'a> SupportRateItem<'a> {
             ("extendedSupportPricingYear", year.dimension_value()),
             ("servicename", "Amazon Relational Database Service"),
         ];
-        let exact_dimensions = |expected: &[(&str, &str)]| {
-            self.dimensions.len() == expected.len()
-                && expected.iter().all(|(key, value)| {
+        let exact_dimensions = |next_expected: &[(&str, &str)]| {
+            self.dimensions.len() == next_expected.len()
+                && next_expected.iter().all(|(key, value)| {
                     self.dimensions
                         .iter()
                         .filter(|(actual_key, actual_value)| {
@@ -512,9 +512,9 @@ pub fn assess_extended_support<'a>(
         });
         charges.push(charge);
     }
-    let total = total.ok_or(AssessmentInputError::IncompleteCoverage)?;
+    let resolved_total = total.ok_or(AssessmentInputError::IncompleteCoverage)?;
     Ok(ExtendedSupportAssessment::Charged(ExtendedSupportCost {
-        total,
+        total: resolved_total,
         charges,
     }))
 }
@@ -587,18 +587,22 @@ fn lifecycle_window<'a>(
             return None;
         }
     }
-    let (standard, extended) = (standard?, extended?);
-    if extended.date() <= standard.date() {
+    let (resolved_standard, resolved_extended) = (standard?, extended?);
+    if resolved_extended.date() <= resolved_standard.date() {
         return None;
     }
-    let start_date = extended_start(Some(standard.date()))?;
-    let end_date = extended_exclusive_end(Some(extended.date()))?;
-    if start_date > extended.date() || end_date <= start_date {
+    let start_date = extended_start(Some(resolved_standard.date()))?;
+    let end_date = extended_exclusive_end(Some(resolved_extended.date()))?;
+    if start_date > resolved_extended.date() || end_date <= start_date {
         return None;
     }
     let start = midnight(start_date)?;
     let end = midnight(end_date)?;
-    Some((start, end, [standard.source_id(), extended.source_id()]))
+    Some((
+        start,
+        end,
+        [resolved_standard.source_id(), resolved_extended.source_id()],
+    ))
 }
 
 fn interval_keys(start: PriceInstant, end: PriceInstant) -> Option<(i64, i64)> {
@@ -619,9 +623,9 @@ fn interval_keys(start: PriceInstant, end: PriceInstant) -> Option<(i64, i64)> {
 
 fn midnight(date: CalendarDate) -> Option<PriceInstant> {
     let (year, month, day) = date.to_calendar_date();
-    let year = u16::try_from(year).ok()?;
-    let month = u8::from(month);
-    let price_date = PriceDate::new(year, month, day).ok()?;
+    let converted_year = u16::try_from(year).ok()?;
+    let converted_month = u8::from(month);
+    let price_date = PriceDate::new(converted_year, converted_month, day).ok()?;
     Some(PriceInstant::midnight(price_date))
 }
 

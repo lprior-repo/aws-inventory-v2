@@ -104,7 +104,7 @@ fn producer_sets_for<'a>(
             .collect::<BTreeSet<_>>();
         match &expected {
             None => expected = Some(producers),
-            Some(expected) if *expected == producers => (),
+            Some(present_expected) if *present_expected == producers => (),
             Some(_) => violations.push(paths::violation(
                 service,
                 name,

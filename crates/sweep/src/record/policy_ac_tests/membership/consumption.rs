@@ -11,10 +11,10 @@ pub(super) async fn run(
 ) -> TestResult {
     let (service, date) = model;
     let compiled = if service == "cleanrooms" {
-        let mut operations = operations.to_vec();
-        operations.push("ListConfiguredTables");
+        let mut inner_operations = operations.to_vec();
+        inner_operations.push("ListConfiguredTables");
         crate::record::policy_ac_tests::fixture::compile_many(&[
-            (service, date, &operations),
+            (service, date, &inner_operations),
             (
                 "cleanroomsml",
                 "2023-09-06",

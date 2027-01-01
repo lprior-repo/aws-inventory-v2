@@ -143,13 +143,13 @@ fn observation<'resource, 'source, 'state>(
     observed_at: Option<i64>,
     coverage: LifecycleCoverageAssertion,
 ) -> Result<LifecycleObservation<'resource, 'source, 'state>, Box<dyn Error>> {
-    let state = LifecycleState::new(state)?;
+    let resolved_state = LifecycleState::new(state)?;
     let timestamp = observed_at.map(EpochMillis::new).transpose()?;
     Ok(LifecycleObservation::new(
         resource,
         b"lifecycle",
         200,
-        Some(state),
+        Some(resolved_state),
         timestamp,
         coverage,
     )?)

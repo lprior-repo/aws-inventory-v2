@@ -242,17 +242,17 @@ async fn postgres_given_mixed_graph_keys_when_reading_headers_then_order_and_met
     let keys = (1..=200)
         .map(|i| graph_key(i % 3, i.div_ceil(3)))
         .collect::<Vec<_>>();
-    let mut keys = keys.into_iter().collect::<Result<Vec<_>, _>>()?;
-    let repeated = keys.first().ok_or("missing graph key")?.clone();
-    keys.insert(1, graph_key(0, 999)?);
-    keys.push(repeated);
+    let mut requested_keys = keys.into_iter().collect::<Result<Vec<_>, _>>()?;
+    let repeated = requested_keys.first().ok_or("missing graph key")?.clone();
+    requested_keys.insert(1, graph_key(0, 999)?);
+    requested_keys.push(repeated);
     let mut snapshot = reader.snapshot().await?;
 
     probes::reset_queries();
-    let rows = snapshot.rows_for_keys(&keys).await?;
+    let rows = snapshot.rows_for_keys(&requested_keys).await?;
     assert_eq!(probes::query_count(), 7);
     let mut expected = Vec::new();
-    for key in keys {
+    for key in requested_keys {
         let node = GraphNode {
             account: key.account.as_str().to_owned(),
             region: key.region.as_str().to_owned(),
@@ -468,12 +468,12 @@ async fn postgres_given_relationships_and_links_when_visiting_then_each_edge_arr
     )
     .execute(&writer)
     .await?;
-    let mut snapshot = reader.snapshot().await?;
-    let with_edges = snapshot.revision().await?;
+    let mut snapshot_with_edges = reader.snapshot().await?;
+    let with_edges = snapshot_with_edges.revision().await?;
     assert_ne!(empty, with_edges, "a new relationship changes the revision");
     probes::reset_queries();
     let mut seen = Vec::new();
-    snapshot
+    snapshot_with_edges
         .visit_edges(50, |edge| {
             seen.push((
                 edge.from.kind.clone(),
@@ -496,18 +496,18 @@ async fn postgres_given_relationships_and_links_when_visiting_then_each_edge_arr
     assert_eq!(seen, expected, "key order with no repeats");
     assert_eq!(probes::query_count(), 5, "five bounded edge pages");
     assert!(matches!(
-        snapshot.visit_edges(0, |_| true).await,
+        snapshot_with_edges.visit_edges(0, |_| true).await,
         Err(StoreError::PageLimit)
     ));
     let mut stopped = 0;
-    snapshot
+    snapshot_with_edges
         .visit_edges(50, |_| {
             stopped += 1;
             stopped < 3
         })
         .await?;
     assert_eq!(stopped, 3);
-    snapshot.finish().await?;
+    snapshot_with_edges.finish().await?;
     sqlx::query(
         "INSERT INTO inventory.resource_parents VALUES \
          ('111111111111','us-east-1','AWS::Example::Kind1','id-1',\
@@ -515,13 +515,13 @@ async fn postgres_given_relationships_and_links_when_visiting_then_each_edge_arr
     )
     .execute(&writer)
     .await?;
-    let mut snapshot = reader.snapshot().await?;
+    let mut snapshot_after_update = reader.snapshot().await?;
     assert_ne!(
         with_edges,
-        snapshot.revision().await?,
+        snapshot_after_update.revision().await?,
         "a new containment link changes the revision"
     );
-    snapshot.finish().await?;
+    snapshot_after_update.finish().await?;
     writer.close().await;
     reader.pool.close().await;
     database.finish().await?;

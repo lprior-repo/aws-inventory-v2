@@ -41,7 +41,7 @@ fn given_healthimaging_summary_when_arn_is_omitted_then_canonical_fallback_match
         json!({"datastoreId":id}),
         json!({"datastoreId":id,"datastoreArn":null}),
     ] {
-        let described = rows_with_request(
+        let next_described = rows_with_request(
             &runtime,
             detail,
             json!({"datastoreId":id}),
@@ -50,7 +50,7 @@ fn given_healthimaging_summary_when_arn_is_omitted_then_canonical_fallback_match
         assert_eq!(
             key(
                 detail,
-                described.first().ok_or("fallback detail absent")?,
+                next_described.first().ok_or("fallback detail absent")?,
                 "us-east-1"
             )?,
             list_key

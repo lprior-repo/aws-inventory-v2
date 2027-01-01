@@ -93,7 +93,7 @@ fn require_comparable(
         _ => None,
     };
     match reason {
-        Some(reason) => Err(RelationshipRevisionError::Incompatible(reason)),
+        Some(present_reason) => Err(RelationshipRevisionError::Incompatible(present_reason)),
         None => Ok(()),
     }
 }

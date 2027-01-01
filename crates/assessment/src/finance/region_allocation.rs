@@ -630,7 +630,9 @@ fn compare_identities(left: RegionIdentity<'_>, right: RegionIdentity<'_>) -> Or
         }
         (RegionKind::UnknownRegion, RegionKind::Unallocated) => Ordering::Less,
         (RegionKind::Unallocated, RegionKind::UnknownRegion) => Ordering::Greater,
-        (RegionKind::Regional(left), RegionKind::Regional(right)) => left.cmp(right),
+        (RegionKind::Regional(regional_left), RegionKind::Regional(regional_right)) => {
+            regional_left.cmp(regional_right)
+        }
     }
 }
 

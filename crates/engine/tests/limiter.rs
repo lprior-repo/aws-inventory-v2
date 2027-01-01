@@ -52,11 +52,11 @@ async fn never_throttled_bucket_admits_all_concurrent_calls() -> TestResult {
     let count = 24;
     let barrier = Arc::new(Barrier::new(count + 1));
     let calls = (0..count).map(|_| {
-        let barrier = Arc::clone(&barrier);
+        let barrier_copy = Arc::clone(&barrier);
         executor.execute("bucket", move || {
-            let barrier = Arc::clone(&barrier);
+            let barrier_copy_2 = Arc::clone(&barrier_copy);
             async move {
-                barrier.wait().await;
+                barrier_copy_2.wait().await;
                 Ok(())
             }
         })
@@ -88,14 +88,14 @@ async fn throttle_cuts_target_to_seventy_percent_of_in_flight() -> TestResult {
     let barrier = Arc::new(Barrier::new(count + 1));
     let first_throttle = Arc::new(AtomicBool::new(true));
     let calls = (0..count).map(|index| {
-        let barrier = Arc::clone(&barrier);
-        let first_throttle = Arc::clone(&first_throttle);
+        let barrier_copy = Arc::clone(&barrier);
+        let first_throttle_copy = Arc::clone(&first_throttle);
         executor.execute("bucket", move || {
-            let barrier = Arc::clone(&barrier);
-            let first_throttle = Arc::clone(&first_throttle);
+            let barrier_copy_2 = Arc::clone(&barrier_copy);
+            let first_throttle_copy_2 = Arc::clone(&first_throttle_copy);
             async move {
-                barrier.wait().await;
-                if index == 0 && first_throttle.swap(false, Ordering::Relaxed) {
+                barrier_copy_2.wait().await;
+                if index == 0 && first_throttle_copy_2.swap(false, Ordering::Relaxed) {
                     Err::<(), _>(ApiError::Throttled("first refusal".into()))
                 } else {
                     pending().await
@@ -181,10 +181,10 @@ async fn paced_details_wait_outside_dispatch_while_discovery_uses_the_next_slot(
     let next = executor.execute_scheduled("shared", discovery, || async { Ok(start.elapsed()) });
     let (listed, second) = tokio::join!(biased; next, waiting);
     assert_eq!(listed?, Duration::from_millis(100));
-    let mut second = second?;
+    let mut resolved_second = second?;
     let sent = executor
         .execute_scheduled("shared", detail, || {
-            drop(second.take());
+            drop(resolved_second.take());
             async { Ok(start.elapsed()) }
         })
         .await?;
@@ -284,14 +284,14 @@ async fn throttle_burst_in_one_window_cuts_target_once() -> TestResult {
     let throttled = 8;
     let barrier = Arc::new(Barrier::new(count + 1));
     let calls = (0..count).map(|index| {
-        let barrier = Arc::clone(&barrier);
+        let barrier_copy = Arc::clone(&barrier);
         let first_attempt = Arc::new(AtomicBool::new(true));
         executor.execute("bucket", move || {
-            let barrier = Arc::clone(&barrier);
-            let first_attempt = Arc::clone(&first_attempt);
+            let barrier_copy_2 = Arc::clone(&barrier_copy);
+            let first_attempt_copy = Arc::clone(&first_attempt);
             async move {
-                if first_attempt.swap(false, Ordering::Relaxed) {
-                    barrier.wait().await;
+                if first_attempt_copy.swap(false, Ordering::Relaxed) {
+                    barrier_copy_2.wait().await;
                     if index < throttled {
                         return Err(ApiError::Throttled("refusal".into()));
                     }
@@ -341,24 +341,26 @@ async fn service_window_is_shared_across_six_buckets_and_slow_starts() -> TestRe
         "acct/us-east-1/svc/group-5",
     ];
     let calls = keys.iter().cycle().take(60).map(|key| {
-        let active = Arc::clone(&active);
-        let peak = Arc::clone(&peak);
-        let first_wave_peak = Arc::clone(&first_wave_peak);
-        let successes = Arc::clone(&successes);
+        let active_copy = Arc::clone(&active);
+        let peak_copy = Arc::clone(&peak);
+        let first_wave_peak_copy = Arc::clone(&first_wave_peak);
+        let successes_copy = Arc::clone(&successes);
         executor.execute(key, move || {
-            let active = Arc::clone(&active);
-            let peak = Arc::clone(&peak);
-            let first_wave_peak = Arc::clone(&first_wave_peak);
-            let successes = Arc::clone(&successes);
+            let active_copy_2 = Arc::clone(&active_copy);
+            let peak_copy_2 = Arc::clone(&peak_copy);
+            let first_wave_peak_copy_2 = Arc::clone(&first_wave_peak_copy);
+            let successes_copy_2 = Arc::clone(&successes_copy);
             async move {
-                let current = active.fetch_add(1, Ordering::Relaxed).saturating_add(1);
-                peak.fetch_max(current, Ordering::Relaxed);
-                if successes.load(Ordering::Relaxed) < 16 {
-                    first_wave_peak.fetch_max(current, Ordering::Relaxed);
+                let current = active_copy_2
+                    .fetch_add(1, Ordering::Relaxed)
+                    .saturating_add(1);
+                peak_copy_2.fetch_max(current, Ordering::Relaxed);
+                if successes_copy_2.load(Ordering::Relaxed) < 16 {
+                    first_wave_peak_copy_2.fetch_max(current, Ordering::Relaxed);
                 }
                 sleep(Duration::from_millis(10)).await;
-                successes.fetch_add(1, Ordering::Relaxed);
-                active.fetch_sub(1, Ordering::Relaxed);
+                successes_copy_2.fetch_add(1, Ordering::Relaxed);
+                active_copy_2.fetch_sub(1, Ordering::Relaxed);
                 Ok::<(), ApiError>(())
             }
         })
@@ -381,7 +383,7 @@ async fn service_throttle_cuts_shared_window_and_stops_new_admission() -> TestRe
     let executor = ApiExecutor::new(config(1))?;
     let barrier = Arc::new(Barrier::new(17));
     let calls = (0..16).map(|index| {
-        let barrier = Arc::clone(&barrier);
+        let barrier_copy = Arc::clone(&barrier);
         executor.execute(
             if index % 2 == 0 {
                 "acct/us-east-1/svc/group-a"
@@ -389,9 +391,9 @@ async fn service_throttle_cuts_shared_window_and_stops_new_admission() -> TestRe
                 "acct/us-east-1/svc/group-b"
             },
             move || {
-                let barrier = Arc::clone(&barrier);
+                let barrier_copy_2 = Arc::clone(&barrier_copy);
                 async move {
-                    barrier.wait().await;
+                    barrier_copy_2.wait().await;
                     if index == 0 {
                         Err(ApiError::Throttled("shared cutoff".into()))
                     } else {
@@ -431,11 +433,11 @@ async fn dropping_admitted_future_releases_service_and_bucket_permits() -> TestR
     let executor = ApiExecutor::new(config(1))?;
     let started = Arc::new(tokio::sync::Notify::new());
     let mut call = Box::pin(executor.execute("acct/us-east-1/svc/group", {
-        let started = Arc::clone(&started);
+        let started_copy = Arc::clone(&started);
         move || {
-            let started = Arc::clone(&started);
+            let started_copy_2 = Arc::clone(&started_copy);
             async move {
-                started.notify_one();
+                started_copy_2.notify_one();
                 pending::<Result<(), ApiError>>().await
             }
         }
@@ -644,8 +646,8 @@ async fn retry_after_cooldown_admits_exactly_at_deadline() -> TestResult {
         sleep(Duration::from_millis(19)).await;
         assert_eq!(admitted_at.get(), None);
     };
-    let (fresh, ()) = tokio::join!(fresh, blocked_before_cooldown);
-    fresh?;
+    let (inner_fresh, ()) = tokio::join!(fresh, blocked_before_cooldown);
+    inner_fresh?;
     assert_eq!(admitted_at.get(), Some(cooldown_end));
     Ok(())
 }

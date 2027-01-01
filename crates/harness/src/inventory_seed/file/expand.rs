@@ -22,13 +22,13 @@ pub(super) fn labels(document: &Document<'_>) -> Result<Vec<String>, SeedError> 
                 .steps
                 .get(*position)
                 .ok_or(SeedError::Invalid("seed label step is missing"))?;
-            let index = index
+            let inner_index = index
                 .checked_add(1)
                 .ok_or(SeedError::Invalid("seed label overflow"))?;
             Ok(if raw.repeat == 1 {
                 raw.id.to_owned()
             } else {
-                format!("{}[{index}]", raw.id)
+                format!("{}[{inner_index}]", raw.id)
             })
         })
         .collect()
@@ -112,9 +112,9 @@ impl<'a> Bindings<'a> {
     }
 
     fn instance(&self, name: &str, index: u16) -> Result<StepId, SeedError> {
-        let index = if self.repeats(name)? == 1 { 0 } else { index };
+        let resolved_index = if self.repeats(name)? == 1 { 0 } else { index };
         self.ids
-            .get(&(name, index))
+            .get(&(name, resolved_index))
             .copied()
             .ok_or(SeedError::Invalid(
                 "seed reference has no matching repeat index",

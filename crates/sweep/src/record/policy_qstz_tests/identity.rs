@@ -57,9 +57,11 @@ async fn given_queue_urls_when_attributes_are_collected_then_only_canonical_arn_
         ],
     )
     .await?;
-    let input: serde_json::Value = serde_json::from_slice(next.body.as_ref())?;
+    let input_ref: serde_json::Value = serde_json::from_slice(next.body.as_ref())?;
     assert_eq!(
-        input.get("NextToken").and_then(serde_json::Value::as_str),
+        input_ref
+            .get("NextToken")
+            .and_then(serde_json::Value::as_str),
         Some("page-two")
     );
     let row = item_records(&urls, list.items())?
@@ -69,13 +71,15 @@ async fn given_queue_urls_when_attributes_are_collected_then_only_canonical_arn_
     let fields = child_fields(&catalog, list, detail, &row)?;
     let attributes = request_async(detail, &fields).await?;
     let request_record = request_bindings(detail, &fields)?;
-    let input: serde_json::Value = serde_json::from_slice(attributes.body.as_ref())?;
+    let input_ref: serde_json::Value = serde_json::from_slice(attributes.body.as_ref())?;
     assert_eq!(
-        input.get("QueueUrl").and_then(serde_json::Value::as_str),
+        input_ref
+            .get("QueueUrl")
+            .and_then(serde_json::Value::as_str),
         Some("https://sqs.us-east-1.amazonaws.com/123456789012/work")
     );
     assert_eq!(
-        input.get("AttributeNames"),
+        input_ref.get("AttributeNames"),
         Some(&serde_json::json!(["All"])),
         "the same request must work on standard and FIFO queues"
     );
@@ -320,15 +324,18 @@ async fn given_cross_account_topic_subscription_owned_by_scanned_account_when_co
         subscription_attributes_xml(CROSS_ACCOUNT_SUBSCRIPTION, SCANNED_ACCOUNT).as_bytes(),
     )
     .await?;
-    let observations = observations_with_request(
+    let next_observations = observations_with_request(
         detail,
         item_records(&attributes, detail.items())?,
         &request_record,
     )?;
-    let (persisted, _) =
-        persist(detail, vec![(detail, None, request_record, observations)]).await?;
+    let (next_persisted, _) = persist(
+        detail,
+        vec![(detail, None, request_record, next_observations)],
+    )
+    .await?;
     assert_eq!(
-        persisted
+        next_persisted
             .iter()
             .map(|(kind, id, _)| (kind.as_str(), id.as_str()))
             .collect::<Vec<_>>(),

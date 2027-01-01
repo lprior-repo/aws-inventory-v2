@@ -62,11 +62,11 @@ fn monthly_rate_for_offer(
             }}
         }}}}
     });
-    if let Some(usage_type) = usage_type {
+    if let Some(present_usage_type) = usage_type {
         let products = offer.get_mut("products")?.as_object_mut()?;
         let product = products.get_mut(sku)?.as_object_mut()?;
         let attributes = product.get_mut("attributes")?.as_object_mut()?;
-        attributes.insert("usagetype".to_owned(), json!(usage_type));
+        attributes.insert("usagetype".to_owned(), json!(present_usage_type));
     }
     let bytes = serde_json::to_vec(&offer).ok()?;
     let index = ingest_offer_file(Partition::Aws, region.clone(), &bytes).ok()?;
@@ -255,10 +255,10 @@ fn unclaimed_volume_with_missing_or_live_kubernetes_reference_is_rejected() {
         Outcome::NotAssessed(Unknown::MissingKubernetesReferences)
     );
 
-    let mut evidence = unclaimed_evidence(31);
-    evidence.kubernetes_references = Some(super::KubernetesReferenceState::Referenced);
+    let mut next_evidence = unclaimed_evidence(31);
+    next_evidence.kubernetes_references = Some(super::KubernetesReferenceState::Referenced);
     assert_eq!(
-        classify(UNCLAIMED, evidence),
+        classify(UNCLAIMED, next_evidence),
         Outcome::NoMatch(Exclusion::ActiveCounterexample)
     );
 }
@@ -542,12 +542,12 @@ fn non_usd_rate_stays_explicitly_unpriced() {
         }
     );
 
-    let ev = Evidence {
+    let next_ev = Evidence {
         monthly_rate: None,
         ..stopped_evidence(40)
     };
     assert_eq!(
-        classify(STOPPED, ev),
+        classify(STOPPED, next_ev),
         Outcome::Match {
             check: STOPPED,
             observed_days: 40,
@@ -646,12 +646,12 @@ fn window_below_lookback_is_unknown() {
         classify(STOPPED, ev),
         Outcome::NotAssessed(Unknown::ShortLookback)
     );
-    let ev = Evidence {
+    let next_ev = Evidence {
         observation_window_days: Some(89),
         ..unclaimed_evidence(31)
     };
     assert_eq!(
-        classify(UNCLAIMED, ev),
+        classify(UNCLAIMED, next_ev),
         Outcome::NotAssessed(Unknown::ShortLookback)
     );
 }
@@ -739,12 +739,12 @@ fn adjacent_and_invalid_observations_fail_closed() {
         classify(STOPPED, ev),
         Outcome::NotAssessed(Unknown::InconsistentObservation)
     );
-    let ev = Evidence {
+    let next_ev = Evidence {
         observed_days: Some(-1),
         ..stopped_evidence(-1)
     };
     assert_eq!(
-        classify(STOPPED, ev),
+        classify(STOPPED, next_ev),
         Outcome::NotAssessed(Unknown::InvalidQuantity)
     );
 }
@@ -786,14 +786,14 @@ fn overflow_is_not_assessed_not_panicked() {
         Outcome::NotAssessed(Unknown::ArithmeticOverflow)
     );
 
-    let ev = Evidence {
+    let next_ev = Evidence {
         provisioned_gib: Some(i128::MAX),
         priced_gib: Some(i128::MAX),
         monthly_rate: monthly_rate("USD", "0.005", "OnDemand", "GB-Mo"),
         ..unclaimed_evidence(31)
     };
     assert_eq!(
-        classify(UNCLAIMED, ev),
+        classify(UNCLAIMED, next_ev),
         Outcome::NotAssessed(Unknown::ArithmeticOverflow)
     );
 }
@@ -808,12 +808,12 @@ fn wrong_kind_never_matches_either_check() {
         classify(STOPPED, ev),
         Outcome::NoMatch(Exclusion::WrongKind)
     );
-    let ev = Evidence {
+    let next_ev = Evidence {
         resource_kind: ResourceKind::Snapshot,
         ..unclaimed_evidence(20)
     };
     assert_eq!(
-        classify(UNCLAIMED, ev),
+        classify(UNCLAIMED, next_ev),
         Outcome::NoMatch(Exclusion::WrongKind)
     );
 }
@@ -832,11 +832,11 @@ fn each_volume_matches_exactly_one_id() {
     ));
     assert_eq!(b, Outcome::NotAssessed(Unknown::MissingClaimState));
     let unclaimed = unclaimed_evidence(31);
-    let a = classify(STOPPED, unclaimed);
-    let b = classify(UNCLAIMED, unclaimed);
-    assert_eq!(a, Outcome::NotAssessed(Unknown::MissingInstanceState));
+    let next_a = classify(STOPPED, unclaimed);
+    let next_b = classify(UNCLAIMED, unclaimed);
+    assert_eq!(next_a, Outcome::NotAssessed(Unknown::MissingInstanceState));
     assert!(matches!(
-        b,
+        next_b,
         Outcome::Match {
             check: CheckId::UnclaimedKubernetesDisk,
             ..

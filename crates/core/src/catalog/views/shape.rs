@@ -272,12 +272,12 @@ impl<'a> Shape<'a> {
     #[cfg(test)]
     fn validate_members(self, kind: &str) -> Result<(), CatalogError> {
         self.members()?.try_for_each(|member| {
-            let member = member?;
-            member.name()?;
-            member.wire()?.validate()?;
-            member.arn_reference()?;
-            member.references()?;
-            value_constraints::validate(member.map)?;
+            let resolved_member = member?;
+            resolved_member.name()?;
+            resolved_member.wire()?.validate()?;
+            resolved_member.arn_reference()?;
+            resolved_member.references()?;
+            value_constraints::validate(resolved_member.map)?;
             if !matches!(kind, "structure" | "union") {
                 return Err(CatalogError::Field(CatalogKey::Members));
             }

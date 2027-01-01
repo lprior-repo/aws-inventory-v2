@@ -208,8 +208,8 @@ pub fn kinesis_required_fields(
         deletion_protected,
         retention_hours,
     ) {
-        (Some(bytes), Some(records), Some(mode), Some(protected), Some(retention)) => {
-            Some((bytes, records, mode, protected, retention))
+        (Some(bytes), Some(records), Some(present_mode), Some(protected), Some(retention)) => {
+            Some((bytes, records, present_mode, protected, retention))
         }
         _ => None,
     }

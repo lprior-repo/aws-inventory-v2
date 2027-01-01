@@ -1645,12 +1645,15 @@ fn extreme_signed_allocations_match_bigint_oracle() -> AllocationTest {
                 .collect::<AllocationTest<_>>()?;
             for _ in 0..2 {
                 match expected {
-                    Some(expected) => {
+                    Some(present_expected) => {
                         let totals = allocate_account_charges(&charges)?;
-                        assert_extreme_allocation_totals(&totals, expected, amounts.len());
+                        assert_extreme_allocation_totals(&totals, present_expected, amounts.len());
                         if one_category {
                             assert_eq!(totals.categories().len(), 1);
-                            assert_eq!(totals.categories()[0].amount().scaled_units(), expected);
+                            assert_eq!(
+                                totals.categories()[0].amount().scaled_units(),
+                                present_expected
+                            );
                         } else {
                             assert_eq!(totals.categories().len(), amounts.len());
                             for (category, amount) in totals.categories().iter().zip(amounts) {

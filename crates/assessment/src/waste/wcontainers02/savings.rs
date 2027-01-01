@@ -212,7 +212,7 @@ fn price_identity(
                 .ok_or(RecommendationError::PriceMismatch)?;
             rate_per_mib
                 .checked_mul(1024)
-                .and_then(|rate| rate.checked_mul(PRICE_DECIMAL_SCALE))
+                .and_then(|item_rate| item_rate.checked_mul(PRICE_DECIMAL_SCALE))
                 .ok_or(RecommendationError::PriceMismatch)?
         }
         CheckId::UnscheduledReservedCapacity => {
@@ -291,9 +291,9 @@ fn hash_container_field(hasher: &mut Sha256, field: &[u8]) {
 
 fn hash_observed(hasher: &mut Sha256, value: super::Observed) {
     match value {
-        super::Observed::Known(value) => {
+        super::Observed::Known(known_value) => {
             hasher.update([0]);
-            hasher.update(value.to_le_bytes());
+            hasher.update(known_value.to_le_bytes());
         }
         super::Observed::Missing => hasher.update([1]),
         super::Observed::Partial => hasher.update([2]),
@@ -552,7 +552,9 @@ impl<'a> BatchRecommendation<'a> {
         }
         let expected = SavingsRecommendationInput::new(
             finding,
-            recommendation.amount().map(|amount| amount.as_str()),
+            recommendation
+                .amount()
+                .map(|item_amount| item_amount.as_str()),
             recommendation.currency().as_str(),
             recommendation.billing_period(),
         )?;

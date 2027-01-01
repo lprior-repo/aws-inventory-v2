@@ -161,14 +161,14 @@ fn simulation(seed: u64) -> turmoil::Builder {
 }
 
 fn origin(sim: &mut turmoil::Sim<'_>, name: &str, accepted: &Arc<AtomicUsize>) {
-    let accepted = Arc::clone(accepted);
+    let accepted_copy = Arc::clone(accepted);
     sim.host(name, move || {
-        let accepted = Arc::clone(&accepted);
+        let accepted_copy_2 = Arc::clone(&accepted_copy);
         async move {
             let listener = turmoil::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, PORT)).await?;
             loop {
                 let (stream, _peer) = listener.accept().await?;
-                let _accepted = accepted.fetch_add(1, Ordering::SeqCst);
+                let _accepted = accepted_copy_2.fetch_add(1, Ordering::SeqCst);
                 drop(tokio::spawn(async move {
                     let service = service_fn(|request: Request<Incoming>| async move {
                         if request.uri().path() == "/slow" {
@@ -261,9 +261,9 @@ fn an_unreachable_origin_opens_its_circuit_without_leaking_the_connection_permit
         ensure(dialer.dials() == 1, || format!("{} dials", dialer.dials()))?;
 
         let again = dialer.get("server", "/").await;
-        let failure = again.err().ok_or("an open circuit admitted a dial")?;
-        ensure(is_origin_circuit_open(failure.as_ref()), || {
-            format!("retry failed with {failure:?}, not with the open origin circuit")
+        let resolved_failure = again.err().ok_or("an open circuit admitted a dial")?;
+        ensure(is_origin_circuit_open(resolved_failure.as_ref()), || {
+            format!("retry failed with {resolved_failure:?}, not with the open origin circuit")
         })?;
         ensure(dialer.dials() == 1, || {
             format!("the open circuit still dialled: {} dials", dialer.dials())

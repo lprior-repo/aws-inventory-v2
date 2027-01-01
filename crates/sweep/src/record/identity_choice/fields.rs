@@ -73,7 +73,11 @@ impl<'a> Fields<'a, '_, '_> {
             } => (self.request(), path, *minimum, *maximum),
             _ => return None,
         };
-        Some(record.and_then(|record| typed_operand::integer(record, path, minimum, maximum)))
+        Some(
+            record.and_then(|item_record| {
+                typed_operand::integer(item_record, path, minimum, maximum)
+            }),
+        )
     }
 
     fn string_list(&self, field: &IdentityFieldPlan) -> Option<Result<Cow<'a, str>, SweepError>> {

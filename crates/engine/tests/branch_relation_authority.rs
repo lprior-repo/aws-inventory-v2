@@ -108,7 +108,7 @@ async fn stage_lease(
 ) -> TestResult<WorkLease> {
     let sweep = SweepId::new("stage-authority".to_owned())?;
     let scope = match branch {
-        Some(branch) => scope("us-east-1")?.with_branch(branch.to_owned())?,
+        Some(present_branch) => scope("us-east-1")?.with_branch(present_branch.to_owned())?,
         None => scope("us-east-1")?,
     };
     let input = Key::Field(FieldId::new(2)?);
@@ -390,11 +390,11 @@ async fn given_an_exact_discovery_only_stage_when_finished_complete_then_its_ter
     assert_eq!(summary.complete_scopes, 1);
     assert_eq!(summary.partial_scopes, 0);
     let reopened = reopen(&fixture.url).await?;
-    let summary = reopened
+    let next_summary = reopened
         .sweep_summary(&SweepId::new("stage-authority".to_owned())?)
         .await?;
-    assert_eq!(summary.complete_scopes, 1);
-    assert_eq!(summary.partial_scopes, 0);
+    assert_eq!(next_summary.complete_scopes, 1);
+    assert_eq!(next_summary.partial_scopes, 0);
     reopened.close().await;
     fixture.finish().await?;
     Ok(())

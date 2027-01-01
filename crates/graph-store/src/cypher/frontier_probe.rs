@@ -31,7 +31,9 @@ async fn native_frontier_probe() -> TestResult {
     match (result, cleanup) {
         (Ok(()), Ok(())) => Ok(()),
         (Err(error), Ok(())) | (Ok(()), Err(error)) => Err(error),
-        (Err(error), Err(cleanup)) => Err(format!("{error}; cleanup failed: {cleanup}").into()),
+        (Err(error), Err(failed_cleanup)) => {
+            Err(format!("{error}; cleanup failed: {failed_cleanup}").into())
+        }
     }
 }
 

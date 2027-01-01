@@ -280,24 +280,24 @@ pub fn preview_import_suggestions<'a>(
     current: NativeImportEvidence<'a>,
     target: NativeImportEvidence<'a>,
 ) -> Result<Box<[ImportPreview]>, ImportSuggestionError> {
-    let current = assess_native(graph, current)?;
-    let target = assess_native(graph, target)?;
-    if current.format != target.format {
+    let resolved_current = assess_native(graph, current)?;
+    let resolved_target = assess_native(graph, target)?;
+    if resolved_current.format != resolved_target.format {
         return Err(ImportSuggestionError::MismatchedNativeFormats);
     }
     let mut output =
         crate::try_vec_exact(graph.nodes().len(), ImportSuggestionError::AllocationFailed)?;
     for (index, key) in graph.nodes().iter().enumerate() {
-        let current_node = current
+        let current_node = resolved_current
             .nodes
             .get(index)
             .ok_or(ImportSuggestionError::InvalidNativeEvidence)?;
-        let target_node = target
+        let target_node = resolved_target
             .nodes
             .get(index)
             .ok_or(ImportSuggestionError::InvalidNativeEvidence)?;
         let adoption = classify_resource(&[SourceEvidence {
-            coverage: current.coverage,
+            coverage: resolved_current.coverage,
             declaration_match: current_node.ownership,
         }]);
         let ownership = match adoption {
@@ -305,8 +305,8 @@ pub fn preview_import_suggestions<'a>(
             Adoption::Adopted => ImportOwnership::Adopted,
             Adoption::Unknown => ImportOwnership::Unknown,
         };
-        let freshness = if current.coverage == SourceCoverage::Complete
-            && target.coverage == SourceCoverage::Complete
+        let freshness = if resolved_current.coverage == SourceCoverage::Complete
+            && resolved_target.coverage == SourceCoverage::Complete
         {
             ImportEvidenceFreshness::Current
         } else {
@@ -332,9 +332,9 @@ pub fn preview_import_suggestions<'a>(
                 if !valid_text(identity, MAX_NATIVE_ID_BYTES) {
                     ImportPreview::Rejected(ImportRejection::InvalidStableIdentity)
                 } else if let Some(native_target) =
-                    target_node.target.validated_target(target.format)
+                    target_node.target.validated_target(resolved_target.format)
                 {
-                    build_suggestion(target.format, native_target, identity)
+                    build_suggestion(resolved_target.format, native_target, identity)
                         .map(ImportPreview::Suggested)?
                 } else {
                     ImportPreview::Rejected(ImportRejection::InvalidTarget)
@@ -609,10 +609,10 @@ fn assess_pulumi<'a>(
     let outcome = ingest_pulumi_export(evidence, graph, provider_scopes);
     let coverage = source_coverage(outcome.coverage());
     let previews = match artifact {
-        Some(artifact) => {
-            preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(artifact.file.bytes))
-                .map_err(|_| ImportSuggestionError::InvalidNativeEvidence)?
-        }
+        Some(present_artifact) => preview_declared_configurations(
+            DeclaredConfigPreviewInput::Pulumi(present_artifact.file.bytes),
+        )
+        .map_err(|_| ImportSuggestionError::InvalidNativeEvidence)?,
         None => Vec::new().into_boxed_slice(),
     };
     let import = match &outcome {
@@ -626,10 +626,10 @@ fn assess_pulumi<'a>(
     for key in graph.nodes() {
         let mut ownership = OwnershipScan::default();
         let mut target = TargetScan::new();
-        if let Some(import) = import {
-            for matched in import.matches() {
+        if let Some(present_import) = import {
+            for matched in present_import.matches() {
                 assess_pulumi_match(
-                    import,
+                    present_import,
                     matched,
                     key,
                     provider_scopes,
@@ -679,8 +679,8 @@ fn assess_pulumi_match(
         return Err(ImportSuggestionError::InvalidNativeEvidence);
     };
     let id_matches = declaration.id() == Some(key.id.as_str());
-    if let Some(linked) = linked {
-        if linked != key {
+    if let Some(present_linked) = linked {
+        if present_linked != key {
             return Ok(());
         }
         let native_id = declaration
@@ -785,9 +785,9 @@ fn assess_terraform<'a>(
         _ => None,
     };
     let previews = match bytes {
-        Some(bytes) => preview_declared_configurations(match format {
-            DeclaredConfigSource::Terraform => DeclaredConfigPreviewInput::Terraform(bytes),
-            DeclaredConfigSource::OpenTofu => DeclaredConfigPreviewInput::OpenTofu(bytes),
+        Some(present_bytes) => preview_declared_configurations(match format {
+            DeclaredConfigSource::Terraform => DeclaredConfigPreviewInput::Terraform(present_bytes),
+            DeclaredConfigSource::OpenTofu => DeclaredConfigPreviewInput::OpenTofu(present_bytes),
             _ => return Err(ImportSuggestionError::InvalidNativeEvidence),
         })
         .map_err(|_| ImportSuggestionError::InvalidNativeEvidence)?,
@@ -800,8 +800,8 @@ fn assess_terraform<'a>(
     for key in graph.nodes() {
         let mut ownership = OwnershipScan::default();
         let mut target = TargetScan::new();
-        if let Some(capture) = capture {
-            for resource in capture.state().resources() {
+        if let Some(present_capture) = capture {
+            for resource in present_capture.state().resources() {
                 let Some(native_id) = resource.id().map(String::as_str) else {
                     continue;
                 };

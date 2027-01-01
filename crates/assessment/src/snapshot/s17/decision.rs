@@ -122,10 +122,10 @@ pub(crate) fn reconcile_observation<T>(
     let selected_complete = selected.coverage == TagCoverage::Complete;
     let selected_partial = selected.coverage == TagCoverage::Partial;
     let (previous_observation, previous_inline, previous_complete) = match previous {
-        Some(previous) => {
-            let inline = previous.source == TagSource::Inline;
-            let complete = previous.coverage == TagCoverage::Complete;
-            (Some(previous.observation), inline, complete)
+        Some(present_previous) => {
+            let inline = present_previous.source == TagSource::Inline;
+            let complete = present_previous.coverage == TagCoverage::Complete;
+            (Some(present_previous.observation), inline, complete)
         }
         None => (None, false, false),
     };

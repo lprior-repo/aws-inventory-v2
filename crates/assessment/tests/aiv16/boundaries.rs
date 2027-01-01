@@ -34,23 +34,26 @@ fn expansion_budget_is_exact_across_dead_end_backtracking() -> Result<(), Box<dy
         verified_edge(endpoint("middle")?, endpoint("target")?, "route", &evidence)?,
     ];
     let graph = make_graph(&nodes, &edges, SnapshotCoverage::Complete)?;
-    let source = nodes.get(2).ok_or("source is absent")?;
-    let middle = nodes.get(1).ok_or("middle is absent")?;
-    let target = nodes.last().ok_or("target is absent")?;
-    let exact = graph.explain_paths(source, target, limits(2, 4, 5, 3)?)?;
+    let resolved_source = nodes.get(2).ok_or("source is absent")?;
+    let resolved_middle = nodes.get(1).ok_or("middle is absent")?;
+    let resolved_target = nodes.last().ok_or("target is absent")?;
+    let exact = graph.explain_paths(resolved_source, resolved_target, limits(2, 4, 5, 3)?)?;
     assert!(matches!(exact, PathSearch::Paths { .. }));
     assert_eq!(exact.paths().len(), 1);
     let [path] = exact.paths() else {
         return Err("expected exactly one valid path".into());
     };
-    assert_eq!(path.nodes(), &[source, &middle, target]);
+    assert_eq!(
+        path.nodes(),
+        &[resolved_source, &resolved_middle, resolved_target]
+    );
     let [first, second] = path.edges() else {
         return Err("expected exactly two route edges".into());
     };
     assert_eq!(first.relation(), "route");
     assert_eq!(second.relation(), "route");
     assert!(exact.is_complete());
-    let one_short = graph.explain_paths(source, target, limits(2, 4, 4, 3)?)?;
+    let one_short = graph.explain_paths(resolved_source, resolved_target, limits(2, 4, 4, 3)?)?;
     assert!(matches!(
         one_short,
         PathSearch::Truncated {

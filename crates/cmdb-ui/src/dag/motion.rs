@@ -117,13 +117,13 @@ impl Camera {
     pub fn zoom_within(&mut self, current: ViewTransform, factor: f32, anchor: DVec2, floor: f32) {
         self.glide = None;
         self.inertia = DVec2::default();
-        let floor = floor.min(MAX_SCALE);
+        let inner_floor = floor.min(MAX_SCALE);
         let base = self.zoom.map_or(current.scale, |zoom| zoom.target);
-        let target = (base * factor).clamp(floor, MAX_SCALE);
+        let target = (base * factor).clamp(inner_floor, MAX_SCALE);
         self.zoom = (target != current.scale).then_some(Zoom {
             target,
             anchor,
-            floor,
+            floor: inner_floor,
         });
     }
 
@@ -141,9 +141,9 @@ impl Camera {
         if dt.is_nan() {
             return view;
         }
-        let dt = dt.clamp(0.0, MAX_STEP);
+        let inner_dt = dt.clamp(0.0, MAX_STEP);
         if let Some(glide) = self.glide.as_mut() {
-            glide.elapsed += dt;
+            glide.elapsed += inner_dt;
             let t = (glide.elapsed / GLIDE_SECONDS).min(1.0);
             let next = blend(glide.from, glide.to, rect, ease_out_cubic(t));
             if t >= 1.0 {
@@ -151,32 +151,32 @@ impl Camera {
             }
             return next;
         }
-        let mut view = view;
+        let mut inner_view = view;
         if let Some(zoom) = self.zoom {
-            let current = f64::from(view.scale);
+            let current = f64::from(inner_view.scale);
             let target = f64::from(zoom.target);
             let mut scale =
-                (current.ln() + (target.ln() - current.ln()) * approach(ZOOM_RATE, dt)).exp();
+                (current.ln() + (target.ln() - current.ln()) * approach(ZOOM_RATE, inner_dt)).exp();
             if (scale / target - 1.0).abs() < 1e-3 {
                 scale = target;
                 self.zoom = None;
             }
-            view = view.zoom_to(
+            inner_view = inner_view.zoom_to(
                 f32_of(scale).clamp(zoom.floor, MAX_SCALE),
                 zoom.anchor,
                 rect,
             );
         }
         if self.inertia != DVec2::default() {
-            let decay = (-FRICTION * dt).exp();
+            let decay = (-FRICTION * inner_dt).exp();
             let travel = (1.0 - decay) / FRICTION;
-            view = view.panned(dvec2(self.inertia.x * travel, self.inertia.y * travel));
+            inner_view = inner_view.panned(dvec2(self.inertia.x * travel, self.inertia.y * travel));
             self.inertia = dvec2(self.inertia.x * decay, self.inertia.y * decay);
             if self.inertia.x.hypot(self.inertia.y) < MIN_SPEED {
                 self.inertia = DVec2::default();
             }
         }
-        view
+        inner_view
     }
 }
 
@@ -307,9 +307,9 @@ mod tests {
         assert!(fade.value > 0.0);
 
         let mut pulse = Pulse::start(1);
-        let before = pulse;
+        let next_before = pulse;
         assert!(pulse.step(f64::NAN));
-        assert_eq!(pulse, before);
+        assert_eq!(pulse, next_before);
         assert!(pulse.step(1.0 / 60.0));
         assert!(pulse.progress > 0.0);
     }

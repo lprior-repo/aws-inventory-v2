@@ -41,8 +41,8 @@ fn suite(arguments: &[&str], out: Option<&Path>) -> TestResult<Output> {
         .args(arguments)
         .env("CMDB_BENCH_MACHINE_ID", "suite-cli-contract-fixture")
         .env_remove("INVENTORY_POSTGRES_URL");
-    if let Some(out) = out {
-        command.arg("--out").arg(out);
+    if let Some(present_out) = out {
+        command.arg("--out").arg(present_out);
     }
     Ok(command.output()?)
 }

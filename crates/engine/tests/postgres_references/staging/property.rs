@@ -53,10 +53,10 @@ fn exercise(rt: &tokio::runtime::Runtime, url: &str) -> TestResult {
         ))),
         ..ProptestConfig::default()
     });
-    let result = runner.run(&edits, |edits| {
+    let result = runner.run(&edits, |inner_edits| {
         let id = run.get();
         run.set(id.saturating_add(1));
-        rt.block_on(check(&store, &pool, id, &edits))
+        rt.block_on(check(&store, &pool, id, &inner_edits))
             .map_err(|e| TestCaseError::fail(e.to_string()))
     });
     rt.block_on(async {

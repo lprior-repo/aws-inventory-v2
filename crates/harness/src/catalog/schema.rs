@@ -50,12 +50,13 @@ fn insert_boundaries(value: &str, upper_run: bool) -> String {
             let previous = characters.get(index.saturating_sub(1)).copied();
             let next = characters.get(index.saturating_add(1)).copied();
             let boundary = if upper_run {
-                previous.is_some_and(|value| value.is_ascii_uppercase())
+                previous.is_some_and(|item_value| item_value.is_ascii_uppercase())
                     && character.is_ascii_uppercase()
-                    && next.is_some_and(|value| value.is_ascii_lowercase())
+                    && next.is_some_and(|item_value| item_value.is_ascii_lowercase())
             } else {
-                previous.is_some_and(|value| value.is_ascii_lowercase() || value.is_ascii_digit())
-                    && character.is_ascii_uppercase()
+                previous.is_some_and(|item_value| {
+                    item_value.is_ascii_lowercase() || item_value.is_ascii_digit()
+                }) && character.is_ascii_uppercase()
             };
             if boundary {
                 out.push('_');

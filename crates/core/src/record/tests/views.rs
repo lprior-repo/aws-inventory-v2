@@ -279,12 +279,12 @@ fn list_ref_enforces_the_record_size_limit_and_one_definite_array() -> TestResul
     assert_eq!(largest.len(), crate::record::MAX_RECORD_BYTES);
     assert_eq!(ListRef::from_bytes(&largest)?.encoded_bytes()?, largest);
 
-    let mut encoder = minicbor::Encoder::new(Vec::new());
-    encoder
+    let mut next_encoder = minicbor::Encoder::new(Vec::new());
+    next_encoder
         .array(1)?
         .bytes(&vec![0; payload.saturating_add(1)])?;
     assert_eq!(
-        ListRef::from_bytes(&encoder.into_writer()).err(),
+        ListRef::from_bytes(&next_encoder.into_writer()).err(),
         Some(RecordError::SizeLimit)
     );
 
@@ -346,12 +346,12 @@ fn borrowed_map_encoder_canonicalizes_integer_width_and_rejects_unsupported_scal
     assert_eq!(canonical.as_bytes(), &[0xa1, 0x01, 0x01]);
 
     let f32_value = [0xa1, 0x01, 0xfa, 0, 0, 0, 0];
-    let map = super::super::MapRef::from_container_bytes(&f32_value, 32)?;
-    assert!(Record::from_map_ref(map).is_err());
+    let resolved_map = super::super::MapRef::from_container_bytes(&f32_value, 32)?;
+    assert!(Record::from_map_ref(resolved_map).is_err());
 
     let unknown_tag = [0xa1, 0x01, 0xd8, 0x63, 0x00];
-    let map = super::super::MapRef::from_container_bytes(&unknown_tag, 32)?;
-    assert!(Record::from_map_ref(map).is_err());
+    let resolved_map = super::super::MapRef::from_container_bytes(&unknown_tag, 32)?;
+    assert!(Record::from_map_ref(resolved_map).is_err());
     Ok(())
 }
 

@@ -26,7 +26,7 @@ impl PgStore {
     }
 
     pub async fn renew_lease(&self, lease: &WorkLease, lease_ms: i64) -> Result<(), StoreError> {
-        let lease_ms = crate::inventory::work::keep_interval(lease_ms)?;
+        let resolved_lease_ms = crate::inventory::work::keep_interval(lease_ms)?;
         let result = sqlx::query(
             "UPDATE work_queue SET lease_until=GREATEST(lease_until, \
              (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint + $3) \
@@ -36,7 +36,7 @@ impl PgStore {
         )
         .bind(lease.sweep.as_str())
         .bind(encode_scope(lease.scope())?)
-        .bind(lease_ms)
+        .bind(resolved_lease_ms)
         .bind(lease.generation)
         .bind(lease.token())
         .execute(&self.pool)

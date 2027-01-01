@@ -853,12 +853,12 @@ fn classify_fsx(
             Outcome::Unknown(UnknownReason::MissingRequiredField)
         };
     }
-    let Some((capacity_gib, free_bytes)) =
+    let Some((present_capacity_gib, free_bytes)) =
         fsx_required_fields(capacity_gib, minimum_free_bytes, protected)
     else {
         return Outcome::Unknown(UnknownReason::MissingRequiredField);
     };
-    let Some(capacity_bytes) = fsx_capacity_bytes(capacity_gib) else {
+    let Some(capacity_bytes) = fsx_capacity_bytes(present_capacity_gib) else {
         return Outcome::Unknown(UnknownReason::ArithmeticOverflow);
     };
     if !fsx_capacity_valid(free_bytes, capacity_bytes) {
@@ -914,7 +914,7 @@ fn classify_kinesis(
             Outcome::Unknown(UnknownReason::IncompleteDependencyScope)
         };
     }
-    let Some((bytes, records, mode, protected, retention)) = kinesis_required_fields(
+    let Some((bytes, records, present_mode, protected, retention)) = kinesis_required_fields(
         incoming_bytes,
         incoming_records,
         mode,
@@ -923,7 +923,7 @@ fn classify_kinesis(
     ) else {
         return Outcome::Unknown(UnknownReason::MissingRequiredField);
     };
-    let Some(shards) = kinesis_shard_count(mode, shard_count) else {
+    let Some(shards) = kinesis_shard_count(present_mode, shard_count) else {
         return Outcome::Unknown(UnknownReason::MissingRequiredField);
     };
     if !kinesis_producer_active(producer_outage) {
@@ -935,7 +935,13 @@ fn classify_kinesis(
     }
     let consumers = consumer_window_max(&consumer_days);
     if !kinesis_empty_signal(
-        bytes, records, shards, mode, consumers, protected, retention,
+        bytes,
+        records,
+        shards,
+        present_mode,
+        consumers,
+        protected,
+        retention,
     ) {
         return Outcome::NotMatched;
     }
@@ -946,7 +952,7 @@ fn classify_kinesis(
         id: CheckId::KinesisEmptyStream,
         signal: Signal::KinesisEmpty {
             shard_count: shards,
-            mode,
+            mode: present_mode,
         },
     }
 }

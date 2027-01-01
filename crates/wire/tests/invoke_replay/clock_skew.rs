@@ -7,8 +7,9 @@ const SKEWED: Reply = Reply {
 };
 
 fn signed_dates(seen: &Mutex<Exchanges>) -> TestResult<Vec<String>> {
-    let seen = seen.lock().map_err(|_| "exchange log poisoned")?;
-    seen.iter()
+    let seen_guard = seen.lock().map_err(|_| "exchange log poisoned")?;
+    seen_guard
+        .iter()
         .map(|(head, _)| {
             head.lines()
                 .filter_map(|line| line.split_once(':'))

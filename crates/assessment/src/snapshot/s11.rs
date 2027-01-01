@@ -216,12 +216,12 @@ pub async fn read_assessment_evidence<'a>(
         let edges = EdgeFrame::from_postgres_snapshot(&mut snapshot).await?;
         Ok::<_, AssessmentEvidenceError>(AssessmentEvidence { scopes, edges })
     };
-    let draft = tokio::select! {
+    let inner_draft = tokio::select! {
         biased;
         () = cancel.cancelled() => Err(ScopeExportError::Cancelled.into()),
         result = draft => result,
     };
-    match super::s09::settle_result(draft, cancel.is_cancelled()) {
+    match super::s09::settle_result(inner_draft, cancel.is_cancelled()) {
         super::s09::Settlement::Commit(evidence) => {
             snapshot.finish().await?;
             Ok(evidence)
@@ -568,11 +568,11 @@ fn publish_stream_result<E>(
     rows: Result<Vec<(Cursor, Edge)>, StreamError<E>>,
 ) -> Result<EdgeFrame, StreamError<E>> {
     match rows {
-        Ok(rows) => Ok(EdgeFrame {
+        Ok(resolved_rows) => Ok(EdgeFrame {
             snapshot_id,
             source_status,
             reference_status,
-            rows,
+            rows: resolved_rows,
         }),
         Err(error) => Err(error),
     }

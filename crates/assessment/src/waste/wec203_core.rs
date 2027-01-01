@@ -329,16 +329,16 @@ wec203_core! {
         deployed: InstanceProfile,
         target: Option<InstanceProfile>,
     ) -> Result<InstanceProfile, NotAssessedReason> {
-        let Some(target) = target else {
+        let Some(present_target) = target else {
             return Err(NotAssessedReason::MissingTargetType);
         };
-        if target.family != Family::GeneralPurpose
-            || target.generation != Generation::Current
-            || target.size_code != deployed.size_code
+        if present_target.family != Family::GeneralPurpose
+            || present_target.generation != Generation::Current
+            || present_target.size_code != deployed.size_code
         {
             return Err(NotAssessedReason::InvalidTarget);
         }
-        Ok(target)
+        Ok(present_target)
     }
 
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == delta_classification_spec(delta, threshold),))]
@@ -365,7 +365,7 @@ wec203_core! {
         lookback: i128,
     ) -> Classification {
         let _target = match target_matches(deployed, target) {
-            Ok(target) => target,
+            Ok(resolved_target) => resolved_target,
             Err(reason) => return Classification::NotAssessed(reason),
         };
         let Some(hours) = facts.billed_hours_scaled else {

@@ -238,15 +238,15 @@ async fn main() -> Result<std::process::ExitCode, Box<dyn Error>> {
     };
     let result = match command {
         #[cfg(all(feature = "collector", unix))]
-        Command::Sweep(args) => benchmark_exit(sweep::run(args).await),
-        Command::Suite(args) => {
-            return suite::run(args)
+        Command::Sweep(sweep_args) => benchmark_exit(sweep::run(sweep_args).await),
+        Command::Suite(suite_args) => {
+            return suite::run(suite_args)
                 .await
                 .map_err(|error| -> Box<dyn Error> { error });
         }
-        Command::Open(args) => open::run(&args).await.map_err(Into::into),
-        Command::Compare(args) => {
-            return Ok(match compare::run(&args) {
+        Command::Open(open_args) => open::run(&open_args).await.map_err(Into::into),
+        Command::Compare(compare_args) => {
+            return Ok(match compare::run(&compare_args) {
                 Ok(true) => std::process::ExitCode::SUCCESS,
                 Ok(false) => std::process::ExitCode::FAILURE,
                 Err(error) => {
@@ -272,7 +272,7 @@ async fn main() -> Result<std::process::ExitCode, Box<dyn Error>> {
         } => generate(target, catalog, accounts, per_account).await,
         Command::Measure { target } => measure(target).await,
         #[cfg(feature = "desktop")]
-        Command::Layout(args) => layout::run(&args).map_err(Into::into),
+        Command::Layout(layout_args) => layout::run(&layout_args).map_err(Into::into),
     };
     result.map(|()| std::process::ExitCode::SUCCESS)
 }

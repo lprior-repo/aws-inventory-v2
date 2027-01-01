@@ -91,7 +91,7 @@ fn credentials(path: &Path) -> TestResult<Vec<(&'static str, String)>> {
     }
     let mut values = Vec::new();
     for (key, value) in text.lines().filter_map(|line| line.split_once('=')) {
-        let key = match key.trim() {
+        let trimmed_key = match key.trim() {
             "aws_access_key_id" => "AWS_ACCESS_KEY_ID",
             "aws_secret_access_key" => "AWS_SECRET_ACCESS_KEY",
             "aws_session_token" => "AWS_SESSION_TOKEN",
@@ -100,7 +100,7 @@ fn credentials(path: &Path) -> TestResult<Vec<(&'static str, String)>> {
         if values.len() == 3 {
             return Err("native credentials exceed three fields".into());
         }
-        values.push((key, value.trim().to_owned()));
+        values.push((trimmed_key, value.trim().to_owned()));
     }
     Ok(values)
 }

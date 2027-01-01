@@ -69,8 +69,8 @@ async fn check_publication(
     sqlx::query("ALTER TABLE inventory.scope_outcomes DROP CONSTRAINT reject_second_populated")
         .execute(reader)
         .await?;
-    let (trace, scopes, last) = stage(schema, reverse).await?;
-    let stats = store.publish_memory_shadow(trace).await?;
+    let (resolved_trace, scopes, last) = stage(schema, reverse).await?;
+    let stats = store.publish_memory_shadow(resolved_trace).await?;
     assert_eq!((stats.resources_inserted, stats.resources_deleted), (1, 0));
     check_output(reader, scopes, last).await
 }
@@ -89,7 +89,7 @@ async fn check_output(reader: &PgPool, scopes: [(ScopeKey, i64); 2], last: &str)
     );
     let published = actual
         .iter()
-        .map(|(key, at, _)| decode_scope_key(key).map(|key| (key, *at)))
+        .map(|(key, at, _)| decode_scope_key(key).map(|item_key| (item_key, *at)))
         .collect::<Result<Vec<_>, _>>()?;
     assert_eq!(published, scopes);
     let matched: Vec<(String, String, i64)> = sqlx::query_as(

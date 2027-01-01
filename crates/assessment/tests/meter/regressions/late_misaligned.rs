@@ -58,12 +58,12 @@ fn misaligned_seconds_in_late_series_rejects_atomically_and_recovers() -> Result
     ));
     assert!(publication.current_rows().is_empty());
     assert_eq!(publication.committed_rows(), prior.as_slice());
-    let period = publication
+    let next_period = publication
         .committed_period()
         .ok_or("missing committed period")?;
-    assert_eq!(period.window, accepted.window);
-    assert_eq!(period.watermark_ms, accepted.watermark_ms);
-    assert_eq!(period.lag_bound_ms, accepted.lag_bound_ms);
+    assert_eq!(next_period.window, accepted.window);
+    assert_eq!(next_period.watermark_ms, accepted.watermark_ms);
+    assert_eq!(next_period.lag_bound_ms, accepted.lag_bound_ms);
 
     let mut recovered = accepted.clone();
     recovered.watermark_ms += 1;
@@ -78,11 +78,11 @@ fn misaligned_seconds_in_late_series_rejects_atomically_and_recovers() -> Result
     assert_eq!(seconds.timestamp_unit, TimestampUnit::Seconds);
     assert_eq!(seconds.evidence.status, SeriesStatus::IdleZero);
     assert_eq!(publication.current_rows(), publication.committed_rows());
-    let period = publication
+    let next_period = publication
         .committed_period()
         .ok_or("missing recovered period")?;
-    assert_eq!(period.window, recovered.window);
-    assert_eq!(period.watermark_ms, recovered.watermark_ms);
-    assert_eq!(period.lag_bound_ms, recovered.lag_bound_ms);
+    assert_eq!(next_period.window, recovered.window);
+    assert_eq!(next_period.watermark_ms, recovered.watermark_ms);
+    assert_eq!(next_period.lag_bound_ms, recovered.lag_bound_ms);
     Ok(())
 }

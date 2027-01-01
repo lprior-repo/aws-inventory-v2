@@ -413,16 +413,16 @@ impl Directory {
     }
 
     fn from_projection<R>(graph: Topology<Node<'_, Indexed<'_, R>>>) -> (OntologyModel, Self) {
-        let graph = graph.map_nodes(|node| match node {
+        let inner_graph = graph.map_nodes(|node| match node {
             Node::Resource(row) => Endpoint::Resource(row.index),
             Node::Hub(_) => Endpoint::Tag,
         });
-        let links = index_links(&graph.samples);
+        let links = index_links(&inner_graph.samples);
         (
-            graph.model,
+            inner_graph.model,
             Self {
-                members: graph.members,
-                relations: graph.samples,
+                members: inner_graph.members,
+                relations: inner_graph.samples,
                 links,
             },
         )

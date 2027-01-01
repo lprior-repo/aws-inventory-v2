@@ -323,7 +323,7 @@ impl<'a> From<PolicyEvaluationError<'a>> for PolicyError {
     fn from(error: PolicyEvaluationError<'a>) -> Self {
         match error {
             PolicyEvaluationError::UnknownStrategy(name) => Self::UnknownStrategy(name.to_owned()),
-            PolicyEvaluationError::Policy(error) => error,
+            PolicyEvaluationError::Policy(policy_error) => policy_error,
         }
     }
 }

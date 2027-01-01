@@ -243,8 +243,8 @@ pub fn summarize_commitment_utilization(
         increment(&mut summary.commitment_count)?;
         push_signed(&mut pending.commitment, charge.amount())?;
         match windows {
-            Some(windows) => summary.record_outcome(
-                assess_commitment_utilization(charge, windows),
+            Some(present_windows) => summary.record_outcome(
+                assess_commitment_utilization(charge, present_windows),
                 charge.amount(),
                 &mut pending,
             )?,
@@ -259,10 +259,10 @@ pub fn summarize_commitment_utilization(
         .try_reserve_exact(pending.unknown.len())
         .map_err(|_| CommitmentUtilizationSummaryError::AllocationFailure)?;
     for total in pending.unknown {
-        let charges = finish_signed(&total.charges)?.ok_or(PriceError::Overflow)?;
+        let resolved_charges = finish_signed(&total.charges)?.ok_or(PriceError::Overflow)?;
         summary.unknown_totals.push(UnknownChargeTotal {
             reason: total.reason,
-            charges,
+            charges: resolved_charges,
             count: total.charges.len(),
         });
     }

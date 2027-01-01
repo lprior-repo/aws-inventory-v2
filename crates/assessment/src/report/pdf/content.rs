@@ -96,8 +96,8 @@ pub(super) fn push_line(lines: &mut Vec<String>, line: &str) -> Result<(), PdfEr
 }
 
 pub(super) fn push_wrapped(lines: &mut Vec<String>, text: &str) -> Result<(), PdfError> {
-    let text = pdf_text_bounded(text, "line", MAX_PDF_LINE_INPUT_BYTES)?;
-    push_wrapped_normalized(lines, &text, "")
+    let resolved_text = pdf_text_bounded(text, "line", MAX_PDF_LINE_INPUT_BYTES)?;
+    push_wrapped_normalized(lines, &resolved_text, "")
 }
 
 // Composed rows already contain display escapes from their individual fields.
@@ -360,22 +360,22 @@ mod tests {
         assert_eq!(lines.concat(), text);
         assert!(lines.iter().all(|line| line_fits(line)));
 
-        let full = format!("x {}i", "x".repeat(100));
-        assert_eq!(line_width(&full), Some(LINE_WIDTH_UNITS));
-        let text = format!("{full} {long}");
+        let next_full = format!("x {}i", "x".repeat(100));
+        assert_eq!(line_width(&next_full), Some(LINE_WIDTH_UNITS));
+        let next_text = format!("{next_full} {long}");
         lines.clear();
-        push_wrapped(&mut lines, &text)?;
-        assert_eq!(lines.concat(), text);
+        push_wrapped(&mut lines, &next_text)?;
+        assert_eq!(lines.concat(), next_text);
         assert!(
             lines
                 .iter()
                 .all(|line| line_fits(line) && !line.starts_with(' '))
         );
 
-        let text = format!("{} item", "x".repeat(203));
+        let next_text = format!("{} item", "x".repeat(203));
         lines.clear();
-        push_wrapped(&mut lines, &text)?;
-        assert_eq!(lines.concat(), text);
+        push_wrapped(&mut lines, &next_text)?;
+        assert_eq!(lines.concat(), next_text);
         assert_eq!(lines.last().map(String::as_str), Some("item"));
         Ok(())
     }

@@ -59,10 +59,10 @@ fn given_committed_scoped_tags_when_real_worker_filters_then_exact_empty_value_a
             }),
             ..Filter::default()
         })?;
-        let (counts, rows, total) = snapshot(&worker).await?;
+        let (resolved_counts, rows, resolved_total) = snapshot(&worker).await?;
         assert_eq!(rows, expected);
-        assert_eq!(total, 1);
-        assert_eq!(counts.resources, 3);
+        assert_eq!(resolved_total, 1);
+        assert_eq!(resolved_counts.resources, 3);
         assert_eq!(
             rows.first().map(|row| row.tags.as_slice()),
             Some(
@@ -82,14 +82,15 @@ fn given_committed_scoped_tags_when_real_worker_filters_then_exact_empty_value_a
             region: Some("us-west-2".into()),
             ..Filter::default()
         })?;
-        let (_, rows, total) = snapshot(&worker).await?;
-        assert_eq!(total, 1);
+        let (_, resolved_rows, resolved_total) = snapshot(&worker).await?;
+        assert_eq!(resolved_total, 1);
         assert_eq!(
-            rows.first().map(|row| row.region.as_str()),
+            resolved_rows.first().map(|row| row.region.as_str()),
             Some("us-west-2")
         );
         assert_eq!(
-            rows.first()
+            resolved_rows
+                .first()
                 .and_then(|row| row.tags.first())
                 .map(|tag| tag.value.as_str()),
             Some("different")

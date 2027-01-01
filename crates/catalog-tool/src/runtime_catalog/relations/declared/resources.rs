@@ -49,10 +49,10 @@ impl<'s, 'p> Resources<'s, 'p> {
         let rows = service
             .shapes()?
             .try_fold(BTreeMap::new(), |mut rows, shape| {
-                let shape = shape?;
-                if shape.kind()? == "resource" {
-                    let resource = resource(shape, &operations, &kinds, sources)?;
-                    rows.insert(shape.name()?, resource);
+                let resolved_shape = shape?;
+                if resolved_shape.kind()? == "resource" {
+                    let resource = resource(resolved_shape, &operations, &kinds, sources)?;
+                    rows.insert(resolved_shape.name()?, resource);
                 }
                 Ok::<_, RuntimeCatalogCompileError>(rows)
             })?;

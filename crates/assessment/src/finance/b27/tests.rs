@@ -93,7 +93,7 @@ fn decoded_parquet_bytes_are_the_hashed_immutable_snapshot() -> Result<(), Box<d
         .get_column_iter()
         .next()
         .ok_or("snapshot contained no column")?;
-    if !matches!(value, Field::Str(value) if value == "accepted") {
+    if !matches!(value, Field::Str(str_value) if str_value == "accepted") {
         return Err("snapshot row value mismatch".into());
     }
     Ok(())

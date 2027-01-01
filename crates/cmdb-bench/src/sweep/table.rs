@@ -106,7 +106,7 @@ pub(crate) fn rows(samples: &[Sample]) -> Result<Vec<Row>, String> {
                 .collect::<Option<Vec<_>>>()
                 .ok_or("missing sample")?;
             match column.into_iter().collect::<Option<Vec<_>>>() {
-                Some(column) => spread(name, &column),
+                Some(present_column) => spread(name, &present_column),
                 None => Ok(Row {
                     name: (*name).into(),
                     range: None,

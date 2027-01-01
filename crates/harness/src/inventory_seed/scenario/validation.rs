@@ -55,8 +55,8 @@ fn validate_identity(step: &SeedStep) -> Result<(), SeedError> {
             template,
         }) => {
             validate_request_field(step, input_field)?;
-            if let Some(template) = template {
-                super::identity::validate_template(template)?;
+            if let Some(present_template) = template {
+                super::identity::validate_template(present_template)?;
             }
             Ok(())
         }

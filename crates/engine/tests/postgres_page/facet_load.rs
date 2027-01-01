@@ -19,7 +19,7 @@ async fn refresh(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
         .execute(pool)
         .await?;
     let observation = observation(Some(true))?;
-    let (result, lease) = store
+    let (result, inner_lease) = store
         .commit_page_keeping(pages::page(lease, vec![observation], 2, 20), 10_000)
         .await?;
     assert_eq!(result.stats, Default::default());
@@ -31,7 +31,7 @@ async fn refresh(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     .fetch_all(pool)
     .await?;
     assert_eq!(scopes, vec![(12, 1), (20, 0)]);
-    finish(store, lease.ok_or("missing kept lease")?, other).await
+    finish(store, inner_lease.ok_or("missing kept lease")?, other).await
 }
 
 #[tokio::test]
@@ -43,7 +43,7 @@ async fn given_retained_facets_when_current_source_changes_and_removes_fields_th
 
 async fn change(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let (lease, other) = seed(store).await?;
-    let (result, lease) = store
+    let (result, inner_lease) = store
         .commit_page_keeping(
             pages::page(lease, vec![observation(Some(false))?], 2, 20),
             10_000,
@@ -51,10 +51,10 @@ async fn change(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
         .await?;
     assert_eq!(result.stats.resources_changed, 1);
     assert_fields(pool, Some(false), 7).await?;
-    let (result, lease) = store
+    let (next_result, inner_lease_2) = store
         .commit_page_keeping(
             pages::page(
-                lease.ok_or("missing kept lease")?,
+                inner_lease.ok_or("missing kept lease")?,
                 vec![observation(None)?],
                 3,
                 30,
@@ -62,9 +62,9 @@ async fn change(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
             10_000,
         )
         .await?;
-    assert_eq!(result.stats.resources_changed, 1);
+    assert_eq!(next_result.stats.resources_changed, 1);
     assert_fields(pool, None, 7).await?;
-    finish(store, lease.ok_or("missing kept lease")?, other).await
+    finish(store, inner_lease_2.ok_or("missing kept lease")?, other).await
 }
 
 #[tokio::test]
@@ -76,7 +76,7 @@ async fn given_repeated_resource_in_one_page_when_replaced_then_retained_sources
 
 async fn repeated(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let (lease, other) = seed(store).await?;
-    let (result, lease) = store
+    let (result, inner_lease) = store
         .commit_page_keeping(
             pages::page(
                 lease,
@@ -89,13 +89,15 @@ async fn repeated(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
         .await?;
     assert_eq!(result.stats.resources_changed, 1);
     assert_fields(pool, None, 7).await?;
-    finish(store, lease.ok_or("missing kept lease")?, other).await
+    finish(store, inner_lease.ok_or("missing kept lease")?, other).await
 }
 
 fn observation(value: Option<bool>) -> TestResult<Observation> {
     pages::observation(
         "shared",
-        value.into_iter().map(|value| (1, Value::Bool(value))),
+        value
+            .into_iter()
+            .map(|bool_value| (1, Value::Bool(bool_value))),
         Exclusions::none(),
     )
 }
@@ -124,7 +126,7 @@ async fn seed(store: &PgStore) -> TestResult<(WorkLease, WorkLease)> {
     pages::create_planned_manifest(store, &refresh_roots).await?;
     store.seed_works(&refresh_roots).await?;
     let (left, right) = claim_parent_leases(store, "refresh", 10).await?;
-    let (_, left) = store
+    let (_, inner_left) = store
         .commit_page_keeping(
             pages::page(left, vec![observation(Some(true))?], 1, 11),
             10_000,
@@ -132,12 +134,12 @@ async fn seed(store: &PgStore) -> TestResult<(WorkLease, WorkLease)> {
         .await?;
     let observation = pages::observation("shared", [(2, Value::Int(7))], Exclusions::none())?
         .with_facet_precedence(10);
-    let (_, right) = store
+    let (_, inner_right) = store
         .commit_page_keeping(pages::page(right, vec![observation], 1, 12), 10_000)
         .await?;
     Ok((
-        left.ok_or("missing left lease")?,
-        right.ok_or("missing right lease")?,
+        inner_left.ok_or("missing left lease")?,
+        inner_right.ok_or("missing right lease")?,
     ))
 }
 
@@ -188,7 +190,7 @@ async fn mixed_refresh(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
         pages::observation("new-resource", [(2, Value::Int(9))], Exclusions::none())?,
         observation(Some(true))?,
     ];
-    let (result, lease) = store
+    let (result, inner_lease) = store
         .commit_page_keeping(pages::page(lease, observations, 2, 20), 10_000)
         .await?;
     assert_eq!(result.stats.resources_inserted, 1);
@@ -210,7 +212,7 @@ async fn mixed_refresh(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
             ("shared".to_owned(), 20, 7)
         ]
     );
-    finish(store, lease.ok_or("missing kept lease")?, other).await
+    finish(store, inner_lease.ok_or("missing kept lease")?, other).await
 }
 
 #[tokio::test]
@@ -281,8 +283,8 @@ pub(super) async fn claim_parent_leases(
     sweep: &str,
     at: i64,
 ) -> TestResult<(WorkLease, WorkLease)> {
-    let sweep = SweepId::new(sweep.to_owned())?;
-    let claims = store.claim_batch(&sweep, at, 10_000, 2).await?;
+    let owned_sweep = SweepId::new(sweep.to_owned())?;
+    let claims = store.claim_batch(&owned_sweep, at, 10_000, 2).await?;
     let mut by_parent = BTreeMap::new();
     for lease in claims {
         let parent = lease_parent_id(&lease)?.to_owned();

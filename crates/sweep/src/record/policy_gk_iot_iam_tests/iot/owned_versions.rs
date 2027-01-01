@@ -69,16 +69,16 @@ async fn given_identically_named_versions_when_bound_under_two_iot_parents_then_
         let paged = !child.pagination().tokens.is_empty();
         let mut resumptions = 0;
         for _ in 0..(if paged { 4 } else { 2 }) {
-            let lease = scenario.claim(child_op).await?;
-            let resumed = lease.token().is_some();
-            let request = scenario.request(child, &lease)?;
+            let resolved_lease = scenario.claim(child_op).await?;
+            let resumed = resolved_lease.token().is_some();
+            let resolved_request = scenario.request(child, &resolved_lease)?;
             let binding = child.bindings().first().ok_or("parent binding absent")?;
-            let name =
-                path_value(request.root(), &binding.path)?.ok_or("actual parent request absent")?;
-            let ValueRef::Text(name) = name else {
+            let name = path_value(resolved_request.root(), &binding.path)?
+                .ok_or("actual parent request absent")?;
+            let ValueRef::Text(text_name) = name else {
                 return Err("parent binding is not text".into());
             };
-            bound.insert(name.to_owned());
+            bound.insert(text_name.to_owned());
             let body = if paged && !resumed {
                 json!({child_items:[],"nextToken":"resume2"})
             } else {
@@ -86,7 +86,7 @@ async fn given_identically_named_versions_when_bound_under_two_iot_parents_then_
                     resumptions += 1;
                 }
                 let row = if request_name == "packageName" {
-                    json!({"packageName":name,"versionName":"1","status":"DRAFT"})
+                    json!({"packageName":text_name,"versionName":"1","status":"DRAFT"})
                 } else if request_name == "templateName" {
                     json!({selected_name:1,"isDefaultVersion":true,"creationDate":0})
                 } else {
@@ -98,12 +98,12 @@ async fn given_identically_named_versions_when_bound_under_two_iot_parents_then_
                 .apply(
                     &catalog,
                     child,
-                    lease,
-                    &request,
+                    resolved_lease,
+                    &resolved_request,
                     &serde_json::to_vec(&body)?,
                 )
                 .await?;
-            request_contains(&wire, name)?;
+            request_contains(&wire, text_name)?;
             if resumed {
                 request_contains(&wire, "nextToken=resume2")?;
             }

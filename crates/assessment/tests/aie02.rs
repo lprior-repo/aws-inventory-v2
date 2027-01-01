@@ -563,13 +563,13 @@ fn maximum_duplicate_bulk_and_detail_inputs_are_grouped_once() {
         eligibility: ResourceEligibility::Eligible,
     }];
     let operations = [detail_op, op];
-    let [detail_op, op] = &operations;
+    let [detail_op_ref, op_ref] = &operations;
     let details = vec![
         DetailNeed {
             rule_id: "rule",
             resource: &bucket,
             field: f,
-            operation: detail_op,
+            operation: detail_op_ref,
         };
         MAX_DETAIL_NEEDS
     ];
@@ -589,7 +589,7 @@ fn maximum_duplicate_bulk_and_detail_inputs_are_grouped_once() {
     ];
     let evidence: Vec<ScopeEvidence<'_>> = (0..MAX_SCOPE_EVIDENCE)
         .map(|index| ScopeEvidence {
-            scope: op,
+            scope: op_ref,
             outcome: outcomes[index % outcomes.len()],
         })
         .collect();
@@ -598,7 +598,7 @@ fn maximum_duplicate_bulk_and_detail_inputs_are_grouped_once() {
             resource: &bucket,
             field: f,
             status: BulkFieldStatus::Unknown,
-            source_scope: op,
+            source_scope: op_ref,
         };
         MAX_BULK_FIELDS
     ];

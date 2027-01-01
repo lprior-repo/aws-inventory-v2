@@ -52,12 +52,12 @@ async fn blocked_bulk_write_allows_chain_ack_and_scope_flush_while_global_flush_
     let bulk = WorkSpec::new(sweep.clone(), bulk_scope, None, Vec::new())?;
     store.seed_works(&[chain, bulk]).await?;
     let leases = store.claim_batch(&sweep, 100, 60_000, 2).await?;
-    let chain = leases
+    let next_chain = leases
         .iter()
         .find(|lease| lease.scope().operation().as_str() == "ListThings0")
         .cloned()
         .ok_or("missing chain lease")?;
-    let bulk = leases
+    let next_bulk = leases
         .into_iter()
         .find(|lease| lease.scope().operation().as_str() == "ListThings1")
         .ok_or("missing bulk lease")?;
@@ -65,8 +65,8 @@ async fn blocked_bulk_write_allows_chain_ack_and_scope_flush_while_global_flush_
     check_eq!(options.lanes, 3);
     let backend = Controlled::new(Mode::BlockSequence(1), 0);
     let owner = Owner::start(Arc::clone(&backend), options)?;
-    let chain_lane = owner.producer.lane(chain.scope())?;
-    let bulk_lane = owner.producer.lane(bulk.scope())?;
+    let chain_lane = owner.producer.lane(next_chain.scope())?;
+    let bulk_lane = owner.producer.lane(next_bulk.scope())?;
     check_eq!(chain_lane, 2);
     check!(bulk_lane < 2);
 
@@ -74,15 +74,19 @@ async fn blocked_bulk_write_allows_chain_ack_and_scope_flush_while_global_flush_
         producer: owner.producer.clone(),
         store: Arc::new(store),
     };
-    let chain_scope = chain.scope().clone();
-    let bulk_ticket = handle.enqueue(super::support::page(bulk, 1)).await?;
+    let chain_scope_copy = next_chain.scope().clone();
+    let bulk_ticket = handle.enqueue(super::support::page(next_bulk, 1)).await?;
     backend.started(1).await?;
-    let chain_ticket = handle.enqueue(super::support::page(chain, 2)).await?;
+    let chain_ticket = handle.enqueue(super::support::page(next_chain, 2)).await?;
     backend.started(2).await?;
 
     let (ack, _) = tokio::time::timeout(Duration::from_secs(2), chain_ticket.wait()).await??;
     check_eq!(ack.stats.resources_inserted, 2);
-    tokio::time::timeout(Duration::from_secs(2), handle.flush_scope(&chain_scope)).await??;
+    tokio::time::timeout(
+        Duration::from_secs(2),
+        handle.flush_scope(&chain_scope_copy),
+    )
+    .await??;
     check_eq!(backend.durable()?, vec![2]);
     check_eq!(backend.active(), 1);
 
@@ -95,8 +99,8 @@ async fn blocked_bulk_write_allows_chain_ack_and_scope_flush_while_global_flush_
         check!(futures_util::poll!(bulk_ack.as_mut()).is_pending());
 
         backend.release(1);
-        let (ack, _) = tokio::time::timeout(Duration::from_secs(2), bulk_ack).await??;
-        check_eq!(ack.stats.resources_inserted, 1);
+        let (resolved_ack, _) = tokio::time::timeout(Duration::from_secs(2), bulk_ack).await??;
+        check_eq!(resolved_ack.stats.resources_inserted, 1);
         tokio::time::timeout(Duration::from_secs(2), global_flush).await??;
     }
     let stats = owner.drain(GRACE).await?;

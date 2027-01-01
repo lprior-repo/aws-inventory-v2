@@ -17,29 +17,29 @@ fn bounded_policy_property_matches_independent_oracle_and_fails_closed() {
         threshold_edge in 0u8..=2,
         adverse_case in 0u8..=4,
     )| {
-        let size = i128::from(size);
-        let quantity_seed = i128::from(quantity_seed);
-        let unit_rate = i128::from(unit_rate);
+        let converted_size = i128::from(size);
+        let converted_quantity_seed = i128::from(quantity_seed);
+        let converted_unit_rate = i128::from(unit_rate);
         let check = if storage {
             CheckId::UnderusedStorage
         } else {
             CheckId::ExcessThroughput
         };
         let (evidence, unthresholded_savings, public_id, low_use) = if storage {
-            let peak = quantity_seed % 12;
-            let peak_gib = peak * size / 100;
+            let peak = converted_quantity_seed % 12;
+            let peak_gib = peak * converted_size / 100;
             let target_gib = (peak_gib + 20).max(100);
             (
-                general_db(size, Some(peak)),
-                (size - target_gib) * unit_rate,
+                general_db(converted_size, Some(peak)),
+                (converted_size - target_gib) * converted_unit_rate,
                 "wrds05.underused_storage",
                 peak < 10,
             )
         } else {
-            let observed = quantity_seed % 10;
+            let observed = converted_quantity_seed % 10;
             (
-                throughput_db(1000, Some(size), Some(observed)),
-                (size - 8) * unit_rate,
+                throughput_db(1000, Some(converted_size), Some(observed)),
+                (converted_size - 8) * converted_unit_rate,
                 "wrds05.excess_throughput",
                 observed <= 8,
             )
@@ -50,7 +50,7 @@ fn bounded_policy_property_matches_independent_oracle_and_fails_closed() {
             _ => unthresholded_savings + 1,
         };
         let short_lookback = REQUIRED_LOOKBACK_HOURS - 1;
-        let evidence = match (check, adverse_case) {
+        let inner_evidence = match (check, adverse_case) {
             (CheckId::ExcessThroughput, 1) => DbEvidence {
                 observed_peak_throughput_mbps: None,
                 ..evidence
@@ -79,12 +79,12 @@ fn bounded_policy_property_matches_independent_oracle_and_fails_closed() {
         };
         let input = AssessmentInput {
             rates: Rates {
-                storage_per_gib_month: Some(unit_rate),
-                throughput_per_mbps_month: Some(unit_rate),
+                storage_per_gib_month: Some(converted_unit_rate),
+                throughput_per_mbps_month: Some(converted_unit_rate),
                 ..rates()
             },
             savings_threshold: threshold,
-            ..input(23, check, evidence)
+            ..input(23, check, inner_evidence)
         };
         let expected = match adverse_case {
             1 if check == CheckId::ExcessThroughput => Classification::NotAssessed(
@@ -911,20 +911,20 @@ fn each_check_is_independent_and_single() {
     let throughput = input(12, CheckId::ExcessThroughput, throughput_p());
     let storage = input(12, CheckId::UnderusedStorage, storage_p());
     let rows = assess_batch(&[throughput, throughput, storage, storage]);
-    let [throughput, storage] = rows.as_slice() else {
+    let [next_throughput, next_storage] = rows.as_slice() else {
         assert_eq!(rows.len(), 2);
         return;
     };
-    assert_eq!(throughput.check(), CheckId::ExcessThroughput);
+    assert_eq!(next_throughput.check(), CheckId::ExcessThroughput);
     assert_eq!(
-        throughput.classification(),
+        next_throughput.classification(),
         Classification::Priced {
             monthly_savings: 1984,
         }
     );
-    assert_eq!(storage.check(), CheckId::UnderusedStorage);
+    assert_eq!(next_storage.check(), CheckId::UnderusedStorage);
     assert_eq!(
-        storage.classification(),
+        next_storage.classification(),
         Classification::Priced {
             monthly_savings: 900,
         }
@@ -962,7 +962,7 @@ fn protection_or_retention_blocks_cleanup_guidance() {
             assert_eq!(
                 assess_batch(&[valid])
                     .first()
-                    .map(|row| row.classification()),
+                    .map(|item_row| item_row.classification()),
                 Some(Classification::Priced {
                     monthly_savings: savings,
                 })

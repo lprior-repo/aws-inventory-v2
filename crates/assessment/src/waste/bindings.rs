@@ -13,8 +13,8 @@ pub(super) fn collect_bindings<'a, I, R, S, K: Ord + Hash>(
         identity,
         classify,
         is_final,
-        |classify, existing, state, input| {
-            let (next, next_state) = classify(input);
+        |item_classify, existing, state, input| {
+            let (next, next_state) = item_classify(input);
             merge(existing, state, next, next_state);
         },
     )
@@ -97,8 +97,8 @@ fn grouped<'a, I, R, S, K: Ord + Hash, C: FnMut(&'a I) -> (R, S)>(
             }
         } else {
             let mut tree = std::collections::BTreeMap::new();
-            for (index, (prior, state)) in slots.into_iter().flatten().enumerate() {
-                tree.insert(identity(prior), (index, state));
+            for (current_index, (prior, state)) in slots.into_iter().flatten().enumerate() {
+                tree.insert(identity(prior), (current_index, state));
             }
             let mut rest = std::iter::once(input).chain(remaining);
             const TREE_LIMIT: usize = 128;
@@ -124,10 +124,10 @@ fn grouped<'a, I, R, S, K: Ord + Hash, C: FnMut(&'a I) -> (R, S)>(
             }
             let mut indexed = HashMap::with_capacity(inputs.len().min(4096));
             indexed.extend(tree);
-            for input in rest {
-                match indexed.entry(identity(input)) {
+            for current_input in rest {
+                match indexed.entry(identity(current_input)) {
                     Entry::Vacant(entry) => {
-                        let (result, state) = create(input);
+                        let (result, state) = create(current_input);
                         entry.insert((results.len(), state));
                         results.push(result);
                     }
@@ -136,7 +136,7 @@ fn grouped<'a, I, R, S, K: Ord + Hash, C: FnMut(&'a I) -> (R, S)>(
                         if !is_final(state)
                             && let Some(existing) = results.get_mut(*i)
                         {
-                            merge(&mut create, existing, state, input);
+                            merge(&mut create, existing, state, current_input);
                         }
                     }
                 }

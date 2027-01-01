@@ -202,7 +202,7 @@ pub fn allocate<'a>(lines: &[Line<'a>]) -> Result<Vec<ApplicationTotal<'a>>, All
             }
         }
     }
-    let mut totals = totals
+    let mut inner_totals = totals
         .into_iter()
         .map(|total| {
             Ok(ApplicationTotal {
@@ -215,7 +215,7 @@ pub fn allocate<'a>(lines: &[Line<'a>]) -> Result<Vec<ApplicationTotal<'a>>, All
             })
         })
         .collect::<Result<Vec<_>, AllocationError<'a>>>()?;
-    totals.sort_by(|left, right| {
+    inner_totals.sort_by(|left, right| {
         left.application
             .cmp(&right.application)
             .then_with(|| left.team.cmp(&right.team))
@@ -223,7 +223,7 @@ pub fn allocate<'a>(lines: &[Line<'a>]) -> Result<Vec<ApplicationTotal<'a>>, All
                 disposition_rank(left.disposition).cmp(&disposition_rank(right.disposition))
             })
     });
-    Ok(totals)
+    Ok(inner_totals)
 }
 
 fn disposition_rank(disposition: Disposition) -> u8 {

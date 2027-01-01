@@ -93,16 +93,19 @@ pub(super) fn validate_continuity(
         {
             return Err(StoreError::Invalid("memory shadow retained lease mismatch"));
         }
-        if let WorkCommit::Page(item) | WorkCommit::PageWithExpectedChildren { item, .. } = item
-            && !item.page.done
-            && let Some(keep) = item.keep_ms
+        if let WorkCommit::Page(page_item)
+        | WorkCommit::PageWithExpectedChildren {
+            item: page_item, ..
+        } = item
+            && !page_item.page.done
+            && let Some(keep) = page_item.keep_ms
         {
             kept.insert(
                 lease.scope(),
                 (
                     lease.generation(),
-                    kept_until(&item.page, keep)?,
-                    item.page.next_token.as_deref(),
+                    kept_until(&page_item.page, keep)?,
+                    page_item.page.next_token.as_deref(),
                 ),
             );
         }
@@ -218,10 +221,10 @@ pub(super) async fn acquire(
         .zip(work)
         .zip(input.scopes)
         .enumerate()
-        .map(|(index, ((row, work), scope))| {
+        .map(|(index, ((row, item_work), scope))| {
             let ordinal = usize::try_from(row.try_get::<i64, _>("ordinal")?)
                 .map_err(|_| StoreError::StaleLease)?;
-            let expected = work.lease();
+            let expected = item_work.lease();
             if ordinal.checked_sub(1) != Some(index)
                 || row.try_get::<&[u8], _>("scope_key")? != scope.as_slice()
                 || row.try_get::<i64, _>("generation")? != expected.generation()

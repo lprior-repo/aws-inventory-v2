@@ -140,8 +140,10 @@ fn query_code(builder: Builder, reply: &Reply<'_>) -> Builder {
 }
 
 pub(crate) fn sanitize(code: &str) -> &str {
-    let code = code.split_once(':').map_or(code, |(head, _)| head);
-    code.split_once('#').map_or(code, |(_, tail)| tail)
+    let inner_code = code.split_once(':').map_or(code, |(head, _)| head);
+    inner_code
+        .split_once('#')
+        .map_or(inner_code, |(_, tail)| tail)
 }
 
 fn retry_for(

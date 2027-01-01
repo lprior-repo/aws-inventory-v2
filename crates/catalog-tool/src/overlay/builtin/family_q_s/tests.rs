@@ -33,15 +33,15 @@ fn source() -> PathBuf {
 
 fn model_files(root: &Path, files: &mut Vec<PathBuf>) -> TestResult {
     for entry in fs::read_dir(root)? {
-        let entry = entry?;
-        if entry.file_type()?.is_dir() {
-            model_files(&entry.path(), files)?;
-        } else if entry
+        let resolved_entry = entry?;
+        if resolved_entry.file_type()?.is_dir() {
+            model_files(&resolved_entry.path(), files)?;
+        } else if resolved_entry
             .path()
             .extension()
             .is_some_and(|extension| extension == "json")
         {
-            files.push(entry.path());
+            files.push(resolved_entry.path());
         }
     }
     Ok(())
@@ -53,12 +53,12 @@ fn every_pinned_q_s_service_and_operation_has_an_explicit_decision() -> TestResu
     let excluded = ["rds", "route-53", "s3", "sfn", "sns", "sqs", "sts"];
     let mut expected_services = BTreeSet::new();
     for entry in fs::read_dir(source().join("models"))? {
-        let entry = entry?;
-        let name = entry
+        let resolved_entry = entry?;
+        let name = resolved_entry
             .file_name()
             .into_string()
             .map_err(|_| "non-UTF8 service name")?;
-        if entry.file_type()?.is_dir()
+        if resolved_entry.file_type()?.is_dir()
             && name.as_str() >= "q"
             && name.as_str() < "t"
             && !excluded.contains(&name.as_str())

@@ -367,11 +367,11 @@ pub fn assess_all(evidence: Evidence) -> [Assessment; 2] {
 
 pub fn consume_report(rows: &[Evidence]) -> AssessmentReport {
     let assessments = consume_subjects(rows);
-    let rows = assessments
+    let next_rows = assessments
         .into_iter()
         .map(project_report_evidence)
         .collect();
-    AssessmentReport { rows }
+    AssessmentReport { rows: next_rows }
 }
 
 fn project_report_evidence(assessment: Assessment) -> ReportEvidence {

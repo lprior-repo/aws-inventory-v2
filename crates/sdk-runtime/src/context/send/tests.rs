@@ -155,9 +155,9 @@ async fn success_returns_status_headers_version_and_body() -> TestResult {
     crate::check_eq(response.http_version(), Some(http::Version::HTTP_11))?;
     crate::check_eq(response.body_complete().is_some(), true)?;
     let names = ["A".to_owned(), "B".to_owned()];
-    let (response, present) = response.presence(WireProtocol::Json, &names)?;
+    let (resolved_response, present) = response.presence(WireProtocol::Json, &names)?;
     crate::check_eq(present, vec![true, false])?;
-    let error = response.undecodable();
+    let error = resolved_response.undecodable();
     crate::check_eq(error.status.map(|status| status.as_u16()), Some(200))?;
     crate::check_eq(error.message.as_str(), "HTTP 200 OK")?;
     crate::check_eq(error.kind, SdkErrorKind::Permanent)?;
@@ -213,10 +213,10 @@ async fn oversized_body_and_refused_connection_map_like_sdk_dispatch() -> TestRe
     let closed = listener.local_addr()?;
     drop(listener);
     let context = plain(64).await?;
-    let error = failure(context.send_signed(async { get(closed, "/ok") }).await)?;
-    crate::check_eq(error.kind, SdkErrorKind::Transient)?;
-    crate::check_eq(error.status, None)?;
-    crate::check_eq(error.message.starts_with("dispatch failure"), true)?;
+    let resolved_error = failure(context.send_signed(async { get(closed, "/ok") }).await)?;
+    crate::check_eq(resolved_error.kind, SdkErrorKind::Transient)?;
+    crate::check_eq(resolved_error.status, None)?;
+    crate::check_eq(resolved_error.message.starts_with("dispatch failure"), true)?;
     Ok(())
 }
 
@@ -238,11 +238,11 @@ async fn timeout_and_cancellation_bound_the_whole_exchange() -> TestResult {
     let cancellation = CancellationToken::new();
     let cancelled = context(64, Duration::from_secs(5), cancellation.clone()).await?;
     cancellation.cancel();
-    let error = failure(
+    let next_error = failure(
         cancelled
             .send_signed(async { get(address, "/stall") })
             .await,
     )?;
-    crate::check_eq(error.kind, SdkErrorKind::Cancelled)?;
+    crate::check_eq(next_error.kind, SdkErrorKind::Cancelled)?;
     Ok(())
 }

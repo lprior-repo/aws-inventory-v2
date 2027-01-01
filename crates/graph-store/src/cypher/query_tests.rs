@@ -47,12 +47,12 @@ fn replacement_preserves_label_provenance_and_both_edge_directions() -> TestResu
         provenance: Provenance::parse("reviewed-rule")?,
     };
     let query = replace_edges(&source, &[edge])?;
-    let source = crate::encoding::digest(&source)?;
-    let target = crate::encoding::digest(&target)?;
+    let resolved_source = crate::encoding::digest(&source)?;
+    let resolved_target = crate::encoding::digest(&target)?;
     assert_eq!(
         query,
         format!(
-            "CYPHER key='{source}' rows=[{{source:'{target}',target:'{source}',relation:'CONTAINS',provenance:'reviewed-rule'}}] MATCH (owner:Resource {{key:$key}}) UNWIND $rows AS row OPTIONAL MATCH (s:Resource {{key:row.source}}) OPTIONAL MATCH (t:Resource {{key:row.target}}) WITH owner, count(row) AS expected, sum(CASE WHEN s IS NOT NULL AND t IS NOT NULL THEN 1 ELSE 0 END) AS merged OPTIONAL MATCH (owner)-[old]-(other:Resource) FOREACH (_ IN CASE WHEN expected=merged AND old IS NOT NULL THEN [1] ELSE [] END | DELETE old) WITH DISTINCT owner, expected, merged UNWIND $rows AS row OPTIONAL MATCH (s:Resource {{key:row.source}}) OPTIONAL MATCH (t:Resource {{key:row.target}}) FOREACH (_ IN CASE WHEN expected=merged AND s IS NOT NULL AND t IS NOT NULL THEN [1] ELSE [] END | MERGE (s)-[:`CONTAINS` {{relation:row.relation,provenance:row.provenance}}]->(t)) WITH DISTINCT owner, expected, merged RETURN owner.key, expected, merged"
+            "CYPHER key='{resolved_source}' rows=[{{source:'{resolved_target}',target:'{resolved_source}',relation:'CONTAINS',provenance:'reviewed-rule'}}] MATCH (owner:Resource {{key:$key}}) UNWIND $rows AS row OPTIONAL MATCH (s:Resource {{key:row.source}}) OPTIONAL MATCH (t:Resource {{key:row.target}}) WITH owner, count(row) AS expected, sum(CASE WHEN s IS NOT NULL AND t IS NOT NULL THEN 1 ELSE 0 END) AS merged OPTIONAL MATCH (owner)-[old]-(other:Resource) FOREACH (_ IN CASE WHEN expected=merged AND old IS NOT NULL THEN [1] ELSE [] END | DELETE old) WITH DISTINCT owner, expected, merged UNWIND $rows AS row OPTIONAL MATCH (s:Resource {{key:row.source}}) OPTIONAL MATCH (t:Resource {{key:row.target}}) FOREACH (_ IN CASE WHEN expected=merged AND s IS NOT NULL AND t IS NOT NULL THEN [1] ELSE [] END | MERGE (s)-[:`CONTAINS` {{relation:row.relation,provenance:row.provenance}}]->(t)) WITH DISTINCT owner, expected, merged RETURN owner.key, expected, merged"
         )
     );
     Ok(())

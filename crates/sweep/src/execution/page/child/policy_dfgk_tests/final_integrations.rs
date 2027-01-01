@@ -21,10 +21,11 @@ async fn reopen<'a, 'catalog>(
         catalog,
     } = scenario;
     drop(store);
-    let store = crate::test_store::open_with_catalog(&database, catalog.raw_bytes()).await?;
+    let resolved_store =
+        crate::test_store::open_with_catalog(&database, catalog.raw_bytes()).await?;
     Ok(Scenario {
         database,
-        store,
+        store: resolved_store,
         sweep,
         account,
         home,
@@ -36,8 +37,11 @@ async fn reopen<'a, 'catalog>(
 fn page(items: &str, rows: Vec<Json>, token: Option<&str>, token_name: &str) -> Json {
     let mut body = serde_json::Map::new();
     body.insert(items.to_owned(), Json::Array(rows));
-    if let Some(token) = token {
-        body.insert(token_name.to_owned(), Json::String(token.to_owned()));
+    if let Some(present_token) = token {
+        body.insert(
+            token_name.to_owned(),
+            Json::String(present_token.to_owned()),
+        );
     }
     Json::Object(body)
 }

@@ -68,7 +68,7 @@ impl Worker {
             Err(error) => worker
                 .finish(Err::<Self, _>(error))
                 .await
-                .map(|(worker, _)| worker),
+                .map(|(item_worker, _)| item_worker),
         }
     }
 
@@ -149,15 +149,17 @@ impl Worker {
         let output = self.collect_outputs().await;
         let (value, stdout) = match (result, stopped, output) {
             (Ok(value), Ok(()), Ok((stdout, _))) => (value, stdout),
-            (Err(error), stopped, output) => {
-                let diagnostics = match output {
+            (Err(error), matched_stopped, matched_output) => {
+                let diagnostics = match matched_output {
                     Ok((_, stderr)) => String::from_utf8_lossy(&stderr).into_owned(),
-                    Err(error) => format!("output cleanup failed: {error:#}"),
+                    Err(failed_error) => format!("output cleanup failed: {failed_error:#}"),
                 };
-                return Err(error.context(format!("daemon stop={stopped:?}; stderr={diagnostics}")));
+                return Err(error.context(format!(
+                    "daemon stop={matched_stopped:?}; stderr={diagnostics}"
+                )));
             }
-            (Ok(_), Err(error), output) => {
-                return Err(error.context(format!("daemon output={output:?}")));
+            (Ok(_), Err(error), matched_output) => {
+                return Err(error.context(format!("daemon output={matched_output:?}")));
             }
             (Ok(_), Ok(()), Err(error)) => return Err(error),
         };

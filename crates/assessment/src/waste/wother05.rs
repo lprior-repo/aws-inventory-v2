@@ -964,7 +964,7 @@ pub fn encode_other_savings_csv<'data>(
     let amount = report.savings_amount(check, subject)?;
     let recommendation = SavingsRecommendationInput::new(
         finding,
-        amount.as_ref().map(|amount| amount.as_str()),
+        amount.as_ref().map(|item_amount| item_amount.as_str()),
         "USD",
         BillingPeriod::Monthly,
     )?;

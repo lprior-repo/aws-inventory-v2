@@ -253,10 +253,12 @@ impl Control {
     }
 
     fn saturated(&mut self, delta: Option<TcpCounters>) -> bool {
-        let Some(delta) = delta else {
+        let Some(present_delta) = delta else {
             return false;
         };
-        let sent = delta.out_segments.saturating_sub(delta.retransmitted);
+        let sent = present_delta
+            .out_segments
+            .saturating_sub(present_delta.retransmitted);
         if sent > self.peak.saturating_add(self.peak / PLATEAU_SHARE) {
             self.peak = sent;
             self.peak_rate = self.rate;
@@ -311,10 +313,10 @@ impl Control {
             return;
         }
         let flow = self.observe(sample.written);
-        let lossy = delta.is_some_and(|delta| {
-            delta.retransmitted >= LOSS_FLOOR
-                && delta.retransmitted.saturating_mul(1_000)
-                    >= delta.out_segments.saturating_mul(LOSS_PERMILLE)
+        let lossy = delta.is_some_and(|inner_delta| {
+            inner_delta.retransmitted >= LOSS_FLOOR
+                && inner_delta.retransmitted.saturating_mul(1_000)
+                    >= inner_delta.out_segments.saturating_mul(LOSS_PERMILLE)
         });
         let verdict = self.verdict(sample.stalled, lossy);
         let recovered = now >= self.hold_until;
@@ -344,8 +346,8 @@ impl Control {
             outstanding = self.outstanding, waiting, stalled = sample.stalled,
             peak = self.peak, peak_rate = self.peak_rate,
             flow, goal = self.goal, wall = self.wall,
-            out_segments = delta.map_or(0, |delta| delta.out_segments),
-            retransmitted = delta.map_or(0, |delta| delta.retransmitted));
+            out_segments = delta.map_or(0, |inner_delta| inner_delta.out_segments),
+            retransmitted = delta.map_or(0, |inner_delta| inner_delta.retransmitted));
         self.limited = false;
         self.released = 0;
         self.settled = 0;

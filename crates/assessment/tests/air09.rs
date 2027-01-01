@@ -171,12 +171,12 @@ fn safe_report<'view, 'data>(
     let resources: [ResourceId; 0] = [];
     let contacts: [&str; 0] = [];
     let policy = RedactionPolicy::new(&accounts, &resources, &contacts);
-    let policy = if cost_consent {
+    let inner_policy = if cost_consent {
         policy.with_cost_consent()
     } else {
         policy
     };
-    Ok(share_view(view, &policy)?)
+    Ok(share_view(view, &inner_policy)?)
 }
 
 fn safe_report_redacting_account<'view, 'data>(
@@ -188,12 +188,12 @@ fn safe_report_redacting_account<'view, 'data>(
     let resources: [ResourceId; 0] = [];
     let contacts: [&str; 0] = [];
     let policy = RedactionPolicy::new(&accounts, &resources, &contacts);
-    let policy = if cost_consent {
+    let inner_policy = if cost_consent {
         policy.with_cost_consent()
     } else {
         policy
     };
-    Ok(share_view(view, &policy)?)
+    Ok(share_view(view, &inner_policy)?)
 }
 
 fn project_amount(amount: &str, cost_consent: bool) -> Result<String, Box<dyn Error>> {
@@ -833,7 +833,7 @@ proptest! {
         fraction in prop::option::of("[0-9]{1,8}"),
     ) {
         let value = match fraction {
-            Some(fraction) => format!("{whole}.{fraction}"),
+            Some(present_fraction) => format!("{whole}.{present_fraction}"),
             None => whole,
         };
         prop_assert!(value.len() <= MAX_SAVINGS_AMOUNT_BYTES);
@@ -946,8 +946,8 @@ fn known_zero_savings_requires_explicit_evidence_and_consent() -> Result<(), Box
 
     for basis in [AmountBasis::Gross { usd_micros: 0 }, AmountBasis::Absent] {
         let not_known_zero = finding(source, basis)?;
-        let view = view_for(&not_known_zero, &key, source, SectionStatus::Partial)?;
-        let fv = view
+        let resolved_view = view_for(&not_known_zero, &key, source, SectionStatus::Partial)?;
+        let fv = resolved_view
             .findings()
             .next()
             .ok_or("non-known-zero finding missing")?;

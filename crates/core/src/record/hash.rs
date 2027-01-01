@@ -53,13 +53,16 @@ impl Scope<'_> {
             .paths
             .partition_point(|path| at(path.as_ref()) <= Some(id));
         let paths = self.paths.get(start..end).ok_or(RecordError::Encode)?;
-        let start = self
+        let next_start = self
             .map_keys
             .partition_point(|mask| at(mask.path()) < Some(id));
-        let end = self
+        let next_end = self
             .map_keys
             .partition_point(|mask| at(mask.path()) <= Some(id));
-        let map_keys = self.map_keys.get(start..end).ok_or(RecordError::Encode)?;
+        let map_keys = self
+            .map_keys
+            .get(next_start..next_end)
+            .ok_or(RecordError::Encode)?;
         let level = self.level.checked_add(1).ok_or(RecordError::DepthLimit)?;
         let ends_here = paths.first().is_some_and(|path| path.len() == level);
         Ok((!ends_here).then_some(Scope {

@@ -70,9 +70,9 @@ proptest! {
         fields in prop::collection::btree_map(1u32..=u32::MAX, value(), 0..32),
     ) {
         let result = || -> TestResult {
-            let fields = fields.into_iter().map(|(id, value)| Ok((Key::Field(crate::record::FieldId::new(id)?), value)))
+            let fields_iter = fields.into_iter().map(|(id, value)| Ok((Key::Field(crate::record::FieldId::new(id)?), value)))
                 .collect::<Result<BTreeMap<_, _>, RecordError>>()?;
-            same_value(&Value::Map(fields))
+            same_value(&Value::Map(fields_iter))
         };
         prop_assert!(result().is_ok());
     }

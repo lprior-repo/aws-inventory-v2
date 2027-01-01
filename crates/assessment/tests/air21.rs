@@ -36,11 +36,11 @@ fn expected_summary() -> &'static [u8] {
 
 fn assert_no_staged_report(directory: &Path) -> io::Result<()> {
     for entry in fs::read_dir(directory)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
+        let resolved_entry = entry?;
+        let name = resolved_entry.file_name();
+        let inner_name = name.to_string_lossy();
         assert!(
-            !(name.starts_with(".inventory-report-") && name.ends_with(".tmp")),
+            !(inner_name.starts_with(".inventory-report-") && inner_name.ends_with(".tmp")),
             "stale report staging file remains"
         );
     }

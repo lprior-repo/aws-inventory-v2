@@ -250,12 +250,16 @@ fn check_binding_reference(
     callable: &BTreeSet<&str>,
     errors: &mut Vec<Violation>,
 ) {
-    let binding = if let Binding::Transformed { binding, .. } = binding {
-        binding.as_ref()
+    let inner_binding = if let Binding::Transformed {
+        binding: inner_binding_2,
+        ..
+    } = binding
+    {
+        inner_binding_2.as_ref()
     } else {
         binding
     };
-    if let Binding::FromAny(alternatives) = binding {
+    if let Binding::FromAny(alternatives) = inner_binding {
         alternatives.iter().for_each(|alternative| {
             validate_reference(
                 service,
@@ -286,7 +290,7 @@ fn check_binding_reference(
     }
     | Binding::ContextFromBranch {
         operation: parent, ..
-    } = binding
+    } = inner_binding
     {
         validate_reference(
             service,

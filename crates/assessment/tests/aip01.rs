@@ -42,20 +42,21 @@ fn parsed_decimal_addition_matches_parsed_total() {
     let right = parse_decimal("0.2");
     let total = parse_decimal("0.3");
     assert_eq!(
-        left.and_then(|left| right.and_then(|right| total.map(|total| (left, right, total)))),
+        left.and_then(|item_left| right
+            .and_then(|item_right| total.map(|item_total| (item_left, item_right, item_total)))),
         Ok((
             DecimalScaled::from_scaled(1_000_000_000),
             DecimalScaled::from_scaled(2_000_000_000),
             DecimalScaled::from_scaled(3_000_000_000),
         ))
     );
-    if let (Ok(left), Ok(right), Ok(total)) = (left, right, total) {
+    if let (Ok(resolved_left), Ok(resolved_right), Ok(resolved_total)) = (left, right, total) {
         assert_eq!(
             add_money(
-                Money::new(left.scaled_units(), Currency::USD),
-                Money::new(right.scaled_units(), Currency::USD),
+                Money::new(resolved_left.scaled_units(), Currency::USD),
+                Money::new(resolved_right.scaled_units(), Currency::USD),
             ),
-            Ok(Money::new(total.scaled_units(), Currency::USD))
+            Ok(Money::new(resolved_total.scaled_units(), Currency::USD))
         );
     }
 }
@@ -166,7 +167,7 @@ fn parsed_rate_and_usage_are_priced_exactly_with_date_preserved() -> Result<(), 
     let quantity = UsageQuantity::new(Unit::Hours, quantity_amount)?;
     let priced = price_quantity(rate, quantity);
     assert_eq!(
-        priced.map(|priced| (priced.amount(), priced.rate_date())),
+        priced.map(|item_priced| (item_priced.amount(), item_priced.rate_date())),
         Ok((Money::new(3_000_000_000, Currency::USD), date))
     );
     Ok(())

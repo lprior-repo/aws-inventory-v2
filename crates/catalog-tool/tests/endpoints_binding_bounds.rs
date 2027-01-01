@@ -31,8 +31,8 @@ fn input_binding_nodes_exactly_100000_succeed_and_100001_fail() -> TestResult {
     let input = BTreeMap::from([("Items".into(), json!(values))]);
     assert_eq!(parsed.evaluate(&input)?, result("https://bounds.test"));
     values.push(json!(""));
-    let input = BTreeMap::from([("Items".into(), json!(values))]);
-    assert!(matches!(parsed.evaluate(&input),
+    let converted_input = BTreeMap::from([("Items".into(), json!(values))]);
+    assert!(matches!(parsed.evaluate(&converted_input),
         Err(Error::Model { file, kind: Fault::Bound("steps") })
             if file == Path::new("bindings.json")));
     Ok(())
@@ -48,11 +48,11 @@ fn supplied_string_exactly_16384_bytes_succeeds_and_16385_fails() -> TestResult 
     let text = "x".repeat(MAX_STRING);
     let input = BTreeMap::from([("Text".into(), json!(text))]);
     assert_eq!(parsed.evaluate(&input)?, result(&text));
-    let input = BTreeMap::from([(
+    let converted_input = BTreeMap::from([(
         "Text".into(),
         json!("x".repeat(MAX_STRING.saturating_add(1))),
     )]);
-    assert!(matches!(parsed.evaluate(&input),
+    assert!(matches!(parsed.evaluate(&converted_input),
         Err(Error::Model { file, kind: Fault::Bound("string bytes") })
             if file == Path::new("strings.json")));
     Ok(())
@@ -79,8 +79,8 @@ fn expanded_ascii_and_unicode_strings_accept_exact_byte_limit_not_one_more() -> 
         assert_eq!(parsed.evaluate(&input)?, result(&expected));
         let mut over = text;
         over.push('a');
-        let input = BTreeMap::from([("Text".into(), json!(over))]);
-        assert!(matches!(parsed.evaluate(&input),
+        let converted_input = BTreeMap::from([("Text".into(), json!(over))]);
+        assert!(matches!(parsed.evaluate(&converted_input),
             Err(Error::Model { file, kind: Fault::Bound("expanded string bytes") })
                 if file == Path::new("expanded.json")));
     }
@@ -96,8 +96,8 @@ fn assignment_accepts_binding_256_but_rejects_257_and_duplicate_names() -> TestR
         result("https://bounds.test")
     );
     let document = assignment_rules(256, "Assigned");
-    let parsed = RuleSet::parse(Path::new("assignments.json"), &document)?;
-    assert!(matches!(parsed.evaluate(&BTreeMap::new()),
+    let parsed_parsed = RuleSet::parse(Path::new("assignments.json"), &document)?;
+    assert!(matches!(parsed_parsed.evaluate(&BTreeMap::new()),
         Err(Error::Model { file, kind: Fault::Malformed(message) })
             if file == Path::new("assignments.json")
                 && message == "duplicate or excessive assignment: Assigned"));

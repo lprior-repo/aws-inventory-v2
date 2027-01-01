@@ -147,7 +147,7 @@ impl CapturedQuestionFixture {
         region: &str,
         kind: &str,
     ) -> FixtureResult<Self> {
-        let kind = Kind::parse(kind)?;
+        let parsed_kind = Kind::parse(kind)?;
         let mut matched_scope = false;
         let scopes = self
             .capture
@@ -156,7 +156,7 @@ impl CapturedQuestionFixture {
             .map(|scope| {
                 let coverage = if scope.account().as_str() == account_id
                     && scope.region().as_str() == region
-                    && scope.kind() == &kind
+                    && scope.kind() == &parsed_kind
                 {
                     matched_scope = true;
                     CapturedCoverage::Unknown(CoverageFailure::MissingScope)
@@ -277,8 +277,8 @@ fn shuffle(rows: &mut [CapturedResource], seed: u64) -> FixtureResult {
         let range = index
             .checked_add(1)
             .ok_or_else(|| std::io::Error::other("fixture permutation bound overflow"))?;
-        let range = u64::try_from(range)?;
-        let swap = usize::try_from(next_seed(&mut state) % range)?;
+        let converted_range = u64::try_from(range)?;
+        let swap = usize::try_from(next_seed(&mut state) % converted_range)?;
         rows.swap(index, swap);
     }
     Ok(())

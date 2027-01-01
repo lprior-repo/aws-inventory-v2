@@ -59,8 +59,8 @@ async fn endpoint(
             .bootstrap
             .resolved_endpoints
             .resolve(context.bootstrap.catalog, plan, &region)?;
-    let endpoint = super::super::discovery::resolve(context, plan, endpoint).await?;
-    Ok((endpoint, region))
+    let resolved_endpoint = super::super::discovery::resolve(context, plan, endpoint).await?;
+    Ok((resolved_endpoint, region))
 }
 
 fn bindings(bytes: &[u8]) -> Result<Record, SweepError> {

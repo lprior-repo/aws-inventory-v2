@@ -41,10 +41,13 @@ pub struct HealthEventPage {
 
 impl HealthEventPage {
     pub fn new(number: u32, total: u32) -> Result<Self, HealthEvidenceError> {
-        let number = std::num::NonZeroU32::new(number)
+        let inner_number = std::num::NonZeroU32::new(number)
             .filter(|page| page.get() <= total)
             .ok_or(HealthEvidenceError::InvalidPage)?;
-        Ok(Self { number, total })
+        Ok(Self {
+            number: inner_number,
+            total,
+        })
     }
 
     #[must_use]

@@ -135,7 +135,7 @@ pub(super) fn native_authority<'a>(
     let mut authority_scopes = Vec::new();
     let mut retirement_members = Vec::new();
     for (scope_index, (key, members)) in scopes.iter().enumerate() {
-        let scope_index = u32::try_from(scope_index)?;
+        let converted_scope_index = u32::try_from(scope_index)?;
         authority_scopes.push(AuthorityScope {
             key,
             sweeps: vec![sweep.clone()],
@@ -148,7 +148,7 @@ pub(super) fn native_authority<'a>(
                 .position(|entry| entry.endpoint().resource_key().ok().as_ref() == Some(member))
                 .ok_or("native scope member is absent from census entries")?;
             retirement_members.push(ResourceScope {
-                scope: scope_index,
+                scope: converted_scope_index,
                 resource: u32::try_from(position)?,
                 last_seen: 1,
                 evidence: SweepEvidence {

@@ -75,10 +75,10 @@ fn opportunities_with_scope_outcomes(
                 interval_end_ms: 20,
                 alternative_group: "candidate",
                 estimate: match uncertain {
-                    Some(uncertain) => e05::Estimate::Breakdown {
+                    Some(present_uncertain) => e05::Estimate::Breakdown {
                         gross: Money::new(7, Currency::USD),
                         incremental: verified.unwrap_or(Money::new(0, Currency::USD)),
-                        uncertain: *uncertain,
+                        uncertain: *present_uncertain,
                     },
                     None => {
                         e05::Estimate::Incremental(verified.unwrap_or(Money::new(0, Currency::USD)))
@@ -492,8 +492,11 @@ fn absent_rule_is_a_typed_error() -> Result<(), Box<dyn Error>> {
     let Err(error) = result else {
         return Err("absent rule unexpectedly assessed".into());
     };
-    let error = error.downcast::<e07::Error>()?;
-    ensure(*error == e07::Error::RuleMissing, "missing rule error")?;
+    let resolved_error = error.downcast::<e07::Error>()?;
+    ensure(
+        *resolved_error == e07::Error::RuleMissing,
+        "missing rule error",
+    )?;
     Ok(())
 }
 
@@ -996,9 +999,9 @@ fn top_beyond_the_supported_bound_is_a_typed_error() -> Result<(), Box<dyn Error
     let Err(error) = result else {
         return Err("out-of-bound top unexpectedly assessed".into());
     };
-    let error = error.downcast::<e07::Error>()?;
+    let resolved_error = error.downcast::<e07::Error>()?;
     ensure(
-        *error == e07::Error::TooManyOpportunities,
+        *resolved_error == e07::Error::TooManyOpportunities,
         "out-of-bound top error",
     )?;
     Ok(())

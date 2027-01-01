@@ -86,10 +86,10 @@ fn parent_plan(
     additional: bool,
 ) -> TestResult<overlay::OperationOverlay> {
     let mut plan = scoped_plan(overlay::Scope::Region, "IdentityPools", "IdentityPoolId")?;
-    if let Some(evidence) = evidence {
+    if let Some(present_evidence) = evidence {
         let child = overlay::OperationName::new(CHILD)?;
         plan.skip.push(child.clone());
-        plan.skip_evidence.insert(child, evidence.clone());
+        plan.skip_evidence.insert(child, present_evidence.clone());
     }
     if additional {
         plan.additional_resources
@@ -135,10 +135,10 @@ fn kinds(
         kind: CHILD_KIND,
     }];
     let mut bootstraps = BOOTSTRAPS.to_vec();
-    if let Some(bootstrap) = bootstrap {
-        let purpose = std::mem::discriminant(&bootstrap);
+    if let Some(present_bootstrap) = bootstrap {
+        let purpose = std::mem::discriminant(&present_bootstrap);
         bootstraps.retain(|entry| std::mem::discriminant(entry) != purpose);
-        bootstraps.push(bootstrap);
+        bootstraps.push(present_bootstrap);
     }
     Ok(kind_map::MappingSource {
         api_only: API_KINDS,
@@ -266,8 +266,10 @@ fn given_catalog_inputs_changed_when_compiled_then_the_old_receipt_cannot_author
     let catalog = RuntimeCatalog::from_bytes(&current)?;
     let fresh = receipt(&catalog)?;
     let accepted = pools(Some(&fresh), CHILD_KIND, true, None, false, |_| {})?;
-    let catalog = RuntimeCatalog::from_bytes(&accepted)?;
-    let parent = catalog.lookup(SERVICE, PARENT).ok_or("parent missing")?;
+    let resolved_catalog = RuntimeCatalog::from_bytes(&accepted)?;
+    let parent = resolved_catalog
+        .lookup(SERVICE, PARENT)
+        .ok_or("parent missing")?;
     assert_eq!(parent.skips(), &[Box::<str>::from(CHILD)]);
     Ok(())
 }
@@ -348,10 +350,16 @@ fn given_cross_service_consumer_when_compiled_then_local_skip_keeps_its_identity
     let catalog = RuntimeCatalog::from_bytes(&base)?;
     let receipt = receipt(&catalog)?;
     let bytes = pools(Some(&receipt), PARENT_KIND, false, None, true, |_| {})?;
-    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let parent = catalog.lookup(SERVICE, PARENT).ok_or("parent missing")?;
+    let resolved_catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    let parent = resolved_catalog
+        .lookup(SERVICE, PARENT)
+        .ok_or("parent missing")?;
     assert_eq!(parent.skips(), &[Box::<str>::from(CHILD)]);
-    assert!(catalog.lookup("cognito-sync", SYNC_OPERATION).is_some());
+    assert!(
+        resolved_catalog
+            .lookup("cognito-sync", SYNC_OPERATION)
+            .is_some()
+    );
     Ok(())
 }
 

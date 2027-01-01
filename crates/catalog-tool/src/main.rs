@@ -21,22 +21,22 @@ fn main() -> ExitCode {
 }
 
 fn run(arguments: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
-    let mut arguments = arguments.iter();
-    match arguments.next().map(String::as_str) {
-        Some("parent-candidates") => parent_arguments(&mut arguments),
-        Some("package") => package_arguments(&mut arguments),
-        Some("manifest") => manifest_arguments(&mut arguments),
-        Some("models") => models_arguments(&mut arguments),
-        Some("classes") => classes_arguments(&mut arguments),
-        Some("plans") => plans_arguments(&mut arguments),
-        Some("overlay") => cli_overlay::overlay(&mut arguments),
-        Some("overlays") => cli_overlay::overlays(&mut arguments),
-        Some("kinds") => cli_kinds::kinds(&mut arguments),
-        Some("relations") => relations_arguments(&mut arguments),
-        Some("iam-policy") => iam_policy_arguments(&mut arguments),
-        Some("iam-reference") => iam_reference_arguments(&mut arguments),
-        Some("availability") => availability_arguments(&mut arguments),
-        Some("coverage") => coverage_arguments(&mut arguments),
+    let mut arguments_iter = arguments.iter();
+    match arguments_iter.next().map(String::as_str) {
+        Some("parent-candidates") => parent_arguments(&mut arguments_iter),
+        Some("package") => package_arguments(&mut arguments_iter),
+        Some("manifest") => manifest_arguments(&mut arguments_iter),
+        Some("models") => models_arguments(&mut arguments_iter),
+        Some("classes") => classes_arguments(&mut arguments_iter),
+        Some("plans") => plans_arguments(&mut arguments_iter),
+        Some("overlay") => cli_overlay::overlay(&mut arguments_iter),
+        Some("overlays") => cli_overlay::overlays(&mut arguments_iter),
+        Some("kinds") => cli_kinds::kinds(&mut arguments_iter),
+        Some("relations") => relations_arguments(&mut arguments_iter),
+        Some("iam-policy") => iam_policy_arguments(&mut arguments_iter),
+        Some("iam-reference") => iam_reference_arguments(&mut arguments_iter),
+        Some("availability") => availability_arguments(&mut arguments_iter),
+        Some("coverage") => coverage_arguments(&mut arguments_iter),
         _ => Err(USAGE.into()),
     }
 }
@@ -64,9 +64,9 @@ fn iam_policy_arguments(
             other => return Err(format!("unexpected {other}; {USAGE}").into()),
         }
     }
-    let partition = partition.ok_or("--partition is required")?;
-    let account = account.ok_or("--account is required")?;
-    iam_policy::run_scoped(&root, mode, partition, &account)?;
+    let resolved_partition = partition.ok_or("--partition is required")?;
+    let resolved_account = account.ok_or("--account is required")?;
+    iam_policy::run_scoped(&root, mode, resolved_partition, &resolved_account)?;
     Ok(())
 }
 
@@ -124,8 +124,9 @@ fn package_arguments(
             other => return Err(format!("unexpected {other}; {USAGE}").into()),
         }
     }
-    let destination = destination.ok_or_else(|| format!("--destination is required; {USAGE}"))?;
-    package::run(&root, &destination)
+    let resolved_destination =
+        destination.ok_or_else(|| format!("--destination is required; {USAGE}"))?;
+    package::run(&root, &resolved_destination)
 }
 
 fn manifest_arguments(

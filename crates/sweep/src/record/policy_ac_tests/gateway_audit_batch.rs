@@ -46,7 +46,7 @@ fn text(value: &Record, fields: &catalog_tool::smithy::Registry, key: &str) -> T
         value.root(),
         &[fields.id(key).ok_or("modeled request member absent")?],
     )? {
-        Some(ValueRef::Text(value)) => Ok(value.to_owned()),
+        Some(ValueRef::Text(text_value)) => Ok(text_value.to_owned()),
         _ => Err(format!("required request text absent: {key}").into()),
     }
 }

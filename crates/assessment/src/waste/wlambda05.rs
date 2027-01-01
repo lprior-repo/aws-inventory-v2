@@ -242,24 +242,24 @@ fn first_tier_duration_rate(
 fn parse_tier_bounds(begin: &str, end: &str) -> Result<(i128, Option<i128>), LambdaPriceError> {
     use crate::prices::p01::DecimalScaled;
 
-    let begin = DecimalScaled::parse(begin)
+    let parsed_begin = DecimalScaled::parse(begin)
         .map_err(|_| LambdaPriceError::InvalidRate)?
         .scaled_units();
-    if begin < 0 {
+    if parsed_begin < 0 {
         return Err(LambdaPriceError::InvalidRate);
     }
-    let end = if end == "Inf" {
+    let inner_end = if end == "Inf" {
         None
     } else {
-        let end = DecimalScaled::parse(end)
+        let parsed_end = DecimalScaled::parse(end)
             .map_err(|_| LambdaPriceError::InvalidRate)?
             .scaled_units();
-        if end <= begin {
+        if parsed_end <= parsed_begin {
             return Err(LambdaPriceError::InvalidRate);
         }
-        Some(end)
+        Some(parsed_end)
     };
-    Ok((begin, end))
+    Ok((parsed_begin, inner_end))
 }
 
 #[cfg(not(inventory_verus))]
@@ -272,7 +272,7 @@ fn tier_point(begin: i128, end: Option<i128>) -> Result<u64, LambdaPriceError> {
     let point_scaled = i128::from(point)
         .checked_mul(DURATION_TIER_SCALE)
         .ok_or(LambdaPriceError::InvalidRate)?;
-    if point_scaled < begin || end.is_some_and(|end| point_scaled >= end) {
+    if point_scaled < begin || end.is_some_and(|item_end| point_scaled >= item_end) {
         return Err(LambdaPriceError::InvalidRate);
     }
     Ok(point)
@@ -747,15 +747,15 @@ fn classify_arch_with_price_result(
                                     Err(LambdaPriceError::InvalidRate) => {
                                         Classification::NotAssessed(NotAssessedReason::InvalidRate)
                                     }
-                                    Ok(rates) => {
-                                        if !rates_valid_exec(rates) {
+                                    Ok(resolved_rates) => {
+                                        if !rates_valid_exec(resolved_rates) {
                                             Classification::NotAssessed(
                                                 NotAssessedReason::InvalidRate,
                                             )
                                         } else {
                                             match (
-                                                rates.x86_rate_per_gb_second,
-                                                rates.arm_rate_per_gb_second,
+                                                resolved_rates.x86_rate_per_gb_second,
+                                                resolved_rates.arm_rate_per_gb_second,
                                             ) {
                                                 (None, _) | (Some(_), None) => {
                                                     Classification::NotAssessed(
@@ -912,9 +912,9 @@ mod tests {
         production_reference: Option<bool>,
         event_mapping: Option<bool>,
     ) -> FunctionEvidence {
-        let alias_name = name.map(|name| {
+        let alias_name = name.map(|inner_name| {
             let mut bytes = [0; 128];
-            bytes[..name.len()].copy_from_slice(name.as_bytes());
+            bytes[..inner_name.len()].copy_from_slice(inner_name.as_bytes());
             bytes
         });
         FunctionEvidence {

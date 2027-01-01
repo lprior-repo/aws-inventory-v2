@@ -51,9 +51,9 @@ pub(super) fn collect_first_valid<'a, I, R, K: Ord + std::hash::Hash>(
 
 pub(crate) fn hash_option_i128(hasher: &mut blake3::Hasher, value: Option<i128>) {
     match value {
-        Some(value) => {
+        Some(present_value) => {
             hasher.update(&[1]);
-            hasher.update(&value.to_le_bytes());
+            hasher.update(&present_value.to_le_bytes());
         }
         None => {
             hasher.update(&[0]);
@@ -85,9 +85,9 @@ pub(super) fn unique_current_finding<'data>(
     matches: impl Fn(&SectionView<'data>, &FindingView<'data>) -> bool,
 ) -> Option<FindingView<'data>> {
     let mut candidates = view.sections().iter().flat_map(|section| {
-        let matches = &matches;
+        let matches_ref = &matches;
         section.findings().iter().copied().filter(move |finding| {
-            matches(section, finding)
+            matches_ref(section, finding)
                 && source_link_matches(section, finding, source)
                 && !is_historical(view, finding)
         })
@@ -501,7 +501,7 @@ pub(crate) fn publish_checked<R: Clone>(
         .iter()
         .filter_map(&priced)
         .try_fold(0_i128, i128::checked_add);
-    let Some(total) = total else {
+    let Some(present_total) = total else {
         for item in items {
             if priced(item).is_some() {
                 mark_overflow(item);
@@ -514,7 +514,7 @@ pub(crate) fn publish_checked<R: Clone>(
         .filter(|item| priced(item).is_some())
         .cloned()
         .collect();
-    (total, publication)
+    (present_total, publication)
 }
 
 pub(crate) struct ValidatedSavings<'data, 'view> {
@@ -547,9 +547,9 @@ where
         return Err(SavingsInputError::InvalidAmount);
     }
     match amount {
-        Some(amount) => Ok(Some(ValidatedSavings {
+        Some(present_amount) => Ok(Some(ValidatedSavings {
             finding: expected_finding,
-            amount,
+            amount: present_amount,
         })),
         None => Ok(None),
     }

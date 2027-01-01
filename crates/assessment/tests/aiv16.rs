@@ -1329,18 +1329,21 @@ fn assert_path_report_replaces_success_with_no_path() -> Result<(), Box<dyn std:
     assert_eq!(edge.evidence_keys(), &evidence);
 
     publication.replace(&disconnected, selected, PathLimits::DEFAULT)?;
-    let report = publication
+    let next_report = publication
         .get()
         .ok_or("no-path report was not published")?;
-    assert!(matches!(report.result(), PathSearch::NoKnownPath { .. }));
-    assert!(report.paths().is_empty());
-    assert!(report.unresolved().is_empty());
-    assert!(report.is_complete());
+    assert!(matches!(
+        next_report.result(),
+        PathSearch::NoKnownPath { .. }
+    ));
+    assert!(next_report.paths().is_empty());
+    assert!(next_report.unresolved().is_empty());
+    assert!(next_report.is_complete());
     publication.replace(&accepted, selected, PathLimits::DEFAULT)?;
     assert!(
         publication
             .get()
-            .is_some_and(|report| report.has_known_path())
+            .is_some_and(|item_report| item_report.has_known_path())
     );
     Ok(())
 }

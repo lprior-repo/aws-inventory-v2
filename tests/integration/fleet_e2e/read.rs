@@ -345,13 +345,13 @@ async fn verify_query_file(session: &Session) -> Result<()> {
             ),
         "TOML query did not isolate the six global buckets"
     );
-    let (success, bytes) = command(
+    let (next_success, next_bytes) = command(
         database,
         &["page", "--query-file", name, "--account", FIRST],
     )
     .await?;
     ensure!(
-        !success && bytes.is_empty(),
+        !next_success && next_bytes.is_empty(),
         "mixed query sources published a page"
     );
     query.push(b'x');
@@ -363,9 +363,9 @@ async fn verify_query_file(session: &Session) -> Result<()> {
         br#"{"region":"global"}"#,
     ] {
         tokio::fs::write(&path, invalid).await?;
-        let (success, bytes) = command(database, &args).await?;
+        let (resolved_success, resolved_bytes) = command(database, &args).await?;
         ensure!(
-            !success && bytes.is_empty(),
+            !resolved_success && resolved_bytes.is_empty(),
             "invalid query published a page"
         );
     }
@@ -395,7 +395,7 @@ pub(super) async fn command(database: &str, args: &[&str]) -> Result<(bool, Vec<
     })
     .await;
     match result {
-        Ok(Ok((status, stdout, _))) => Ok((status.success(), stdout)),
+        Ok(Ok((status, matched_stdout, _))) => Ok((status.success(), matched_stdout)),
         other => {
             child.kill().await.context("reaping reader CLI")?;
             match other {

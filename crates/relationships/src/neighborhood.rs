@@ -137,8 +137,8 @@ mod tests {
         assert!(View::All.center(&model).is_none());
         let center = View::Automatic.center(&model);
         assert_eq!(center.map(|node| node.kind.as_str()), Some(IAM_ROLE));
-        if let Some(center) = center {
-            let view = Neighborhood::of(&model, center);
+        if let Some(present_center) = center {
+            let view = Neighborhood::of(&model, present_center);
             assert_eq!(
                 view.neighbors
                     .iter()

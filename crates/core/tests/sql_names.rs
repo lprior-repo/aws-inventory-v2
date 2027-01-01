@@ -89,12 +89,15 @@ fn given_deep_large_field_paths_when_projected_then_names_fit_and_remain_distinc
     let first = vec![FieldId::new(u32::MAX)?; 8];
     let mut second = first.clone();
     *second.last_mut().ok_or("field absent")? = FieldId::new(4_294_967_294)?;
-    let first = Column::new(first, ScalarType::Text)?;
-    let second = Column::new(second, ScalarType::Text)?;
-    assert_eq!(first.name().len(), MAX_SQL_NAME_BYTES);
-    assert_eq!(first.name().get(..54), second.name().get(..54));
-    assert_ne!(first.name(), second.name());
-    SqlName::parse(first.name())?;
-    SqlName::parse(second.name())?;
+    let resolved_first = Column::new(first, ScalarType::Text)?;
+    let resolved_second = Column::new(second, ScalarType::Text)?;
+    assert_eq!(resolved_first.name().len(), MAX_SQL_NAME_BYTES);
+    assert_eq!(
+        resolved_first.name().get(..54),
+        resolved_second.name().get(..54)
+    );
+    assert_ne!(resolved_first.name(), resolved_second.name());
+    SqlName::parse(resolved_first.name())?;
+    SqlName::parse(resolved_second.name())?;
     Ok(())
 }

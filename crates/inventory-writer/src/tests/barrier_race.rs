@@ -112,17 +112,17 @@ async fn an_account_barrier_wait_settles_promptly_when_settle_races_its_sample()
             settler_barrier.settle();
         });
         let (trial_result, settler_join) = tokio::join!(waiter, settler);
-        let trial_result = trial_result.map_err(|error| error.to_string())?;
+        let owned_trial_result = trial_result.map_err(|error| error.to_string())?;
         settler_join.map_err(|error| error.to_string())?;
         check!(
-            trial_result.outcome.is_ok(),
+            owned_trial_result.outcome.is_ok(),
             "trial {trial} lost the settle wake: {:?}",
-            trial_result.outcome
+            owned_trial_result.outcome
         );
         check!(
-            trial_result.elapsed < PROMPT,
+            owned_trial_result.elapsed < PROMPT,
             "trial {trial} burned {:?} of its {:?} deadline",
-            trial_result.elapsed,
+            owned_trial_result.elapsed,
             DEADLINE
         );
     }

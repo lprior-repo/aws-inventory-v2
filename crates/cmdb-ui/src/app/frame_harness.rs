@@ -23,22 +23,22 @@ impl App {
             self.explore_select(cx, id);
             return;
         }
-        if let Some(row) = row {
+        if let Some(present_row) = row {
             let previous = self
                 .table(cx)
                 .borrow::<crate::table::ResourceTable>()
                 .and_then(|table| table.selected_row())
-                .filter(|old| old.key != row.key);
+                .filter(|old| old.key != present_row.key);
             let accepted = if self.topology_graph().is_some() {
-                self.request_graph_selection(cx, row)
+                self.request_graph_selection(cx, present_row)
             } else {
-                self.request_selection(cx, row)
+                self.request_selection(cx, present_row)
             };
-            if accepted && let Some(previous) = previous {
+            if accepted && let Some(present_previous) = previous {
                 if self.map_history.len() == 32 {
                     self.map_history.pop_front();
                 }
-                self.map_history.push_back(previous);
+                self.map_history.push_back(present_previous);
                 self.sync_view(cx);
             }
         }
@@ -49,10 +49,10 @@ impl App {
             .worker_config
             .as_ref()
             .map_or_else(crate::cli::startup_config, Clone::clone);
-        let Some(config) = config.frame_harness else {
+        let Some(present_config) = config.frame_harness else {
             return;
         };
-        match FrameHarness::new(cx, config) {
+        match FrameHarness::new(cx, present_config) {
             Ok(harness) => {
                 self.frame_harness = Some(harness);
                 self.set_view_mode(cx, super::ViewMode::Graph);

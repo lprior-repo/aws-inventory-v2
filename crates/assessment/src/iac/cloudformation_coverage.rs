@@ -72,13 +72,19 @@ fn classify_stack_list_summary(
     pages: u32,
     records: u32,
 ) -> StackCoverage<'_> {
-    let pagination = match pagination {
+    let inner_pagination = match pagination {
         PaginationOutcome::Unknown => PAGINATION_UNKNOWN,
         PaginationOutcome::Exhausted => PAGINATION_EXHAUSTED,
         PaginationOutcome::Truncated => PAGINATION_TRUNCATED,
     };
     let regions_match = valid_capture_region(region);
-    let decision = decision::decide(REQUEST_SUCCEEDED, pagination, pages, records, regions_match);
+    let decision = decision::decide(
+        REQUEST_SUCCEEDED,
+        inner_pagination,
+        pages,
+        records,
+        regions_match,
+    );
     coverage_for_decision(region, decision)
 }
 
@@ -93,12 +99,12 @@ fn decide_evidence(region: &Region, evidence: StackListEvidence<'_>) -> decision
             pages,
             stacks,
         } => {
-            let pagination = match pagination {
+            let inner_pagination = match pagination {
                 PaginationOutcome::Unknown => PAGINATION_UNKNOWN,
                 PaginationOutcome::Exhausted => PAGINATION_EXHAUSTED,
                 PaginationOutcome::Truncated => PAGINATION_TRUNCATED,
             };
-            (REQUEST_SUCCEEDED, pagination, pages, stacks)
+            (REQUEST_SUCCEEDED, inner_pagination, pages, stacks)
         }
     };
     let stack_count = u32::try_from(stacks.len()).unwrap_or(u32::MAX);

@@ -100,9 +100,9 @@ fn unexpected_container_targets_and_scalar_members_are_rejected() -> TestResult 
     let bytes = with_shape(CatalogKey::Element, Value::Int(-3))?;
     assert!(matches!(exercise(&bytes), Err(CatalogError::Reference)));
 
-    let bytes = with_shape(CatalogKey::Kind, Value::Int(2))?;
+    let resolved_bytes = with_shape(CatalogKey::Kind, Value::Int(2))?;
     assert!(matches!(
-        exercise(&bytes),
+        exercise(&resolved_bytes),
         Err(CatalogError::Field(CatalogKey::Members))
     ));
     Ok(())

@@ -151,9 +151,9 @@ fn hash_scope(hash: &mut Sha256, scope: &[u8], state: &ScopeState) {
 }
 
 fn timestamp(hash: &mut Sha256, value: Option<i64>) {
-    if let Some(value) = value {
+    if let Some(present_value) = value {
         hash.update([1]);
-        hash.update(value.to_le_bytes());
+        hash.update(present_value.to_le_bytes());
     } else {
         hash.update([0]);
     }
@@ -293,39 +293,39 @@ mod tests {
         let [live, settled] = checkpoints()?;
         restore([settled, live])?;
 
-        let [mut live, settled] = checkpoints()?;
-        live.history = vec![[2; 32]];
+        let [mut resolved_live, resolved_settled] = checkpoints()?;
+        resolved_live.history = vec![[2; 32]];
         assert!(matches!(
-            restore([live, settled]),
+            restore([resolved_live, resolved_settled]),
             Err(SweepError::CheckpointMismatch)
         ));
 
-        let [mut live, settled] = checkpoints()?;
-        live.claimed_at_ms = Some(101);
+        let [mut resolved_live, resolved_settled] = checkpoints()?;
+        resolved_live.claimed_at_ms = Some(101);
         assert!(matches!(
-            restore([live, settled]),
+            restore([resolved_live, resolved_settled]),
             Err(SweepError::CheckpointMismatch)
         ));
 
-        let [live, mut settled] = checkpoints()?;
-        settled.outcome = Some(Outcome::Complete);
+        let [resolved_live, mut resolved_settled] = checkpoints()?;
+        resolved_settled.outcome = Some(Outcome::Complete);
         assert!(matches!(
-            restore([live, settled]),
+            restore([resolved_live, resolved_settled]),
             Err(SweepError::CheckpointMismatch)
         ));
 
-        let [live, mut settled] = checkpoints()?;
-        settled.prefix_complete = true;
-        settled.token = Some(Vec::new());
+        let [resolved_live, mut resolved_settled] = checkpoints()?;
+        resolved_settled.prefix_complete = true;
+        resolved_settled.token = Some(Vec::new());
         assert!(matches!(
-            restore([live, settled]),
+            restore([resolved_live, resolved_settled]),
             Err(SweepError::InvalidCheckpoint)
         ));
 
-        let [live, mut settled] = checkpoints()?;
-        settled.token = Some(Vec::new());
+        let [resolved_live, mut resolved_settled] = checkpoints()?;
+        resolved_settled.token = Some(Vec::new());
         assert!(matches!(
-            restore([live, settled]),
+            restore([resolved_live, resolved_settled]),
             Err(SweepError::CheckpointMismatch)
         ));
         Ok(())

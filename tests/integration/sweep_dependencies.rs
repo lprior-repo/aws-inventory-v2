@@ -70,8 +70,8 @@ fn normal_tree(package: &str, feature: Option<&str>) -> Result<String> {
         "--format",
         "{p}",
     ];
-    if let Some(feature) = feature {
-        arguments.extend(["--no-default-features", "--features", feature]);
+    if let Some(present_feature) = feature {
+        arguments.extend(["--no-default-features", "--features", present_feature]);
     }
     let bytes = cargo_output(&arguments)?;
     String::from_utf8(bytes).context("cargo tree is not UTF-8")
@@ -90,7 +90,7 @@ fn normal_sdk_dependencies(package: &str, feature: Option<&str>) -> Result<BTree
         names.iter().all(|name| metadata
             .packages
             .iter()
-            .any(|package| &package.name == name)),
+            .any(|item_package| &item_package.name == name)),
         "normal dependency missing from cargo metadata"
     );
     Ok(names)

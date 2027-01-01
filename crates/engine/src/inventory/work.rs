@@ -63,7 +63,7 @@ impl WorkSpec {
         {
             return Err(StoreError::Invalid("work token or bindings exceed bounds"));
         }
-        let bindings = if bindings.is_empty() {
+        let inner_bindings = if bindings.is_empty() {
             use inventory_core::record::{Record as CoreRecord, Value as CoreValue};
             let empty = CoreRecord::encode(&CoreValue::Map(std::collections::BTreeMap::new()))?;
             empty.into_bytes()
@@ -74,7 +74,7 @@ impl WorkSpec {
             sweep,
             scope,
             token,
-            bindings,
+            bindings: inner_bindings,
             context: bytes::Bytes::new(),
             scope_member: None,
             region_unavailable: false,

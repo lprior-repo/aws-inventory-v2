@@ -115,7 +115,7 @@ fn build_suggestion(
     target: ValidatedTarget<'_>,
     native_id: &str,
 ) -> Result<ImportSuggestion, ImportSuggestionError> {
-    let (target, command) = match target {
+    let (inner_target, command) = match target {
         ValidatedTarget::Identifier(value) => (copy_string(value)?, None),
         ValidatedTarget::Terraform { program, address } => {
             let command = ImportCommand::new(program, &["import", address, native_id])?;
@@ -132,7 +132,7 @@ fn build_suggestion(
     };
     Ok(ImportSuggestion {
         format,
-        target,
+        target: inner_target,
         native_id: copy_string(native_id)?,
         command,
     })

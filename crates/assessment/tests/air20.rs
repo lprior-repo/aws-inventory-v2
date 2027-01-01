@@ -152,11 +152,11 @@ fn consumer_publishes_bounded_report_then_rejects_traversal_without_file_changes
     );
     let mut different = ViewBuilder::new();
     assert!(add_recovered_section(&mut different));
-    let different = different.finish();
+    let inner_different = different.finish();
     let recovered = write_view_summary(
         destination.path(),
         "quarterly/executive.json",
-        &different,
+        &inner_different,
         OutputLimits::new(1024, 1),
     );
     let recovered_receipt = recovered
@@ -164,8 +164,8 @@ fn consumer_publishes_bounded_report_then_rejects_traversal_without_file_changes
         .map_err(|error| io::Error::other(error.to_string()))?;
     assert_eq!(recovered_receipt.file_name(), "executive.json");
     assert_ne!(recovered_receipt.file_identity(), receipt.file_identity());
-    let recovered = fs::read(&output)?;
-    assert_ne!(recovered, good);
+    let resolved_recovered = fs::read(&output)?;
+    assert_ne!(resolved_recovered, good);
     assert_eq!(
         fs::read_dir(destination.path().join("quarterly"))?.count(),
         1
@@ -293,14 +293,14 @@ fn approved_parent_handle_rejects_path_replacement_without_stale_success() -> io
     assert!(matches!(approved_again, Err(PathError::SymlinkComponent)));
     let mut recovered = ViewBuilder::new();
     assert!(add_recovered_section(&mut recovered));
-    let recovered = recovered.finish();
-    let published = write_view_summary(
+    let inner_recovered = recovered.finish();
+    let next_published = write_view_summary(
         destination.path().join("moved"),
         "executive.json",
-        &recovered,
+        &inner_recovered,
         OutputLimits::new(1024, 1),
     );
-    let receipt = published
+    let receipt = next_published
         .as_ref()
         .map_err(|error| io::Error::other(error.to_string()))?;
     assert_eq!(receipt.file_name(), "executive.json");
@@ -452,14 +452,17 @@ fn output_limit_rejection_preserves_last_good_publication_and_recovery_succeeds(
     let mut recovered = ViewBuilder::new();
     assert!(add_recovered_section(&mut recovered));
     let recovered_view = recovered.finish();
-    let prepared = prepare_view_summary(&recovered_view, OutputLimits::new(1024, 1))
+    let next_prepared = prepare_view_summary(&recovered_view, OutputLimits::new(1024, 1))
         .map_err(|_| io::Error::other("bounded recovery summary rejected"))?;
-    let recovered_bytes = prepared.file(0).ok_or(io::ErrorKind::InvalidData)?.to_vec();
+    let recovered_bytes = next_prepared
+        .file(0)
+        .ok_or(io::ErrorKind::InvalidData)?
+        .to_vec();
     assert_ne!(recovered_bytes, first);
     let published = publish_report(
         destination.path(),
         "summary.json",
-        prepared,
+        next_prepared,
         OutputLimits::new(1024, 1),
     );
     let recovered_receipt = published

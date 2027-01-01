@@ -410,11 +410,11 @@ mod tests {
         assert!(impact.poll());
         assert!(impact.status().contains("stopped before returning"));
 
-        let send = pending(&mut impact);
+        let next_send = pending(&mut impact);
         impact.clear();
         assert!(!impact.active());
         assert!(!impact.available());
-        drop(send);
+        drop(next_send);
         assert!(impact.poll());
         assert!(impact.available());
         assert!(impact.report.is_none());

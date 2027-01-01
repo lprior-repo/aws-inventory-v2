@@ -131,13 +131,13 @@ pub(super) fn expected() -> (BTreeSet<Resource>, BTreeSet<Edge>) {
             let owner = key("us-east-1", kind, &composite(&[organization, entity]));
             resources.insert(owner.clone());
             edges.insert((owner.clone(), "IN_ORGANIZATION".to_owned(), org.clone()));
-            for (operation, _, selected, kind) in CHILDREN {
+            for (operation, _, selected, current_kind) in CHILDREN {
                 if !allowed(operation, entity) {
                     continue;
                 }
                 let child = key(
                     "us-east-1",
-                    kind,
+                    current_kind,
                     &composite(&[organization, entity, selected]),
                 );
                 resources.insert(child.clone());

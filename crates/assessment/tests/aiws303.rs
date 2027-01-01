@@ -618,18 +618,24 @@ fn cold_standard_missing_lookback_scope_and_rate_stay_unpriced_after_valid_obser
         first_log_finding(&log)?.envelope().observed_at_ms(),
         1_735_689_600_000
     );
-    let finding = first_log_finding(&log)?;
-    ensure_eq!(finding.envelope().coverage_class(), CoverageClass::Partial);
+    let resolved_finding = first_log_finding(&log)?;
     ensure_eq!(
-        finding.envelope().reason_code(),
+        resolved_finding.envelope().coverage_class(),
+        CoverageClass::Partial
+    );
+    ensure_eq!(
+        resolved_finding.envelope().reason_code(),
         ReasonCode::PartialCoverage
     );
-    ensure_eq!(finding.envelope().observed_at_ms(), 1_735_689_600_000);
-    let view = view_for(&finding, &key, source, SectionStatus::Partial)?;
-    let safe = safe_report(&view, true)?;
+    ensure_eq!(
+        resolved_finding.envelope().observed_at_ms(),
+        1_735_689_600_000
+    );
+    let resolved_view = view_for(&resolved_finding, &key, source, SectionStatus::Partial)?;
+    let resolved_safe = safe_report(&resolved_view, true)?;
     ensure_eq!(
         recommendation(
-            &view,
+            &resolved_view,
             rejected,
             Some("88.00"),
             "USD",
@@ -637,15 +643,18 @@ fn cold_standard_missing_lookback_scope_and_rate_stay_unpriced_after_valid_obser
         ),
         Err(ProjectionError::BasisMismatch)
     );
-    let row = recommendation(
-        &view,
+    let next_row = recommendation(
+        &resolved_view,
         recovered,
         Some("88.00"),
         "USD",
         BillingPeriod::Monthly,
     )?;
-    ensure!(row.amount().is_none());
-    ensure_eq!(encode_savings_csv(&view, &safe, &[row])?, valid_csv);
+    ensure!(next_row.amount().is_none());
+    ensure_eq!(
+        encode_savings_csv(&resolved_view, &resolved_safe, &[next_row])?,
+        valid_csv
+    );
     Ok(())
 }
 

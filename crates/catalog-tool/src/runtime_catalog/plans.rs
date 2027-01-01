@@ -129,7 +129,7 @@ fn endpoint_value(
     else {
         return Err(RuntimeCatalogCompileError::path("endpoint derivation"));
     };
-    let class = match class {
+    let inner_class = match class {
         ServiceClass::Global => 0,
         ServiceClass::Regional => 1,
     };
@@ -147,7 +147,7 @@ fn endpoint_value(
         (1, Value::Text(url.clone())),
         (2, Value::Text(signing_region.clone())),
         (3, Value::Text(signing_name.clone())),
-        (4, Value::Int(class)),
+        (4, Value::Int(inner_class)),
         (5, Value::Int(path_mode)),
         (7, Value::Int(0)),
         (8, Value::Int(payload_header_policy)),
@@ -283,9 +283,9 @@ mod endpoint_policy_tests {
                 }}
             })
         });
-        let cases: Vec<crate::endpoints::Case> = serde_json::from_value(json!(cases))?;
+        let resolved_cases: Vec<crate::endpoints::Case> = serde_json::from_value(json!(cases))?;
         let endpoint = parsed
-            .run_cases(&cases)?
+            .run_cases(&resolved_cases)?
             .verified_endpoint(Some(signing_name))
             .map_err(|error| format!("endpoint verification failed: {error:?}"))?;
         Ok(endpoint_value(&endpoint, "ListThings", routing)?)
@@ -295,8 +295,8 @@ mod endpoint_policy_tests {
         let Value::Map(fields) = value else {
             return None;
         };
-        let id = FieldId::new(id).ok()?;
-        fields.get(&Key::Field(id))
+        let resolved_id = FieldId::new(id).ok()?;
+        fields.get(&Key::Field(resolved_id))
     }
 
     type TestResult<T> = Result<T, Box<dyn std::error::Error>>;

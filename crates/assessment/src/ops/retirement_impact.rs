@@ -494,12 +494,12 @@ fn record_uncertainty<'data>(
     }) {
         return Ok(());
     }
-    if let Some(scope_endpoint) = scope_endpoint
+    if let Some(present_scope_endpoint) = scope_endpoint
         && let Some(existing) = uncertain.iter_mut().find(|row| {
             std::ptr::eq(row.relationship, relationship) && row.scope_endpoint.is_none()
         })
     {
-        existing.scope_endpoint = Some(scope_endpoint);
+        existing.scope_endpoint = Some(present_scope_endpoint);
         return Ok(());
     }
     push_bounded(

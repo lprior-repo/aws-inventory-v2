@@ -45,11 +45,11 @@ fn check_safety(
         .exclude_response_members
         .iter()
         .filter_map(|path| {
-            let path = path.as_str();
-            match path_walk(model, root, path) {
-                Ok(()) => Some(path),
+            let inner_path = path.as_str();
+            match path_walk(model, root, inner_path) {
+                Ok(()) => Some(inner_path),
                 Err(reason) => {
-                    report_site_error(service, operation, path, reason, violations);
+                    report_site_error(service, operation, inner_path, reason, violations);
                     None
                 }
             }

@@ -66,11 +66,11 @@ fn associated_property<'configuration, 'expected, 'identity>(
         expected.revision,
         source,
         |association| match association {
-            DeclarationAssociation::SourceLinked(source) => {
-                assert_eq!(source.source(), expected);
-                assert_eq!(source.kind(), SourceKind::CloudFormation);
+            DeclarationAssociation::SourceLinked(source_linked_source) => {
+                assert_eq!(source_linked_source.source(), expected);
+                assert_eq!(source_linked_source.kind(), SourceKind::CloudFormation);
                 assert_eq!(
-                    source.declaration().resource_type.as_str(),
+                    source_linked_source.declaration().resource_type.as_str(),
                     configuration.resource_type()
                 );
                 linked = true;
@@ -108,10 +108,13 @@ fn associated_pulumi_property<'configuration, 'expected, 'identity>(
         expected.revision,
         source,
         |association| match association {
-            DeclarationAssociation::SourceLinked(source) => {
-                assert_eq!(source.source(), expected);
-                assert_eq!(source.kind(), SourceKind::Pulumi);
-                assert_eq!(source.declaration().resource_type(), "aws:s3/bucket:Bucket");
+            DeclarationAssociation::SourceLinked(source_linked_source) => {
+                assert_eq!(source_linked_source.source(), expected);
+                assert_eq!(source_linked_source.kind(), SourceKind::Pulumi);
+                assert_eq!(
+                    source_linked_source.declaration().resource_type(),
+                    "aws:s3/bucket:Bucket"
+                );
                 linked = true;
             }
             DeclarationAssociation::SourceUnknown { artifact_path, .. } => {
@@ -493,10 +496,10 @@ fn iac_i13_source_type_grammars_are_checked_at_the_public_boundaries()
         Err(PulumiError::InvalidUrn)
     );
     let recovered = parse_pulumi_export(pulumi_custom)?;
-    let Some(resource) = recovered.resources().first() else {
+    let Some(present_resource) = recovered.resources().first() else {
         return Err("Pulumi did not recover after rejecting the invalid type".into());
     };
-    assert_eq!(resource.resource_type(), "Custom::Foo.Bar");
+    assert_eq!(present_resource.resource_type(), "Custom::Foo.Bar");
 
     assert_eq!(
         parse_template(br#"{"Resources":{"Example":{"Type":"Custom::Foo.Bar"}}}"#),
@@ -572,7 +575,7 @@ fn iac_i13_preserves_nested_values_and_redacts_sensitive_payloads()
         String::from("Owner"),
         RawValue::sensitive(Box::new(RawValue::string(String::from("private-owner")))),
     );
-    let _previous = nested.insert(String::from("Public"), RawValue::boolean(true));
+    let _converted_previous = nested.insert(String::from("Public"), RawValue::boolean(true));
     let parsed = normalize_declared_property(
         "AWS::S3::Bucket",
         "Tags",
@@ -804,7 +807,7 @@ fn iac_i13_preserves_source_literals_and_rejects_classified_unresolved_values() 
             RawValue::string(String::from("s3:prefix")),
         )])),
     );
-    let _previous = condition.insert(
+    let _next_previous = condition.insert(
         String::from("Effect"),
         RawValue::string(String::from("Allow")),
     );
@@ -842,7 +845,8 @@ fn iac_i13_preserves_source_literals_and_rejects_classified_unresolved_values() 
 fn iac_i13_propagates_nested_unknowns_without_publishing_partial_values() {
     let mut object = BTreeMap::new();
     let _previous = object.insert(String::from("Known"), RawValue::boolean(true));
-    let _previous = object.insert(String::from("Unknown"), RawValue::unsupported_expression());
+    let _converted_previous =
+        object.insert(String::from("Unknown"), RawValue::unsupported_expression());
     let object_result = parse_declared_value(
         "AWS::S3::Bucket",
         "Tags",
@@ -872,7 +876,7 @@ fn iac_i13_retains_numbers_and_nested_nulls_and_preserves_string_whitespace() {
         String::from("Count"),
         RawValue::number(serde_json::Number::from(42)),
     );
-    let _previous = nested.insert(String::from("Optional"), RawValue::null());
+    let _converted_previous = nested.insert(String::from("Optional"), RawValue::null());
     assert_eq!(
         parse_declared_value(
             "AWS::S3::Bucket",
@@ -980,8 +984,9 @@ fn iac_i13_public_pulumi_preview_enforces_consecutive_wrapper_depth_and_recovers
     };
     let within_cutoff = (0..7).fold(serde_json::json!(true), |value, _| secret(value));
     let accepted = export(serde_json::json!({ "wrapped": within_cutoff }))?;
-    let accepted = preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&accepted))?;
-    let [preview] = accepted.as_ref() else {
+    let pulumi_accepted =
+        preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&accepted))?;
+    let [preview] = pulumi_accepted.as_ref() else {
         return Err("expected one Pulumi preview within the wrapper cutoff".into());
     };
     assert_eq!(
@@ -991,26 +996,26 @@ fn iac_i13_public_pulumi_preview_enforces_consecutive_wrapper_depth_and_recovers
 
     let beyond_cutoff = (0..8).fold(serde_json::json!(true), |value, _| secret(value));
     let over_limit = export(serde_json::json!({ "wrapped": beyond_cutoff }))?;
-    let over_limit =
+    let inner_over_limit =
         preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&over_limit))?;
-    let [preview] = over_limit.as_ref() else {
+    let [preview_ref] = inner_over_limit.as_ref() else {
         return Err("expected one Pulumi preview beyond the wrapper cutoff".into());
     };
     assert_eq!(
-        preview.configuration().property("wrapped"),
+        preview_ref.configuration().property("wrapped"),
         Ok(DeclaredPropertyValue::Unknown(
             &UnknownReason::NestingLimitExceeded
         ))
     );
 
     let recovered = export(serde_json::json!({ "recovered": true }))?;
-    let recovered =
+    let inner_recovered =
         preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&recovered))?;
-    let [preview] = recovered.as_ref() else {
+    let [preview_ref] = inner_recovered.as_ref() else {
         return Err("expected one recovered Pulumi preview".into());
     };
     assert_eq!(
-        preview.configuration().property("recovered"),
+        preview_ref.configuration().property("recovered"),
         Ok(DeclaredPropertyValue::Known(&DeclaredValue::Boolean(true)))
     );
     Ok(())
@@ -1022,7 +1027,7 @@ fn iac_i13_retains_nested_sensitive_null_and_suppresses_unknown_siblings() {
         String::from("NullSecret"),
         RawValue::sensitive(Box::new(RawValue::null())),
     );
-    let _previous = fields.insert(
+    let _next_previous = fields.insert(
         String::from("ValueSecret"),
         RawValue::sensitive(Box::new(RawValue::number(serde_json::Number::from(17)))),
     );

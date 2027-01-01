@@ -241,7 +241,7 @@ fn rejected(fields: Vec<(u32, Value)>) -> TestResult<String> {
     match encode(RuntimeProtocol::AwsQuery, fields) {
         Ok(body) => Err(format!("unexpected body {body}").into()),
         Err(error) => match error.downcast::<EncodeError>() {
-            Ok(error) => match *error {
+            Ok(resolved_error) => match *resolved_error {
                 EncodeError::Invalid(message) => Ok(message),
                 other => Err(Box::new(other)),
             },

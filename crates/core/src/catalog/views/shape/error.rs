@@ -75,9 +75,9 @@ fn optional_status<'a>(
         Some(ValueRef::Int(value)) => value,
         _ => return Err(CatalogError::Field(key)),
     };
-    let value = u16::try_from(value).map_err(|_| CatalogError::Field(key))?;
-    if (100..=599).contains(&value) {
-        Ok(Some(value))
+    let converted_value = u16::try_from(value).map_err(|_| CatalogError::Field(key))?;
+    if (100..=599).contains(&converted_value) {
+        Ok(Some(converted_value))
     } else {
         Err(CatalogError::Field(key))
     }

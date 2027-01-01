@@ -275,12 +275,18 @@ fn canonical_ids_flow_through_public_pack_without_pricing_schedule_capacity() {
             assert_eq!(assessment.item.as_ref().map(|item| item.economic_effect), Some(inventory_assessment::waste::wbalancing04::EconomicEffect::NoEconomicClaim(inventory_assessment::waste::wbalancing04::NoEconomicClaimReason::HygieneOnly)));
         }
         let pack = assess_pack(&[observation.clone(), observation]);
-        assert_eq!(pack.as_ref().map(|pack| pack.exact_duplicates), Ok(1));
-        assert_eq!(pack.as_ref().map(|pack| pack.items().count()), Ok(1));
+        assert_eq!(
+            pack.as_ref().map(|item_pack| item_pack.exact_duplicates),
+            Ok(1)
+        );
+        assert_eq!(
+            pack.as_ref().map(|item_pack| item_pack.items().count()),
+            Ok(1)
+        );
         assert_eq!(
             pack.as_ref()
                 .ok()
-                .and_then(|pack| pack.items().next())
+                .and_then(|item_pack| item_pack.items().next())
                 .map(|item| item.economic_effect),
             Some(
                 inventory_assessment::waste::wbalancing04::EconomicEffect::NoEconomicClaim(

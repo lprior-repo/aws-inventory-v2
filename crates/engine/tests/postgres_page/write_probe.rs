@@ -320,9 +320,9 @@ async fn churn(store: &PgStore, pool: &PgPool, count: u16) -> TestResult {
     let batch = leases
         .into_iter()
         .enumerate()
-        .map(|(i, lease)| {
+        .map(|(i, item_lease)| {
             let row = pages::observation(&format!("r-{i}"), [], Exclusions::none())?;
-            Ok(pages::page(lease, vec![row], 1, 4))
+            Ok(pages::page(item_lease, vec![row], 1, 4))
         })
         .collect::<TestResult<Vec<_>>>()?;
     let mut writer = pool.begin().await?;

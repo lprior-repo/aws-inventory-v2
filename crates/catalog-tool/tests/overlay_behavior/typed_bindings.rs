@@ -202,9 +202,9 @@ fn given_typed_identity_fields_when_shape_or_bounds_are_invalid_then_plan_is_rej
             None,
         ),
     ] {
-        let (field, policy_error) = field;
+        let (inner_field, policy_error) = field;
         let mut plan = complete()?;
-        plan.identity = Some(overlay::Identity::CorrelatedKey(vec![field]));
+        plan.identity = Some(overlay::Identity::CorrelatedKey(vec![inner_field]));
         match (
             checked(
                 &given,
@@ -290,8 +290,10 @@ fn given_scalar_presence_predicates_when_checked_then_numeric_and_boolean_presen
                     .iter()
                     .any(|error| error.operation() == "ListA" && error.key() == "identity")
             ),
-            (result, _) => {
-                return Err(format!("unexpected predicate result for {path}: {result:?}").into());
+            (matched_result, _) => {
+                return Err(
+                    format!("unexpected predicate result for {path}: {matched_result:?}").into(),
+                );
             }
         }
     }

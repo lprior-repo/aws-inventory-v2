@@ -29,13 +29,13 @@ async fn given_typed_suppression_targets_when_pages_and_field_order_change_then_
     scenario
         .assert_nodes("AWS::ApiOnly::IoTAuditSuppression", 3)
         .await?;
-    let lease = scenario.claim("ListAuditSuppressions").await?;
-    let request = scenario.request(plan, &lease)?;
+    let resolved_lease = scenario.claim("ListAuditSuppressions").await?;
+    let resolved_request = scenario.request(plan, &resolved_lease)?;
     let last = br#"{"suppressions":[{"checkName":"CHECK_A","resourceIdentifier":{"policyVersionIdentifier":{"policyVersionId":"1","policyName":"policy-a"}},"description":"changed","expirationDate":1234},{"checkName":"CHECK_A","resourceIdentifier":{"issuerCertificateIdentifier":{"issuerId":"same-id","issuerCertificateSerialNumber":"serial-a"}}}]}"#;
-    let wire = scenario
-        .apply(&catalog, plan, lease, &request, last)
+    let next_wire = scenario
+        .apply(&catalog, plan, resolved_lease, &resolved_request, last)
         .await?;
-    request_contains(&wire, "resume2")?;
+    request_contains(&next_wire, "resume2")?;
     let nodes = scenario
         .assert_nodes("AWS::ApiOnly::IoTAuditSuppression", 4)
         .await?;

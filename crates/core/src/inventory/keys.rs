@@ -122,7 +122,7 @@ impl ScopeKey {
 }
 
 fn check_parent(account: &AccountId, parent: Option<&ResourceKey>) -> Result<(), InventoryError> {
-    if parent.is_some_and(|parent| &parent.account != account) {
+    if parent.is_some_and(|item_parent| &item_parent.account != account) {
         return Err(InventoryError::ParentAccount);
     }
     Ok(())

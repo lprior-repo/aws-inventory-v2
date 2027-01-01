@@ -87,10 +87,13 @@ fn select_row(catalog: &RuntimeCatalog<'_>, lease: &WorkLease) -> TestResult<(Re
         assert_eq!(selected.as_bytes().as_ptr(), pointer);
     }
     let (_, mut borrowed) = record::item_views(&page.response.record, plan.items())?;
-    let chunk = select(&page, &mut borrowed, 17)?;
-    assert_eq!(chunk.raw_count, 1);
-    assert_eq!(chunk.ordinals.first(), Some(&17));
-    let view = chunk.items.first().ok_or("borrowed selection absent")?;
+    let resolved_chunk = select(&page, &mut borrowed, 17)?;
+    assert_eq!(resolved_chunk.raw_count, 1);
+    assert_eq!(resolved_chunk.ordinals.first(), Some(&17));
+    let view = resolved_chunk
+        .items
+        .first()
+        .ok_or("borrowed selection absent")?;
     assert_eq!(view.as_bytes(), selected.as_bytes());
     assert_eq!(
         page.response

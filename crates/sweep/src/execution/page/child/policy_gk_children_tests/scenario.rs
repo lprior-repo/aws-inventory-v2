@@ -26,11 +26,12 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             consumers,
         } = self;
         drop(store);
-        let store = crate::test_store::open_with_catalog(&database, catalog.raw_bytes()).await?;
+        let resolved_store =
+            crate::test_store::open_with_catalog(&database, catalog.raw_bytes()).await?;
         Ok(Self {
             catalog: scenario_catalog,
             database,
-            store,
+            store: resolved_store,
             sweep,
             account,
             home,

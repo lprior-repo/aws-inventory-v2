@@ -169,8 +169,8 @@ impl DagGraph {
         label: impl Into<String>,
         accent: Option<u32>,
     ) -> Option<usize> {
-        let id = id.into();
-        if let Some(&found) = self.index.get(id.as_str()) {
+        let inner_id = id.into();
+        if let Some(&found) = self.index.get(inner_id.as_str()) {
             return Some(found);
         }
         if self.nodes.len() >= MAX_NODES {
@@ -178,9 +178,9 @@ impl DagGraph {
             return None;
         }
         let index = self.nodes.len();
-        self.index.insert(id.clone(), index);
+        self.index.insert(inner_id.clone(), index);
         self.nodes.push(DagNode {
-            id,
+            id: inner_id,
             label: label.into(),
             kind,
             recently_changed: false,

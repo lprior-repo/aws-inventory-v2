@@ -317,19 +317,25 @@ fn canonical_catalog_kinds_reach_compute_projection_and_typed_attachment()
     assert_eq!(typed.relation(), "attached-to");
     assert_eq!(link.evidence_keys(), &["canonical-kind-proof"]);
 
-    let unresolved = presented
+    let next_unresolved = presented
         .links()
         .iter()
-        .find(|link| link.target().value() == "vol-canonical-missing")
+        .find(|item_link| item_link.target().value() == "vol-canonical-missing")
         .ok_or("canonical unresolved attachment missing")?;
-    assert_eq!(unresolved.resolution(), &ComputeLinkResolution::Unresolved);
-    assert_eq!(unresolved.evidence_keys(), &["canonical-unresolved-proof"]);
-    assert!(unresolved.typed_edge().is_none());
+    assert_eq!(
+        next_unresolved.resolution(),
+        &ComputeLinkResolution::Unresolved
+    );
+    assert_eq!(
+        next_unresolved.evidence_keys(),
+        &["canonical-unresolved-proof"]
+    );
+    assert!(next_unresolved.typed_edge().is_none());
 
     let unverified = presented
         .links()
         .iter()
-        .find(|link| link.target().value() == "vol-canonical-unverified")
+        .find(|item_link| item_link.target().value() == "vol-canonical-unverified")
         .ok_or("canonical observation without grant missing")?;
     assert_eq!(unverified.resolution(), &ComputeLinkResolution::Unverified);
     assert_eq!(unverified.evidence_keys(), &["canonical-unverified-proof"]);

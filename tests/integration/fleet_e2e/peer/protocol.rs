@@ -257,11 +257,11 @@ fn page_number(
         "s3" => query_field(uri.query(), "continuation-token"),
         _ => None,
     };
-    let Some(token) = token else {
+    let Some(present_token) = token else {
         return Ok(0);
     };
     let prefix = format!("next-{account}-{operation}-{region}-");
-    let page = token
+    let page = present_token
         .strip_prefix(&prefix)
         .context("pagination token belongs to another account, operation, or region")?
         .parse::<u16>()?;
@@ -352,15 +352,15 @@ fn ec2_page(request: &Request, scenario: &Scenario, phase: Option<Phase>) -> Res
     let start = u32::from(page)
         .checked_mul(u32::from(scenario.rows))
         .context("EC2 item offset overflow")?;
-    let phase = phase.filter(|_| request.account == crate::fleet_e2e::FIRST);
-    let omitted = phase.is_some_and(|phase| {
+    let inner_phase = phase.filter(|_| request.account == crate::fleet_e2e::FIRST);
+    let omitted = inner_phase.is_some_and(|inner_phase_2| {
         matches!(
-            phase,
+            inner_phase_2,
             Phase::ChangedMissing | Phase::DeniedMissing | Phase::SecondMiss | Phase::Blocked
         )
     });
-    let changed =
-        phase.is_some_and(|phase| !matches!(phase, Phase::InitialRetry | Phase::Unchanged));
+    let changed = inner_phase
+        .is_some_and(|item_phase| !matches!(item_phase, Phase::InitialRetry | Phase::Unchanged));
     let instances = (0..u32::from(scenario.rows))
         .map(|offset| {
             let item = start.checked_add(offset).context("EC2 item index overflow")?;

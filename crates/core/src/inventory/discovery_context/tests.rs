@@ -22,7 +22,7 @@ fn projection() -> Result<ContextProjectionPlan, RecordError> {
 fn legacy_tree_encode(context: &DiscoveryContext) -> TestResult<Vec<u8>> {
     let mut frames = [None; MAX_DISCOVERY_FRAMES];
     context.fill_ordered_frames(&mut frames);
-    let frames = frames
+    let inner_frames = frames
         .iter()
         .take(context.depth)
         .flatten()
@@ -64,7 +64,7 @@ fn legacy_tree_encode(context: &DiscoveryContext) -> TestResult<Vec<u8>> {
         .collect::<Result<Vec<_>, _>>()?;
     let root = Value::Map(BTreeMap::from([
         (Key::Field(FieldId::new(1)?), Value::Int(1)),
-        (Key::Field(FieldId::new(2)?), Value::List(frames)),
+        (Key::Field(FieldId::new(2)?), Value::List(inner_frames)),
     ]));
     Ok(Record::encode(&root)?.into_bytes())
 }
@@ -151,10 +151,10 @@ fn durable_restart_preserves_correlated_namespaces_and_all_ancestors() -> TestRe
         &record("response-user", "SECRET_USER_RESPONSE")?,
         &record("request-user", "SECRET_USER_REQUEST")?,
     )?;
-    let context = context.push(second)?;
-    let bytes = context.encode()?;
+    let resolved_context = context.push(second)?;
+    let bytes = resolved_context.encode()?;
     let reopened = DiscoveryContext::decode(&bytes)?;
-    assert_eq!(context, reopened);
+    assert_eq!(resolved_context, reopened);
     assert!(!bytes.windows(6).any(|window| window == b"SECRET"));
     let path = [FieldId::new(1)?];
     assert!(matches!(
@@ -299,9 +299,9 @@ fn nonallocating_wire_size_matches_canonical_encoding_across_header_boundaries()
             )?;
             let context = DiscoveryContext::empty();
             let predicted = context.pushed_encoded_len(&frame)?;
-            let context = context.push(frame)?;
-            assert_eq!(predicted, context.encode()?.len());
-            assert_eq!(predicted, context.encoded_len()?);
+            let resolved_context = context.push(frame)?;
+            assert_eq!(predicted, resolved_context.encode()?.len());
+            assert_eq!(predicted, resolved_context.encoded_len()?);
         }
     }
     let row = record("small", "")?;
@@ -406,10 +406,10 @@ fn given_bounded_stage_names_when_frames_encode_then_exact_sizes_hold_and_invali
         "a".repeat(64),
         "major_1-stage".to_owned(),
     ] {
-        let frame = frame.clone().with_branch(Some(&name))?;
+        let frame_copy = frame.clone().with_branch(Some(&name))?;
         let empty = DiscoveryContext::empty();
-        let predicted = empty.pushed_encoded_len(&frame)?;
-        let context = empty.push(frame)?;
+        let predicted = empty.pushed_encoded_len(&frame_copy)?;
+        let context = empty.push(frame_copy)?;
         assert_eq!(context.encode()?.len(), predicted);
         assert_eq!(context.encoded_len()?, predicted);
     }

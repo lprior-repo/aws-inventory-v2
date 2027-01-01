@@ -46,13 +46,13 @@ fn compile_fixture_with_registry(
     let service_dir = directory.path().join("models/example/service/2020-01-01");
     std::fs::create_dir_all(&service_dir)?;
     std::fs::write(service_dir.join("example.json"), model)?;
-    let registry = crate::smithy::Registry::parse(registry)?;
-    let bytes = crate::smithy::build_catalog(directory.path(), &registry, "fixture")?;
+    let parsed_registry = crate::smithy::Registry::parse(registry)?;
+    let bytes = crate::smithy::build_catalog(directory.path(), &parsed_registry, "fixture")?;
     let catalog = inventory_core::catalog::Catalog::borrow(&bytes)?;
     let services = crate::runtime_catalog::ServiceIndex::build(catalog)?;
     let service = catalog.service("example")?.ok_or("service")?;
     let operation = service.operations()?.next().ok_or("operation")??;
-    let pairs = pairs
+    let inner_pairs = pairs
         .iter()
         .map(|(input, output, optional)| {
             Ok(TokenPair {
@@ -72,7 +72,7 @@ fn compile_fixture_with_registry(
                 items: Some(ItemSelector::parse("Items")?),
                 identity: Some(Identity::Key(vec![MemberPath::new("Id")?])),
                 paginator: Some(Paginator::Tokens {
-                    pairs,
+                    pairs: inner_pairs,
                     truncated: Some(MemberPath::new("IsTruncated")?),
                 }),
                 ..OperationOverlay::default()
@@ -88,7 +88,7 @@ fn tokens(value: &Value) -> Result<Vec<Value>, Box<dyn std::error::Error>> {
     match record.root().get_field(FieldId::new(2)?)? {
         Some(ValueRef::List(values)) => values
             .iter()?
-            .map(|value| value?.to_value())
+            .map(|item_value| item_value?.to_value())
             .collect::<Result<_, _>>()
             .map_err(Into::into),
         _ => Err("missing compiled tokens".into()),
@@ -158,7 +158,7 @@ fn last_item_cursor_encodes_scalar_selection_and_truncation() -> TestResult {
     };
     assert_eq!(
         flag.iter()?
-            .map(|value| value?.to_value())
+            .map(|item_value| item_value?.to_value())
             .collect::<Result<Vec<_>, _>>()?,
         vec![Value::Int(i64::from(expected.value()))]
     );
@@ -211,8 +211,8 @@ fn last_item_cursor_rejects_nontext_elements_required_input_and_nonboolean_flag(
             "IsTruncated",
         ),
     ];
-    for (name, model, expected_path) in cases {
-        let error = compile_last_item_fixture(&model)
+    for (name, current_model, expected_path) in cases {
+        let error = compile_last_item_fixture(&current_model)
             .err()
             .ok_or_else(|| format!("accepted invalid cursor for {name}"))?;
         let compile_error = error

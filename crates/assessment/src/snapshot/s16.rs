@@ -73,18 +73,19 @@ impl<'a> FacetGrant<'a> {
         if !decision::within_limit(fields.len(), MAX_AUTHORIZED_PATHS) {
             return Err(MergeError::AuthorizedPaths);
         }
-        let mut fields = fields;
-        if fields
+        let mut inner_fields = fields;
+        if inner_fields
             .iter()
             .any(|path| path.is_empty() || !decision::within_limit(path.len(), MAX_DEPTH))
         {
             return Err(MergeError::FieldPath);
         }
-        let _ = path_bytes(&fields)?;
-        fields.sort_unstable();
-        fields.dedup();
+        let _ = path_bytes(&inner_fields)?;
+        inner_fields.sort_unstable();
+        inner_fields.dedup();
         if complete
-            && (fields.is_empty() || !exclusions_admitted(observation.hash_exclusions(), &fields))
+            && (inner_fields.is_empty()
+                || !exclusions_admitted(observation.hash_exclusions(), &inner_fields))
         {
             return Err(MergeError::Unauthorized);
         }
@@ -92,7 +93,7 @@ impl<'a> FacetGrant<'a> {
             observation,
             source_key: source_key.into(),
             authority,
-            fields: fields.into_boxed_slice(),
+            fields: inner_fields.into_boxed_slice(),
             complete,
         })
     }
@@ -356,8 +357,8 @@ pub fn merge_facets(facets: &[RecordFacet<'_>]) -> Result<MergedRecord, MergeErr
                 },
             );
         for source in &mut sources {
-            retain_unoverruled(&mut source.exclusions, facet, |facet, path| {
-                field_exclusion_overruled(facet, path)
+            retain_unoverruled(&mut source.exclusions, facet, |item_facet, path| {
+                field_exclusion_overruled(item_facet, path)
             })?;
             retain_unoverruled(
                 &mut source.map_key_exclusions,
@@ -426,14 +427,14 @@ pub fn merge_facets(facets: &[RecordFacet<'_>]) -> Result<MergedRecord, MergeErr
         excluded_fields.extend(source.exclusions.keys().cloned());
         excluded_map_keys.extend(source.map_key_exclusions.keys().cloned());
         if let (Some(source_name), Some(precedence)) = (&source.name, source.name_precedence) {
-            let key = source.provenance.source_key.as_ref();
-            if name.is_none_or(|(rank, previous, _)| (precedence, key) > (rank, previous)) {
-                name = Some((precedence, key, source_name));
+            let key_ref = source.provenance.source_key.as_ref();
+            if name.is_none_or(|(rank, previous, _)| (precedence, key_ref) > (rank, previous)) {
+                name = Some((precedence, key_ref, source_name));
             }
         }
         provenance.push(source.provenance.clone());
     }
-    let name = name.map(|(_, _, name)| Arc::clone(name));
+    let name_copy = name.map(|(_, _, name_copy_2)| Arc::clone(name_copy_2));
     excluded_map_keys.sort_unstable();
     excluded_map_keys.dedup();
     let exclusions = Exclusions::new(excluded_fields)?.with_map_keys(excluded_map_keys)?;
@@ -441,15 +442,19 @@ pub fn merge_facets(facets: &[RecordFacet<'_>]) -> Result<MergedRecord, MergeErr
     field_owners.extend(
         owners
             .into_iter()
-            .map(|(path, provenance)| FacetFieldOwner {
+            .map(|(path, item_provenance)| FacetFieldOwner {
                 path: path.into_boxed_slice(),
-                provenance,
+                provenance: item_provenance,
             }),
     );
     provenance.sort_unstable();
     provenance.dedup();
-    let observation =
-        Observation::new(key.clone(), record_from_fields(merged)?, &exclusions, name)?;
+    let observation = Observation::new(
+        key.clone(),
+        record_from_fields(merged)?,
+        &exclusions,
+        name_copy,
+    )?;
     Ok(MergedRecord {
         observation,
         provenance,
@@ -491,7 +496,7 @@ fn retain_unoverruled<K: Ord>(
             return true;
         }
         match overruled(facet, exclusion) {
-            Ok(overruled) => !overruled,
+            Ok(resolved_overruled) => !resolved_overruled,
             Err(cause) => {
                 error = Some(cause);
                 true
@@ -812,7 +817,7 @@ fn exclusions_equivalent(left: &Exclusions, right: &Exclusions) -> bool {
             .paths()
             .iter()
             .zip(right.paths())
-            .all(|(left, right)| left == right)
+            .all(|(item_left, item_right)| item_left == item_right)
         && left.map_keys() == right.map_keys()
 }
 
@@ -851,7 +856,7 @@ fn record_fields(record: &Record) -> Result<BTreeMap<Path, Value>, MergeError> {
                     .try_reserve(map.count()?)
                     .map_err(|_| MergeError::ValueLimit)?;
                 for entry in map.iter()? {
-                    let (key, value) = entry?;
+                    let (key, resolved_value) = entry?;
                     let mut child = Vec::new();
                     let child_capacity = path.len().checked_add(1).ok_or(MergeError::ValueLimit)?;
                     child
@@ -859,11 +864,11 @@ fn record_fields(record: &Record) -> Result<BTreeMap<Path, Value>, MergeError> {
                         .map_err(|_| MergeError::ValueLimit)?;
                     child.extend(path.iter().cloned());
                     child.push(key.to_key());
-                    pending.push((child, value));
+                    pending.push((child, resolved_value));
                 }
             }
-            value => {
-                fields.insert(path, value.to_value()?);
+            matched_value => {
+                fields.insert(path, matched_value.to_value()?);
             }
         }
     }
@@ -878,7 +883,7 @@ fn record_from_fields(fields: BTreeMap<Path, Value>) -> Result<Record, MergeErro
     });
     let mut nodes = BTreeMap::<Path, Value>::new();
     for (mut path, value) in entries {
-        let value = match nodes.remove(&path) {
+        let inner_value = match nodes.remove(&path) {
             Some(children) => children,
             None => value,
         };
@@ -888,7 +893,7 @@ fn record_from_fields(fields: BTreeMap<Path, Value>) -> Result<Record, MergeErro
             .or_insert_with(|| Value::Map(BTreeMap::new()))
         {
             Value::Map(parent) => {
-                parent.insert(key, value);
+                parent.insert(key, inner_value);
             }
             _ => return Err(MergeError::Unauthorized),
         }
@@ -912,12 +917,12 @@ fn add_input_bytes(
 
 fn path_bytes(fields: &[Path]) -> Result<usize, MergeError> {
     fields.iter().try_fold(0usize, |total, path| {
-        let bytes = path.iter().try_fold(0usize, |total, key| {
+        let bytes = path.iter().try_fold(0usize, |total_iter, key| {
             let bytes = match key {
                 Key::Field(_) => std::mem::size_of::<u32>(),
                 Key::Name(name) => name.len(),
             };
-            total
+            total_iter
                 .checked_add(bytes)
                 .filter(|sum| decision::within_limit(*sum, MAX_MERGE_INPUT_BYTES))
                 .ok_or(MergeError::AuthorizedPaths)
@@ -1063,7 +1068,7 @@ fn compare_grant_to_field_exclusion(grant: &[Key], observed: &[FieldId]) -> Orde
     let length = grant.len().min(observed.len());
     for index in 0..length {
         let ordering = match (grant.get(index), observed.get(index)) {
-            (Some(Key::Field(field)), Some(observed)) => field.cmp(observed),
+            (Some(Key::Field(field)), Some(present_observed)) => field.cmp(present_observed),
             (Some(Key::Name(_)), Some(_)) => Ordering::Greater,
             _ => Ordering::Equal,
         };
@@ -1148,9 +1153,9 @@ fn value_admitted<'a>(
                 return Ok(path_is_admitted(path, fields));
             }
             for entry in map.iter()? {
-                let (key, value) = entry?;
+                let (key, resolved_value) = entry?;
                 path.push(key);
-                let admitted = value_admitted(value, path, fields);
+                let admitted = value_admitted(resolved_value, path, fields);
                 let _ = path.pop();
                 if !admitted? {
                     return Ok(false);

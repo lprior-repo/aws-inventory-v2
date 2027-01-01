@@ -174,10 +174,13 @@ async fn check_detail_records(pool: &PgPool, workload: &Workload) -> BenchResult
     )
     .fetch_one(pool)
     .await?;
-    let table = SqlName::parse(&table)?;
+    let parsed_table = SqlName::parse(&table)?;
     let detail_count = count(
         pool,
-        &format!("SELECT COUNT(*) FROM inventory.\"{}\"", table.as_str()),
+        &format!(
+            "SELECT COUNT(*) FROM inventory.\"{}\"",
+            parsed_table.as_str()
+        ),
     )
     .await?;
     if detail_count != u64::try_from(workload.resources()?)? {
@@ -185,7 +188,7 @@ async fn check_detail_records(pool: &PgPool, workload: &Workload) -> BenchResult
     }
     let statement = format!(
         "SELECT r.name,d.record,r.content_hash,d.content_hash,d.first_seen,d.last_changed FROM inventory.\"{}\" d JOIN inventory.resources r ON r.account=d.account AND r.region=d.region AND r.id=d.id AND r.kind='AWS::DynamoDB::Table'",
-        table.as_str()
+        parsed_table.as_str()
     );
     let checked = sqlx::query_as::<_, (String, Vec<u8>, Vec<u8>, Vec<u8>, i64, i64)>(
         AssertSqlSafe(statement.as_str()),

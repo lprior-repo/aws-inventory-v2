@@ -78,13 +78,13 @@ fn copy_official_model(
         shape.get("type").and_then(serde_json::Value::as_str) != Some("operation")
             || selected_targets.contains(name)
     });
-    let destination = destination
+    let inner_destination = destination
         .join("models")
         .join(service)
         .join("service")
         .join(version);
-    std::fs::create_dir_all(&destination)?;
-    std::fs::write(destination.join(file), serde_json::to_vec(&model)?)?;
+    std::fs::create_dir_all(&inner_destination)?;
+    std::fs::write(inner_destination.join(file), serde_json::to_vec(&model)?)?;
     Ok(())
 }
 
@@ -397,10 +397,10 @@ impl Fixture {
         let database = TestDatabase::create(&admin_url()?).await?;
         let catalog_bytes = std::fs::read(&catalog)?;
         let runtime = RuntimeCatalog::from_bytes(&catalog_bytes)?;
-        let registry = SchemaRegistry::new(&catalog_bytes, runtime.schemas().to_vec())?;
+        let resolved_registry = SchemaRegistry::new(&catalog_bytes, runtime.schemas().to_vec())?;
         let store = PgStore::create(
             &DatabaseUrl::parse(database.url())?,
-            registry,
+            resolved_registry,
             PgWriteConfig::default(),
         )
         .await?;

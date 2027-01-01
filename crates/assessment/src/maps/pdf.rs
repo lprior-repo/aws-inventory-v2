@@ -203,12 +203,12 @@ pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u
                     .map(|x2| PdfVector::Edge { x1, y1, x2, y2: y1 }),
             }
         });
-        let vector = vector.ok_or(PdfError::SceneLimitExceeded)?;
+        let resolved_vector = vector.ok_or(PdfError::SceneLimitExceeded)?;
         push_map_line(
             &mut lines,
             line,
             false,
-            Some(vector),
+            Some(resolved_vector),
             limits.max_lines.min(MAX_MAP_PAGE_LINES),
         )?;
     }
@@ -291,8 +291,8 @@ fn push_map_line(
         .positioned(position);
         lines.try_reserve(1)?;
         lines.push(if first {
-            if let Some(vector) = vector {
-                styled.with_vector(vector)
+            if let Some(present_vector) = vector {
+                styled.with_vector(present_vector)
             } else {
                 styled
             }
@@ -485,7 +485,11 @@ mod tests {
         publication
             .replace(&oversized, PdfLimits::maximum())
             .unwrap();
-        assert!(publication.bytes().is_some_and(|bytes| bytes.len() > 1024));
+        assert!(
+            publication
+                .bytes()
+                .is_some_and(|item_bytes| item_bytes.len() > 1024)
+        );
         assert!(matches!(
             publication.replace(&oversized, PdfLimits::new(1024, 48).unwrap()),
             Err(PdfError::OutputLimitExceeded { limit: 1024 })

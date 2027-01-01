@@ -607,19 +607,23 @@ fn compare_fields(
                 let before_value = semantic_value(before, *field)?;
                 let after = head.get(resource).copied();
                 let change = match (before_value, after) {
-                    (Some(before_value), None) if head_complete => {
-                        Some(Change::Removed(before_value))
+                    (Some(present_before_value), None) if head_complete => {
+                        Some(Change::Removed(present_before_value))
                     }
-                    (Some(before_value), None) => Some(Change::UncertainRemoval(before_value)),
-                    (Some(before_value), Some(after)) => match semantic_value(after, *field)? {
-                        Some(after_value) if after_value != before_value => {
-                            Some(Change::Changed(before_value, after_value))
+                    (Some(present_before_value), None) => {
+                        Some(Change::UncertainRemoval(present_before_value))
+                    }
+                    (Some(present_before_value), Some(present_after)) => {
+                        match semantic_value(present_after, *field)? {
+                            Some(after_value) if after_value != present_before_value => {
+                                Some(Change::Changed(present_before_value, after_value))
+                            }
+                            Some(_) => None,
+                            None => Some(Change::Removed(present_before_value)),
                         }
-                        Some(_) => None,
-                        None => Some(Change::Removed(before_value)),
-                    },
-                    (None, Some(after)) => {
-                        let after_value = semantic_value(after, *field)?;
+                    }
+                    (None, Some(present_after)) => {
+                        let after_value = semantic_value(present_after, *field)?;
                         if decision::field_value_addition_admitted(
                             true,
                             false,
@@ -632,11 +636,11 @@ fn compare_fields(
                     }
                     (None, None) => None,
                 };
-                if let Some(change) = change {
+                if let Some(present_change) = change {
                     changes.push(FieldChange {
                         resource: (*resource).clone(),
                         field: *field,
-                        change,
+                        change: present_change,
                     });
                 }
                 Ok(())
@@ -655,10 +659,11 @@ fn semantic_value(
         .get_field(field)
         .map_err(|_| IdentityMismatch::Record)?;
     value
-        .map(|value| {
-            let fingerprint = selected_content_hash(value).map_err(|_| IdentityMismatch::Record)?;
+        .map(|item_value| {
+            let fingerprint =
+                selected_content_hash(item_value).map_err(|_| IdentityMismatch::Record)?;
             Ok(SemanticValue {
-                kind: value.kind(),
+                kind: item_value.kind(),
                 fingerprint: *fingerprint.as_bytes(),
             })
         })

@@ -1344,10 +1344,12 @@ fn quote_is_not_newer_than_finding(query: ItemRateQuery<'_>, finding: FindingVie
     let hour = u8::try_from(second_of_day / 3_600);
     let minute = u8::try_from((second_of_day % 3_600) / 60);
     let second = u8::try_from(second_of_day % 60);
-    let (Ok(hour), Ok(minute), Ok(second)) = (hour, minute, second) else {
+    let (Ok(resolved_hour), Ok(resolved_minute), Ok(resolved_second)) = (hour, minute, second)
+    else {
         return false;
     };
-    let Ok(quote_time) = time::Time::from_hms(hour, minute, second) else {
+    let Ok(quote_time) = time::Time::from_hms(resolved_hour, resolved_minute, resolved_second)
+    else {
         return false;
     };
     let quote_timestamp = quote_date

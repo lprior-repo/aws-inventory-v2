@@ -78,13 +78,13 @@ async fn verify_publication(
     )
     .execute(&mut ddl)
     .await?;
-    let error = match store.publish_memory_shadow(outbox_rejected).await {
-        Err(StoreError::Postgres(sqlx::Error::Database(error))) => error,
+    let completed_error = match store.publish_memory_shadow(outbox_rejected).await {
+        Err(StoreError::Postgres(sqlx::Error::Database(database_error))) => database_error,
         Err(other) => return Err(other.into()),
         Ok(_) => return Err("publication should fail during outbox flush".into()),
     };
-    assert_eq!(error.code().as_deref(), Some("23514"));
-    assert_eq!(error.constraint(), Some("reject_shadow_outbox"));
+    assert_eq!(completed_error.code().as_deref(), Some("23514"));
+    assert_eq!(completed_error.constraint(), Some("reject_shadow_outbox"));
     assert_no_publication(url).await?;
     sqlx::query("ALTER TABLE inventory.projection_outbox DROP CONSTRAINT reject_shadow_outbox")
         .execute(&mut ddl)
@@ -108,7 +108,7 @@ async fn verify_publication(
     )
     .fetch_all(&mut reader)
     .await?;
-    let ids: Vec<_> = ids
+    let inner_ids: Vec<_> = ids
         .iter()
         .map(|(account, region, id, sweep)| {
             (
@@ -120,7 +120,7 @@ async fn verify_publication(
         })
         .collect();
     assert_eq!(
-        ids,
+        inner_ids,
         [
             (
                 ACCOUNT,

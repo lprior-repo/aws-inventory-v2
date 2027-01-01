@@ -489,8 +489,8 @@ proptest! {
             (*account, *region, row.kind, row.id)
         });
         let scopes = scoped_rows.iter().map(|(scope, _)| *scope).collect::<Vec<_>>();
-        let rows = scoped_rows.iter().map(|(_, row)| *row).collect::<Vec<_>>();
-        let bytes = prop_try(fixture::snapshot_scoped(&catalog, 200, &rows, &scopes))?;
+        let rows_iter = scoped_rows.iter().map(|(_, row)| *row).collect::<Vec<_>>();
+        let bytes = prop_try(fixture::snapshot_scoped(&catalog, 200, &rows_iter, &scopes))?;
         let snapshot = prop_try(open(&identity, &bytes))?;
         let scope = Scope { partition: "aws", account: Some(target_account), region: Some(target_region) };
         let view = query_ec2(&snapshot, &catalog, scope)?;
@@ -609,8 +609,8 @@ fn volume_with_size(size: Option<i64>) -> TestResult<Record> {
     let mut builder = RecordBuilder::new(1024, 16, 8)?;
     builder.begin_map(None)?;
     add_field(&mut builder, 30011, ValueRef::Text("vol-1"))?;
-    if let Some(size) = size {
-        add_field(&mut builder, 25098, ValueRef::Int(size))?;
+    if let Some(present_size) = size {
+        add_field(&mut builder, 25098, ValueRef::Int(present_size))?;
     }
     add_field(&mut builder, 30036, ValueRef::Text("gp3"))?;
     add_field(&mut builder, 2406, ValueRef::Text("us-east-1a"))?;

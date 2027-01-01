@@ -227,8 +227,8 @@ pub(super) async fn persist<'a>(
         .tags
         .iter()
         .zip(&accepted)
-        .filter_map(|(tag, accepted)| {
-            (*accepted && tag.coverage() == TagCoverage::Complete).then_some(tag)
+        .filter_map(|(tag, item_accepted)| {
+            (*item_accepted && tag.coverage() == TagCoverage::Complete).then_some(tag)
         })
         .collect::<Vec<_>>();
     payload(tx, page, &accepted_tags).await?;
@@ -239,8 +239,8 @@ pub(super) async fn persist<'a>(
         .iter()
         .zip(&compared)
         .zip(&accepted)
-        .filter_map(|((tag, state), accepted)| {
-            (*accepted
+        .filter_map(|((tag, state), item_accepted)| {
+            (*item_accepted
                 && tag.coverage() == TagCoverage::Complete
                 && !state.shadowed
                 && (state.changed || state.count != tag.tags().len()))
@@ -441,11 +441,12 @@ async fn dedicated_producer_scope(
     .bind(&root_key)
     .fetch_optional(&mut **tx)
     .await?;
-    let Some(root_bindings) = root_bindings else {
+    let Some(present_root_bindings) = root_bindings else {
         return Ok(None);
     };
     let root_scope = crate::inventory::decode_scope_key(&root_key)?;
-    let root_source = crate::inventory::work::ownership_scope_bytes(&root_scope, &root_bindings)?;
+    let root_source =
+        crate::inventory::work::ownership_scope_bytes(&root_scope, &present_root_bindings)?;
     let child_source =
         crate::inventory::work::ownership_scope_bytes(lease.scope(), lease.bindings())?;
     let member_exists: bool = sqlx::query_scalar(

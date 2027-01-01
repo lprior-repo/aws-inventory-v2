@@ -259,12 +259,26 @@ fn variant_rank(item: &Assessment<'_>) -> u8 {
 
 fn compare_reasons(left: &Assessment<'_>, right: &Assessment<'_>) -> Ordering {
     match (left, right) {
-        (Assessment::Unknown { reason: left, .. }, Assessment::Unknown { reason: right, .. }) => {
-            left.cmp(right)
-        }
-        (Assessment::NoMatch { reason: left, .. }, Assessment::NoMatch { reason: right, .. }) => {
-            left.cmp(right)
-        }
+        (
+            Assessment::Unknown {
+                reason: matched_left,
+                ..
+            },
+            Assessment::Unknown {
+                reason: matched_right,
+                ..
+            },
+        ) => matched_left.cmp(matched_right),
+        (
+            Assessment::NoMatch {
+                reason: matched_left,
+                ..
+            },
+            Assessment::NoMatch {
+                reason: matched_right,
+                ..
+            },
+        ) => matched_left.cmp(matched_right),
         _ => Ordering::Equal,
     }
 }

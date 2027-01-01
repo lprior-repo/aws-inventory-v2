@@ -51,9 +51,9 @@ async fn tags_only_changes_survive_reopen_and_stale_ack_while_newer_revision_is_
     );
     let r = store.drain_projection(100).await?;
     assert_eq!(r.len(), 1);
-    let r = r.first().ok_or("revision R missing")?.clone();
+    let r_copy = r.first().ok_or("revision R missing")?.clone();
     let key = support::resource("one")?;
-    assert_eq!(r.key, Some(key.clone()));
+    assert_eq!(r_copy.key, Some(key.clone()));
     let mut retained = store.begin_projection_snapshot().await?;
     assert_eq!(
         retained.tags_for(&key, None, 1000).await?.tags,
@@ -76,13 +76,13 @@ async fn tags_only_changes_survive_reopen_and_stale_ack_while_newer_revision_is_
     );
     let s = store.drain_projection(100).await?;
     assert_eq!(s.len(), 1);
-    let s = s.first().ok_or("revision S missing")?.clone();
-    assert!(s.revision > r.revision);
+    let s_copy = s.first().ok_or("revision S missing")?.clone();
+    assert!(s_copy.revision > r_copy.revision);
     assert_eq!(
-        s,
+        s_copy,
         PendingProjection {
             key: Some(key.clone()),
-            revision: s.revision,
+            revision: s_copy.revision,
             deleted: false,
             full_rebuild: false
         }
@@ -98,23 +98,26 @@ async fn tags_only_changes_survive_reopen_and_stale_ack_while_newer_revision_is_
     assert_eq!(state::resource_image(&pool).await?, image);
     store.close().await;
 
-    let store = support::reopen(&database).await?;
-    let stale = ProjectionAck::new(key.clone(), r.revision)?;
-    store.ack_projection(stale.clone()).await?;
-    assert_eq!(store.drain_projection(100).await?, vec![s.clone()]);
-    assert_eq!(state::read_tags(&store, &key).await?, vec![]);
+    let resolved_store = support::reopen(&database).await?;
+    let stale = ProjectionAck::new(key.clone(), r_copy.revision)?;
+    resolved_store.ack_projection(stale.clone()).await?;
+    assert_eq!(
+        resolved_store.drain_projection(100).await?,
+        vec![s_copy.clone()]
+    );
+    assert_eq!(state::read_tags(&resolved_store, &key).await?, vec![]);
     assert_eq!(
         coverage(&pool).await?,
         vec![("one".into(), "complete".into(), 300, Some(300))]
     );
-    store
-        .ack_projection(ProjectionAck::new(key.clone(), s.revision)?)
+    resolved_store
+        .ack_projection(ProjectionAck::new(key.clone(), s_copy.revision)?)
         .await?;
-    store.ack_projection(stale).await?;
-    assert_eq!(store.drain_projection(100).await?, vec![]);
+    resolved_store.ack_projection(stale).await?;
+    assert_eq!(resolved_store.drain_projection(100).await?, vec![]);
 
     let result = state::commit_resources(
-        &store,
+        &resolved_store,
         "same-record-new-tags",
         vec![support::observation("one", "same")?],
         vec![snapshot(
@@ -128,19 +131,19 @@ async fn tags_only_changes_survive_reopen_and_stale_ack_while_newer_revision_is_
     assert_eq!(result.stats, ChangeStats::default());
     assert_eq!(state::resource_image(&pool).await?, image);
     assert_eq!(
-        state::read_tags(&store, &key).await?,
+        state::read_tags(&resolved_store, &key).await?,
         vec![state::pair("owner", "final")]
     );
-    let final_pending = store.drain_projection(100).await?;
+    let final_pending = resolved_store.drain_projection(100).await?;
     assert_eq!(final_pending.len(), 1);
     assert!(
         final_pending
             .first()
             .ok_or("final revision missing")?
             .revision
-            > s.revision
+            > s_copy.revision
     );
-    store.close().await;
+    resolved_store.close().await;
     pool.close().await;
     database.finish().await?;
     Ok(())
@@ -213,14 +216,14 @@ async fn absent_and_every_degraded_observation_retain_last_complete_and_known_pa
             .as_bytes()
     );
     store.close().await;
-    let store = support::reopen(&database).await?;
+    let resolved_store = support::reopen(&database).await?;
     assert_eq!(
         coverage(&pool).await?,
         vec![("one".into(), "unobserved".into(), 400, Some(100))]
     );
-    assert_eq!(state::read_tags(&store, &key).await?, expected);
+    assert_eq!(state::read_tags(&resolved_store, &key).await?, expected);
     state::commit_tags(
-        &store,
+        &resolved_store,
         "complete-empty",
         vec![snapshot("one", TagCoverage::Complete, &[])?],
         600,
@@ -230,8 +233,8 @@ async fn absent_and_every_degraded_observation_retain_last_complete_and_known_pa
         coverage(&pool).await?,
         vec![("one".into(), "complete".into(), 600, Some(600))]
     );
-    assert_eq!(state::read_tags(&store, &key).await?, vec![]);
-    store.close().await;
+    assert_eq!(state::read_tags(&resolved_store, &key).await?, vec![]);
+    resolved_store.close().await;
     pool.close().await;
     database.finish().await?;
     Ok(())

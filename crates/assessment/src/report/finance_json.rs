@@ -306,11 +306,11 @@ fn validate_reconciled_source(
         .ok_or(JsonError::InvalidField("finance_attribution.source.files"))?;
     let mut row_count = 0usize;
     for file in files {
-        let file = file.as_object().ok_or(JsonError::InvalidField(
+        let inner_file = file.as_object().ok_or(JsonError::InvalidField(
             "finance_attribution.source.files[]",
         ))?;
-        validate_checksum(file.get("checksum"))?;
-        let rows = file
+        validate_checksum(inner_file.get("checksum"))?;
+        let rows = inner_file
             .get("source_rows")
             .and_then(Value::as_array)
             .filter(|rows| rows.len() <= crate::finance::bill::MAX_BILL_LINES)
@@ -356,7 +356,7 @@ fn validate_source_rows(rows: &[Value]) -> Result<(), JsonError> {
             .ok_or(JsonError::InvalidField(
                 "finance_attribution.source.source_rows",
             ))?;
-        if previous.is_some_and(|previous| number <= previous) {
+        if previous.is_some_and(|item_previous| number <= item_previous) {
             return Err(JsonError::InvalidField(
                 "finance_attribution.source.source_rows",
             ));
@@ -371,7 +371,7 @@ fn validate_checksum(value: Option<&Value>) -> Result<(), JsonError> {
         bytes.len() == 32
             && bytes
                 .iter()
-                .all(|byte| byte.as_u64().is_some_and(|value| value <= 255))
+                .all(|byte| byte.as_u64().is_some_and(|item_value| item_value <= 255))
     }) {
         Ok(())
     } else {
@@ -503,25 +503,29 @@ fn validate_totals(
     }
     let mut expected = BTreeMap::new();
     for key in keys {
-        let key = key
+        let inner_key = key
             .as_object()
             .ok_or(JsonError::InvalidField("finance_attribution.keys[]"))?;
-        let currency = required_string(key, "currency")?;
+        let currency = required_string(inner_key, "currency")?;
         let total = expected
             .entry(currency)
             .or_insert_with(ExpectedTotal::default);
-        total.observed_lines =
-            checked_count_sum(total.observed_lines, bounded_count(key, "observed_lines")?)?;
-        total.matched_lines =
-            checked_count_sum(total.matched_lines, bounded_count(key, "matched_lines")?)?;
+        total.observed_lines = checked_count_sum(
+            total.observed_lines,
+            bounded_count(inner_key, "observed_lines")?,
+        )?;
+        total.matched_lines = checked_count_sum(
+            total.matched_lines,
+            bounded_count(inner_key, "matched_lines")?,
+        )?;
         total.unresolved_lines = checked_count_sum(
             total.unresolved_lines,
-            bounded_count(key, "unresolved_lines")?,
+            bounded_count(inner_key, "unresolved_lines")?,
         )?;
         let amounts = [
-            signed_amount(key, "observed_scaled_units")?,
-            signed_amount(key, "matched_scaled_units")?,
-            signed_amount(key, "unresolved_scaled_units")?,
+            signed_amount(inner_key, "observed_scaled_units")?,
+            signed_amount(inner_key, "matched_scaled_units")?,
+            signed_amount(inner_key, "unresolved_scaled_units")?,
         ];
         total
             .amounts
@@ -538,17 +542,27 @@ fn validate_totals(
             .as_object()
             .ok_or(JsonError::InvalidField("finance_attribution.totals[]"))?;
         let currency = required_string(total, "currency")?;
-        let expected = expected
+        let inner_expected = expected
             .remove(currency)
             .ok_or(JsonError::InvalidField("finance_attribution.totals"))?;
         let overflow = JsonError::InvalidField("finance_attribution.totals");
         let expected_amounts = (
-            exact_signed_sum(expected.amounts.iter().map(|[observed, _, _]| *observed))
-                .ok_or(JsonError::InvalidField("finance_attribution.totals"))?,
-            exact_signed_sum(expected.amounts.iter().map(|[_, matched, _]| *matched))
-                .ok_or(JsonError::InvalidField("finance_attribution.totals"))?,
             exact_signed_sum(
-                expected
+                inner_expected
+                    .amounts
+                    .iter()
+                    .map(|[observed, _, _]| *observed),
+            )
+            .ok_or(JsonError::InvalidField("finance_attribution.totals"))?,
+            exact_signed_sum(
+                inner_expected
+                    .amounts
+                    .iter()
+                    .map(|[_, matched, _]| *matched),
+            )
+            .ok_or(JsonError::InvalidField("finance_attribution.totals"))?,
+            exact_signed_sum(
+                inner_expected
                     .amounts
                     .iter()
                     .map(|[_, _, unresolved]| *unresolved),
@@ -564,9 +578,9 @@ fn validate_totals(
         let state = required_string(total, "state")?;
         if (observed, matched, unresolved)
             != (
-                expected.observed_lines,
-                expected.matched_lines,
-                expected.unresolved_lines,
+                inner_expected.observed_lines,
+                inner_expected.matched_lines,
+                inner_expected.unresolved_lines,
             )
             || (observed_amount, matched_amount, unresolved_amount) != expected_amounts
             || matched_amount.checked_add(unresolved_amount) != Some(observed_amount)
@@ -851,10 +865,10 @@ fn series_unavailable(reason: SeriesUnavailable) -> &'static str {
 }
 
 fn validate_annualization(value: Option<&Value>, keys: &[Value]) -> Result<(), JsonError> {
-    let Some(value) = value else {
+    let Some(present_value) = value else {
         return Ok(());
     };
-    let object = value
+    let object = present_value
         .as_object()
         .ok_or(JsonError::InvalidField("finance_attribution.annualization"))?;
     match required_string(object, "kind")? {
@@ -978,7 +992,9 @@ fn validate_estimate(
     let (periods, observed_total) = validate_observed_window(window, months, scope, keys)?;
     let recompute_matches = periods
         .get(..usize::from(months))
-        .is_some_and(|window| recompute_annualized_units(window, months) == Some(annualized));
+        .is_some_and(|item_window| {
+            recompute_annualized_units(item_window, months) == Some(annualized)
+        });
     if observed_total != source_total || !recompute_matches {
         return Err(JsonError::InvalidField(
             "finance_attribution.annualization.amount",
@@ -1079,7 +1095,7 @@ mod observed_window_tests {
     fn observed_window_rejects_noncanonical_years_even_with_matching_keys() -> Result<(), JsonError>
     {
         let scope = scope();
-        let scope = scope.as_object().ok_or(JsonError::InvalidField("scope"))?;
+        let invalid_field_scope = scope.as_object().ok_or(JsonError::InvalidField("scope"))?;
         for ((start_year, start_month), (end_year, end_month), valid) in [
             ((0, 1), (0, 2), false),
             ((0, 12), (1, 1), false),
@@ -1094,14 +1110,14 @@ mod observed_window_tests {
                 "start_year": start_year, "start_month": start_month,
                 "end_year": end_year, "end_month": end_month,
             });
-            let window = window
+            let inner_window = window
                 .as_object()
                 .ok_or(JsonError::InvalidField("window"))?;
             let keys = [
-                observed_key(scope, start_year, start_month, 1),
-                observed_key(scope, end_year, end_month, 1),
+                observed_key(invalid_field_scope, start_year, start_month, 1),
+                observed_key(invalid_field_scope, end_year, end_month, 1),
             ];
-            let result = validate_observed_window(window, 2, scope, &keys);
+            let result = validate_observed_window(inner_window, 2, invalid_field_scope, &keys);
             if valid {
                 assert_eq!(result?.1, 2);
             } else {
@@ -1119,23 +1135,23 @@ mod observed_window_tests {
     #[test]
     fn observed_months_use_the_exact_signed_net() -> Result<(), JsonError> {
         let scope = scope();
-        let scope = scope.as_object().ok_or(JsonError::InvalidField("scope"))?;
+        let invalid_field_scope = scope.as_object().ok_or(JsonError::InvalidField("scope"))?;
         let window = json!({
             "start_year": 2026, "start_month": 1,
             "end_year": 2026, "end_month": 3,
         });
-        let window = window
+        let inner_window = window
             .as_object()
             .ok_or(JsonError::InvalidField("window"))?;
-        let key = |month, amount| observed_key(scope, 2026, month, amount);
+        let key = |month, amount| observed_key(invalid_field_scope, 2026, month, amount);
         let max = i128::MAX;
         let keys = [key(1, max), key(2, 1), key(3, -max)];
-        let (_, net) = validate_observed_window(window, 3, scope, &keys)?;
+        let (_, net) = validate_observed_window(inner_window, 3, invalid_field_scope, &keys)?;
         assert_eq!(net, 1);
         let overflow = [key(1, max), key(2, 1), key(3, 0)];
-        assert!(validate_observed_window(window, 3, scope, &overflow).is_err());
+        assert!(validate_observed_window(inner_window, 3, invalid_field_scope, &overflow).is_err());
         let missing = [key(1, max), key(3, -max)];
-        assert!(validate_observed_window(window, 3, scope, &missing).is_err());
+        assert!(validate_observed_window(inner_window, 3, invalid_field_scope, &missing).is_err());
         Ok(())
     }
 }
@@ -1226,12 +1242,12 @@ mod tests {
         }
 
         key.usage_account = Some("123456789012");
-        let encoded = key_json(&key);
-        let object = encoded
+        let next_encoded = key_json(&key);
+        let next_object = next_encoded
             .as_object()
             .ok_or(JsonError::InvalidField("finance_attribution.key"))?;
-        validate_key(object, Some("complete"))?;
-        validate_scope(object)?;
+        validate_key(next_object, Some("complete"))?;
+        validate_scope(next_object)?;
         Ok(())
     }
 }

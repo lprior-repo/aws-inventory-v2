@@ -957,18 +957,18 @@ fn reveal_difference(
         }
     }
     let hidden = !search.trim().is_empty()
-        && record.is_some_and(|record| {
-            !record
+        && record.is_some_and(|item_record| {
+            !item_record
                 .visible_nodes(search, expanded)
                 .iter()
                 .any(|row| row.path == path)
         });
-    let search = if hidden {
+    let inner_search = if hidden {
         String::new()
     } else {
         search.to_owned()
     };
-    (search, path.to_owned())
+    (inner_search, path.to_owned())
 }
 
 #[cfg(test)]

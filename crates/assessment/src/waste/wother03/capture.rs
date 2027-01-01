@@ -88,8 +88,8 @@ pub fn assess_meter_wother03_batch<'a>(
         consumer_samples: request.consumer_samples,
     }];
     assess_capture_batch(input, finding_resources, &captures).map_err(|error| match error {
-        AssessmentBatchError::Capture(error) => MeterCaptureError::Capture(error),
-        AssessmentBatchError::View(error) => MeterCaptureError::View(error),
+        AssessmentBatchError::Capture(capture_error) => MeterCaptureError::Capture(capture_error),
+        AssessmentBatchError::View(view_error) => MeterCaptureError::View(view_error),
         AssessmentBatchError::Allocation => MeterCaptureError::Capture(CaptureError::Allocation),
         AssessmentBatchError::FindingNotPublished => {
             MeterCaptureError::Batch(AssessmentBatchError::FindingNotPublished)
@@ -452,8 +452,8 @@ pub(crate) fn prepare_captures<'a>(
         .try_reserve_exact(captures.len())
         .map_err(|_| CaptureError::Allocation)?;
     for capture in captures {
-        if let Some(capture) = prepare_capture(view, *capture)? {
-            prepared.push(capture);
+        if let Some(present_capture) = prepare_capture(view, *capture)? {
+            prepared.push(present_capture);
         }
     }
     Ok(prepared)
@@ -545,10 +545,10 @@ fn prepare_capture<'a, 'metrics>(
                 Policy::Kinesis => MetricRole::KinesisBytes.name(),
             }));
         }
-        let Some(unrelated_interval) = unrelated_interval else {
+        let Some(present_unrelated_interval) = unrelated_interval else {
             return Ok(None);
         };
-        interval = Some(unrelated_interval);
+        interval = Some(present_unrelated_interval);
     }
     let (interval_start_ms, interval_end_ms) = interval.ok_or(CaptureError::InvalidInterval)?;
     let fields = resource_fields(stored, capture.resource.catalog)?;
@@ -723,7 +723,7 @@ fn optional_u64(
 ) -> Result<Option<u64>, CaptureError> {
     match value {
         None => Ok(None),
-        Some(ValueRef::Int(value)) => u64::try_from(value)
+        Some(ValueRef::Int(int_value)) => u64::try_from(int_value)
             .map(Some)
             .map_err(|_| CaptureError::InvalidField(name)),
         Some(_) => Err(CaptureError::InvalidField(name)),
@@ -736,7 +736,7 @@ fn optional_u32(
 ) -> Result<Option<u32>, CaptureError> {
     match value {
         None => Ok(None),
-        Some(ValueRef::Int(value)) => u32::try_from(value)
+        Some(ValueRef::Int(int_value)) => u32::try_from(int_value)
             .map(Some)
             .map_err(|_| CaptureError::InvalidField(name)),
         Some(_) => Err(CaptureError::InvalidField(name)),
@@ -749,7 +749,7 @@ fn optional_bool(
 ) -> Result<Option<bool>, CaptureError> {
     match value {
         None => Ok(None),
-        Some(ValueRef::Bool(value)) => Ok(Some(value)),
+        Some(ValueRef::Bool(bool_value)) => Ok(Some(bool_value)),
         Some(_) => Err(CaptureError::InvalidField(name)),
     }
 }

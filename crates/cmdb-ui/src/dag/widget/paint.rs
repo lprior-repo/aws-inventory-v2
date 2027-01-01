@@ -204,7 +204,7 @@ impl DagView {
                 rgb(color)
             };
             let grid = self.graph.grid_layout();
-            let alpha = if center.is_some() && !chosen && !highlighted {
+            let inner_alpha = if center.is_some() && !chosen && !highlighted {
                 alpha
                     * if self.selected_edge.is_some() {
                         0.35
@@ -239,7 +239,7 @@ impl DagView {
             } else {
                 style_width + glow * 0.9
             };
-            let color = vec4(paint[0], paint[1], paint[2], alpha);
+            let next_color = vec4(paint[0], paint[1], paint[2], inner_alpha);
             let chord = (end - start).length();
             let complexity = chord + bend.abs() * 0.55;
             let steps = if self.detailed_cards || center.is_some() {
@@ -295,7 +295,7 @@ impl DagView {
                 };
                 self.draw_line.along = f32_of(along);
                 self.draw_line.span = f32_of(span);
-                self.append_line_quad(cx, previous, point, line_width, color);
+                self.append_line_quad(cx, previous, point, line_width, next_color);
                 walked += piece;
                 previous = point;
             }
@@ -309,8 +309,20 @@ impl DagView {
                 let direction = if forward { -1.0 } else { 1.0 };
                 let base = dvec2(end.x + f64::from(size) * direction, end.y);
                 let half = f64::from(size) * 0.5;
-                self.append_line_quad(cx, end, dvec2(base.x, base.y - half), line_width, color);
-                self.append_line_quad(cx, end, dvec2(base.x, base.y + half), line_width, color);
+                self.append_line_quad(
+                    cx,
+                    end,
+                    dvec2(base.x, base.y - half),
+                    line_width,
+                    next_color,
+                );
+                self.append_line_quad(
+                    cx,
+                    end,
+                    dvec2(base.x, base.y + half),
+                    line_width,
+                    next_color,
+                );
             }
         }
         self.draw_line.end_many_instances(cx);
@@ -564,7 +576,7 @@ impl DagView {
         }
         let start = self.view.to_screen(self.rect, sx, sy);
         let end = self.view.to_screen(self.rect, tx, ty);
-        let end = dvec2(end.x + if forward { -ARROW_GAP } else { ARROW_GAP }, end.y);
+        let inner_end = dvec2(end.x + if forward { -ARROW_GAP } else { ARROW_GAP }, end.y);
         let bend = if same_tier {
             let amount = if self.presentation.relationships() {
                 RELATIONSHIP_SAME_TIER_BEND
@@ -573,9 +585,9 @@ impl DagView {
             };
             f64::from(amount) * f64::from(self.view.scale)
         } else {
-            (end.x - start.x) * 0.5
+            (inner_end.x - start.x) * 0.5
         };
-        (start, end, forward, bend)
+        (start, inner_end, forward, bend)
     }
 
     fn node_at_slot(&self, slot: usize) -> Option<(usize, LayoutRect)> {
@@ -754,7 +766,7 @@ impl DagView {
         }
         let label = node.label();
         let (title, kind) = label.split_once('\n').unwrap_or((label, ""));
-        let title = if grid {
+        let inner_title = if grid {
             title
                 .strip_prefix(inventory_relationships::tags::TAG_KIND_PREFIX)
                 .unwrap_or(title)
@@ -793,14 +805,14 @@ impl DagView {
         };
         let original_scale = self.draw_text.font_scale;
         if self.detailed_cards && limit == 1 {
-            let full = text_fit::measure(&self.draw_text, cx, title, f64::MAX);
+            let full = text_fit::measure(&self.draw_text, cx, inner_title, f64::MAX);
             if full.width > text_width {
                 self.draw_text.font_scale *= as_f32(text_width / full.width)
                     .next_down()
                     .clamp(2.0 / 3.0, 1.0);
             }
         }
-        let lines = text_fit::title_lines(title, limit, |text, reserve_ellipsis| {
+        let lines = text_fit::title_lines(inner_title, limit, |text, reserve_ellipsis| {
             text_fit::measure_with_ellipsis(&self.draw_text, cx, text, text_width, reserve_ellipsis)
         });
         #[cfg(test)]
@@ -813,7 +825,7 @@ impl DagView {
                 .flatten()
                 .map(|(text, _)| text.len())
                 .sum::<usize>()
-                != title.len()
+                != inner_title.len()
         {
             self.clipped_node_titles = self.clipped_node_titles.saturating_add(1);
         }

@@ -19,7 +19,10 @@ pub(crate) fn consumes_current(
         BindingSource::Alternatives(alternatives) => alternatives.iter().any(|alternative| {
             matches_producer(&alternative.service, &alternative.operation, parent)
         }),
-        BindingSource::Transformed { source, .. } => consumes_current(source, parent, branch),
+        BindingSource::Transformed {
+            source: matched_source,
+            ..
+        } => consumes_current(matched_source, parent, branch),
         _ => producer(source)
             .is_some_and(|(service, operation)| matches_producer(service, operation, parent)),
     }
@@ -67,12 +70,12 @@ pub(super) fn resolve(
             .account
             .map(|account| {
                 let value = Value::Text(account.as_str().to_owned());
-                let value = if matches!(source, BindingSource::AccountList) {
+                let inner_value = if matches!(source, BindingSource::AccountList) {
                     Value::List(vec![value])
                 } else {
                     value
                 };
-                (false, Some(value))
+                (false, Some(inner_value))
             })
             .ok_or(SweepError::Operation(
                 "child account binding requires caller identity",
@@ -98,16 +101,25 @@ fn binding_value(
 ) -> Result<(bool, Option<Value>), SweepError> {
     match source {
         BindingSource::Alternatives(alternatives) => alternative(context, row, alternatives),
-        BindingSource::Transformed { source, transform } => {
-            transformed(context, request_region, row, source, transform)
-        }
+        BindingSource::Transformed {
+            source: matched_source,
+            transform,
+        } => transformed(context, request_region, row, matched_source, transform),
         BindingSource::ContextFromBranch {
             service,
             operation,
             branch,
-            source,
+            source: inner_source,
             path,
-        } => stage_value(context, row, service, operation, branch, *source, path),
+        } => stage_value(
+            context,
+            row,
+            service,
+            operation,
+            branch,
+            *inner_source,
+            path,
+        ),
         _ => ancestor_or_operation(context, request_region, row, source),
     }
 }
@@ -123,7 +135,7 @@ fn transformed(
     Ok((
         dependent,
         value
-            .map(|value| input::transform_value(value, transform))
+            .map(|item_value| input::transform_value(item_value, transform))
             .transpose()?,
     ))
 }
@@ -188,9 +200,9 @@ fn ancestor_or_operation(
         BindingSource::Context {
             service,
             operation,
-            source,
+            source: inner_source,
             path,
-        } => ancestor_value(context, row, service, operation, *source, path),
+        } => ancestor_value(context, row, service, operation, *inner_source, path),
         _ => operation_value(context, request_region, row, source),
     }
 }
@@ -299,7 +311,7 @@ fn resolved(
 ) -> Result<(bool, Option<Value>), SweepError> {
     match value {
         None | Some(ValueRef::Null) => Ok((current, None)),
-        Some(value) => Ok((current, Some(value.to_value()?))),
+        Some(present_value) => Ok((current, Some(present_value.to_value()?))),
     }
 }
 

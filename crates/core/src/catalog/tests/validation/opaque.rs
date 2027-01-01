@@ -181,12 +181,12 @@ fn positional_index_preserves_the_inclusive_structural_depth_bound() -> TestResu
         Service::open_scanned(&bytes, &names, &offsets)?;
         same(&bytes)?;
         at_limit.insert(0, 0x81);
-        let bytes = inject(location, key, &at_limit)?;
+        let resolved_bytes = inject(location, key, &at_limit)?;
         assert!(matches!(
-            Service::open(&bytes, &names, &offsets),
+            Service::open(&resolved_bytes, &names, &offsets),
             Err(CatalogError::Record(RecordError::DepthLimit))
         ));
-        same(&bytes)?;
+        same(&resolved_bytes)?;
     }
     Ok(())
 }

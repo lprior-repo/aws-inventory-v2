@@ -215,7 +215,7 @@ mod tests {
             ListenerState::Refusing(ResumePolicy::Manual)
         ));
         assert_eq!(
-            report.last_error.map(|error| error.to_string()),
+            report.last_error.map(|item_error| item_error.to_string()),
             Some("injected listener failure".into())
         );
     }

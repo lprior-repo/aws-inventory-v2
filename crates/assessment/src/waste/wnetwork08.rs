@@ -79,17 +79,17 @@ fn proven_price(
     index: &PriceIndex,
     input: Option<NetworkingEvidence<'_>>,
 ) -> Option<NetworkPricing> {
-    let input = input?;
-    if input.at != observation.at {
+    let resolved_input = input?;
+    if resolved_input.at != observation.at {
         return None;
     }
     let resource_is_nat = observation.resource.kind.as_str() == "AWS::EC2::NatGateway";
-    if input.resource != observation.resource
+    if resolved_input.resource != observation.resource
         || !core::resource_kind_matches(resource_is_nat, observation.evidence.kind)
     {
         return None;
     }
-    let price = resolve_networking_price(index, input).ok()?;
+    let price = resolve_networking_price(index, resolved_input).ok()?;
     networking_price(&price, observation.evidence.cross_zone_nat_bytes)
 }
 
@@ -249,13 +249,13 @@ fn assess_batch_item<'a>(
     inputs: &BTreeMap<ResourceKey, NetworkingEvidence<'_>>,
 ) -> NetworkWasteReportItem<'a> {
     match observation {
-        Some(observation) => NetworkWasteReportItem {
+        Some(present_observation) => NetworkWasteReportItem {
             subject,
-            resource: Some(observation.resource),
+            resource: Some(present_observation.resource),
             assessment: assess_networking(
-                observation,
+                present_observation,
                 index,
-                inputs.get(observation.resource).copied(),
+                inputs.get(present_observation.resource).copied(),
             ),
         },
         None => NetworkWasteReportItem {

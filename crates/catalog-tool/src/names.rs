@@ -106,8 +106,8 @@ fn append_part(
         Some((piece, index))
     })
     .try_for_each(|(piece, index)| match index {
-        Some(index) => {
-            if let Some(flag) = used.get_mut(index) {
+        Some(present_index) => {
+            if let Some(flag) = used.get_mut(present_index) {
                 *flag = true;
             }
             output.separator()?;

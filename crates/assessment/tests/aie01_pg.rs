@@ -648,20 +648,28 @@ async fn assert_mismatch_and_unbound_denied(
     .bind(key.id.as_str())
     .execute(&fixture.pool)
     .await?;
-    let mut snapshot = reader.snapshot().await?;
-    let (row, observation, latest_scope) = observe(&mut snapshot, key, scope).await?;
-    let stored = row
+    let mut resolved_snapshot = reader.snapshot().await?;
+    let (resolved_row, resolved_observation, resolved_latest_scope) =
+        observe(&mut resolved_snapshot, key, scope).await?;
+    let next_stored = resolved_row
         .tag_observation
         .as_ref()
         .ok_or("missing legacy tag evidence")?;
-    assert_eq!(stored.sweep_id, "");
-    assert!(stored.scope_key.is_none());
-    let authority = ScopeCoverageSource::from_latest(scope, &latest_scope).map_err(source_error)?;
+    assert_eq!(next_stored.sweep_id, "");
+    assert!(next_stored.scope_key.is_none());
+    let resolved_authority =
+        ScopeCoverageSource::from_latest(scope, &resolved_latest_scope).map_err(source_error)?;
     assert_unknown(
-        consume(key, scope, &observation, stored, &authority)?,
+        consume(
+            key,
+            scope,
+            &resolved_observation,
+            next_stored,
+            &resolved_authority,
+        )?,
         AbsenceReason::UnboundObservation,
     );
-    snapshot.finish().await?;
+    resolved_snapshot.finish().await?;
     Ok(())
 }
 

@@ -25,12 +25,12 @@ impl Graph {
                 .ok_or(ExecutionIndexError::Inconsistent)?;
             for binding in plan.effective_bindings(stage.branch) {
                 for producer in producers(dependency(&binding.source)?) {
-                    let plan = stages.resolve(catalog, producer)?;
-                    for parent in stages.for_plan(plan).iter().filter(|parent| {
+                    let resolved_plan = stages.resolve(catalog, producer)?;
+                    for parent in stages.for_plan(resolved_plan).iter().filter(|parent| {
                         producer.branch.is_none_or(|branch| {
                             parent
                                 .branch
-                                .is_some_and(|stage| stage.discriminator == branch)
+                                .is_some_and(|item_stage| item_stage.discriminator == branch)
                         })
                     }) {
                         push(
@@ -40,7 +40,9 @@ impl Graph {
                             "dependency edges",
                         )?;
                     }
-                    if producer.branch.is_some() && stages.find(plan, producer.branch).is_none() {
+                    if producer.branch.is_some()
+                        && stages.find(resolved_plan, producer.branch).is_none()
+                    {
                         return Err(ExecutionIndexError::MissingProducer);
                     }
                 }
@@ -81,13 +83,13 @@ impl Graph {
                 let Some(index) = child.index().filter(|index| *index < count) else {
                     continue;
                 };
-                let Some(flag) = visited.get_mut(index) else {
+                let Some(present_flag) = visited.get_mut(index) else {
                     continue;
                 };
-                if *flag {
+                if *present_flag {
                     continue;
                 }
-                *flag = true;
+                *present_flag = true;
                 found = found.saturating_add(1);
                 stack.push(index);
             }
@@ -104,11 +106,11 @@ fn reverse(
     edges.try_reserve_exact(parents.len())?;
     for child in 0..count {
         for parent in parents.get(Some(child)) {
-            let parent = parent
+            let inner_parent = parent
                 .index()
-                .filter(|parent| *parent < count)
+                .filter(|item_parent| *item_parent < count)
                 .ok_or(ExecutionIndexError::Inconsistent)?;
-            edges.push((parent, StageId::new(child)?));
+            edges.push((inner_parent, StageId::new(child)?));
         }
     }
     Adjacency::from_rows(count, edges)

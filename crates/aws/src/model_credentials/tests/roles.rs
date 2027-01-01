@@ -135,10 +135,10 @@ async fn given_a_refresh_margin_that_consumes_the_role_session_when_loading_then
             duration_seconds: 900,
             ..role()
         };
-        let base = base.clone();
+        let base_copy = base.clone();
         async move {
             ProfileCredentials::load_role(
-                &base,
+                &base_copy,
                 &role,
                 CredentialCacheOptions {
                     refresh_before_expiry: Duration::from_secs(refresh_seconds),

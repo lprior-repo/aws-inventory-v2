@@ -194,9 +194,10 @@ pub(super) fn key_query_cursor(
 ) -> Result<OperationOverlay, NameError> {
     let mut plan = read(items, lowering::keys(keys)?, Scope::Region, paginator)?;
     plan.queryable = lowering::members(path, query)?;
-    if let Some(binding) = binding {
+    if let Some(present_binding) = binding {
         plan.class = Some(OverlayClass::Expand);
-        plan.bind = lowering::from_binding(binding.0, binding.1, binding.2)?;
+        plan.bind =
+            lowering::from_binding(present_binding.0, present_binding.1, present_binding.2)?;
     }
     if let Some(tag) = tag_member {
         plan.tags = Some(path(tag)?);
@@ -342,11 +343,11 @@ pub(super) fn reviewed_service(
 }
 
 pub(super) fn deferred_missing_binding(requires: &[&str], model: &str) -> OperationOverlay {
-    let requires = requires.join(", ");
+    let inner_requires = requires.join(", ");
     OperationOverlay {
         class: Some(OverlayClass::Defer),
         defer_reason: Some(format!(
-            "Model requires {requires}. {} Model: {model}",
+            "Model requires {inner_requires}. {} Model: {model}",
             crate::overlay::model_defer::REASON
         )),
         ..OperationOverlay::default()

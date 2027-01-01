@@ -493,13 +493,13 @@ fn same_bytes<const N: usize>(left: &[u8; N], right: &[u8; N]) -> bool {
 
 #[cfg_attr(inventory_verus, verus_spec(same => ensures same == (*left == *right),))]
 fn snapshots_match(left: &SnapshotEnvelope, right: &SnapshotEnvelope) -> bool {
-    let (left, right) = (&left.0, &right.0);
-    left.observed_at_ms == right.observed_at_ms
-        && left.confidence_permille == right.confidence_permille
-        && coverage_rank(left.coverage_class) == coverage_rank(right.coverage_class)
-        && same_reason(left.reason_code, right.reason_code)
-        && bases_match(left.amount_basis, right.amount_basis)
-        && contexts_match(&left.context, &right.context)
+    let (inner_left, inner_right) = (&left.0, &right.0);
+    inner_left.observed_at_ms == inner_right.observed_at_ms
+        && inner_left.confidence_permille == inner_right.confidence_permille
+        && coverage_rank(inner_left.coverage_class) == coverage_rank(inner_right.coverage_class)
+        && same_reason(inner_left.reason_code, inner_right.reason_code)
+        && bases_match(inner_left.amount_basis, inner_right.amount_basis)
+        && contexts_match(&inner_left.context, &inner_right.context)
 }
 
 #[cfg_attr(inventory_verus, verus_spec(same => ensures same == (left == right),))]

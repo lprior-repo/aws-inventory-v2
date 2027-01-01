@@ -205,7 +205,9 @@ fn member_is_string_list(
         .get("target")
         .and_then(serde_json::Value::as_str)
         .and_then(|id| context.model.shape(id))
-        .is_some_and(|shape| crate::plans::model::shape_type(shape.value) == Some("string"))
+        .is_some_and(|item_shape| {
+            crate::plans::model::shape_type(item_shape.value) == Some("string")
+        })
 }
 
 fn source_binding_valid_for_string(context: &InputContext<'_, '_>, binding: &Binding) -> bool {
@@ -262,23 +264,23 @@ fn binding_valid(
     binding: &Binding,
     target: &crate::plans::model::ShapeRef<'_>,
 ) -> bool {
-    let binding = match binding {
+    let inner_binding = match binding {
         Binding::Transformed {
-            binding,
+            binding: inner_binding_2,
             transform: crate::overlay::BindingTransform::StripPrefix(prefix),
         } => {
-            if !transformed_strip_prefix_valid(prefix, target, binding) {
+            if !transformed_strip_prefix_valid(prefix, target, inner_binding_2) {
                 return false;
             }
-            binding.as_ref()
+            inner_binding_2.as_ref()
         }
         Binding::Transformed {
-            binding,
+            binding: inner_binding_2,
             transform: crate::overlay::BindingTransform::FilterList(filter_name),
-        } => return transformed_filter_list_valid(context, filter_name, target, binding),
-        binding => binding,
+        } => return transformed_filter_list_valid(context, filter_name, target, inner_binding_2),
+        matched_binding => matched_binding,
     };
-    match binding {
+    match inner_binding {
         Binding::Account | Binding::Region => account_region_valid(target),
         Binding::AccountList | Binding::RegionList => {
             binding_values::text_list(context.model, target)
@@ -391,7 +393,7 @@ fn context_binding_valid(
                 .resolve_path(operation.as_str(), side, path.as_str())
                 .ok()
                 .flatten()
-                .is_some_and(|source| compatible(context.model, &source, target))
+                .is_some_and(|item_source| compatible(context.model, &item_source, target))
         }
     }
 }

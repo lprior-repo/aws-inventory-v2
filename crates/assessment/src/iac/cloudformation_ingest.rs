@@ -117,9 +117,9 @@ mod bounded_retention_tests {
             response: &malformed_response,
             terminal: PageTerminalEvidence::MorePages,
         }];
-        let region = Region::parse("us-east-1")?;
+        let parsed_region = Region::parse("us-east-1")?;
         assert!(matches!(
-            CloudFormationSnapshotPageSet::from_evidence(region, Some(&malformed_evidence)),
+            CloudFormationSnapshotPageSet::from_evidence(parsed_region, Some(&malformed_evidence)),
             Err(CloudFormationIngestError::InvalidPage {
                 page: 0,
                 source: StackParseError::InvalidNextToken,
@@ -146,9 +146,9 @@ mod bounded_retention_tests {
         over_limit_counts.push(1);
         let over_limit_responses = build_responses(&over_limit_counts);
         let over_limit_evidence = build_evidence(&over_limit_responses);
-        let region = Region::parse("us-east-1")?;
+        let parsed_region = Region::parse("us-east-1")?;
         assert!(matches!(
-            CloudFormationSnapshotPageSet::from_evidence(region, Some(&over_limit_evidence)),
+            CloudFormationSnapshotPageSet::from_evidence(parsed_region, Some(&over_limit_evidence)),
             Err(CloudFormationIngestError::TooManyStacks)
         ));
         Ok(())
@@ -382,27 +382,27 @@ fn preflight_page<'a>(
     retained_bytes: usize,
 ) -> Result<(usize, usize, Option<&'a str>), CloudFormationIngestError> {
     let (object, summaries) = page_parts(response, page)?;
-    let stack_count = stack_count
+    let inner_stack_count = stack_count
         .checked_add(summaries.len())
         .filter(|count| *count <= MAX_CLOUDFORMATION_SNAPSHOT_STACKS)
         .ok_or(CloudFormationIngestError::TooManyStacks)?;
-    let mut retained_bytes =
+    let mut inner_retained_bytes =
         add_retained_bytes(retained_bytes, std::mem::size_of::<StackListPage>())?;
     let next_token = object
         .get("NextToken")
         .and_then(Value::as_str)
         .filter(|token| !token.is_empty() && token.len() <= 4096);
     if let Some(token) = next_token {
-        retained_bytes = add_retained_bytes(retained_bytes, token.len())?;
+        inner_retained_bytes = add_retained_bytes(inner_retained_bytes, token.len())?;
     }
     for summary in summaries {
-        let object = summary.as_object();
-        let stack_id_bytes = object
+        let next_object = summary.as_object();
+        let stack_id_bytes = next_object
             .and_then(|value| value.get("StackId"))
             .and_then(Value::as_str)
             .filter(|value| value.len() <= 1024)
             .map_or(0, str::len);
-        let status_bytes = object
+        let status_bytes = next_object
             .and_then(|value| value.get("StackStatus"))
             .and_then(Value::as_str)
             .filter(|value| value.len() <= 1024)
@@ -413,9 +413,9 @@ fn preflight_page<'a>(
             .and_then(|bytes| bytes.checked_add(stack_id_bytes))
             .and_then(|bytes| bytes.checked_add(status_bytes))
             .ok_or(CloudFormationIngestError::RetainedDataLimitExceeded)?;
-        retained_bytes = add_retained_bytes(retained_bytes, record_bytes)?;
+        inner_retained_bytes = add_retained_bytes(inner_retained_bytes, record_bytes)?;
     }
-    Ok((stack_count, retained_bytes, next_token))
+    Ok((inner_stack_count, inner_retained_bytes, next_token))
 }
 
 fn preflight_snapshot(
@@ -468,7 +468,7 @@ impl CloudFormationSnapshotPageSet {
         if !super::cloudformation_stack::valid_capture_region(&region) {
             return Err(CloudFormationIngestError::InvalidRegion);
         }
-        let Some(evidence) = evidence else {
+        let Some(present_evidence) = evidence else {
             return Ok(Self {
                 region,
                 pages: Box::new([]),
@@ -478,14 +478,14 @@ impl CloudFormationSnapshotPageSet {
                 coverage: ScopeOutcome::Unobserved,
             });
         };
-        if evidence.is_empty() {
+        if present_evidence.is_empty() {
             return Err(CloudFormationIngestError::EmptyPageSet);
         }
-        if !page_count_within_limit(evidence.len()) {
+        if !page_count_within_limit(present_evidence.len()) {
             return Err(CloudFormationIngestError::TooManyPages);
         }
-        preflight_snapshot(evidence, &region)?;
-        Self::parse_pages(region, evidence)
+        preflight_snapshot(present_evidence, &region)?;
+        Self::parse_pages(region, present_evidence)
     }
 
     #[must_use]

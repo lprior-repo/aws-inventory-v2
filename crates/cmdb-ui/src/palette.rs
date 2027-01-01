@@ -116,12 +116,12 @@ impl PaletteItem {
                 let mut friendly = String::new();
                 if *shared_id {
                     label.push_str(account.trim());
-                    let region = region.trim();
-                    if !region.is_empty() {
+                    let trimmed_region = region.trim();
+                    if !trimmed_region.is_empty() {
                         if !label.is_empty() {
                             label.push(' ');
                         }
-                        label.push_str(region);
+                        label.push_str(trimmed_region);
                     }
                     cmdb_ui::naming::write_friendly_kind(kind.trim(), &mut friendly);
                 }

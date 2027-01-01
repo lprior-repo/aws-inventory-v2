@@ -285,8 +285,8 @@ impl Context {
         exclusions: MemberExclusions,
         max_body_bytes: usize,
     ) -> Result<Self, ApiError> {
-        let region = region.as_ref();
-        let regional = self.shared.regional_call_scopes.get(region);
+        let region_ref = region.as_ref();
+        let regional = self.shared.regional_call_scopes.get(region_ref);
         if self.requires_regional_scope() && regional.is_none() {
             return Err(ApiError::InvalidConfig(
                 "no regional SDK context for signing region".into(),
@@ -294,7 +294,7 @@ impl Context {
         }
         let regional_endpoint = regional.map_or(endpoint_url, |scope| scope.endpoint_url.as_str());
         self.with_call_scope_credentials(
-            region,
+            region_ref,
             regional_endpoint,
             exclusions,
             max_body_bytes,
@@ -343,11 +343,11 @@ impl Context {
         exclusions: MemberExclusions,
         max_body_bytes: usize,
     ) -> Result<Self, ApiError> {
-        let region = region.as_ref();
+        let region_ref = region.as_ref();
         let scope = self
             .shared
             .regional_call_scopes
-            .get(region)
+            .get(region_ref)
             .ok_or_else(|| {
                 ApiError::InvalidConfig("no regional SDK context for signing region".into())
             })?;
@@ -357,7 +357,7 @@ impl Context {
             ));
         }
         self.with_call_scope_credentials(
-            region,
+            region_ref,
             &scope.endpoint_url,
             exclusions,
             max_body_bytes,
@@ -373,14 +373,16 @@ impl Context {
         max_body_bytes: usize,
         credentials_provider: SharedCredentialsProvider,
     ) -> Result<Self, ApiError> {
-        let region = region.as_ref();
-        if self.requires_regional_scope() && self.regional_endpoint(region) != Some(endpoint_url) {
+        let region_ref = region.as_ref();
+        if self.requires_regional_scope()
+            && self.regional_endpoint(region_ref) != Some(endpoint_url)
+        {
             return Err(ApiError::InvalidConfig(
                 "regional SDK endpoint does not match signing region".into(),
             ));
         }
         self.with_call_scope_credentials(
-            region,
+            region_ref,
             endpoint_url,
             exclusions,
             max_body_bytes,
@@ -466,11 +468,11 @@ impl Context {
         if let Some(configured) = cell.get() {
             return Ok(CallScope::new(configured, endpoint, scope_credentials));
         }
-        let region = Region::new(region.to_owned());
+        let owned_region = Region::new(region.to_owned());
         let regional = self
             .sdk_config
             .to_builder()
-            .region(region.clone())
+            .region(owned_region.clone())
             .use_fips(false)
             .use_dual_stack(false)
             .build();
@@ -482,7 +484,7 @@ impl Context {
         );
         let connector = send::connector(&config)?;
         let configured = cell.get_or_init(|| Regional {
-            region: Arc::new(region),
+            region: Arc::new(owned_region),
             config: Arc::new(config),
             connector,
         });
@@ -497,25 +499,25 @@ impl Context {
         credentials_provider: SharedCredentialsProvider,
     ) -> Result<CallScope, ApiError> {
         let endpoint = Arc::<str>::from(endpoint_url);
-        let region = Region::new(region.to_owned());
+        let owned_region = Region::new(region.to_owned());
         let config = self
             .sdk_config
             .to_builder()
-            .region(region.clone())
+            .region(owned_region.clone())
             .credentials_provider(credentials_provider.clone())
             .use_fips(false)
             .use_dual_stack(false)
             .build();
-        let config = configure_transport(
+        let inner_config = configure_transport(
             &config,
             self.shared.base_http_client.clone(),
             max_body_bytes,
             self.shared.stats.clone(),
         );
-        let connector = send::connector(&config)?;
+        let connector = send::connector(&inner_config)?;
         let configured = Regional {
-            region: Arc::new(region),
-            config: Arc::new(config),
+            region: Arc::new(owned_region),
+            config: Arc::new(inner_config),
             connector,
         };
         Ok(CallScope::new(&configured, endpoint, credentials_provider))

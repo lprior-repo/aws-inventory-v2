@@ -22,14 +22,14 @@ pub(in crate::runtime_catalog) fn catalog_operation<'a>(
     service
         .operations()?
         .try_fold(None, |found, operation| {
-            let operation = operation?;
-            if operation.name()? != name {
+            let resolved_operation = operation?;
+            if resolved_operation.name()? != name {
                 return Ok(found);
             }
             if found.is_some() {
                 return Err(inventory_core::catalog::CatalogError::Reference);
             }
-            Ok(Some(operation))
+            Ok(Some(resolved_operation))
         })?
         .ok_or_else(|| RuntimeCatalogCompileError::path(format!("operation {name}")))
 }

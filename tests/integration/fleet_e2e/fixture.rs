@@ -259,12 +259,12 @@ impl Fixture {
             target.insert(key.clone(), value.clone());
         }
         std::fs::write(&self.plan, toml::to_string(&plan)?)?;
-        if let Some(binary) = binary {
+        if let Some(present_binary) = binary {
             ensure!(
-                binary.is_absolute() && binary.is_file(),
+                present_binary.is_absolute() && present_binary.is_file(),
                 "probe binary must be an existing absolute file"
             );
-            self.binary = binary;
+            self.binary = present_binary;
         }
         let path = self.root.path().join("writer-options.toml");
         std::fs::write(&path, toml::to_string(writer)?)?;
@@ -316,10 +316,10 @@ pub(super) async fn collect_child(
     })
     .await;
     match result {
-        Ok(Ok((status, stdout, stderr))) => Ok(std::process::Output {
+        Ok(Ok((status, matched_stdout, matched_stderr))) => Ok(std::process::Output {
             status,
-            stdout,
-            stderr,
+            stdout: matched_stdout,
+            stderr: matched_stderr,
         }),
         other => {
             if child.try_wait()?.is_none() {

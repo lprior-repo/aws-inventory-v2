@@ -58,14 +58,14 @@ pub fn render_savings_amount(
         remaining /= 10;
         digits = digits.checked_add(1)?;
     }
-    let mut remaining = monthly_savings;
+    let mut next_remaining = monthly_savings;
     let mut index = digits;
     while index > 0 {
         index = index.checked_sub(1)?;
-        let digit = u8::try_from(remaining % 10).ok()?;
+        let digit = u8::try_from(next_remaining % 10).ok()?;
         let byte = b'0'.checked_add(digit)?;
         *buffer.text.get_mut(index)? = byte;
-        remaining /= 10;
+        next_remaining /= 10;
     }
     buffer.len = digits;
     let valid = SavingsAmount::new(buffer.as_str()).is_ok();
@@ -206,9 +206,9 @@ fn current_finding<'a>(
             super::IDLE_DEDICATED_HOST_EVIDENCE_SOURCE.as_bytes(),
         ),
     };
-    let resource_key = resource_key?;
+    let resolved_resource_key = resource_key?;
     let mut matches = view.findings().enumerate().filter(|(_, finding)| {
-        if resource_key != finding.resource() {
+        if resolved_resource_key != finding.resource() {
             return false;
         }
         let fact = finding.finding();

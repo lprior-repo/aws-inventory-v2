@@ -261,9 +261,9 @@ async fn observe_sweep_parts(
     sweep: &str,
     first_sweep: bool,
 ) -> Result<EdgeEvidence, HarnessError> {
-    let oracle = read_text(oracle)?;
-    let resources = oracle_keys(&oracle)?;
-    let edges = oracle_edges(&oracle, &resources)?;
+    let resolved_oracle = read_text(oracle)?;
+    let resources = oracle_keys(&resolved_oracle)?;
+    let edges = oracle_edges(&resolved_oracle, &resources)?;
     let expected = verified_keys(resources, coverage)?;
     let mut connection = sqlx::postgres::PgConnection::connect(database).await?;
     let outcome = async {
@@ -272,12 +272,12 @@ async fn observe_sweep_parts(
             kinds.insert(edge.from.kind.clone());
             kinds.insert(edge.to.kind.clone());
         });
-        let kinds = kinds.iter().map(String::as_str).collect::<Vec<_>>();
+        let kinds_iter = kinds.iter().map(String::as_str).collect::<Vec<_>>();
         let rows: Vec<(String, String, String, String)> = sqlx::query_as(
             "SELECT kind,account,region,id FROM inventory.resource_scopes WHERE observed_sweep=$1 AND kind=ANY($2) LIMIT 100001",
         )
         .bind(sweep)
-        .bind(kinds)
+        .bind(kinds_iter)
         .fetch_all(&mut connection)
         .await?;
         if rows.len() > 100_000 {
@@ -655,7 +655,7 @@ pub(super) async fn counts_with_report(
                 .report(
                     database,
                     work,
-                    keys.map_or(&empty, |keys| &keys.required),
+                    keys.map_or(&empty, |item_keys| &item_keys.required),
                     selection,
                     "us-east-1",
                     enabled_regions,
@@ -765,13 +765,13 @@ fn oracle_row(mut keys: Keys, line: &str) -> Result<Keys, HarnessError> {
 type Identities = BTreeSet<(String, String, String)>;
 
 fn listed<'a>(identities: impl Iterator<Item = &'a (String, String, String)>) -> String {
-    let mut identities = identities;
-    let mut listed = identities
+    let mut inner_identities = identities;
+    let mut listed = inner_identities
         .by_ref()
         .take(5)
         .map(|(account, region, id)| format!("{account}/{region}/{id}"))
         .collect::<Vec<_>>();
-    let omitted = identities.count();
+    let omitted = inner_identities.count();
     if omitted != 0 {
         listed.push(format!("+{omitted} more"));
     }
@@ -785,12 +785,12 @@ fn identity_mismatch(
     count: usize,
 ) -> String {
     let empty = BTreeSet::new();
-    let actual = actual.map_or(&empty, |identities| identities);
+    let inner_actual = actual.map_or(&empty, |identities| identities);
     format!(
         "{kind} expected={} actual={count} missing=[{}] unexpected=[{}]",
         expected.len(),
-        listed(expected.difference(actual)),
-        listed(actual.difference(expected))
+        listed(expected.difference(inner_actual)),
+        listed(inner_actual.difference(expected))
     )
 }
 

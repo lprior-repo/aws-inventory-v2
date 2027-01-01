@@ -174,13 +174,13 @@ fn with_fixture(
     let s3 = ServiceId::parse("s3")?;
     let active = LifecycleState::new("active")?;
     let retired = LifecycleState::new("retired")?;
-    let [first, second, third, fourth, fifth] = &keys;
+    let [first_ref, second_ref, third_ref, fourth_ref, fifth_ref] = &keys;
     let metadata = [
-        ResourceMetadata::new(first, Some(&ec2), Some(active)),
-        ResourceMetadata::new(second, Some(&ec2), Some(active)),
-        ResourceMetadata::new(third, Some(&ec2), Some(active)),
-        ResourceMetadata::new(fourth, Some(&s3), Some(active)),
-        ResourceMetadata::new(fifth, Some(&ec2), Some(retired)),
+        ResourceMetadata::new(first_ref, Some(&ec2), Some(active)),
+        ResourceMetadata::new(second_ref, Some(&ec2), Some(active)),
+        ResourceMetadata::new(third_ref, Some(&ec2), Some(active)),
+        ResourceMetadata::new(fourth_ref, Some(&s3), Some(active)),
+        ResourceMetadata::new(fifth_ref, Some(&ec2), Some(retired)),
     ];
     callback(&view, &keys, &metadata, &ec2)
 }
@@ -300,17 +300,17 @@ fn scope_service_mismatch_never_detaches_parent_evidence() -> Result<(), Box<dyn
     assert!(section.source_links().is_empty());
     let resource_only =
         ReportFilter::new(None, None, Some("ec2"), None)?.project(&view, &metadata)?;
-    let section = resource_only
+    let next_section = resource_only
         .sections()
         .first()
         .ok_or("filtered section missing")?;
-    assert!(section.scope_outcomes().is_empty());
-    assert!(section.scope_explanations().is_empty());
-    assert_eq!(section.resource_coverage().len(), 1);
-    assert_eq!(section.findings().len(), 1);
-    assert_eq!(section.source_links().len(), 1);
+    assert!(next_section.scope_outcomes().is_empty());
+    assert!(next_section.scope_explanations().is_empty());
+    assert_eq!(next_section.resource_coverage().len(), 1);
+    assert_eq!(next_section.findings().len(), 1);
+    assert_eq!(next_section.source_links().len(), 1);
     assert_eq!(
-        section
+        next_section
             .source_links()
             .first()
             .ok_or("parent link missing")?
@@ -445,18 +445,18 @@ fn scope_metadata_service_does_not_override_scope_service() -> Result<(), Box<dy
         unknown.resource() == &resource && unknown.dimensions().contains(FilterDimension::Service)
     }));
     let s3 = ReportFilter::new(None, None, Some("s3"), None)?.project(&view, &metadata)?;
-    let section = s3.sections().first().ok_or("section missing")?;
-    assert_eq!(section.scope_outcomes().len(), 1);
+    let resolved_section = s3.sections().first().ok_or("section missing")?;
+    assert_eq!(resolved_section.scope_outcomes().len(), 1);
     assert_eq!(
-        section
+        resolved_section
             .scope_outcomes()
             .first()
             .ok_or("scope missing")?
             .scope(),
         &parent_scope
     );
-    assert_eq!(section.scope_explanations().len(), 1);
-    assert_eq!(section.resource_coverage().len(), 1);
+    assert_eq!(resolved_section.scope_explanations().len(), 1);
+    assert_eq!(resolved_section.resource_coverage().len(), 1);
     assert!(s3.unknown_resources().iter().any(|unknown| {
         unknown.resource() == &resource && unknown.dimensions().contains(FilterDimension::Service)
     }));

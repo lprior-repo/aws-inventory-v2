@@ -172,8 +172,8 @@ fn json_code_is_sanitized_and_classified() -> TestResult {
         &reply(500, br#"{"code":"Broken","__type":"Other"}"#),
     )?;
     same(&retry, &Some(RetryKind::ServerError), "server retry")?;
-    let (_, _, retry) = coded(&service, &reply(400, br#"{"__type":"Unmodeled"}"#))?;
-    same(&retry, &None, "unmodeled retry")
+    let (_, _, resolved_retry) = coded(&service, &reply(400, br#"{"__type":"Unmodeled"}"#))?;
+    same(&resolved_retry, &None, "unmodeled retry")
 }
 
 #[test]
@@ -244,9 +244,14 @@ fn query_protocols_read_their_envelopes() -> TestResult {
     )?;
     undecodable(&query, &reply(400, b"not xml"))?;
     let ec2 = service(RuntimeProtocol::Ec2Query, true);
-    let body = b"<Response><Errors><Error><Code>UnauthorizedOperation</Code>\
+    let next_body = b"<Response><Errors><Error><Code>UnauthorizedOperation</Code>\
                  <Message>no</Message></Error></Errors><RequestID>x</RequestID></Response>";
-    expect(&ec2, &reply(403, body), "UnauthorizedOperation", Some("no"))
+    expect(
+        &ec2,
+        &reply(403, next_body),
+        "UnauthorizedOperation",
+        Some("no"),
+    )
 }
 
 #[test]

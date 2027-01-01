@@ -19,9 +19,9 @@ pub(super) fn narrow_regions(
     requested: Option<RegionId>,
 ) -> Result<Vec<Region>, SweepError> {
     match requested {
-        Some(requested) => regions
+        Some(present_requested) => regions
             .into_iter()
-            .find(|region| region.as_str() == requested.as_str())
+            .find(|region| region.as_str() == present_requested.as_str())
             .map(|region| vec![region])
             .ok_or(SweepError::Operation(
                 "requested region is not returned by the reviewed enabled-region plan",
@@ -75,8 +75,8 @@ pub(super) async fn drain_work(
     if executor.is_cancelled() {
         return Err(inventory_engine::limiter::ApiError::Cancelled.into());
     }
-    let slice_exhausted = slice_exhausted.load(std::sync::atomic::Ordering::Relaxed);
-    apply_persisted_summary(context.store, sweep, &mut summary, slice_exhausted).await?;
+    let inner_slice_exhausted = slice_exhausted.load(std::sync::atomic::Ordering::Relaxed);
+    apply_persisted_summary(context.store, sweep, &mut summary, inner_slice_exhausted).await?;
     let census = context
         .child_scope_census
         .lock()
@@ -142,25 +142,25 @@ async fn run_worker(
                         page_slots: context.page_slots.map(|slots| slots.permit_pools()),
                     },
                     || may_claim(executor, budget, slice_exhausted),
-                    |lease, keep| page::stage_page(context, lease, keep),
-                    |stage, lease| async move {
-                        let result = page::commit_stage(context, stage, lease).await;
+                    |item_lease, keep| page::stage_page(context, item_lease, keep),
+                    |stage, item_lease| async move {
+                        let result = page::commit_stage(context, stage, item_lease).await;
                         if let Ok(paged) = &result {
                             context.progress.scope(&paged.summary);
                             if paged.work_available {
                                 availability.store(true, std::sync::atomic::Ordering::Relaxed);
                             }
                         }
-                        if let Some(activity) = activity
+                        if let Some(present_activity) = activity
                             && result.as_ref().is_ok_and(|page| page.work_available)
                         {
-                            activity.page_committed();
+                            present_activity.page_committed();
                         }
                         result
                     },
-                    |lease| async move {
+                    |item_lease| async move {
                         store
-                            .renew_lease(&lease, lease_ms)
+                            .renew_lease(&item_lease, lease_ms)
                             .await
                             .map_err(SweepError::Store)
                     },
@@ -241,8 +241,8 @@ async fn claim(
     if context.progress.enabled() {
         let (depth, in_flight) = admission::queue_report(
             leases.first().and_then(|lease| lease.pending_work()),
-            all_owned.iter().fold(0_usize, |total, owned| {
-                total.saturating_add(owned.in_flight())
+            all_owned.iter().fold(0_usize, |total, item_owned| {
+                total.saturating_add(item_owned.in_flight())
             }),
             leases.len(),
         );

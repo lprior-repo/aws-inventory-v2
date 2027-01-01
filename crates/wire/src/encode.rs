@@ -125,7 +125,9 @@ pub fn float32(shape: &ShapeIr, value: &Value) -> Result<f32, EncodeError> {
 
 pub fn float64(shape: &ShapeIr, value: &Value) -> Result<f64, EncodeError> {
     let converted = match value {
-        Value::Float(number) => Some(number.to_f64()).filter(|number| number.is_finite()),
+        Value::Float(number) => {
+            Some(number.to_f64()).filter(|float_number| float_number.is_finite())
+        }
         Value::Int(number) => exact_f64(*number),
         _ => None,
     };
@@ -172,8 +174,8 @@ pub fn map<'v>(
     };
     entries
         .iter()
-        .map(|(key, value)| match key {
-            Key::Name(name) => Ok((name.as_str(), value)),
+        .map(|(key, item_value)| match key {
+            Key::Name(name) => Ok((name.as_str(), item_value)),
             Key::Field(_) => Err(EncodeError::shape(shape)),
         })
         .collect()
@@ -223,9 +225,9 @@ pub fn union<'s, 'v>(
     };
     let mut entries = fields.iter();
     match (entries.next(), entries.next()) {
-        (Some((Key::Field(field), value)), None) => shape
+        (Some((Key::Field(field), matched_value)), None) => shape
             .member_by_field(*field)
-            .map(|(_, member)| (member, value))
+            .map(|(_, member)| (member, matched_value))
             .ok_or_else(|| EncodeError::shape(shape)),
         _ => Err(EncodeError::shape(shape)),
     }

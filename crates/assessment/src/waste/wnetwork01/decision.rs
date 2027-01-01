@@ -443,8 +443,9 @@ pub fn price_instant_error(
     price_at_ms: Option<i64>,
 ) -> Option<Decision> {
     let matches = match (interval, observed_at_ms, price_at_ms) {
-        (Some(interval), Some(observed_at_ms), Some(price_at_ms)) => {
-            observed_at_ms == interval.end_ms && price_at_ms == observed_at_ms
+        (Some(present_interval), Some(present_observed_at_ms), Some(present_price_at_ms)) => {
+            present_observed_at_ms == present_interval.end_ms
+                && present_price_at_ms == present_observed_at_ms
         }
         _ => false,
     };

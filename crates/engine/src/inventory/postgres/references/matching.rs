@@ -76,24 +76,28 @@ async fn resolve_group(
 ) -> Result<(), StoreError> {
     let pages = stream::try_unfold(
         (tx, requests, indexes, Cursors::new()),
-        |(tx, requests, indexes, after)| async move {
-            if indexes.is_empty() {
+        |(item_tx, item_requests, item_indexes, after)| async move {
+            if item_indexes.is_empty() {
                 return Ok::<_, StoreError>(None);
             }
-            let Some(mut query) = query::build(schema, requests, &indexes, &after)? else {
+            let Some(mut query) = query::build(schema, item_requests, &item_indexes, &after)?
+            else {
                 return Ok(None);
             };
             let next = query
                 .build()
-                .fetch(&mut **tx)
+                .fetch(&mut **item_tx)
                 .map_err(StoreError::from)
                 .try_fold(Cursors::new(), |mut cursors, row| {
-                    let result = collect(requests, schema.kind(), &row, &mut cursors);
+                    let result = collect(item_requests, schema.kind(), &row, &mut cursors);
                     std::future::ready(result.map(|()| cursors))
                 })
                 .await?;
-            let indexes = next.keys().copied().collect();
-            Ok(Some(((), (tx, requests, indexes, next))))
+            let collected_indexes = next.keys().copied().collect();
+            Ok(Some((
+                (),
+                (item_tx, item_requests, collected_indexes, next),
+            )))
         },
     );
     pages.try_for_each(|()| std::future::ready(Ok(()))).await
@@ -257,8 +261,8 @@ fn matches_bound(target: &ReferenceTarget, bytes: Option<&[u8]>) -> Result<bool,
     if !terms(target).any(|(mode, _, _)| bound(mode)) {
         return Ok(true);
     }
-    let bytes = bytes.ok_or(StoreError::Invalid("bound target context is absent"))?;
-    let root = MapRef::from_bytes_bounded(bytes)?;
+    let resolved_bytes = bytes.ok_or(StoreError::Invalid("bound target context is absent"))?;
+    let root = MapRef::from_bytes_bounded(resolved_bytes)?;
     terms(target).filter(|(mode, _, _)| bound(*mode)).try_fold(true, |matched, (_, path, value)| {
         Ok(matched && matches!(crate::inventory::relation_permissions::scalar(root, path)?, Some(ValueRef::Text(text)) if text == value.as_str()))
     })

@@ -171,22 +171,22 @@ mod tests {
         renew(&mut queue, SCOPE, lease(1, Some(TOKEN)), 13, 16)?;
         assert_eq!(queue.checkpoint_digest(), before);
         renew(&mut queue, SCOPE, lease(1, Some(TOKEN)), 13, 30)?;
-        let mut queue = restore(queue)?;
-        let state = queue.scope(SCOPE).ok_or(SweepError::Stale)?;
+        let mut resolved_queue = restore(queue)?;
+        let state = resolved_queue.scope(SCOPE).ok_or(SweepError::Stale)?;
         assert_eq!(state.generation(), 1);
         assert_eq!(state.claimed_at_ms(), Some(12));
         assert_eq!(state.until_ms(), Some(30));
         assert_eq!(state.token(), Some(TOKEN));
         assert!(!claimable(state, 29));
         assert!(claimable(state, 30));
-        let before = queue.checkpoint_digest();
+        let next_before = resolved_queue.checkpoint_digest();
         assert_eq!(
-            renew(&mut queue, SCOPE, lease(1, Some(TOKEN)), 30, 40),
+            renew(&mut resolved_queue, SCOPE, lease(1, Some(TOKEN)), 30, 40),
             Err(SweepError::Stale)
         );
-        assert_eq!(queue.checkpoint_digest(), before);
+        assert_eq!(resolved_queue.checkpoint_digest(), next_before);
         let receipt = commit(
-            &mut queue,
+            &mut resolved_queue,
             SCOPE,
             Page {
                 lease: lease(1, Some(TOKEN)),
@@ -200,7 +200,10 @@ mod tests {
         assert!(!receipt.repeated);
         assert_eq!(receipt.held_until_ms, None);
         assert_eq!(
-            queue.scope(SCOPE).ok_or(SweepError::Stale)?.outcome(),
+            resolved_queue
+                .scope(SCOPE)
+                .ok_or(SweepError::Stale)?
+                .outcome(),
             Some(Outcome::Complete)
         );
         Ok(())
@@ -217,23 +220,23 @@ mod tests {
         );
         assert_eq!(queue.checkpoint_digest(), before);
         release(&mut queue, SCOPE, lease(1, Some(TOKEN)), 21)?;
-        let mut queue = restore(queue)?;
-        let state = queue.scope(SCOPE).ok_or(SweepError::Stale)?;
+        let mut resolved_queue = restore(queue)?;
+        let state = resolved_queue.scope(SCOPE).ok_or(SweepError::Stale)?;
         assert_eq!(state.generation(), 2);
         assert_eq!(state.claimed_at_ms(), None);
         assert_eq!(state.until_ms(), None);
         assert_eq!(state.token(), Some(TOKEN));
         assert_eq!(state.history(), &[DIGEST]);
-        assert_eq!(queue.history_len(), 1);
-        assert_eq!(queue.logical_bytes(), bytes);
-        let grant = claim(&mut queue, SCOPE, 21, 10)?.ok_or(SweepError::Stale)?;
+        assert_eq!(resolved_queue.history_len(), 1);
+        assert_eq!(resolved_queue.logical_bytes(), bytes);
+        let grant = claim(&mut resolved_queue, SCOPE, 21, 10)?.ok_or(SweepError::Stale)?;
         assert_eq!(grant.generation, 3);
-        let before = queue.checkpoint_digest();
+        let next_before = resolved_queue.checkpoint_digest();
         assert_eq!(
-            release(&mut queue, SCOPE, lease(1, Some(TOKEN)), 21),
+            release(&mut resolved_queue, SCOPE, lease(1, Some(TOKEN)), 21),
             Err(SweepError::Stale)
         );
-        assert_eq!(queue.checkpoint_digest(), before);
+        assert_eq!(resolved_queue.checkpoint_digest(), next_before);
         Ok(())
     }
 

@@ -44,11 +44,14 @@ impl Exceptions {
             .try_fold(
                 Vec::<(String, String)>::new(),
                 |mut entries, (&pair, line)| {
-                    let pair = validate_pair(pair, line)?;
-                    if entries.iter().any(|(spelling, _)| spelling == &pair.0) {
+                    let resolved_pair = validate_pair(pair, line)?;
+                    if entries
+                        .iter()
+                        .any(|(spelling, _)| spelling == &resolved_pair.0)
+                    {
                         return Err(NameError::DuplicateException { line });
                     }
-                    entries.push(pair);
+                    entries.push(resolved_pair);
                     Ok(entries)
                 },
             )

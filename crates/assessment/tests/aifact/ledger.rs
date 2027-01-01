@@ -188,20 +188,20 @@ fn incompatible_zero_evidence_cannot_leave_an_assessment() -> TestResult {
         OBSERVED + 1,
         "stale replay leaves recovered evidence unchanged",
     )?;
-    let mut log = FindingLog::new();
-    added(&mut log, &prior, "known zero before unknown gross")?;
+    let mut next_log = FindingLog::new();
+    added(&mut next_log, &prior, "known zero before unknown gross")?;
     let unknown = EvidenceContext::unknown_scope(Eligibility::Eligible);
     let incoming = finding(
         7,
         env_with_context(unknown, Cov::Fresh, Why::None, 900, GROSS)?,
     )?;
     fact_err(
-        log.record(&incoming),
+        next_log.record(&incoming),
         conflict(BASIS_KNOWN_ZERO, BASIS_GROSS, 0, 100),
         "unknown gross cannot silently replace zero",
     )?;
     ok(
-        log.is_empty(),
+        next_log.is_empty(),
         "conflicting unknown observation revokes prior zero",
     )
 }
@@ -573,15 +573,15 @@ fn absent_first_is_never_replaced_by_known_zero() -> TestResult {
 fn full_log_dedups_before_capacity() -> TestResult {
     let mut log = FindingLog::new();
     for index in 0..MAX_LOG_ENTRIES {
-        let index = u64::try_from(index)?;
-        let subject = index.to_be_bytes();
+        let converted_index = u64::try_from(index)?;
+        let subject = converted_index.to_be_bytes();
         let observation = Finding::new(
             RULE,
             VERSION,
             &subject,
             SOURCE,
             evidence_reference(SOURCE),
-            index,
+            converted_index,
             fresh_gross(500)?,
         )?;
         added(&mut log, &observation, "distinct keys fill log")?;
@@ -609,11 +609,11 @@ fn full_log_dedups_before_capacity() -> TestResult {
         "duplicate at capacity leaves size",
     )?;
 
-    let subject = 999_999u64.to_be_bytes();
+    let next_subject = 999_999u64.to_be_bytes();
     let fresh_key = Finding::new(
         RULE,
         VERSION,
-        &subject,
+        &next_subject,
         SOURCE,
         evidence_reference(SOURCE),
         999_999,

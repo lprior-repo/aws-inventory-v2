@@ -24,10 +24,10 @@ pub(super) fn encode(
                 .map_err(|_| RuntimeCatalogCompileError::path(path_str))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let masks = Exclusions::none()
+    let inner_masks = Exclusions::none()
         .with_map_keys(masks)
         .map_err(|_| RuntimeCatalogCompileError::path("exclude_map_keys"))?;
-    masks
+    inner_masks
         .map_keys()
         .iter()
         .map(|mask| {

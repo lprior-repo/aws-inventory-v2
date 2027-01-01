@@ -21,8 +21,11 @@ pub(in crate::runtime_catalog) fn validate(
             {
                 return Err(RuntimeCatalogCompileError::path(path.as_str()));
             }
-            request_url.as_ref().map_or(Ok(()), |path| {
-                text(service, target(service, operation.input()?, path.as_str())?)
+            request_url.as_ref().map_or(Ok(()), |item_path| {
+                text(
+                    service,
+                    target(service, operation.input()?, item_path.as_str())?,
+                )
             })
         }
         Identity::CorrelatedKey(fields) => validate_fields(service, operation, item, fields),

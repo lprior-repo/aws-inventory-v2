@@ -181,7 +181,7 @@ async fn stage_lease(
             };
         }
     };
-    let setup = if let Some(record) = context.evidence.take(&lease, plan) {
+    let inner_setup = if let Some(record) = context.evidence.take(&lease, plan) {
         let request = PageRequest {
             record: prepared.base.clone(),
             region: prepared.region.clone(),
@@ -202,7 +202,7 @@ async fn stage_lease(
             return stage;
         }
         match preflight(context, &lease) {
-            Ok(setup) => setup,
+            Ok(resolved_setup) => resolved_setup,
             Err(error) => {
                 return PageStage::Failure {
                     error,
@@ -270,9 +270,9 @@ async fn stage_lease(
             };
         }
     };
-    let stage = stage_response(context, lease, keep, setup, response, request).await;
-    if let (Some(ticket), PageStage::Commit { commit, rows, .. }) = (ticket, &stage) {
-        ticket.settle(if *rows > 0 || !commit.children.is_empty() {
+    let stage = stage_response(context, lease, keep, inner_setup, response, request).await;
+    if let (Some(present_ticket), PageStage::Commit { commit, rows, .. }) = (ticket, &stage) {
+        present_ticket.settle(if *rows > 0 || !commit.children.is_empty() {
             dispatch::Outcome::Yielded
         } else {
             dispatch::Outcome::Empty
@@ -330,8 +330,8 @@ fn endpoint_absent_skip(
     scope: &ScopeKey,
     endpoint: Option<&str>,
 ) -> Option<(StoredOutcome, &'static str)> {
-    let endpoint = endpoint?;
-    if known.contains(scope, endpoint) {
+    let resolved_endpoint = endpoint?;
+    if known.contains(scope, resolved_endpoint) {
         known.skipped_scope();
         Some((
             StoredOutcome::Unobserved,
@@ -406,11 +406,11 @@ async fn execute_page(
             return Err(error);
         }
     };
-    let request = PageRequest {
+    let inner_request = PageRequest {
         record: request,
         region: prepared.region,
     };
-    Ok((response, request))
+    Ok((response, inner_request))
 }
 
 fn lookup_plan<'a, 'catalog, S: InventoryStore>(
@@ -714,10 +714,10 @@ async fn commit_page(
             (versions, commit.lease.scope().region().clone())
         });
     let result = store_commit(context, commit, keep, expected_children).await;
-    if let Some(rows) = batch
+    if let Some(present_rows) = batch
         && result.as_ref().is_ok_and(|(page, _)| !page.repeated_token)
     {
-        context.evidence.publish(rows);
+        context.evidence.publish(present_rows);
     }
     if let Some((versions, region)) = listing {
         let committed = result.as_ref().is_ok_and(|(page, _)| !page.repeated_token);
@@ -750,14 +750,14 @@ async fn commit_page(
             elapsed_us = started.elapsed().as_micros(), rows, done, ok = result.is_ok());
     }
     match result {
-        Ok((result, next)) => {
+        Ok((matched_result, next)) => {
             context.bootstrap.metrics.skipped_children(skipped);
             context
                 .child_scope_census
                 .lock()
                 .map_err(|_| SweepError::Operation("child scope census lock poisoned"))?
                 .extend(admitted_children);
-            let paged = report_commit(result, next, done, children, rows)?;
+            let paged = report_commit(matched_result, next, done, children, rows)?;
             context.progress.emit(|| crate::ProgressEvent::Page {
                 rows: paged.summary.rows,
                 resource_writes: paged.summary.resource_writes,

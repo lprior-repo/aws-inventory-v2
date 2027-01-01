@@ -134,8 +134,11 @@ impl<'a> ServiceIndex<'a> {
 fn index_operations(service: inventory_core::catalog::Service<'_>) -> Option<Operations<'_>> {
     let mut entries = BTreeMap::new();
     for operation in service.operations().ok()? {
-        let operation = operation.ok()?;
-        if entries.insert(operation.name().ok()?, operation).is_some() {
+        let resolved_operation = operation.ok()?;
+        if entries
+            .insert(resolved_operation.name().ok()?, resolved_operation)
+            .is_some()
+        {
             return None;
         }
     }
@@ -164,15 +167,15 @@ fn index_service_fields<'a>(
 ) -> Result<(), inventory_core::catalog::CatalogError> {
     service.shapes()?.try_for_each(|shape| {
         shape?.members()?.try_for_each(|member| {
-            let member = member?;
-            let name = member.name()?;
+            let resolved_member = member?;
+            let name = resolved_member.name()?;
             if fields
                 .get(name)
-                .is_some_and(|previous| *previous != member.id)
+                .is_some_and(|previous| *previous != resolved_member.id)
             {
                 return Err(inventory_core::catalog::CatalogError::Reference);
             }
-            fields.insert(name, member.id);
+            fields.insert(name, resolved_member.id);
             Ok(())
         })
     })

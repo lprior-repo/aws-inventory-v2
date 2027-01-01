@@ -602,17 +602,21 @@ pub fn finish(policy: Policy, price: PriceState, amount: Option<i128>) -> CoreDe
         PriceState::Missing => CoreDecision::NotAssessed(NotAssessedReason::MissingPrice),
         PriceState::Invalid => CoreDecision::NotAssessed(NotAssessedReason::InvalidPrice),
         PriceState::Valid => {
-            let Some(amount) = amount else {
+            let Some(present_amount) = amount else {
                 return CoreDecision::NotAssessed(NotAssessedReason::InvalidPrice);
             };
-            if amount < 0 {
+            if present_amount < 0 {
                 CoreDecision::NotAssessed(NotAssessedReason::InvalidPrice)
-            } else if amount == 0 {
+            } else if present_amount == 0 {
                 CoreDecision::CredibleZero
-            } else if amount_has_savings(amount, policy.threshold_minor) {
-                CoreDecision::Priced { amount }
+            } else if amount_has_savings(present_amount, policy.threshold_minor) {
+                CoreDecision::Priced {
+                    amount: present_amount,
+                }
             } else {
-                CoreDecision::BelowThreshold { amount }
+                CoreDecision::BelowThreshold {
+                    amount: present_amount,
+                }
             }
         }
     }

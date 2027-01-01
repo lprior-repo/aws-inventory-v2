@@ -134,13 +134,13 @@ fn append_service_conflict_rejections(
     rejected: &mut Vec<ApplicationRejection>,
 ) {
     for (service_environment, references) in candidates {
-        let Some(resources) = resources.get(&service_environment) else {
+        let Some(present_resources) = resources.get(&service_environment) else {
             continue;
         };
         rejected.push(ApplicationRejection::ConflictingServiceMembership {
             service_id: service_environment.0.clone(),
             environment_id: service_environment.1.clone(),
-            resources: resources
+            resources: present_resources
                 .iter()
                 .cloned()
                 .collect::<Vec<_>>()
@@ -197,11 +197,18 @@ fn track_candidate_applications(
     }
     for rejection in rejections {
         let references = match rejection {
-            ApplicationRejection::ConflictingCatalogDeclaration { candidates, .. }
-            | ApplicationRejection::ConflictingMembershipCandidates { candidates, .. }
-            | ApplicationRejection::ConflictingServiceMembership { candidates, .. } => {
-                candidates.as_ref()
+            ApplicationRejection::ConflictingCatalogDeclaration {
+                candidates: next_candidates,
+                ..
             }
+            | ApplicationRejection::ConflictingMembershipCandidates {
+                candidates: next_candidates,
+                ..
+            }
+            | ApplicationRejection::ConflictingServiceMembership {
+                candidates: next_candidates,
+                ..
+            } => next_candidates.as_ref(),
             ApplicationRejection::SimilarNameOnly { .. }
             | ApplicationRejection::UnverifiedMapping { .. }
             | ApplicationRejection::UnverifiedStackRelation { .. }
@@ -377,8 +384,8 @@ impl GroupingState {
             .entry(service_environment.clone())
             .or_default();
         if is_first_conflict {
-            for (_, member_candidates, _) in members.iter() {
-                references.extend(member_candidates.iter().cloned());
+            for (_, current_member_candidates, _) in members.iter() {
+                references.extend(current_member_candidates.iter().cloned());
             }
         } else {
             references.extend(member_candidates);
@@ -550,17 +557,17 @@ fn collect_input_gaps(
     catalog_coverage: CatalogCoverage,
     output: &mut Vec<ApplicationEvidenceGap>,
 ) {
-    let catalog_coverage = match catalog_coverage {
+    let inner_catalog_coverage = match catalog_coverage {
         CatalogCoverage::Complete => EvidenceCoverage::Complete,
         CatalogCoverage::Partial => EvidenceCoverage::Partial,
         CatalogCoverage::Failed => EvidenceCoverage::Failed,
         CatalogCoverage::Unobserved => EvidenceCoverage::Unobserved,
     };
-    if !catalog_coverage.is_complete() {
+    if !inner_catalog_coverage.is_complete() {
         output.push(ApplicationEvidenceGap {
             resource: input.resource.clone(),
             source: ApplicationEvidenceSource::ServiceCatalog,
-            coverage: catalog_coverage,
+            coverage: inner_catalog_coverage,
         });
     }
     if !input.mapping_coverage.is_complete() {

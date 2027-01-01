@@ -36,7 +36,7 @@ async fn given_proton_templates_when_major_discovery_and_minor_pages_resume_afte
     for family in FAMILIES {
         scenario.seed(plan(&catalog, "proton", family.0)?).await?;
     }
-    let scenario = consume_pages(scenario, &catalog)
+    let inner_scenario = consume_pages(scenario, &catalog)
         .await?
         .reopen(&catalog)
         .await?;
@@ -62,7 +62,7 @@ async fn given_proton_templates_when_major_discovery_and_minor_pages_resume_afte
                 }
             }
         }
-        assert_eq!(scenario.stored(family.3).await?, (expected, edges));
+        assert_eq!(inner_scenario.stored(family.3).await?, (expected, edges));
     }
     Ok(())
 }
@@ -178,13 +178,13 @@ fn proton_cursor(
     native: &Json,
     registry: &Registry,
 ) -> TestResult<String> {
-    let (name, major) = if let Some(stage) = stage {
+    let (name, major) = if let Some(present_stage) = stage {
         let name = bound_text(base, registry, "templateName")?;
         assert_eq!(
             native.get("templateName").and_then(Json::as_str),
             Some(name)
         );
-        let major = match stage {
+        let major = match present_stage {
             "majors" => {
                 assert!(native.get("majorVersion").is_none());
                 "all"

@@ -433,7 +433,7 @@ fn push_pending(
 
 fn exact_bucket(units: &[i128], currency: Currency) -> Result<Money, SharedCostError> {
     crate::finance::account_allocation::exact_signed_sum(units.iter().copied())
-        .map(|units| Money::new(units, currency))
+        .map(|item_units| Money::new(item_units, currency))
         .ok_or(SharedCostError::Amount(PriceError::Overflow))
 }
 

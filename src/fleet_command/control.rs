@@ -40,11 +40,11 @@ async fn execute(command: FleetCommand, cancel: &CancellationToken) -> Result<Ex
                 let Response::Submitted { job, .. } = response else {
                     anyhow::bail!("unexpected submit response");
                 };
-                let job = client
+                let inner_job = client
                     .wait(&job.id, Duration::from_secs(seconds), cancel)
                     .await?;
-                crate::command_output::write_report(&job)?;
-                return Ok(state_code(job.state));
+                crate::command_output::write_report(&inner_job)?;
+                return Ok(state_code(inner_job.state));
             }
             crate::command_output::write_report(&response)?;
         }
@@ -164,8 +164,9 @@ async fn publish_report(
         .with_context(|| format!("publishing {} without replacement", path.display()))?;
     #[cfg(unix)]
     {
-        let parent = parent.to_owned();
-        tokio::task::spawn_blocking(move || std::fs::File::open(parent)?.sync_all()).await??;
+        let owned_parent = parent.to_owned();
+        tokio::task::spawn_blocking(move || std::fs::File::open(owned_parent)?.sync_all())
+            .await??;
     }
     drop(guard);
     Ok(result)

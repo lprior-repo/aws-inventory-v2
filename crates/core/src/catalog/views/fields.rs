@@ -42,9 +42,9 @@ impl<'a> Fields<'a> {
         if position == 0 {
             return Ok(None);
         }
-        let position = usize::try_from(position).map_err(|_| CatalogError::Overflow)?;
+        let converted_position = usize::try_from(position).map_err(|_| CatalogError::Overflow)?;
         self.map
-            .indexed_value(position)
+            .indexed_value(converted_position)
             .map(Some)
             .map_err(Into::into)
     }
@@ -110,9 +110,9 @@ impl<'a> Fields<'a> {
         if position == 0 {
             return Err(CatalogError::Field(key));
         }
-        let position = usize::try_from(position).map_err(|_| CatalogError::Overflow)?;
+        let converted_position = usize::try_from(position).map_err(|_| CatalogError::Overflow)?;
         self.map
-            .indexed_raw_list(position)?
+            .indexed_raw_list(converted_position)?
             .ok_or(CatalogError::Field(key))
     }
 

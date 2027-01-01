@@ -150,13 +150,13 @@ impl DynamoDbRates {
             .evidence
             .read_capacity_unit_hours
             .map(|_| {
-                let selector = selector
+                let inner_selector = selector
                     .read
                     .as_ref()
                     .ok_or(ItemPricingError::UnsupportedRate)?;
                 resolve_component(
                     index,
-                    selector,
+                    inner_selector,
                     region,
                     date,
                     "ReadCapacityUnit-Hrs",
@@ -169,13 +169,13 @@ impl DynamoDbRates {
             .evidence
             .write_capacity_unit_hours
             .map(|_| {
-                let selector = selector
+                let inner_selector = selector
                     .write
                     .as_ref()
                     .ok_or(ItemPricingError::UnsupportedRate)?;
                 resolve_component(
                     index,
-                    selector,
+                    inner_selector,
                     region,
                     date,
                     "WriteCapacityUnit-Hrs",
@@ -426,7 +426,9 @@ fn classify_batch_with_resolver<'view>(
             let rates = resolve_rates(input, finding);
             result.classification = super::classify(input.check, input.evidence, policy, rates);
             let quote_bound = match (finding, rates.authority) {
-                (Some(finding), Some(authority)) => authority.matches(input, &finding),
+                (Some(present_finding), Some(authority)) => {
+                    authority.matches(input, &present_finding)
+                }
                 _ => false,
             };
             if matches!(
@@ -464,7 +466,7 @@ pub fn assess_dynamodb_with_quotes(
 ) -> DynamoDbAssessment {
     let items =
         classify_batch_with_resolver(view, &request.inputs, request.policy, |input, finding| {
-            let Some(finding) = finding else {
+            let Some(present_finding) = finding else {
                 return DynamoDbRates::unpriced();
             };
             let mut matching = selectors.iter().filter(|selector| {
@@ -476,7 +478,7 @@ pub fn assess_dynamodb_with_quotes(
             if matching.any(|duplicate| duplicate != selector) {
                 return DynamoDbRates::unpriced();
             }
-            DynamoDbRates::from_quote(index, selector, input, finding)
+            DynamoDbRates::from_quote(index, selector, input, present_finding)
                 .unwrap_or_else(|_| DynamoDbRates::unpriced())
         });
     assessment_from_items(items)

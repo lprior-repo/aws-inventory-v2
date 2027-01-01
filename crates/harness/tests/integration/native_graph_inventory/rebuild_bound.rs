@@ -48,11 +48,14 @@ async fn insert_and_read(store: &PgStore, url: &str) -> TestResult {
             .fetch_all(&mut reader)
             .await;
     reader.close().await?;
-    let ids = ids?;
-    assert_eq!(ids.len(), 10_001);
-    ids.into_iter().enumerate().for_each(|(index, id)| {
-        assert_eq!(id, format!("rebuild{index:05}"));
-    });
+    let resolved_ids = ids?;
+    assert_eq!(resolved_ids.len(), 10_001);
+    resolved_ids
+        .into_iter()
+        .enumerate()
+        .for_each(|(index, id)| {
+            assert_eq!(id, format!("rebuild{index:05}"));
+        });
     Ok(())
 }
 

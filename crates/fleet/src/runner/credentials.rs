@@ -141,9 +141,9 @@ impl Sources {
             let retired = entries
                 .iter()
                 .find(|(_, cell)| Arc::strong_count(cell) == 1)
-                .map(|(key, _)| key.clone());
-            if let Some(retired) = retired {
-                entries.remove(&retired);
+                .map(|(item_key, _)| item_key.clone());
+            if let Some(present_retired) = retired {
+                entries.remove(&present_retired);
             } else {
                 return Err(RunFailure::failed("source_cache_capacity"));
             }
@@ -425,13 +425,13 @@ targets = [{{ account = "123456789012", home_region = "us-east-1", {credentials}
             credential_refresh: tracker,
             cancel: token,
         };
-        let error = credentials
+        let next_error = credentials
             .provide_credentials()
             .await
             .err()
             .ok_or("cancelled refresh did not fail the provider lookup")?;
         assert!(
-            causes(&error)
+            causes(&next_error)
                 .iter()
                 .any(|cause| cause == "credential refresh cancelled")
         );

@@ -431,34 +431,36 @@ fn price_decision(
         Retention::Retained => return PriceDecision::CleanupBlocked(CleanupBlock::Retained),
         Retention::None => {}
     }
-    let Some(price) = price else {
+    let Some(present_price) = price else {
         return PriceDecision::Unpriced(UnpricedReason::MissingPriceEvidence);
     };
-    if price.component != expected_component(id) {
+    if present_price.component != expected_component(id) {
         return PriceDecision::Unpriced(UnpricedReason::ComponentMismatch);
     }
-    if price.quantity <= 0 || Some(price.quantity) != interval_quantity(evidence.interval) {
+    if present_price.quantity <= 0
+        || Some(present_price.quantity) != interval_quantity(evidence.interval)
+    {
         return PriceDecision::Unpriced(UnpricedReason::UnprovenQuantity);
     }
-    if price.unit != Unit::Hours {
+    if present_price.unit != Unit::Hours {
         return PriceDecision::Unpriced(UnpricedReason::WrongPriceUnit);
     }
-    if price.interval != evidence.interval {
+    if present_price.interval != evidence.interval {
         return PriceDecision::Unpriced(UnpricedReason::PriceIntervalMismatch);
     }
-    if price.source != PriceSource::AwsPriceList {
+    if present_price.source != PriceSource::AwsPriceList {
         return PriceDecision::Unpriced(UnpricedReason::WrongPriceSource);
     }
-    if price.currency != policy(id).currency {
+    if present_price.currency != policy(id).currency {
         return PriceDecision::Unpriced(UnpricedReason::WrongPriceCurrency);
     }
-    if price.provenance != Some(PriceProvenance::IndexedAwsRate) {
+    if present_price.provenance != Some(PriceProvenance::IndexedAwsRate) {
         return PriceDecision::Unpriced(UnpricedReason::MissingProvenance);
     }
-    if price.amount_minor().is_none() {
+    if present_price.amount_minor().is_none() {
         return PriceDecision::Unpriced(UnpricedReason::InvalidAmount);
     }
-    PriceDecision::Priced(price)
+    PriceDecision::Priced(present_price)
 }
 
 #[cfg_attr(flux, flux::sig(fn(observed: i128, threshold: i128) -> bool[observed > threshold]))]
@@ -536,9 +538,13 @@ fn combine_bytes(
 ) -> Result<i128, Evaluation> {
     match left {
         Err(error) => Err(error),
-        Ok(left) => match right {
+        Ok(resolved_left) => match right {
             Err(error) => Err(error),
-            Ok(right) => Ok(if left > right { left } else { right }),
+            Ok(resolved_right) => Ok(if resolved_left > resolved_right {
+                resolved_left
+            } else {
+                resolved_right
+            }),
         },
     }
 }
@@ -806,16 +812,16 @@ pub fn price_from_fixed(
     interval: Interval,
     charge: ComponentCharge<'_>,
 ) -> Result<PriceComponent, UnpricedReason> {
-    let ComponentCharge::Priced(charge) = charge else {
+    let ComponentCharge::Priced(priced_charge) = charge else {
         return Err(UnpricedReason::MissingPriceEvidence);
     };
-    if charge.component() != production_component(id) {
+    if priced_charge.component() != production_component(id) {
         return Err(UnpricedReason::ComponentMismatch);
     }
-    if charge.rate().identity().is_empty() {
+    if priced_charge.rate().identity().is_empty() {
         return Err(UnpricedReason::MissingProvenance);
     }
-    let rate = charge
+    let rate = priced_charge
         .rate()
         .as_rate()
         .ok_or(UnpricedReason::InvalidAmount)?;
@@ -823,12 +829,13 @@ pub fn price_from_fixed(
         return Err(UnpricedReason::WrongPriceUnit);
     }
     let currency = production_currency(rate.amount().currency());
-    if currency != production_currency(charge.amount().currency()) {
+    if currency != production_currency(priced_charge.amount().currency()) {
         return Err(UnpricedReason::WrongPriceCurrency);
     }
-    let quantity = charge.billed_hours().scaled_units();
+    let quantity = priced_charge.billed_hours().scaled_units();
     let rate_minor_per_hour = rate.amount().scaled_units();
-    if derived_amount(rate_minor_per_hour, quantity) != Some(charge.amount().scaled_units()) {
+    if derived_amount(rate_minor_per_hour, quantity) != Some(priced_charge.amount().scaled_units())
+    {
         return Err(UnpricedReason::InvalidAmount);
     }
     Ok(PriceComponent {

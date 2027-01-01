@@ -99,7 +99,7 @@ async fn given_named_map_hash_mask_when_facets_reload_then_only_that_exact_entry
     store.close().await;
     pool.close().await;
     let reopened = crate::test_store::open(&database).await?;
-    let pool = crate::test_store::reader(&database).await?;
+    let resolved_pool = crate::test_store::reader(&database).await?;
     persist(
         &reopened,
         &catalog,
@@ -108,7 +108,7 @@ async fn given_named_map_hash_mask_when_facets_reload_then_only_that_exact_entry
         3,
     )
     .await?;
-    let current = state(&pool, &catalog).await?;
+    let current = state(&resolved_pool, &catalog).await?;
     assert_eq!(current.2, expected);
     assert_eq!(current.1, 1);
     assert_eq!(
@@ -124,7 +124,7 @@ async fn given_named_map_hash_mask_when_facets_reload_then_only_that_exact_entry
         4,
     )
     .await?;
-    let changed = state(&pool, &catalog).await?;
+    let changed = state(&resolved_pool, &catalog).await?;
     assert_ne!(changed.2, expected);
     assert_eq!(changed.1, 4);
     assert_eq!(
@@ -132,7 +132,7 @@ async fn given_named_map_hash_mask_when_facets_reload_then_only_that_exact_entry
         masked_record("secret-c", "changed")?.as_bytes()
     );
     reopened.close().await;
-    pool.close().await;
+    resolved_pool.close().await;
     database.finish().await?;
     Ok(())
 }
@@ -182,7 +182,7 @@ async fn given_numeric_hash_mask_when_store_reopens_then_only_exact_numeric_leaf
     store.close().await;
     pool.close().await;
     let reopened = crate::test_store::open(&database).await?;
-    let pool = crate::test_store::reader(&database).await?;
+    let resolved_pool = crate::test_store::reader(&database).await?;
     persist(
         &reopened,
         &catalog,
@@ -191,7 +191,7 @@ async fn given_numeric_hash_mask_when_store_reopens_then_only_exact_numeric_leaf
         3,
     )
     .await?;
-    let current = state(&pool, &catalog).await?;
+    let current = state(&resolved_pool, &catalog).await?;
     assert_eq!(current.2, expected);
     assert_eq!(current.1, 1);
     assert_eq!(
@@ -207,7 +207,7 @@ async fn given_numeric_hash_mask_when_store_reopens_then_only_exact_numeric_leaf
         4,
     )
     .await?;
-    let changed = state(&pool, &catalog).await?;
+    let changed = state(&resolved_pool, &catalog).await?;
     assert_ne!(changed.2, expected);
     assert_eq!(changed.1, 4);
     assert_eq!(
@@ -215,7 +215,7 @@ async fn given_numeric_hash_mask_when_store_reopens_then_only_exact_numeric_leaf
         numeric_record(3, "changed")?.as_bytes()
     );
     reopened.close().await;
-    pool.close().await;
+    resolved_pool.close().await;
     database.finish().await?;
     Ok(())
 }
@@ -283,7 +283,7 @@ async fn given_nested_sibling_owners_when_detail_omits_its_leaf_then_live_list_l
     store.close().await;
     pool.close().await;
     let reopened = crate::test_store::open(&database).await?;
-    let pool = crate::test_store::reader(&database).await?;
+    let resolved_pool = crate::test_store::reader(&database).await?;
     persist(
         &reopened,
         &catalog,
@@ -292,14 +292,14 @@ async fn given_nested_sibling_owners_when_detail_omits_its_leaf_then_live_list_l
         3,
     )
     .await?;
-    let current = state(&pool, &catalog).await?;
+    let current = state(&resolved_pool, &catalog).await?;
     assert_eq!(
         current.0.as_bytes(),
         named_leaf("ListLeaf", "live")?.as_bytes()
     );
     assert_eq!(current.1, 3);
     reopened.close().await;
-    pool.close().await;
+    resolved_pool.close().await;
     database.finish().await?;
     Ok(())
 }

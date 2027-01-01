@@ -251,8 +251,8 @@ fn exclude_local_traits(
     let values = local
         .as_array()
         .ok_or_else(|| "mixin localTraits must be an array".to_owned())?;
-    values.iter().try_for_each(|value| {
-        let name = value
+    values.iter().try_for_each(|item_value| {
+        let name = item_value
             .as_str()
             .ok_or_else(|| "mixin localTraits entries must be strings".to_owned())?;
         traits.remove(name);

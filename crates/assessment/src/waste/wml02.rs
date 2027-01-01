@@ -411,7 +411,7 @@ fn digest_equal(left: [u8; 32], right: [u8; 32]) -> bool {
 ))]
 fn option_digest_equal(left: Option<[u8; 32]>, right: Option<[u8; 32]>) -> bool {
     match (left, right) {
-        (Some(left), Some(right)) => digest_equal(left, right),
+        (Some(present_left), Some(present_right)) => digest_equal(present_left, present_right),
         _ => false,
     }
 }
@@ -632,7 +632,7 @@ pub fn classify(check: CheckId, e: MlEvidence) -> Classification {
             MlKind::Other => 0,
         };
         let check_id = check;
-        let check = match check {
+        let inner_check = match check {
             CheckId::UnusedProvisionedBedrockThroughput => 1,
             CheckId::InactiveNotebook => 2,
         };
@@ -640,7 +640,7 @@ pub fn classify(check: CheckId, e: MlEvidence) -> Classification {
             #[cfg(not(inventory_verus))]
             {
                 flux_core::eligible_for_savings(flux_core::SavingsInput {
-                    check,
+                    check: inner_check,
                     kind,
                     identity_present,
                     retention_guard: e.retention_guard,

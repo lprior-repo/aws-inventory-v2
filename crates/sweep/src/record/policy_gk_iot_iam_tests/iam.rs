@@ -76,12 +76,12 @@ async fn given_shared_policy_names_under_two_owners_when_native_wire_pages_resum
         let mut resumptions = 0;
         let pages = if case.service == "kms" { 6 } else { 4 };
         for _ in 0..pages {
-            let lease = scenario
+            let next_lease = scenario
                 .store
                 .claim(&scenario.sweep, 1000, 10000)
                 .await?
                 .ok_or("expected durable child work absent")?;
-            let operation = lease.scope().operation().as_str();
+            let operation = next_lease.scope().operation().as_str();
             let describe = case.service == "kms" && operation == "DescribeKey";
             let plan = if describe {
                 fixture::plan(&catalog, "kms", "DescribeKey")?
@@ -89,11 +89,11 @@ async fn given_shared_policy_names_under_two_owners_when_native_wire_pages_resum
                 assert_eq!(operation, case.child);
                 child
             };
-            let resumed = lease.token().is_some();
-            let request = scenario.request(plan, &lease)?;
+            let resumed = next_lease.token().is_some();
+            let resolved_request = scenario.request(plan, &next_lease)?;
             let binding = plan.bindings().first().ok_or("owner binding absent")?;
             let ValueRef::Text(owner) =
-                path_value(request.root(), &binding.path)?.ok_or("actual owner absent")?
+                path_value(resolved_request.root(), &binding.path)?.ok_or("actual owner absent")?
             else {
                 return Err("actual owner is not text".into());
             };
@@ -105,11 +105,11 @@ async fn given_shared_policy_names_under_two_owners_when_native_wire_pages_resum
                 assert!(described_keys.insert(owner.to_owned()));
                 let id = owner.rsplit('/').next().ok_or("missing key ID")?;
                 let body = serde_json::to_vec(&json!({"KeyMetadata":{"Arn":owner,"KeyId":id}}))?;
-                let wire = scenario
-                    .apply(&catalog, plan, lease, &request, &body)
+                let next_wire = scenario
+                    .apply(&catalog, plan, next_lease, &resolved_request, &body)
                     .await?;
                 assert_eq!(
-                    serde_json::from_slice::<Json>(&wire.body)?,
+                    serde_json::from_slice::<Json>(&next_wire.body)?,
                     json!({"KeyId":owner})
                 );
                 scenario = scenario.reopen().await?;
@@ -119,17 +119,17 @@ async fn given_shared_policy_names_under_two_owners_when_native_wire_pages_resum
             if resumed {
                 resumptions += 1;
             }
-            let wire = scenario
+            let next_wire = scenario
                 .apply(
                     &catalog,
                     child,
-                    lease,
-                    &request,
+                    next_lease,
+                    &resolved_request,
                     &policy_page(case, resumed),
                 )
                 .await?;
             request_contains(
-                &wire,
+                &next_wire,
                 if owner.ends_with("parent-a") {
                     "parent-a"
                 } else {
@@ -137,7 +137,7 @@ async fn given_shared_policy_names_under_two_owners_when_native_wire_pages_resum
                 },
             )?;
             if resumed {
-                request_contains(&wire, "resume2")?;
+                request_contains(&next_wire, "resume2")?;
             }
             scenario = scenario.reopen().await?;
         }

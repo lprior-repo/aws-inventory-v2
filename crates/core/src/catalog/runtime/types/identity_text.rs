@@ -54,8 +54,8 @@ impl<'a> IdentityTextOperand<'a> {
             return Err(RuntimeCatalogError::Capability);
         }
         let target = match shape {
-            Some(shape) if matches!(shape.kind()?, "string" | "enum") => {
-                shape.value_constraints()?
+            Some(present_shape) if matches!(present_shape.kind()?, "string" | "enum") => {
+                present_shape.value_constraints()?
             }
             Some(_) => return Err(RuntimeCatalogError::Capability),
             None => ValueConstraints::default(),

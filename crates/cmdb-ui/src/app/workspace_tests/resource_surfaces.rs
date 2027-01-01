@@ -28,12 +28,12 @@ fn right_click_map(mode: ViewMode) -> TestResult {
         },
         None,
     );
-    queued(&mut app, |app| {
-        app.set_view_mode(&mut cx, mode);
+    queued(&mut app, |item_app| {
+        item_app.set_view_mode(&mut cx, mode);
         if mode == ViewMode::Graph {
-            explore(app, &mut cx, "root", "worker");
+            explore(item_app, &mut cx, "root", "worker");
         }
-        app.refresh(&mut cx);
+        item_app.refresh(&mut cx);
         Ok(())
     })?;
     let id = if mode == ViewMode::Graph {
@@ -62,11 +62,11 @@ fn right_click_map(mode: ViewMode) -> TestResult {
     );
     assert!(app.ui.menu_layer(&mut cx, ids!(menus)).is_open());
     assert_eq!(app.selected_row(&mut cx), initial);
-    queued(&mut app, |app| {
-        pick_resource_action(app, &mut cx, live_id!(inspect_resource));
-        assert_eq!(app.view_mode, ViewMode::Table);
-        assert_eq!(app.filter(&mut cx).query, "id=worker");
-        assert!(app.resource_menu.is_none());
+    queued(&mut app, |item_app| {
+        pick_resource_action(item_app, &mut cx, live_id!(inspect_resource));
+        assert_eq!(item_app.view_mode, ViewMode::Table);
+        assert_eq!(item_app.filter(&mut cx).query, "id=worker");
+        assert!(item_app.resource_menu.is_none());
         Ok(())
     })
 }
@@ -136,9 +136,9 @@ fn keyboard_menu_keeps_the_selection_when_a_pending_pointer_releases_elsewhere()
     context_key(&mut app, &mut cx);
     assert!(app.ui.menu_layer(&mut cx, ids!(menus)).is_open());
     assert!(!app.drill_event(&mut cx, &release));
-    queued(&mut app, |app| {
-        pick_resource_action(app, &mut cx, live_id!(inspect_resource));
-        assert_eq!(app.filter(&mut cx).query, "id=keyboard");
+    queued(&mut app, |item_app| {
+        pick_resource_action(item_app, &mut cx, live_id!(inspect_resource));
+        assert_eq!(item_app.filter(&mut cx).query, "id=keyboard");
         Ok(())
     })
 }

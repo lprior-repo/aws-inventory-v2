@@ -219,9 +219,9 @@ pub fn endpoint() -> TestResult<endpoints::VerifiedEndpoint> {
     }));
     let document = json!({"version":"1.0","parameters":{"Region":{"type":"string"}},"rules":[{"type":"endpoint","conditions":[],"endpoint":{"url":"https://bindings.test","properties":{"authSchemes":[{"disableDoubleEncoding":true,"name":"sigv4","signingName":"bindings","signingRegion":"{Region}"}]}}}]});
     let rules = endpoints::RuleSet::parse(Path::new("binding-endpoint.json"), &document)?;
-    let cases: Vec<endpoints::Case> = serde_json::from_value(json!(cases))?;
+    let resolved_cases: Vec<endpoints::Case> = serde_json::from_value(json!(cases))?;
     rules
-        .run_cases(&cases)?
+        .run_cases(&resolved_cases)?
         .verified_endpoint(Some("bindings"))
         .map_err(|failure| format!("fixture endpoint evidence failed: {failure:?}").into())
 }

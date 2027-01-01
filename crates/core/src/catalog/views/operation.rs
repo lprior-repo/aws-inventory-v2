@@ -74,9 +74,9 @@ impl<'a> Operation<'a> {
         let uri = optional_text(self.map, CatalogKey::HttpUri)?;
         match (method, uri) {
             (None, None) => Ok(None),
-            (Some(method), Some(uri)) => Ok(Some(HttpOperation {
-                method,
-                uri,
+            (Some(present_method), Some(present_uri)) => Ok(Some(HttpOperation {
+                method: present_method,
+                uri: present_uri,
                 code: optional_code(self.map, CatalogKey::HttpSuccess)?.unwrap_or(200),
             })),
             _ => Err(CatalogError::Reference),
@@ -139,10 +139,10 @@ fn optional_code(map: MapRef<'_>, key: CatalogKey) -> Result<Option<u16>, Catalo
     let Some(value) = map.get_field(key.field()?)? else {
         return Ok(None);
     };
-    let ValueRef::Int(value) = value else {
+    let ValueRef::Int(int_value) = value else {
         return Err(CatalogError::Field(key));
     };
-    let code = u16::try_from(value).map_err(|_| CatalogError::Field(key))?;
+    let code = u16::try_from(int_value).map_err(|_| CatalogError::Field(key))?;
     if !(100..=599).contains(&code) {
         return Err(CatalogError::Field(key));
     }

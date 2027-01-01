@@ -91,7 +91,7 @@ mod finding_3_upsert_preserves_root_provenance {
         .await?;
         tx.commit().await?;
 
-        let mut tx = store.pool.begin().await?;
+        let mut resolved_tx = store.pool.begin().await?;
         sqlx::query(
             "INSERT INTO resource_scopes(account,region,kind,id,scope_key,work_scope_key,planned_root_scope_key,authority_fingerprint,last_seen,missing_complete,observed_sweep) \
              VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10) \
@@ -110,7 +110,7 @@ mod finding_3_upsert_preserves_root_provenance {
         .bind::<Option<Vec<u8>>>(None)
         .bind(2i64)
         .bind(full_sweep.as_str())
-        .execute(&mut *tx)
+        .execute(&mut *resolved_tx)
         .await?;
 
         let row = sqlx::query(
@@ -122,7 +122,7 @@ mod finding_3_upsert_preserves_root_provenance {
         .bind("AWS::EC2::Instance")
         .bind("i-123456")
         .bind(&work_scope)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut *resolved_tx)
         .await?;
 
         let preserved_root: Option<Vec<u8>> = row.get(0);
@@ -139,7 +139,7 @@ mod finding_3_upsert_preserves_root_provenance {
             "authority_fingerprint should be preserved when NULL is incoming"
         );
 
-        tx.commit().await?;
+        resolved_tx.commit().await?;
         Ok(())
     }
 }

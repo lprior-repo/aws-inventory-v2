@@ -121,25 +121,25 @@ mod tests {
             .err()
             .ok_or("exit 2 incomplete work passed performance gate")?;
         assert!(gate_error.contains("incomplete coverage"), "{gate_error}");
-        let mut command = Command::new("/bin/sh");
-        command.args(["-c", "printf '%s\\n' \"$1\"", "collector", valid]);
+        let mut next_command = Command::new("/bin/sh");
+        next_command.args(["-c", "printf '%s\\n' \"$1\"", "collector", valid]);
         let path = directory.path().join("stdout");
-        let result = sweep(command, &path, &CancellationToken::new()).await?;
-        assert_eq!(result.code, 0);
-        assert!(result.succeeded());
-        super::super::gate::check(&result.lines, 11_999, Some(24_510))?;
-        assert_eq!(result.lines.get("api_attempts")?, 1);
+        let resolved_result = sweep(next_command, &path, &CancellationToken::new()).await?;
+        assert_eq!(resolved_result.code, 0);
+        assert!(resolved_result.succeeded());
+        super::super::gate::check(&resolved_result.lines, 11_999, Some(24_510))?;
+        assert_eq!(resolved_result.lines.get("api_attempts")?, 1);
         assert!(
             tokio::fs::read_to_string(path)
                 .await
                 .map_err(|error| error.to_string())?
                 .starts_with("resource_writes_scope=invocation")
         );
-        let mut command = Command::new("/bin/sh");
-        command.args(["-c", "exit 1"]);
+        let mut next_command = Command::new("/bin/sh");
+        next_command.args(["-c", "exit 1"]);
         assert!(
             sweep(
-                command,
+                next_command,
                 &directory.path().join("error"),
                 &CancellationToken::new()
             )
@@ -185,9 +185,9 @@ mod tests {
             let result = sweep(command, &log, &cancel).await;
             match expected {
                 None => assert_eq!(result?.lines.get("rows")?, 0),
-                Some(expected) => {
+                Some(present_expected) => {
                     let error = result.err().ok_or_else(|| format!("accepted: {receipt}"))?;
-                    assert!(error.contains(expected), "{error}");
+                    assert!(error.contains(present_expected), "{error}");
                 }
             }
         }

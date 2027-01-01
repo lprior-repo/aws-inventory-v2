@@ -429,7 +429,7 @@ pub(crate) fn stopped_charge_delta(ev: &Ec2Evidence) -> Result<i128, NotAssessed
             None => return Err(NotAssessedReason::ArithmeticOverflow),
         };
         total = match total.checked_add(cost) {
-            Some(total) => total,
+            Some(present_total) => present_total,
             None => return Err(NotAssessedReason::ArithmeticOverflow),
         };
     }
@@ -438,7 +438,7 @@ pub(crate) fn stopped_charge_delta(ev: &Ec2Evidence) -> Result<i128, NotAssessed
             return Err(NotAssessedReason::InvalidRate);
         }
         total = match total.checked_add(eip) {
-            Some(total) => total,
+            Some(present_total) => present_total,
             None => return Err(NotAssessedReason::ArithmeticOverflow),
         };
     }

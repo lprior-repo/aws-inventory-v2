@@ -1145,15 +1145,16 @@ fn ambiguous_component_boundaries_preserve_constructor_and_export_parity() -> Re
         let name = "n".repeat(name_len);
         let urn = format!("urn:pulumi:dev::proj::Group::Parent$Group::{name}");
         if accepted {
-            let parsed = PulumiUrn::parse(&urn).map_err(|error| error.to_string())?;
-            check_equal(parsed.key(), urn.as_str())?;
-            let export = parse_resource_fields(&urn, "Group", vec![("custom", json!(false))])
-                .map_err(|error| error.to_string())?;
-            let resource = export
+            let parsed_parsed = PulumiUrn::parse(&urn).map_err(|error| error.to_string())?;
+            check_equal(parsed_parsed.key(), urn.as_str())?;
+            let parsed_export =
+                parse_resource_fields(&urn, "Group", vec![("custom", json!(false))])
+                    .map_err(|error| error.to_string())?;
+            let next_resource = parsed_export
                 .by_urn(&urn)
                 .ok_or("missing boundary component resource")?;
-            check_equal(resource.urn().key(), urn.as_str())?;
-            check_equal(resource.resource_type(), "Group")?;
+            check_equal(next_resource.urn().key(), urn.as_str())?;
+            check_equal(next_resource.resource_type(), "Group")?;
         } else {
             check_equal(PulumiUrn::parse(&urn), Err(PulumiError::InvalidUrn))?;
             check_equal(
@@ -1175,26 +1176,26 @@ proptest! {
         let urn = format!("urn:pulumi:{stack}::{project}::aws:s3/bucket:Bucket::{name}");
         let parsed = PulumiUrn::parse(&urn);
         prop_assert!(parsed.is_ok());
-        let Ok(parsed) = parsed else {
+        let Ok(resolved_parsed) = parsed else {
             return Ok(());
         };
-        prop_assert_eq!(parsed.as_str(), urn.as_str());
-        prop_assert_eq!(parsed.key(), urn.as_str());
+        prop_assert_eq!(resolved_parsed.as_str(), urn.as_str());
+        prop_assert_eq!(resolved_parsed.key(), urn.as_str());
         let export = parse_pulumi_export(&export_bytes(vec![resource_object(
             &urn,
             RESOURCE_TYPE,
             vec![],
         )]));
         prop_assert!(export.is_ok());
-        let Ok(export) = export else {
+        let Ok(resolved_export_2) = export else {
             return Ok(());
         };
-        prop_assert_eq!(export.resources().len(), 1);
-        let Some(resource) = export.resources().first() else {
+        prop_assert_eq!(resolved_export_2.resources().len(), 1);
+        let Some(resource) = resolved_export_2.resources().first() else {
             return Ok(());
         };
         let expected_stack = format!("{stack}::{project}");
-        prop_assert_eq!(export.stack().map(|s| s.as_str()), Some(expected_stack.as_str()));
+        prop_assert_eq!(resolved_export_2.stack().map(|s| s.as_str()), Some(expected_stack.as_str()));
         prop_assert_eq!(resource.urn().key(), urn.as_str());
     }
 
@@ -1220,11 +1221,11 @@ proptest! {
             vec![("id", json!(id)), ("provider", Value::Null)],
         );
         prop_assert!(export.is_ok());
-        let Ok(export) = export else {
+        let Ok(resolved_export_2) = export else {
             return Ok(());
         };
-        prop_assert_eq!(export.resources().len(), 1);
-        let Some(resource) = export.resources().first() else {
+        prop_assert_eq!(resolved_export_2.resources().len(), 1);
+        let Some(resource) = resolved_export_2.resources().first() else {
             return Ok(());
         };
         prop_assert_eq!(resource.id(), Some(id.as_str()));
@@ -1249,7 +1250,7 @@ proptest! {
         prop_assert_eq!(parsed.as_ref().map(PulumiUrn::key), Ok(urn.as_str()));
         let export = parse_resource_fields(&urn, resource_type, vec![]);
         prop_assert_eq!(
-            export.as_ref().map(|export| export.by_urn(&urn).map(|resource| (
+            export.as_ref().map(|item_export| item_export.by_urn(&urn).map(|resource| (
                 resource.urn().key(),
                 resource.resource_type(),
             ))),

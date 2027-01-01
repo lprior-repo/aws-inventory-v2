@@ -41,9 +41,9 @@ fn encode_scope_context_legacy(
         bytes.push(1);
         put_text(&mut bytes, scope.branch().map_or("", |branch| branch))?;
         match context {
-            Some(context) => {
+            Some(present_context) => {
                 bytes.push(1);
-                bytes.extend_from_slice(context.as_bytes());
+                bytes.extend_from_slice(present_context.as_bytes());
             }
             None => bytes.push(0),
         }

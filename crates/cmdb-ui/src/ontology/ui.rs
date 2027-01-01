@@ -190,8 +190,13 @@ pub(crate) fn schema_graph(model: &OntologyModel, details: &InventoryDetails) ->
     for (index, relation) in model.relations.iter().enumerate() {
         let from = graph.index_of(&relation.from_kind);
         let to = graph.index_of(&relation.to_kind);
-        if let (Some(from), Some(to)) = (from, to)
-            && graph.add_relationship_edge(from, to, relation_label(relation), String::new())
+        if let (Some(present_from), Some(present_to)) = (from, to)
+            && graph.add_relationship_edge(
+                present_from,
+                present_to,
+                relation_label(relation),
+                String::new(),
+            )
         {
             relation_of_edge.push(index);
         }
@@ -458,11 +463,11 @@ pub(crate) fn sample_pairs(
     inventory_read::model::GraphNode,
     inventory_read::model::GraphNode,
 )> {
-    let Some(sample) = sample else {
+    let Some(present_sample) = sample else {
         return Vec::new();
     };
     let mut seen = std::collections::BTreeSet::new();
-    sample
+    present_sample
         .pairs
         .iter()
         .filter(|(from, to)| {
@@ -579,7 +584,7 @@ mod tests {
     }
 
     fn model(edges: &[(&str, &str, &str, &str)], counts: &[(&str, usize)]) -> OntologyModel {
-        let edges = edges.iter().map(|(from, relation, to, source)| {
+        let edges_iter = edges.iter().map(|(from, relation, to, source)| {
             (
                 from.to_string(),
                 relation.to_string(),
@@ -587,11 +592,11 @@ mod tests {
                 source.to_string(),
             )
         });
-        let counts: Vec<(String, usize)> = counts
+        let inner_counts: Vec<(String, usize)> = counts
             .iter()
             .map(|(kind, resources)| (kind.to_string(), *resources))
             .collect();
-        fold_ontology(edges, &counts, MAX_EDGES_SCANNED)
+        fold_ontology(edges_iter, &inner_counts, MAX_EDGES_SCANNED)
     }
 
     #[test]
@@ -852,7 +857,7 @@ mod tests {
             assert_eq!(centered_caption, caption(kind), "{kind}");
         }
 
-        let (visible, details) = inventory_by_kind(&records, RecordClass::WithoutBenchmarks);
+        let (visible, next_details) = inventory_by_kind(&records, RecordClass::WithoutBenchmarks);
         assert!(visible.is_empty());
         let filtered = fold_ontology(
             [(
@@ -865,30 +870,30 @@ mod tests {
             &visible,
             MAX_EDGES_SCANNED,
         );
-        let graph = schema_graph(&filtered, &details).graph;
+        let graph = schema_graph(&filtered, &next_details).graph;
         assert!(
             graph
                 .index_of(lambda)
                 .and_then(|i| graph.node(i))
                 .is_some_and(|node| node.label().ends_with("\nHidden by name filter"))
         );
-        let center = filtered
+        let next_center = filtered
             .kinds
             .iter()
             .find(|node| node.kind == lambda)
             .ok_or("missing center in filtered fixture")?;
-        let centered = centered_schema(
+        let next_centered = centered_schema(
             &filtered,
-            center,
+            next_center,
             &std::collections::BTreeSet::new(),
             None,
-            &details,
+            &next_details,
         );
         assert!(
-            centered
+            next_centered
                 .graph
                 .index_of(lambda)
-                .and_then(|i| centered.graph.node(i))
+                .and_then(|i| next_centered.graph.node(i))
                 .is_some_and(|node| node.label().ends_with("\nHidden by name filter"))
         );
         Ok(())
@@ -1005,7 +1010,7 @@ mod tests {
                 }
             }
         }
-        let relations = relations
+        let inner_relations = relations
             .iter()
             .map(|(from, relation, to, count)| KindRelation {
                 from_kind: from.to_string(),
@@ -1017,7 +1022,7 @@ mod tests {
             .collect();
         OntologyModel {
             kinds,
-            relations,
+            relations: inner_relations,
             edges_scanned: 1,
             truncated: false,
             stopped_after_secs: None,

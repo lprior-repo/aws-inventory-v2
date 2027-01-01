@@ -52,8 +52,8 @@ pub(super) fn identity(
                 (3, Value::Text(key.clone())),
                 (4, Value::Int(arn_kind(*resource_kind))),
             ];
-            if let Some(path) = request_url {
-                fields.push((5, selected_path(services, path.as_str())?));
+            if let Some(present_path) = request_url {
+                fields.push((5, selected_path(services, present_path.as_str())?));
             }
             encode::map(fields)
         }
@@ -143,15 +143,21 @@ fn predicate(
             (1, Value::Int(0)),
             (2, selected_path(services, path.as_str())?),
         ]),
-        IdentityPredicate::TextEquals { path, value } => encode::map([
+        IdentityPredicate::TextEquals {
+            path,
+            value: matched_value,
+        } => encode::map([
             (1, Value::Int(1)),
             (2, selected_path(services, path.as_str())?),
-            (3, Value::Text(value.clone())),
+            (3, Value::Text(matched_value.clone())),
         ]),
-        IdentityPredicate::RequestTextEquals { path, value } => encode::map([
+        IdentityPredicate::RequestTextEquals {
+            path,
+            value: matched_value,
+        } => encode::map([
             (1, Value::Int(2)),
             (2, selected_path(services, path.as_str())?),
-            (3, Value::Text(value.clone())),
+            (3, Value::Text(matched_value.clone())),
         ]),
     }
 }

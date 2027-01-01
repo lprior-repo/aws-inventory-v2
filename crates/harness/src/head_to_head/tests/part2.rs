@@ -252,13 +252,13 @@ async fn given_signal_after_final_cleanup_poll_when_published_then_report_is_not
     )
     .await;
     assert!(result.is_ok());
-    let result = merge_interrupt(
+    let inner_result = merge_interrupt(
         result.map(|()| json!({})),
         signal.now_or_never().map(stop_error),
     );
-    assert!(matches!(result, Err(HarnessError::Invalid(_))));
+    assert!(matches!(inner_result, Err(HarnessError::Invalid(_))));
     let work = tempfile::tempdir()?;
-    let error = write_outcome(work.path(), result, &CleanupFailures::default())
+    let error = write_outcome(work.path(), inner_result, &CleanupFailures::default())
         .err()
         .ok_or("expected an interrupted publication")?;
     assert_eq!(error.to_string(), "head-to-head run interrupted");

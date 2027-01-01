@@ -263,13 +263,15 @@ fn plan_purpose(
     service: crate::catalog::Service<'_>,
     operation: crate::catalog::Operation<'_>,
 ) -> Result<PlanPurpose, RuntimeCatalogError> {
-    let fields = fields.map_field(12)?;
-    if metadata::integer(fields, 1)? == 3 {
+    let resolved_fields = fields.map_field(12)?;
+    if metadata::integer(resolved_fields, 1)? == 3 {
         Ok(PlanPurpose::TagEndpoint(tag_endpoint::read(
-            fields, service, operation,
+            resolved_fields,
+            service,
+            operation,
         )?))
     } else {
-        purpose(fields)
+        purpose(resolved_fields)
     }
 }
 
@@ -325,9 +327,9 @@ fn identity_for(
         PlanPurpose::TagEndpoint(_) | PlanPurpose::EndpointDiscovery
     ) || emission == super::super::Emission::DiscoveryOnly
     {
-        let fields = metadata::IndexedFields::<2>::new(fields)?;
-        fields.only_fields(&[1, 2])?;
-        if fields.integer(1)? != 2 || fields.list(2)?.count()? != 0 {
+        let resolved_fields = metadata::IndexedFields::<2>::new(fields)?;
+        resolved_fields.only_fields(&[1, 2])?;
+        if resolved_fields.integer(1)? != 2 || resolved_fields.list(2)?.count()? != 0 {
             return Err(RuntimeCatalogError::Capability);
         }
         return Ok(IdentityPlan::Key(Box::new([])));
@@ -350,28 +352,30 @@ fn item_plan(
     version: i64,
     map_value: crate::record::MapRef<'_>,
 ) -> Result<ItemPlan, RuntimeCatalogError> {
-    let map_value = metadata::IndexedFields::<4>::new(map_value)?;
-    let tag = map_value.integer(1)?;
-    map_value.only_fields(&[1, 2, 3, 4])?;
-    let path_absent = map_value.get(2)?.is_none();
-    let item_absent = map_value.get(3)?.is_none();
-    let owner_absent = map_value.get(4)?.is_none();
+    let resolved_map_value = metadata::IndexedFields::<4>::new(map_value)?;
+    let tag = resolved_map_value.integer(1)?;
+    resolved_map_value.only_fields(&[1, 2, 3, 4])?;
+    let path_absent = resolved_map_value.get(2)?.is_none();
+    let item_absent = resolved_map_value.get(3)?.is_none();
+    let owner_absent = resolved_map_value.get(4)?.is_none();
     match tag {
         0 if path_absent && item_absent && owner_absent => Ok(ItemPlan::Root),
         1 if item_absent && owner_absent => {
-            map_value.only_fields(&[1, 2])?;
-            Ok(ItemPlan::Path(metadata::id_path(map_value.list(2)?)?))
+            resolved_map_value.only_fields(&[1, 2])?;
+            Ok(ItemPlan::Path(metadata::id_path(
+                resolved_map_value.list(2)?,
+            )?))
         }
         8 if version >= 6 => {
-            map_value.only_fields(&[1, 2, 3, 4])?;
+            resolved_map_value.only_fields(&[1, 2, 3, 4])?;
             Ok(ItemPlan::Nested {
-                parents: metadata::id_path(map_value.list(2)?)?,
-                items: FieldId::new(positive_u32(map_value.integer(3)?)?)?,
-                owner: FieldId::new(positive_u32(map_value.integer(4)?)?)?,
+                parents: metadata::id_path(resolved_map_value.list(2)?)?,
+                items: FieldId::new(positive_u32(resolved_map_value.integer(3)?)?)?,
+                owner: FieldId::new(positive_u32(resolved_map_value.integer(4)?)?)?,
             })
         }
         0 => {
-            map_value.only_fields(&[1])?;
+            resolved_map_value.only_fields(&[1])?;
             Ok(ItemPlan::Root)
         }
         _ => Err(RuntimeCatalogError::Capability),

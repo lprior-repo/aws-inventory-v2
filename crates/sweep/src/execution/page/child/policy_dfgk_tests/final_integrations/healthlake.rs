@@ -101,9 +101,9 @@ fn source_format(lease: &WorkLease) -> TestResult<String> {
         .as_str()
         .split_once(':')
         .ok_or("parent identity lacks a format prefix")?;
-    let length: usize = length.parse()?;
+    let parsed_length: usize = length.parse()?;
     Ok(rest
-        .get(..length)
+        .get(..parsed_length)
         .ok_or("parent format prefix overruns identity")?
         .to_owned())
 }
@@ -230,9 +230,9 @@ async fn given_both_source_formats_when_empty_profile_and_version_pages_resume_t
             "4:CCDA|32:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         ]
     );
-    let versions = saved(&scenario, versions.kind().as_str()).await?;
+    let resolved_versions = saved(&scenario, versions.kind().as_str()).await?;
     assert_eq!(
-        versions
+        resolved_versions
             .iter()
             .map(|(id, _)| id.as_str())
             .collect::<Vec<_>>(),

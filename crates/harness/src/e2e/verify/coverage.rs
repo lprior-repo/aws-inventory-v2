@@ -229,12 +229,12 @@ fn insert_planned_scopes(
 }
 
 fn make_scope(plan: &ScopePlan, account: &str, region: &str) -> Result<ScopeKey, HarnessError> {
-    let account = AccountId::parse(account).map_err(scope_error("oracle account"))?;
-    let region = Region::parse(region).map_err(scope_error("planned region"))?;
+    let parsed_account = AccountId::parse(account).map_err(scope_error("oracle account"))?;
+    let parsed_region = Region::parse(region).map_err(scope_error("planned region"))?;
     let service = ServiceId::parse(&plan.service).map_err(scope_error("catalog service"))?;
     let operation =
         OperationId::parse(&plan.operation).map_err(scope_error("catalog operation"))?;
-    let scope = ScopeKey::new(account, region, service, operation, None)
+    let scope = ScopeKey::new(parsed_account, parsed_region, service, operation, None)
         .map_err(scope_error("planned scope"))?;
     plan.branch.as_ref().map_or(Ok(scope.clone()), |branch| {
         scope
@@ -251,9 +251,9 @@ fn scope_error(
 
 fn load(catalog: &Path, seeds: &Path, services: &[String]) -> Result<Coverage, SeedError> {
     let bytes = directory::read_bounded(catalog, 67_108_864)?;
-    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let callable = callable_kinds(&catalog);
-    let scope_plans = scope_plans(&catalog);
+    let resolved_catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    let callable = callable_kinds(&resolved_catalog);
+    let scope_plans = scope_plans(&resolved_catalog);
     let files = directory::select(directory::files(seeds)?, services)?;
     files.into_iter().try_fold(
         Coverage {
@@ -263,7 +263,7 @@ fn load(catalog: &Path, seeds: &Path, services: &[String]) -> Result<Coverage, S
             steps: BTreeMap::new(),
         },
         |mut coverage, path| {
-            recipe_kinds(&catalog, &path, &mut coverage)?;
+            recipe_kinds(&resolved_catalog, &path, &mut coverage)?;
             Ok(coverage)
         },
     )
@@ -336,18 +336,18 @@ fn add_root_scope_plan(
         plan.service_name(),
         plan.operation_name(),
         match branch {
-            Some(branch) => branch.scope,
+            Some(present_branch) => present_branch.scope,
             None => plan.scope(),
         },
-        branch.map(|branch| branch.discriminator.as_ref()),
+        branch.map(|item_branch| item_branch.discriminator.as_ref()),
     );
 }
 
 fn dependent(source: &BindingSource) -> bool {
-    let mut source = source;
+    let mut inner_source = source;
     loop {
-        match source {
-            BindingSource::Transformed { source: inner, .. } => source = inner.as_ref(),
+        match inner_source {
+            BindingSource::Transformed { source: inner, .. } => inner_source = inner.as_ref(),
             BindingSource::Account
             | BindingSource::AccountList
             | BindingSource::Region

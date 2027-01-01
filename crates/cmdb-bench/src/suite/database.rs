@@ -36,8 +36,8 @@ pub(crate) async fn run(case: &Case, context: &RunContext) -> SuiteResult<Observ
         (Ok(value), Ok(())) => Ok(value),
         (Err(error), Ok(())) => Err(error),
         (Ok(_), Err(error)) => Err(error.into()),
-        (Err(error), Err(cleanup)) => {
-            Err(format!("{error}; database cleanup failed: {cleanup}").into())
+        (Err(error), Err(failed_cleanup)) => {
+            Err(format!("{error}; database cleanup failed: {failed_cleanup}").into())
         }
     }
 }
@@ -126,8 +126,8 @@ async fn run_owned(
         (Ok(value), Ok(())) => Ok(value),
         (Err(error), Ok(())) => Err(error),
         (Ok(_), Err(error)) => Err(error),
-        (Err(error), Err(cleanup)) => {
-            Err(format!("{error}; store cleanup failed: {cleanup}").into())
+        (Err(error), Err(failed_cleanup)) => {
+            Err(format!("{error}; store cleanup failed: {failed_cleanup}").into())
         }
     }
 }
@@ -150,14 +150,18 @@ async fn execute(
         Case::Grouped { rows, barrier } => {
             grouped::run(*rows, *barrier, catalog, fixture, context).await?
         }
-        Case::Write(case) => write::run(case, catalog, fixture, context).await?,
-        Case::Read(case) => read::run(case, catalog, fixture, context).await?,
-        Case::Export(case) => read::export(case, catalog, fixture, context).await?,
+        Case::Write(write_case) => write::run(write_case, catalog, fixture, context).await?,
+        Case::Read(read_case) => read::run(read_case, catalog, fixture, context).await?,
+        Case::Export(export_case) => read::export(export_case, catalog, fixture, context).await?,
         Case::Ready(shape) | Case::ReadyCurrent(shape) => {
             read::ready(*shape, catalog, fixture, context, ready_started).await?
         }
-        Case::Retirement(case) => retirement::run(case, catalog, fixture, context).await?,
-        Case::Overlap(case) => overlap::run(case, catalog, fixture, context).await?,
+        Case::Retirement(retirement_case) => {
+            retirement::run(retirement_case, catalog, fixture, context).await?
+        }
+        Case::Overlap(overlap_case) => {
+            overlap::run(overlap_case, catalog, fixture, context).await?
+        }
     };
     observation
         .counters

@@ -410,10 +410,10 @@ pub(super) fn azure_kind_valid(kind: &str) -> bool {
         };
         index = next;
     }
-    let Some(separator) = separator else {
+    let Some(present_separator) = separator else {
         return false;
     };
-    separator > 0 && separator < bytes.len().saturating_sub(1)
+    present_separator > 0 && present_separator < bytes.len().saturating_sub(1)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

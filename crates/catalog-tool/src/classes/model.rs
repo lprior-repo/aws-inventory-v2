@@ -101,7 +101,7 @@ impl Model {
             crate::model_source::InputSpec {
                 service,
                 operation,
-                target: input.as_ref().map(|input| input.target.as_str()),
+                target: input.as_ref().map(|item_input| item_input.target.as_str()),
             },
         )
         .map_err(Error::InputResolution)

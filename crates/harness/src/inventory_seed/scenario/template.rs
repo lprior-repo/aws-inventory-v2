@@ -50,12 +50,12 @@ impl SeedTemplate {
 }
 
 fn select<'a>(value: &'a Value, path: &[SeedValuePart]) -> Result<&'a Value, SeedError> {
-    path.iter().try_fold(value, |value, part| {
-        let next = match (value, part) {
+    path.iter().try_fold(value, |item_value, part| {
+        let next = match (item_value, part) {
             (Value::Map(items), SeedValuePart::Field(name)) => {
-                items.iter().find_map(|(key, value)| {
-                    if matches!(key, Key::Name(key) if key == name) {
-                        Some(value)
+                items.iter().find_map(|(key, item_value)| {
+                    if matches!(key, Key::Name(name_key) if name_key == name) {
+                        Some(item_value)
                     } else {
                         None
                     }

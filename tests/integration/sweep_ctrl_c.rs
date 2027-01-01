@@ -502,7 +502,7 @@ async fn serve_connection(
                 | PeerBehavior::BlockedReadiness => respond(&mut tls, empty_instances()).await,
             }
         }
-        action => anyhow::bail!("unexpected production AWS operation {action}"),
+        matched_action => anyhow::bail!("unexpected production AWS operation {matched_action}"),
     }
 }
 

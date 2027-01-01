@@ -85,14 +85,14 @@ async fn add_terminal_root(
     .bind(root)
     .execute(&mut **tx)
     .await?;
-    if let Some(outcome) = outcome {
+    if let Some(present_outcome) = outcome {
         sqlx::query(
             "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) \
              VALUES($1,$2,$3,1)",
         )
         .bind(sweep.as_str())
         .bind(root)
-        .bind(outcome)
+        .bind(present_outcome)
         .execute(&mut **tx)
         .await?;
     }
@@ -224,10 +224,16 @@ async fn complete_and_selected_sweeps_have_distinct_terminal_authority() -> Test
         .encoded_scopes()
         .first()
         .ok_or("missing selected root")?;
-    let mut tx = store.pool.begin().await?;
-    add_terminal_root(&mut tx, &selected_sweep, selected_root, Some("complete")).await?;
-    record_terminal(&mut tx, &selected_sweep, 3).await?;
-    tx.commit().await?;
+    let mut resolved_tx = store.pool.begin().await?;
+    add_terminal_root(
+        &mut resolved_tx,
+        &selected_sweep,
+        selected_root,
+        Some("complete"),
+    )
+    .await?;
+    record_terminal(&mut resolved_tx, &selected_sweep, 3).await?;
+    resolved_tx.commit().await?;
     assert_eq!(terminal_status(&store, &selected_sweep).await?, "selected");
     assert!(!grants_authority(&store, &selected_sweep).await?);
     assert!(grants_authority(&store, &full_sweep).await?);
@@ -236,10 +242,16 @@ async fn complete_and_selected_sweeps_have_distinct_terminal_authority() -> Test
     store
         .create_sweep_manifest_with_plan(&full_after_selected, &account, &full)
         .await?;
-    let mut tx = store.pool.begin().await?;
-    add_terminal_root(&mut tx, &full_after_selected, root, Some("complete")).await?;
-    record_terminal(&mut tx, &full_after_selected, 4).await?;
-    tx.commit().await?;
+    let mut resolved_tx = store.pool.begin().await?;
+    add_terminal_root(
+        &mut resolved_tx,
+        &full_after_selected,
+        root,
+        Some("complete"),
+    )
+    .await?;
+    record_terminal(&mut resolved_tx, &full_after_selected, 4).await?;
+    resolved_tx.commit().await?;
     assert_eq!(
         terminal_status(&store, &full_after_selected).await?,
         "authoritative"
@@ -289,8 +301,14 @@ async fn missing_or_substituted_root_outcomes_never_become_authoritative() -> Te
     store
         .create_sweep_manifest_with_plan(&child_with_null_outcome, &account, &plan)
         .await?;
-    let mut tx = store.pool.begin().await?;
-    add_terminal_root(&mut tx, &child_with_null_outcome, root, Some("complete")).await?;
+    let mut resolved_tx = store.pool.begin().await?;
+    add_terminal_root(
+        &mut resolved_tx,
+        &child_with_null_outcome,
+        root,
+        Some("complete"),
+    )
+    .await?;
     let child = ScopeKey::new(
         account.clone(),
         Region::parse("us-east-1")?,
@@ -298,7 +316,7 @@ async fn missing_or_substituted_root_outcomes_never_become_authoritative() -> Te
         OperationId::parse("DescribeVolumes")?,
         None,
     )?;
-    let child = crate::inventory::encode_scope_key(&child)?;
+    let resolved_child = crate::inventory::encode_scope_key(&child)?;
     sqlx::query(
         "INSERT INTO inventory.work_queue( \
             sweep_id,scope_key,bindings,context,state,generation,authority_generation, \
@@ -306,12 +324,12 @@ async fn missing_or_substituted_root_outcomes_never_become_authoritative() -> Te
          VALUES($1,$2,'','',2,1,1,1,1,0,$3,$3)",
     )
     .bind(child_with_null_outcome.as_str())
-    .bind(&child)
+    .bind(&resolved_child)
     .bind(root)
-    .execute(&mut *tx)
+    .execute(&mut *resolved_tx)
     .await?;
-    record_terminal(&mut tx, &child_with_null_outcome, 5).await?;
-    tx.commit().await?;
+    record_terminal(&mut resolved_tx, &child_with_null_outcome, 5).await?;
+    resolved_tx.commit().await?;
     let root_outcome: Option<String> = sqlx::query_scalar(
         "SELECT outcome FROM inventory.retained_sweep_roots \
          WHERE sweep_id=$1 AND root_scope_key=$2",
@@ -330,8 +348,8 @@ async fn missing_or_substituted_root_outcomes_never_become_authoritative() -> Te
     store
         .create_sweep_manifest_with_plan(&substituted, &account, &plan)
         .await?;
-    let mut tx = store.pool.begin().await?;
-    add_terminal_root(&mut tx, &substituted, root, Some("complete")).await?;
+    let mut resolved_tx = store.pool.begin().await?;
+    add_terminal_root(&mut resolved_tx, &substituted, root, Some("complete")).await?;
     let alternate = ScopeKey::new(
         account.clone(),
         Region::parse("us-east-1")?,
@@ -339,14 +357,14 @@ async fn missing_or_substituted_root_outcomes_never_become_authoritative() -> Te
         OperationId::parse("DescribeVolumes")?,
         None,
     )?;
-    let alternate = crate::inventory::encode_scope_key(&alternate)?;
+    let resolved_alternate = crate::inventory::encode_scope_key(&alternate)?;
     sqlx::query("UPDATE inventory.retained_sweep_roots SET root_scope_key=$2 WHERE sweep_id=$1")
         .bind(substituted.as_str())
-        .bind(alternate)
-        .execute(&mut *tx)
+        .bind(resolved_alternate)
+        .execute(&mut *resolved_tx)
         .await?;
-    record_terminal(&mut tx, &substituted, 5).await?;
-    tx.commit().await?;
+    record_terminal(&mut resolved_tx, &substituted, 5).await?;
+    resolved_tx.commit().await?;
     assert_eq!(terminal_status(&store, &substituted).await?, "failed");
     store.close().await;
     database.finish().await?;
@@ -379,10 +397,10 @@ async fn failed_sweep_is_an_ordered_hole_and_later_success_does_not_rewrite_it()
     assert_eq!(terminal_status(&store, &failed).await?, "failed");
     assert!(!grants_authority(&store, &failed).await?);
 
-    let mut tx = store.pool.begin().await?;
-    add_terminal_root(&mut tx, &recovered, root, Some("complete")).await?;
-    record_terminal(&mut tx, &recovered, 7).await?;
-    tx.commit().await?;
+    let mut resolved_tx = store.pool.begin().await?;
+    add_terminal_root(&mut resolved_tx, &recovered, root, Some("complete")).await?;
+    record_terminal(&mut resolved_tx, &recovered, 7).await?;
+    resolved_tx.commit().await?;
     assert_eq!(terminal_status(&store, &recovered).await?, "authoritative");
     assert!(grants_authority(&store, &recovered).await?);
     store
@@ -431,10 +449,10 @@ async fn an_unfinished_prior_sweep_blocks_miss_authority_but_future_sweeps_do_no
     assert_eq!(terminal_status(&store, &open).await?, "open");
     assert_eq!(terminal_status(&store, &current).await?, "authoritative");
     assert!(!grants_authority(&store, &current).await?);
-    let mut tx = store.pool.begin().await?;
-    add_terminal_root(&mut tx, &open, root, Some("failed")).await?;
-    record_terminal(&mut tx, &open, 12).await?;
-    tx.commit().await?;
+    let mut resolved_tx = store.pool.begin().await?;
+    add_terminal_root(&mut resolved_tx, &open, root, Some("failed")).await?;
+    record_terminal(&mut resolved_tx, &open, 12).await?;
+    resolved_tx.commit().await?;
     assert_eq!(terminal_status(&store, &open).await?, "failed");
     assert!(grants_authority(&store, &current).await?);
     let future = SweepId::new("history-future-sweep".to_owned())?;
@@ -473,10 +491,10 @@ async fn missing_retained_predecessor_never_grants_miss_authority() -> TestResul
         .bind(missing.as_str())
         .execute(&store.pool)
         .await?;
-    let mut tx = store.pool.begin().await?;
-    add_terminal_root(&mut tx, &current, root, Some("complete")).await?;
-    record_terminal(&mut tx, &current, 9).await?;
-    tx.commit().await?;
+    let mut resolved_tx = store.pool.begin().await?;
+    add_terminal_root(&mut resolved_tx, &current, root, Some("complete")).await?;
+    record_terminal(&mut resolved_tx, &current, 9).await?;
+    resolved_tx.commit().await?;
     assert_eq!(terminal_status(&store, &current).await?, "authoritative");
     assert!(!grants_authority(&store, &current).await?);
     store.close().await;

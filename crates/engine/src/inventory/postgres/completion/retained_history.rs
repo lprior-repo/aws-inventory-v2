@@ -456,10 +456,10 @@ pub(in crate::inventory::postgres) async fn record_terminal(
     .bind(sweep.as_str())
     .fetch_optional(&mut **tx)
     .await?;
-    let Some(terminalized) = terminalized else {
+    let Some(present_terminalized) = terminalized else {
         return Ok(());
     };
-    if terminalized {
+    if present_terminalized {
         return Ok(());
     }
     persist_terminal_scope_outcomes(tx, sweep).await?;
@@ -564,22 +564,25 @@ async fn outcome_seal(
     )
     .bind(sweep.as_str())
     .fetch(&mut **tx);
-    let (remaining, digest) = rows
+    let (remaining, inner_digest) = rows
         .map_err(StoreError::from)
-        .try_fold((count, digest), |(remaining, mut digest), row| async move {
-            seal_outcome(&mut digest, &row)?;
-            let remaining = remaining.checked_sub(1).ok_or(StoreError::Invalid(
-                "retained sweep outcome count exceeds bounds",
-            ))?;
-            Ok((remaining, digest))
-        })
+        .try_fold(
+            (count, digest),
+            |(remaining, mut item_digest), row| async move {
+                seal_outcome(&mut item_digest, &row)?;
+                let inner_remaining = remaining.checked_sub(1).ok_or(StoreError::Invalid(
+                    "retained sweep outcome count exceeds bounds",
+                ))?;
+                Ok((inner_remaining, item_digest))
+            },
+        )
         .await?;
     if remaining != 0 {
         return Err(StoreError::Invalid(
             "retained sweep outcomes changed during sealing",
         ));
     }
-    Ok((count, digest.finalize().into()))
+    Ok((count, inner_digest.finalize().into()))
 }
 
 fn seal_outcome(digest: &mut Sha256, row: &sqlx::postgres::PgRow) -> Result<(), StoreError> {
@@ -587,9 +590,9 @@ fn seal_outcome(digest: &mut Sha256, row: &sqlx::postgres::PgRow) -> Result<(), 
     hash_sealed_bytes(digest, scope)?;
     let root: Option<&[u8]> = row.try_get("root_scope_key")?;
     match root {
-        Some(root) => {
+        Some(present_root) => {
             digest.update([1]);
-            hash_sealed_bytes(digest, root)?;
+            hash_sealed_bytes(digest, present_root)?;
         }
         None => digest.update([0]),
     }
@@ -601,9 +604,9 @@ fn seal_outcome(digest: &mut Sha256, row: &sqlx::postgres::PgRow) -> Result<(), 
     digest.update(authority_generation.to_be_bytes());
     let outcome: Option<&str> = row.try_get("outcome")?;
     match outcome {
-        Some(outcome) => {
+        Some(present_outcome) => {
             digest.update([1]);
-            hash_sealed_bytes(digest, outcome.as_bytes())?;
+            hash_sealed_bytes(digest, present_outcome.as_bytes())?;
         }
         None => digest.update([0]),
     }

@@ -53,9 +53,9 @@ fn given_nested_document_when_seed_compiled_then_names_and_arrays_are_preserved(
     };
     assert_eq!(name, "arbitrary");
     assert!(
-        matches!(items.first(), Some(PreparedInputValue::Structure(fields))
-        if matches!(fields.first(), Some((Key::Name(name), PreparedInputValue::Boolean(true)))
-            if name == "nested"))
+        matches!(items.first(), Some(PreparedInputValue::Structure(structure_fields))
+        if matches!(structure_fields.first(), Some((Key::Name(name_name), PreparedInputValue::Boolean(true)))
+            if name_name == "nested"))
     );
     Ok(())
 }

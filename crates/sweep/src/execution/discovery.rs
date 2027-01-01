@@ -76,13 +76,13 @@ async fn discover(
 ) -> Result<call::DecodedResponse, SweepError> {
     let discovery = lookup(context.bootstrap.catalog, plan, operation)?;
     let region = inventory_core::inventory::RegionId::parse(&endpoint.signing_region)?;
-    let endpoint = resolve_endpoint(
+    let next_endpoint = resolve_endpoint(
         context.bootstrap.catalog,
         discovery,
         &region,
         context.bootstrap.resolved_endpoints,
     )?;
-    discovery_call(context, discovery, &endpoint, region).await
+    discovery_call(context, discovery, &next_endpoint, region).await
 }
 
 pub(crate) fn lookup<'a, 'catalog>(
@@ -113,8 +113,8 @@ async fn discovery_call(
     region: inventory_core::inventory::RegionId,
 ) -> Result<call::DecodedResponse, SweepError> {
     let bootstrap = &context.bootstrap;
-    let region = inventory_core::inventory::Region::Regional(region);
-    let base = input::root_bindings(plan, Some(&context.account), Some(&region))?;
+    let regional_region = inventory_core::inventory::Region::Regional(region);
+    let base = input::root_bindings(plan, Some(&context.account), Some(&regional_region))?;
     call::Call {
         services: bootstrap.services.as_ref(),
         context: bootstrap.client,
@@ -131,7 +131,7 @@ async fn discovery_call(
         fields: &[],
         metrics: bootstrap.metrics,
         account: context.account.as_str(),
-        scope: &region,
+        scope: &regional_region,
     }
     .run()
     .await

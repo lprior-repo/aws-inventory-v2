@@ -167,9 +167,9 @@ pub(crate) async fn generate(
     store.close().await;
     let mut transaction = connection.begin().await?;
     for account in 1..=accounts {
-        let account = account_id(account)?;
+        let resolved_account = account_id(account)?;
         for index in 0..per_account {
-            insert_resource(&mut transaction, &tables, &account, index).await?;
+            insert_resource(&mut transaction, &tables, &resolved_account, index).await?;
         }
     }
     transaction.commit().await?;

@@ -282,8 +282,8 @@ fn malformed_group_keys_reject_and_dimensional_boundary_recovers() -> Result<(),
     let valid_metric = [metric("0.0000000001", "USD")];
     let valid_keys = ["EC2", "us-east-1"];
     let valid = [group(&valid_keys, &valid_metric)];
-    let periods = [period(&valid, false)];
-    let observed = observe(&periods, &dims, None)?;
+    let next_periods = [period(&valid, false)];
+    let observed = observe(&next_periods, &dims, None)?;
     let point = observed.points().first().ok_or("missing recovery point")?;
     assert_eq!(point.amount().scaled_units(), 1);
     Ok(())
@@ -322,9 +322,13 @@ fn rejects_duplicate_groups_dimensions_metrics_and_bad_currency() -> Result<(), 
 
     let duplicate_metrics = [metric("1", "USD"), metric("2", "USD")];
     let groups = [group(&["EC2", "us-east-1"], &duplicate_metrics)];
-    let periods = [period(&groups, false)];
+    let next_periods = [period(&groups, false)];
     assert!(matches!(
-        adapt_ce_response(&response(&periods, None), &dims, CeMetric::UnblendedCost),
+        adapt_ce_response(
+            &response(&next_periods, None),
+            &dims,
+            CeMetric::UnblendedCost
+        ),
         Err(CeError::DuplicateAnyMetric {
             period_index: 0,
             group_index: 0,
@@ -333,10 +337,14 @@ fn rejects_duplicate_groups_dimensions_metrics_and_bad_currency() -> Result<(), 
     ));
 
     let bad_currency = [metric("1", "US$")];
-    let groups = [group(&["EC2", "us-east-1"], &bad_currency)];
-    let periods = [period(&groups, false)];
+    let next_groups = [group(&["EC2", "us-east-1"], &bad_currency)];
+    let next_periods = [period(&next_groups, false)];
     assert!(matches!(
-        adapt_ce_response(&response(&periods, None), &dims, CeMetric::UnblendedCost),
+        adapt_ce_response(
+            &response(&next_periods, None),
+            &dims,
+            CeMetric::UnblendedCost
+        ),
         Err(CeError::InvalidUnit { .. })
     ));
     Ok(())
@@ -425,11 +433,11 @@ fn metric_boundary_recovers_with_real_grouped_input() -> Result<(), Box<dyn Erro
         amount: Some("0"),
         unit: Some("USD"),
     });
-    let groups = [group(&keys, &too_many)];
-    let periods = [period(&groups, false)];
+    let next_groups = [group(&keys, &too_many)];
+    let next_periods = [period(&next_groups, false)];
     assert!(matches!(
         adapt_ce_response(
-            &response(&periods, None),
+            &response(&next_periods, None),
             &dimensions,
             CeMetric::UnblendedCost
         ),
@@ -445,7 +453,9 @@ fn group_key_values(count: usize) -> Vec<[String; 2]> {
 }
 
 fn groups_from_keys<'a>(keys: &'a [[&'a str; 2]]) -> Vec<CeGroup<'a>> {
-    keys.iter().map(|keys| group(keys, &ZERO_METRIC)).collect()
+    keys.iter()
+        .map(|item_keys| group(item_keys, &ZERO_METRIC))
+        .collect()
 }
 
 const ZERO_METRIC: [CeMetricAmount<'static>; 1] = [CeMetricAmount {
@@ -471,9 +481,13 @@ fn group_boundary_accepts_more_than_sixteen_accounts_and_rejects_excess()
     let duplicate_key = ["EC2", "region-0"];
     let excess_groups = MAX_CE_GROUPS_PER_PERIOD + 1;
     let over_groups = vec![group(&duplicate_key, &ZERO_METRIC); excess_groups];
-    let periods = [period(&over_groups, false)];
+    let next_periods = [period(&over_groups, false)];
     assert!(matches!(
-        adapt_ce_response(&response(&periods, None), &dims, CeMetric::UnblendedCost),
+        adapt_ce_response(
+            &response(&next_periods, None),
+            &dims,
+            CeMetric::UnblendedCost
+        ),
         Err(CeError::TooManyGroups { .. })
     ));
     Ok(())
@@ -889,18 +903,18 @@ fn oracle_ce_units(value: &str) -> Result<i128, PriceError> {
     if shift < -bound {
         return Err(PriceError::TooPrecise);
     }
-    let shift = shift
+    let inner_shift = shift
         .to_string()
         .parse::<i32>()
         .map_err(|_| PriceError::Overflow)?;
-    let scaled = if shift < 0 {
-        let divisor = BigInt::from(10).pow(shift.unsigned_abs());
+    let scaled = if inner_shift < 0 {
+        let divisor = BigInt::from(10).pow(inner_shift.unsigned_abs());
         if &coefficient % &divisor != zero {
             return Err(PriceError::TooPrecise);
         }
         coefficient / divisor
     } else {
-        coefficient * BigInt::from(10).pow(shift.unsigned_abs())
+        coefficient * BigInt::from(10).pow(inner_shift.unsigned_abs())
     };
     let signed = if negative { -scaled } else { scaled };
     signed

@@ -38,11 +38,11 @@ pub(crate) fn compile(
         env!("CARGO_MANIFEST_DIR"),
         "/../../catalog/cloudcontrol-universal.json"
     )))?;
-    let resolved = match resolved {
+    let inner_resolved = match resolved {
         Some(endpoint) => endpoint,
         None => endpoint(service)?,
     };
-    let endpoints = BTreeMap::from([(service.to_owned(), resolved)]);
+    let endpoints = BTreeMap::from([(service.to_owned(), inner_resolved)]);
     Ok(runtime_catalog::augment(
         &base, &checked, &kinds, &endpoints,
     )?)

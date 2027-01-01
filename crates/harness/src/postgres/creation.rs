@@ -54,12 +54,12 @@ impl Actions for Postgres {
 }
 
 fn statement_rejected(error: &HarnessError) -> bool {
-    let HarnessError::Sqlx(sqlx::Error::Database(error)) = error else {
+    let HarnessError::Sqlx(sqlx::Error::Database(database_error)) = error else {
         return false;
     };
-    error
+    database_error
         .try_downcast_ref::<PgDatabaseError>()
-        .is_some_and(|error| server_rejected(error.severity(), error.code()))
+        .is_some_and(|item_error| server_rejected(item_error.severity(), item_error.code()))
 }
 
 fn server_rejected(severity: PgSeverity, code: &str) -> bool {
@@ -96,26 +96,26 @@ async fn prepare(admin: &str, name: &str) -> Result<(PgConnection, i32), Harness
 
 async fn settle(admin: &str, pid: i32) -> Result<(), HarnessError> {
     let connection = database::connect(admin).await?;
-    let (connection, exited) = futures_util::stream::iter(0..100)
+    let (inner_connection, exited) = futures_util::stream::iter(0..100)
         .map(Ok::<_, HarnessError>)
         .try_fold(
             (connection, false),
-            |(mut connection, exited), _| async move {
+            |(mut item_connection, exited), _| async move {
                 if exited {
-                    return Ok::<_, HarnessError>((connection, true));
+                    return Ok::<_, HarnessError>((item_connection, true));
                 }
-                let exited: bool = sqlx::query_scalar(BACKEND_EXITED_SQL)
+                let next_exited: bool = sqlx::query_scalar(BACKEND_EXITED_SQL)
                     .bind(pid)
-                    .fetch_one(&mut connection)
+                    .fetch_one(&mut item_connection)
                     .await?;
-                if !exited {
+                if !next_exited {
                     tokio::time::sleep(Duration::from_millis(100)).await;
                 }
-                Ok((connection, exited))
+                Ok((item_connection, next_exited))
             },
         )
         .await?;
-    connection.close().await?;
+    inner_connection.close().await?;
     match exited {
         true => Ok(()),
         false => Err(HarnessError::invalid(

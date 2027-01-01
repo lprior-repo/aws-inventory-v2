@@ -154,7 +154,7 @@ fn qualified_sources_with_identical_scopes_restore_and_commit_independently() ->
         .checked_add(page_growth)
         .ok_or(SweepError::ByteLimit)?;
     let manifest = QualifiedRestoreManifest::new(&addresses, history_len, logical_bytes, digest);
-    let mut queue = QueueState::restore_qualified_checked(
+    let mut inner_queue = QueueState::restore_qualified_checked(
         SWEEP,
         2,
         4,
@@ -163,9 +163,9 @@ fn qualified_sources_with_identical_scopes_restore_and_commit_independently() ->
         queue.into_scopes(),
     )
     .map_err(|error| format!("qualified restore with continuation budget: {error}"))?;
-    let first_claim = claim_source(&mut queue, &first_source, scope, 0, 100)?
+    let first_claim = claim_source(&mut inner_queue, &first_source, scope, 0, 100)?
         .ok_or("first source not claimable")?;
-    let second_claim = claim_source(&mut queue, &second_source, scope, 0, 100)?
+    let second_claim = claim_source(&mut inner_queue, &second_source, scope, 0, 100)?
         .ok_or("second source not claimable")?;
     assert_eq!(
         QualifiedPage::new(
@@ -190,11 +190,11 @@ fn qualified_sources_with_identical_scopes_restore_and_commit_independently() ->
         None,
     )?;
     assert_eq!(
-        commit_with_children_qualified(&mut queue, malformed, Vec::new()),
+        commit_with_children_qualified(&mut inner_queue, malformed, Vec::new()),
         Err(SweepError::Shape)
     );
 
-    for (source_name, source, claim, next, digest) in [
+    for (source_name, source, claim, next, current_digest) in [
         (
             "second",
             &second_source,
@@ -215,44 +215,44 @@ fn qualified_sources_with_identical_scopes_restore_and_commit_independently() ->
             source,
             2,
             Some(next.to_vec()),
-            Some(digest),
+            Some(current_digest),
             false,
             None,
         )?;
-        commit_with_children_qualified(&mut queue, page, Vec::new())
+        commit_with_children_qualified(&mut inner_queue, page, Vec::new())
             .map_err(|error| format!("{source_name} qualified page commit: {error}"))?;
-        queue
+        inner_queue
             .seed_scope(identity()?.for_source(source.clone())?)
             .map_err(|error| format!("{source_name} unchanged seed retry: {error}"))?;
     }
     assert_eq!(
-        queue
+        inner_queue
             .source_scope(&first_source, scope)
             .and_then(ScopeState::token),
         Some(b"first-next".as_slice())
     );
     assert_eq!(
-        queue
+        inner_queue
             .source_scope(&second_source, scope)
             .and_then(ScopeState::token),
         Some(b"second-next".as_slice())
     );
-    assert_eq!(queue.history_len(), 2);
+    assert_eq!(inner_queue.history_len(), 2);
 
-    let logical_bytes = queue.logical_bytes();
-    let manifest = QualifiedRestoreManifest::new(
+    let next_logical_bytes = inner_queue.logical_bytes();
+    let next_manifest = QualifiedRestoreManifest::new(
         &addresses,
-        queue.history_len(),
-        logical_bytes,
-        queue.checkpoint_digest(),
+        inner_queue.history_len(),
+        next_logical_bytes,
+        inner_queue.checkpoint_digest(),
     );
     let mut restored = QueueState::restore_qualified_checked(
         SWEEP,
         2,
         4,
-        logical_bytes,
-        manifest,
-        queue.into_scopes(),
+        next_logical_bytes,
+        next_manifest,
+        inner_queue.into_scopes(),
     )?;
     assert_eq!(
         restored
@@ -287,19 +287,21 @@ fn qualified_sources_with_identical_scopes_restore_and_commit_independently() ->
 #[test]
 fn qualified_source_addresses_roundtrip_without_legacy_alias() -> TestResult {
     let parent = observation_source(23)?.resource().clone();
-    let scope_for = |parent: &inventory_core::inventory::ResourceKey,
+    let scope_for = |next_parent: &inventory_core::inventory::ResourceKey,
                      context: Option<[u8; 32]>|
      -> Result<ScopeKey, Box<dyn std::error::Error>> {
         let mut scope = ScopeKey::new(
-            parent.account.clone(),
-            parent.region.clone(),
+            next_parent.account.clone(),
+            next_parent.region.clone(),
             inventory_core::inventory::ServiceId::parse("s3")?,
             inventory_core::inventory::OperationId::parse("ListObjectsV2")?,
             None,
         )?
         .with_branch("same-route".to_owned())?;
-        if let Some(context) = context {
-            scope = scope.with_context(inventory_core::record::ContentHash::from_bytes(context));
+        if let Some(present_context) = context {
+            scope = scope.with_context(inventory_core::record::ContentHash::from_bytes(
+                present_context,
+            ));
         }
         Ok(scope)
     };
@@ -346,15 +348,15 @@ fn qualified_source_addresses_roundtrip_without_legacy_alias() -> TestResult {
     assert_ne!(seeds[0].identity.scope(), seeds[2].identity.scope());
     assert_ne!(seeds[1].identity.scope(), seeds[2].identity.scope());
     session.acknowledge_publication()?;
-    let source = observation_source(21)?;
+    let resolved_source = observation_source(21)?;
     let other = observation_source(22)?;
     let scope = b"opaque-identical-scope";
     let mut queue = QueueState::new(SWEEP, 2, 2)?;
-    queue.seed_scope(identity(scope)?.for_source(source.clone())?)?;
+    queue.seed_scope(identity(scope)?.for_source(resolved_source.clone())?)?;
     queue.seed_scope(identity(scope)?.for_source(other.clone())?)?;
     assert!(queue.scope(scope).is_none());
     let addresses = BTreeSet::from([
-        ScopeAddress::qualified(source.clone(), scope.to_vec()),
+        ScopeAddress::qualified(resolved_source.clone(), scope.to_vec()),
         ScopeAddress::qualified(other.clone(), scope.to_vec()),
     ]);
     let bytes = queue.logical_bytes();
@@ -387,7 +389,7 @@ fn qualified_source_addresses_roundtrip_without_legacy_alias() -> TestResult {
         [
             ScopeCheckpoint {
                 sweep: SWEEP,
-                identity: identity(scope)?.for_source(source.clone())?,
+                identity: identity(scope)?.for_source(resolved_source.clone())?,
                 generation: 0,
                 prefix_complete: true,
                 token: None,
@@ -409,12 +411,12 @@ fn qualified_source_addresses_roundtrip_without_legacy_alias() -> TestResult {
             },
         ],
     )?;
-    assert!(restored.source_scope(&source, scope).is_some());
+    assert!(restored.source_scope(&resolved_source, scope).is_some());
     assert!(restored.source_scope(&other, scope).is_some());
     assert_eq!(
-        claim_source(&mut restored, &source, scope, 10, 100)?
+        claim_source(&mut restored, &resolved_source, scope, 10, 100)?
             .map(|claim| claim.lease.source().clone()),
-        Some(source)
+        Some(resolved_source)
     );
     assert_eq!(
         claim_source(&mut restored, &other, scope, 10, 100)?
@@ -760,16 +762,19 @@ fn restore_retains_aggregate_history_and_scope_local_replay() -> TestResult {
     );
     assert_eq!(snapshot(state(&restored, OTHER)?), second);
     let restored_scopes = scope_set(&[SCOPE, OTHER]);
-    let mut restored = restore_queue(restored, 2, 2, &restored_scopes)?;
-    assert_eq!(restored.history_len(), 2);
-    assert_eq!(state(&restored, SCOPE)?.history(), &[D1]);
-    assert_eq!(claim(&mut restored, SCOPE, 2, 100)?, None);
+    let mut resolved_restored = restore_queue(restored, 2, 2, &restored_scopes)?;
+    assert_eq!(resolved_restored.history_len(), 2);
+    assert_eq!(state(&resolved_restored, SCOPE)?.history(), &[D1]);
+    assert_eq!(claim(&mut resolved_restored, SCOPE, 2, 100)?, None);
     let terminal = page(2, None, 2, None, None, true, None);
     assert_eq!(
-        commit(&mut restored, SCOPE, terminal),
+        commit(&mut resolved_restored, SCOPE, terminal),
         Err(SweepError::Stale)
     );
-    assert_eq!(state(&restored, SCOPE)?.outcome(), Some(Outcome::Partial));
+    assert_eq!(
+        state(&resolved_restored, SCOPE)?.outcome(),
+        Some(Outcome::Partial)
+    );
     Ok(())
 }
 
@@ -804,8 +809,9 @@ fn restore_admits_last_slot_and_complete_does_not_release_history() -> TestResul
     let terminal = page(3, Some(b"third"), 3, None, None, true, None);
     commit(&mut restored, SCOPE, terminal)?;
     assert_eq!(state(&restored, SCOPE)?.outcome(), Some(Outcome::Complete));
-    let scopes = scope_set(&[SCOPE, OTHER]);
-    let mut restored = restore_queue_with_sweep(SWEEP, restored, 2, 3, byte_limit, &scopes)?;
+    let next_scopes = scope_set(&[SCOPE, OTHER]);
+    let mut resolved_restored =
+        restore_queue_with_sweep(SWEEP, restored, 2, 3, byte_limit, &next_scopes)?;
     let mut request = page(
         2,
         Some(b"second"),
@@ -817,11 +823,11 @@ fn restore_admits_last_slot_and_complete_does_not_release_history() -> TestResul
     );
     request.lease.scope = OTHER;
     assert_eq!(
-        commit(&mut restored, OTHER, request),
+        commit(&mut resolved_restored, OTHER, request),
         Err(SweepError::HistoryLimit)
     );
-    assert_eq!(restored.history_len(), 3);
-    assert_eq!(state(&restored, SCOPE)?.history(), &[D1, D2]);
+    assert_eq!(resolved_restored.history_len(), 3);
+    assert_eq!(state(&resolved_restored, SCOPE)?.history(), &[D1, D2]);
     Ok(())
 }
 
@@ -1146,7 +1152,7 @@ fn token_and_continuation_shape_limits_reject_without_mutation() -> TestResult {
     assert_eq!(state(&queue, SCOPE)?.token(), Some(max.as_slice()));
     claim(&mut queue, SCOPE, 1_500, 5_000)?;
     let oversized = vec![8_u8; MAX_TOKEN_BYTES + 1];
-    let before = snapshot(state(&queue, SCOPE)?);
+    let resolved_before = snapshot(state(&queue, SCOPE)?);
     assert_eq!(
         commit(
             &mut queue,
@@ -1163,7 +1169,7 @@ fn token_and_continuation_shape_limits_reject_without_mutation() -> TestResult {
         ),
         Err(SweepError::TokenBytes)
     );
-    assert_eq!(snapshot(state(&queue, SCOPE)?), before);
+    assert_eq!(snapshot(state(&queue, SCOPE)?), resolved_before);
     assert_eq!(queue.history_len(), 1);
     Ok(())
 }
@@ -1189,13 +1195,13 @@ fn identity_bounds_apply_before_scope_admission() -> TestResult {
         QueueState::new(&[1; MAX_SWEEP_BYTES + 1], 1, 0),
         Err(SweepError::IdentityBytes)
     ));
-    for (scope, bindings, context) in [
+    for (current_scope, bindings, context) in [
         (MAX_SCOPE_BYTES + 1, 0, 0),
         (1, MAX_BINDINGS_BYTES + 1, 0),
         (1, 0, MAX_CONTEXT_BYTES + 1),
     ] {
         assert_eq!(
-            ScopeIdentity::new(vec![1; scope], vec![0; bindings], vec![0; context]),
+            ScopeIdentity::new(vec![1; current_scope], vec![0; bindings], vec![0; context]),
             Err(SweepError::IdentityBytes)
         );
     }

@@ -122,7 +122,7 @@ fn offer_bytes(terms: &[Term<'_>]) -> Result<Vec<u8>, serde_json::Error> {
             })
         });
     }
-    let terms = Value::Object(
+    let next_terms = Value::Object(
         grouped
             .into_iter()
             .map(|(term_type, skus)| {
@@ -130,7 +130,9 @@ fn offer_bytes(terms: &[Term<'_>]) -> Result<Vec<u8>, serde_json::Error> {
                     term_type.to_owned(),
                     Value::Object(
                         skus.into_iter()
-                            .map(|(sku, terms)| (sku.to_owned(), Value::Object(terms)))
+                            .map(|(sku, object_terms)| {
+                                (sku.to_owned(), Value::Object(object_terms))
+                            })
                             .collect(),
                     ),
                 )
@@ -141,7 +143,7 @@ fn offer_bytes(terms: &[Term<'_>]) -> Result<Vec<u8>, serde_json::Error> {
         ("formatVersion", json!("v1.0")),
         ("publicationDate", json!("2026-04-01T00:00:00Z")),
         ("products", Value::Object(products)),
-        ("terms", terms),
+        ("terms", next_terms),
     ]))
 }
 
@@ -233,34 +235,42 @@ fn check_split_and_merge(
     input.sort_unstable_by_key(|(rank, term)| (*rank, term.code));
     let index = ingest(&input.map(|(_, term)| term)).map_err(failure)?;
     let offer = lookup(&index).map_err(failure)?;
-    let [first, low, high, last] = amounts.map(|amount| usd(i128::from(amount)));
-    let original = original.quote(early, Some(split), first);
-    let lower = lower.quote(split, Some(merge), low);
-    let upper = upper.quote(split, Some(merge), high);
-    let merged = merged.quote(merge, None, last);
-    let expected = [original, lower, upper, merged];
+    let [
+        converted_first,
+        converted_low,
+        converted_high,
+        converted_last,
+    ] = amounts.map(|amount| usd(i128::from(amount)));
+    let inner_original = original.quote(early, Some(split), converted_first);
+    let inner_lower = lower.quote(split, Some(merge), converted_low);
+    let inner_upper = upper.quote(split, Some(merge), converted_high);
+    let inner_merged = merged.quote(merge, None, converted_last);
+    let expected = [inner_original, inner_lower, inner_upper, inner_merged];
     prop_assert_eq!(index.rate_count(), expected.len());
     prop_assert!(offer.rates().iter().map(Quote::from).eq(expected));
-    for (on, expected) in [
+    for (on, current_expected) in [
         (date(1, 1)?, [].as_slice()),
-        (early, [original].as_slice()),
-        (date(2, split_day.saturating_sub(1))?, [original].as_slice()),
-        (split, [lower, upper].as_slice()),
+        (early, [inner_original].as_slice()),
+        (
+            date(2, split_day.saturating_sub(1))?,
+            [inner_original].as_slice(),
+        ),
+        (split, [inner_lower, inner_upper].as_slice()),
         (
             date(3, merge_day.saturating_sub(1))?,
-            [lower, upper].as_slice(),
+            [inner_lower, inner_upper].as_slice(),
         ),
-        (merge, [merged].as_slice()),
-        (date(3, 31)?, [merged].as_slice()),
+        (merge, [inner_merged].as_slice()),
+        (date(3, 31)?, [inner_merged].as_slice()),
     ] {
         prop_assert!(
             offer
                 .rates_at(on)
                 .map(Quote::from)
-                .eq(expected.iter().copied()),
+                .eq(current_expected.iter().copied()),
             "unexpected prices on {:?}; expected {:?}",
             on,
-            expected
+            current_expected
         );
     }
     Ok(())
@@ -346,7 +356,7 @@ fn rate_metadata_keeps_original_positions_and_wire_values_across_date_boundaries
         offer
             .rates()
             .get(late_position)
-            .is_some_and(|rate| std::ptr::eq(rate, late_rate))
+            .is_some_and(|item_rate| std::ptr::eq(item_rate, late_rate))
     );
     assert_ne!(early_position, late_position);
     assert_eq!(late_rate.offer_term_code(), "LATE");
@@ -405,9 +415,11 @@ fn hours_alias_cutover_preserves_wire_units_and_prices_at_exact_instants() -> Te
     assert_eq!(early_total.amount(), usd(1_100_000_000));
     assert_eq!(early_total.rate_date(), early_start.date());
 
-    let mut active = offer.rates_at_instant(late_before);
-    let prior_rate = active.next().ok_or("missing Hrs rate before cutover")?;
-    assert!(active.next().is_none());
+    let mut next_active = offer.rates_at_instant(late_before);
+    let prior_rate = next_active
+        .next()
+        .ok_or("missing Hrs rate before cutover")?;
+    assert!(next_active.next().is_none());
     assert_eq!(prior_rate.unit(), "Hrs");
     let prior_total = price_quantity(
         prior_rate.as_rate().ok_or("prior Hrs rate is not hourly")?,
@@ -417,11 +429,11 @@ fn hours_alias_cutover_preserves_wire_units_and_prices_at_exact_instants() -> Te
     assert_eq!(prior_total.rate_date(), early_start.date());
 
     for instant in [late_start, late_after] {
-        let mut active = offer.rates_at_instant(instant);
-        let late_rate = active
+        let mut next_active = offer.rates_at_instant(instant);
+        let late_rate = next_active
             .next()
             .ok_or("missing Hours rate at or after cutover")?;
-        assert!(active.next().is_none());
+        assert!(next_active.next().is_none());
         assert_eq!(late_rate.unit(), "Hours");
         assert_eq!(late_rate.effective_interval().starts_at(), late_start);
         let late_total = price_quantity(
@@ -759,30 +771,35 @@ fn sparse_tier_revision_preserves_non_overlapping_active_tier() -> TestResult {
     let early = PriceDate::parse(EARLY)?;
     let late = PriceDate::parse(LATE)?;
     let revision = PriceDate::parse(revised_date)?;
-    let lower = lower.quote(early, None, usd(100_000_000));
-    let upper = upper.quote(late, Some(revision), usd(200_000_000));
-    let revised = revised.quote(revision, None, usd(300_000_000));
+    let inner_lower = lower.quote(early, None, usd(100_000_000));
+    let inner_upper = upper.quote(late, Some(revision), usd(200_000_000));
+    let inner_revised = revised.quote(revision, None, usd(300_000_000));
 
     assert!(
         offer
             .rates()
             .iter()
             .map(Quote::from)
-            .eq([lower, upper, revised])
+            .eq([inner_lower, inner_upper, inner_revised])
     );
-    assert!(offer.rates_at(early).map(Quote::from).eq([lower]));
-    assert!(offer.rates_at(late).map(Quote::from).eq([lower, upper]));
+    assert!(offer.rates_at(early).map(Quote::from).eq([inner_lower]));
+    assert!(
+        offer
+            .rates_at(late)
+            .map(Quote::from)
+            .eq([inner_lower, inner_upper])
+    );
     assert!(
         offer
             .rates_at(revision)
             .map(Quote::from)
-            .eq([lower, revised])
+            .eq([inner_lower, inner_revised])
     );
     assert!(
         offer
             .rates_at(PriceDate::parse("2026-04-01")?)
             .map(Quote::from)
-            .eq([lower, revised])
+            .eq([inner_lower, inner_revised])
     );
     Ok(())
 }
@@ -820,19 +837,19 @@ fn revising_one_currency_unit_and_term_attribute_combination_leaves_others_activ
     let class = other_class.quote(early, None, usd(400_000_000));
     let unit = other_unit.quote(early, None, usd(300_000_000));
     let eur = original.quote(early, None, Money::new(200_000_000, Currency::EUR));
-    let original = original.quote(early, Some(late), usd(100_000_000));
-    let revised = revised.quote(late, None, usd(500_000_000));
+    let inner_original = original.quote(early, Some(late), usd(100_000_000));
+    let inner_revised = revised.quote(late, None, usd(500_000_000));
     assert!(
         offer
             .rates_at(early)
             .map(Quote::from)
-            .eq([class, unit, eur, original])
+            .eq([class, unit, eur, inner_original])
     );
     assert!(
         offer
             .rates_at(late)
             .map(Quote::from)
-            .eq([class, unit, eur, revised])
+            .eq([class, unit, eur, inner_revised])
     );
     Ok(())
 }
@@ -859,13 +876,13 @@ fn on_demand_and_reserved_revisions_keep_independent_effective_windows() -> Test
     let offer = lookup(&index)?;
     let early = PriceDate::parse(EARLY)?;
     let late = PriceDate::parse(LATE)?;
-    let reserved_revision_date = PriceDate::parse(reserved_revision_date)?;
+    let parsed_reserved_revision_date = PriceDate::parse(reserved_revision_date)?;
     let on_demand_original_quote = on_demand_original.quote(early, Some(late), usd(100_000_000));
     let reserved_original_quote =
-        reserved_original.quote(early, Some(reserved_revision_date), usd(200_000_000));
+        reserved_original.quote(early, Some(parsed_reserved_revision_date), usd(200_000_000));
     let on_demand_revision_quote = on_demand_revision.quote(late, None, usd(300_000_000));
     let reserved_revision_quote =
-        reserved_revision.quote(reserved_revision_date, None, usd(400_000_000));
+        reserved_revision.quote(parsed_reserved_revision_date, None, usd(400_000_000));
 
     assert!(offer.rates().iter().map(Quote::from).eq([
         on_demand_original_quote,
@@ -887,7 +904,7 @@ fn on_demand_and_reserved_revisions_keep_independent_effective_windows() -> Test
     );
     assert!(
         offer
-            .rates_at(reserved_revision_date)
+            .rates_at(parsed_reserved_revision_date)
             .map(Quote::from)
             .eq([on_demand_revision_quote, reserved_revision_quote])
     );
@@ -1928,8 +1945,8 @@ fn check_seeded_overlap_oracle(
     });
     let mut input: [(u8, Term<'_>); 4] = std::array::from_fn(|index| (order[index], terms[index]));
     input.sort_unstable_by_key(|(rank, term)| (*rank, term.code));
-    let input = input.map(|(_, term)| term);
-    let index = ingest(&input).map_err(failure)?;
+    let inner_input = input.map(|(_, term)| term);
+    let index = ingest(&inner_input).map_err(failure)?;
     let offer = lookup(&index).map_err(failure)?;
 
     prop_assert_eq!(index.rate_count(), expected.len());

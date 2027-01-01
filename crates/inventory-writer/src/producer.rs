@@ -132,16 +132,17 @@ impl Delivery {
             self.account_barrier.uncertain();
         }
         let dropped = match sender {
-            Reply::Page(sender) => sender
-                .send(result.and_then(|result| match result {
-                    WorkCommitResult::Page { result, kept } => {
-                        Ok((result, kept.map(|lease| *lease)))
-                    }
+            Reply::Page(page_sender) => page_sender
+                .send(result.and_then(|item_result| match item_result {
+                    WorkCommitResult::Page {
+                        result: matched_result,
+                        kept,
+                    } => Ok((matched_result, kept.map(|lease| *lease))),
                     WorkCommitResult::Finish(_) => Err(error::unknown()),
                 }))
                 .is_err(),
-            Reply::Finish(sender) => sender
-                .send(result.and_then(|result| match result {
+            Reply::Finish(finish_sender) => finish_sender
+                .send(result.and_then(|item_result| match item_result {
                     WorkCommitResult::Finish(stats) => Ok(stats),
                     WorkCommitResult::Page { .. } => Err(error::unknown()),
                 }))
@@ -297,9 +298,9 @@ impl Producer {
             return Err(error::closed());
         }
         let kind = Kind::of(&item);
-        let account_barrier =
+        let inner_account_barrier =
             account_barrier.unwrap_or_else(|| self.account_barrier(item.lease().scope().account()));
-        account_barrier.accepted();
+        inner_account_barrier.accepted();
         stats::add(&self.shared.counters.outcomes(kind).accepted, 1);
         slot.send(Queued::new(
             Command::Work(Box::new(Envelope {
@@ -309,7 +310,7 @@ impl Producer {
                     kind,
                     _payload: payload,
                     counters: Arc::clone(&self.shared.counters),
-                    account_barrier,
+                    account_barrier: inner_account_barrier,
                 },
                 counts,
             })),
@@ -436,8 +437,8 @@ fn shard(scope: &ScopeKey) -> u64 {
     ]
     .into_iter()
     .fold(0xcbf2_9ce4_8422_2325_u64, |hash, part| {
-        part.bytes().chain([0xff]).fold(hash, |hash, byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+        part.bytes().chain([0xff]).fold(hash, |item_hash, byte| {
+            (item_hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
         })
     });
     hash ^ (hash >> 32)

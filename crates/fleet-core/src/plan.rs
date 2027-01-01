@@ -129,13 +129,17 @@ impl FleetPlan {
         let fingerprint = fingerprint(&spec)?;
         let mut targets = Vec::new();
         targets.try_reserve_exact(spec.targets.len())?;
-        for (index, spec) in spec.targets.into_iter().enumerate() {
-            let number = bounds::account(&spec.account).ok_or(Error::Target {
+        for (index, current_spec) in spec.targets.into_iter().enumerate() {
+            let number = bounds::account(&current_spec.account).ok_or(Error::Target {
                 index,
                 field: "account ID",
             })?;
             let id = TargetId(u32::try_from(index).map_err(|_| Error::Overflow("target ID"))?);
-            targets.push(Target { id, number, spec });
+            targets.push(Target {
+                id,
+                number,
+                spec: current_spec,
+            });
         }
         Ok(Self {
             targets,
@@ -344,8 +348,8 @@ mod tests {
             "eu-west-1".to_owned(),
         ]);
         let plan = FleetPlan::new(spec(vec![target]), &HOST)?;
-        let target = plan.targets().first().ok_or("missing target")?;
-        let regions = target.regions().ok_or("missing regions")?;
+        let resolved_target = plan.targets().first().ok_or("missing target")?;
+        let regions = resolved_target.regions().ok_or("missing regions")?;
         assert_eq!(strings(regions), ["eu-west-1", "us-east-1"]);
         Ok(())
     }

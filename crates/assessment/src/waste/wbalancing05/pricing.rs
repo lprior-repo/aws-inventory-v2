@@ -292,7 +292,7 @@ pub fn assess_priced_report<S: Copy + Ord>(
             }
             code = Some(rate.dimension_code());
         }
-        let Some(code) = code.filter(|_| !ambiguous_code) else {
+        let Some(present_code) = code.filter(|_| !ambiguous_code) else {
             continue;
         };
         let query = RateQuery {
@@ -300,7 +300,7 @@ pub fn assess_priced_report<S: Copy + Ord>(
             sku: offer.sku(),
             dimensions: &dimensions,
             term_type: "OnDemand",
-            dimension_code: code,
+            dimension_code: present_code,
             currency: Currency::USD,
             at,
             tier: 0,

@@ -292,7 +292,7 @@ pub(crate) fn monthly_usage_numerator(observed_numerator: i128) -> Option<i128> 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == negative_spec(value)))]
 fn negative(value: Option<i128>) -> bool {
     match value {
-        Some(value) => value < 0,
+        Some(present_value) => present_value < 0,
         None => false,
     }
 }

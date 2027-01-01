@@ -162,7 +162,7 @@ fn linked_provenance(
     result: &mut EvidenceProvenance,
 ) {
     match key {
-        Ok(Some(key)) => match values.get(key) {
+        Ok(Some(present_key)) => match values.get(present_key) {
             Some(evidence) => result.sources.push(evidence.source.clone()),
             None => result.missing = true,
         },
@@ -315,18 +315,20 @@ impl Evidence {
                 return;
             }
         };
-        let Ok(associations) = associations.iter() else {
+        let Ok(resolved_associations) = associations.iter() else {
             result.incomplete_resource = true;
             return;
         };
-        for association in associations {
+        for association in resolved_associations {
             match association {
-                Ok(ValueRef::Map(association)) => match flag(association, "Main", catalog) {
-                    Ok(Some(true)) => result.main_route_table = true,
-                    Ok(Some(false)) => {}
-                    Ok(None) => result.incomplete_resource = true,
-                    Err(_) => result.unresolved_field = true,
-                },
+                Ok(ValueRef::Map(map_association)) => {
+                    match flag(map_association, "Main", catalog) {
+                        Ok(Some(true)) => result.main_route_table = true,
+                        Ok(Some(false)) => {}
+                        Ok(None) => result.incomplete_resource = true,
+                        Err(_) => result.unresolved_field = true,
+                    }
+                }
                 Ok(_) | Err(_) => result.incomplete_resource = true,
             }
         }
@@ -350,17 +352,19 @@ impl Evidence {
                 return;
             }
         };
-        let Ok(attachments) = attachments.iter() else {
+        let Ok(resolved_attachments) = attachments.iter() else {
             result.incomplete_resource = true;
             return;
         };
-        for attachment in attachments {
+        for attachment in resolved_attachments {
             match attachment {
-                Ok(ValueRef::Map(attachment)) => match text(attachment, &["VpcId"], catalog) {
-                    Ok(Some(vpc)) => self.add_vpc_provenance(stored, vpc, result),
-                    Ok(None) => result.missing = true,
-                    Err(_) => result.unresolved_field = true,
-                },
+                Ok(ValueRef::Map(map_attachment)) => {
+                    match text(map_attachment, &["VpcId"], catalog) {
+                        Ok(Some(vpc)) => self.add_vpc_provenance(stored, vpc, result),
+                        Ok(None) => result.missing = true,
+                        Err(_) => result.unresolved_field = true,
+                    }
+                }
                 Ok(_) | Err(_) => result.incomplete_resource = true,
             }
         }

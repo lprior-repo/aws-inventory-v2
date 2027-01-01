@@ -404,9 +404,9 @@ fn vpn_requires_exact_complete_thirty_day_series() {
     assert_eq!(incomplete_publication.savings, Savings::NotAssessed);
 
     let mut reordered = exact;
-    let mut incomplete = series(0);
-    assert!(set_day_offset(&mut incomplete, 7, 8));
-    reordered.series = Some(incomplete);
+    let mut next_incomplete = series(0);
+    assert!(set_day_offset(&mut next_incomplete, 7, 8));
+    reordered.series = Some(next_incomplete);
     assert_eq!(
         assess(Request::new(reordered, None)).decision,
         Decision::Unknown(UnknownReason::IncompleteSeries)
@@ -445,15 +445,15 @@ fn vpn_rejects_invalid_or_later_active_samples() {
         Decision::NoMatch
     );
 
-    let exact = observation(PolicyId::VpnSustainedIdle);
-    let mut negative = exact;
+    let next_exact = observation(PolicyId::VpnSustainedIdle);
+    let mut negative = next_exact;
     negative.series = Some(series(-1));
     assert_eq!(
         assess(Request::new(negative, None)).decision,
         Decision::Unknown(UnknownReason::InvalidSignal)
     );
 
-    let mut negative_tunnels = exact;
+    let mut negative_tunnels = next_exact;
     let mut malformed = series(0);
     assert!(set_tunnels(&mut malformed, 7, -1));
     negative_tunnels.series = Some(malformed);
@@ -465,7 +465,7 @@ fn vpn_rejects_invalid_or_later_active_samples() {
     assert!(publication.evidence.is_none());
     assert_eq!(publication.savings, Savings::NotAssessed);
 
-    let mut active = exact;
+    let mut active = next_exact;
     let mut later = series(0);
     assert!(set_tunnels(&mut later, VPN_SERIES_DAYS - 1, 1));
     active.series = Some(later);
@@ -512,15 +512,15 @@ fn missing_signal_and_dependency_scope_are_unknown_without_savings() {
 
         let mut missing_scope = valid;
         missing_scope.dependency_scope = None;
-        let publication = assess(Request::new(missing_scope, Some(rate())));
-        assert_eq!(publication.policy, policy);
+        let next_publication = assess(Request::new(missing_scope, Some(rate())));
+        assert_eq!(next_publication.policy, policy);
         assert_eq!(
-            publication.decision,
+            next_publication.decision,
             Decision::Unknown(UnknownReason::MissingDependencyScope)
         );
-        assert!(publication.evidence.is_none());
-        assert_eq!(publication.savings, Savings::NotAssessed);
-        assert_eq!(publication.remediation, Remediation::NotAssessed);
+        assert!(next_publication.evidence.is_none());
+        assert_eq!(next_publication.savings, Savings::NotAssessed);
+        assert_eq!(next_publication.remediation, Remediation::NotAssessed);
     }
 }
 
@@ -566,12 +566,12 @@ fn quantity_partition_mismatch_is_unpriced_and_recovers_on_valid_evidence() {
             .partition
             .interval
             .end_ms += 1;
-        let adverse = consumer
+        let next_adverse = consumer
             .apply(&[Request::new(wrong_interval, Some(rate()))])
             .unwrap();
-        assert_eq!(adverse.len(), 1);
+        assert_eq!(next_adverse.len(), 1);
         assert_eq!(
-            adverse.first().map(|publication| publication.savings),
+            next_adverse.first().map(|publication| publication.savings),
             Some(Savings::Unpriced(UnpricedReason::QuantityNotProven))
         );
 
@@ -622,11 +622,11 @@ fn transit_gateway_threshold_is_exact_and_active_attachment_is_no_match() {
 
     let mut above_threshold = at_threshold;
     above_threshold.attachments = Some(1);
-    let publication = assess(Request::new(above_threshold, Some(rate())));
-    assert_eq!(publication.decision, Decision::NoMatch);
-    assert!(publication.evidence.is_none());
-    assert_eq!(publication.savings, Savings::NoMatch);
-    assert_eq!(publication.remediation, Remediation::NoMatch);
+    let next_publication = assess(Request::new(above_threshold, Some(rate())));
+    assert_eq!(next_publication.decision, Decision::NoMatch);
+    assert!(next_publication.evidence.is_none());
+    assert_eq!(next_publication.savings, Savings::NoMatch);
+    assert_eq!(next_publication.remediation, Remediation::NoMatch);
 }
 
 fn resource_for(policy: PolicyId, id: &str) -> ResourceKey {
@@ -708,7 +708,7 @@ fn report_request_with_rate(
     amount_scaled: i128,
 ) -> ReportRequest {
     let (observation, rate) = report_evidence(policy, &resource);
-    let rate = ProvenRate::new(
+    let inner_rate = ProvenRate::new(
         amount_scaled,
         rate.currency(),
         rate.unit(),
@@ -719,7 +719,7 @@ fn report_request_with_rate(
         rate.provenance(),
         rate.scope(),
     );
-    ReportRequest::new(Request::new(observation, Some(rate)), resource).unwrap()
+    ReportRequest::new(Request::new(observation, Some(inner_rate)), resource).unwrap()
 }
 
 fn apply_one(consumer: &mut ReportConsumer, request: ReportRequest) -> Publication {
@@ -804,7 +804,7 @@ fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts()
         ));
         let ids = consumer.finding_ids().unwrap();
         assert_eq!(ids.len(), 1);
-        assert_eq!(ids.first().map(|(id, _)| *id), Some(policy));
+        assert_eq!(ids.first().map(|(item_id, _)| *item_id), Some(policy));
         assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
         assert_eq!(
             periods(&consumer.savings_csv(&priced_policy())?),
@@ -837,49 +837,60 @@ fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts()
         observation.protection = Some(Protection::Protected);
         let protected =
             ReportRequest::new(Request::new(observation, Some(rate)), resource.clone()).unwrap();
-        let publication = apply_one(&mut consumer, protected);
-        assert_eq!(publication.policy, policy);
-        assert_eq!(publication.decision, Decision::Match);
-        assert!(publication.evidence.is_some());
+        let next_publication = apply_one(&mut consumer, protected);
+        assert_eq!(next_publication.policy, policy);
+        assert_eq!(next_publication.decision, Decision::Match);
+        assert!(next_publication.evidence.is_some());
         assert_eq!(
-            publication.savings,
+            next_publication.savings,
             Savings::Blocked(BlockReason::Protected)
         );
         assert_eq!(
-            publication.remediation,
+            next_publication.remediation,
             Remediation::Blocked(BlockReason::Protected)
         );
         assert_blank_savings(&consumer, policy)?;
 
-        let publication = apply_one(&mut consumer, valid.clone());
-        assert_priced(publication, policy);
+        let publication_copy = apply_one(&mut consumer, valid.clone());
+        assert_priced(publication_copy, policy);
         assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
         assert_eq!(
-            consumer.finding_ids().unwrap().first().map(|(_, id)| *id),
-            ids.first().map(|(_, id)| *id)
+            consumer
+                .finding_ids()
+                .unwrap()
+                .first()
+                .map(|(_, item_id)| *item_id),
+            ids.first().map(|(_, item_id)| *item_id)
         );
 
-        let (mut observation, rate) = report_evidence(policy, &resource);
-        observation.protection = Some(Protection::RetentionLocked);
-        let locked =
-            ReportRequest::new(Request::new(observation, Some(rate)), resource.clone()).unwrap();
-        let publication = apply_one(&mut consumer, locked);
+        let (mut next_observation, next_rate) = report_evidence(policy, &resource);
+        next_observation.protection = Some(Protection::RetentionLocked);
+        let locked = ReportRequest::new(
+            Request::new(next_observation, Some(next_rate)),
+            resource.clone(),
+        )
+        .unwrap();
+        let next_publication = apply_one(&mut consumer, locked);
         assert_eq!(
-            publication.savings,
+            next_publication.savings,
             Savings::Blocked(BlockReason::RetentionLocked)
         );
         assert_eq!(
-            publication.remediation,
+            next_publication.remediation,
             Remediation::Blocked(BlockReason::RetentionLocked)
         );
         assert_blank_savings(&consumer, policy)?;
 
-        let publication = apply_one(&mut consumer, valid);
-        assert_priced(publication, policy);
+        let next_publication = apply_one(&mut consumer, valid);
+        assert_priced(next_publication, policy);
         assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
         assert_eq!(
-            consumer.finding_ids().unwrap().first().map(|(_, id)| *id),
-            ids.first().map(|(_, id)| *id)
+            consumer
+                .finding_ids()
+                .unwrap()
+                .first()
+                .map(|(_, item_id)| *item_id),
+            ids.first().map(|(_, item_id)| *item_id)
         );
     }
     Ok(())
@@ -895,7 +906,11 @@ fn report_missing_subject_replaces_existing_finding_then_recovers() -> Result<()
         let mut consumer = ReportConsumer::new();
         let valid = report_request(policy, resource.clone());
         assert_priced(apply_one(&mut consumer, valid.clone()), policy);
-        let stable_id = consumer.finding_ids().unwrap().first().map(|(_, id)| *id);
+        let stable_id = consumer
+            .finding_ids()
+            .unwrap()
+            .first()
+            .map(|(_, next_id)| *next_id);
 
         let (mut observation, rate) = report_evidence(policy, &resource);
         observation.subject = None;
@@ -915,14 +930,22 @@ fn report_missing_subject_replaces_existing_finding_then_recovers() -> Result<()
         assert_blank_savings(&consumer, policy)?;
         assert_eq!(consumer.findings().count(), 1);
         assert_eq!(
-            consumer.finding_ids().unwrap().first().map(|(_, id)| *id),
+            consumer
+                .finding_ids()
+                .unwrap()
+                .first()
+                .map(|(_, item_id)| *item_id),
             stable_id
         );
 
         assert_priced(apply_one(&mut consumer, valid), policy);
         assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
         assert_eq!(
-            consumer.finding_ids().unwrap().first().map(|(_, id)| *id),
+            consumer
+                .finding_ids()
+                .unwrap()
+                .first()
+                .map(|(_, item_id)| *item_id),
             stable_id
         );
     }
@@ -939,7 +962,11 @@ fn report_missing_field_and_active_counterexample_clear_then_recover() -> Result
         let mut consumer = ReportConsumer::new();
         let valid = report_request(policy, resource.clone());
         assert_priced(apply_one(&mut consumer, valid.clone()), policy);
-        let stable_id = consumer.finding_ids().unwrap().first().map(|(_, id)| *id);
+        let stable_id = consumer
+            .finding_ids()
+            .unwrap()
+            .first()
+            .map(|(_, next_id)| *next_id);
 
         let (mut observation, rate) = report_evidence(policy, &resource);
         observation.interval = None;
@@ -960,54 +987,72 @@ fn report_missing_field_and_active_counterexample_clear_then_recover() -> Result
         assert_priced(apply_one(&mut consumer, valid.clone()), policy);
         assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
         assert_eq!(
-            consumer.finding_ids().unwrap().first().map(|(_, id)| *id),
+            consumer
+                .finding_ids()
+                .unwrap()
+                .first()
+                .map(|(_, item_id)| *item_id),
             stable_id
         );
 
-        let (mut observation, rate) = report_evidence(policy, &resource);
-        observation.dependency_scope = None;
-        observation.quantity = None;
-        let missing_scope =
-            ReportRequest::new(Request::new(observation, Some(rate)), resource.clone()).unwrap();
-        let publication = apply_one(&mut consumer, missing_scope);
+        let (mut next_observation, next_rate) = report_evidence(policy, &resource);
+        next_observation.dependency_scope = None;
+        next_observation.quantity = None;
+        let missing_scope = ReportRequest::new(
+            Request::new(next_observation, Some(next_rate)),
+            resource.clone(),
+        )
+        .unwrap();
+        let next_publication = apply_one(&mut consumer, missing_scope);
         assert_eq!(
-            publication.decision,
+            next_publication.decision,
             Decision::Unknown(UnknownReason::MissingDependencyScope)
         );
-        assert_eq!(publication.savings, Savings::NotAssessed);
+        assert_eq!(next_publication.savings, Savings::NotAssessed);
         assert_blank_savings(&consumer, policy)?;
         assert_priced(apply_one(&mut consumer, valid.clone()), policy);
         assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
         assert_eq!(
-            consumer.finding_ids().unwrap().first().map(|(_, id)| *id),
+            consumer
+                .finding_ids()
+                .unwrap()
+                .first()
+                .map(|(_, item_id)| *item_id),
             stable_id
         );
 
-        let (mut observation, rate) = report_evidence(policy, &resource);
+        let (mut next_observation, next_rate) = report_evidence(policy, &resource);
         match policy {
-            PolicyId::EmptyTransitGateway => observation.attachments = Some(1),
+            PolicyId::EmptyTransitGateway => next_observation.attachments = Some(1),
             PolicyId::VpnSustainedIdle => {
-                let samples = &mut observation.series.as_mut().unwrap().samples;
+                let samples = &mut next_observation.series.as_mut().unwrap().samples;
                 assert!(samples.get_mut(VPN_SERIES_DAYS - 1).is_some());
                 if let Some(sample) = samples.get_mut(VPN_SERIES_DAYS - 1) {
                     sample.tunnels_up = 1;
                 }
             }
         }
-        let active =
-            ReportRequest::new(Request::new(observation, Some(rate)), resource.clone()).unwrap();
-        let publication = apply_one(&mut consumer, active);
-        assert_eq!(publication.policy, policy);
-        assert_eq!(publication.decision, Decision::NoMatch);
-        assert!(publication.evidence.is_none());
-        assert_eq!(publication.savings, Savings::NoMatch);
-        assert_eq!(publication.remediation, Remediation::NoMatch);
+        let active = ReportRequest::new(
+            Request::new(next_observation, Some(next_rate)),
+            resource.clone(),
+        )
+        .unwrap();
+        let next_publication = apply_one(&mut consumer, active);
+        assert_eq!(next_publication.policy, policy);
+        assert_eq!(next_publication.decision, Decision::NoMatch);
+        assert!(next_publication.evidence.is_none());
+        assert_eq!(next_publication.savings, Savings::NoMatch);
+        assert_eq!(next_publication.remediation, Remediation::NoMatch);
         assert_blank_savings(&consumer, policy)?;
 
         assert_priced(apply_one(&mut consumer, valid), policy);
         assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
         assert_eq!(
-            consumer.finding_ids().unwrap().first().map(|(_, id)| *id),
+            consumer
+                .finding_ids()
+                .unwrap()
+                .first()
+                .map(|(_, item_id)| *item_id),
             stable_id
         );
     }
@@ -1052,8 +1097,8 @@ fn duplicate_report_evidence_is_idempotent_per_subject_and_policy() -> Result<()
         ["50", "50"]
     );
 
-    let publications = consumer.apply(&batch).unwrap();
-    assert_eq!(publications.len(), 2);
+    let next_publications = consumer.apply(&batch).unwrap();
+    assert_eq!(next_publications.len(), 2);
     assert_eq!(consumer.findings().count(), 2);
     assert_eq!(consumer.finding_ids().unwrap(), ids);
     assert_eq!(
@@ -1255,36 +1300,45 @@ fn report_withholds_resource_scope_and_subject_mismatches() -> Result<(), Report
     observation.subject = Some(subject_for(&resource).wrapping_add(1));
     let wrong_subject = ReportRequest::new(Request::new(observation, Some(rate)), resource.clone());
 
-    let (mut observation, rate) = report_evidence(PolicyId::EmptyTransitGateway, &resource);
-    observation.subject_scope = Some(SCOPE);
-    observation.dependency_scope = Some(SCOPE);
-    let wrong_observation =
-        ReportRequest::new(Request::new(observation, Some(rate)), resource.clone());
+    let (mut next_observation, next_rate) =
+        report_evidence(PolicyId::EmptyTransitGateway, &resource);
+    next_observation.subject_scope = Some(SCOPE);
+    next_observation.dependency_scope = Some(SCOPE);
+    let wrong_observation = ReportRequest::new(
+        Request::new(next_observation, Some(next_rate)),
+        resource.clone(),
+    );
 
-    let (mut observation, rate) = report_evidence(PolicyId::EmptyTransitGateway, &resource);
-    observation.quantity.as_mut().unwrap().scope = SCOPE;
-    let wrong_quantity =
-        ReportRequest::new(Request::new(observation, Some(rate)), resource.clone());
+    let (mut next_observation, next_rate) =
+        report_evidence(PolicyId::EmptyTransitGateway, &resource);
+    next_observation.quantity.as_mut().unwrap().scope = SCOPE;
+    let wrong_quantity = ReportRequest::new(
+        Request::new(next_observation, Some(next_rate)),
+        resource.clone(),
+    );
 
-    let (mut observation, rate) = report_evidence(PolicyId::EmptyTransitGateway, &resource);
-    observation.quantity.as_mut().unwrap().partition.scope = SCOPE;
-    let wrong_partition_scope =
-        ReportRequest::new(Request::new(observation, Some(rate)), resource.clone());
+    let (mut next_observation, next_rate) =
+        report_evidence(PolicyId::EmptyTransitGateway, &resource);
+    next_observation.quantity.as_mut().unwrap().partition.scope = SCOPE;
+    let wrong_partition_scope = ReportRequest::new(
+        Request::new(next_observation, Some(next_rate)),
+        resource.clone(),
+    );
 
-    let (observation, rate) = report_evidence(PolicyId::EmptyTransitGateway, &resource);
+    let (next_observation, next_rate) = report_evidence(PolicyId::EmptyTransitGateway, &resource);
     let foreign_rate = ProvenRate::new(
-        rate.amount_scaled(),
-        rate.currency(),
-        rate.unit(),
-        rate.rate_year(),
-        rate.rate_month(),
-        rate.rate_day(),
-        rate.source(),
-        rate.provenance(),
+        next_rate.amount_scaled(),
+        next_rate.currency(),
+        next_rate.unit(),
+        next_rate.rate_year(),
+        next_rate.rate_month(),
+        next_rate.rate_day(),
+        next_rate.source(),
+        next_rate.provenance(),
         SCOPE,
     );
     let wrong_rate = ReportRequest::new(
-        Request::new(observation, Some(foreign_rate)),
+        Request::new(next_observation, Some(foreign_rate)),
         resource.clone(),
     );
 
@@ -1299,10 +1353,14 @@ fn report_withholds_resource_scope_and_subject_mismatches() -> Result<(), Report
         assert_eq!(consumer.savings_csv(&priced_policy())?, baseline);
     }
 
-    let (mut observation, rate) = report_evidence(PolicyId::EmptyTransitGateway, &resource);
-    observation.dependency_scope = None;
-    let missing_scope =
-        ReportRequest::new(Request::new(observation, Some(rate)), resource.clone()).unwrap();
+    let (mut next_observation, next_rate) =
+        report_evidence(PolicyId::EmptyTransitGateway, &resource);
+    next_observation.dependency_scope = None;
+    let missing_scope = ReportRequest::new(
+        Request::new(next_observation, Some(next_rate)),
+        resource.clone(),
+    )
+    .unwrap();
     let publication = apply_one(&mut consumer, missing_scope);
     assert_eq!(
         publication.decision,

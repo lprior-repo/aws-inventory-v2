@@ -92,8 +92,8 @@ fn instance_record(state: Option<&str>) -> TestResult<Record> {
     let mut builder = RecordBuilder::new(1024, 16, 4)?;
     builder.begin_map(None)?;
     builder.begin_map(Some(KeyRef::Field(state_id)))?;
-    if let Some(state) = state {
-        builder.scalar(Some(KeyRef::Field(name_id)), ValueRef::Text(state))?;
+    if let Some(present_state) = state {
+        builder.scalar(Some(KeyRef::Field(name_id)), ValueRef::Text(present_state))?;
     }
     builder.end()?;
     builder.end()?;

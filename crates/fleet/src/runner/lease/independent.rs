@@ -39,7 +39,7 @@ async fn supervise<T>(
     let stopped = renewal.stop().await;
     match (result, stopped) {
         (Err(error), _) if incomplete(&error) => Err(error),
-        (result, Ok(())) => result,
+        (matched_result, Ok(())) => matched_result,
         (_, Err(error)) => Err(error),
     }
 }

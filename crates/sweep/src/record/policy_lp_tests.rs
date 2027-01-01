@@ -33,7 +33,7 @@ fn given_pinpoint_configuration_name_when_list_and_detail_decode_then_key_and_in
         json!({"ConfigurationSets":["release:blue", "release|green"]}),
     )?;
     assert_eq!(listed.len(), 2);
-    for (listed, name) in listed.iter().zip(["release:blue", "release|green"]) {
+    for (item_listed, name) in listed.iter().zip(["release:blue", "release|green"]) {
         let described = rows_with_request(
             &runtime,
             detail,
@@ -42,7 +42,7 @@ fn given_pinpoint_configuration_name_when_list_and_detail_decode_then_key_and_in
         )?;
         assert_eq!(described.len(), 1);
         let row = described.first().ok_or("detail row absent")?;
-        let list_key = key(list, listed, "us-east-1")?;
+        let list_key = key(list, item_listed, "us-east-1")?;
         let detail_key = key(detail, row, "us-east-1")?;
         assert_eq!(list_key, detail_key);
         assert_eq!(detail_key.id.as_str(), name);

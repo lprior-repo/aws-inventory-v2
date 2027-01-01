@@ -387,9 +387,10 @@ fn assign_report_local_ids(
                     .and_then(Value::as_array_mut)
                     .ok_or(RedactionError::ReportEncoding)?;
                 for item in provenance {
-                    let object = item.as_object_mut().ok_or(RedactionError::ReportEncoding)?;
-                    object.insert("report_local_id".to_owned(), Value::from(local_id));
-                    object.remove("evidence_reference");
+                    let resolved_object =
+                        item.as_object_mut().ok_or(RedactionError::ReportEncoding)?;
+                    resolved_object.insert("report_local_id".to_owned(), Value::from(local_id));
+                    resolved_object.remove("evidence_reference");
                 }
                 ordinal = ordinal
                     .checked_add(1)
@@ -480,7 +481,7 @@ fn collect_owner_bindings(
     }
     if bindings
         .iter()
-        .any(|(_, owner)| owner.is_some_and(|owner| owner.len() > MAX_OWNER_TEXT_BYTES))
+        .any(|(_, owner)| owner.is_some_and(|item_owner| item_owner.len() > MAX_OWNER_TEXT_BYTES))
     {
         return Err(RedactionError::OwnerTextTooLarge);
     }
@@ -632,7 +633,7 @@ fn share_view_inner<'a>(
         serde_json::from_str(&encoded).map_err(|_| RedactionError::ReportEncoding)?;
     let mut tracker = RedactionTracker::new(policy)?;
     let owner_bindings = match bindings {
-        Some(bindings) => collect_owner_bindings(view, bindings, &mut tracker)?,
+        Some(present_bindings) => collect_owner_bindings(view, present_bindings, &mut tracker)?,
         None => Vec::new(),
     };
     let finding_bindings = collect_finding_bindings(view)?;
@@ -801,7 +802,7 @@ impl<'a, 'filter> Iterator for SafeResourceIter<'a, 'filter> {
                 .get("coverage")
                 .and_then(|coverage| coverage.get("resources"))
                 .and_then(Value::as_array);
-            if let Some(row) = rows.and_then(|rows| rows.get(self.row_index)) {
+            if let Some(row) = rows.and_then(|present_rows| present_rows.get(self.row_index)) {
                 self.row_index = self.row_index.checked_add(1)?;
                 let binding_index = self.binding_index;
                 self.binding_index = self.binding_index.checked_add(1)?;
@@ -1068,12 +1069,12 @@ impl IdentifierMatcher {
             .automaton
             .try_find_overlapping_iter(bytes)
             .map_err(|_| RedactionError::ReportEncoding)?;
-        Ok(found.filter_map(|found| {
+        Ok(found.filter_map(|item_found| {
             self.categories
-                .get(found.pattern().as_usize())
+                .get(item_found.pattern().as_usize())
                 .map(|categories| SensitiveSpan {
-                    start: found.start(),
-                    end: found.end(),
+                    start: item_found.start(),
+                    end: item_found.end(),
                     categories: *categories,
                 })
         }))
@@ -1182,8 +1183,9 @@ fn value_sensitive_categories(
     while let Some((value, field)) = pending.pop() {
         match value {
             Value::String(text)
-                if !field
-                    .is_some_and(|field| fixed_code_field(field) && fixed_code_value(text)) =>
+                if !field.is_some_and(|matched_field| {
+                    fixed_code_field(matched_field) && fixed_code_value(text)
+                }) =>
             {
                 categories |= matcher.matching_categories(text.as_bytes())?;
             }
@@ -1200,7 +1202,7 @@ fn value_sensitive_categories(
                 pending.extend(
                     fields
                         .iter()
-                        .map(|(field, child)| (child, Some(field.as_str()))),
+                        .map(|(present_field, child)| (child, Some(present_field.as_str()))),
                 );
             }
             Value::Null | Value::Bool(_) | Value::Number(_) => {}
@@ -1240,8 +1242,9 @@ fn redact_tree(root: &mut Value, tracker: &mut RedactionTracker) -> Result<(), R
         match value {
             Value::String(text) if text == REDACTED => {}
             Value::String(text)
-                if field.is_some_and(|field| fixed_code_field(field) && fixed_code_value(text)) => {
-            }
+                if field.is_some_and(|matched_field| {
+                    fixed_code_field(matched_field) && fixed_code_value(text)
+                }) => {}
             Value::String(text) => {
                 redact_text(text, tracker)?;
             }
@@ -1253,9 +1256,9 @@ fn redact_tree(root: &mut Value, tracker: &mut RedactionTracker) -> Result<(), R
                 pending.extend(items.iter_mut().map(|item| (item, None)));
             }
             Value::Object(fields) => {
-                fields.retain(|key, value| {
+                fields.retain(|key, item_value| {
                     ALLOWED_FIELDS.contains(&key.as_str())
-                        && (!matches!(value, Value::String(_)) || known_string_field(key))
+                        && (!matches!(item_value, Value::String(_)) || known_string_field(key))
                 });
                 if !tracker.cost_consent {
                     fields.remove("amount_basis");
@@ -1334,11 +1337,11 @@ fn verify_ownership_label(label: &str, matcher: &IdentifierMatcher) -> Result<()
         return Err(RedactionError::ReportEncoding);
     }
     let escaped = format!("{label:?}");
-    let escaped = escaped
+    let inner_escaped = escaped
         .strip_prefix('"')
         .and_then(|text| text.strip_suffix('"'))
         .ok_or(RedactionError::ReportEncoding)?;
-    if matcher.matching_categories(escaped.as_bytes())? != 0 {
+    if matcher.matching_categories(inner_escaped.as_bytes())? != 0 {
         return Err(RedactionError::ReportEncoding);
     }
     Ok(())

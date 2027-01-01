@@ -228,8 +228,8 @@ impl DimensionSelection {
     ) -> Option<Option<DirectoryEdition>> {
         match expected {
             None => Some(None),
-            Some(expected) => match self.directory_type {
-                DirectoryTypeSelection::Single(Some(parsed)) if parsed == expected => {
+            Some(present_expected) => match self.directory_type {
+                DirectoryTypeSelection::Single(Some(parsed)) if parsed == present_expected => {
                     Some(Some(parsed))
                 }
                 _ => None,
@@ -240,10 +240,10 @@ impl DimensionSelection {
     fn is_unambiguous(self, service: PriceService, edition: Option<DirectoryEdition>) -> bool {
         match (service, edition) {
             (PriceService::WorkSpaces, None) => self.length == 1 && self.region_matches == 1,
-            (PriceService::DirectoryService, Some(edition)) => {
+            (PriceService::DirectoryService, Some(present_edition)) => {
                 self.length == 2
                     && self.region_matches == 1
-                    && self.directory_type == DirectoryTypeSelection::Single(Some(edition))
+                    && self.directory_type == DirectoryTypeSelection::Single(Some(present_edition))
             }
             _ => false,
         }

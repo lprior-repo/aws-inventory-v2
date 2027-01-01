@@ -218,11 +218,11 @@ pub(crate) fn coverage_label(tagged: usize, total: usize) -> String {
     if tagged == 0 {
         return "0%".to_owned();
     }
-    let tagged = u128::from(u64::try_from(tagged).unwrap_or(u64::MAX));
-    let total = u128::from(u64::try_from(total).unwrap_or(u64::MAX));
-    let tenths = tagged
+    let converted_tagged = u128::from(u64::try_from(tagged).unwrap_or(u64::MAX));
+    let converted_total = u128::from(u64::try_from(total).unwrap_or(u64::MAX));
+    let tenths = converted_tagged
         .checked_mul(1000)
-        .and_then(|scaled| scaled.checked_div(total))
+        .and_then(|scaled| scaled.checked_div(converted_total))
         .unwrap_or(0);
     if tenths == 0 {
         return "<0.1%".to_owned();
@@ -255,9 +255,9 @@ pub(crate) fn share(part: usize, whole: usize) -> f32 {
 }
 
 fn count_as_f64(value: usize) -> f64 {
-    let value = u64::try_from(value).unwrap_or(u64::MAX);
-    let high = u32::try_from(value >> 32).unwrap_or(0);
-    let low = u32::try_from(value & u64::from(u32::MAX)).unwrap_or(0);
+    let converted_value = u64::try_from(value).unwrap_or(u64::MAX);
+    let high = u32::try_from(converted_value >> 32).unwrap_or(0);
+    let low = u32::try_from(converted_value & u64::from(u32::MAX)).unwrap_or(0);
     f64::from(high) * 4_294_967_296.0 + f64::from(low)
 }
 
@@ -485,8 +485,8 @@ mod tests {
         assert!(!model.accounts_folded);
         let last = model.accounts.len();
         let real = model.accounts.iter().position(|(name, _)| name == OTHER);
-        let real = real.unwrap_or(usize::MAX);
-        assert!(!is_folded_entry(model.accounts_folded, real, last));
+        let inner_real = real.unwrap_or(usize::MAX);
+        assert!(!is_folded_entry(model.accounts_folded, inner_real, last));
 
         let mut many = Vec::new();
         for index in 0..10_usize {
@@ -500,15 +500,15 @@ mod tests {
             }
         }
         many.push(row("prod", "us-east-1", OTHER, true));
-        let model = overview_model(&many, NOW);
-        assert!(model.kinds_folded);
-        let len = model.kinds.len();
+        let next_model = overview_model(&many, NOW);
+        assert!(next_model.kinds_folded);
+        let len = next_model.kinds.len();
         assert!(is_folded_entry(
-            model.kinds_folded,
+            next_model.kinds_folded,
             len.saturating_sub(1),
             len
         ));
-        assert!(!is_folded_entry(model.kinds_folded, 0, len));
+        assert!(!is_folded_entry(next_model.kinds_folded, 0, len));
     }
 
     #[test]

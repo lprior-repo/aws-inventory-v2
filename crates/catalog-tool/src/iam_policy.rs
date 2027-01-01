@@ -202,12 +202,18 @@ fn render_with_mappings(
     partition: Partition,
     account: &AccountId,
 ) -> Result<(Rendered, Mappings), Error> {
-    let mappings: Mappings = toml::from_str(mappings)?;
+    let resolved_mappings: Mappings = toml::from_str(mappings)?;
     let known = reference::parse(reference)?;
-    let unconfirmed = gaps::parse(exceptions, reference, &known, operations, &mappings)?;
+    let unconfirmed = gaps::parse(
+        exceptions,
+        reference,
+        &known,
+        operations,
+        &resolved_mappings,
+    )?;
     let operation_actions: BTreeMap<_, _> = operations
         .iter()
-        .map(|op| resolve_action(op, &mappings, &known, &unconfirmed))
+        .map(|op| resolve_action(op, &resolved_mappings, &known, &unconfirmed))
         .collect::<Result<_, _>>()?;
     let (sensitive_actions, actions) = operation_actions
         .values()
@@ -241,7 +247,7 @@ fn render_with_mappings(
         unconfirmed,
         operation_actions,
     };
-    Ok((output, mappings))
+    Ok((output, resolved_mappings))
 }
 
 fn validate_sensitive_actions(
@@ -315,7 +321,7 @@ pub fn run_scoped(
     let bytes = std::fs::read(root.join("catalog/aws-api.catalog"))?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let mappings = crate::report::read_text(&root.join(MAPPINGS_PATH))?;
-    let (mut output, mappings) = render_with_mappings(
+    let (mut output, inner_mappings) = render_with_mappings(
         &operations(&catalog)?,
         &mappings,
         &crate::report::read_text(&root.join(REFERENCE_PATH))?,
@@ -328,7 +334,7 @@ pub fn run_scoped(
     }
     output.gap_report.push_str(&gaps::shared(
         &catalog,
-        &mappings,
+        &inner_mappings,
         &output.operation_actions,
     )?);
     let artifacts = [
@@ -651,12 +657,13 @@ mod catalog_tests {
         let cfn: toml::Value = toml::from_str(&std::fs::read_to_string(
             root.join("catalog/cloudcontrol-capabilities.toml"),
         )?)?;
-        let cfn = serde_json::to_vec(&cfn)?;
+        let resolved_cfn = serde_json::to_vec(&cfn)?;
         let checked = crate::overlay::check(&root, &source)?;
-        let hand = crate::kind_map::embedded(&cfn)?;
+        let hand = crate::kind_map::embedded(&resolved_cfn)?;
         let values = crate::overlay::read_model_values(&source)?;
-        let generated = crate::kind_map::generate::generate(&values, &checked, &hand, &cfn)?;
-        let kinds = crate::kind_map::load_with_cfn(&cfn, generated.text.as_bytes())?;
+        let generated =
+            crate::kind_map::generate::generate(&values, &checked, &hand, &resolved_cfn)?;
+        let kinds = crate::kind_map::load_with_cfn(&resolved_cfn, generated.text.as_bytes())?;
         let endpoints = crate::endpoints::verified_endpoints(&source)?;
         Ok(crate::runtime_catalog::augment(
             &base, &checked, &kinds, &endpoints,
@@ -670,7 +677,7 @@ mod catalog_tests {
         let catalog = RuntimeCatalog::from_bytes(&bytes)?;
         let mappings = std::fs::read_to_string(root().join(MAPPINGS_PATH))?;
         let account: AccountId = "123456789012".parse()?;
-        let (output, mappings) = render_with_mappings(
+        let (output, inner_mappings) = render_with_mappings(
             &operations(&catalog)?,
             &mappings,
             &std::fs::read_to_string(root().join(REFERENCE_PATH))?,
@@ -678,10 +685,10 @@ mod catalog_tests {
             Partition::Aws,
             &account,
         )?;
-        assert_review_decisions(&catalog, &output, &mappings)?;
+        assert_review_decisions(&catalog, &output, &inner_mappings)?;
         println!(
             "{}",
-            gaps::shared(&catalog, &mappings, &output.operation_actions)?
+            gaps::shared(&catalog, &inner_mappings, &output.operation_actions)?
         );
         assert!(
             output.policies.iter().all(|policy| policy
@@ -716,8 +723,8 @@ mod catalog_tests {
         let (mut required, mut excluded) = (BTreeSet::new(), BTreeSet::new());
         let mut prefixes = BTreeMap::new();
         for service in catalog.catalog().services()? {
-            let service = service?;
-            prefixes.insert(service.name()?, service.signing_name()?);
+            let resolved_service = service?;
+            prefixes.insert(resolved_service.name()?, resolved_service.signing_name()?);
         }
         let mut callable = 0_usize;
         for decision in catalog.decisions() {
@@ -733,10 +740,14 @@ mod catalog_tests {
             };
             match &decision.disposition {
                 ReviewDisposition::Callable => {
-                    let action = action.ok_or("callable signing name missing")?;
+                    let resolved_action = action.ok_or("callable signing name missing")?;
                     assert!(plan.is_some(), "{id}: callable decision has no plan");
-                    assert_eq!(output.operation_actions.get(&id), Some(&action), "{id}");
-                    required.insert(action);
+                    assert_eq!(
+                        output.operation_actions.get(&id),
+                        Some(&resolved_action),
+                        "{id}"
+                    );
+                    required.insert(resolved_action);
                     callable = callable.saturating_add(1);
                 }
                 _ => {
@@ -745,8 +756,8 @@ mod catalog_tests {
                         !output.operation_actions.contains_key(&id),
                         "{id}: excluded decision grants"
                     );
-                    if let Some(action) = action {
-                        excluded.insert(action);
+                    if let Some(present_action) = action {
+                        excluded.insert(present_action);
                     }
                 }
             }

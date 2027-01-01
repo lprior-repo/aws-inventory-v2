@@ -102,7 +102,7 @@ impl<'a> WireTraits<'a> {
     pub(super) fn nested(map: MapRef<'a>, key: CatalogKey) -> Result<Self, CatalogError> {
         match map.get_field(key.field()?)? {
             None => Ok(Self::empty()),
-            Some(ValueRef::Map(map)) => Ok(Self::member(map)),
+            Some(ValueRef::Map(map_map)) => Ok(Self::member(map_map)),
             _ => Err(CatalogError::Field(key)),
         }
     }
@@ -224,7 +224,7 @@ impl<'a> WireTraits<'a> {
             match (found, value) {
                 (Some(_), Some(_)) => Err(CatalogError::Reference),
                 (Some(existing), None) => Ok(Some(existing)),
-                (None, Some(value)) => Ok(Some((key, value))),
+                (None, Some(present_value)) => Ok(Some((key, present_value))),
                 (None, None) => Ok(None),
             }
         })?;

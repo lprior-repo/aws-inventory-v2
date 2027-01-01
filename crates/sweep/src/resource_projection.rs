@@ -151,13 +151,13 @@ fn sensitive_map(value: ValueRef<'_>, key: &str) -> Result<Value, SweepError> {
         ValueRef::Map(map) => map
             .iter()?
             .map(|entry| {
-                let (name, value) = entry?;
-                let value = if name == inventory_core::record::KeyRef::Name(key) {
-                    digest_value(value)?
+                let (name, resolved_value) = entry?;
+                let inner_value = if name == inventory_core::record::KeyRef::Name(key) {
+                    digest_value(resolved_value)?
                 } else {
-                    value.to_value()?
+                    resolved_value.to_value()?
                 };
-                Ok((name.to_key(), value))
+                Ok((name.to_key(), inner_value))
             })
             .collect::<Result<_, SweepError>>()
             .map(Value::Map),
@@ -169,16 +169,16 @@ fn sensitive_map(value: ValueRef<'_>, key: &str) -> Result<Value, SweepError> {
 
 fn digest_value(value: ValueRef<'_>) -> Result<Value, SweepError> {
     use std::fmt::Write;
-    let value = match value {
+    let inner_value = match value {
         ValueRef::Null => return Ok(Value::Null),
-        ValueRef::Text(value) if value.len() <= 16_384 => value,
+        ValueRef::Text(text_value) if text_value.len() <= 16_384 => text_value,
         _ => {
             return Err(SweepError::Operation(
                 "sensitive metadata text exceeds bounds or has invalid shape",
             ));
         }
     };
-    let hash = Sha256::digest(value.as_bytes());
+    let hash = Sha256::digest(inner_value.as_bytes());
     let mut text = String::with_capacity(71);
     text.push_str("sha256:");
     hash.iter()
@@ -193,11 +193,11 @@ fn summary_value(value: &serde_json::Value, depth: usize) -> Result<Value, Sweep
     }
     match value {
         serde_json::Value::Null => Ok(Value::Null),
-        serde_json::Value::Bool(value) => Ok(Value::Bool(*value)),
-        serde_json::Value::String(value) => Ok(Value::Text(value.clone())),
+        serde_json::Value::Bool(bool_value) => Ok(Value::Bool(*bool_value)),
+        serde_json::Value::String(string_value) => Ok(Value::Text(string_value.clone())),
         serde_json::Value::Array(values) => values
             .iter()
-            .map(|value| summary_value(value, depth.saturating_add(1)))
+            .map(|item_value| summary_value(item_value, depth.saturating_add(1)))
             .collect::<Result<_, _>>()
             .map(Value::List),
         serde_json::Value::Object(values) => summary_object(values, depth),

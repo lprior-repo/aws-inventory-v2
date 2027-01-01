@@ -163,7 +163,7 @@ async fn same_region_kind_id_across_accounts_and_global_scopes_never_leak_or_rep
         .commit_page(support::page(lease, vec![], true, None, 300))
         .await?;
     store.close().await;
-    let store = support::reopen(&database).await?;
+    let resolved_store = support::reopen(&database).await?;
     for (target, pairs) in &fixtures {
         let expected = if target == selected {
             vec![]
@@ -173,9 +173,9 @@ async fn same_region_kind_id_across_accounts_and_global_scopes_never_leak_or_rep
                 .map(|(key, value)| state::pair(key, value))
                 .collect()
         };
-        assert_eq!(state::read_tags(&store, target).await?, expected);
+        assert_eq!(state::read_tags(&resolved_store, target).await?, expected);
     }
-    store.close().await;
+    resolved_store.close().await;
     pool.close().await;
     database.finish().await?;
     Ok(())

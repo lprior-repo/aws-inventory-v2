@@ -213,9 +213,9 @@ fn usage_timestamp(
         .ok_or(error)?
         .copy_from_slice(prefix);
     *whole_second.get_mut(19).ok_or(error)? = b'Z';
-    let whole_second = std::str::from_utf8(&whole_second).map_err(|_| error)?;
+    let resolved_whole_second = std::str::from_utf8(&whole_second).map_err(|_| error)?;
     Ok(UsageTimestamp {
-        instant: PriceInstant::parse(whole_second).map_err(|_| error)?,
+        instant: PriceInstant::parse(resolved_whole_second).map_err(|_| error)?,
         has_fractional_second: fraction.iter().any(|digit| *digit != b'0'),
     })
 }

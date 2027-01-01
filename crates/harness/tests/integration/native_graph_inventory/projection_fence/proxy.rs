@@ -143,24 +143,24 @@ async fn relay(
     let (client, _) = listener.accept().await?;
     client.set_nodelay(true)?;
     let (read, mut write) = client.into_split();
-    let mut client = BufReader::new(read);
+    let mut next_client = BufReader::new(read);
     let mut native = BufReader::new(UnixStream::connect(socket).await?);
     let mut barrier = Some((arrived, release, executed));
     let mut armed = false;
     for _ in 0..100_000 {
-        let frame = match read_frame(&mut client).await {
+        let frame = match read_frame(&mut next_client).await {
             Ok(frame) => frame,
             Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(()),
             Err(error) => return Err(error.into()),
         };
         let acknowledgement = if kind.matches(&frame, &mut armed) {
             match barrier.take() {
-                Some((arrived, release, executed)) => {
-                    arrived
+                Some((matched_arrived, matched_release, matched_executed)) => {
+                    matched_arrived
                         .send(())
                         .map_err(|()| "proxy arrival receiver disappeared")?;
-                    release.await?;
-                    Some(executed)
+                    matched_release.await?;
+                    Some(matched_executed)
                 }
                 None => None,
             }
@@ -169,8 +169,8 @@ async fn relay(
         };
         native.get_mut().write_all(&frame).await?;
         let response = read_frame(&mut native).await?;
-        if let Some(executed) = acknowledgement {
-            executed
+        if let Some(present_executed) = acknowledgement {
+            present_executed
                 .send(response.clone())
                 .map_err(|_| "proxy execution receiver disappeared")?;
         }
@@ -213,14 +213,14 @@ async fn read_frame<R: tokio::io::AsyncBufRead + Unpin>(reader: &mut R) -> io::R
                     return Err(io::Error::other("invalid RESP size"));
                 }
                 if size >= 0 {
-                    let size = usize::try_from(size).map_err(io::Error::other)?;
+                    let converted_size = usize::try_from(size).map_err(io::Error::other)?;
                     if line.first() == Some(&b'*') {
                         pending = pending
-                            .checked_add(size)
+                            .checked_add(converted_size)
                             .filter(|count| *count <= 100_000)
                             .ok_or_else(|| io::Error::other("RESP array exceeds bound"))?;
                     } else {
-                        append_bulk(reader, &mut output, &line, size).await?;
+                        append_bulk(reader, &mut output, &line, converted_size).await?;
                         if pending == 0 {
                             return Ok(output);
                         }

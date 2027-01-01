@@ -425,17 +425,17 @@ fn price_instant_ms(instant: PriceInstant) -> Option<u64> {
     if second >= 86_400 {
         return None;
     }
-    let date = time::Date::from_calendar_date(
+    let inner_date = time::Date::from_calendar_date(
         i32::from(date.year()),
         time::Month::try_from(date.month()).ok()?,
         date.day(),
     )
     .ok()?;
-    let midnight = date.midnight().assume_utc().unix_timestamp();
-    let second = i64::from(second);
+    let midnight = inner_date.midnight().assume_utc().unix_timestamp();
+    let converted_second = i64::from(second);
     let milliseconds = midnight
         .checked_mul(1_000)?
-        .checked_add(second.checked_mul(1_000)?)?;
+        .checked_add(converted_second.checked_mul(1_000)?)?;
     u64::try_from(milliseconds).ok()
 }
 
@@ -498,20 +498,22 @@ fn allocation_addresses(cidr: &str) -> Result<u64, EvidenceError> {
     if prefix.is_empty() || !prefix.bytes().all(|byte| byte.is_ascii_digit()) {
         return Err(EvidenceError::InvalidCidr);
     }
-    let prefix = prefix
+    let inner_prefix = prefix
         .parse::<u8>()
         .map_err(|_| EvidenceError::InvalidCidr)?;
-    let address = address
+    let inner_address = address
         .parse::<std::net::IpAddr>()
         .map_err(|_| EvidenceError::InvalidCidr)?;
-    let (bits, network) = match address {
-        std::net::IpAddr::V4(address) => (32, u128::from(u32::from(address))),
-        std::net::IpAddr::V6(address) => (128, u128::from(address)),
+    let (bits, network) = match inner_address {
+        std::net::IpAddr::V4(v4_address) => (32, u128::from(u32::from(v4_address))),
+        std::net::IpAddr::V6(v6_address) => (128, u128::from(v6_address)),
     };
-    if prefix > bits {
+    if inner_prefix > bits {
         return Err(EvidenceError::InvalidCidr);
     }
-    let prefix_bits = bits.checked_sub(prefix).ok_or(EvidenceError::InvalidCidr)?;
+    let prefix_bits = bits
+        .checked_sub(inner_prefix)
+        .ok_or(EvidenceError::InvalidCidr)?;
     let host_bits = u32::from(prefix_bits);
     let mask_shift = 128_u32
         .checked_sub(host_bits)
@@ -2470,7 +2472,7 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
                 network_interface_count,
             },
         ) => {
-            let (Some(endpoint_type), Some(state), Some(count)) =
+            let (Some(present_endpoint_type), Some(present_state), Some(count)) =
                 (endpoint_type, state, network_interface_count)
             else {
                 return Assessment::Unknown {
@@ -2478,13 +2480,13 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
                     reason: UnknownReason::MissingSignalField,
                 };
             };
-            if endpoint_type != EndpointType::Interface {
+            if present_endpoint_type != EndpointType::Interface {
                 return Assessment::NoMatch {
                     id,
                     reason: NoMatchReason::EndpointNotInterface,
                 };
             }
-            if state != EndpointState::Available {
+            if present_state != EndpointState::Available {
                 return Assessment::NoMatch {
                     id,
                     reason: NoMatchReason::EndpointNotAvailable,
@@ -2638,7 +2640,7 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
         }
         None => None,
     };
-    let Some(hourly) = hourly else {
+    let Some(present_hourly) = hourly else {
         return Assessment::Match {
             id,
             evidence,
@@ -2649,11 +2651,11 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
         };
     };
     let amount = match data {
-        Some(data) => hourly.checked_add(data),
-        None => Some(hourly),
+        Some(present_data) => present_hourly.checked_add(present_data),
+        None => Some(present_hourly),
     };
-    let amount = match amount {
-        Some(amount) => amount,
+    let inner_amount = match amount {
+        Some(present_amount) => present_amount,
         None => {
             return Assessment::Unknown {
                 id,
@@ -2661,7 +2663,7 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
             };
         }
     };
-    if amount == 0 {
+    if inner_amount == 0 {
         return Assessment::Match {
             id,
             evidence,
@@ -2669,7 +2671,7 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
             remediation: None,
         };
     }
-    if !threshold_met(amount) {
+    if !threshold_met(inner_amount) {
         return Assessment::NoMatch {
             id,
             reason: NoMatchReason::BelowSavingsThreshold,
@@ -2679,7 +2681,7 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
         id,
         evidence,
         decision: CostDecision::Priced {
-            amount_micro_usd: amount,
+            amount_micro_usd: inner_amount,
         },
         remediation: Some(spec.remediation),
     }

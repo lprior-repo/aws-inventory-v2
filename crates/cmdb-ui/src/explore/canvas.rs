@@ -405,7 +405,7 @@ mod tests {
     fn folded_fan_counts_only_visible_resource_links_and_preserves_loaded_totals() {
         let mut graph = ExploreGraph::default();
         graph.seed(&fan("role", "function", "Function", 2_556));
-        let status = |graph: &ExploreGraph| status_text(totals(graph), false, None);
+        let status = |next_graph: &ExploreGraph| status_text(totals(next_graph), false, None);
         assert_eq!(
             status(&graph),
             "9 of 2,557 resources · 8 of 2,556 relationships · 1 expanded"

@@ -652,9 +652,9 @@ impl<'g, 'a> SearchState<'g, 'a> {
             self.graph.coverage() == SnapshotCoverage::Complete && self.unresolved.is_empty(),
         );
         match bound {
-            Some(bound) => truncated(
+            Some(present_bound) => truncated(
                 self.graph,
-                bound,
+                present_bound,
                 std::mem::take(&mut self.paths),
                 std::mem::take(&mut self.unresolved),
             ),

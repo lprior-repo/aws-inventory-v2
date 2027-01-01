@@ -314,13 +314,13 @@ fn parse_request(bytes: &[u8], header_end: usize) -> Result<Option<Request>> {
     );
     let content_length = headers
         .lines()
-        .find_map(|line| {
-            let (name, value) = line.split_once(':')?;
+        .find_map(|item_line| {
+            let (name, value) = item_line.split_once(':')?;
             name.eq_ignore_ascii_case("content-length")
                 .then(|| value.trim().parse::<usize>())
         })
         .transpose()?;
-    let content_length = match content_length {
+    let inner_content_length = match content_length {
         Some(length) => length,
         None if matches!(method.as_str(), "GET" | "HEAD") => 0,
         None => anyhow::bail!("{method} request omitted Content-Length"),
@@ -329,7 +329,7 @@ fn parse_request(bytes: &[u8], header_end: usize) -> Result<Option<Request>> {
         .checked_add(4)
         .context("HTTP header length overflow")?;
     let body_end = body_start
-        .checked_add(content_length)
+        .checked_add(inner_content_length)
         .context("HTTP body length overflow")?;
     if bytes.len() < body_end {
         return Ok(None);
@@ -366,7 +366,9 @@ fn query_tuple(uri: &http::Uri) -> Result<Tuple<'_>> {
         entries.remove("trafficpolicyinstancetype"),
     ) {
         (None, None, None) if entries.is_empty() => Ok(None),
-        (zone, Some(name), Some(kind)) if entries.is_empty() => Ok(Some((zone, name, kind))),
+        (matched_zone, Some(name), Some(kind)) if entries.is_empty() => {
+            Ok(Some((matched_zone, name, kind)))
+        }
         _ => anyhow::bail!("Route 53 request had an incomplete or unexpected marker tuple"),
     }
 }
@@ -482,7 +484,7 @@ fn traffic_policy_page(
         ("TrafficPolicyInstanceTypeMarker", next.2),
     ]
     .into_iter()
-    .filter_map(|(field, value)| value.map(|value| format!("<{field}>{value}</{field}>")))
+    .filter_map(|(field, value)| value.map(|item_value| format!("<{field}>{item_value}</{field}>")))
     .collect::<String>();
     format!(
         "<ListTrafficPolicyInstancesResponse xmlns=\"https://route53.amazonaws.com/doc/2013-04-01/\"><TrafficPolicyInstances>{}</TrafficPolicyInstances>{markers}<IsTruncated>{truncated}</IsTruncated><MaxItems>5</MaxItems></ListTrafficPolicyInstancesResponse>",

@@ -118,22 +118,22 @@ fn source_id_limit_is_enforced_in_utf8_bytes() -> Result<(), LifecycleInputError
     );
 
     let maximum_multibyte = "é".repeat(MAX_SOURCE_ID_BYTES / 2);
-    let accepted = LambdaCalendarRow {
+    let next_accepted = LambdaCalendarRow {
         source_id: &maximum_multibyte,
         ..row("python3.13", MilestoneKind::Block, "2031-06-05")
     };
     assert_eq!(
-        parse_lambda_milestone(&accepted)?.source_id(),
+        parse_lambda_milestone(&next_accepted)?.source_id(),
         maximum_multibyte
     );
 
     let over_limit_multibyte = format!("{maximum_multibyte}x");
-    let rejected = LambdaCalendarRow {
+    let next_rejected = LambdaCalendarRow {
         source_id: &over_limit_multibyte,
-        ..accepted
+        ..next_accepted
     };
     assert_eq!(
-        parse_lambda_milestone(&rejected),
+        parse_lambda_milestone(&next_rejected),
         Err(LifecycleInputError::SourceIdTooLong)
     );
     Ok(())

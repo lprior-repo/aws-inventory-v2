@@ -139,8 +139,8 @@ impl<'a> Pairs<'a> {
 }
 
 pub async fn execute(args: Args, admin: &str) -> Result<Value, HarnessError> {
-    execute_with_snapshot(args, admin, |args| {
-        snapshot_dataset(args, |path| crate::files::read_bytes(path, 1_048_576))
+    execute_with_snapshot(args, admin, |item_args| {
+        snapshot_dataset(item_args, |path| crate::files::read_bytes(path, 1_048_576))
     })
     .await
 }
@@ -176,7 +176,7 @@ async fn execute_with_snapshot(
         })?
     };
     tokio::pin!(snapshot);
-    let (args, dataset) = tokio::select! {
+    let (next_args, dataset) = tokio::select! {
         biased;
         signal = signals.received() => {
             signal?;
@@ -187,18 +187,18 @@ async fn execute_with_snapshot(
         }
         prepared = &mut snapshot => prepared?,
     };
-    let stack = start_stack(args.work.clone(), &mut signals).await?;
+    let stack = start_stack(next_args.work.clone(), &mut signals).await?;
     let failures = CleanupFailures::default();
     let signal = signals.received();
     tokio::pin!(signal);
     let result = until_stop(
-        compare(&args, &tools, &stack, admin, dataset, &failures),
+        compare(&next_args, &tools, &stack, admin, dataset, &failures),
         signal.as_mut(),
     )
     .await;
-    let result = finish_stop(result, stack.finish_async(), signal.as_mut()).await;
-    let result = merge_interrupt(result, signal.now_or_never().map(stop_error));
-    write_outcome(&args.work, result, &failures)
+    let completed_result = finish_stop(result, stack.finish_async(), signal.as_mut()).await;
+    let inner_result = merge_interrupt(completed_result, signal.now_or_never().map(stop_error));
+    write_outcome(&next_args.work, inner_result, &failures)
 }
 
 struct StopSignals {
@@ -254,7 +254,7 @@ async fn until_stop<T>(
 ) -> ControlFlow<HarnessError, T> {
     tokio::select! {
         biased;
-        signal = signal => ControlFlow::Break(stop_error(signal)),
+        next_signal = signal => ControlFlow::Break(stop_error(next_signal)),
         result = run => ControlFlow::Continue(result),
     }
 }
@@ -277,11 +277,14 @@ async fn finish_stop<T>(
     };
     tokio::pin!(cleanup);
     tokio::pin!(signal);
-    let (cleanup, interrupted) = match until_stop(cleanup.as_mut(), signal.as_mut()).await {
-        ControlFlow::Continue(cleanup) => (cleanup, signal.now_or_never().map(stop_error)),
+    let (completed_cleanup, interrupted) = match until_stop(cleanup.as_mut(), signal.as_mut()).await
+    {
+        ControlFlow::Continue(continue_cleanup) => {
+            (continue_cleanup, signal.now_or_never().map(stop_error))
+        }
         ControlFlow::Break(interrupted) => (cleanup.await, Some(interrupted)),
     };
-    finish_result(merge_interrupt(result, interrupted), cleanup)
+    finish_result(merge_interrupt(result, interrupted), completed_cleanup)
 }
 
 fn merge_interrupt<T>(
@@ -289,11 +292,11 @@ fn merge_interrupt<T>(
     interrupted: Option<HarnessError>,
 ) -> Result<T, HarnessError> {
     match (result, interrupted) {
-        (result, None) => result,
-        (Ok(_), Some(interrupted)) => Err(interrupted),
-        (Err(error), Some(interrupted)) => {
-            Err(HarnessError::invalid(format!("{error}; {interrupted}")))
-        }
+        (matched_result, None) => matched_result,
+        (Ok(_), Some(present_interrupted)) => Err(present_interrupted),
+        (Err(error), Some(present_interrupted)) => Err(HarnessError::invalid(format!(
+            "{error}; {present_interrupted}"
+        ))),
     }
 }
 
@@ -304,8 +307,8 @@ fn finish_result<T>(
     match (result, cleanup) {
         (Ok(value), Ok(())) => Ok(value),
         (Err(error), Ok(())) | (Ok(_), Err(error)) => Err(error),
-        (Err(error), Err(cleanup)) => Err(HarnessError::invalid(format!(
-            "{error}; cleanup failed: {cleanup}",
+        (Err(error), Err(failed_cleanup)) => Err(HarnessError::invalid(format!(
+            "{error}; cleanup failed: {failed_cleanup}",
         ))),
     }
 }
@@ -330,7 +333,7 @@ async fn compare(
         .try_collect::<Vec<_>>()
         .await?;
     let names: Vec<_> = tools.iter().map(|tool| tool.name.clone()).collect();
-    let dataset = json!({ "files": dataset, "seeded_counts": seeded,
+    let inner_dataset = json!({ "files": dataset, "seeded_counts": seeded,
         "oracle": "oracle.tsv", "seed_outcomes": "seed-matrix.tsv", "region": "us-east-1" });
     let scopes = tools
         .iter()
@@ -338,7 +341,7 @@ async fn compare(
         .collect();
     let evidence = report::Evidence {
         versions,
-        dataset,
+        dataset: inner_dataset,
         seeded_counts: seeded,
         machine: machine()?,
         services: args.services.clone(),
@@ -529,28 +532,28 @@ pub(crate) fn write_outcome(
     result: Result<Value, HarnessError>,
     failures: &CleanupFailures,
 ) -> Result<Value, HarnessError> {
-    let failures = failures.failures();
-    let cleanup = match failures.first() {
+    let inner_failures = failures.failures();
+    let cleanup = match inner_failures.first() {
         Some(first) => Err(HarnessError::invalid(format!(
             "database {} cleanup failed: {}",
             first.database, first.reason,
         ))),
         None => Ok(()),
     };
-    let (mut value, result) = match result {
+    let (mut value, inner_result) = match result {
         Ok(value) => (value, Ok(())),
         Err(error) => (json!({}), Err(error)),
     };
-    let result = finish_result(result, cleanup);
+    let inner_result_2 = finish_result(inner_result, cleanup);
     let object = value
         .as_object_mut()
         .ok_or_else(|| HarnessError::invalid("comparison report must be an object"))?;
-    let failures: Vec<_> = failures
+    let inner_failures_2: Vec<_> = inner_failures
         .iter()
         .map(|failure| json!({"database": failure.database, "reason": failure.reason}))
         .collect();
-    object.insert("cleanup_failures".into(), json!(failures));
-    if let Err(error) = &result {
+    object.insert("cleanup_failures".into(), json!(inner_failures_2));
+    if let Err(error) = &inner_result_2 {
         object.insert("comparison_ready".into(), json!(false));
         object.insert("error".into(), json!(error.to_string()));
         if let Some(tools) = object.get_mut("tools").and_then(Value::as_array_mut) {
@@ -563,5 +566,5 @@ pub(crate) fn write_outcome(
         }
     }
     report::write(&work.join("report.json"), &value)?;
-    result.map(|()| value)
+    inner_result_2.map(|()| value)
 }

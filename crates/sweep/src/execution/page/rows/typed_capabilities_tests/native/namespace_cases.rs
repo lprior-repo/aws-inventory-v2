@@ -28,13 +28,13 @@ fn namespaces(
         None => Ok(
             serde_json::json!({"namespaces":[{"namespace":["ab","c"]}],"continuationToken":format!("for-{id}")}),
         ),
-        Some(token) => {
-            assert_eq!(token, format!("for-{id}"));
+        Some(present_token) => {
+            assert_eq!(present_token, format!("for-{id}"));
             assert!(
                 page.wire
                     .uri()
                     .query()
-                    .is_some_and(|query| query.contains(&token))
+                    .is_some_and(|query| query.contains(&present_token))
             );
             Ok(if id == "table-one" {
                 serde_json::json!({"namespaces":[{"namespace":["a","bc"]}]})

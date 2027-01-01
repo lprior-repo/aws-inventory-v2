@@ -25,13 +25,13 @@ pub async fn run(arguments: &[String]) -> ExitCode {
 async fn execute(arguments: &[String]) -> Result<(), HarnessError> {
     match arguments {
         [action, rest @ ..] if action == "up" => {
-            let (runtime, action) = parse_runtime(rest, runtime::Action::Up)?;
-            runtime::compose(runtime, action).await?;
+            let (runtime, parsed_action) = parse_runtime(rest, runtime::Action::Up)?;
+            runtime::compose(runtime, parsed_action).await?;
             println!("{}", local_url()?);
         }
         [action, rest @ ..] if action == "down" => {
-            let (runtime, action) = parse_runtime(rest, runtime::Action::Down)?;
-            runtime::compose(runtime, action).await?;
+            let (runtime, parsed_action) = parse_runtime(rest, runtime::Action::Down)?;
+            runtime::compose(runtime, parsed_action).await?;
         }
         [action] if action == "url" => println!("{}", local_url()?),
         [action] if action == "prune" => {
@@ -46,10 +46,12 @@ fn parse_runtime(
     arguments: &[String],
     action: runtime::Action,
 ) -> Result<(Option<runtime::Runtime>, runtime::Action), HarnessError> {
-    let (arguments, action) = volume_option(arguments, action)?;
-    match arguments {
-        [] => Ok((None, action)),
-        [flag, name] if flag == "--runtime" => Ok((Some(runtime::Runtime::parse(name)?), action)),
+    let (resolved_arguments, resolved_action) = volume_option(arguments, action)?;
+    match resolved_arguments {
+        [] => Ok((None, resolved_action)),
+        [flag, name] if flag == "--runtime" => {
+            Ok((Some(runtime::Runtime::parse(name)?), resolved_action))
+        }
         _ => Err(HarnessError::invalid(USAGE)),
     }
 }

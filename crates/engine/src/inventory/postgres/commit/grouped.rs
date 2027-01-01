@@ -267,13 +267,13 @@ mod tests {
                 !parents.contains(id) && !ids.iter().take(i).any(|(other, _)| other == id)
             });
             let children = ids.iter().map(|(id, _)| key(*id)).collect::<Result<Vec<_>,_>>()?;
-            let parents = parents.into_iter().map(key).collect::<Result<Vec<_>,_>>()?;
-            let states = independent_states(children.iter().zip(ids.iter().map(|(_, at)| *at)), parents.iter());
+            let parents_iter = parents.into_iter().map(key).collect::<Result<Vec<_>,_>>()?;
+            let states = independent_states(children.iter().zip(ids.iter().map(|(_, at)| *at)), parents_iter.iter());
             prop_assert_eq!(states.is_some(), expected);
-            if let Some(states) = states {
-                prop_assert_eq!(states.len(), children.len());
+            if let Some(present_states) = states {
+                prop_assert_eq!(present_states.len(), children.len());
                 for (child, (_, at)) in children.iter().zip(ids) {
-                    prop_assert_eq!(states.get(child).map(|state| state.first_seen), Some(at));
+                    prop_assert_eq!(present_states.get(child).map(|state| state.first_seen), Some(at));
                 }
             }
         }

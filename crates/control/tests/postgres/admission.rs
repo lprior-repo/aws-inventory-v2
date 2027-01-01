@@ -12,9 +12,9 @@ async fn simultaneous_identical_submissions_commit_exactly_one_job() -> TestResu
     let mut tasks = tokio::task::JoinSet::new();
     for _ in 0..24 {
         let store = fixture.store.clone();
-        let lease = lease.clone();
-        let key = key.clone();
-        tasks.spawn(async move { store.submit(&lease, &key, "same input").await });
+        let lease_copy = lease.clone();
+        let key_copy = key.clone();
+        tasks.spawn(async move { store.submit(&lease_copy, &key_copy, "same input").await });
     }
     let mut created = 0_u32;
     let mut id = None;
@@ -23,8 +23,8 @@ async fn simultaneous_identical_submissions_commit_exactly_one_job() -> TestResu
         if !deduplicated {
             created = created.saturating_add(1);
         }
-        if let Some(id) = &id {
-            assert_eq!(&job.id, id);
+        if let Some(present_id) = &id {
+            assert_eq!(&job.id, present_id);
         } else {
             id = Some(job.id);
         }
@@ -52,8 +52,8 @@ async fn competing_submissions_cannot_overrun_queue_capacity() -> TestResult {
     let mut tasks = tokio::task::JoinSet::new();
     for _ in 0..24 {
         let store = fixture.store.clone();
-        let lease = lease.clone();
-        tasks.spawn(async move { store.submit(&lease, &Id::new(), "").await });
+        let lease_copy = lease.clone();
+        tasks.spawn(async move { store.submit(&lease_copy, &Id::new(), "").await });
     }
     let mut accepted = 0_u32;
     let mut rejected = 0_u32;
@@ -151,14 +151,14 @@ async fn history_eviction_is_bounded_and_explicitly_ends_idempotency_retention()
             .await?;
         assert!(fixture.store.status().await?.retained <= 2);
     }
-    let first_id = first_id.ok_or("first ID missing")?;
+    let resolved_first_id = first_id.ok_or("first ID missing")?;
     assert!(matches!(
-        fixture.store.job(&first_id).await,
+        fixture.store.job(&resolved_first_id).await,
         Err(Error::NotFound)
     ));
     let (new, dedup) = fixture.store.submit(&lease, &first_key, "").await?;
     assert!(!dedup);
-    assert_ne!(new.id, first_id);
+    assert_ne!(new.id, resolved_first_id);
     assert_eq!(fixture.store.status().await?.retained, 2);
     fixture.store.release(&lease).await?;
     fixture.finish().await

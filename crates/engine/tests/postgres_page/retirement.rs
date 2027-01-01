@@ -39,9 +39,9 @@ async fn check_retirement(store: &PgStore, pool: &PgPool, evidence: ChildEvidenc
     store
         .seed_works(&[pages::work("first-miss", None)?])
         .await?;
-    let root = pages::claim(store, "first-miss", 20).await?;
+    let resolved_root = pages::claim(store, "first-miss", 20).await?;
     store
-        .commit_page(pages::terminal_page(root, Vec::new(), 21))
+        .commit_page(pages::terminal_page(resolved_root, Vec::new(), 21))
         .await?;
     let first: Vec<(String, i64)> =
         sqlx::query_as("SELECT id,missing_complete FROM inventory.resource_scopes ORDER BY id")
@@ -52,13 +52,13 @@ async fn check_retirement(store: &PgStore, pool: &PgPool, evidence: ChildEvidenc
     seed_pair(store, "second-miss").await?;
     for _ in 0..2 {
         let lease = pages::claim(store, "second-miss", 30).await?;
-        let child = lease.scope().parent().is_some();
-        if child && matches!(evidence, ChildEvidence::Partial) {
+        let next_child = lease.scope().parent().is_some();
+        if next_child && matches!(evidence, ChildEvidence::Partial) {
             store
                 .finish_scope(lease, ScopeOutcome::Partial, 31, None)
                 .await?;
         } else {
-            let observations = if child && matches!(evidence, ChildEvidence::Observed) {
+            let observations = if next_child && matches!(evidence, ChildEvidence::Observed) {
                 vec![pages::observation("child", [], Exclusions::none())?]
             } else {
                 Vec::new()
@@ -122,10 +122,10 @@ async fn a_vanished_parent_takes_its_own_detail_and_child_rows_with_it() -> Test
             ("second-miss", vec!["owned"]),
             ("third", vec!["owned"]),
         ] {
-            let root = pages::planned_seed(store, sweep).await?;
+            let resolved_root = pages::planned_seed(store, sweep).await?;
             let still_listed = pages::observation("owned", [], Exclusions::none())?;
             store
-                .commit_page(pages::terminal_page(root, vec![still_listed], 20))
+                .commit_page(pages::terminal_page(resolved_root, vec![still_listed], 20))
                 .await?;
             let ids: Vec<String> =
                 sqlx::query_scalar("SELECT id FROM inventory.resources ORDER BY id")

@@ -61,22 +61,26 @@ fn records<'a>(
     let roots = root.into_iter().map(|record| Ok(record.into()));
     let singles = single.into_iter().map(item_view);
     let lists = list
-        .map(|list| list.iter())
+        .map(|item_list| item_list.iter())
         .transpose()?
         .into_iter()
         .flatten()
         .map(|value| item_view(value?));
     let maps = map_records(map)?;
-    let owned = owned.into_iter().flatten().map(Ok);
-    Ok(roots.chain(singles).chain(lists).chain(maps).chain(owned))
+    let owned_iter = owned.into_iter().flatten().map(Ok);
+    Ok(roots
+        .chain(singles)
+        .chain(lists)
+        .chain(maps)
+        .chain(owned_iter))
 }
 
 fn map_records<'a>(
     map: Option<(MapRef<'a>, SelectionKind)>,
 ) -> Result<impl Iterator<Item = Result<RecordView<'a>, SweepError>> + 'a + use<'a>, SweepError> {
     Ok(map
-        .map(|(map, kind)| {
-            map.iter().map(|entries| {
+        .map(|(item_map, kind)| {
+            item_map.iter().map(|entries| {
                 entries.map(move |entry| {
                     let (key, value) = entry?;
                     map_record(kind, key, value)
@@ -108,13 +112,13 @@ fn source<'a>(record: &'a Record, plan: &ItemPlan) -> Result<Source<'a>, SweepEr
     } else {
         path_value(record.root(), path)?
     };
-    let Some(value) = value else {
+    let Some(present_value) = value else {
         return Ok(Source::Empty);
     };
-    if matches!(value, ValueRef::Null) {
+    if matches!(present_value, ValueRef::Null) {
         return Ok(Source::Empty);
     }
-    selected_source(kind, value)
+    selected_source(kind, present_value)
 }
 fn nested_records<'a>(
     record: &'a Record,
@@ -142,12 +146,12 @@ fn nested_parent<'a>(
     items_field: inventory_core::record::FieldId,
     owner_field: inventory_core::record::FieldId,
 ) -> Result<Vec<RecordView<'a>>, SweepError> {
-    let ValueRef::Map(parent) = parent else {
+    let ValueRef::Map(map_parent) = parent else {
         return Err(SweepError::Operation(
             "nested item parent is not a structure",
         ));
     };
-    let owner = match parent.get_field(owner_field)? {
+    let owner = match map_parent.get_field(owner_field)? {
         Some(ValueRef::Text(owner)) => owner,
         _ => {
             return Err(SweepError::Operation(
@@ -157,20 +161,20 @@ fn nested_parent<'a>(
     };
     inventory_core::inventory::AccountId::parse(owner)
         .map_err(|_| SweepError::Operation("nested item owner is invalid"))?;
-    let items = match parent.get_field(items_field)? {
+    let items = match map_parent.get_field(items_field)? {
         None | Some(ValueRef::Null) => return Ok(rows),
         Some(ValueRef::List(items)) => items,
         Some(_) => return Err(SweepError::Operation("nested item member is not a list")),
     };
-    items.iter()?.try_fold(rows, |mut rows, item| {
-        if rows.len() >= MAX_PAGE_ITEMS {
+    items.iter()?.try_fold(rows, |mut item_rows, item| {
+        if item_rows.len() >= MAX_PAGE_ITEMS {
             return Err(SweepError::Operation(
                 "page exceeds the atomic observation bound",
             ));
         }
-        rows.try_reserve(1)?;
-        rows.push(nested_item(item?, owner_field, owner)?);
-        Ok(rows)
+        item_rows.try_reserve(1)?;
+        item_rows.push(nested_item(item?, owner_field, owner)?);
+        Ok(item_rows)
     })
 }
 
@@ -179,15 +183,15 @@ fn nested_item<'a>(
     owner_field: inventory_core::record::FieldId,
     owner: &str,
 ) -> Result<RecordView<'a>, SweepError> {
-    let ValueRef::Map(item) = item else {
+    let ValueRef::Map(map_item) = item else {
         return Err(SweepError::Operation("nested item is not a structure"));
     };
-    match item.get_field(owner_field)? {
-        Some(ValueRef::Text(value)) if value == owner => Ok(RecordView::from_map_ref(item)?),
+    match map_item.get_field(owner_field)? {
+        Some(ValueRef::Text(value)) if value == owner => Ok(RecordView::from_map_ref(map_item)?),
         Some(_) => Err(SweepError::Operation(
             "nested item owner conflicts with parent",
         )),
-        None => Ok(Record::from_map_ref_with_text_field(item, owner_field, owner)?.into()),
+        None => Ok(Record::from_map_ref_with_text_field(map_item, owner_field, owner)?.into()),
     }
 }
 
@@ -200,12 +204,12 @@ fn selected_source(
             Ok(Source::Single(value))
         }
         (None | Some(SelectionKind::List), ValueRef::List(list)) => Ok(Source::List(list)),
-        (Some(SelectionKind::Scalar), value)
-            if !matches!(value, ValueRef::Map(_) | ValueRef::List(_)) =>
+        (Some(SelectionKind::Scalar), present_value)
+            if !matches!(present_value, ValueRef::Map(_) | ValueRef::List(_)) =>
         {
-            Ok(Source::Single(value))
+            Ok(Source::Single(present_value))
         }
-        (Some(kind), ValueRef::Map(map)) => map_source(map, kind),
+        (Some(present_kind), ValueRef::Map(map)) => map_source(map, present_kind),
         (None, _) => Err(SweepError::Operation(
             "compiled enumeration item path is neither a list nor a structure",
         )),
@@ -231,16 +235,19 @@ fn map_record<'a>(
     key: KeyRef<'a>,
     value: ValueRef<'a>,
 ) -> Result<RecordView<'a>, SweepError> {
-    let KeyRef::Name(key) = key else {
+    let KeyRef::Name(name_key) = key else {
         return Err(SweepError::Operation("modeled map has a non-text key"));
     };
     match kind {
         SelectionKind::MapKeys => {
-            Ok(inventory_core::record::scalar_record(ValueRef::Text(key))?.into())
+            Ok(inventory_core::record::scalar_record(ValueRef::Text(name_key))?.into())
         }
         SelectionKind::MapValues => item_view(value),
         SelectionKind::MapEntries => Ok(Record::encode(&Value::Map(BTreeMap::from([
-            (Key::Name("$key".to_owned()), Value::Text(key.to_owned())),
+            (
+                Key::Name("$key".to_owned()),
+                Value::Text(name_key.to_owned()),
+            ),
             (Key::Name("$value".to_owned()), value.to_value()?),
         ])))?
         .into()),

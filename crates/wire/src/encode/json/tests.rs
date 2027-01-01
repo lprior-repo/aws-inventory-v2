@@ -227,16 +227,16 @@ fn rest_json_uses_json_names_and_serializes_document_payloads() -> TestResult<()
     if json_bytes(&out)? != json!({"array": [1, null], "text": "a\t\u{0001}b"}) {
         return Err("document payload did not preserve its JSON values".into());
     }
-    let (operation, member) = root_text_member(lambda)?;
+    let (operation, resolved_member) = root_text_member(lambda)?;
     let mut body = Vec::new();
     encode_root(
         lambda,
         operation,
-        &[(member, &Value::Text("body".into()))],
+        &[(resolved_member, &Value::Text("body".into()))],
         &mut body,
     )?;
     let parsed = json_bytes(&body)?;
-    let expected = json!({ (member.json_name()): "body" });
+    let expected = json!({ (resolved_member.json_name()): "body" });
     if parsed != expected {
         return Err(format!("unexpected REST JSON body: {parsed}").into());
     }

@@ -35,9 +35,11 @@ impl Listing {
         observations: impl IntoIterator<Item = &'a ResourceKey>,
         field: FieldId,
     ) -> Option<()> {
-        let bindings = MapRef::from_bytes(bindings).ok()?;
-        if !matches!(bindings.get_field(field).ok()?, Some(ValueRef::Text("ALL")))
-            || Cursor::decode(token).ok()?.pages != self.pages
+        let resolved_bindings = MapRef::from_bytes(bindings).ok()?;
+        if !matches!(
+            resolved_bindings.get_field(field).ok()?,
+            Some(ValueRef::Text("ALL"))
+        ) || Cursor::decode(token).ok()?.pages != self.pages
         {
             return None;
         }

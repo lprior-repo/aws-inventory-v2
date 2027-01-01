@@ -634,10 +634,10 @@ fn line_item_vocabulary_is_exact_even_on_long_usage_fields() -> Result<(), Cur2A
             label.to_ascii_uppercase(),
         ] {
             let candidate = adapt_cur2_row(&row(&near))?;
-            let assessment = classify_cur_line(&candidate);
-            assert_eq!(assessment.line().line_item_type(), near);
+            let next_assessment = classify_cur_line(&candidate);
+            assert_eq!(next_assessment.line().line_item_type(), near);
             assert_eq!(
-                assessment.category(),
+                next_assessment.category(),
                 ChargeCategory::Unclassified,
                 "{near:?}"
             );

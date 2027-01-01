@@ -30,11 +30,11 @@ fn runtime_model(extra: serde_json::Value) -> TestResult<String> {
         .as_object_mut()
         .ok_or("additions")?
         .extend(extra.as_object().ok_or("extra")?.clone());
-    let additions = additions.as_object().ok_or("additions")?;
-    for (name, shape) in additions {
+    let resolved_additions = additions.as_object().ok_or("additions")?;
+    for (name, shape) in resolved_additions {
         shapes.insert(name.clone(), shape.clone());
     }
-    let mut targets: Vec<_> = additions
+    let mut targets: Vec<_> = resolved_additions
         .iter()
         .filter(|(_, shape)| {
             shape.get("type").and_then(serde_json::Value::as_str) == Some("operation")
@@ -45,7 +45,7 @@ fn runtime_model(extra: serde_json::Value) -> TestResult<String> {
         shapes
             .iter()
             .filter(|(name, shape)| {
-                !additions.contains_key(*name)
+                !resolved_additions.contains_key(*name)
                     && shape.get("type").and_then(serde_json::Value::as_str) == Some("operation")
             })
             .map(|(name, _)| json!({"target": name})),
@@ -507,9 +507,9 @@ fn wide_fixture(nested: bool) -> TestResult<Vec<u8>> {
         "example#Inner":{"type":"structure","members":inner}
     });
     if !nested {
-        let shapes = shapes.as_object_mut().ok_or("shapes")?;
+        let resolved_shapes = shapes.as_object_mut().ok_or("shapes")?;
         for index in 0..64 {
-            shapes.insert(
+            resolved_shapes.insert(
                 format!("example#Field{index}Value"),
                 json!({
                     "type":"string","traits":{"smithy.api#enum":[{"value":format!("Field{index}")}]}
@@ -850,7 +850,7 @@ fn exact_input_budget_fixture(overflow: bool) -> TestResult<Vec<u8>> {
         .collect::<serde_json::Map<_, _>>();
     let mut shapes = json!({"example#ExactInput":{"type":"structure","members":members}});
     for count in [30, 31] {
-        let members = (0..count)
+        let next_members = (0..count)
             .map(|index| {
                 (
                     format!("Value{index}"),
@@ -860,7 +860,7 @@ fn exact_input_budget_fixture(overflow: bool) -> TestResult<Vec<u8>> {
             .collect::<serde_json::Map<_, _>>();
         shapes.as_object_mut().ok_or("shapes")?.insert(
             format!("example#Inner{count}"),
-            json!({"type":"structure","members":members}),
+            json!({"type":"structure","members":next_members}),
         );
     }
     extended_fixture(

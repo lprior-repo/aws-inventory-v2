@@ -91,9 +91,11 @@ fn supports_source(
     };
     match optional_target(plan.service(), target, path)? {
         None => Ok(false),
-        Some(target)
-            if scalar_matches(tags::target_kind(plan.service(), target)?, ScalarType::Text)
-                || (allow_list && relationship_text(plan.service(), target)?) =>
+        Some(present_target)
+            if scalar_matches(
+                tags::target_kind(plan.service(), present_target)?,
+                ScalarType::Text,
+            ) || (allow_list && relationship_text(plan.service(), present_target)?) =>
         {
             Ok(true)
         }
@@ -407,14 +409,14 @@ mod tests {
             let member = shape
                 .members()?
                 .try_fold(None, |found, candidate| {
-                    let candidate = candidate?;
-                    if candidate.name()? != *name {
+                    let resolved_candidate = candidate?;
+                    if resolved_candidate.name()? != *name {
                         return Ok::<_, crate::catalog::CatalogError>(found);
                     }
                     if found.is_some() {
                         return Err(crate::catalog::CatalogError::Reference);
                     }
-                    Ok(Some(candidate))
+                    Ok(Some(resolved_candidate))
                 })?
                 .ok_or(RuntimeCatalogError::Capability)?;
             path.push(member.id);
@@ -579,9 +581,9 @@ mod tests {
         )?)?);
         let item = emitted_item(plan, &kind)?;
         let volume_id = field_named(plan.service(), item, "InstanceId")?;
-        let target = optional_target(plan.service(), item, &[volume_id])?
+        let resolved_target = optional_target(plan.service(), item, &[volume_id])?
             .ok_or(RuntimeCatalogError::Capability)?;
-        assert!(relationship_text(plan.service(), target)?);
+        assert!(relationship_text(plan.service(), resolved_target)?);
         assert!(plan.supports_relationship(&relation_for(
             &catalog,
             &kind,

@@ -124,11 +124,11 @@ fn predicate(fields: MapRef<'_>) -> Result<IdentityPredicatePlan, RuntimeCatalog
 }
 
 fn fields_list(fields: MapRef<'_>) -> Result<Box<[IdentityFieldPlan]>, RuntimeCatalogError> {
-    let fields = metadata::bounded(metadata::list(fields, 2)?, field, 64)?;
-    if fields.is_empty() {
+    let resolved_fields = metadata::bounded(metadata::list(fields, 2)?, field, 64)?;
+    if resolved_fields.is_empty() {
         return Err(RuntimeCatalogError::Capability);
     }
-    Ok(fields.into_boxed_slice())
+    Ok(resolved_fields.into_boxed_slice())
 }
 
 fn field(value: ValueRef<'_>) -> Result<IdentityFieldPlan, RuntimeCatalogError> {

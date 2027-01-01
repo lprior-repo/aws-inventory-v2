@@ -370,7 +370,7 @@ pub mod reservation {
         first.is_ascii_alphanumeric()
             && rest.iter().try_fold(false, |hyphen, &byte| match byte {
                 b'-' if !hyphen => Some(true),
-                byte if byte.is_ascii_alphanumeric() => Some(false),
+                matched_byte if matched_byte.is_ascii_alphanumeric() => Some(false),
                 _ => None,
             }) == Some(false)
     }
@@ -702,14 +702,14 @@ mod tests {
                 let charge = classify_cur_line(&line);
                 assert_eq!(charge.category(), category);
                 assert_eq!(charge.line().amount().scaled_units(), 2_500_000_000);
-                if let Some(resource) = resource {
+                if let Some(present_resource) = resource {
                     assert!(matches!(
                         normalize_cur_line(line.normalized()),
                         CurResourceIdentity::Matched(key)
                             if key.service().as_str() == "dynamodb"
                                 && key.account().as_str() == "123456789012"
                                 && key.region().as_str() == "us-east-1"
-                                && key.resource_id().as_str() == resource
+                                && key.resource_id().as_str() == present_resource
                     ));
                 }
             }
@@ -874,10 +874,10 @@ mod tests {
                 identity,
                 CurResourceIdentity::Unmatched(UnmatchedReason::MissingResourceId),
             ),
-            Some(resource) => assert!(matches!(
+            Some(present_resource) => assert!(matches!(
                 identity,
                 CurResourceIdentity::Matched(key)
-                    if key.resource_id().as_str() == resource
+                    if key.resource_id().as_str() == present_resource
                         && key.account().as_str() == "123456789012"
                         && key.region().as_str() == "us-east-1"
                         && key.service().as_str() == "ec2"

@@ -41,7 +41,7 @@ pub(in crate::execution::page::child::binding_tests) async fn assert_state(
     );
     reader.close().await;
     let store = crate::test_store::open_with_catalog(database, catalog.raw_bytes()).await?;
-    let saved = crate::test_store::projection_edges(&store, None, 1000)
+    let next_saved = crate::test_store::projection_edges(&store, None, 1000)
         .await?
         .edges
         .into_iter()
@@ -53,7 +53,7 @@ pub(in crate::execution::page::child::binding_tests) async fn assert_state(
             )
         })
         .collect::<BTreeSet<_>>();
-    assert_eq!(saved, *edges, "actual resolved graph edges differ");
+    assert_eq!(next_saved, *edges, "actual resolved graph edges differ");
     Ok(())
 }
 
@@ -83,17 +83,17 @@ pub(in crate::execution::page::child::binding_tests) async fn unbranched_source(
     )
     .await?;
     drop(store);
-    let store = crate::test_store::open(&database).await?;
-    let lease = store
+    let resolved_store = crate::test_store::open(&database).await?;
+    let next_lease = resolved_store
         .claim(&sweep, 1001, 10000)
         .await?
         .ok_or("unbranched child absent")?;
-    assert_eq!(lease.scope().operation().as_str(), "ListChildren");
+    assert_eq!(next_lease.scope().operation().as_str(), "ListChildren");
     assert!(
-        lease.scope().branch().is_none(),
+        next_lease.scope().branch().is_none(),
         "producer stage masqueraded as target stage"
     );
-    let ancestry = preparation::ancestry(lease.context(), lease.scope().context())?;
+    let ancestry = preparation::ancestry(next_lease.context(), next_lease.scope().context())?;
     let source_path = producer
         .context_projection()
         .selected
@@ -112,29 +112,29 @@ pub(in crate::execution::page::child::binding_tests) async fn unbranched_source(
     let child = catalog
         .lookup("bindings", "ListChildren")
         .ok_or("child plan absent")?;
-    let request = super::build_page_request(child, &lease)?;
-    let payload = super::request_payload(&request)?;
+    let resolved_request = super::build_page_request(child, &next_lease)?;
+    let payload = super::request_payload(&resolved_request)?;
     assert_eq!(
         payload,
         json!({"OrganizationId":"org-0","EntityId":"owner","Regions":["us-west-2"]})
     );
     apply(
-        &store,
+        &resolved_store,
         catalog,
         child,
-        lease,
-        &request,
+        next_lease,
+        &resolved_request,
         json!({"Items":[{"Id":"descendant"}]}),
     )
     .await?;
-    drop(store);
+    drop(resolved_store);
     let parent = key("us-west-2", "AWS::ApiOnly::BindingParent", "owner");
-    let child = key("us-west-2", "AWS::ApiOnly::BindingChild", "descendant");
+    let next_child = key("us-west-2", "AWS::ApiOnly::BindingChild", "descendant");
     assert_state(
         &database,
         catalog,
-        &BTreeSet::from([parent.clone(), child.clone()]),
-        &BTreeSet::from([(child, "IN_PARENT".to_owned(), parent)]),
+        &BTreeSet::from([parent.clone(), next_child.clone()]),
+        &BTreeSet::from([(next_child, "IN_PARENT".to_owned(), parent)]),
     )
     .await?;
     Ok(())

@@ -197,7 +197,7 @@ mod tests {
             authorize_tool_call(&request, &ToolMethod::ALL, ToolBudget::search_default()),
             Err(ToolReject::MethodNotAllowed),
         );
-        let request = ToolRequest {
+        let next_request = ToolRequest {
             method: "inventory_search",
         };
         let over = ToolBudget {
@@ -205,7 +205,7 @@ mod tests {
             ..ToolBudget::search_default()
         };
         assert_eq!(
-            authorize_tool_call(&request, &ToolMethod::ALL, over),
+            authorize_tool_call(&next_request, &ToolMethod::ALL, over),
             Err(ToolReject::InvalidBudget),
         );
     }

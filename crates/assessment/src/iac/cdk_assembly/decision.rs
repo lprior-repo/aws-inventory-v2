@@ -36,17 +36,17 @@ pub(crate) fn resolve<A, P, F>(
     let Some(id) = identity else {
         return Err(Rejection::InvalidIdentity);
     };
-    let Some(path) = path else {
+    let Some(present_path) = path else {
         return Err(Rejection::NoReference);
     };
     if !safe {
-        return Err(Rejection::InvalidPath(path));
+        return Err(Rejection::InvalidPath(present_path));
     }
     let unique = unique_match(file.is_some(), duplicate);
     match file {
-        Some(bytes) if unique => Ok((id, path, bytes)),
-        Some(_) => Err(Rejection::Ambiguous(path)),
-        None => Err(Rejection::Missing(path)),
+        Some(bytes) if unique => Ok((id, present_path, bytes)),
+        Some(_) => Err(Rejection::Ambiguous(present_path)),
+        None => Err(Rejection::Missing(present_path)),
     }
 }
 

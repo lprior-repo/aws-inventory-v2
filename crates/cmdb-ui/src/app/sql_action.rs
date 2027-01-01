@@ -32,7 +32,7 @@ impl SqlAction {
             self.status = "A read is already running".to_owned();
             return;
         }
-        let Some(database) = database else {
+        let Some(present_database) = database else {
             self.status = "Configure an inventory database first".to_owned();
             self.output.clear();
             return;
@@ -48,12 +48,12 @@ impl SqlAction {
             return;
         }
         let (cancel, cancelled) = oneshot::channel();
-        let database = database.to_owned();
-        let sql = sql.to_owned();
+        let owned_database = present_database.to_owned();
+        let owned_sql = sql.to_owned();
         self.output.clear();
         match std::thread::Builder::new()
             .name("cmdb-inventory-sql".to_owned())
-            .spawn(move || execute_query(&database, &sql, cancelled))
+            .spawn(move || execute_query(&owned_database, &owned_sql, cancelled))
         {
             Ok(task) => {
                 self.status = "Checking reader access and running query…".to_owned();
@@ -198,11 +198,11 @@ fn format_result(result: &SqlResult) -> String {
 fn display_value(value: &SqlValue) -> String {
     match value {
         SqlValue::Null => "NULL".to_owned(),
-        SqlValue::Bool(value) => value.to_string(),
-        SqlValue::Int(value) => value.to_string(),
-        SqlValue::Real(value) => value.to_string(),
-        SqlValue::Text(value) | SqlValue::Json(value) => bounded_text(value, 128),
-        SqlValue::Bytes(value) => format!("<{} bytes>", value.len()),
+        SqlValue::Bool(bool_value) => bool_value.to_string(),
+        SqlValue::Int(int_value) => int_value.to_string(),
+        SqlValue::Real(real_value) => real_value.to_string(),
+        SqlValue::Text(json_value) | SqlValue::Json(json_value) => bounded_text(json_value, 128),
+        SqlValue::Bytes(bytes_value) => format!("<{} bytes>", bytes_value.len()),
         SqlValue::Timestamp { seconds, micros } => display_timestamp(*seconds, *micros),
     }
 }
@@ -280,7 +280,10 @@ mod tests {
                 vec![SqlValue::Int(3), SqlValue::Int(4)],
             ],
         };
-        let text = format_result(&two);
-        assert!(text.starts_with("2 rows · 2 columns · "), "{text}");
+        let next_text = format_result(&two);
+        assert!(
+            next_text.starts_with("2 rows · 2 columns · "),
+            "{next_text}"
+        );
     }
 }

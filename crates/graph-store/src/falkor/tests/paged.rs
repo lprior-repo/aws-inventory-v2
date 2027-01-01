@@ -61,14 +61,14 @@ fn stateful_peer(owner: &NodeKey, edges: &[EdgeRow; 2], state: Edges) -> TestVal
     let [first, second] = edges.clone();
     let replace = cypher::Replacement::new(owner).stage(edges)?.finish()?;
     let digest = crate::encoding::digest(owner)?;
-    let owner = owner.clone();
+    let owner_copy = owner.clone();
     peer::Peer::start(move |query| {
         if matches!(query, cypher::RESOURCE_INDEX | cypher::TAG_INDEX) {
             return Ok(peer::empty());
         }
         let mut stored = state.lock().map_err(|error| error.to_string())?;
         if query == replace {
-            stored.retain(|edge| edge.from != owner && edge.to != owner);
+            stored.retain(|edge| edge.from != owner_copy && edge.to != owner_copy);
             stored.push(first.clone());
             stored.push(second.clone());
         } else {
@@ -96,17 +96,17 @@ async fn replay_after(failure: Failure) -> TestResult {
         .ok_or("expected page 2 failure")?;
     assert_eq!(error.to_string(), failure.message());
     assert_eq!(
-        *state.lock().map_err(|error| error.to_string())?,
+        *state.lock().map_err(|item_error| item_error.to_string())?,
         vec![stale, foreign.clone()]
     );
-    let pages = futures_util::stream::iter(
+    let next_pages = futures_util::stream::iter(
         edges
             .iter()
             .map(|edge| Ok::<_, GraphError>(vec![edge.clone()])),
     );
-    graph.replace_edges_paged(&owner, pages).await?;
+    graph.replace_edges_paged(&owner, next_pages).await?;
     assert_eq!(
-        *state.lock().map_err(|error| error.to_string())?,
+        *state.lock().map_err(|item_error| item_error.to_string())?,
         vec![foreign, first.clone(), second.clone()]
     );
     drop(graph);
@@ -134,7 +134,7 @@ async fn rejected_first_page_keeps_stored_edges(failure: Failure) -> TestResult 
         .ok_or("expected page 1 failure")?;
     assert_eq!(error.to_string(), failure.message());
     assert_eq!(
-        *state.lock().map_err(|error| error.to_string())?,
+        *state.lock().map_err(|item_error| item_error.to_string())?,
         edges.to_vec()
     );
     drop(graph);

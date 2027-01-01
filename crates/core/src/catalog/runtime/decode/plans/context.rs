@@ -239,8 +239,8 @@ fn mark_ancestors(
 }
 
 pub(crate) fn producers(source: &BindingSource) -> impl Iterator<Item = (&str, &str)> {
-    let source = base(source);
-    let single = match source {
+    let inner_source = base(source);
+    let single = match inner_source {
         BindingSource::Operation {
             service, operation, ..
         }
@@ -258,7 +258,7 @@ pub(crate) fn producers(source: &BindingSource) -> impl Iterator<Item = (&str, &
         } => Some((service.as_ref(), operation.as_ref())),
         _ => None,
     };
-    let alternatives = match source {
+    let alternatives = match inner_source {
         BindingSource::Alternatives(alternatives) => alternatives.as_ref(),
         _ => &[],
     };
@@ -271,7 +271,10 @@ pub(crate) fn producers(source: &BindingSource) -> impl Iterator<Item = (&str, &
 
 fn base(source: &BindingSource) -> &BindingSource {
     match source {
-        BindingSource::Transformed { source, .. } => source,
+        BindingSource::Transformed {
+            source: matched_source,
+            ..
+        } => matched_source,
         _ => source,
     }
 }

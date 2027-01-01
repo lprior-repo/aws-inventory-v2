@@ -10,18 +10,18 @@ fn output(
     observed: &str,
 ) -> Result<SeedOutput, SeedError> {
     let kind = Kind::parse("AWS::Example::Resource")?;
-    let identity = ResourceId::parse(identity)?;
+    let parsed_identity = ResourceId::parse(identity)?;
     let key = ResourceKey {
         account: state.account.clone(),
         region: state.region.clone(),
         kind: kind.clone(),
-        id: identity.clone(),
+        id: parsed_identity.clone(),
     };
     let record = sdk::input_record([(vec![FieldId::new(1)?], Value::Text(observed.to_owned()))])?;
     let resource = SeedResourceIdentity {
         step: StepId::new(u16::from(step)),
         kind,
-        id: identity,
+        id: parsed_identity,
         key,
         evidence: SeedIdentityEvidence::Response,
     };

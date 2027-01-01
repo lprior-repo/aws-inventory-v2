@@ -77,13 +77,13 @@ pub(super) fn decode<'a>(
     context: Option<&Context<'_>>,
 ) -> Result<Facet<'a>, StoreError> {
     Ok(Facet {
-        identity: decode_identity(row, context.map(|context| &context.identity))?,
+        identity: decode_identity(row, context.map(|item_context| &item_context.identity))?,
         source_authority: row
             .try_get::<Option<&[u8]>, _>("source_authority")?
             .map(<[u8; 32]>::try_from)
             .transpose()
             .map_err(|_| StoreError::Invalid("facet source authority is not 32 bytes"))?,
-        bound_request: decode_request(row, context.map(|context| &context.bindings))?,
+        bound_request: decode_request(row, context.map(|item_context| &item_context.bindings))?,
         precedence: row.try_get("precedence")?,
         record: Cow::Owned(Record::from_bytes(row.try_get("record")?)?),
         owned: Record::from_bytes(row.try_get("owned")?)?,
@@ -103,11 +103,11 @@ pub(super) fn replace<'a>(
     let index = facets
         .iter()
         .position(|facet| facet.identity == context.identity);
-    let previous = index.and_then(|index| facets.get(index));
+    let previous = index.and_then(|inner_index| facets.get(inner_index));
     let next = replacement(context, observation, authority, previous)?;
     let changed = !previous.is_some_and(|old| equal(old, &next));
     let room = facets.len() < 4096;
-    match index.and_then(|index| facets.get_mut(index)) {
+    match index.and_then(|item_index| facets.get_mut(item_index)) {
         Some(old) => *old = next,
         None if room => facets.push(next),
         None => return Err(StoreError::Invalid("resource facet count exceeds bounds")),
@@ -192,12 +192,12 @@ fn decode_identity(
     let service: &str = row.try_get("service")?;
     let operation: &str = row.try_get("operation")?;
     let source: &[u8] = row.try_get("source_key")?;
-    if let Some(current) = current
-        && service == current.service.as_ref()
-        && operation == current.operation.as_ref()
-        && source == current.source.as_ref()
+    if let Some(present_current) = current
+        && service == present_current.service.as_ref()
+        && operation == present_current.operation.as_ref()
+        && source == present_current.source.as_ref()
     {
-        return Ok(Arc::clone(current));
+        return Ok(Arc::clone(present_current));
     }
     Ok(Arc::new(Identity {
         service: Arc::from(service),
@@ -212,10 +212,10 @@ fn decode_request(
 ) -> Result<Option<Arc<[u8]>>, StoreError> {
     let request: Option<&[u8]> = row.try_get("bound_request")?;
     Ok(request.map(|value| {
-        if let Some(current) = current
-            && value == current.as_ref()
+        if let Some(present_current) = current
+            && value == present_current.as_ref()
         {
-            Arc::clone(current)
+            Arc::clone(present_current)
         } else {
             Arc::from(value)
         }

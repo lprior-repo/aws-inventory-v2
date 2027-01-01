@@ -7,15 +7,17 @@ pub(super) fn equal_display(left: &impl Display, right: &impl Display) -> Option
     let mut right_text = DecimalText::new();
     write!(&mut left_text, "{left}").ok()?;
     write!(&mut right_text, "{right}").ok()?;
-    let left = Decimal::parse(left_text.as_str()?)?;
-    let right = Decimal::parse(right_text.as_str()?)?;
-    if left.zero || right.zero {
-        return Some(left.zero && right.zero);
+    let parsed_left = Decimal::parse(left_text.as_str()?)?;
+    let parsed_right = Decimal::parse(right_text.as_str()?)?;
+    if parsed_left.zero || parsed_right.zero {
+        return Some(parsed_left.zero && parsed_right.zero);
     }
     Some(
-        left.negative == right.negative
-            && left.exponent == right.exponent
-            && left.significant_digits().eq(right.significant_digits()),
+        parsed_left.negative == parsed_right.negative
+            && parsed_left.exponent == parsed_right.exponent
+            && parsed_left
+                .significant_digits()
+                .eq(parsed_right.significant_digits()),
     )
 }
 
@@ -55,19 +57,19 @@ fn exact_float_integer(value: f64) -> Option<(bool, u64)> {
     let shift = exponent.checked_sub(52)?;
     let significand = (bits & ((1_u64 << 52) - 1)) | (1_u64 << 52);
     let magnitude = if shift >= 0 {
-        let shift = u32::try_from(shift).ok()?;
-        let magnitude = significand.checked_shl(shift)?;
-        (magnitude.checked_shr(shift)? == significand).then_some(magnitude)?
+        let converted_shift = u32::try_from(shift).ok()?;
+        let magnitude = significand.checked_shl(converted_shift)?;
+        (magnitude.checked_shr(converted_shift)? == significand).then_some(magnitude)?
     } else {
-        let shift = u32::try_from(shift.checked_neg()?).ok()?;
-        if shift >= 64 {
+        let converted_shift = u32::try_from(shift.checked_neg()?).ok()?;
+        if converted_shift >= 64 {
             return None;
         }
-        let mask = (1_u64.checked_shl(shift)?).checked_sub(1)?;
+        let mask = (1_u64.checked_shl(converted_shift)?).checked_sub(1)?;
         if significand & mask != 0 {
             return None;
         }
-        significand.checked_shr(shift)?
+        significand.checked_shr(converted_shift)?
     };
     Some((negative, magnitude))
 }
@@ -150,7 +152,7 @@ impl<'a> Decimal<'a> {
                 return None;
             }
         }
-        let Some(first_digit) = first_digit else {
+        let Some(present_first_digit) = first_digit else {
             return Some(Self {
                 negative: false,
                 zero: true,
@@ -160,23 +162,23 @@ impl<'a> Decimal<'a> {
                 exponent: 0,
             });
         };
-        let last_digit = last_digit?;
-        let end_digit = last_digit.checked_add(1)?;
+        let resolved_last_digit = last_digit?;
+        let end_digit = resolved_last_digit.checked_add(1)?;
         let trailing_zeros = mantissa
             .get(end_digit..)?
             .iter()
             .filter(|byte| byte.is_ascii_digit())
             .count();
-        let exponent = exponent
+        let inner_exponent = exponent
             .checked_sub(i64::try_from(fractional_digits).ok()?)?
             .checked_add(i64::try_from(trailing_zeros).ok()?)?;
         Some(Self {
             negative,
             zero: false,
             mantissa,
-            first_digit,
+            first_digit: present_first_digit,
             end_digit,
-            exponent,
+            exponent: inner_exponent,
         })
     }
 

@@ -176,10 +176,10 @@ fn frame_encoded_len(frame: &DiscoveryFrame) -> Result<usize, ContextError> {
     ]
     .into_iter()
     .try_fold(total, |size, length| {
-        let length = u64::try_from(length).map_err(|_| ContextError::Bounds)?;
-        size.checked_add(argument_len(length))
-            .and_then(|size| size.checked_add(usize::try_from(length).ok()?))
-            .filter(|size| *size <= MAX_DISCOVERY_CONTEXT_BYTES)
+        let converted_length = u64::try_from(length).map_err(|_| ContextError::Bounds)?;
+        size.checked_add(argument_len(converted_length))
+            .and_then(|item_size| item_size.checked_add(usize::try_from(converted_length).ok()?))
+            .filter(|item_size| *item_size <= MAX_DISCOVERY_CONTEXT_BYTES)
             .ok_or(ContextError::Bounds)
     })
 }

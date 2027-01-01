@@ -37,15 +37,15 @@ pub(super) fn cases(profile: Profile) -> Vec<Case> {
             }
         }
     }
-    for &statements in statements {
-        for &principals in principals {
-            if u32::from(statements).saturating_mul(u32::from(principals)) > 256 {
+    for &current_statements in statements {
+        for &current_principals in principals {
+            if u32::from(current_statements).saturating_mul(u32::from(current_principals)) > 256 {
                 continue;
             }
             for encoded in [false, true] {
                 cases.push(Case::Trust {
-                    statements,
-                    principals,
+                    statements: current_statements,
+                    principals: current_principals,
                     encoded,
                 });
             }
@@ -171,9 +171,9 @@ fn tags(
     let expected = pairs.clone();
     reorder(&mut pairs, order, seed);
     let key = fixtures::key(32, seed)?;
-    let bytes = pairs.iter().try_fold(0_usize, |sum, (key, value)| {
-        sum.checked_add(key.len())
-            .and_then(|sum| sum.checked_add(value.len()))
+    let bytes = pairs.iter().try_fold(0_usize, |sum, (key_iter, value)| {
+        sum.checked_add(key_iter.len())
+            .and_then(|item_sum| item_sum.checked_add(value.len()))
             .ok_or("tag byte count overflow")
     })?;
     measure(
@@ -182,7 +182,7 @@ fn tags(
         || {
             let tags = black_box(&pairs)
                 .iter()
-                .map(|(key, value)| Tag::new(key.clone(), value.clone()))
+                .map(|(item_key, value)| Tag::new(item_key.clone(), value.clone()))
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(TagObservation::new(
                 key.clone(),
@@ -200,7 +200,7 @@ fn tags(
                     .tags()
                     .iter()
                     .zip(&expected)
-                    .all(|(tag, (key, value))| tag.key() == key && tag.value() == value),
+                    .all(|(tag, (item_key, value))| tag.key() == item_key && tag.value() == value),
                 "tag normalization order/content mismatch",
             )?;
             Ok(2)
@@ -258,12 +258,12 @@ fn trust(statements: u16, principals: u16, encoded: bool, seed: u64) -> SuiteRes
 }
 
 fn trust_document(statements: u16, principals: u16, seed: u64) -> SuiteResult<String> {
-    let statements = (0..statements).map(|statement| {
-        let principals = (0..principals).map(|principal| format!("arn:aws:iam::123456789012:role/bench-{seed:016x}-{statement}-{principal}")).collect::<Vec<_>>();
-        json!({ "Effect":"Allow", "Action":["sts:AssumeRole"], "Principal":{"AWS":principals}, "Condition":{"StringEquals":{"sts:ExternalId":"redacted-fixture"}} })
+    let inner_statements = (0..statements).map(|statement| {
+        let collected_principals = (0..principals).map(|principal| format!("arn:aws:iam::123456789012:role/bench-{seed:016x}-{statement}-{principal}")).collect::<Vec<_>>();
+        json!({ "Effect":"Allow", "Action":["sts:AssumeRole"], "Principal":{"AWS":collected_principals}, "Condition":{"StringEquals":{"sts:ExternalId":"redacted-fixture"}} })
     }).collect::<Vec<_>>();
     Ok(serde_json::to_string(
-        &json!({ "Version":"2012-10-17", "Statement":statements }),
+        &json!({ "Version":"2012-10-17", "Statement":inner_statements }),
     )?)
 }
 
@@ -290,12 +290,12 @@ fn verify_trust(actual: &[Value], statements: u16, principals: u16, seed: u64) -
         "IAM summary statement count mismatch",
     )?;
     for (ordinal, statement) in actual.iter().enumerate() {
-        let principals = (0..principals)
+        let inner_principals = (0..principals)
             .map(|principal| {
                 format!("arn:aws:iam::123456789012:role/bench-{seed:016x}-{ordinal}-{principal}")
             })
             .collect::<Vec<_>>();
-        let expected = json!({ "effect":"Allow", "actions":["sts:AssumeRole"], "principals":{"AWS":principals}, "has_not_principal":false, "has_not_action":false, "condition_operators":["StringEquals"], "condition_values_omitted":true });
+        let expected = json!({ "effect":"Allow", "actions":["sts:AssumeRole"], "principals":{"AWS":inner_principals}, "has_not_principal":false, "has_not_action":false, "condition_operators":["StringEquals"], "condition_values_omitted":true });
         ensure(
             statement == &expected,
             "IAM summary differs from exact independently constructed policy oracle",

@@ -39,9 +39,13 @@ impl<'a> TagRead<'a> {
         if limit == 0 || limit > 1000 {
             return Err(GraphError::Limits);
         }
-        let limit = usize::from(limit);
-        let query = cypher::tag_affiliations(key, limit.saturating_add(1))?;
-        Ok(Self { key, limit, query })
+        let converted_limit = usize::from(limit);
+        let query = cypher::tag_affiliations(key, converted_limit.saturating_add(1))?;
+        Ok(Self {
+            key,
+            limit: converted_limit,
+            query,
+        })
     }
 
     pub(crate) async fn execute(

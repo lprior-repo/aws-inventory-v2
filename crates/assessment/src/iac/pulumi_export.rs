@@ -736,17 +736,22 @@ pub(super) fn parse_pulumi_export_value(value: &Value) -> Result<PulumiExport, P
         let resource_field = deployment.and_then(|object| object.get("resources"));
         let manifest = deployment.and_then(|object| object.get("manifest"));
         let manifest_present = manifest.is_some();
-        let manifest_is_valid = manifest.and_then(Value::as_object).is_some_and(|manifest| {
-            manifest
-                .get("time")
-                .and_then(Value::as_str)
-                .is_some_and(valid_manifest_time)
-                && manifest.get("magic").and_then(Value::as_str).is_some()
-                && manifest
-                    .get("version")
+        let manifest_is_valid = manifest
+            .and_then(Value::as_object)
+            .is_some_and(|inner_manifest| {
+                inner_manifest
+                    .get("time")
                     .and_then(Value::as_str)
-                    .is_some_and(|version| !version.is_empty())
-        });
+                    .is_some_and(valid_manifest_time)
+                    && inner_manifest
+                        .get("magic")
+                        .and_then(Value::as_str)
+                        .is_some()
+                    && inner_manifest
+                        .get("version")
+                        .and_then(Value::as_str)
+                        .is_some_and(|item_version| !item_version.is_empty())
+            });
         let metadata = deployment.and_then(|object| object.get("metadata"));
         let metadata_is_valid = decision::metadata_admitted(
             metadata.is_some(),
@@ -756,12 +761,12 @@ pub(super) fn parse_pulumi_export_value(value: &Value) -> Result<PulumiExport, P
         let has_pending_operations = deployment
             .and_then(|object| object.get("pending_operations"))
             .is_some_and(|operations| match operations.as_array() {
-                Some(operations) => !operations.is_empty(),
+                Some(present_operations) => !present_operations.is_empty(),
                 None => true,
             });
         let has_integrity_error = metadata
             .and_then(Value::as_object)
-            .and_then(|metadata| metadata.get("integrity_error"))
+            .and_then(|item_metadata| item_metadata.get("integrity_error"))
             .is_some_and(|error| !error.is_null());
         (
             deployment.is_some(),
@@ -812,14 +817,14 @@ pub(super) fn parse_pulumi_export_value(value: &Value) -> Result<PulumiExport, P
         .get("deployment")
         .and_then(Value::as_object)
         .and_then(|deployment| deployment.get("resources"));
-    let Some(Value::Array(resources_array)) = resources_array else {
+    let Some(Value::Array(array_resources_array)) = resources_array else {
         return if resources_are_omitted {
             Ok(empty_export())
         } else {
             Err(PulumiError::MissingResources)
         };
     };
-    parse_decoded_resources(resources_array)
+    parse_decoded_resources(array_resources_array)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -1126,7 +1131,7 @@ fn parse_source_rows(resources_array: &[Value]) -> ParsedSourceRows<'_> {
             }
         }
         resources = match record_source_row(resources, parsed) {
-            Ok(resources) => resources,
+            Ok(resolved_resources) => resolved_resources,
             Err(rejected) => return rejected,
         };
         index = index.saturating_add(1);
@@ -1373,18 +1378,18 @@ fn validate_deployment_features(
     let Some(features) = root.get("features") else {
         return Ok(());
     };
-    let Some(features) = features.as_array() else {
+    let Some(present_features) = features.as_array() else {
         return if features.is_null() {
             Ok(())
         } else {
             Err(PulumiError::MalformedExport)
         };
     };
-    for feature in features {
-        let Some(feature) = feature.as_str() else {
+    for feature in present_features {
+        let Some(present_feature) = feature.as_str() else {
             return Err(PulumiError::MalformedExport);
         };
-        if !decision::feature_supported(feature) {
+        if !decision::feature_supported(present_feature) {
             return Err(PulumiError::UnsupportedFeature);
         }
     }
@@ -1636,9 +1641,9 @@ impl<'a> RowEvidence<'a> {
             };
             position = self.required_parent_index(parent, row.get("urn"))?;
         };
-        while let Some(position) = self.path.pop() {
+        while let Some(present_position) = self.path.pop() {
             let object = rows
-                .get(position)
+                .get(present_position)
                 .and_then(Value::as_object)
                 .ok_or(PulumiError::InvalidResource)?;
             let custom = object.get("custom");
@@ -1654,7 +1659,7 @@ impl<'a> RowEvidence<'a> {
             };
             let state = self
                 .types
-                .get_mut(position)
+                .get_mut(present_position)
                 .ok_or(PulumiError::InvalidUrn)?;
             *state = ParentType::Resolved(resolved);
             parent_type = Some(resolved);
@@ -1924,7 +1929,7 @@ fn admit_decoded_row<'a>(
         None => None,
     };
     let parent_type = match parent {
-        Some(position) => Some(evidence.resolve(rows, position)?),
+        Some(present_position) => Some(evidence.resolve(rows, present_position)?),
         None => None,
     };
     let (urn, resource_type, identity, _) =
@@ -2721,8 +2726,9 @@ mod parent_and_provider_tests {
         }));
         let preview =
             preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(bytes.as_bytes()));
-        assert!(preview.is_ok_and(|rows| {
-            rows.iter()
+        assert!(preview.is_ok_and(|item_rows| {
+            item_rows
+                .iter()
                 .map(|row| row.declaration_id())
                 .eq(expected.iter().copied())
         }));
@@ -2760,7 +2766,7 @@ mod parent_and_provider_tests {
                         "dependencies": dependencies, "propertyDependencies": property_dependencies}),
                 ];
                 match error {
-                    Some(error) => assert_rejected(&rows, error),
+                    Some(present_error) => assert_rejected(&rows, present_error),
                     None => assert_live_order(&rows, &[FIRST, TOPIC]),
                 }
             }
@@ -3020,9 +3026,9 @@ mod parent_and_provider_tests {
                 let bytes = export_bytes(&rows);
                 let export = parse_pulumi_export(bytes.as_bytes());
                 assert_eq!(
-                    export
-                        .as_ref()
-                        .map(|export| { export.by_urn(child).map(|row| row.resource_type()) }),
+                    export.as_ref().map(|item_export| {
+                        item_export.by_urn(child).map(|row| row.resource_type())
+                    }),
                     Ok(Some("aws::Topic")),
                 );
                 assert_preview_has_topic(bytes.as_bytes(), child);
@@ -3050,10 +3056,10 @@ mod parent_and_provider_tests {
             assert_preview_has_topic(bytes.as_bytes(), CHILD);
             rows.swap(0, 2);
         }
-        let [_, nested, root] = rows;
+        let [_, next_nested, root] = rows;
         let child = json!({"urn": "urn:pulumi:dev::proj::aws::Topic::name", "type": "aws::Topic",
             "parent": NESTED});
-        assert_rejected(&[child, nested, root], PulumiError::InvalidUrn);
+        assert_rejected(&[child, next_nested, root], PulumiError::InvalidUrn);
     }
 
     #[test]
@@ -3080,8 +3086,8 @@ mod parent_and_provider_tests {
             }));
             let consumer = json!({"urn": CONSUMER, "type": "aws::Topic", "provider": reference});
             if external {
-                let bytes = export_bytes(std::slice::from_ref(&consumer));
-                assert_preview_has_topic(bytes.as_bytes(), CONSUMER);
+                let next_bytes = export_bytes(std::slice::from_ref(&consumer));
+                assert_preview_has_topic(next_bytes.as_bytes(), CONSUMER);
             } else {
                 assert_rejected(
                     std::slice::from_ref(&consumer),
@@ -3135,10 +3141,10 @@ mod parent_and_provider_tests {
                     "id": live_id}),
                 );
             }
-            if let Some(retired_id) = retired_id {
+            if let Some(present_retired_id) = retired_id {
                 rows.push(
                     json!({"urn": CONSUMER, "type": "aws::Topic", "delete": true,
-                    "provider": format!("{base}::{retired_id}")}),
+                    "provider": format!("{base}::{present_retired_id}")}),
                 );
                 rows.push(
                     json!({"urn": "urn:pulumi:dev::proj::pulumi:providers:aws::east",
@@ -3246,8 +3252,8 @@ mod parent_and_provider_tests {
                 let bytes = export_bytes(&rows);
                 let export = parse_pulumi_export(bytes.as_bytes());
                 assert_eq!(
-                    export.as_ref().map(|export| {
-                        export
+                    export.as_ref().map(|item_export| {
+                        item_export
                             .by_urn(CONSUMER)
                             .and_then(|row| row.provider())
                             .map(PulumiProviderReference::as_str)

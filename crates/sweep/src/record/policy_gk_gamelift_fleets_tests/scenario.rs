@@ -68,9 +68,9 @@ impl Scenario {
             home,
         } = self;
         store.close().await;
-        let store = test_store::open(&database).await?;
+        let resolved_store = test_store::open(&database).await?;
         Ok(Self {
-            store,
+            store: resolved_store,
             database,
             sweep,
             account,
@@ -111,10 +111,15 @@ impl Scenario {
         assert_eq!(lease.scope().operation().as_str(), "ListContainerFleets");
         assert_eq!(lease.scope().parent(), None);
         let actual = input::merge_input(&base, &fields)?;
-        let body = crate::record::policy_gk_root_tests::cbor::response(plan, &body)?;
-        let (sdk_page, wire) =
-            crate::sdk_test_support::invoke_replay(&catalog, plan, region.as_str(), &actual, body)
-                .await?;
+        let resolved_body = crate::record::policy_gk_root_tests::cbor::response(plan, &body)?;
+        let (sdk_page, wire) = crate::sdk_test_support::invoke_replay(
+            &catalog,
+            plan,
+            region.as_str(),
+            &actual,
+            resolved_body,
+        )
+        .await?;
         verify_wire(page, &wire)?;
         let response = sdk_page.record;
         let delivery = Delivery {
@@ -188,8 +193,11 @@ impl Scenario {
             page == 2,
             "empty first page must preserve continuation"
         );
-        let (next_token, continuation_digest) = next.map_or((None, None), |next| {
-            (Some(next.cursor.into_bytes()), next.continuation_digest)
+        let (next_token, continuation_digest) = next.map_or((None, None), |inner_next| {
+            (
+                Some(inner_next.cursor.into_bytes()),
+                inner_next.continuation_digest,
+            )
         });
         self.store
             .commit_page(PageCommit {

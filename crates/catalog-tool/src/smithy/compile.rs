@@ -128,7 +128,7 @@ pub fn compile(
     let original = fields::publish::read_bytes(&path, limit)?;
     let source_pin = provenance::capture(source)?;
     let bytes = build_catalog(source, &registry, &source_pin.commit)?;
-    let (bytes, relations) =
+    let (inner_bytes, relations) =
         runtime_inputs::augment(root, source, &bytes, &source_pin).map_err(CompileError::from)?;
     if let Some(report_path) = &pending_report {
         write_pending_report(report_path, &relations.inactive)?;
@@ -136,9 +136,9 @@ pub fn compile(
     provenance::verify(source, &source_pin)?;
     match mode {
         ReportMode::Write => {
-            fields::publish::publish_bytes(&path, original.as_deref(), &bytes, limit)?
+            fields::publish::publish_bytes(&path, original.as_deref(), &inner_bytes, limit)?
         }
-        ReportMode::Check if original.as_deref() != Some(bytes.as_slice()) => {
+        ReportMode::Check if original.as_deref() != Some(inner_bytes.as_slice()) => {
             return Err(CompileError::Stale.into());
         }
         _ => {}
@@ -151,7 +151,7 @@ pub fn compile(
         )?;
     }
     if mode == ReportMode::Print {
-        write_stdout(&format!("catalog {} bytes\n", bytes.len()))?;
+        write_stdout(&format!("catalog {} bytes\n", inner_bytes.len()))?;
     }
     Ok(())
 }

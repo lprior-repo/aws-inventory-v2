@@ -71,10 +71,10 @@ fn map_span(d: &mut Decoder<'_>) -> TestResult<MapSpan> {
     let mut probe = d.clone();
     let entries = (0..count)
         .map(|_| -> TestResult<Range<usize>> {
-            let start = probe.position();
+            let next_start = probe.position();
             probe.skip()?;
             probe.skip()?;
-            Ok(start..probe.position())
+            Ok(next_start..probe.position())
         })
         .collect::<TestResult<Vec<_>>>()?;
     Ok(MapSpan {

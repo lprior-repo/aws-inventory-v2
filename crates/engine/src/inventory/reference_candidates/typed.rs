@@ -95,8 +95,8 @@ pub(in crate::inventory) fn decode_target(
             "typed reference term count exceeds bounds",
         ));
     }
-    let mut terms = terms.iter()?.map(|term| decode_term(term?));
-    let primary = terms.next().ok_or(StoreError::Invalid(
+    let mut terms_iter = terms.iter()?.map(|term| decode_term(term?));
+    let primary = terms_iter.next().ok_or(StoreError::Invalid(
         "typed reference primary term is absent",
     ))??;
     if primary.value != value {
@@ -104,7 +104,7 @@ pub(in crate::inventory) fn decode_target(
             "typed reference primary value disagrees",
         ));
     }
-    let components = terms.collect::<Result<Vec<_>, _>>()?;
+    let components = terms_iter.collect::<Result<Vec<_>, _>>()?;
     Ok(ReferenceTarget::typed(
         account,
         region,
@@ -127,7 +127,7 @@ fn decode_term(value: ValueRef<'_>) -> Result<ReferenceComponent, StoreError> {
     let [
         ValueRef::Int(code),
         ValueRef::List(path),
-        ValueRef::Text(value),
+        ValueRef::Text(text_value),
     ] = values.as_slice()
     else {
         return Err(StoreError::Invalid("typed reference term is malformed"));
@@ -135,11 +135,11 @@ fn decode_term(value: ValueRef<'_>) -> Result<ReferenceComponent, StoreError> {
     if path.count()? > 8 {
         return Err(StoreError::Invalid("typed reference path exceeds bounds"));
     }
-    let path = path
+    let inner_path = path
         .iter()?
         .map(|field| match field? {
-            ValueRef::Int(field) => {
-                Ok(FieldId::new(u32::try_from(field).map_err(|_| {
+            ValueRef::Int(int_field) => {
+                Ok(FieldId::new(u32::try_from(int_field).map_err(|_| {
                     StoreError::Invalid("typed reference field exceeds bounds")
                 })?)?)
             }
@@ -150,8 +150,8 @@ fn decode_term(value: ValueRef<'_>) -> Result<ReferenceComponent, StoreError> {
         .collect::<Result<Vec<_>, StoreError>>()?;
     Ok(ReferenceComponent {
         mode: mode(*code)?,
-        path: path.into_boxed_slice(),
-        value: ResourceId::parse(value)?,
+        path: inner_path.into_boxed_slice(),
+        value: ResourceId::parse(text_value)?,
     })
 }
 

@@ -190,7 +190,7 @@ fn pack_deduplicates_and_recovers_after_incomplete_evidence() {
     assert_eq!(pack.items().count(), 1);
     let item = pack.items().next();
     assert_eq!(
-        item.map(|item| item.economic_effect),
+        item.map(|item_item| item_item.economic_effect),
         Some(EconomicEffect::NoEconomicClaim(
             NoEconomicClaimReason::HygieneOnly
         ))

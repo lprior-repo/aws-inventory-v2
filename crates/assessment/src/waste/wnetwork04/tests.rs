@@ -47,7 +47,7 @@ fn at<T>(values: &[T], index: usize) -> Result<&T, Box<dyn Error>> {
 
 fn related_or_missing(id: Option<&'static str>) -> &'static str {
     match id {
-        Some(id) => id,
+        Some(present_id) => present_id,
         None => "missing-related",
     }
 }
@@ -1506,11 +1506,11 @@ fn report_finding<'a>(
     let amount_micros = input
         .price
         .and_then(|price| match price {
-            PriceEvidence::Bound(price) => Some(price.amount() / 10_000),
+            PriceEvidence::Bound(bound_price) => Some(bound_price.amount() / 10_000),
             _ => None,
         })
         .ok_or("missing bound price")?;
-    let amount_micros = u64::try_from(amount_micros)?;
+    let converted_amount_micros = u64::try_from(amount_micros)?;
     let envelope = Envelope::new(
         context,
         CoverageClass::Fresh,
@@ -1518,7 +1518,7 @@ fn report_finding<'a>(
         1_767_225_600_000,
         1000,
         AmountBasis::Gross {
-            usd_micros: amount_micros,
+            usd_micros: converted_amount_micros,
         },
     )?;
     Ok(Finding::new(
@@ -1689,17 +1689,17 @@ proptest! {
         } else {
             evaluate(&[canonical, reordered])
         };
-        let batch = match batch {
-            Ok(batch) => batch,
+        let inner_batch = match batch {
+            Ok(resolved_batch) => resolved_batch,
             Err(error) => {
                 return Err(proptest::test_runner::TestCaseError::fail(format!("batch evaluation failed: {error:?}")));
             }
         };
-        let result = match batch.get(0) {
+        let result = match inner_batch.get(0) {
             Some(result) => result,
             None => return Err(proptest::test_runner::TestCaseError::fail("missing batch result")),
         };
-        prop_assert_eq!(batch.len(), 1);
+        prop_assert_eq!(inner_batch.len(), 1);
         prop_assert_eq!(result.stable_id(), expected_id);
         prop_assert_eq!(result.decision(), expected_decision);
         prop_assert_eq!(result.savings(), expected_savings);
@@ -2514,22 +2514,22 @@ fn admitted_firewall_records_determine_attachment_only_in_complete_scope()
     let attached =
         firewall_observation_with_records(ScopeOutcome::Complete, &attached_records, None)?;
     input.observation = Some(attached);
-    let result = assess(&input);
+    let next_result = assess(&input);
     assert_eq!(
-        result.signal(),
+        next_result.signal(),
         Some(Signal::Firewall(AttachmentState::Attached))
     );
-    assert!(result.savings().is_none());
+    assert!(next_result.savings().is_none());
 
     let partial =
         firewall_observation_with_records(ScopeOutcome::Partial, &detached_records, None)?;
     input.observation = Some(partial);
-    let result = assess(&input);
+    let next_result = assess(&input);
     assert_eq!(
-        result.signal(),
+        next_result.signal(),
         Some(Signal::Firewall(AttachmentState::Unknown))
     );
-    assert!(result.savings().is_none());
+    assert!(next_result.savings().is_none());
     Ok(())
 }
 
@@ -2554,9 +2554,9 @@ fn route_table_record(
         (key("RouteTableId")?, text("rtb-1")),
         (key("VpcId")?, text("vpc-1")),
     ]);
-    if let Some(routes) = routes {
+    if let Some(present_routes) = routes {
         let mut rows = Vec::new();
-        for (destination, target, state) in routes {
+        for (destination, target, state) in present_routes {
             rows.push(Value::Map(std::collections::BTreeMap::from([
                 (key("DestinationCidrBlock")?, text(destination)),
                 (key("GatewayId")?, text(target)),
@@ -2607,9 +2607,9 @@ fn firewall_route_tables_decide_attachment() -> Result<(), Box<dyn Error>> {
         (vec![elsewhere], None, AttachmentState::Unknown),
     ];
     for (index, (routes, fields, expected)) in cases.into_iter().enumerate() {
-        let routes: Option<Vec<_>> = routes.into_iter().collect();
+        let routes_iter: Option<Vec<_>> = routes.into_iter().collect();
         let mut records = admitted_firewall_records(false)?;
-        records.push(route_table_record(&catalog, routes.as_deref())?);
+        records.push(route_table_record(&catalog, routes_iter.as_deref())?);
         let mut input = firewall()?;
         input.observation = Some(firewall_observation_with_records(
             ScopeOutcome::Complete,

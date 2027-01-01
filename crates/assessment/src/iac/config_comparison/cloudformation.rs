@@ -208,13 +208,14 @@ fn input_field(
         .members()
         .map_err(|_| ConfigComparisonError::CloudFormationResponseInvalid)?
     {
-        let member = member.map_err(|_| ConfigComparisonError::CloudFormationResponseInvalid)?;
-        if member
+        let resolved_member =
+            member.map_err(|_| ConfigComparisonError::CloudFormationResponseInvalid)?;
+        if resolved_member
             .name()
             .map_err(|_| ConfigComparisonError::CloudFormationResponseInvalid)?
             == name
         {
-            return Ok(member.id);
+            return Ok(resolved_member.id);
         }
     }
     Err(ConfigComparisonError::CloudFormationResponseInvalid)
@@ -231,10 +232,10 @@ fn output_has_field(plan: &inventory_core::catalog::runtime::CallablePlan<'_>, n
         return false;
     };
     for member in members {
-        let Ok(member) = member else {
+        let Ok(resolved_member) = member else {
             return false;
         };
-        let Ok(member_name) = member.name() else {
+        let Ok(member_name) = resolved_member.name() else {
             return false;
         };
         if member_name == name {
@@ -292,16 +293,16 @@ fn append_resource_page(
         return Err(ConfigComparisonError::CloudFormationResponseInvalid);
     }
     for summary in summaries.iter().map_err(ConfigComparisonError::Inventory)? {
-        let ValueRef::Map(summary) = summary.map_err(ConfigComparisonError::Inventory)? else {
+        let ValueRef::Map(map_summary) = summary.map_err(ConfigComparisonError::Inventory)? else {
             return Err(ConfigComparisonError::CloudFormationResponseInvalid);
         };
-        let Some(ValueRef::Text(logical)) = summary
+        let Some(ValueRef::Text(logical)) = map_summary
             .get_field(logical_field)
             .map_err(ConfigComparisonError::Inventory)?
         else {
             return Err(ConfigComparisonError::CloudFormationResourceIdentityInvalid);
         };
-        let physical = match summary
+        let physical = match map_summary
             .get_field(physical_field)
             .map_err(ConfigComparisonError::Inventory)?
         {
@@ -363,11 +364,11 @@ fn resource_summary_shape<'a>(
     let list = service
         .shape(member.target)
         .map_err(|_| ConfigComparisonError::CloudFormationResponseInvalid)?;
-    let inventory_wire::ir::ShapeKind::List(list) = &list.kind else {
+    let inventory_wire::ir::ShapeKind::List(list_list) = &list.kind else {
         return Err(ConfigComparisonError::CloudFormationResponseInvalid);
     };
     service
-        .shape(list.element.target)
+        .shape(list_list.element.target)
         .map_err(|_| ConfigComparisonError::CloudFormationResponseInvalid)
 }
 
@@ -401,9 +402,9 @@ fn operation_input(
         .shape(operation.input)
         .map_err(|_| ConfigComparisonError::CloudFormationResponseInvalid)?;
     let mut values = std::collections::BTreeMap::new();
-    for (name, value) in fields {
+    for (current_name, value) in fields {
         let (_, member) = input
-            .member_by_name(name)
+            .member_by_name(current_name)
             .ok_or(ConfigComparisonError::CloudFormationResponseInvalid)?;
         values.insert(Key::Field(member.field), value.clone());
     }

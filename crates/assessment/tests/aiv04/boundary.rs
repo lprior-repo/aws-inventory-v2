@@ -30,9 +30,9 @@ fn complete_empty_account_is_distinct_from_absent_account() -> Result<(), Box<dy
     assert_eq!(absent_snapshot, Err(AccountError::AccountAbsent));
 
     let unknown = evidence(&account_id, Some(ScopeOutcome::Unobserved), &empty, &[]);
-    let unknown = AccountSnapshot::from_evidence(&unknown)?;
-    assert_eq!(unknown.coverage(), AccountCoverage::Unobserved);
-    assert!(!unknown.is_complete());
+    let resolved_unknown = AccountSnapshot::from_evidence(&unknown)?;
+    assert_eq!(resolved_unknown.coverage(), AccountCoverage::Unobserved);
+    assert!(!resolved_unknown.is_complete());
 
     let foreign = account("999999999999")?;
     let mismatched = AccountEvidence {
@@ -326,13 +326,13 @@ fn account_scope_bound_accepts_exact_limit_rejects_one_over_and_recovers()
         &scopes,
     );
     publication.replace(&recovered)?;
-    let recovered = publication
+    let next_recovered = publication
         .get()
         .ok_or("at-limit scope recovery was not published")?;
     assert_eq!(
-        recovered.child_scopes().len(),
+        next_recovered.child_scopes().len(),
         inventory_assessment::maps::account::MAX_ACCOUNT_SCOPES
     );
-    assert_eq!(recovered.coverage(), AccountCoverage::Complete);
+    assert_eq!(next_recovered.coverage(), AccountCoverage::Complete);
     Ok(())
 }

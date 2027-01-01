@@ -18,7 +18,7 @@ pub(super) fn read(
         return Err(RuntimeCatalogError::Capability);
     };
     let item = tags::selected_item(service, operation, items)?;
-    let masks = metadata::bounded(list, |value| parse(value, service, item), 64)?;
+    let masks = metadata::bounded(list, |parsed_value| parse(parsed_value, service, item), 64)?;
     exclusions
         .with_map_keys(masks)
         .map_err(|_| RuntimeCatalogError::Capability)

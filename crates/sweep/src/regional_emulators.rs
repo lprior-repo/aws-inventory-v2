@@ -95,7 +95,7 @@ impl RegionalEmulators {
         if u64::try_from(text.len()).map_or(true, |length| length > MAX_CONFIG_BYTES) {
             return Err("regional emulator config exceeds 65536 bytes");
         }
-        let base = base
+        let inner_base = base
             .canonicalize()
             .map_err(|_| "regional emulator config directory is missing")?;
         let mut routes = BTreeMap::new();
@@ -122,15 +122,15 @@ impl RegionalEmulators {
                 return Err("regional emulator config exceeds 256 regions");
             }
             validate_loopback_endpoint(endpoint)?;
-            let ca_bundle = local_file(&base, ca_bundle)?;
-            let credentials_file = local_file(&base, credentials_file)?;
-            let credentials = read_credentials(&credentials_file)?;
+            let resolved_ca_bundle = local_file(&inner_base, ca_bundle)?;
+            let resolved_credentials_file = local_file(&inner_base, credentials_file)?;
+            let credentials = read_credentials(&resolved_credentials_file)?;
             routes.insert(
                 region.to_owned(),
                 RegionalEmulator {
                     endpoint: endpoint.to_owned(),
-                    ca_bundle,
-                    credentials_file,
+                    ca_bundle: resolved_ca_bundle,
+                    credentials_file: resolved_credentials_file,
                     credentials,
                 },
             );
@@ -138,14 +138,14 @@ impl RegionalEmulators {
         if routes.is_empty() {
             return Err("regional emulator config contains no regions");
         }
-        let home = home.ok_or("regional emulator config omitted home region")?;
+        let resolved_home = home.ok_or("regional emulator config omitted home region")?;
         let home_credentials = routes
-            .get(&home)
+            .get(&resolved_home)
             .map(RegionalEmulator::credentials_provider)
             .ok_or("regional emulator config home region has no route")?;
         Ok(Self {
             routes,
-            home,
+            home: resolved_home,
             home_credentials,
         })
     }
@@ -226,12 +226,12 @@ fn columns(line: &str) -> Result<[&str; 4], &'static str> {
 
 fn local_file(base: &Path, value: &str) -> Result<PathBuf, &'static str> {
     let path = Path::new(value);
-    let path = if path.is_absolute() {
+    let inner_path = if path.is_absolute() {
         path.to_path_buf()
     } else {
         base.join(path)
     };
-    let canonical = path
+    let canonical = inner_path
         .canonicalize()
         .map_err(|_| "regional emulator local file is missing")?;
     if !canonical.is_file() {
@@ -264,15 +264,15 @@ fn validate_loopback_endpoint(value: &str) -> Result<(), &'static str> {
 }
 
 fn loopback(host: &str) -> bool {
-    let host = host
+    let inner_host = host
         .strip_prefix('[')
         .and_then(|value| value.strip_suffix(']'))
         .unwrap_or(host);
-    host.eq_ignore_ascii_case("localhost")
-        || host
+    inner_host.eq_ignore_ascii_case("localhost")
+        || inner_host
             .parse::<std::net::Ipv4Addr>()
             .is_ok_and(|address| address.is_loopback())
-        || host
+        || inner_host
             .parse::<std::net::Ipv6Addr>()
             .is_ok_and(|address| address.is_loopback())
 }
@@ -290,14 +290,15 @@ fn read_credentials(path: &Path) -> Result<Credentials, &'static str> {
         String::from_utf8(bytes).map_err(|_| "regional emulator credentials are not UTF-8")?;
     let mut fields = BTreeMap::new();
     for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+        let trimmed_line = line.trim();
+        if trimmed_line.is_empty() || trimmed_line.starts_with('#') || trimmed_line.starts_with(';')
+        {
             continue;
         }
-        if line.starts_with('[') && line.ends_with(']') && line.len() > 2 {
+        if trimmed_line.starts_with('[') && trimmed_line.ends_with(']') && trimmed_line.len() > 2 {
             continue;
         }
-        let (key, value) = line
+        let (key, value) = trimmed_line
             .split_once('=')
             .ok_or("regional emulator credentials row is malformed")?;
         if fields.insert(key.trim(), value.trim()).is_some() {
@@ -313,16 +314,16 @@ fn read_credentials(path: &Path) -> Result<Credentials, &'static str> {
         .copied()
         .ok_or("regional emulator credentials omitted secret key")?;
     let token = fields.get("aws_session_token").copied();
-    let access = validate_credential_component(access)?;
-    let secret = validate_credential_component(secret)?;
-    let token = token
+    let resolved_access = validate_credential_component(access)?;
+    let resolved_secret = validate_credential_component(secret)?;
+    let inner_token = token
         .map(validate_credential_component)
         .transpose()?
         .map(str::to_owned);
     Ok(Credentials::new(
-        access,
-        secret,
-        token,
+        resolved_access,
+        resolved_secret,
+        inner_token,
         None,
         "regional-local-emulator",
     ))
@@ -340,7 +341,7 @@ pub fn select_regional_emulator<'a>(
     signing_region: &str,
 ) -> Result<Option<&'a RegionalEmulator>, &'static str> {
     routes
-        .map(|routes| routes.for_signing_region(signing_region))
+        .map(|item_routes| item_routes.for_signing_region(signing_region))
         .transpose()
 }
 

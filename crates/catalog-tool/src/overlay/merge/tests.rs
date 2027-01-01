@@ -4,8 +4,8 @@ use crate::overlay::{GenerationBlocker, OperationOverlay, OverlayClass};
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 fn merged(hand: OperationOverlay, generated: OverlayClass) -> Result<ServiceOverlay> {
-    let mut hand = crate::overlay::builtin::service("sample", vec![("GetThing", hand)])?;
-    let generated = crate::overlay::builtin::service(
+    let mut resolved_hand = crate::overlay::builtin::service("sample", vec![("GetThing", hand)])?;
+    let inner_generated = crate::overlay::builtin::service(
         "sample",
         vec![(
             "GetThing",
@@ -17,8 +17,8 @@ fn merged(hand: OperationOverlay, generated: OverlayClass) -> Result<ServiceOver
             },
         )],
     )?;
-    add_generated(&mut hand, generated)?;
-    Ok(hand)
+    add_generated(&mut resolved_hand, inner_generated)?;
+    Ok(resolved_hand)
 }
 
 fn marked(class: OverlayClass) -> OperationOverlay {

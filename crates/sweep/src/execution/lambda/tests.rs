@@ -28,8 +28,8 @@ fn listed_version_bulk_selection_preserves_explicit_and_legacy_paths() -> TestRe
     );
     assert!(bulk_version_field(&catalog, &selectors(&["lambda:ListFunctions"]))?.is_some());
     assert!(bulk_version_field(&catalog, &[])?.is_some());
-    let bytes = lambda_catalog_bytes(&["ListFunctions"])?;
-    let without_versions = RuntimeCatalog::from_bytes(&bytes)?;
+    let resolved_bytes = lambda_catalog_bytes(&["ListFunctions"])?;
+    let without_versions = RuntimeCatalog::from_bytes(&resolved_bytes)?;
     assert!(bulk_version_field(&without_versions, &[])?.is_none());
     assert!(
         bulk_version_field(&without_versions, &selectors(&["lambda:ListFunctions"]))?.is_some()
@@ -74,8 +74,8 @@ fn provisioned_coverage_is_enabled_only_for_complete_fresh_default_endpoint_runs
             page_limit,
         ));
     }
-    let bytes = lambda_catalog_bytes(&["ListFunctions", "ListVersionsByFunction"])?;
-    let no_provisioned = RuntimeCatalog::from_bytes(&bytes)?;
+    let resolved_bytes = lambda_catalog_bytes(&["ListFunctions", "ListVersionsByFunction"])?;
+    let no_provisioned = RuntimeCatalog::from_bytes(&resolved_bytes)?;
     assert!(!uses_version_evidence(
         &no_provisioned,
         &selectors(&["lambda:ListFunctions"]),

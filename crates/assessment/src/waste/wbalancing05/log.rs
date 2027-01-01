@@ -152,14 +152,14 @@ fn resource_context(
     account: &AccountId,
     region: &Region,
 ) -> Result<EvidenceContext, BalancingLogError> {
-    let account = account.as_str().as_bytes();
-    let region = region.as_str().as_bytes();
+    let inner_account = account.as_str().as_bytes();
+    let inner_region = region.as_str().as_bytes();
     let prefix = b"aws/";
     let length = prefix
         .len()
-        .checked_add(account.len())
+        .checked_add(inner_account.len())
         .and_then(|length| length.checked_add(1))
-        .and_then(|length| length.checked_add(region.len()))
+        .and_then(|length| length.checked_add(inner_region.len()))
         .filter(|length| *length <= MAX_SCOPE_ID_BYTES)
         .ok_or(BalancingLogError::ScopeTooLong)?;
     let mut bytes = [0; MAX_SCOPE_ID_BYTES];
@@ -169,12 +169,12 @@ fn resource_context(
         .ok_or(BalancingLogError::ScopeTooLong)?
         .copy_from_slice(prefix);
     let account_end = prefix_end
-        .checked_add(account.len())
+        .checked_add(inner_account.len())
         .ok_or(BalancingLogError::ScopeTooLong)?;
     bytes
         .get_mut(prefix_end..account_end)
         .ok_or(BalancingLogError::ScopeTooLong)?
-        .copy_from_slice(account);
+        .copy_from_slice(inner_account);
     let separator_end = account_end
         .checked_add(1)
         .ok_or(BalancingLogError::ScopeTooLong)?;
@@ -183,12 +183,12 @@ fn resource_context(
         .ok_or(BalancingLogError::ScopeTooLong)?
         .copy_from_slice(b"/");
     let scope_end = separator_end
-        .checked_add(region.len())
+        .checked_add(inner_region.len())
         .ok_or(BalancingLogError::ScopeTooLong)?;
     bytes
         .get_mut(separator_end..scope_end)
         .ok_or(BalancingLogError::ScopeTooLong)?
-        .copy_from_slice(region);
+        .copy_from_slice(inner_region);
     Ok(EvidenceContext::known(
         Eligibility::Eligible,
         bytes.get(..length).ok_or(BalancingLogError::ScopeTooLong)?,

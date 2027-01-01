@@ -188,11 +188,11 @@ pub(super) fn compare_ratio(
         .max(left_limit.scale())
         .max(right_usage.scale())
         .max(right_limit.scale());
-    let left_usage = normalize(left_usage, scale);
-    let left_limit = normalize(left_limit, scale);
-    let right_usage = normalize(right_usage, scale);
-    let right_limit = normalize(right_limit, scale);
-    (left_usage * right_limit).cmp(&(right_usage * left_limit))
+    let inner_left_usage = normalize(left_usage, scale);
+    let inner_left_limit = normalize(left_limit, scale);
+    let inner_right_usage = normalize(right_usage, scale);
+    let inner_right_limit = normalize(right_limit, scale);
+    (inner_left_usage * inner_right_limit).cmp(&(inner_right_usage * inner_left_limit))
 }
 
 #[cfg(not(any(inventory_verus, flux)))]
@@ -202,12 +202,18 @@ pub(super) fn compare_ratio(
 )]
 pub(super) fn headroom(usage: QuotaQuantity, limit: QuotaQuantity) -> Option<QuotaHeadroom> {
     let scale = usage.scale().max(limit.scale());
-    let usage = normalize(usage, scale);
-    let limit = normalize(limit, scale);
-    let (direction, difference) = if usage <= limit {
-        (super::HeadroomDirection::Available, limit - usage)
+    let inner_usage = normalize(usage, scale);
+    let inner_limit = normalize(limit, scale);
+    let (direction, difference) = if inner_usage <= inner_limit {
+        (
+            super::HeadroomDirection::Available,
+            inner_limit - inner_usage,
+        )
     } else {
-        (super::HeadroomDirection::OverLimit, usage - limit)
+        (
+            super::HeadroomDirection::OverLimit,
+            inner_usage - inner_limit,
+        )
     };
     let factor = BigUint::from(10_u32).pow(u32::from(scale));
     let whole = u128::try_from(&difference / &factor).ok()?;

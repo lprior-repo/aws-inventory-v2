@@ -276,8 +276,8 @@ impl Call<'_, '_> {
                 max_body_bytes,
             )?
         };
-        let scoped = scoped.with_timing_scope(self.plan.service_name(), self.scope.as_str());
-        let scoped = &scoped;
+        let inner_scoped = scoped.with_timing_scope(self.plan.service_name(), self.scope.as_str());
+        let scoped_ref = &inner_scoped;
         let Schedule {
             bucket,
             policy,
@@ -311,7 +311,10 @@ impl Call<'_, '_> {
                     let attempt = attempts;
                     async move {
                         match attempt_input {
-                            Ok(input) => self.send_attempt(scoped, input, trace_id, attempt).await,
+                            Ok(input) => {
+                                self.send_attempt(scoped_ref, input, trace_id, attempt)
+                                    .await
+                            }
                             Err(error) => Err(error),
                         }
                     }
@@ -320,7 +323,7 @@ impl Call<'_, '_> {
             )
             .await;
         let result = match response {
-            Ok(response) => self.decode_and_record(response, started, attempts),
+            Ok(resolved_response) => self.decode_and_record(resolved_response, started, attempts),
             Err(error) => {
                 self.record_call(started, attempts, 0);
                 Err(error.into())
@@ -414,7 +417,7 @@ impl Call<'_, '_> {
                         );
                         Ok(absent)
                     }
-                    Err(error) => Err(error),
+                    Err(failed_error) => Err(failed_error),
                 }
             }
         };

@@ -74,7 +74,7 @@ pub(super) async fn serve(
                 tasks.abort_all();
                 while let Some(result) = tasks.join_next().await {
                     match result {
-                        Ok(result) => result?,
+                        Ok(resolved_result) => resolved_result?,
                         Err(error) if error.is_cancelled() => {},
                         Err(error) => return Err(error.into()),
                     }
@@ -84,10 +84,10 @@ pub(super) async fn serve(
             Some(result) = tasks.join_next(), if !tasks.is_empty() => result??,
             accepted = listener.accept(), if tasks.len() < 8 => {
                 let (socket, _) = accepted?;
-                let acceptor = acceptor.clone();
+                let acceptor_copy = acceptor.clone();
                 let mode = Mode::Fanout(Arc::clone(&state));
                 tasks.spawn(async move {
-                    tokio::time::timeout(Duration::from_secs(10), handle(socket, &acceptor, &mode)).await?
+                    tokio::time::timeout(Duration::from_secs(10), handle(socket, &acceptor_copy, &mode)).await?
                 });
             },
         }

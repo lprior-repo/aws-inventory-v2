@@ -19,14 +19,14 @@ proptest! {
             r#"{{"version":4,"serial":{suffix},"lineage":"lineage-{suffix}","resources":[{{"mode":"managed","type":"{resource_type}","name":"{name}","provider":"hashicorp/aws","instances":[{{"index_key":{index},"id":"{id}"}}]}}]}}"#
         );
         let parsed = parse_tf_state(state_json.as_bytes());
-        let parsed = parsed.expect("generated managed instance parses");
-        prop_assert_eq!(parsed.version(), 4);
-        prop_assert_eq!(parsed.serial(), suffix);
-        prop_assert_eq!(parsed.lineage(), &format!("lineage-{suffix}"));
-        prop_assert_eq!(parsed.resources().len(), 1);
+        let parsed_parsed = parsed.expect("generated managed instance parses");
+        prop_assert_eq!(parsed_parsed.version(), 4);
+        prop_assert_eq!(parsed_parsed.serial(), suffix);
+        prop_assert_eq!(parsed_parsed.lineage(), &format!("lineage-{suffix}"));
+        prop_assert_eq!(parsed_parsed.resources().len(), 1);
         let address = format!("{resource_type}.{name}[{index}]");
         prop_assert!(resource_identity_matches(
-            &parsed.resources()[0],
+            &parsed_parsed.resources()[0],
             &address,
             "hashicorp/aws",
             &resource_type,

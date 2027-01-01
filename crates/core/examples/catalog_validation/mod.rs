@@ -28,7 +28,9 @@ impl Samples {
             return Value::Null;
         };
         match (json!(low).as_f64(), json!(high).as_f64()) {
-            (Some(low), Some(high)) => json!(f64::midpoint(low, high)),
+            (Some(present_low), Some(present_high)) => {
+                json!(f64::midpoint(present_low, present_high))
+            }
             _ => Value::Null,
         }
     }
@@ -202,19 +204,19 @@ pub fn compare(old: &Run, new: &Run, thresholds: [f64; 2]) -> Result<Value> {
     }
     let mut comparisons = serde_json::Map::new();
     let mut passed = true;
-    for (((name, _), old), (new, threshold)) in PHASES
+    for (((name, _), current_old), (current_new, threshold)) in PHASES
         .into_iter()
         .zip(&old.phases)
         .zip(new.phases.iter().zip(thresholds))
     {
-        if old.ns.len() != new.ns.len() {
+        if current_old.ns.len() != current_new.ns.len() {
             return Err(format!("{name}: sample counts differ"));
         }
-        if old.counts != new.counts {
+        if current_old.counts != current_new.counts {
             return Err(format!("{name}: semantic output counts differ"));
         }
-        let old_median = old.median();
-        let new_median = new.median();
+        let old_median = current_old.median();
+        let new_median = current_new.median();
         let (o, n) = (
             old_median.as_f64().ok_or("missing baseline median")?,
             new_median.as_f64().ok_or("missing candidate median")?,
@@ -225,7 +227,7 @@ pub fn compare(old: &Run, new: &Run, thresholds: [f64; 2]) -> Result<Value> {
         comparisons.insert(
             name.into(),
             json!({
-                "counts": old.counts,
+                "counts": current_old.counts,
                 "baseline_median_ns": old_median,
                 "candidate_median_ns": new_median,
                 "candidate_over_baseline": ratio,

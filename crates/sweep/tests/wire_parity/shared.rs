@@ -44,7 +44,7 @@ pub fn structure_members<'a>(
         };
     };
     let mut members = Vec::with_capacity(fields.len());
-    for (key, value) in fields {
+    for (key, current_value) in fields {
         let Key::Field(field) = key else {
             return Err("structure map requires field keys".into());
         };
@@ -52,7 +52,7 @@ pub fn structure_members<'a>(
             .member_by_field(*field)
             .map(|(_, member)| member)
             .ok_or("structure map has unknown field")?;
-        members.push((member, value));
+        members.push((member, current_value));
     }
     for member in &target.members {
         if member.required && !fields.contains_key(&Key::Field(member.field)) {

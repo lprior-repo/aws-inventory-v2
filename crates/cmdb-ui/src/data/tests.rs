@@ -639,8 +639,8 @@ fn given_graph_candidate_when_looked_up_then_selection_changes_only_on_commit() 
     assert_eq!(candidate, Some(neighbor.clone()));
     assert_eq!(data.selected_row(), Some(&first));
     assert_eq!(data.row_for_key("missing"), None);
-    if let Some(candidate) = candidate {
-        assert!(data.select_row(candidate));
+    if let Some(present_candidate) = candidate {
+        assert!(data.select_row(present_candidate));
     }
     assert_eq!(data.selected_row(), Some(&neighbor));
     assert!(data.visual_graph().edges.is_empty());
@@ -704,11 +704,11 @@ fn given_partial_page_when_next_page_answers_current_filter_then_rows_append_onc
     assert_eq!(data.visible_len(), 2);
     assert!(data.has_more());
     assert!(!data.apply_more(&filter, Vec::new(), false, None));
-    let filter = data
+    let next_filter = data
         .begin_more()
         .ok_or("cursor should continue even at the refresh total")?;
     assert!(data.apply_more(
-        &filter,
+        &next_filter,
         vec![row("333333333333", "AWS::EC2::VPC", "vpc-c")],
         false,
         None,
@@ -781,8 +781,13 @@ fn given_replaced_and_appended_pages_when_observing_facets_then_only_accepted_va
     };
     assert!(!data.apply_more(&stale, vec![ignored.clone()], true, None));
     assert!(data.apply_more(&filter, vec![first, second.clone()], true, None));
-    let filter = data.begin_more().ok_or("missing second continuation")?;
-    assert!(data.apply_more(&filter, vec![ignored], false, Some("query failed".into())));
+    let resolved_filter = data.begin_more().ok_or("missing second continuation")?;
+    assert!(data.apply_more(
+        &resolved_filter,
+        vec![ignored],
+        false,
+        Some("query failed".into())
+    ));
     data.replace_page(vec![second], 1, false);
 
     assert_eq!(

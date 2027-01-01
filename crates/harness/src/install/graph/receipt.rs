@@ -336,9 +336,11 @@ fn verify_source(original: &File, current: &File, expected: &str) -> Result<(), 
 
 fn same_binary(attested: &File, current: &File) -> Result<(), HarnessError> {
     use std::os::unix::fs::MetadataExt;
-    let attested = attested.metadata()?;
-    let current = current.metadata()?;
-    if attested.dev() == current.dev() && attested.ino() == current.ino() {
+    let resolved_attested = attested.metadata()?;
+    let resolved_current = current.metadata()?;
+    if resolved_attested.dev() == resolved_current.dev()
+        && resolved_attested.ino() == resolved_current.ino()
+    {
         return Ok(());
     }
     Err(HarnessError::invalid(

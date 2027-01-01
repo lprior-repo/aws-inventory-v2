@@ -216,7 +216,7 @@ async fn given_retryable_sdk_response_when_request_is_retried_then_signed_bodies
         inventory_core::inventory::RegionId::parse(REGION)?,
     );
     let input = crate::input::root_bindings(plan, Some(&account), Some(&region))?;
-    let input = crate::sdk_test_support::value_from_record(&input)?;
+    let resolved_input = crate::sdk_test_support::value_from_record(&input)?;
     let executor = ApiExecutor::new(ExecutorConfig {
         max_attempts: 2,
         max_backoff_ms: 1,
@@ -225,14 +225,14 @@ async fn given_retryable_sdk_response_when_request_is_retried_then_signed_bodies
     drop(
         executor
             .execute("firehose", || {
-                let input = input.clone();
+                let input_copy = resolved_input.clone();
                 async {
                     crate::sdk_test_support::invoke(
                         &catalog,
                         &context,
                         "firehose",
                         "ListDeliveryStreams",
-                        input,
+                        input_copy,
                     )
                     .await
                     .map_err(SdkServiceError::into_api_error)

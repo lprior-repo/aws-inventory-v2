@@ -19,7 +19,7 @@ async fn given_two_directory_pool_and_application_parents_when_untraited_pagers_
             ],
         )
         .await?;
-    let (scenario, seen) = scenario.drain(&catalog, "workspaces", |plan, request, wire, resumed| {
+    let (inner_scenario, seen) = scenario.drain(&catalog, "workspaces", |plan, request, wire, resumed| {
         let native = if wire.headers().get("smithy-protocol") == Some(&http::HeaderValue::from_static("rpc-v2-cbor")) {
             crate::execution::page::child::policy_tz_completion_tests::decode_rpc_body(wire.body())?
         } else {
@@ -100,10 +100,10 @@ async fn given_two_directory_pool_and_application_parents_when_untraited_pagers_
         .into_iter()
         .flat_map(|parent| ["1", "2"].map(move |p| correlated(&[parent, &format!("addin-{p}")])))
         .collect();
-    scenario
+    inner_scenario
         .assert_ids("AWS::ApiOnly::WorkSpacesConnectClientAddIn", addins)
         .await?;
-    scenario
+    inner_scenario
         .assert_edges(
             "AWS::ApiOnly::WorkSpacesConnectClientAddIn",
             "IN_DIRECTORY",
@@ -125,10 +125,10 @@ async fn given_two_directory_pool_and_application_parents_when_untraited_pagers_
         .into_iter()
         .flat_map(|parent| ["1", "2"].map(move |p| correlated(&[parent, &format!("session-{p}")])))
         .collect();
-    scenario
+    inner_scenario
         .assert_ids("AWS::ApiOnly::WorkSpacesPoolSession", sessions)
         .await?;
-    scenario
+    inner_scenario
         .assert_edges(
             "AWS::ApiOnly::WorkSpacesPoolSession",
             "IN_POOL",
@@ -198,13 +198,13 @@ async fn given_two_directory_pool_and_application_parents_when_untraited_pagers_
             application.to_owned(),
         ));
     }
-    scenario
+    inner_scenario
         .assert_ids(
             "AWS::ApiOnly::WorkSpacesApplicationAssociation",
             applications,
         )
         .await?;
-    scenario
+    inner_scenario
         .assert_edges(
             "AWS::ApiOnly::WorkSpacesApplicationAssociation",
             "FOR_APPLICATION",
@@ -212,7 +212,7 @@ async fn given_two_directory_pool_and_application_parents_when_untraited_pagers_
         )
         .await?;
     for (relation, edges) in target_edges {
-        scenario
+        inner_scenario
             .assert_edges(
                 "AWS::ApiOnly::WorkSpacesApplicationAssociation",
                 relation,
@@ -228,7 +228,7 @@ async fn given_two_directory_pool_and_application_parents_when_untraited_pagers_
         let expected = ["one", "two"]
             .map(|suffix| correlated(&[&format!("{prefix}-{suffix}"), "wsa-one", "APPLICATION"]))
             .to_vec();
-        scenario
+        inner_scenario
             .assert_ids(&format!("AWS::ApiOnly::{kind}"), expected)
             .await?;
         let (target_kind, relation) = match prefix {
@@ -246,10 +246,10 @@ async fn given_two_directory_pool_and_application_parents_when_untraited_pagers_
                 )
             })
             .to_vec();
-        scenario
+        inner_scenario
             .assert_edges(&format!("AWS::ApiOnly::{kind}"), relation, parents)
             .await?;
-        scenario
+        inner_scenario
             .assert_edges(
                 &format!("AWS::ApiOnly::{kind}"),
                 "ASSOCIATES_APPLICATION",

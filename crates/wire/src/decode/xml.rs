@@ -397,8 +397,8 @@ impl<'c, 'a> Xml<'c, 'a> {
             }
         }
         match (key, value) {
-            (Some(key), Some(value)) => {
-                entries.insert(Key::Name(key), value);
+            (Some(present_key), Some(present_value)) => {
+                entries.insert(Key::Name(present_key), present_value);
                 Ok(())
             }
             _ if self.lenient => Ok(()),
@@ -491,12 +491,12 @@ impl<'c, 'a> Xml<'c, 'a> {
         format: Option<TimestampFormat>,
         text: &str,
     ) -> Result<Value, DecodeError> {
-        let format = match format.or(target.timestamp_format) {
+        let inner_format = match format.or(target.timestamp_format) {
             Some(TimestampFormat::EpochSeconds) => Format::EpochSeconds,
             Some(TimestampFormat::HttpDate) => Format::HttpDate,
             Some(TimestampFormat::DateTime) | None => Format::DateTimeWithOffset,
         };
-        let parsed = DateTime::from_str(text, format).map_err(|error| {
+        let parsed = DateTime::from_str(text, inner_format).map_err(|error| {
             if self.lenient {
                 DecodeError::malformed(error.to_string())
             } else {

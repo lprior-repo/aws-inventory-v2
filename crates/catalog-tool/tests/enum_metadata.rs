@@ -56,11 +56,11 @@ fn accepted(choice: Value, value: ValueRef<'_>, member: bool) -> TestResult {
     let catalog = Catalog::borrow(&bytes)?;
     let service = catalog.service("metadata")?.ok_or("service absent")?;
     let shapes = service.shapes()?.collect::<Result<Vec<_>, _>>()?;
-    let choice = shapes
+    let next_choice = shapes
         .iter()
         .find(|shape| shape.name().is_ok_and(|name| name == "Choice"))
         .ok_or("choice absent")?;
-    assert_eq!(choice.accepts_enum_value(value)?, member);
+    assert_eq!(next_choice.accepts_enum_value(value)?, member);
     Ok(())
 }
 fn rejected(choice: Value) -> TestResult {
@@ -69,11 +69,15 @@ fn rejected(choice: Value) -> TestResult {
         return Err("expected contextual compiler service error".into());
     };
     assert_eq!(service, "metadata");
-    let CompileError::Shape { shape, source } = *source else {
+    let CompileError::Shape {
+        shape,
+        source: inner_source,
+    } = *source
+    else {
         return Err("expected contextual shape error".into());
     };
     assert_eq!(shape, "n#Choice");
-    let CompileError::Trait(value) = *source else {
+    let CompileError::Trait(value) = *inner_source else {
         return Err("expected exact enum trait error".into());
     };
     assert_eq!(value, "smithy.api#enumValue or smithy.api#enum");

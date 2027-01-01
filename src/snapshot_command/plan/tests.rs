@@ -351,26 +351,26 @@ fn tags_and_completion_need_the_full_product() {
     assert_eq!(completion, SweepCompletion::Complete);
     assert_eq!(admitted.len(), 2);
     let missing = [full[0].clone(), full[1].clone(), full[2].clone()];
-    let folded = fold_coverage(&missing);
-    let (admitted, completion) = admitted_scopes(&folded);
-    assert_eq!(completion, SweepCompletion::Incomplete);
+    let next_folded = fold_coverage(&missing);
+    let (next_admitted, next_completion) = admitted_scopes(&next_folded);
+    assert_eq!(next_completion, SweepCompletion::Incomplete);
     assert_eq!(
-        admitted.into_iter().collect::<Vec<_>>(),
+        next_admitted.into_iter().collect::<Vec<_>>(),
         vec![(ACCOUNT, "us-east-1")]
     );
     let failed = [full[0].clone(), scope(ACCOUNT, "us-east-1", "B", Failed)];
-    let folded = fold_coverage(&failed);
-    let (admitted, completion) = admitted_scopes(&folded);
-    assert_eq!(completion, SweepCompletion::Incomplete);
-    assert!(admitted.is_empty());
+    let next_folded = fold_coverage(&failed);
+    let (next_admitted, next_completion) = admitted_scopes(&next_folded);
+    assert_eq!(next_completion, SweepCompletion::Incomplete);
+    assert!(next_admitted.is_empty());
     assert!(scope_admitted(2, true, Some(2)));
     assert!(!scope_admitted(2, false, Some(2)));
     assert!(!scope_admitted(1, true, Some(2)));
     assert!(!scope_admitted(0, true, Some(0)));
     assert!(!scope_admitted(2, true, None));
-    let (admitted, completion) = admitted_scopes(&BTreeMap::new());
-    assert!(admitted.is_empty());
-    assert_eq!(completion, SweepCompletion::Incomplete);
+    let (next_admitted, next_completion) = admitted_scopes(&BTreeMap::new());
+    assert!(next_admitted.is_empty());
+    assert_eq!(next_completion, SweepCompletion::Incomplete);
 }
 
 fn opened<T>(
@@ -425,18 +425,18 @@ fn candidate_opens_with_admitted_tags_and_honest_completion() -> TestResult {
         "DescribeInstances",
         ScopeOutcome::Failed,
     ));
-    let partial = built(&partial, 1, 40).map_err(Refusal::as_str)?;
-    let (tags, records) = opened(&partial, |snapshot| {
+    let resolved_partial = built(&partial, 1, 40).map_err(Refusal::as_str)?;
+    let (next_tags, next_records) = opened(&resolved_partial, |snapshot| {
         (tag_count(snapshot), records_complete(snapshot))
     })?;
-    assert_eq!((tags, records), (Some(1), Some(false)));
+    assert_eq!((next_tags, next_records), (Some(1), Some(false)));
 
     let mut untagged = read(&["i-1"]);
     if let Some(scope) = untagged.scopes.first_mut() {
         scope.outcome = ScopeOutcome::Partial;
     }
-    let untagged = built(&untagged, 1, 40).map_err(Refusal::as_str)?;
-    assert_eq!(opened(&untagged, tag_count)?, Some(0));
+    let resolved_untagged = built(&untagged, 1, 40).map_err(Refusal::as_str)?;
+    assert_eq!(opened(&resolved_untagged, tag_count)?, Some(0));
     Ok(())
 }
 
@@ -579,7 +579,7 @@ fn sealed_directory_encodes_to_its_own_length() -> TestResult {
     s08::validate_snapshot(&bytes, length)?;
     let total = sections
         .iter()
-        .map(|(_, _, bytes)| bytes.len())
+        .map(|(_, _, item_bytes)| item_bytes.len())
         .sum::<usize>();
     assert_eq!(bytes.len(), length.saturating_add(total));
     Ok(())
@@ -789,8 +789,8 @@ proptest! {
                 prop_assert!(s08::validate_snapshot(&candidate.bytes, candidate.directory_length).is_ok());
                 let snapshot = snap::open(&identity(), &candidate.bytes);
                 prop_assert!(snapshot.is_ok());
-                let count = snapshot.ok().and_then(|snapshot| {
-                    snapshot.section(SectionKind::Records).map(|section| section.frame.count)
+                let count = snapshot.ok().and_then(|inner_snapshot| {
+                    inner_snapshot.section(SectionKind::Records).map(|section| section.frame.count)
                 });
                 prop_assert_eq!(count, u32::try_from(read.records.len()).ok());
             }
@@ -960,9 +960,9 @@ fn the_stored_tag_producer_reaches_the_snapshot() -> TestResult {
             tag.producer = TagSource::Dedicated;
         }
     }
-    let inline = built(&inline, 1, 40).map_err(Refusal::as_str)?;
-    let dedicated = built(&dedicated, 1, 40).map_err(Refusal::as_str)?;
-    opened(&dedicated, tag_count)?;
-    assert_ne!(inline.bytes, dedicated.bytes);
+    let resolved_inline = built(&inline, 1, 40).map_err(Refusal::as_str)?;
+    let resolved_dedicated = built(&dedicated, 1, 40).map_err(Refusal::as_str)?;
+    opened(&resolved_dedicated, tag_count)?;
+    assert_ne!(resolved_inline.bytes, resolved_dedicated.bytes);
     Ok(())
 }

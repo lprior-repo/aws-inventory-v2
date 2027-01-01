@@ -187,14 +187,14 @@ impl Workspace {
                         dec(field(&f, 4)),
                         dec(field(&f, 5)),
                     ) && tag_valid
-                        && let Some(class) = class
+                        && let Some(present_class) = class
                         && let Some(required_tags) = decode_required_tags(f.get(9).copied())
                     {
                         out.generation = out.generation.saturating_add(1);
                         out.views.push(SavedView {
                             name,
                             filter: Filter {
-                                class,
+                                class: present_class,
                                 account: opt(account),
                                 region: opt(region),
                                 kind: opt(kind),
@@ -336,11 +336,11 @@ impl Workspace {
         if self.load_blocked {
             return Err(self.blocked_reason());
         }
-        let name = name.into().trim().to_owned();
-        if name.is_empty() {
+        let trimmed_name = name.into().trim().to_owned();
+        if trimmed_name.is_empty() {
             return Err(EMPTY_NAME_REASON.into());
         }
-        let existing = self.views.iter().position(|v| v.name == name);
+        let existing = self.views.iter().position(|v| v.name == trimmed_name);
         if existing
             .and_then(|i| self.views.get(i))
             .is_some_and(|v| v.filter == filter)
@@ -350,7 +350,10 @@ impl Workspace {
         self.commit_at(path, move |w| {
             match existing.and_then(|i| w.views.get_mut(i)) {
                 Some(v) => v.filter = filter,
-                None => w.views.push(SavedView { name, filter }),
+                None => w.views.push(SavedView {
+                    name: trimmed_name,
+                    filter,
+                }),
             }
         })?;
         Ok(if existing.is_some() {
@@ -363,8 +366,11 @@ impl Workspace {
         if self.load_blocked {
             return Err(self.blocked_reason());
         }
-        let new = new.into().trim().to_owned();
-        if new.is_empty() || new == old || self.views.iter().any(|v| v.name == new) {
+        let trimmed_new = new.into().trim().to_owned();
+        if trimmed_new.is_empty()
+            || trimmed_new == old
+            || self.views.iter().any(|v| v.name == trimmed_new)
+        {
             return Ok(false);
         }
         let Some(i) = self.views.iter().position(|v| v.name == old) else {
@@ -372,7 +378,7 @@ impl Workspace {
         };
         self.commit(move |w| {
             if let Some(view) = w.views.get_mut(i) {
-                view.name = new;
+                view.name = trimmed_new;
             }
         })?;
         Ok(true)
@@ -384,8 +390,8 @@ impl Workspace {
         if !self.views.iter().any(|v| v.name == name) {
             return Ok(false);
         }
-        let name = name.to_owned();
-        self.commit(move |w| w.views.retain(|v| v.name != name))?;
+        let owned_name = name.to_owned();
+        self.commit(move |w| w.views.retain(|v| v.name != owned_name))?;
         Ok(true)
     }
     pub fn bookmark(&mut self, row: &Row) -> Result<bool, String> {
@@ -702,10 +708,10 @@ fn opt(s: String) -> Option<String> {
     if s.is_empty() { None } else { Some(s) }
 }
 fn decode_required_tags(field: Option<&str>) -> Option<Vec<TagFilter>> {
-    let Some(field) = field else {
+    let Some(present_field) = field else {
         return Some(Vec::new());
     };
-    field
+    present_field
         .split(';')
         .map(|pair| {
             let (key, value) = match pair.split_once('=') {

@@ -29,10 +29,10 @@ fn official_queue_endpoint_families_retain_case_sensitive_names() -> TestResult 
         ("cn-north-1", "sqs.cn-north-1.api.amazonwebservices.com.cn"),
         ("us-iso-east-1", "sqs.us-iso-east-1.c2s.ic.gov"),
     ] {
-        let region = RegionId::parse(region)?;
+        let parsed_region = RegionId::parse(region)?;
         let trusted = IdentityContext {
             account: &account,
-            region: &region,
+            region: &parsed_region,
         };
         assert_eq!(
             queue_url(

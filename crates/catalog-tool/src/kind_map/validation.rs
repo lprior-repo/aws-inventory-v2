@@ -65,7 +65,9 @@ pub(super) fn valid_date(value: &str) -> bool {
         return false;
     };
     match (year.parse::<u16>(), month.parse::<u8>(), day.parse::<u8>()) {
-        (Ok(year), Ok(month), Ok(day)) => valid_calendar_day(year, month, day),
+        (Ok(resolved_year), Ok(resolved_month), Ok(resolved_day)) => {
+            valid_calendar_day(resolved_year, resolved_month, resolved_day)
+        }
         _ => false,
     }
 }

@@ -299,9 +299,9 @@ impl ContainersIntake {
         self.sections
             .retain(|section| !section.current.is_empty() || !section.coverage.is_empty());
         let target = self.section_mut(section_id)?;
-        if let Some(finding) = finding {
+        if let Some(present_finding) = finding {
             target.current.push(CurrentFinding {
-                finding,
+                finding: present_finding,
                 resource: observation.resource.clone(),
             });
         }
@@ -343,8 +343,8 @@ impl ContainersIntake {
                 .retain(|section| !section.current.is_empty() || !section.coverage.is_empty());
         }
         let target = self.section_mut(section_id)?;
-        if let Some(finding) = finding {
-            target.current.push(finding);
+        if let Some(present_finding) = finding {
+            target.current.push(present_finding);
         }
         if !target.coverage.iter().any(|coverage| {
             coverage.check == observation.check

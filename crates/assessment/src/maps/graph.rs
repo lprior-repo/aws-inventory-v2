@@ -412,9 +412,11 @@ fn resolution_order(left: &Resolution<'_>, right: &Resolution<'_>) -> std::cmp::
     left.status_code()
         .cmp(&right.status_code())
         .then_with(|| match (left, right) {
-            (Resolution::Resolved(left), Resolution::Resolved(right)) => left.cmp(right),
-            (Resolution::Ambiguous(left), Resolution::Ambiguous(right)) => {
-                left.iter().cmp(right.iter())
+            (Resolution::Resolved(resolved_left), Resolution::Resolved(resolved_right)) => {
+                resolved_left.cmp(resolved_right)
+            }
+            (Resolution::Ambiguous(ambiguous_left), Resolution::Ambiguous(ambiguous_right)) => {
+                ambiguous_left.iter().cmp(ambiguous_right.iter())
             }
             (Resolution::Unresolved, Resolution::Unresolved) => std::cmp::Ordering::Equal,
             _ => std::cmp::Ordering::Equal,

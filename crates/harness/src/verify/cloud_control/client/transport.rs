@@ -44,10 +44,11 @@ pub(super) fn client(inner: SharedHttpClient) -> SharedHttpClient {
 }
 
 async fn bounded(body: SdkBody) -> Result<SdkBody, BoxError> {
-    let chunks = stream::try_unfold(ByteStream::new(body), |mut body| async move {
-        body.try_next()
+    let chunks = stream::try_unfold(ByteStream::new(body), |mut inner_body| async move {
+        inner_body
+            .try_next()
             .await
-            .map(|next| next.map(|chunk| (chunk, body)))
+            .map(|next| next.map(|chunk| (chunk, inner_body)))
     });
     let bytes = chunks
         .map_err(|error| -> BoxError { Box::new(error) })
@@ -70,6 +71,6 @@ async fn bounded(body: SdkBody) -> Result<SdkBody, BoxError> {
 }
 
 pub(super) fn exceeded(error: &(dyn std::error::Error + 'static)) -> bool {
-    std::iter::successors(Some(error), |error| error.source())
-        .any(|error| error.downcast_ref::<ResponseBound>().is_some())
+    std::iter::successors(Some(error), |present_error| present_error.source())
+        .any(|item_error| item_error.downcast_ref::<ResponseBound>().is_some())
 }

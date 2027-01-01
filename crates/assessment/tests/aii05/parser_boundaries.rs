@@ -17,13 +17,13 @@ fn nested_indexed_modules_and_escaped_keys_derive_exact_addresses() {
             }]
         }"#,
     );
-    let parsed = parsed.expect("nested indexed resource parses");
-    assert_eq!(parsed.version(), 4);
-    assert_eq!(parsed.serial(), 1);
-    assert_eq!(parsed.lineage(), "L");
-    assert_eq!(parsed.resources().len(), 1);
+    let parsed_parsed = parsed.expect("nested indexed resource parses");
+    assert_eq!(parsed_parsed.version(), 4);
+    assert_eq!(parsed_parsed.serial(), 1);
+    assert_eq!(parsed_parsed.lineage(), "L");
+    assert_eq!(parsed_parsed.resources().len(), 1);
     assert!(resource_identity_matches(
-        &parsed.resources()[0],
+        &parsed_parsed.resources()[0],
         "module.net[0].module.app[\"blue\"].aws_s3_bucket.b[\"a\\\"b\\\\c\"]",
         "hashicorp/aws",
         "aws_s3_bucket",

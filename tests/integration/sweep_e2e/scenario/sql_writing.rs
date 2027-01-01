@@ -101,7 +101,7 @@ async fn gated_completion(
     let process = spawn_cli(&isolated, &arguments).await?;
     let checkpoint = proxy.wait_for_continuation().await;
     let committed = match checkpoint {
-        Ok(checkpoint) => super::wait_for_page_commit(owner, &checkpoint).await,
+        Ok(resolved_checkpoint) => super::wait_for_page_commit(owner, &resolved_checkpoint).await,
         Err(error) => Err(error),
     };
     let gate = match committed {
@@ -140,8 +140,8 @@ async fn finish_completion_gate(
     let stopped = proxy.shutdown().await;
     let result = async {
         released?;
-        let sweep = match sweep {
-            Ok(sweep) => sweep,
+        let inner_sweep = match sweep {
+            Ok(resolved_sweep) => resolved_sweep,
             Err(error) => {
                 let diagnostic = diagnostics.map_or_else(
                     || "diagnostic unavailable".to_owned(),
@@ -162,10 +162,10 @@ async fn finish_completion_gate(
             "CLI emitted summary before final durable acknowledgement"
         );
         ensure!(unlocked?, "completion gate lock was not held by this test");
-        let summary = summary?;
-        assert_no_failures(&summary)?;
-        assert_completion_summary(&summary)?;
-        completion_was_durable(database.url(), &sweep).await?;
+        let resolved_summary = summary?;
+        assert_no_failures(&resolved_summary)?;
+        assert_completion_summary(&resolved_summary)?;
+        completion_was_durable(database.url(), &inner_sweep).await?;
         Ok::<(), anyhow::Error>(())
     }
     .await;
@@ -384,7 +384,7 @@ async fn writing(
     let completed = sweep
         .await
         .context("joining concurrent sweep task")
-        .and_then(|result| result)
+        .and_then(|item_result| item_result)
         .and_then(|summary| assert_no_failures(&summary));
     let stopped = proxy.shutdown().await;
     result
@@ -474,8 +474,8 @@ async fn observe_writer(owner: &mut PgConnection) -> Result<i32> {
         let pid: Option<i32> = sqlx::query_scalar(
             "SELECT a.pid FROM pg_stat_activity a JOIN pg_locks l ON l.pid=a.pid WHERE a.datname=current_database() AND a.state='active' AND a.xact_start IS NOT NULL AND a.wait_event='advisory' AND l.locktype='advisory' AND NOT l.granted AND l.objid::bigint=$1 LIMIT 1"
         ).bind(WRITER_PAUSE_KEY).fetch_optional(&mut *owner).await?;
-        if let Some(pid) = pid {
-            return Ok(pid);
+        if let Some(present_pid) = pid {
+            return Ok(present_pid);
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }

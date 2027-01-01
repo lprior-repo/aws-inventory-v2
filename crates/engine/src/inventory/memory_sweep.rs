@@ -158,10 +158,10 @@ impl MemorySweep {
                 Some(self.account.clone()),
             ));
         }
-        if let Some(plan) = plan
-            && (plan.selection().selected_accounts().first() != Some(account)
-                || plan.catalog_digest() != self.registry.digest()
-                || plan.encoded_scopes().iter().any(|scope| {
+        if let Some(present_plan) = plan
+            && (present_plan.selection().selected_accounts().first() != Some(account)
+                || present_plan.catalog_digest() != self.registry.digest()
+                || present_plan.encoded_scopes().iter().any(|scope| {
                     super::decode_scope_key(scope)
                         .map_or(true, |decoded| !self.registry.allows(&decoded))
                 }))
@@ -245,8 +245,8 @@ impl MemorySweep {
         keep_ms: Option<i64>,
     ) -> Result<(CommitResult, Option<WorkLease>), StoreError> {
         self.admit_page(&page)?;
-        if let Some(expected_children) = &expected_children {
-            crate::inventory::batch::validate_expected_children(&page, expected_children)?;
+        if let Some(present_expected_children) = &expected_children {
+            crate::inventory::batch::validate_expected_children(&page, present_expected_children)?;
         }
         let sweep = page.lease.sweep().clone();
         self.active(&sweep, |active| {
@@ -314,10 +314,10 @@ impl Active {
         let (lease, fence) = self.prepare_lease(&page.lease, page.observed_at_ms)?;
         page.lease = lease;
         let item = BatchCommit { page, keep_ms };
-        let staged_item = if let Some(expected_children) = expected_children {
+        let staged_item = if let Some(present_expected_children) = expected_children {
             WorkCommit::PageWithExpectedChildren {
                 item,
-                expected_children,
+                expected_children: present_expected_children,
             }
         } else {
             WorkCommit::Page(item)
@@ -326,17 +326,20 @@ impl Active {
             .stage
             .prepare(staged_item, cancel)
             .map_err(stage_error)?;
-        let item = match staged.item() {
-            WorkCommit::Page(item) | WorkCommit::PageWithExpectedChildren { item, .. } => item,
+        let next_item = match staged.item() {
+            WorkCommit::Page(page_item)
+            | WorkCommit::PageWithExpectedChildren {
+                item: page_item, ..
+            } => page_item,
             WorkCommit::Finish(_) => {
                 return Err(StoreError::Invalid("memory stage work kind mismatch"));
             }
         };
-        let (repeated_token, kept) = self.queue.advance(&item.page, item.keep_ms)?;
+        let (repeated_token, kept) = self.queue.advance(&next_item.page, next_item.keep_ms)?;
         let result = CommitResult::page_outcome(
             ChangeStats::default(),
-            item.page.lease.generation(),
-            item.page.done,
+            next_item.page.lease.generation(),
+            next_item.page.done,
             repeated_token,
         );
         staged.commit();
@@ -352,12 +355,12 @@ impl Active {
         detail: Option<&str>,
         cancel: &CancellationToken,
     ) -> Result<ChangeStats, StoreError> {
-        let (lease, fence) = self.prepare_lease(&lease, observed_at_ms)?;
+        let (resolved_lease, fence) = self.prepare_lease(&lease, observed_at_ms)?;
         let staged = self
             .stage
             .prepare(
                 WorkCommit::Finish(ScopeFinish {
-                    lease,
+                    lease: resolved_lease,
                     outcome,
                     observed_at_ms,
                     detail: detail.map(str::to_owned),
@@ -474,7 +477,7 @@ fn stage_error(error: StageError) -> StoreError {
         StageError::Items => StoreError::Invalid("memory sweep staged item budget exceeded"),
         StageError::Payload => StoreError::Invalid("memory sweep staged byte budget exceeded"),
         StageError::Capacity(_) => StoreError::Invalid("memory sweep staging allocation failed"),
-        StageError::InvalidItem(error) => error,
+        StageError::InvalidItem(invalid_item_error) => invalid_item_error,
     }
 }
 

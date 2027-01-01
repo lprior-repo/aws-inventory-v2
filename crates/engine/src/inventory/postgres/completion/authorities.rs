@@ -161,10 +161,10 @@ fn push_legacy_lookup(
     if !complete {
         return;
     }
-    let Some(root) = root else {
+    let Some(present_root) = root else {
         return;
     };
-    lookup.roots.push(root);
+    lookup.roots.push(present_root);
     lookup.work_scopes.push(work_scope);
     lookup.sources.push(source.to_vec());
 }

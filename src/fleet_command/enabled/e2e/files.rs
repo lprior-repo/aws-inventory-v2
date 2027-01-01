@@ -49,10 +49,10 @@ async fn write(directory: &Path, name: &str, bytes: &[u8]) -> Result<FileReceipt
     );
     let destination = directory.join(name);
     let (file, partial) = tempfile::NamedTempFile::new_in(directory)?.into_parts();
-    let mut file = tokio::fs::File::from_std(file);
-    file.write_all(bytes).await?;
-    file.sync_all().await?;
-    drop(file);
+    let mut inner_file = tokio::fs::File::from_std(file);
+    inner_file.write_all(bytes).await?;
+    inner_file.sync_all().await?;
+    drop(inner_file);
     partial.persist_noclobber(destination)?;
     sync(directory).await?;
     Ok(FileReceipt {

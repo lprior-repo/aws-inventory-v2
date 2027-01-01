@@ -60,7 +60,7 @@ fn compare_source(
         (None, None) => std::cmp::Ordering::Equal,
         (None, Some(_)) => std::cmp::Ordering::Less,
         (Some(_), None) => std::cmp::Ordering::Greater,
-        (Some(left), Some(right)) => left.cmp(right),
+        (Some(present_left), Some(present_right)) => present_left.cmp(present_right),
     }
 }
 
@@ -611,7 +611,7 @@ impl<'a> QueueState<'a> {
         {
             return Err(SweepError::InvalidCheckpoint);
         }
-        let address = ScopeAddress {
+        let inner_address = ScopeAddress {
             source: address.source,
             scope: try_compact_capacity(address.scope)?,
         };
@@ -619,7 +619,7 @@ impl<'a> QueueState<'a> {
         self.inactive = self
             .inactive
             .saturating_add(usize::from(state.unavailable || state.outcome.is_some()));
-        self.scopes.insert(address, state);
+        self.scopes.insert(inner_address, state);
         self.bytes = bytes;
         Ok(())
     }
@@ -644,17 +644,17 @@ impl<'a> QueueState<'a> {
             if staged.len() >= remaining {
                 return Err(SweepError::ScopeLimit);
             }
-            let (address, mut state) = child.into_scope();
-            address.source_bytes()?;
-            validate_identity_parts(&address.scope, &state.bindings, &state.context)?;
-            let address_bytes = address.logical_bytes()?;
+            let (next_address, mut state) = child.into_scope();
+            next_address.source_bytes()?;
+            validate_identity_parts(&next_address.scope, &state.bindings, &state.context)?;
+            let address_bytes = next_address.logical_bytes()?;
             retained_bytes = state.charge_bytes(address_bytes, retained_bytes, self.max_bytes)?;
-            let address = ScopeAddress {
-                source: address.source,
-                scope: try_compact_capacity(address.scope)?,
+            let inner_address = ScopeAddress {
+                source: next_address.source,
+                scope: try_compact_capacity(next_address.scope)?,
             };
             state.compact_on_admission()?;
-            staged.insert(address, state);
+            staged.insert(inner_address, state);
         }
         Ok((staged, retained_bytes))
     }
@@ -669,8 +669,8 @@ impl<'a> QueueState<'a> {
             .bytes
             .checked_sub(slice_bytes(previous))
             .ok_or(SweepError::ByteLimit)?;
-        let bytes = add_bytes(bytes, slice_bytes(next), self.max_bytes)?;
-        add_bytes(bytes, digest_bytes, self.max_bytes)
+        let resolved_bytes = add_bytes(bytes, slice_bytes(next), self.max_bytes)?;
+        add_bytes(resolved_bytes, digest_bytes, self.max_bytes)
     }
 
     #[must_use]
@@ -811,9 +811,9 @@ pub(super) fn publication_scope_bytes(scope: &ScopeKey) -> Result<Vec<u8>, Sweep
     identity.extend_from_slice(&native_len.to_be_bytes());
     identity.extend_from_slice(&native);
     match context {
-        Some(context) => {
+        Some(present_context) => {
             identity.push(1);
-            identity.extend_from_slice(context.as_bytes());
+            identity.extend_from_slice(present_context.as_bytes());
         }
         None => identity.push(0),
     }
@@ -1429,7 +1429,7 @@ mod tests {
             ],
         ];
         let scopes = BTreeSet::from([&b"scope"[..]]);
-        for checkpoints in checkpoints {
+        for current_checkpoints in checkpoints {
             assert!(matches!(
                 QueueState::restore_checked(
                     b"sweep",
@@ -1442,7 +1442,7 @@ mod tests {
                         logical_bytes: 21,
                         digest: [0; 32],
                     },
-                    checkpoints,
+                    current_checkpoints,
                 ),
                 Err(SweepError::DuplicateScope)
             ));
@@ -1452,7 +1452,7 @@ mod tests {
 
     fn availability_checkpoint(unavailable: bool) -> Result<ScopeCheckpoint<'static>, SweepError> {
         let identity = ScopeIdentity::new(b"scope".to_vec(), b"first".to_vec(), Vec::new())?;
-        let identity = if unavailable {
+        let inner_identity = if unavailable {
             Seed {
                 identity,
                 token: Some(b"first-token".to_vec()),
@@ -1464,7 +1464,7 @@ mod tests {
         };
         Ok(ScopeCheckpoint {
             sweep: b"sweep",
-            identity,
+            identity: inner_identity,
             generation: 0,
             prefix_complete: false,
             token: Some(b"first-token".to_vec()),
@@ -1491,8 +1491,13 @@ mod tests {
             let mut source = QueueState::new(sweep, 1, 0)?;
             source.seed_scope(ScopeIdentity::new(vec![7], Vec::new(), Vec::new())?)?;
             if valid {
-                if let (Some(start), Some(end)) = (start, end) {
-                    claim(&mut source, &[7], start, end - start)?;
+                if let (Some(present_start), Some(present_end)) = (start, end) {
+                    claim(
+                        &mut source,
+                        &[7],
+                        present_start,
+                        present_end - present_start,
+                    )?;
                 }
             }
             let scopes = BTreeSet::from([&b"\x07"[..]]);
@@ -1525,8 +1530,10 @@ mod tests {
                 )
             };
             if valid {
-                let restored = restored?;
-                let state = restored.scope(&[7]).ok_or(SweepError::InvalidCheckpoint)?;
+                let resolved_restored = restored?;
+                let state = resolved_restored
+                    .scope(&[7])
+                    .ok_or(SweepError::InvalidCheckpoint)?;
                 assert_eq!(state.claimed_at_ms(), start);
                 assert_eq!(state.until_ms(), end);
             } else {
@@ -1644,12 +1651,12 @@ mod tests {
             logical_bytes: original.logical_bytes(),
             digest: original.checkpoint_digest(),
         };
-        let oversized = original.into_scopes().map(|mut checkpoint| {
+        let next_oversized = original.into_scopes().map(|mut checkpoint| {
             checkpoint.identity.bindings.push(1);
             checkpoint
         });
-        let result = QueueState::restore_checked(b"sweep", 1, 0, 8, manifest, oversized);
-        assert!(matches!(result, Err(SweepError::CheckpointMismatch)));
+        let next_result = QueueState::restore_checked(b"sweep", 1, 0, 8, manifest, next_oversized);
+        assert!(matches!(next_result, Err(SweepError::CheckpointMismatch)));
         Ok(())
     }
 
@@ -1738,8 +1745,10 @@ mod tests {
             manifest,
             checkpoints,
         )?;
-        let mut checkpoints = restored.into_scopes();
-        let checkpoint = checkpoints.next().ok_or(SweepError::InvalidCheckpoint)?;
+        let mut next_checkpoints = restored.into_scopes();
+        let checkpoint = next_checkpoints
+            .next()
+            .ok_or(SweepError::InvalidCheckpoint)?;
         let identity = checkpoint.identity;
         for bytes in [identity.scope, identity.bindings, identity.context] {
             assert_eq!(bytes.as_slice(), &[7]);

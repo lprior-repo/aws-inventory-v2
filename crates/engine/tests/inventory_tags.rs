@@ -194,17 +194,17 @@ async fn given_complete_tags_when_only_tags_change_then_refresh_and_reopen_prese
         ]
     );
     store.close().await;
-    let store = support::reopen(&directory).await?;
-    acknowledge(&store).await?;
+    let resolved_store = support::reopen(&directory).await?;
+    acknowledge(&resolved_store).await?;
     commit_at(
-        &store,
+        &resolved_store,
         "remove",
         "same",
         vec![snapshot("one", TagCoverage::Complete, &[])?.with_observed_at_ms(13)?],
         13,
     )
     .await?;
-    assert_eq!(store.drain_projection(100).await?.len(), 1);
+    assert_eq!(resolved_store.drain_projection(100).await?.len(), 1);
     assert_eq!(
         tags(&directory).await?,
         vec![(
@@ -214,17 +214,17 @@ async fn given_complete_tags_when_only_tags_change_then_refresh_and_reopen_prese
             "safe".into()
         )]
     );
-    acknowledge(&store).await?;
+    acknowledge(&resolved_store).await?;
     commit_at(
-        &store,
+        &resolved_store,
         "same-empty",
         "same",
         vec![snapshot("one", TagCoverage::Complete, &[])?.with_observed_at_ms(13)?],
         13,
     )
     .await?;
-    assert!(store.drain_projection(100).await?.is_empty());
-    store.close().await;
+    assert!(resolved_store.drain_projection(100).await?.is_empty());
+    resolved_store.close().await;
     directory.finish().await?;
     Ok(())
 }
@@ -308,29 +308,29 @@ async fn given_invalid_page_snapshots_when_committed_then_resource_tags_and_outb
             "page contains duplicate resource tag observations"
         ))
     ));
-    let mut page = support::page(
+    let mut next_page = support::page(
         lease.clone(),
         vec![support::observation("one", "changed")?],
         true,
         None,
         11,
     );
-    page.tags = vec![
+    next_page.tags = vec![
         snapshot("one", TagCoverage::Complete, &[])?,
         snapshot("missing", TagCoverage::Complete, &[])?,
     ];
     assert!(matches!(
-        store.commit_page(page).await,
+        store.commit_page(next_page).await,
         Err(StoreError::Invalid(
             "tag observation has no persisted resource"
         ))
     ));
     let mut key = support::resource("one")?;
     key.region = Region::parse("us-west-2")?;
-    let mut page = support::page(lease, vec![], true, None, 11);
-    page.tags = vec![TagObservation::new(key, TagCoverage::Complete, vec![])?];
+    let mut next_page = support::page(lease, vec![], true, None, 11);
+    next_page.tags = vec![TagObservation::new(key, TagCoverage::Complete, vec![])?];
     assert!(matches!(
-        store.commit_page(page).await,
+        store.commit_page(next_page).await,
         Err(StoreError::Invalid(
             "page contains data outside its leased account and region"
         ))
@@ -518,10 +518,10 @@ async fn given_known_empty_snapshot_when_later_fetch_is_partial_then_durable_cov
     assert_eq!(coverage(&directory).await?, expected);
     assert!(tags(&directory).await?.is_empty());
     store.close().await;
-    let store = support::reopen(&directory).await?;
+    let resolved_store = support::reopen(&directory).await?;
     assert_eq!(coverage(&directory).await?, expected);
     commit_at(
-        &store,
+        &resolved_store,
         "complete-again",
         "same",
         vec![snapshot("one", TagCoverage::Complete, &[])?],
@@ -535,7 +535,7 @@ async fn given_known_empty_snapshot_when_later_fetch_is_partial_then_durable_cov
             ("two".to_owned(), "failed".to_owned(), 31, None)
         ]
     );
-    store.close().await;
+    resolved_store.close().await;
     directory.finish().await?;
     Ok(())
 }

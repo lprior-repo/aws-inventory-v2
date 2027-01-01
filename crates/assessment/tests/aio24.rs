@@ -713,7 +713,7 @@ fn missing_price_at_usage_start_is_conditional() -> Result<(), Box<dyn std::erro
             PriceDate::parse("2027-01-01")?
         );
         check_eq!(
-            rate.as_rate().map(|rate| rate.unit()),
+            rate.as_rate().map(|item_rate| item_rate.unit()),
             Some(Unit::VcpuHours)
         );
         let start = instant("2026-12-31T23:00:00Z")?;

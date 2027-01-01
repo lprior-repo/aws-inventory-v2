@@ -650,23 +650,26 @@ pub fn assess(
                                                     finding,
                                                     reason: UnpricedReason::PriceUnavailable,
                                                 },
-                                                Some(price)
-                                                    if price.amount_minor >= 0
+                                                Some(present_price)
+                                                    if present_price.amount_minor >= 0
                                                         && matches!(
-                                                            price.currency,
+                                                            present_price.currency,
                                                             Currency::Usd
                                                         )
                                                         && matches!(
-                                                            (price.unit, policy.unit),
+                                                            (present_price.unit, policy.unit),
                                                             (Unit::Bytes, Unit::Bytes)
                                                                 | (Unit::Other, Unit::Other)
                                                         )
                                                         && matches!(
-                                                            price.source,
+                                                            present_price.source,
                                                             PriceSource::AwsPriceList
                                                         ) =>
                                                 {
-                                                    Assessment::Priced { finding, price }
+                                                    Assessment::Priced {
+                                                        finding,
+                                                        price: present_price,
+                                                    }
                                                 }
                                                 Some(_) => Assessment::Unpriced {
                                                     finding,

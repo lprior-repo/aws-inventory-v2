@@ -140,7 +140,7 @@ pub fn write_part(path: &Path, rows: &[CurRow], variant: Variant) -> Result {
                         "line_item_usage_start_date" => Some(JAN + 4 * 24 * HOUR),
                         _ => Some(JAN + 4 * 24 * HOUR + if row.kind == "Usage" { HOUR } else { 0 }),
                     })
-                    .map(|value| value.map(|value| value * scale))
+                    .map(|value| value.map(|item_value| item_value * scale))
                     .collect();
                 let present: Vec<i64> = values.iter().flatten().copied().collect();
                 let defs: Vec<i16> = values
@@ -202,7 +202,7 @@ pub fn write_part(path: &Path, rows: &[CurRow], variant: Variant) -> Result {
 fn column_name(index: usize, variant: Variant) -> String {
     let schema = parse_message_type(&schema(variant)).ok();
     schema
-        .map(|schema| parquet::schema::types::SchemaDescriptor::new(Arc::new(schema)))
+        .map(|item_schema| parquet::schema::types::SchemaDescriptor::new(Arc::new(item_schema)))
         .and_then(|descriptor| {
             descriptor
                 .columns()

@@ -12,17 +12,21 @@ struct Args {
 }
 
 fn args(items: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Args> {
-    let mut items = items.into_iter();
+    let mut items_iter = items.into_iter();
     let mut positional = Vec::with_capacity(2);
     let mut output = None;
     let mut thresholds = [0.5, 0.8];
-    while let Some(item) = items.next() {
+    while let Some(item) = items_iter.next() {
         match item.to_str() {
             Some("--output") => {
-                output = Some(PathBuf::from(items.next().ok_or("--output needs a path")?))
+                output = Some(PathBuf::from(
+                    items_iter.next().ok_or("--output needs a path")?,
+                ))
             }
             Some(opt @ ("--max-service-ratio" | "--max-runtime-ratio")) => {
-                let raw = items.next().ok_or_else(|| format!("{opt} needs a ratio"))?;
+                let raw = items_iter
+                    .next()
+                    .ok_or_else(|| format!("{opt} needs a ratio"))?;
                 let ratio = raw
                     .to_str()
                     .and_then(|text| text.parse::<f64>().ok())
@@ -36,7 +40,7 @@ fn args(items: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Args> {
                 }) = ratio;
             }
             Some("--") => {
-                positional.extend(items.map(PathBuf::from));
+                positional.extend(items_iter.map(PathBuf::from));
                 break;
             }
             Some(flag) if flag.starts_with('-') => return Err(format!("unknown option {flag}")),

@@ -113,16 +113,19 @@ async fn a_stale_finish_rolls_back_the_group_then_isolates_valid_mixed_siblings(
         let last = pages.next().ok_or("finish absent")?;
         let writer = fixture.writer(3)?;
         let handle = writer.handle();
-        let good = handle.enqueue(good).await?;
-        let stale = handle
+        let resolved_good = handle.enqueue(good).await?;
+        let inner_stale = handle
             .enqueue_finish(finish(stale, ScopeOutcome::Failed, "retry rejected"))
             .await?;
-        let last = handle
+        let inner_last = handle
             .enqueue_finish(finish(last, ScopeOutcome::Unsupported, "unsupported"))
             .await?;
-        check_eq!(good.wait().await?.0.stats.resources_inserted, 1);
-        check!(matches!(stale.wait().await, Err(StoreError::StaleLease)));
-        last.wait().await?;
+        check_eq!(resolved_good.wait().await?.0.stats.resources_inserted, 1);
+        check!(matches!(
+            inner_stale.wait().await,
+            Err(StoreError::StaleLease)
+        ));
+        inner_last.wait().await?;
         check_eq!(fixture.counts().await?, (1, 1, 2, 1));
         let stats = writer.drain(GRACE).await?;
         check_eq!((stats.committed_pages, stats.rejected_pages), (1, 0));
@@ -290,10 +293,10 @@ async fn durable_mixed_batch_late_resource_failure_rolls_back_prior_queue_flush(
         };
         let (items, error) = failure.into_parts();
         check_eq!(items.len(), 6);
-        let StoreError::Postgres(sqlx::Error::Database(error)) = error else {
+        let StoreError::Postgres(sqlx::Error::Database(database_error)) = error else {
             return Err("expected database error".into());
         };
-        check_eq!(error.message(), "reject after prior queue flush");
+        check_eq!(database_error.message(), "reject after prior queue flush");
         check_eq!(fixture.counts().await?, (0, 0, 0, 0));
         let scope_outcomes: i64 =
             sqlx::query_scalar("SELECT count(*) FROM inventory.scope_outcomes")
@@ -332,16 +335,16 @@ async fn durable_mixed_batch_preserves_resumed_tokens_and_continuation_barrier()
         continuation(&mut resume_finish, b"finish-old");
         let (_, page_lease) = fixture.store.commit_page_keeping(resume_page.page, 80_000).await?;
         let (_, finish_lease) = fixture.store.commit_page_keeping(resume_finish.page, 80_000).await?;
-        let page_lease = page_lease.ok_or("previous page token not retained")?;
-        let finish_lease = finish_lease.ok_or("previous finish token not retained")?;
-        check_eq!(page_lease.token(), Some(b"page-old".as_slice()));
-        check_eq!(finish_lease.token(), Some(b"finish-old".as_slice()));
+        let resolved_page_lease = page_lease.ok_or("previous page token not retained")?;
+        let resolved_finish_lease = finish_lease.ok_or("previous finish token not retained")?;
+        check_eq!(resolved_page_lease.token(), Some(b"page-old".as_slice()));
+        check_eq!(resolved_finish_lease.token(), Some(b"finish-old".as_slice()));
 
         let mut barrier = support::page(pages.next().ok_or("barrier absent")?.page.lease, 112);
         let barrier_generation = barrier.page.lease.generation();
         continuation(&mut barrier, b"barrier-next");
         barrier.keep_ms = Some(90_000);
-        let mut first_finish = finish(support::page(finish_lease, 111), ScopeOutcome::Complete, "resumed");
+        let mut first_finish = finish(support::page(resolved_finish_lease, 111), ScopeOutcome::Complete, "resumed");
         first_finish.observed_at_ms = 111;
         let mut tail_finish = finish(pages.next().ok_or("tail finish absent")?, ScopeOutcome::Inaccessible, "tail");
         tail_finish.observed_at_ms = 114;
@@ -357,7 +360,7 @@ async fn durable_mixed_batch_preserves_resumed_tokens_and_continuation_barrier()
         ).execute(&fixture.pool).await?;
 
         let receipts = fixture.store.commit_work_batch(vec![
-            WorkCommit::Page(support::page(page_lease, 110)),
+            WorkCommit::Page(support::page(resolved_page_lease, 110)),
             WorkCommit::Finish(first_finish),
             WorkCommit::Page(barrier),
             WorkCommit::Page(tail_page),
@@ -444,7 +447,7 @@ async fn exercise_dedicated_tag_barrier(reject: bool) -> TestResult {
 
     let fixture =
         Fixture::with_registry(PgWriteConfig::new(4)?, support::catalog::tag_registry()?).await?;
-    run_fixture(fixture, async |fixture| {
+    run_fixture(fixture, async |item_fixture| {
         let works = (0..6)
             .map(|index| support::work(ACCOUNT, index))
             .collect::<TestResult<Vec<_>>>()?;
@@ -458,15 +461,15 @@ async fn exercise_dedicated_tag_barrier(reject: bool) -> TestResult {
                 Vec::new(),
                 &[],
             )?,
-            *fixture.store.registry().digest(),
+            *item_fixture.store.registry().digest(),
             works.iter().map(WorkSpec::scope),
         )?;
-        fixture
+        item_fixture
             .store
             .create_sweep_manifest_with_plan(sweep, &account, &plan)
             .await?;
-        fixture.store.seed_works(&works).await?;
-        let mut leases = fixture.store.claim_batch(sweep, 100, 60_000, 6).await?.into_iter();
+        item_fixture.store.seed_works(&works).await?;
+        let mut leases = item_fixture.store.claim_batch(sweep, 100, 60_000, 6).await?.into_iter();
         let mut owner_page = page(leases.next().ok_or("no owner lease")?, 0)?;
         let owner = owner_page.page.observations.first().ok_or("missing owner")?.key().clone();
         owner_page.page.tags.push(TagObservation::new(
@@ -477,8 +480,8 @@ async fn exercise_dedicated_tag_barrier(reject: bool) -> TestResult {
         let mut tag_work = WorkSpec::new(sweep.clone(), tag_scope.clone(), None, Vec::new())?;
         tag_work.mark_scope_member(owner.id.clone());
         owner_page.page.children.push(tag_work);
-        check_eq!(fixture.store.commit_page(owner_page.page).await?.stats.resources_inserted, 1);
-        let tag_lease = fixture.store.claim(sweep, 102, 60_000).await?.ok_or("missing dedicated tag lease")?;
+        check_eq!(item_fixture.store.commit_page(owner_page.page).await?.stats.resources_inserted, 1);
+        let tag_lease = item_fixture.store.claim(sweep, 102, 60_000).await?.ok_or("missing dedicated tag lease")?;
         check_eq!(tag_lease.scope(), &tag_scope);
         check_eq!(tag_lease.scope().parent(), Some(&owner));
 
@@ -497,40 +500,40 @@ async fn exercise_dedicated_tag_barrier(reject: bool) -> TestResult {
 
         sqlx::query(
             "CREATE TABLE inventory.writer_test_tag_barrier                 (position bigint GENERATED ALWAYS AS IDENTITY, event text NOT NULL)",
-        ).execute(&fixture.pool).await?;
+        ).execute(&item_fixture.pool).await?;
         sqlx::query(
             "CREATE FUNCTION inventory.writer_test_tag_order() RETURNS trigger LANGUAGE plpgsql             AS $$ BEGIN INSERT INTO inventory.writer_test_tag_barrier(event)                 SELECT 'queue:'||count(*)||':'||min(state) FROM changed_rows HAVING count(*)>0;                 RETURN NULL; END $$",
-        ).execute(&fixture.pool).await?;
+        ).execute(&item_fixture.pool).await?;
         sqlx::query(
             "CREATE TRIGGER writer_test_tag_order AFTER UPDATE ON inventory.work_queue                 REFERENCING NEW TABLE AS changed_rows FOR EACH STATEMENT                 EXECUTE FUNCTION inventory.writer_test_tag_order()",
-        ).execute(&fixture.pool).await?;
+        ).execute(&item_fixture.pool).await?;
         sqlx::query(
             "CREATE FUNCTION inventory.writer_test_tag_position() RETURNS trigger LANGUAGE plpgsql             AS $$ BEGIN                 IF (SELECT count(*) FROM inventory.scope_outcomes WHERE observed_at IN(110,111)) <> 2                     OR EXISTS(SELECT 1 FROM inventory.scope_outcomes WHERE observed_at IN(112,113,114)) THEN                     RAISE EXCEPTION 'dedicated tag write crossed a queue barrier';                 END IF;                 INSERT INTO inventory.writer_test_tag_barrier(event) VALUES('tags'); RETURN NEW;             END $$",
-        ).execute(&fixture.pool).await?;
+        ).execute(&item_fixture.pool).await?;
         sqlx::query(
             "CREATE TRIGGER writer_test_tag_position BEFORE UPDATE ON inventory.tag_observations                 FOR EACH ROW EXECUTE FUNCTION inventory.writer_test_tag_position()",
-        ).execute(&fixture.pool).await?;
+        ).execute(&item_fixture.pool).await?;
 
         let batch = vec![first, second, dedicated, fourth, fifth, WorkCommit::Page(continuing)];
         if reject {
-            return reject_dedicated_tag_finish(fixture, batch).await;
+            return reject_dedicated_tag_finish(item_fixture, batch).await;
         }
-        let receipts = fixture.store.commit_work_batch(batch)
+        let receipts = item_fixture.store.commit_work_batch(batch)
             .await.map_err(|failure| failure.into_parts().1)?;
         check_eq!(receipts.len(), 6);
         let trace: Vec<String> = sqlx::query_scalar(
             "SELECT event FROM inventory.writer_test_tag_barrier ORDER BY position",
-        ).fetch_all(&fixture.pool).await?;
+        ).fetch_all(&item_fixture.pool).await?;
         check_eq!(trace, ["queue:2:2", "tags", "queue:1:2", "queue:2:2", "queue:1:1"]);
         let observation: (String, i64, Option<i64>, String, String) = sqlx::query_as(
             "SELECT coverage,observed_at,last_complete_at,dedicated_sweep,dedicated_coverage                 FROM inventory.tag_observations WHERE id=$1",
-        ).bind(owner.id.as_str()).fetch_one(&fixture.pool).await?;
+        ).bind(owner.id.as_str()).fetch_one(&item_fixture.pool).await?;
         check_eq!(observation, ("failed".into(), 112, Some(101), sweep.as_str().to_owned(), "failed".into()));
         let tags: Vec<(String, String)> = sqlx::query_as(
             "SELECT tag_key,tag_value FROM inventory.tags WHERE id=$1",
-        ).bind(owner.id.as_str()).fetch_all(&fixture.pool).await?;
+        ).bind(owner.id.as_str()).fetch_all(&item_fixture.pool).await?;
         check_eq!(tags, [("known".into(), "retained".into())]);
-        check_eq!(fixture.counts().await?, (1, 1, 6, 1));
+        check_eq!(item_fixture.counts().await?, (1, 1, 6, 1));
         Ok(())
     }).await
 }
@@ -554,11 +557,11 @@ async fn reject_dedicated_tag_finish(fixture: &Fixture, batch: Vec<WorkCommit>) 
     };
     let (items, error) = failure.into_parts();
     check_eq!(items.len(), 6);
-    let StoreError::Postgres(sqlx::Error::Database(error)) = error else {
+    let StoreError::Postgres(sqlx::Error::Database(database_error)) = error else {
         return Err("expected PostgreSQL failpoint result".into());
     };
-    check_eq!(error.code().as_deref(), Some("P0001"));
-    check_eq!(error.message(), "reject after dedicated tag write");
+    check_eq!(database_error.code().as_deref(), Some("P0001"));
+    check_eq!(database_error.message(), "reject after dedicated tag write");
 
     let fresh = PgPool::connect(fixture.database.url()).await?;
     let after = tag_barrier_state(&fresh).await;

@@ -88,13 +88,13 @@ async fn given_portal_and_project_bound_policies_when_native_resource_contradict
                 .ok_or("portal lease absent")?;
             let request = scenario.request(portals, &lease)?;
             scenario.apply(&catalog, portals, lease, &request, json!({"portalSummaries":[{"id":PORTAL,"name":"owned portal","status":{"state":"ACTIVE"}}]})).await?;
-            let lease = target_lease(&mut scenario, &catalog, branch).await?;
-            let bound_parent = lease
+            let resolved_lease = target_lease(&mut scenario, &catalog, branch).await?;
+            let bound_parent = resolved_lease
                 .scope()
                 .parent()
                 .ok_or("access policy lost bound canonical parent")?
                 .clone();
-            let request = scenario.request(policies, &lease)?;
+            let resolved_request = scenario.request(policies, &resolved_lease)?;
             let owner = if branch == "PORTAL" {
                 bound_parent.id.as_str()
             } else {
@@ -142,15 +142,15 @@ async fn given_portal_and_project_bound_policies_when_native_resource_contradict
                 ReturnedResource::WrongExpectedType => Some(json!({(resource):"not-a-structure"})),
                 ReturnedResource::WrongIdType => Some(json!({(resource):{"id":7}})),
             };
-            if let Some(replacement) = replacement {
-                object.insert("resource".to_owned(), replacement);
+            if let Some(present_replacement) = replacement {
+                object.insert("resource".to_owned(), present_replacement);
             }
             let result = scenario
                 .apply(
                     &catalog,
                     policies,
-                    lease,
-                    &request,
+                    resolved_lease,
+                    &resolved_request,
                     json!({"accessPolicySummaries":[summary(FIRST_POLICY, resource, owner),second]}),
                 )
                 .await;

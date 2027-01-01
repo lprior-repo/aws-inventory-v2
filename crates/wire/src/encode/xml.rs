@@ -116,7 +116,9 @@ fn qualified<'a, 'b>(
     namespace: Option<&XmlNamespaceIr>,
 ) -> ElWriter<'a, 'b> {
     match namespace {
-        Some(namespace) => element.write_ns(&namespace.uri, namespace.prefix.as_deref()),
+        Some(present_namespace) => {
+            element.write_ns(&present_namespace.uri, present_namespace.prefix.as_deref())
+        }
         None => element,
     }
 }
@@ -181,9 +183,9 @@ impl Encoding<'_> {
         depth: usize,
     ) -> Result<(), EncodeError> {
         guard(depth)?;
-        let (member, value) = super::union(shape, value)?;
+        let (member, resolved_value) = super::union(shape, value)?;
         let mut scope = element.finish();
-        self.element(&mut scope, &Element::member(member), value, depth)?;
+        self.element(&mut scope, &Element::member(member), resolved_value, depth)?;
         scope.finish();
         Ok(())
     }
@@ -249,8 +251,8 @@ impl Encoding<'_> {
             let mut inner = scope.start_el(name).finish();
             {
                 let label = inner.start_el(map.key.xml_name_or(MAP_KEY));
-                let mut label = qualified(label, map.key.xml_namespace.as_ref()).finish();
-                label.data(key);
+                let mut label_ref = qualified(label, map.key.xml_namespace.as_ref()).finish();
+                label_ref.data(key);
             }
             self.element(&mut inner, &item, entry, depth)?;
         }
@@ -279,11 +281,11 @@ impl Encoding<'_> {
                 .to_owned(),
             ShapeKind::Blob => aws_smithy_types::base64::encode(super::blob(target, value)?),
             ShapeKind::Timestamp => {
-                let format = format
+                let inner_format = format
                     .or(target.timestamp_format)
                     .map_or(Format::DateTime, smithy_format);
                 super::timestamp(target, value)?
-                    .fmt(format)
+                    .fmt(inner_format)
                     .map_err(|error| EncodeError::invalid(error.to_string()))?
             }
             _ => return Err(unsupported(target)),

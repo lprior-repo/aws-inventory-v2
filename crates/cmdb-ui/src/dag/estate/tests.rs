@@ -471,10 +471,10 @@ fn given_a_fresh_and_an_old_resource_when_the_model_is_built_then_only_the_fresh
         ..Estate::default()
     };
     let model = EstateModel::build(&estate);
-    let fresh = model.index_of("AWS::S3::Bucket/fresh");
-    let old = model.index_of("AWS::S3::Bucket/old");
-    assert!(fresh.is_some_and(|node| model.recently_changed(node)));
-    assert!(old.is_some_and(|node| !model.recently_changed(node)));
+    let next_fresh = model.index_of("AWS::S3::Bucket/fresh");
+    let next_old = model.index_of("AWS::S3::Bucket/old");
+    assert!(next_fresh.is_some_and(|node| model.recently_changed(node)));
+    assert!(next_old.is_some_and(|node| !model.recently_changed(node)));
 }
 
 #[test]
@@ -512,10 +512,10 @@ fn estates_past_the_cap_draw_the_first_rows_and_count_the_rest() {
 
 fn tree_layout(count: usize) -> EstateLayout {
     let keys: Vec<String> = (0..count).map(|n| format!("node-{n}")).collect();
-    let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let keys_iter: Vec<&str> = keys.iter().map(String::as_str).collect();
     let services = vec![0; count];
     let edges: Vec<(usize, usize)> = (1..count).map(|n| (n, (n - 1) / 3)).collect();
-    EstateLayout::compute(&keys, &services, &edges)
+    EstateLayout::compute(&keys_iter, &services, &edges)
 }
 
 #[test]
@@ -957,18 +957,19 @@ fn cached_sample_and_full_models_expire_markers_in_display_order() {
         for _ in 0..2 {
             let layout = active.layout().clone();
             let services = active.services().to_vec();
-            let fresh = active.index_of("AWS::S3::Bucket/fresh");
-            let isolated = active.index_of("AWS::S3::Bucket/isolated");
-            let unknown = active.index_of("AWS::S3::Bucket/unknown");
+            let next_fresh = active.index_of("AWS::S3::Bucket/fresh");
+            let next_isolated = active.index_of("AWS::S3::Bucket/isolated");
+            let next_unknown = active.index_of("AWS::S3::Bucket/unknown");
             active.refresh_recent(now);
             assert!(
-                fresh.is_some_and(|node| active.recently_changed(node) == (now == CHANGED + WEEK))
+                next_fresh
+                    .is_some_and(|node| active.recently_changed(node) == (now == CHANGED + WEEK))
             );
-            assert!(isolated.is_some_and(|node| !active.recently_changed(node)));
-            assert!(unknown.is_some_and(|node| !active.recently_changed(node)));
+            assert!(next_isolated.is_some_and(|node| !active.recently_changed(node)));
+            assert!(next_unknown.is_some_and(|node| !active.recently_changed(node)));
             assert_eq!(active.layout(), &layout);
             assert_eq!(active.services(), services);
-            assert_eq!(active.index_of("AWS::S3::Bucket/fresh"), fresh);
+            assert_eq!(active.index_of("AWS::S3::Bucket/fresh"), next_fresh);
             std::mem::swap(&mut active, &mut alternate);
         }
     }

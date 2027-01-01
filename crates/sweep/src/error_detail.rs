@@ -4,7 +4,7 @@ use inventory_engine::limiter::{ApiError, RetryKind};
 pub(crate) fn detail(error: &SweepError) -> String {
     let (reason, code) = classification(error);
     match code {
-        Some(code) => format!("scope-failure:v1:{reason}:{code}"),
+        Some(present_code) => format!("scope-failure:v1:{reason}:{present_code}"),
         None => format!("scope-failure:v1:{reason}"),
     }
 }
@@ -93,7 +93,9 @@ fn provider_code(message: &str, fallback: &'static str) -> (&'static str, Option
     PROVIDER_CODES
         .iter()
         .find(|(_, allowed)| code == *allowed)
-        .map_or((fallback, None), |&(reason, code)| (reason, Some(code)))
+        .map_or((fallback, None), |&(reason, present_code)| {
+            (reason, Some(present_code))
+        })
 }
 
 #[cfg(test)]

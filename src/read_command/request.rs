@@ -102,9 +102,9 @@ pub(super) fn page_request(
     page_rows: u16,
     page_bytes: usize,
 ) -> Result<PageRequest> {
-    let after = after.map(Cursor::parse).transpose()?;
+    let parsed_after = after.map(Cursor::parse).transpose()?;
     Ok(PageRequest {
-        after,
+        after: parsed_after,
         budget: page_budget(page_rows, page_bytes),
     })
 }

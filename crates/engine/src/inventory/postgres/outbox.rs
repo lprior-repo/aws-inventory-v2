@@ -241,8 +241,8 @@ pub(super) async fn ack(
     let affected = acknowledged(&row)?;
     if affected == 1 && ack.key.is_none() {
         put_metadata(&mut tx, "projection_rebuild", b"\x00").await?;
-        if let Some(identity) = identity {
-            put_metadata(&mut tx, "projection_identity", &identity.encode()?).await?;
+        if let Some(present_identity) = identity {
+            put_metadata(&mut tx, "projection_identity", &present_identity.encode()?).await?;
         }
     }
     tx.commit().await?;

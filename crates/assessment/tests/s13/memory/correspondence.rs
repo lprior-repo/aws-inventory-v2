@@ -524,18 +524,18 @@ async fn rejected_seed_batch_retries_duplicate_without_replacing_first_seed() ->
         return Err("expected only the duplicate seed in the successful retry".into());
     };
     for (work, expected) in [(first_work, &first), (retry_work, &duplicate)] {
-        let (registry, _) = super::super::postgres_support::registry(3, None)?;
-        let replay = memory_with_limits(&account, registry, 1, 4)?;
+        let (resolved_registry, _) = super::super::postgres_support::registry(3, None)?;
+        let replay = memory_with_limits(&account, resolved_registry, 1, 4)?;
         replay.create_sweep_manifest(&sweep, &account).await?;
         replay.seed_works(std::slice::from_ref(work)).await?;
-        let [lease]: [WorkLease; 1] = replay
+        let [next_lease]: [WorkLease; 1] = replay
             .claim_batch(&sweep, 1_000, LEASE_MS, 1)
             .await?
             .try_into()
             .map_err(|_| "each committed seed must replay as exactly one claim")?;
-        assert_eq!(lease.scope(), &expected.scope);
-        assert_eq!(lease.token(), expected.token);
-        assert_eq!(lease.bindings(), expected.bindings);
+        assert_eq!(next_lease.scope(), &expected.scope);
+        assert_eq!(next_lease.token(), expected.token);
+        assert_eq!(next_lease.bindings(), expected.bindings);
     }
     assert!(trace.seeds().iter().all(|seed| {
         seed.work()
@@ -918,7 +918,7 @@ async fn run_trace(end: End) -> TestResult {
         digest: queue.checkpoint_digest(),
     };
     let checkpoints = queue.into_scopes().collect::<Vec<_>>();
-    let mut queue = QueueState::restore_with_catalog(
+    let mut next_queue = QueueState::restore_with_catalog(
         sweep.as_str().as_bytes(),
         QUEUE_SCOPES,
         QUEUE_TOKENS,
@@ -927,16 +927,16 @@ async fn run_trace(end: End) -> TestResult {
         manifest,
         checkpoints.into_iter(),
     )?;
-    root.assert_lease(&queue, &kept)?;
-    child.assert_lease(&queue, &downstream)?;
-    assert_eq!(root.state(&queue)?.until_ms(), Some(6_001));
-    let successor = empty_page(&store, &mut queue, kept, &root).await?;
-    repeat_page(&store, &mut queue, successor, &root, &child).await?;
+    root.assert_lease(&next_queue, &kept)?;
+    child.assert_lease(&next_queue, &downstream)?;
+    assert_eq!(root.state(&next_queue)?.until_ms(), Some(6_001));
+    let successor = empty_page(&store, &mut next_queue, kept, &root).await?;
+    repeat_page(&store, &mut next_queue, successor, &root, &child).await?;
     assert_eq!(store.sweep_summary(&sweep).await?, summary(0, 1, 1));
     match end {
-        End::ExplicitPartial => settle_child(store, queue, downstream, &root, &child).await,
-        End::Complete => complete_child(store, &mut queue, downstream, &root, &child).await,
-        End::HistoryLimit => reject_child(store, &mut queue, downstream, &child).await,
+        End::ExplicitPartial => settle_child(store, next_queue, downstream, &root, &child).await,
+        End::Complete => complete_child(store, &mut next_queue, downstream, &root, &child).await,
+        End::HistoryLimit => reject_child(store, &mut next_queue, downstream, &child).await,
     }
 }
 
@@ -1043,9 +1043,9 @@ fn canonical_scope(scope: &ScopeKey) -> TestResult<Vec<u8>> {
         bytes.push(1);
         put_scope_text(&mut bytes, scope.branch().unwrap_or_default())?;
         match context {
-            Some(context) => {
+            Some(present_context) => {
                 bytes.push(1);
-                bytes.extend_from_slice(context.as_bytes());
+                bytes.extend_from_slice(present_context.as_bytes());
             }
             None => bytes.push(0),
         }
@@ -1113,13 +1113,16 @@ async fn first_page(
     assert_eq!(expected.held_until_ms, Some(6_001));
     assert!(!expected.repeated);
     assert_receipt(&expected, result, Some(1));
-    let kept = kept.ok_or("accepted page did not return its successor")?;
-    root.assert_lease(queue, &kept)?;
-    assert_eq!(kept.generation(), old.generation());
-    assert_eq!(kept.token(), Some(b"root-next".as_slice()));
+    let resolved_kept = kept.ok_or("accepted page did not return its successor")?;
+    root.assert_lease(queue, &resolved_kept)?;
+    assert_eq!(resolved_kept.generation(), old.generation());
+    assert_eq!(resolved_kept.token(), Some(b"root-next".as_slice()));
     assert_stale(store, queue, root, terminal(old, 1_101)).await?;
-    assert_eq!(store.sweep_summary(kept.sweep()).await?, summary(0, 0, 2));
-    Ok(kept)
+    assert_eq!(
+        store.sweep_summary(resolved_kept.sweep()).await?,
+        summary(0, 0, 2)
+    );
+    Ok(resolved_kept)
 }
 
 async fn empty_page(
@@ -1234,17 +1237,24 @@ async fn settle_child(
         ChangeStats::default()
     );
     assert_settled(&queue, child, Outcome::Partial, child.token, &[])?;
-    let mut queue = restore_partial_pair(queue, root, child)?;
+    let mut resolved_queue = restore_partial_pair(queue, root, child)?;
     assert_settled(
-        &queue,
+        &resolved_queue,
         root,
         Outcome::Partial,
         None,
         &[FIRST_DIGEST, SECOND_DIGEST],
     )?;
-    assert_settled(&queue, child, Outcome::Partial, child.token, &[])?;
-    assert_stale(&store, &mut queue, child, replay).await?;
-    assert_drained(&store, &mut queue, &sweep, [root, child], summary(0, 2, 0)).await?;
+    assert_settled(&resolved_queue, child, Outcome::Partial, child.token, &[])?;
+    assert_stale(&store, &mut resolved_queue, child, replay).await?;
+    assert_drained(
+        &store,
+        &mut resolved_queue,
+        &sweep,
+        [root, child],
+        summary(0, 2, 0),
+    )
+    .await?;
     let trace = store.freeze()?;
     assert_eq!(trace.summary(), summary(0, 2, 0));
     let WorkCommit::Finish(finish) = assert_prefix(&trace, root, child)? else {

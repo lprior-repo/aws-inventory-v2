@@ -87,10 +87,10 @@ impl RdsRates {
         {
             return Err(RdsPriceError::MissingInstanceType);
         }
-        let dimension_names_unique = dimensions.iter().enumerate().all(|(index, (key, _))| {
+        let dimension_names_unique = dimensions.iter().enumerate().all(|(index_iter, (key, _))| {
             dimensions
                 .iter()
-                .skip(index)
+                .skip(index_iter)
                 .skip(1)
                 .all(|(other_key, _)| key != other_key)
         });
@@ -195,9 +195,9 @@ impl RdsRates {
         let alternative_rate = alternative_resolved
             .rate()
             .as_rate()
-            .filter(|rate| {
-                rate.amount().currency() == Currency::USD
-                    && rate.unit() == Unit::Hours
+            .filter(|item_rate| {
+                item_rate.amount().currency() == Currency::USD
+                    && item_rate.unit() == Unit::Hours
                     && alternative_offer.product_family() == Some("Database Instance")
                     && alternative_exact_dimensions
             })

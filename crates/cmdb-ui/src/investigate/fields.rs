@@ -84,10 +84,10 @@ mod tests {
     fn field_ids_resolve_to_catalog_names_and_fall_back_without_a_catalog() {
         let names = FieldNames::from_names(["apiKeyVersion", "features", "burstLimit"]);
         assert!(names.is_some());
-        let Some(names) = names.map(Arc::new) else {
+        let Some(present_names) = names.map(Arc::new) else {
             return;
         };
-        let resolved = FieldLabels::Resolved(names);
+        let resolved = FieldLabels::Resolved(present_names);
         assert_eq!(label(&resolved, 1).as_deref(), Some("apiKeyVersion"));
         assert_eq!(label(&resolved, 2).as_deref(), Some("features"));
         assert_eq!(label(&resolved, 3).as_deref(), Some("burstLimit"));

@@ -253,7 +253,7 @@ fn inputs_of_the_operation_itself_are_route_evidence_and_another_operations_are_
         ([other.clone(), other], None),
     ] {
         let mut evidence = cases();
-        for (case, inputs) in evidence
+        for (case, current_inputs) in evidence
             .as_array_mut()
             .ok_or("expected cases")?
             .iter_mut()
@@ -262,7 +262,7 @@ fn inputs_of_the_operation_itself_are_route_evidence_and_another_operations_are_
         {
             case.as_object_mut()
                 .ok_or("expected case")?
-                .insert("operationInputs".into(), inputs);
+                .insert("operationInputs".into(), current_inputs);
         }
         let dir = fixture(rules(), evidence, json!({"ListProfiles":agent()}))?;
         let endpoints = verified_endpoints(dir.path())?;
@@ -349,18 +349,23 @@ fn only_accountless_non_required_cases_are_evidence_for_an_operation_route() -> 
                     .and_then(Value::as_object_mut)
                     .ok_or("missing case parameters")?;
                 params.insert("AccountIdEndpointMode".into(), json!(mode));
-                if let Some(account) = account {
-                    params.insert("AccountId".into(), json!(account));
+                if let Some(present_account) = account {
+                    params.insert("AccountId".into(), json!(present_account));
                 }
             }
             Ok(evidence)
         };
-    let route = |evidence: Value| -> Result<Option<DerivedEndpoint>, Box<dyn std::error::Error>> {
-        let dir = fixture(document.clone(), evidence, json!({"ListProfiles":agent()}))?;
-        let endpoints = verified_endpoints(dir.path())?;
-        let endpoint = endpoints.get("mixed").ok_or("missing service evidence")?;
-        Ok(endpoint.operation_endpoint("ListProfiles").cloned())
-    };
+    let route =
+        |next_evidence: Value| -> Result<Option<DerivedEndpoint>, Box<dyn std::error::Error>> {
+            let dir = fixture(
+                document.clone(),
+                next_evidence,
+                json!({"ListProfiles":agent()}),
+            )?;
+            let endpoints = verified_endpoints(dir.path())?;
+            let endpoint = endpoints.get("mixed").ok_or("missing service evidence")?;
+            Ok(endpoint.operation_endpoint("ListProfiles").cloned())
+        };
     assert_eq!(
         route(evidence("disabled", None)?)?,
         Some(resolved("research", "agent-signer", "us-east-1"))
@@ -416,12 +421,12 @@ fn operation_constants_route_a_service_whose_own_route_cannot_resolve() -> TestR
         endpoint.operation_endpoint("ListOrdinary"),
         Some(DerivedEndpoint::Resolved { .. })
     ));
-    let dir = fixture(
+    let next_dir = fixture(
         document,
         evidence,
         json!({"Unobserved":{"SubServiceType":{"value":"OTHER"}}}),
     )?;
-    assert!(!verified_endpoints(dir.path())?.contains_key("mixed"));
+    assert!(!verified_endpoints(next_dir.path())?.contains_key("mixed"));
     Ok(())
 }
 
@@ -450,8 +455,9 @@ fn express_rules() -> Value {
 fn express_case(region: &str, inputs: Value, extra: Value) -> Value {
     let mut params = json!({"Region":region,"UseFIPS":false,"UseDualStack":false,
         "Accelerate":false,"UseControl":true});
-    if let (Some(params), Some(extra)) = (params.as_object_mut(), extra.as_object()) {
-        params.extend(extra.clone());
+    if let (Some(present_params), Some(present_extra)) = (params.as_object_mut(), extra.as_object())
+    {
+        present_params.extend(present_extra.clone());
     }
     json!({"params":params,"operationInputs":inputs,
         "expect":{"endpoint":endpoint(true,region)}})
@@ -528,7 +534,7 @@ fn cases_for_other_operations_request_values_or_meaningful_flags_are_not_route_e
     let flagged = rules
         .get_mut("rules")
         .and_then(Value::as_array_mut)
-        .and_then(|rules| rules.first_mut())
+        .and_then(|item_rules| item_rules.first_mut())
         .ok_or("missing flagged rule")?;
     flagged
         .as_object_mut()
@@ -582,7 +588,9 @@ fn label_rules(account_host: &str) -> Value {
 
 fn account_case(region: &str, account: Option<&str>, flag: &str, expect: Value) -> Value {
     let params = match account {
-        Some(account) => json!({"Region":region,"UseFIPS":false,flag:true,"AccountId":account}),
+        Some(present_account) => {
+            json!({"Region":region,"UseFIPS":false,flag:true,"AccountId":present_account})
+        }
         None => json!({"Region":region,"UseFIPS":false,flag:true}),
     };
     json!({"params":params,"expect":expect})
@@ -607,15 +615,18 @@ fn label_route(
         "smithy.rules#staticContextParams".into(),
         json!({flag:{"value":true}}),
     );
-    if let Some(prefix) = prefix {
-        traits.insert("smithy.api#endpoint".into(), json!({"hostPrefix":prefix}));
+    if let Some(present_prefix) = prefix {
+        traits.insert(
+            "smithy.api#endpoint".into(),
+            json!({"hostPrefix":present_prefix}),
+        );
     }
-    let traits = Value::Object(traits);
+    let object_traits = Value::Object(traits);
     let mut shapes = Map::new();
     shapes.insert(
         "example#ListJobs".into(),
         json!({"type":"operation",
-        "input":{"target":"example#ListJobsRequest"},"traits":traits}),
+        "input":{"target":"example#ListJobsRequest"},"traits":object_traits}),
     );
     shapes.insert(
         "example#ListJobsRequest".into(),

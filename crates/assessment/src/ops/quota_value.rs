@@ -112,8 +112,11 @@ impl QuotaQuantity {
         if digits == 0 || (saw_point && scale == 0) {
             return Err(QuotaInputError::InvalidQuantity);
         }
-        let scale = u8::try_from(scale).map_err(|_| QuotaInputError::InvalidQuantity)?;
-        Ok(Self { coefficient, scale })
+        let converted_scale = u8::try_from(scale).map_err(|_| QuotaInputError::InvalidQuantity)?;
+        Ok(Self {
+            coefficient,
+            scale: converted_scale,
+        })
     }
 
     #[cfg(inventory_verus)]

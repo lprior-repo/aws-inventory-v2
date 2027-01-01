@@ -21,8 +21,11 @@ pub(super) fn cases(profile: Profile) -> Vec<Case> {
                 });
             }
         }
-        for &edges in edges {
-            cases.push(Case::GraphEdges { edges, id_bytes });
+        for &current_edges in edges {
+            cases.push(Case::GraphEdges {
+                edges: current_edges,
+                id_bytes,
+            });
         }
     }
     #[cfg(feature = "desktop")]
@@ -47,19 +50,19 @@ fn hierarchy_cases(profile: Profile) -> Vec<Case> {
         accounts: 1,
         regions: 1,
     }];
-    for &nodes in nodes {
-        for &accounts in accounts {
-            for &regions in regions {
-                let groups = u32::from(accounts)
-                    .saturating_mul(u32::from(regions))
+    for &current_nodes in nodes {
+        for &current_accounts in accounts {
+            for &current_regions in regions {
+                let groups = u32::from(current_accounts)
+                    .saturating_mul(u32::from(current_regions))
                     .saturating_mul(3);
-                if nodes < groups {
+                if current_nodes < groups {
                     continue;
                 }
                 cases.push(Case::Hierarchy {
-                    nodes,
-                    accounts,
-                    regions,
+                    nodes: current_nodes,
+                    accounts: current_accounts,
+                    regions: current_regions,
                 });
             }
         }
@@ -153,7 +156,7 @@ fn node(id_bytes: u16, name_chars: u16, escaping: bool, seed: u64) -> SuiteResul
 
 fn node_oracle(row: &NodeRow) -> SuiteResult<String> {
     let name = row.name.as_ref().ok_or("node fixture name missing")?;
-    let name = name
+    let inner_name = name
         .replace('\\', "\\\\")
         .replace('\'', "\\'")
         .replace('\n', "\\n")
@@ -161,7 +164,7 @@ fn node_oracle(row: &NodeRow) -> SuiteResult<String> {
     let key = base16ct::lower::encode_string(row.key.digest().as_bytes());
     let hash = base16ct::lower::encode_string(&row.content_hash);
     Ok(format!(
-        "CYPHER key='{key}' account='123456789012' region='us-east-1' kind='AWS::S3::Bucket' id='{}' name='{name}' content_hash='{hash}' MERGE (n:Resource {{key:$key}}) SET n.account=$account,n.region=$region,n.kind=$kind,n.id=$id,n.name=$name,n.content_hash=$content_hash",
+        "CYPHER key='{key}' account='123456789012' region='us-east-1' kind='AWS::S3::Bucket' id='{}' name='{inner_name}' content_hash='{hash}' MERGE (n:Resource {{key:$key}}) SET n.account=$account,n.region=$region,n.kind=$kind,n.id=$id,n.name=$name,n.content_hash=$content_hash",
         row.key.id.as_str()
     ))
 }
@@ -204,9 +207,9 @@ fn edges(count: u16, id_bytes: u16, seed: u64) -> SuiteResult<Observation> {
         .try_fold(owner.id.as_str().len(), |bytes, row| {
             bytes
                 .checked_add(row.from.id.as_str().len())
-                .and_then(|bytes| bytes.checked_add(row.to.id.as_str().len()))
-                .and_then(|bytes| bytes.checked_add(row.relation.as_str().len()))
-                .and_then(|bytes| bytes.checked_add(row.provenance.as_str().len()))
+                .and_then(|item_bytes| item_bytes.checked_add(row.to.id.as_str().len()))
+                .and_then(|item_bytes| item_bytes.checked_add(row.relation.as_str().len()))
+                .and_then(|item_bytes| item_bytes.checked_add(row.provenance.as_str().len()))
                 .ok_or("graph input byte overflow")
         })?;
     measure(

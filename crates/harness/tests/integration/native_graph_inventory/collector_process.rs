@@ -73,11 +73,12 @@ pub(crate) async fn run(
             return Err(ChildFailure::Deadline { pid, reaped }.into());
         }
     };
-    let (stdout, stderr) = tokio::try_join!(tokio::fs::read(stdout), tokio::fs::read(stderr))?;
+    let (resolved_stdout, resolved_stderr) =
+        tokio::try_join!(tokio::fs::read(stdout), tokio::fs::read(stderr))?;
     Ok(Output {
         status,
-        stdout,
-        stderr,
+        stdout: resolved_stdout,
+        stderr: resolved_stderr,
     })
 }
 

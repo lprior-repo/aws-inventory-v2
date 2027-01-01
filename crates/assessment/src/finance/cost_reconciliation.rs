@@ -177,12 +177,12 @@ impl<'a> CurTotal<'a> {
             max_value_precision,
             ..
         } = precision_observation;
-        let amount = (coverage == SourceCoverage::Complete
+        let inner_amount = (coverage == SourceCoverage::Complete
             || coverage == SourceCoverage::Partial && !lines.is_empty())
         .then_some(amount);
         Ok(Self {
             scope,
-            amount,
+            amount: inner_amount,
             coverage,
             precision,
             precision_mismatch,

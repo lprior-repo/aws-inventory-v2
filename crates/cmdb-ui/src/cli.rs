@@ -46,7 +46,7 @@ pub fn with_lod(command: Command, lod: Option<&str>) -> Result<Command, String> 
             graph_limits: parse_lod_config(value)?,
             ..config
         })),
-        (command, _) => Ok(command),
+        (matched_command, _) => Ok(matched_command),
     }
 }
 
@@ -94,19 +94,21 @@ fn parse_arguments(
     if arguments.len() > 64 {
         return Err("at most 64 command-line arguments are accepted".to_owned());
     }
-    let mut arguments = arguments.iter();
+    let mut arguments_iter = arguments.iter();
     let mut snapshot = None;
     let mut catalog = None;
     for _ in 0..64 {
-        let Some(flag) = arguments.next() else { break };
+        let Some(flag) = arguments_iter.next() else {
+            break;
+        };
         let mut value = || {
-            arguments
+            arguments_iter
                 .next()
                 .ok_or_else(|| format!("missing value for {flag}"))
         };
         match flag.as_str() {
             "--hot" | "--stdin-loop" => {}
-            flag if flag.starts_with("--linux-backend=") => {}
+            matched_flag if matched_flag.starts_with("--linux-backend=") => {}
             "--database" => {
                 check_database_target(config)?;
                 config.database = Some(database_url(value()?)?);
@@ -144,11 +146,14 @@ fn parse_arguments(
         }
     }
     match (snapshot, catalog) {
-        (Some(input), Some(catalog)) => {
+        (Some(input), Some(present_catalog)) => {
             if config.database.is_some() {
                 return Err("specify only one inventory source".to_owned());
             }
-            config.portable = Some(PortableConfig { input, catalog });
+            config.portable = Some(PortableConfig {
+                input,
+                catalog: present_catalog,
+            });
         }
         (None, None) => {}
         _ => return Err("--snapshot and --catalog must be specified together".to_owned()),

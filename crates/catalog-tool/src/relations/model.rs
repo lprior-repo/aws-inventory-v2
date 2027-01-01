@@ -107,18 +107,18 @@ fn insert_additional<'a, 'b>(
 }
 
 pub(super) fn output(service: Service<'_>, operation: &str) -> Result<Target, Error> {
-    let operation = service
+    let inner_operation = service
         .operations()?
         .try_fold(None, |found, candidate| {
-            let candidate = candidate?;
-            Ok::<_, CatalogError>(if candidate.name()? == operation {
-                Some(candidate)
+            let resolved_candidate = candidate?;
+            Ok::<_, CatalogError>(if resolved_candidate.name()? == operation {
+                Some(resolved_candidate)
             } else {
                 found
             })
         })?
         .ok_or(Error::Invalid("callable operation absent from catalog"))?;
-    Ok(operation.output()?)
+    Ok(inner_operation.output()?)
 }
 
 fn insert<'a, 'b>(

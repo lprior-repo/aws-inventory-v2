@@ -68,14 +68,14 @@ fn reconstruct(
 ) -> Result<Vec<EdgeRow>, GraphError> {
     let (_, mut path) = (0..depth).try_fold(
         (index, buffer(usize::from(depth))?),
-        |(index, mut path), _| {
-            let step = steps.get(index).ok_or(GraphError::Response)?;
+        |(item_index, mut path), _| {
+            let step = steps.get(item_index).ok_or(GraphError::Response)?;
             match step.parent {
                 Some((parent, edge)) => {
                     path.push(edges.get(edge).ok_or(GraphError::Response)?.clone());
                     Ok((parent, path))
                 }
-                None => Ok::<_, GraphError>((index, path)),
+                None => Ok::<_, GraphError>((item_index, path)),
             }
         },
     )?;

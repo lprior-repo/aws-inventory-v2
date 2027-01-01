@@ -78,7 +78,7 @@ fn reviewed_class(
         .map_err(|error| invalid(&error.to_string()))?;
     let class = classes::classify(&facts, deny);
     let entry = reviewed.and_then(|policy| policy.operations().get(operation));
-    Ok(match entry.and_then(|entry| entry.class) {
+    Ok(match entry.and_then(|item_entry| item_entry.class) {
         Some(OverlayClass::Deny(reason)) => Class::Denied(reason),
         _ => class,
     })
@@ -206,7 +206,7 @@ fn entry(
         Class::Enumerate => {
             let result = scope.map_or_else(
                 || Err("endpoint: not resolved".to_owned()),
-                |scope| derive::enumerate(model, operation, scope, vocabulary, deny),
+                |item_scope| derive::enumerate(model, operation, item_scope, vocabulary, deny),
             );
             Ok(Some(enumerate(result)))
         }

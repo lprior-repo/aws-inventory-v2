@@ -778,9 +778,9 @@ fn container_finding_in_scope_with_reference(
         kind: Kind::parse(kind)?,
         id: ResourceId::parse(resource_id)?,
     };
-    let scope = format!("aws/{account}");
+    let next_scope = format!("aws/{account}");
     let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, scope.as_bytes())?,
+        EvidenceContext::known(Eligibility::Eligible, next_scope.as_bytes())?,
         CoverageClass::Fresh,
         ReasonCode::None,
         1_735_689_600_000,
@@ -900,15 +900,15 @@ fn container_price_index(
     publication: &str,
     rate_date: &str,
 ) -> Result<PriceIndex, Box<dyn Error>> {
-    let region = Region::parse(region)?;
+    let parsed_region = Region::parse(region)?;
     let dimension = "CONTAINER01.TERM01.rate";
     let source = serde_json::to_vec(&json!({
         "formatVersion":"v1.0",
         "publicationDate":publication,
         "products":{"CONTAINER01":{"sku":"CONTAINER01","attributes":{
             "servicecode":"AmazonECS",
-            "regionCode":region.as_str(),
-            "location":if region.as_str() == "us-west-2" {
+            "regionCode":parsed_region.as_str(),
+            "location":if parsed_region.as_str() == "us-west-2" {
                 "US West (Oregon)"
             } else {
                 "US East (N. Virginia)"
@@ -924,7 +924,7 @@ fn container_price_index(
             }}
         }}}}
     }))?;
-    Ok(ingest_offer_file(Partition::Aws, region, &source)?)
+    Ok(ingest_offer_file(Partition::Aws, parsed_region, &source)?)
 }
 
 fn priced_container<'index>(
@@ -963,8 +963,8 @@ fn priced_container<'index>(
         at: PriceInstant::parse("2025-01-01T00:00:00Z")?,
         tier: 0,
     };
-    let quantity = UsageQuantity::new(Unit::GBMonth, DecimalScaled::parse(quantity)?)?;
-    Ok(price_item_quantity(index, query, quantity)?)
+    let parsed_quantity = UsageQuantity::new(Unit::GBMonth, DecimalScaled::parse(quantity)?)?;
+    Ok(price_item_quantity(index, query, parsed_quantity)?)
 }
 
 fn assert_generated_memory_projection(
@@ -994,7 +994,7 @@ fn assert_generated_memory_projection(
     let source = b"cur://wcontainers02-generated-memory";
     let (finding, key) = container_finding_for_memory_observation(source, evidence)?;
     let view = container_view(&finding, &key, source)?;
-    let finding = view.findings().next().ok_or("generated finding missing")?;
+    let resolved_finding = view.findings().next().ok_or("generated finding missing")?;
     let expected = Classification::Priced {
         monthly_savings: expected_savings,
     };
@@ -1003,7 +1003,7 @@ fn assert_generated_memory_projection(
         "generated memory classification differed from (request - p95) * rate",
     )?;
     ensure(
-        finding.finding().rule_id() == CheckId::LowRequestedMemory.as_str().as_bytes(),
+        resolved_finding.finding().rule_id() == CheckId::LowRequestedMemory.as_str().as_bytes(),
         "memory projection used the wrong policy ID",
     )?;
 
@@ -1031,7 +1031,7 @@ fn assert_generated_memory_projection(
     let price = priced_container(&index, &quantity)?;
     let mut buffer = String::from("prefix:");
     let result = assess_and_project_recommendation(
-        finding,
+        resolved_finding,
         CheckId::LowRequestedMemory,
         evidence,
         price,
@@ -1056,7 +1056,7 @@ fn assert_generated_memory_projection(
         "consumer amount differed from independently calculated savings",
     )?;
     ensure(
-        recommendation.finding_id() == finding.stable_id(),
+        recommendation.finding_id() == resolved_finding.stable_id(),
         "consumer recommendation changed its finding identity",
     )?;
     ensure(
@@ -1090,7 +1090,7 @@ fn assert_generated_reservation_withheld(
         "ecs-task-wcontainers02",
     )?;
     let view = container_view(&finding, &key, source)?;
-    let finding = view
+    let next_finding = view
         .findings()
         .next()
         .ok_or("generated reservation finding missing")?;
@@ -1104,12 +1104,13 @@ fn assert_generated_reservation_withheld(
         "generated reservation classification differed from units * rate",
     )?;
     ensure(
-        finding.finding().rule_id() == CheckId::UnscheduledReservedCapacity.as_str().as_bytes(),
+        next_finding.finding().rule_id()
+            == CheckId::UnscheduledReservedCapacity.as_str().as_bytes(),
         "reservation projection used the wrong policy ID",
     )?;
     let mut buffer = String::from("reservation-prefix");
     let result = assess_and_project_recommendation(
-        finding,
+        next_finding,
         CheckId::UnscheduledReservedCapacity,
         evidence,
         price,

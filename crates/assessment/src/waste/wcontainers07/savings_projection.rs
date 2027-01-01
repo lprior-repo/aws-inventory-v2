@@ -148,9 +148,9 @@ fn same_finding_subject(left: FindingView<'_>, right: FindingView<'_>) -> bool {
         right_finding.selected_context().scope(),
     ) {
         (
-            crate::evidence::fact::ResourceScope::Known(left),
-            crate::evidence::fact::ResourceScope::Known(right),
-        ) => left == right,
+            crate::evidence::fact::ResourceScope::Known(known_left),
+            crate::evidence::fact::ResourceScope::Known(known_right),
+        ) => known_left == known_right,
         (
             crate::evidence::fact::ResourceScope::Unknown,
             crate::evidence::fact::ResourceScope::Unknown,
@@ -171,7 +171,9 @@ pub enum SavingsBatchProjectionError {
 impl From<InventorySavingsProjectionError> for SavingsBatchProjectionError {
     fn from(error: InventorySavingsProjectionError) -> Self {
         match error {
-            InventorySavingsProjectionError::Projection(error) => Self::Projection(error),
+            InventorySavingsProjectionError::Projection(projection_error) => {
+                Self::Projection(projection_error)
+            }
             InventorySavingsProjectionError::Inventory(_)
             | InventorySavingsProjectionError::ResourceMismatch => Self::Inventory(error),
         }

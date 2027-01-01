@@ -87,11 +87,11 @@ impl Snapshot {
         let (rows, has_more) = fetch_page(&mut self.tx, filter, &request).await?;
         let keys = rows.iter().map(row_key).collect::<Result<Vec<_>, _>>()?;
         let lengths = record_lengths(self, &keys, &queries::KeyColumns::from_keys(&keys)).await?;
-        let (rows, truncated) = decode_rows(rows, &lengths)?;
-        let tags_truncated = rows.iter().any(|row| row.tags_truncated);
+        let (resolved_rows, truncated) = decode_rows(rows, &lengths)?;
+        let tags_truncated = resolved_rows.iter().any(|row| row.tags_truncated);
         Ok(ResourceRowSlice {
-            next: next_row_cursor(&rows, has_more || truncated),
-            rows,
+            next: next_row_cursor(&resolved_rows, has_more || truncated),
+            rows: resolved_rows,
             truncated: truncated || tags_truncated,
         })
     }
@@ -104,10 +104,10 @@ impl Snapshot {
         validate_page_limit(request.limit)?;
         let total_matching = count_node_edges(&mut self.tx, node).await?;
         let edges = fetch_node_edges(&mut self.tx, node, &request).await?;
-        let (edges, has_more) = limited(edges, request.limit);
+        let (inner_edges, has_more) = limited(edges, request.limit);
         Ok(EdgePage {
-            next: next_edge_cursor(&edges, has_more),
-            edges,
+            next: next_edge_cursor(&inner_edges, has_more),
+            edges: inner_edges,
             total_matching,
         })
     }

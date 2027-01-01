@@ -721,10 +721,10 @@ pub(super) fn admit_stream_row<'a>(
     if !stream_row_count_admitted(state.row_count) {
         return Err(StreamRowError::RowLimit);
     }
-    let Some(row_bytes) = row_bytes else {
+    let Some(present_row_bytes) = row_bytes else {
         return Err(StreamRowError::FrameLimit);
     };
-    let Some(frame_bytes) = next_frame_bytes(state.frame_bytes, row_bytes) else {
+    let Some(frame_bytes) = next_frame_bytes(state.frame_bytes, present_row_bytes) else {
         return Err(StreamRowError::FrameLimit);
     };
     Ok(AdmittedStreamRow {

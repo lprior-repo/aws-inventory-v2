@@ -51,7 +51,7 @@ fn maximum_value(
 ) -> Result<Option<Value>, RuntimeCatalogCompileError> {
     descriptor
         .and_then(|value| value.max_page_size)
-        .map(|value| u32::try_from(value).map(|value| Value::Int(i64::from(value))))
+        .map(|value| u32::try_from(value).map(|item_value_2| Value::Int(i64::from(item_value_2))))
         .transpose()
         .map_err(|_| RuntimeCatalogCompileError::path("page max_page_size"))
 }
@@ -165,17 +165,17 @@ fn page_size_value(
     inputs: &PageInputs<'_, '_>,
     descriptor: Option<&Descriptor<'_>>,
 ) -> Result<Option<Value>, RuntimeCatalogCompileError> {
-    let Some(descriptor) = descriptor else {
+    let Some(present_descriptor) = descriptor else {
         return missing_page_size(inputs.overlay.page_size);
     };
-    let Some(path) = descriptor.page_size else {
+    let Some(path) = present_descriptor.page_size else {
         return missing_page_size(inputs.overlay.page_size);
     };
     let Some(value) = inputs.overlay.page_size.or_else(|| {
         if overlay_claims(inputs.overlay, path) {
             return None;
         }
-        descriptor
+        present_descriptor
             .max_page_size
             .and_then(|max| i64::try_from(max).ok())
     }) else {
@@ -183,7 +183,7 @@ fn page_size_value(
     };
     let member = model_path::terminal_member(inputs.service, inputs.operation.input()?, path)?;
     let kind = model_path::kind(inputs.service, member.1.target)?;
-    let max = validated_max(value, kind, descriptor)?;
+    let max = validated_max(value, kind, present_descriptor)?;
     let literal = if matches!(kind, "string" | "enum") {
         crate::overlay::FixedValue::String(value.to_string())
     } else {
@@ -260,8 +260,9 @@ fn exceeds_modeled(
     descriptor: &Descriptor<'_>,
 ) -> Result<bool, RuntimeCatalogCompileError> {
     let modeled = descriptor.max_page_size.map(u32::try_from).transpose();
-    let modeled = modeled.map_err(|_| RuntimeCatalogCompileError::path("page exceeds_modeled"))?;
-    Ok(modeled.is_some_and(|limit| max > limit))
+    let resolved_modeled =
+        modeled.map_err(|_| RuntimeCatalogCompileError::path("page exceeds_modeled"))?;
+    Ok(resolved_modeled.is_some_and(|limit| max > limit))
 }
 
 fn truncated_value(
@@ -275,17 +276,17 @@ fn truncated_value(
         Some(Paginator::LastListItem { truncated, .. }) => Some(truncated),
         _ => None,
     };
-    path.map(|path| {
+    path.map(|item_path| {
         let (_, member) =
-            model_path::terminal_member(service, operation.output()?, &path.to_string())?;
+            model_path::terminal_member(service, operation.output()?, &item_path.to_string())?;
         if model_path::kind(service, member.target)? != "boolean"
             || !matches!(member.wire()?.binding()?, HttpBinding::Document)
         {
             return Err(RuntimeCatalogCompileError::Path {
-                path: path.to_string(),
+                path: item_path.to_string(),
             });
         }
-        encode::path(services, &path.to_string())
+        encode::path(services, &item_path.to_string())
     })
     .transpose()
 }

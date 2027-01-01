@@ -169,7 +169,7 @@ fn matches_predicate(
     match (path_value(record, path)?, expected) {
         (None | Some(ValueRef::Null), _) => Ok(false),
         (Some(_), None) => Ok(true),
-        (Some(ValueRef::Text(actual)), Some(expected)) => Ok(actual == expected),
+        (Some(ValueRef::Text(actual)), Some(present_expected)) => Ok(actual == present_expected),
         _ => Err(SweepError::Operation(
             "identity discriminant is not modeled text",
         )),
@@ -294,12 +294,12 @@ fn request_url_text<'a>(
     request: Option<&'a Record>,
     path: Option<&[inventory_core::record::FieldId]>,
 ) -> Result<Option<Cow<'a, str>>, SweepError> {
-    path.map(|path| {
+    path.map(|item_path| {
         required_text(
             request.ok_or(SweepError::Operation(
                 "queue ARN identity requires actual request URL",
             ))?,
-            path,
+            item_path,
         )
     })
     .transpose()
@@ -325,13 +325,13 @@ fn map_identity<'a>(
     let text = map_text(row, path, key)?;
     if matches!(resource_kind, ArnResourceKind::SnsSubscription) {
         let owner = map_text(row, path, SUBSCRIPTION_OWNER_KEY)?;
-        let trusted = trusted.ok_or(SweepError::Operation(
+        let inner_trusted = trusted.ok_or(SweepError::Operation(
             "map ARN identity requires trusted request scope",
         ))?;
-        validate_owned_arn(&text, resource_kind, &owner, Some(trusted))?;
+        validate_owned_arn(&text, resource_kind, &owner, Some(inner_trusted))?;
         return Ok(text);
     }
-    let request_url = request_url_text(request, request_url.as_deref())?;
-    validate_map(&text, resource_kind, trusted, request_url.as_deref())?;
+    let request_url_ref = request_url_text(request, request_url.as_deref())?;
+    validate_map(&text, resource_kind, trusted, request_url_ref.as_deref())?;
     Ok(text)
 }

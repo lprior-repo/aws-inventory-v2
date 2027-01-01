@@ -26,7 +26,7 @@ fn snapshot_record(
         return Err(missing());
     };
     let identity = match emission.identity() {
-        IdentityPlan::Arn(path) => path,
+        IdentityPlan::Arn(arn_path) => arn_path,
         IdentityPlan::Key(paths) => paths.first().ok_or_else(missing)?,
         _ => return Err(missing()),
     };
@@ -48,27 +48,31 @@ fn snapshot_record(
     let Target::Shape(output) = plan.operation().output()? else {
         return Err(missing());
     };
-    let service = plan.service();
-    let list = service
+    let next_service = plan.service();
+    let list = next_service
         .shape(output)?
         .ok_or_else(missing)?
         .members()?
-        .find_map(|member| member.ok().filter(|member| member.id == *items))
+        .find_map(|member| member.ok().filter(|item_member| item_member.id == *items))
         .ok_or_else(missing)?;
-    let Target::Shape(list) = list.target else {
+    let Target::Shape(shape_list) = list.target else {
         return Err(missing());
     };
-    let Some(Target::Shape(item)) = service.shape(list)?.ok_or_else(missing)?.element()? else {
+    let Some(Target::Shape(item)) = next_service
+        .shape(shape_list)?
+        .ok_or_else(missing)?
+        .element()?
+    else {
         return Err(missing());
     };
-    let shape = service.shape(item)?.ok_or_else(missing)?;
+    let shape = next_service.shape(item)?.ok_or_else(missing)?;
     let member = |name| {
         shape
             .members()?
             .find_map(|member| {
                 member
                     .ok()
-                    .filter(|member| member.name().ok() == Some(name))
+                    .filter(|item_member| item_member.name().ok() == Some(name))
             })
             .map(|member| Key::Field(member.id))
             .ok_or_else(missing)
@@ -83,13 +87,13 @@ fn snapshot_record(
             RecordValue::Time(Time::new(seconds, 0)?),
         );
     }
-    if let Some(snapshot_type) = snapshot_type {
+    if let Some(present_snapshot_type) = snapshot_type {
         members.insert(
             member("SnapshotType")?,
-            RecordValue::Text(snapshot_type.to_owned()),
+            RecordValue::Text(present_snapshot_type.to_owned()),
         );
     }
-    if let Some(protection) = protection {
+    if let Some(present_protection) = protection {
         members.insert(
             Key::Field(*tags_field),
             RecordValue::List(vec![RecordValue::Map(
@@ -98,7 +102,10 @@ fn snapshot_record(
                         Key::Field(*key),
                         RecordValue::Text("inventory:waste-protection".to_owned()),
                     ),
-                    (Key::Field(*value), RecordValue::Text(protection.to_owned())),
+                    (
+                        Key::Field(*value),
+                        RecordValue::Text(present_protection.to_owned()),
+                    ),
                 ]
                 .into(),
             )]),
@@ -124,7 +131,7 @@ fn image_record(runtime: &RuntimeCatalog<'_>, id: &str, snapshot: &str) -> TestR
             .find_map(|member| {
                 member
                     .ok()
-                    .filter(|member| member.name().ok() == Some(name))
+                    .filter(|item_member| item_member.name().ok() == Some(name))
             })
             .ok_or_else(missing)
     };
@@ -340,44 +347,48 @@ async fn waste_scenario(url: &str, pool: &PgPool) -> TestResult {
 
     let csv = fixture.out("waste-csv");
     published(&fixture.database("csv", &csv, &["--account", A])?)?;
-    let csv = fs::read_to_string(csv.join("waste.csv"))?;
+    let resolved_csv = fs::read_to_string(csv.join("waste.csv"))?;
     check!(
-        csv.contains(&format!("{CHECK},{A},{EAST},{KIND},{manual},Finding,")),
+        resolved_csv.contains(&format!("{CHECK},{A},{EAST},{KIND},{manual},Finding,")),
         "CSV missing exact finding"
     );
     check!(
-        csv.contains(&format!("{CHECK},{A},{EAST},{KIND},{automated},NoFinding,")),
+        resolved_csv.contains(&format!("{CHECK},{A},{EAST},{KIND},{automated},NoFinding,")),
         "CSV missing assessed negative"
     );
     check!(
-        csv.contains("ec2.oversized_memory,,,,,NotAssessed,"),
+        resolved_csv.contains("ec2.oversized_memory,,,,,NotAssessed,"),
         "CSV missing unavailable check"
     );
 
     let pdf = fixture.out("waste.pdf");
     published(&fixture.database("pdf", &pdf, &["--account", A])?)?;
-    let pdf = pdf_text(&pdf)?;
+    let resolved_pdf = pdf_text(&pdf)?;
     check!(
-        pdf.contains("old-manual") && pdf.contains("guest memory") && pdf.contains("NotAssessed"),
-        "PDF missing finding or unavailable reason: {pdf}"
+        resolved_pdf.contains("old-manual")
+            && resolved_pdf.contains("guest memory")
+            && resolved_pdf.contains("NotAssessed"),
+        "PDF missing finding or unavailable reason: {resolved_pdf}"
     );
 
     observe(pool, A, &[("ec2", "DescribeImages")], "complete").await?;
     let complete = fixture.out("complete.json");
     published(&fixture.database("json", &complete, &["--account", A])?)?;
-    let client = json_report(&complete)?;
-    let rows = client["waste"]
+    let resolved_client = json_report(&complete)?;
+    let next_rows = resolved_client["waste"]
         .as_array()
         .ok_or_else(|| anyhow::anyhow!("missing waste outcomes"))?;
     check!(
-        rows.iter()
+        next_rows
+            .iter()
             .any(|row| row["check_id"] == "backup.unreferenced_ebs_snapshot"
                 && row["resource"]["id"] == EBS_ID
                 && row["disposition"] == "Finding"),
         "complete same-region EBS scope should allow an unpriced finding"
     );
     check!(
-        rows.iter()
+        next_rows
+            .iter()
             .any(|row| row["check_id"] == "backup.unreferenced_ebs_snapshot"
                 && row["resource"]["id"] == REFERENCED
                 && row["disposition"] == "NoFinding"),
@@ -387,15 +398,15 @@ async fn waste_scenario(url: &str, pool: &PgPool) -> TestResult {
     observe(pool, A, &[("rds", "DescribeDBSnapshots")], "partial").await?;
     let stale = fixture.out("stale.json");
     published(&fixture.database("json", &stale, &["--account", A])?)?;
-    let client = json_report(&stale)?;
-    let rows = client["waste"]
+    let resolved_client = json_report(&stale)?;
+    let next_rows = resolved_client["waste"]
         .as_array()
         .ok_or_else(|| anyhow::anyhow!("missing waste outcomes"))?;
     check!(
-        rows.iter().any(|row| row["check_id"] == CHECK
+        next_rows.iter().any(|row| row["check_id"] == CHECK
             && row["resource"]["id"] == manual
             && row["disposition"] == "NotAssessed"),
-        "a retained row with a failed latest scope must be unassessed: {rows:?}"
+        "a retained row with a failed latest scope must be unassessed: {next_rows:?}"
     );
     check!(
         !fs::read_to_string(&stale)?.contains("\"coverage\":\"fresh\",\"reason\":\"none\""),
@@ -434,15 +445,15 @@ async fn capacity_scenario(url: &str, pool: &PgPool) -> TestResult {
         .ok_or_else(|| anyhow::anyhow!("clock before fixture epoch"))?;
     let arn = |index: u32| format!("arn:aws:rds:{EAST}:{A}:snapshot:manual-{index:04}");
     for index in 0..1_025 {
-        let arn = arn(index);
+        let inner_arn = arn(index);
         store(
             pool,
             KIND,
             A,
-            &arn,
+            &inner_arn,
             &snapshot_record(
                 &runtime,
-                &arn,
+                &inner_arn,
                 Some("manual"),
                 Some("unprotected"),
                 Some(old),

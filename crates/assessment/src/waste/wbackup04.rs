@@ -537,7 +537,7 @@ pub fn classify_for_publication(
             WarmTierEvidence::Standard { .. },
             Classification::NotAssessed(NotAssessedReason::MissingRate),
         ) => Classification::NotAssessed(NotAssessedReason::PriceOfferUnavailable),
-        (_, _, classification) => classification,
+        (_, _, matched_classification) => matched_classification,
     }
 }
 

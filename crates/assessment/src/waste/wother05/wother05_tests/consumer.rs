@@ -66,11 +66,11 @@ fn scoped_envelope(
     scope.extend_from_slice(b"aws/");
     scope.extend_from_slice(account.as_bytes());
     let (coverage, reason, basis) = match micros {
-        Some(micros) => (
+        Some(present_micros) => (
             CoverageClass::Fresh,
             ReasonCode::None,
             AmountBasis::Gross {
-                usd_micros: u64::try_from(micros)?,
+                usd_micros: u64::try_from(present_micros)?,
             },
         ),
         None => (

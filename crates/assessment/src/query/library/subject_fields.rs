@@ -97,9 +97,9 @@ pub fn subject_registration(
                 .iter()
                 .map(|path| column(path, ScalarType::Text))
                 .collect::<Result<Vec<_>, _>>()?;
-            let [association, instance, interface] = paths;
+            let [next_association, next_instance, next_interface] = paths;
             (
-                SubjectFieldPath::eip_association(association, instance, interface),
+                SubjectFieldPath::eip_association(next_association, next_instance, next_interface),
                 columns,
             )
         }

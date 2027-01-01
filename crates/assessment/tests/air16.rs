@@ -1091,7 +1091,7 @@ fn appendix_pages_follow_the_body_and_count_against_the_page_limit() -> Result<(
     );
     let mut wide = ReportAppendix::default();
     wide.push_section("Source", vec!["x".repeat(12 * 1024 + 1)]);
-    let refused = render_pdf_with_appendix(
+    let next_refused = render_pdf_with_appendix(
         &view,
         &report,
         &actions,
@@ -1100,8 +1100,8 @@ fn appendix_pages_follow_the_body_and_count_against_the_page_limit() -> Result<(
         &wide,
     );
     assert!(
-        matches!(refused, Err(PdfError::FieldTooLong { .. })),
-        "{refused:?}"
+        matches!(next_refused, Err(PdfError::FieldTooLong { .. })),
+        "{next_refused:?}"
     );
     Ok(())
 }

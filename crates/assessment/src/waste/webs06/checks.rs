@@ -392,7 +392,7 @@ verified_classification_items! {
         #[cfg(inventory_verus)]
         reveal(spec_core_oversized);
         let used_gib = match used {
-            Some(used) => used,
+            Some(present_used) => present_used,
             None => {
                 #[cfg(inventory_verus)]
                 assert(spec_core_oversized(provisioned, used, allocation, supported_target, complete, rate, threshold, unprotected)
@@ -401,7 +401,7 @@ verified_classification_items! {
             },
         };
         let allocation_gib = match allocation {
-            Some(allocation) => allocation,
+            Some(present_allocation) => present_allocation,
             None => return CoreClassification::NotAssessed(CoreReason::MissingUsageObservation),
         };
         if !complete {
@@ -411,7 +411,7 @@ verified_classification_items! {
             return CoreClassification::NotAssessed(CoreReason::ObservationIncomplete);
         }
         let target_rate = match rate {
-            Some(rate) => rate,
+            Some(present_rate) => present_rate,
             None => {
                 #[cfg(inventory_verus)]
                 assert(spec_core_oversized(provisioned, used, allocation, supported_target, complete, rate, threshold, unprotected)
@@ -859,8 +859,10 @@ fn resolve_gib_month_rate_scaled(
                 return None;
             }
         }
-        let Some(rate_code) = rate_code else { continue };
-        if selected.replace((offer, rate_code)).is_some() {
+        let Some(present_rate_code) = rate_code else {
+            continue;
+        };
+        if selected.replace((offer, present_rate_code)).is_some() {
             return None;
         }
     }
@@ -2004,10 +2006,10 @@ mod tests {
                 classify(CheckId::LegacyMagneticRateGap, vol, rates(), THRESHOLD),
                 Classification::NotEligible
             );
-            let mut vol = gp3_vol(1000, Some(100));
-            vol.protection = protection;
+            let mut next_vol = gp3_vol(1000, Some(100));
+            next_vol.protection = protection;
             assert_eq!(
-                classify(CheckId::OversizedFilesystem, vol, rates(), THRESHOLD),
+                classify(CheckId::OversizedFilesystem, next_vol, rates(), THRESHOLD),
                 Classification::NotEligible
             );
         }

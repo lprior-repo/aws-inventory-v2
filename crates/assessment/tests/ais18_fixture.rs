@@ -60,7 +60,7 @@ pub(crate) fn committed_snapshot_with_catalog_sweep(
         .verify(SectionKind::Records, &source_file)?
         .bytes
         .to_vec();
-    let authority = source_directory
+    let next_authority = source_directory
         .verify(SectionKind::Authority, &source_file)?
         .bytes
         .to_vec();
@@ -81,7 +81,7 @@ pub(crate) fn committed_snapshot_with_catalog_sweep(
             empty_record_list()?,
             empty_record_list()?,
             edge_bytes,
-            authority,
+            next_authority,
             records,
         ],
         &[1, sweep_count, 0, 0, 0, authority_count, record_count],
@@ -150,10 +150,10 @@ fn catalog_ec2_service_sweep_bytes(
         completion,
         sweep_id: ResourceId::parse("miss2")?,
     })?;
-    let coverage_count = u32::try_from(coverage_count)?;
+    let converted_coverage_count = u32::try_from(coverage_count)?;
     Ok((
         SweepSnapshot::new(identity, coverage)?.to_bytes()?,
-        coverage_count,
+        converted_coverage_count,
     ))
 }
 
@@ -302,14 +302,14 @@ fn observations_with_runtime(
     endpoints
         .iter()
         .map(|endpoint| {
-            if let Some(runtime) = runtime {
+            if let Some(present_runtime) = runtime {
                 let reference = Reference::new(
                     ACCOUNT,
                     REGION,
                     KIND,
                     RelationTargetMode::SelectedFields,
                     &[LAMBDA_RUNTIME_FIELD],
-                    runtime,
+                    present_runtime,
                     &[KIND],
                 )?;
                 Ok(reference_records::observation_for_endpoint(
@@ -571,7 +571,7 @@ pub(crate) fn committed_miss_tracker_snapshot_with_authority(
         .verify(SectionKind::Records, &source_file)?
         .bytes
         .to_vec();
-    let authority = source_directory
+    let next_authority = source_directory
         .verify(SectionKind::Authority, &source_file)?
         .bytes
         .to_vec();
@@ -594,7 +594,7 @@ pub(crate) fn committed_miss_tracker_snapshot_with_authority(
         empty_record_list()?,
         empty_record_list()?,
         edge_bytes,
-        authority,
+        next_authority,
         records,
     ];
     let counts = [
@@ -700,7 +700,7 @@ fn committed_snapshot_with_sweep(
         .verify(SectionKind::Records, &source_file)?
         .bytes
         .to_vec();
-    let authority = source_directory
+    let next_authority = source_directory
         .verify(SectionKind::Authority, &source_file)?
         .bytes
         .to_vec();
@@ -724,7 +724,7 @@ fn committed_snapshot_with_sweep(
         empty_record_list()?,
         empty_record_list()?,
         edge_bytes,
-        authority,
+        next_authority,
         records,
     ];
     let operation_count = u32::try_from(LAMBDA_FUNCTION_OPERATIONS.len())?;
@@ -763,7 +763,7 @@ fn committed_snapshot_with_references_and_state(
         .verify(SectionKind::Records, &source_file)?
         .bytes
         .to_vec();
-    let authority = source_directory
+    let next_authority = source_directory
         .verify(SectionKind::Authority, &source_file)?
         .bytes
         .to_vec();
@@ -779,7 +779,7 @@ fn committed_snapshot_with_references_and_state(
         empty_record_list()?,
         empty_record_list()?,
         edge_bytes,
-        authority,
+        next_authority,
         records,
     ];
     let authority_count = u32::try_from(
@@ -811,13 +811,13 @@ fn set_authority_generation(authority: &mut AuthoritySnapshot<'_>, generation: u
 }
 
 fn retire_resource(authority: &mut AuthoritySnapshot<'_>, resource: Option<u32>) -> TestResult {
-    let Some(resource) = resource else {
+    let Some(present_resource) = resource else {
         return Ok(());
     };
     let row = authority
         .retirement_members
         .iter_mut()
-        .find(|row| row.resource == resource)
+        .find(|row| row.resource == present_resource)
         .ok_or("retired resource is outside the census")?;
     row.evidence.observed_sweep = "seen";
     row.evidence.completed_sweeps = vec!["miss1", "miss2"];

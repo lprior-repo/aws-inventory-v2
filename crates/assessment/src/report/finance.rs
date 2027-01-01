@@ -468,21 +468,22 @@ fn exact_compute_total(
     unresolved: impl Iterator<Item = i128>,
 ) -> Result<FinanceComputeTotal, FinanceAttributionReportError> {
     let observed_lines = checked_report_count(matched_lines, unresolved_lines)?;
-    let matched = if matched_lines == 0 {
+    let inner_matched = if matched_lines == 0 {
         0
     } else {
         exact_signed_sum(matched).ok_or_else(amount_overflow)?
     };
-    let unresolved = if unresolved_lines == 0 {
+    let inner_unresolved = if unresolved_lines == 0 {
         0
     } else {
         exact_signed_sum(unresolved).ok_or_else(amount_overflow)?
     };
     // Each partition must fit on its own, even when their net is representable.
     let observed = match (matched_lines, unresolved_lines) {
-        (0, _) => unresolved,
-        (_, 0) => matched,
-        _ => exact_signed_sum([matched, unresolved].into_iter()).ok_or_else(amount_overflow)?,
+        (0, _) => inner_unresolved,
+        (_, 0) => inner_matched,
+        _ => exact_signed_sum([inner_matched, inner_unresolved].into_iter())
+            .ok_or_else(amount_overflow)?,
     };
     Ok(FinanceComputeTotal {
         currency,
@@ -491,8 +492,8 @@ fn exact_compute_total(
         matched_lines,
         unresolved_lines,
         observed,
-        matched,
-        unresolved,
+        matched: inner_matched,
+        unresolved: inner_unresolved,
     })
 }
 
@@ -829,11 +830,11 @@ mod compute_source_tests {
         eur.currency = *b"EUR";
         let keys = [key((i128::MIN, true)), eur, key((-1, true)), key((1, true))];
         let totals = compute_currency_totals(&keys, false)?;
-        let [eur, usd] = totals.as_slice() else {
+        let [next_eur, usd] = totals.as_slice() else {
             return Err(super::inconsistent_source());
         };
         assert_eq!(
-            (eur.currency, eur.matched, eur.state),
+            (next_eur.currency, next_eur.matched, next_eur.state),
             (*b"EUR", 1, AttributionCoverageState::Partial)
         );
         assert_eq!(*usd, total);
@@ -931,7 +932,7 @@ mod compute_source_tests {
         let source = spend
             .totals()
             .first()
-            .and_then(|total| total.sources().first())
+            .and_then(|item_total| item_total.sources().first())
             .ok_or("missing source")?;
         assert_eq!(Some(file.checksum), source.source_checksum());
 
@@ -941,16 +942,16 @@ mod compute_source_tests {
             row(1, "AmazonEC2", "-17014118346046923173168730371.5884105728"),
             second_key,
         ];
-        let spend = aggregate_reconciled_gpu_sagemaker(
+        let next_spend = aggregate_reconciled_gpu_sagemaker(
             "compute-currency",
             &overflow_rows,
             &catalog,
             &graph,
             &index,
         )?;
-        assert_eq!(spend.totals().len(), 2);
+        assert_eq!(next_spend.totals().len(), 2);
         assert_eq!(
-            FinanceAttributionReport::from_compute_spend(&spend),
+            FinanceAttributionReport::from_compute_spend(&next_spend),
             Err(amount_overflow())
         );
         Ok(())

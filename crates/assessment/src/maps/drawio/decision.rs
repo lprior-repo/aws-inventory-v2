@@ -296,8 +296,11 @@ pub(super) fn directed_endpoints<'a>(
     target: Option<[&'a str; 4]>,
 ) -> Option<DirectedEndpoints<'a>> {
     match (source, target) {
-        (Some(source), Some(target)) => Some(directed_endpoints_from_targets(source, target)),
-        (Some(source), None) => Some(directed_endpoints_from_source(source, None)),
+        (Some(present_source), Some(present_target)) => Some(directed_endpoints_from_targets(
+            present_source,
+            present_target,
+        )),
+        (Some(present_source), None) => Some(directed_endpoints_from_source(present_source, None)),
         (None, _) => None,
     }
 }

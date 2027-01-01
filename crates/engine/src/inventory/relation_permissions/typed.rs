@@ -146,12 +146,12 @@ fn nested_value_matches(
         ValueRef::List(values) => {
             let mut found = false;
             for member in values.iter()? {
-                let member = member?;
-                match member {
+                let resolved_member = member?;
+                match resolved_member {
                     ValueRef::Null => {}
                     ValueRef::Map(_) => {
                         found |= nested_value_matches(
-                            member,
+                            resolved_member,
                             path,
                             index,
                             expected,
@@ -222,11 +222,11 @@ pub(super) fn source_matches(
     rule.components
         .iter()
         .zip(reference.target.components())
-        .try_fold(true, |matches, (rule, term)| {
+        .try_fold(true, |matches, (item_rule, term)| {
             if !matches {
                 return Ok(false);
             }
-            if rule.source == RelationSource::Parent
+            if item_rule.source == RelationSource::Parent
                 && !lease.scope().parent().is_some_and(|parent| {
                     parent.account == *reference.target.account()
                         && parent.region == *reference.target.region()
@@ -237,9 +237,9 @@ pub(super) fn source_matches(
                 return Ok(false);
             }
             Ok(source_value(
-                rule.source,
-                rule.source_path_mode,
-                &rule.source_path,
+                item_rule.source,
+                item_rule.source_path_mode,
+                &item_rule.source_path,
                 lease,
                 source,
             )?
@@ -282,20 +282,20 @@ pub(super) fn rule_reference(
                 lease,
                 source,
             )?
-            .map(|value| {
+            .map(|item_value| {
                 Ok(ReferenceComponent {
                     mode: term.target_mode,
                     path: term.target_path.clone(),
-                    value: ResourceId::parse(&value)?,
+                    value: ResourceId::parse(&item_value)?,
                 })
             })
             .transpose()
         })
         .collect::<Result<Option<Vec<_>>, StoreError>>()?;
-    let Some(components) = components else {
+    let Some(present_components) = components else {
         return Ok(None);
     };
-    let target = ReferenceTarget::typed(
+    let next_target = ReferenceTarget::typed(
         edge.to.account.clone(),
         edge.to.region.clone(),
         edge.to.kind.clone(),
@@ -303,17 +303,17 @@ pub(super) fn rule_reference(
         ResourceId::parse(value)?,
         rule.target_mode,
     )?
-    .with_components(components)?;
-    let target = if rule.target_kinds.len() > 1 {
-        target.with_candidate_kinds(rule.target_kinds.to_vec())?
+    .with_components(present_components)?;
+    let inner_target = if rule.target_kinds.len() > 1 {
+        next_target.with_candidate_kinds(rule.target_kinds.to_vec())?
     } else {
-        target
+        next_target
     };
     let reference = UnresolvedReference {
         from: edge.from.clone(),
         relation: edge.relation.clone(),
         source: edge.source,
-        target,
+        target: inner_target,
     };
     if matches_reference(rule, &reference) && source_matches(rule, lease, source, &reference)? {
         Ok(Some(reference))

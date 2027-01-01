@@ -24,10 +24,10 @@ fn template_with_resource(
 ) -> String {
     let mut declaration = serde_json::Map::new();
     declaration.insert("Type".to_owned(), Value::String(resource_type.to_owned()));
-    if let Some(physical_id) = physical_id {
+    if let Some(present_physical_id) = physical_id {
         declaration.insert(
             "PhysicalResourceId".to_owned(),
-            Value::String(physical_id.to_owned()),
+            Value::String(present_physical_id.to_owned()),
         );
     }
     let mut resources = serde_json::Map::new();
@@ -189,9 +189,9 @@ fn parse_template_enforces_logical_id_and_resource_type_length_boundaries() {
         Ok(1)
     );
     maximum_logical_id.push('a');
-    let template = template_with_resource(&maximum_logical_id, "AWS::S3::Bucket", None);
+    let next_template = template_with_resource(&maximum_logical_id, "AWS::S3::Bucket", None);
     assert_eq!(
-        parse_template(template.as_bytes()),
+        parse_template(next_template.as_bytes()),
         Err(TemplateError::InvalidLogicalId)
     );
 
@@ -200,15 +200,15 @@ fn parse_template_enforces_logical_id_and_resource_type_length_boundaries() {
         maximum_namespace.push('A');
     }
     let maximum_type = format!("{maximum_namespace}::A");
-    let template = template_with_resource("Bucket", &maximum_type, None);
+    let next_template = template_with_resource("Bucket", &maximum_type, None);
     assert_eq!(
-        parse_template(template.as_bytes()).map(|items| items.len()),
+        parse_template(next_template.as_bytes()).map(|items| items.len()),
         Ok(1)
     );
     let overlong_type = format!("{maximum_namespace}::AA");
-    let template = template_with_resource("Bucket", &overlong_type, None);
+    let next_template = template_with_resource("Bucket", &overlong_type, None);
     assert_eq!(
-        parse_template(template.as_bytes()),
+        parse_template(next_template.as_bytes()),
         Err(TemplateError::InvalidResourceType)
     );
 }
@@ -225,9 +225,10 @@ fn parse_template_enforces_physical_id_length_boundaries() {
         Ok(1)
     );
     maximum_physical_id.push('x');
-    let template = template_with_resource("Bucket", "AWS::S3::Bucket", Some(&maximum_physical_id));
+    let next_template =
+        template_with_resource("Bucket", "AWS::S3::Bucket", Some(&maximum_physical_id));
     assert_eq!(
-        parse_template(template.as_bytes()),
+        parse_template(next_template.as_bytes()),
         Err(TemplateError::InvalidPhysicalId)
     );
 }

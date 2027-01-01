@@ -460,8 +460,8 @@ fn public_missing_observation_rate_and_dimension_counterexample_fail_closed()
         let wrong_dimension = fixture.assess(&wrong_dimension_request)?;
         assert_ineligible(&fixture, &wrong_dimension)?;
 
-        let recovered = fixture.assess(&valid_request)?;
-        ensure_eq!(recovered, valid);
+        let resolved_recovered = fixture.assess(&valid_request)?;
+        ensure_eq!(resolved_recovered, valid);
     }
     Ok(())
 }

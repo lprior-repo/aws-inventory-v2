@@ -214,12 +214,12 @@ fn fixed_schema_and_preflight_keep_known_and_unknown_values_distinct() -> Result
     assert_eq!(unknown.id(), "i-0unknown");
     assert_eq!((unknown.eligibility(), unknown.observed()), (None, false));
     assert_eq!((unknown.owner(), unknown.lifecycle_status()), (None, None));
-    let unknown_coverage = batch
+    let next_unknown_coverage = batch
         .coverage_rows()
         .find(|row| row.section_id() == "unknown")
         .ok_or("missing unknown coverage row")?;
-    assert_eq!(unknown_coverage.unknown_resources(), 1);
-    assert_eq!(unknown_coverage.eligible_resources(), None);
+    assert_eq!(next_unknown_coverage.unknown_resources(), 1);
+    assert_eq!(next_unknown_coverage.eligible_resources(), None);
     assert_eq!(
         CURRENT_PARQUET_SCHEMA
             .schema(SchemaFamily::Resource)
@@ -446,7 +446,7 @@ fn finding_amount_statistics_preserve_known_zero_and_absent() -> Result<(), Box<
             )?,
         )?);
     }
-    let findings: Vec<_> = findings.iter().collect();
+    let findings_iter: Vec<_> = findings.iter().collect();
     let coverage = [
         ResourceCoverageEvidence::new(&zero_key, Eligibility::Eligible, true, source),
         ResourceCoverageEvidence::new(&absent_key, Eligibility::Eligible, true, source),
@@ -459,7 +459,7 @@ fn finding_amount_statistics_preserve_known_zero_and_absent() -> Result<(), Box<
     builder.add_section(SectionInput {
         id: "amounts",
         status: SectionStatus::Partial,
-        findings: &findings,
+        findings: &findings_iter,
         eligible_resources: ResourceDenominator::Known {
             eligible: 2,
             observed: 2,

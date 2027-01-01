@@ -60,11 +60,12 @@ pub(crate) async fn collect_regional<T>(
 ) -> Result<T, String> {
     validate_regional_upstreams(upstreams, home)?;
     tokio::fs::create_dir_all(work).await.map_err(text)?;
-    let work = tokio::fs::canonicalize(work).await.map_err(text)?;
+    let resolved_work = tokio::fs::canonicalize(work).await.map_err(text)?;
     let admission = SharedAdmission::new();
-    let (fronts, credentials) = start_regional_fronts(upstreams, spec, &work, admission).await?;
+    let (fronts, credentials) =
+        start_regional_fronts(upstreams, spec, &resolved_work, admission).await?;
     let route_path =
-        match write_regional_routes(upstreams, home, &fronts, &credentials, &work).await {
+        match write_regional_routes(upstreams, home, &fronts, &credentials, &resolved_work).await {
             Ok(path) => path,
             Err(error) => return Err(cleanup_error(error, fronts).await),
         };
@@ -148,13 +149,13 @@ async fn write_regional_routes(
                 .iter()
                 .zip(fronts.iter())
                 .zip(credentials.iter())
-                .map(|((upstream, front), credentials)| {
+                .map(|((upstream, front), item_credentials)| {
                     format!(
                         "{}\t{}\t{}\t{}\n",
                         upstream.region,
                         front.endpoint(),
                         front.ca_bundle().display(),
-                        credentials.display(),
+                        item_credentials.display(),
                     )
                 }),
         )
@@ -233,7 +234,7 @@ impl Front {
         let proxy = Proxy::start(config).await.map_err(text)?;
         let observer = proxy.snapshot_handle();
         let cancel = CancellationToken::new();
-        let listener = tokio::spawn(transport::serve::<transport::Kernel>(
+        let inner_listener = tokio::spawn(transport::serve::<transport::Kernel>(
             listener,
             acceptor,
             proxy.address(),
@@ -244,7 +245,7 @@ impl Front {
             endpoint,
             ca: work.join("proxy-ca.pem"),
             cancel,
-            listener: Some(listener),
+            listener: Some(inner_listener),
             spec,
             observer,
         })
@@ -291,8 +292,8 @@ impl Front {
             outcome
         };
         let (finished, samples) = tokio::join!(collect, record_all(observers, cancel.clone()));
-        let samples = samples?;
-        tokio::fs::write(log.with_extension("proxy.tsv"), render(&samples))
+        let resolved_samples = samples?;
+        tokio::fs::write(log.with_extension("proxy.tsv"), render(&resolved_samples))
             .await
             .map_err(text)?;
         let quota = fronts
@@ -302,7 +303,7 @@ impl Front {
         if fronts.iter().any(|front| front.spec.rps != quota) {
             return Err("regional proxy quotas disagree".into());
         }
-        Ok((finished?, series::measurements(&samples, quota)?))
+        Ok((finished?, series::measurements(&resolved_samples, quota)?))
     }
     pub(crate) async fn sweep(
         &self,
@@ -330,11 +331,14 @@ impl Front {
             outcome
         };
         let (finished, samples) = tokio::join!(collect, record(proxy, cancel.clone()));
-        let samples = samples?;
-        tokio::fs::write(log.with_extension("proxy.tsv"), render(&samples))
+        let resolved_samples = samples?;
+        tokio::fs::write(log.with_extension("proxy.tsv"), render(&resolved_samples))
             .await
             .map_err(text)?;
-        Ok((finished?, series::measurements(&samples, self.spec.rps)?))
+        Ok((
+            finished?,
+            series::measurements(&resolved_samples, self.spec.rps)?,
+        ))
     }
     pub(crate) async fn shutdown(mut self) -> Result<transport::Report, String> {
         self.cancel.cancel();
@@ -350,15 +354,15 @@ impl Front {
             .await
             .map_err(text);
         let report = proxy?;
-        let mut listener = listener?;
-        listener.connection_failures = listener
+        let mut resolved_listener = listener?;
+        resolved_listener.connection_failures = resolved_listener
             .connection_failures
             .checked_add(report.failed)
             .ok_or("connection failure counter overflow")?;
         if report.aborted != 0 || report.panicked != 0 {
             return Err(format!("proxy drain failed: {report:?}"));
         }
-        Ok(listener)
+        Ok(resolved_listener)
     }
 }
 impl Drop for Front {
@@ -381,11 +385,11 @@ async fn record_all(
     let (_, responses, throttles) = capture_all(&observers, started)?;
     let ticks = stream::unfold(
         (tokio::time::interval(Duration::from_millis(100)), cancel),
-        |(mut interval, cancel)| async move {
+        |(mut interval, item_cancel)| async move {
             tokio::select! {
                 biased;
-                () = cancel.cancelled() => None,
-                _ = interval.tick() => Some(((), (interval, cancel))),
+                () = item_cancel.cancelled() => None,
+                _ = interval.tick() => Some(((), (interval, item_cancel))),
             }
         },
     );

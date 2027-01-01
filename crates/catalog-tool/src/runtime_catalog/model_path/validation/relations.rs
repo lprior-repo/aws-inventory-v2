@@ -122,7 +122,7 @@ fn with_side(
                 reason: relation_reason(side, reason),
             }
         }
-        error => error,
+        matched_error => matched_error,
     })
 }
 
@@ -170,7 +170,7 @@ fn guard_reason(reason: &'static str) -> &'static str {
 
 fn value_path_str(path: &ReviewedValuePath) -> &str {
     match path {
-        ReviewedValuePath::Fields(path) => path.as_str(),
+        ReviewedValuePath::Fields(fields_path) => fields_path.as_str(),
         ReviewedValuePath::RootText => "",
     }
 }

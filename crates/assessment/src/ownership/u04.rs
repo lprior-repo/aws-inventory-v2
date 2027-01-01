@@ -29,7 +29,7 @@ pub fn resolve_repository_ownership<'a>(
     author: Option<&'a str>,
 ) -> RepositoryOwnership<'a> {
     let group = grouping.group_for(resource);
-    let evidence = group.map_or(&[][..], |group| group.provenance_for(resource));
+    let evidence = group.map_or(&[][..], |inner_group| inner_group.provenance_for(resource));
     let mapping = evidence.iter().find(|item| match item {
         ApplicationProvenance::ApprovedTagMapping {
             mapping_id,
@@ -63,9 +63,9 @@ pub fn resolve_repository_ownership<'a>(
     let admitted = decision::assignment_admitted(class);
     let provenance = if admitted { mapping.or(stack) } else { None };
     match (group, provenance) {
-        (Some(group), Some(provenance)) => RepositoryOwnership::Assigned {
-            application_id: group.application_id().as_str(),
-            provenance,
+        (Some(present_group), Some(present_provenance)) => RepositoryOwnership::Assigned {
+            application_id: present_group.application_id().as_str(),
+            provenance: present_provenance,
             lower_tag: tag_application,
         },
         _ => RepositoryOwnership::Unknown {

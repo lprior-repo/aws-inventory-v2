@@ -47,12 +47,16 @@ impl Report {
         let service = model::service(models, file)?;
         let counts = self.services.entry(service.to_owned()).or_default();
         model.operations(service).try_for_each(|facts| {
-            let facts = facts?;
-            let class = classify(&facts, deny);
-            self.totals.record(&facts, class)?;
-            counts.record(&facts, class)?;
-            self.matched
-                .extend(deny.0.iter().filter(|e| e.matches(&facts)).map(|e| e.line));
+            let resolved_facts = facts?;
+            let class = classify(&resolved_facts, deny);
+            self.totals.record(&resolved_facts, class)?;
+            counts.record(&resolved_facts, class)?;
+            self.matched.extend(
+                deny.0
+                    .iter()
+                    .filter(|e| e.matches(&resolved_facts))
+                    .map(|e| e.line),
+            );
             Ok(())
         })
     }

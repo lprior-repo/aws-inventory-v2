@@ -351,13 +351,13 @@ impl PriceDate {
         }
         let number =
             |s: &str| parse_digits(s.as_bytes(), 0, s.len()).map_err(|_| PriceError::InvalidDate);
-        let year = number(year)?;
-        let month = number(month)?;
-        let day = number(day)?;
+        let resolved_year = number(year)?;
+        let resolved_month = number(month)?;
+        let resolved_day = number(day)?;
         Self::new(
-            u16::try_from(year).map_err(|_| PriceError::InvalidDate)?,
-            u8::try_from(month).map_err(|_| PriceError::InvalidDate)?,
-            u8::try_from(day).map_err(|_| PriceError::InvalidDate)?,
+            u16::try_from(resolved_year).map_err(|_| PriceError::InvalidDate)?,
+            u8::try_from(resolved_month).map_err(|_| PriceError::InvalidDate)?,
+            u8::try_from(resolved_day).map_err(|_| PriceError::InvalidDate)?,
         )
     }
 }

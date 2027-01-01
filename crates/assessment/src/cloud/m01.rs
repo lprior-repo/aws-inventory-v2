@@ -331,8 +331,8 @@ impl CloudResourceKey {
         kind: &str,
         id: &str,
     ) -> Result<Self, CloudKeyError> {
-        let provider = decide_provider(provider)?;
-        let key = match provider {
+        let resolved_provider = decide_provider(provider)?;
+        let key = match resolved_provider {
             CloudProvider::Aws => {
                 if !decision::aws_partition_region_valid(partition.as_str(), location) {
                     return Err(CloudKeyError::Location);
@@ -342,7 +342,7 @@ impl CloudResourceKey {
             CloudProvider::Azure => azure_key(scope, location, kind, id),
             CloudProvider::Gcp => gcp_key(scope, location, kind, id),
         };
-        admit_typed_key(provider, key)
+        admit_typed_key(resolved_provider, key)
     }
     #[must_use]
     pub fn from_legacy_aws(key: ResourceKey) -> Self {
@@ -495,9 +495,9 @@ fn admit_typed_key(
     expected: CloudProvider,
     key: Result<CloudResourceKey, CloudKeyError>,
 ) -> Result<CloudResourceKey, CloudKeyError> {
-    let key = key?;
-    decision::admit_provider_pair(expected, key.provider())?;
-    Ok(key)
+    let resolved_key = key?;
+    decision::admit_provider_pair(expected, resolved_key.provider())?;
+    Ok(resolved_key)
 }
 
 fn aws_key_in_partition(
@@ -521,13 +521,13 @@ fn aws_key_in_partition(
     }
     let account = AccountId::parse(scope).map_err(|_| CloudKeyError::Scope)?;
     let region = Region::parse(location).map_err(|_| CloudKeyError::Location)?;
-    let kind = Kind::parse(kind).map_err(|_| CloudKeyError::Kind)?;
-    let id = ResourceId::parse(id).map_err(|_| CloudKeyError::Id)?;
+    let parsed_kind = Kind::parse(kind).map_err(|_| CloudKeyError::Kind)?;
+    let parsed_id = ResourceId::parse(id).map_err(|_| CloudKeyError::Id)?;
     let key = ResourceKey {
         account,
         region,
-        kind,
-        id,
+        kind: parsed_kind,
+        id: parsed_id,
     };
     if location == "global" {
         Ok(CloudResourceKey::aws_partitioned(partition, key))

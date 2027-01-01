@@ -44,11 +44,11 @@ impl SnapshotCheckpoint {
         let bytes = crate::try_vec_exact(bound, SnapshotCheckpointCodecError::Allocation)?;
         let mut encoder = Encoder::new(bytes);
         encode_fields(self, &mut encoder)?;
-        let bytes = encoder.into_writer();
-        if bytes.len() > MAX_SNAPSHOT_CHECKPOINT_BYTES {
+        let next_bytes = encoder.into_writer();
+        if next_bytes.len() > MAX_SNAPSHOT_CHECKPOINT_BYTES {
             return Err(SnapshotCheckpointCodecError::Bytes);
         }
-        Ok(bytes)
+        Ok(next_bytes)
     }
 
     pub fn decode(
@@ -208,12 +208,12 @@ fn encode_request_tokens(
     encoder: &mut Encoder<Vec<u8>>,
     tokens: Option<RequestTokenPlans>,
 ) -> Result<(), SnapshotCheckpointCodecError> {
-    let Some(tokens) = tokens else {
+    let Some(present_tokens) = tokens else {
         encoder.null()?;
         return Ok(());
     };
-    encoder.array(array_len(tokens.len)?)?;
-    for token in tokens.entries.iter().flatten() {
+    encoder.array(array_len(present_tokens.len)?)?;
+    for token in present_tokens.entries.iter().flatten() {
         encoder.array(3)?.array(array_len(token.path_len)?)?;
         for field in token.path.iter().flatten() {
             encoder.u32(field.value())?;
@@ -286,11 +286,11 @@ fn decode_scope(decoder: &mut Decoder<'_>) -> Result<ScopeKey, SnapshotCheckpoin
     let context = decode_optional_digest(decoder)?;
     let mut scope =
         ScopeKey::new(account, region, service, operation, parent).map_err(|_| invalid())?;
-    if let Some(branch) = branch {
-        scope = scope.with_branch(branch).map_err(|_| invalid())?;
+    if let Some(present_branch) = branch {
+        scope = scope.with_branch(present_branch).map_err(|_| invalid())?;
     }
-    if let Some(context) = context {
-        scope = scope.with_context(ContentHash::from_bytes(context));
+    if let Some(present_context) = context {
+        scope = scope.with_context(ContentHash::from_bytes(present_context));
     }
     Ok(scope)
 }

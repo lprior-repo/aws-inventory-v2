@@ -86,12 +86,12 @@ impl ControlStore {
     async fn recover(&self, tx: &mut Transaction<'_, Postgres>) -> Result<()> {
         let row = sqlx::query("SELECT id,attempt,cancellation_requested FROM inventory.fleet_control_jobs WHERE service=$1 AND state=1 FOR UPDATE")
             .bind(self.name.as_str()).fetch_optional(&mut **tx).await?;
-        let Some(row) = row else {
+        let Some(present_row) = row else {
             return Ok(());
         };
-        let id: String = row.try_get("id")?;
-        let attempt: i16 = row.try_get("attempt")?;
-        let cancelled: bool = row.try_get("cancellation_requested")?;
+        let id: String = present_row.try_get("id")?;
+        let attempt: i16 = present_row.try_get("attempt")?;
+        let cancelled: bool = present_row.try_get("cancellation_requested")?;
         let decision = classify_recovery(cancelled, attempt, self.options.spec().max_attempts);
         let (kind, code) = recovery_receipt(&decision);
         let state = match decision {

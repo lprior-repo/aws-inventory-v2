@@ -80,7 +80,7 @@ async fn persist_scoped(
         *row = resource_projection::project(plan, row)?;
     }
     let home = RegionId::parse(region)?;
-    let account = AccountId::parse(account)?;
+    let parsed_account = AccountId::parse(account)?;
     let request = Record::encode(&Value::Map(BTreeMap::new()))?;
     let observations = rows
         .iter()
@@ -88,7 +88,7 @@ async fn persist_scoped(
             observation(
                 catalog,
                 record::IdentityContext {
-                    account: &account,
+                    account: &parsed_account,
                     region: &home,
                 },
                 plan,
@@ -102,7 +102,7 @@ async fn persist_scoped(
     let unresolved = references(catalog, plan, &home, &rows, &observations, &request, None)?;
     let sweep = SweepId::new(format!("facet-{at}"))?;
     let scope = ScopeKey::new(
-        account,
+        parsed_account,
         Region::Regional(home),
         ServiceId::parse("workspaces-web")?,
         OperationId::parse(operation)?,

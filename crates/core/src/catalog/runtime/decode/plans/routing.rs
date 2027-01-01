@@ -286,11 +286,11 @@ mod tests {
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
     fn object<const N: usize>(entries: [(u32, Value); N]) -> Result<Value, RecordError> {
-        let entries = entries
+        let inner_entries = entries
             .into_iter()
             .map(|(id, value)| Ok((Key::Field(FieldId::new(id)?), value)))
             .collect::<Result<BTreeMap<_, _>, RecordError>>()?;
-        Ok(Value::Map(entries))
+        Ok(Value::Map(inner_entries))
     }
     fn route(value: Value) -> Result<Record, RecordError> {
         Record::encode(&object([(15, value)])?)
@@ -355,17 +355,17 @@ mod tests {
             (2, Value::Text("unexpected".to_owned())),
         ])?)?;
         assert!(read(record.root()).is_err());
-        let record = route(object([
+        let next_record = route(object([
             (1, Value::Int(1)),
             (2, Value::Text(String::new())),
         ])?)?;
-        assert!(read(record.root()).is_err());
+        assert!(read(next_record.root()).is_err());
         for suffix in [
             ".evil.example",
             "timestream.{region}.amazonaws.com",
             ".timestream.{region}.amazonaws.com.evil.example",
         ] {
-            let record = route(object([
+            let next_record = route(object([
                 (1, Value::Int(2)),
                 (2, Value::Text("DescribeEndpoints".to_owned())),
                 (3, Value::List(vec![Value::Int(1)])),
@@ -373,9 +373,9 @@ mod tests {
                 (5, Value::List(vec![Value::Int(3)])),
                 (6, Value::Text(suffix.to_owned())),
             ])?)?;
-            assert!(read(record.root()).is_err(), "{suffix}");
+            assert!(read(next_record.root()).is_err(), "{suffix}");
         }
-        let record = route(object([
+        let next_record = route(object([
             (1, Value::Int(2)),
             (2, Value::Text("DescribeEndpoints".to_owned())),
             (3, Value::List(vec![Value::Int(1)])),
@@ -387,7 +387,7 @@ mod tests {
             ),
         ])?)?;
         assert!(matches!(
-            read(record.root())?,
+            read(next_record.root())?,
             RequestRouting::Discovered { .. }
         ));
         Ok(())
@@ -417,8 +417,8 @@ mod tests {
                 .map(|index| variant(&format!("branch{index}"), vec![]))
                 .collect::<Result<Vec<_>, _>>()?,
         ] {
-            let record = Record::encode(&object([(16, Value::List(values))])?)?;
-            assert!(branches(record.root()).is_err());
+            let resolved_record = Record::encode(&object([(16, Value::List(values))])?)?;
+            assert!(branches(resolved_record.root()).is_err());
         }
         Ok(())
     }

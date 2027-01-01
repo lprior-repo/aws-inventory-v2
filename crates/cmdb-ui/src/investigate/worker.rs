@@ -76,11 +76,11 @@ impl InvestigationReader {
         let Some(sender) = self.request.as_ref() else {
             return;
         };
-        sender.send_replace(request.map(|request| Request {
-            generation: request.generation,
-            database_url: request.database_url,
-            portable: request.portable,
-            node: request.node,
+        sender.send_replace(request.map(|item_request| Request {
+            generation: item_request.generation,
+            database_url: item_request.database_url,
+            portable: item_request.portable,
+            node: item_request.node,
         }));
     }
 
@@ -146,11 +146,11 @@ impl FieldLoad {
 
 impl Session {
     fn new(url: String, database: Database) -> Self {
-        let database = Arc::new(database);
-        let fields = FieldLoad::start(&database);
+        let inner_database = Arc::new(database);
+        let fields = FieldLoad::start(&inner_database);
         Self {
             url,
-            database,
+            database: inner_database,
             fields,
         }
     }
@@ -251,7 +251,7 @@ fn run(
                     };
                     let stored = open.resources.iter().find(|stored| stored.key == key).cloned();
                     match stored {
-                        Some(stored) => match InvestigationRecord::from_stored(stored, open.fields) {
+                        Some(present_stored) => match InvestigationRecord::from_stored(present_stored, open.fields) {
                             Ok(record) => publish(&events, &signal, ReaderEvent::Loaded {
                                 generation: request.generation,
                                 record,
@@ -281,7 +281,7 @@ fn run(
 
                 if session
                     .as_ref()
-                    .is_none_or(|session| session.url != database_url)
+                    .is_none_or(|item_session| item_session.url != database_url)
                 {
                     session = None;
                     let opened = tokio::select! {
@@ -292,7 +292,7 @@ fn run(
                         }
                     };
                     match opened {
-                        Ok(opened) => session = Some(Session::new(database_url.clone(), opened)),
+                        Ok(resolved_opened) => session = Some(Session::new(database_url.clone(), resolved_opened)),
                         Err(error) => {
                             publish(
                                 &events,
@@ -307,20 +307,20 @@ fn run(
                     }
                 }
 
-                let Some(session) = session.as_mut() else {
+                let Some(present_session) = session.as_mut() else {
                     break 'request;
                 };
-                if matches!(session.fields, FieldLoad::Retry) {
-                    session.fields = FieldLoad::start(&session.database);
+                if matches!(present_session.fields, FieldLoad::Retry) {
+                    present_session.fields = FieldLoad::start(&present_session.database);
                 }
                 let result = tokio::select! {
-                    result = session.database.detail(&node) => result,
+                    result = present_session.database.detail(&node) => result,
                     changed = receiver.changed() => {
                         if changed.is_err() { break 'run; }
                         continue 'request;
                     }
                 };
-                let fields = match &mut session.fields {
+                let fields = match &mut present_session.fields {
                     FieldLoad::Ready(fields) => fields.clone(),
                     FieldLoad::Retry => FieldLabels::Unavailable(Arc::from("catalog load pending")),
                     FieldLoad::Pending(task) => {
@@ -335,11 +335,11 @@ fn run(
                         };
                         match loaded {
                             Ok(fields) => {
-                                session.fields = FieldLoad::Ready(fields.clone());
+                                present_session.fields = FieldLoad::Ready(fields.clone());
                                 fields
                             }
                             Err(fields) => {
-                                session.fields = FieldLoad::Retry;
+                                present_session.fields = FieldLoad::Retry;
                                 fields
                             }
                         }

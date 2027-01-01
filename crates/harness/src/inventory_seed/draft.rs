@@ -88,14 +88,14 @@ pub fn generate(runtime: &RuntimeCatalog<'_>, service_name: &str) -> Result<Stri
                 append(&mut text, &mut earlier, service, &candidate, &identifiers)?;
             }
             Some(DraftOperation::Disabled {
-                operation,
+                operation: inner_operation,
                 kind,
                 reason,
             }) => {
                 considered = true;
                 write_step(
                     &mut text,
-                    disabled_table(operation, kind.as_deref())?,
+                    disabled_table(inner_operation, kind.as_deref())?,
                     Some(reason),
                 )?;
             }
@@ -146,7 +146,7 @@ fn validate_output(path: &Path) -> Result<(), SeedError> {
     };
     if metadata
         .as_ref()
-        .is_some_and(|metadata| metadata.is_symlink())
+        .is_some_and(|item_metadata| item_metadata.is_symlink())
         && !path.exists()
     {
         return Err(SeedError::Invalid(
@@ -182,8 +182,8 @@ fn rejects_shared_seed_inode(destination: &Path, seeds: &Path) -> Result<(), See
         let identity = (metadata.dev(), metadata.ino());
         let mut scanned = 0_usize;
         for entry in std::fs::read_dir(seeds)? {
-            let entry = entry?;
-            let other = std::fs::metadata(entry.path())?;
+            let resolved_entry = entry?;
+            let other = std::fs::metadata(resolved_entry.path())?;
             if (other.dev(), other.ino()) == identity {
                 return Err(SeedError::Invalid(
                     "draft output shares an inode with a checked-in seed",
@@ -232,7 +232,7 @@ fn identifiers(
                         })
                         .map(|(id, root)| {
                             let name = plan.service().field_name(id)?;
-                            let name = if root {
+                            let inner_name = if root {
                                 root_name(
                                     plan.service(),
                                     plan.operation().output()?,
@@ -242,7 +242,7 @@ fn identifiers(
                             } else {
                                 name.to_owned()
                             };
-                            Ok::<_, SeedError>((name, root))
+                            Ok::<_, SeedError>((inner_name, root))
                         })
                         .collect::<Result<Vec<_>, _>>()?,
                 };
@@ -469,16 +469,16 @@ fn root_name(
             let Some(element) = shape.element()? else {
                 return Ok(None);
             };
-            let Some(element) = values::shape(service, element)? else {
+            let Some(present_element) = values::shape(service, element)? else {
                 return Ok(None);
             };
-            shape = element;
+            shape = present_element;
         }
         let mut found = None;
         for member in shape.members()? {
-            let member = member?;
-            if member.id == *id {
-                found = Some(member.target);
+            let resolved_member = member?;
+            if resolved_member.id == *id {
+                found = Some(resolved_member.target);
                 break;
             }
         }
@@ -491,10 +491,14 @@ fn root_name(
     let Some(element) = list.element()? else {
         return Ok(None);
     };
-    let Some(element) = values::shape(service, element)? else {
+    let Some(present_element) = values::shape(service, element)? else {
         return Ok(None);
     };
-    Ok(element.name()?.rsplit('#').next().map(str::to_owned))
+    Ok(present_element
+        .name()?
+        .rsplit('#')
+        .next()
+        .map(str::to_owned))
 }
 
 fn leaves(
@@ -507,8 +511,8 @@ fn leaves(
     let mut leaves = Vec::new();
     let mut visited = 0usize;
     while let Some(task) = pending.pop() {
-        let (target, name, path) = match task {
-            IdentityTask::Visit(target, name, path) => (target, name, path),
+        let (next_target, name, path) = match task {
+            IdentityTask::Visit(visit_target, name, path) => (visit_target, name, path),
             IdentityTask::Exit(index) => {
                 active.remove(&index);
                 continue;
@@ -518,28 +522,30 @@ fn leaves(
         if visited > 4096 {
             return Err(SeedError::Invalid(IDENTITY_BUDGET_REASON));
         }
-        let shape = values::shape(service, target)?;
-        if let Target::Shape(index) = target {
+        let shape = values::shape(service, next_target)?;
+        if let Target::Shape(index) = next_target {
             if !active.insert(index) {
                 continue;
             }
             pending.push(IdentityTask::Exit(index));
         }
         match shape {
-            Some(shape) if shape.kind()? == "structure" => {
-                identity_members(shape, &path, required_only, &mut pending)?
+            Some(present_shape) if present_shape.kind()? == "structure" => {
+                identity_members(present_shape, &path, required_only, &mut pending)?
             }
-            Some(shape) if shape.kind()? == "list" => pending.push(IdentityTask::Visit(
-                shape
-                    .element()?
-                    .ok_or(SeedError::Invalid("draft list element is missing"))?,
-                name,
-                format!("{path}.0"),
-            )),
-            Some(shape) if matches!(shape.kind()?, "string" | "enum") => {
+            Some(present_shape) if present_shape.kind()? == "list" => {
+                pending.push(IdentityTask::Visit(
+                    present_shape
+                        .element()?
+                        .ok_or(SeedError::Invalid("draft list element is missing"))?,
+                    name,
+                    format!("{path}.0"),
+                ))
+            }
+            Some(present_shape) if matches!(present_shape.kind()?, "string" | "enum") => {
                 leaves.push(Leaf { name, path })
             }
-            None if matches!(target, Target::Prelude("string" | "enum")) => {
+            None if matches!(next_target, Target::Prelude("string" | "enum")) => {
                 leaves.push(Leaf { name, path })
             }
             _ => {}
@@ -559,17 +565,21 @@ fn identity_members(
 ) -> Result<(), SeedError> {
     let start = pending.len();
     for member in shape.members()? {
-        let member = member?;
-        if required_only && !member.required {
+        let resolved_member = member?;
+        if required_only && !resolved_member.required {
             continue;
         }
-        let name = member.name()?.to_owned();
-        let path = if path.is_empty() {
+        let name = resolved_member.name()?.to_owned();
+        let inner_path = if path.is_empty() {
             name.clone()
         } else {
             format!("{path}.{name}")
         };
-        pending.push(IdentityTask::Visit(member.target, name, path));
+        pending.push(IdentityTask::Visit(
+            resolved_member.target,
+            name,
+            inner_path,
+        ));
         if pending.len() > 4096 {
             return Err(SeedError::Invalid(IDENTITY_BUDGET_REASON));
         }
@@ -626,8 +636,8 @@ fn append(
     };
     let mut step = step_table(&id, candidate)?;
     let reason = match input {
-        Ok(input) => {
-            step.insert(String::from("input"), input);
+        Ok(resolved_input) => {
+            step.insert(String::from("input"), resolved_input);
             None
         }
         Err(SeedError::Invalid(reason)) => Some(String::from(reason)),
@@ -657,12 +667,12 @@ fn write_step(text: &mut String, step: Table, reason: Option<&str>) -> Result<()
     let document =
         Table::from_iter([(String::from("step"), Value::Array(vec![Value::Table(step)]))]);
     let encoded = toml::to_string(&document).map_err(serialization)?;
-    let Some(reason) = reason else {
+    let Some(present_reason) = reason else {
         text.push_str(&encoded);
         return Ok(());
     };
     text.push_str("# Disabled: ");
-    text.push_str(reason);
+    text.push_str(present_reason);
     text.push('\n');
     for line in encoded.lines() {
         text.push('#');

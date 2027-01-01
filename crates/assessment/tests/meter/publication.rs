@@ -519,15 +519,15 @@ fn assert_unit_change_preserves_normalized_evidence(
         changed.len(),
         "unit change preserves evidence row count"
     );
-    for (original, changed) in original.iter().zip(&changed) {
+    for (current_original, current_changed) in original.iter().zip(&changed) {
         check_eq!(
-            original.provenance,
-            changed.provenance,
+            current_original.provenance,
+            current_changed.provenance,
             "unit change preserves classified provenance"
         );
         check_eq!(
-            original.evidence,
-            changed.evidence,
+            current_original.evidence,
+            current_changed.evidence,
             "unit change preserves evidence"
         );
     }
@@ -763,20 +763,20 @@ fn partial_and_unverified_rows_do_not_publish_idle_or_retain_stale_rows()
     mixed.watermark_ms = accepted.watermark_ms + 1;
     adverse.watermark_ms = accepted.watermark_ms + 2;
     let adverse_bytes = encode_meter(&adverse)?;
-    let adverse = decode_meter(&adverse_bytes)?;
+    let resolved_adverse = decode_meter(&adverse_bytes)?;
     let mut wire = IdlePublication::default();
     assert_eq!(wire.replace_bytes(&encode_meter(&accepted)?)?.len(), 1);
     assert!(wire.replace_bytes(&adverse_bytes)?.is_empty());
     assert!(wire.current_rows().is_empty());
     assert!(wire.committed_rows().is_empty());
     let period = wire.committed_period().ok_or("missing empty commit")?;
-    assert_eq!(period.window, adverse.window);
-    assert_eq!(period.watermark_ms, adverse.watermark_ms);
-    assert_eq!(period.lag_bound_ms, adverse.lag_bound_ms);
+    assert_eq!(period.window, resolved_adverse.window);
+    assert_eq!(period.watermark_ms, resolved_adverse.watermark_ms);
+    assert_eq!(period.lag_bound_ms, resolved_adverse.lag_bound_ms);
     assert!(matches!(
         wire.replace_bytes(&encode_meter(&accepted)?),
         Err(PublicationError::WatermarkRegression { committed_ms, attempted_ms })
-            if committed_ms == adverse.watermark_ms && attempted_ms == accepted.watermark_ms
+            if committed_ms == resolved_adverse.watermark_ms && attempted_ms == accepted.watermark_ms
     ));
     assert!(wire.current_rows().is_empty());
     assert!(wire.committed_rows().is_empty());
@@ -796,7 +796,7 @@ fn partial_and_unverified_rows_do_not_publish_idle_or_retain_stale_rows()
         "mixed replacement commits current rows"
     );
     check!(
-        publication.replace(&adverse)?.is_empty(),
+        publication.replace(&resolved_adverse)?.is_empty(),
         "no idle publication for a frame containing only partial or unverified evidence"
     );
     check!(
@@ -814,7 +814,7 @@ fn partial_and_unverified_rows_do_not_publish_idle_or_retain_stale_rows()
         }) => {
             check_eq!(
                 committed_ms,
-                adverse.watermark_ms,
+                resolved_adverse.watermark_ms,
                 "empty commit advances the watermark"
             );
             check_eq!(
@@ -861,7 +861,7 @@ fn invalid_late_observation_clears_current_and_preserves_commit_until_recovery()
     let [prior] = publication.replace(&accepted)? else {
         return Err("expected one prior idle row".into());
     };
-    let prior = prior.clone();
+    let prior_copy = prior.clone();
 
     match publication.replace(&invalid) {
         Err(PublicationError::Meter(MeterError::SampleOutsideWindow)) => {}
@@ -873,7 +873,7 @@ fn invalid_late_observation_clears_current_and_preserves_commit_until_recovery()
     );
     check_eq!(
         publication.committed_rows(),
-        std::slice::from_ref(&prior),
+        std::slice::from_ref(&prior_copy),
         "late rejection preserves last commit"
     );
 
@@ -891,7 +891,11 @@ fn invalid_late_observation_clears_current_and_preserves_commit_until_recovery()
         TimestampUnit::Seconds,
         "recovered unit"
     );
-    check_eq!(idle.evidence, prior.evidence, "recovered idle evidence");
+    check_eq!(
+        idle.evidence,
+        prior_copy.evidence,
+        "recovered idle evidence"
+    );
     check_eq!(
         publication.committed_rows(),
         publication.current_rows(),
@@ -1121,11 +1125,11 @@ fn watermark_regression_preserves_commit_until_equal_replay_or_higher_recovery()
         publication.current_rows().is_empty(),
         "old frame cannot overwrite the higher commit"
     );
-    let [idle] = publication.committed_rows() else {
+    let [next_idle] = publication.committed_rows() else {
         return Err("expected the higher commit to survive regression".into());
     };
     check_eq!(
-        idle.provenance.source_evidence_id.as_str(),
+        next_idle.provenance.source_evidence_id.as_str(),
         "new-idle",
         "higher commit survives regression"
     );

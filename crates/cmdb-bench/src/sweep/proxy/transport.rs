@@ -65,13 +65,13 @@ pub(super) async fn serve<N: Network>(
 ) -> Result<Report, String> {
     let incoming = stream::try_unfold(
         (listener, cancel.clone()),
-        |(listener, cancel)| async move {
+        |(item_listener, item_cancel)| async move {
             tokio::select! {
                 biased;
-                () = cancel.cancelled() => Ok(None),
-                accepted = N::accept(&listener) => {
+                () = item_cancel.cancelled() => Ok(None),
+                accepted = N::accept(&item_listener) => {
                     let socket = accepted.map_err(text)?;
-                    Ok::<_, String>(Some((socket, (listener, cancel))))
+                    Ok::<_, String>(Some((socket, (item_listener, item_cancel))))
                 }
             }
         },

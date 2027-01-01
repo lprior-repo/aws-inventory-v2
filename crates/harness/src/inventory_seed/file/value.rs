@@ -11,7 +11,7 @@ pub(super) fn measure(value: &toml::Value) -> Result<(usize, usize), SeedError> 
     let (mut count, mut bytes) = (0_usize, 0_usize);
     (0..257)
         .find_map(|_| {
-            let Some((value, depth)) = pending.pop() else {
+            let Some((present_value, depth)) = pending.pop() else {
                 return Some(Ok((count, bytes)));
             };
             if depth > 8 {
@@ -20,7 +20,7 @@ pub(super) fn measure(value: &toml::Value) -> Result<(usize, usize), SeedError> 
                 )));
             }
             count = count.saturating_add(1);
-            measure_node(value, depth, &mut pending)
+            measure_node(present_value, depth, &mut pending)
                 .and_then(|size| super::bounds::add(bytes, size, 1))
                 .map(|size| bytes = size)
                 .err()
@@ -37,11 +37,11 @@ fn measure_node<'a>(
     let next = depth.saturating_add(1);
     match value {
         toml::Value::Array(items) if items.len() <= 256 => {
-            pending.extend(items.iter().map(|value| (value, next)));
+            pending.extend(items.iter().map(|item_value| (item_value, next)));
             Ok(0)
         }
         toml::Value::Table(items) if items.len() <= 256 => {
-            pending.extend(items.values().map(|value| (value, next)));
+            pending.extend(items.values().map(|item_value| (item_value, next)));
             items
                 .keys()
                 .try_fold(0, |total, key| super::bounds::add(total, key.len(), 1))
@@ -82,7 +82,7 @@ fn visit<'a>(
             return Ok(());
         }
         toml::Value::Table(items) => visit_table(items, tasks, values, bindings, position, index)?,
-        value => values.push(scalar(value, index)?),
+        matched_value => values.push(scalar(matched_value, index)?),
     }
     Ok(())
 }
@@ -131,7 +131,9 @@ fn finish(
         .ok_or(SeedError::Invalid("seed container is incomplete"))?;
     let children = values.split_off(start);
     values.push(match keys {
-        Some(keys) => SeedInputValue::Structure(keys.into_iter().zip(children).collect()),
+        Some(present_keys) => {
+            SeedInputValue::Structure(present_keys.into_iter().zip(children).collect())
+        }
         None => SeedInputValue::List(children),
     });
     Ok(())
@@ -152,10 +154,10 @@ fn names(items: &toml::map::Map<String, toml::Value>) -> Result<Vec<String>, See
 fn scalar(value: &toml::Value, index: u16) -> Result<SeedInputValue, SeedError> {
     Ok(match value {
         toml::Value::String(text) => return text_value(text, index),
-        toml::Value::Integer(value) => SeedInputValue::Integer(*value),
-        toml::Value::Boolean(value) => SeedInputValue::Boolean(*value),
-        toml::Value::Float(value) if value.is_finite() => {
-            SeedInputValue::Literal(Value::Float(Float::new(*value)))
+        toml::Value::Integer(integer_value) => SeedInputValue::Integer(*integer_value),
+        toml::Value::Boolean(boolean_value) => SeedInputValue::Boolean(*boolean_value),
+        toml::Value::Float(float_value) if float_value.is_finite() => {
+            SeedInputValue::Literal(Value::Float(Float::new(*float_value)))
         }
         _ => return Err(SeedError::Invalid("seed input has an unsupported value")),
     })
@@ -218,8 +220,8 @@ mod text_bounds {
     -> Result<(), SeedError> {
         let text = "x".repeat(MAX_VALUE_BYTES);
         crate::inventory_seed::literal::validate(&Value::Text(text))?;
-        let text = "x".repeat(MAX_VALUE_BYTES.saturating_add(1));
-        assert!(crate::inventory_seed::literal::validate(&Value::Text(text)).is_err());
+        let next_text = "x".repeat(MAX_VALUE_BYTES.saturating_add(1));
+        assert!(crate::inventory_seed::literal::validate(&Value::Text(next_text)).is_err());
         Ok(())
     }
 

@@ -92,7 +92,7 @@ pub fn verdicts(keys: &[Option<CandidateKey>], stored: &BTreeSet<CandidateKey>) 
     keys.iter()
         .map(|key| match key {
             None => Verdict::Unnormalized,
-            Some(key) if stored.contains(key) => Verdict::Matched,
+            Some(matched_key) if stored.contains(matched_key) => Verdict::Matched,
             Some(_) => Verdict::NotStored,
         })
         .collect()
@@ -245,7 +245,9 @@ pub fn build_report(
         }
     }
     let candidate = match verdicts {
-        Some(verdicts) if verdicts.len() == contributions.len() => Some(count_verdicts(verdicts)),
+        Some(present_verdicts) if present_verdicts.len() == contributions.len() => {
+            Some(count_verdicts(present_verdicts))
+        }
         Some(_) => {
             return Err(refuse(
                 Reason::Overflow,

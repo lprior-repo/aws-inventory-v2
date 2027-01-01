@@ -181,7 +181,7 @@ impl EstateLayout {
             dropped_nodes: total_nodes.saturating_sub(count),
             ..Self::default()
         };
-        let keys = keys.get(..count).unwrap_or_default();
+        let inner_keys = keys.get(..count).unwrap_or_default();
         layout.edges = visual_edges(edges, count);
         layout.dropped_edges = edges.len().saturating_sub(layout.edges.len());
         (layout.offsets, layout.neighbours) = adjacency(&layout.edges, count);
@@ -191,7 +191,7 @@ impl EstateLayout {
                 to_f32(f64::from(DOT_RADIUS) + (degree.sqrt() - 1.0).clamp(0.0, HUB_GROWTH))
             })
             .collect();
-        let items = layout.items(keys, service_of);
+        let items = layout.items(inner_keys, service_of);
         layout.place(&items);
         layout
     }
@@ -283,14 +283,14 @@ impl EstateLayout {
             a.0.cmp(&b.0)
                 .then_with(|| keys.get(a.1).cmp(&keys.get(b.1)))
         });
-        let (depth, members): (Vec<usize>, Vec<usize>) = ordered.into_iter().unzip();
-        for (local, &node) in members.iter().enumerate() {
+        let (depth_iter, members_iter): (Vec<usize>, Vec<usize>) = ordered.into_iter().unzip();
+        for (local, &node) in members_iter.iter().enumerate() {
             if let Some(entry) = slot.get_mut(node) {
                 *entry = Some(local);
             }
         }
         let mut links = Vec::new();
-        for (local, &node) in members.iter().enumerate() {
+        for (local, &node) in members_iter.iter().enumerate() {
             for &next in self.neighbours_of(node) {
                 if let Some(Some(other)) = slot.get(next).copied()
                     && local < other
@@ -300,20 +300,23 @@ impl EstateLayout {
             }
         }
         links.sort_unstable();
-        let radii: Vec<f64> = members.iter().map(|&node| self.radius64(node)).collect();
-        if let Some((&center, leaves)) = members.split_first()
+        let radii: Vec<f64> = members_iter
+            .iter()
+            .map(|&node| self.radius64(node))
+            .collect();
+        if let Some((&center, leaves)) = members_iter.split_first()
             && leaves.len() >= 7
             && self.degree(center) == leaves.len()
             && links.len() == leaves.len()
         {
-            return radial_star(members, &radii);
+            return radial_star(members_iter, &radii);
         }
-        let mut local = seed(&members, &depth, keys);
+        let mut local = seed(&members_iter, &depth_iter, keys);
         let relaxed = force_directed(&mut local, &links);
         let separated = separate(&mut local, &radii);
         let radius = recentre(&mut local, &radii);
         Item {
-            members,
+            members: members_iter,
             local,
             radius,
             service: None,
@@ -757,8 +760,8 @@ fn pack(radii: impl ExactSizeIterator<Item = f64>) -> Vec<[f64; 2]> {
     if radii.len() <= PACK_GRID_THRESHOLD {
         return pack_linear(radii);
     }
-    let radii: Vec<f64> = radii.collect();
-    pack_spatial(&radii).unwrap_or_else(|| pack_linear(radii.iter().copied()))
+    let collected_radii: Vec<f64> = radii.collect();
+    pack_spatial(&collected_radii).unwrap_or_else(|| pack_linear(collected_radii.iter().copied()))
 }
 
 fn pack_linear(radii: impl Iterator<Item = f64>) -> Vec<[f64; 2]> {
@@ -793,10 +796,10 @@ fn pack_spatial(radii: &[f64]) -> Option<Vec<[f64; 2]>> {
         let centre = placed.first().map_or(Some([0.0, 0.0]), |&(_, first)| {
             free_spot_spatial(&placed, &cells, cell_size, first, radius)
         });
-        let centre = centre.unwrap_or_else(|| beyond(&placed, radius));
-        let cell = pack_cell(centre, cell_size)?;
+        let inner_centre = centre.unwrap_or_else(|| beyond(&placed, radius));
+        let cell = pack_cell(inner_centre, cell_size)?;
         cells.entry(cell).or_default().push(placed.len());
-        placed.push((centre, radius));
+        placed.push((inner_centre, radius));
     }
     Some(placed.into_iter().map(|(centre, _)| centre).collect())
 }
@@ -937,11 +940,11 @@ mod hit_grid_tests {
             for raw_x in (-256..=960).step_by(13) {
                 let x = to_f32(f64::from(raw_x) * 0.75);
                 for y in (-160..=400).step_by(37) {
-                    let y = to_f32(f64::from(y) * 0.75);
+                    let converted_y = to_f32(f64::from(y) * 0.75);
                     assert_eq!(
-                        layout.hit_test(x, y, slop),
-                        layout.hit_test_linear(x, y, slop, 0.0),
-                        "at ({x}, {y}) with slop {slop}"
+                        layout.hit_test(x, converted_y, slop),
+                        layout.hit_test_linear(x, converted_y, slop, 0.0),
+                        "at ({x}, {converted_y}) with slop {slop}"
                     );
                 }
             }

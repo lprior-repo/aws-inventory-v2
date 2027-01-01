@@ -351,20 +351,20 @@ struct AmountAccumulator {
 
 impl AmountAccumulator {
     fn add(&mut self, amount: Option<Money>) -> Result<(), AssessmentError> {
-        let Some(amount) = amount else {
+        let Some(present_amount) = amount else {
             return Ok(());
         };
         if let Some(currency) = self.currency {
             let units = decision::addend(
                 currency.code(),
-                amount.currency().code(),
-                amount.scaled_units(),
+                present_amount.currency().code(),
+                present_amount.scaled_units(),
             )
             .map_err(|_| AssessmentError::MixedCurrency)?;
             self.total.add(units);
         } else {
-            self.currency = Some(amount.currency());
-            self.total.add(amount.scaled_units());
+            self.currency = Some(present_amount.currency());
+            self.total.add(present_amount.scaled_units());
         }
         Ok(())
     }
@@ -372,10 +372,10 @@ impl AmountAccumulator {
     fn finish(self) -> Result<Option<Money>, AssessmentError> {
         let Self { currency, total } = self;
         currency
-            .map(|currency| {
+            .map(|item_currency| {
                 total
                     .finish()
-                    .map(|units| Money::new(units, currency))
+                    .map(|units| Money::new(units, item_currency))
                     .ok_or(AssessmentError::Overflow)
             })
             .transpose()
@@ -456,7 +456,7 @@ pub fn deduplicate(
         amounts.push(emit_group(first, end, group, complete, &mut remaining)?);
         pending = tail;
     }
-    let scopes = scope_map
+    let next_scopes = scope_map
         .iter()
         .map(|(resource, scope)| ScopeEvidence {
             resource: (*resource).clone(),
@@ -485,7 +485,7 @@ pub fn deduplicate(
         .collect::<Vec<_>>();
     Ok(Assessment {
         amounts: amounts.into_boxed_slice(),
-        scopes: scopes.into_boxed_slice(),
+        scopes: next_scopes.into_boxed_slice(),
         unknown_scopes: unknown_scopes.into_boxed_slice(),
     })
 }
@@ -556,8 +556,8 @@ fn reduce_rank_group(group: &[&Recommendation<'_>]) -> Result<decision::Rank, As
     let mut candidates = group.iter().enumerate();
     let (index, candidate) = candidates.next().ok_or(AssessmentError::InvalidIdentity)?;
     let mut winner = rank(index, candidate);
-    for (index, candidate) in candidates {
-        winner = decision::reduce_group(currency, winner, rank(index, candidate))
+    for (current_index, current_candidate) in candidates {
+        winner = decision::reduce_group(currency, winner, rank(current_index, current_candidate))
             .map_err(|_| AssessmentError::MixedCurrency)?;
     }
     Ok(winner)

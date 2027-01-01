@@ -94,11 +94,11 @@ async fn cancelling_a_blocked_write_rolls_back_and_releases_its_domain_locks() -
                 3,
             ))
             .await?;
-        let rows: i64 =
+        let next_rows: i64 =
             sqlx::query_scalar("SELECT count(*) FROM inventory.resources WHERE id='after-cancel'")
                 .fetch_one(pool)
                 .await?;
-        if rows != 1 {
+        if next_rows != 1 {
             return Err("retry did not write exactly one row".into());
         }
         Ok(())
@@ -223,7 +223,7 @@ async fn prepare_writes(
 }
 
 fn work(sweep: &str, account: &str, parent: Option<&str>) -> TestResult<WorkSpec> {
-    let parent = parent
+    let inner_parent = parent
         .map(|id| -> TestResult<ResourceKey> {
             Ok(ResourceKey {
                 account: AccountId::parse(account)?,
@@ -238,7 +238,7 @@ fn work(sweep: &str, account: &str, parent: Option<&str>) -> TestResult<WorkSpec
         inventory_core::inventory::Region::parse("us-east-1")?,
         ServiceId::parse("example")?,
         OperationId::parse("ListThings0")?,
-        parent,
+        inner_parent,
     )?;
     Ok(WorkSpec::new(
         inventory_engine::inventory::SweepId::new(sweep.to_owned())?,

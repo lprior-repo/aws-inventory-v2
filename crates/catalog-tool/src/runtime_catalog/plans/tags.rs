@@ -21,14 +21,14 @@ pub(super) fn compile(
     } else {
         resolve(service, item, path_str)?
     };
-    let path = Value::List(fields.into_iter().map(field_value).collect());
+    let path_iter = Value::List(fields.into_iter().map(field_value).collect());
     let shape = shape(service, target)?;
     match shape.kind()? {
-        "list" => list(service, shape, path).map(Some),
+        "list" => list(service, shape, path_iter).map(Some),
         "map" => {
             string(service, shape.map_key()?)?;
             string(service, shape.map_value()?)?;
-            encode::map([(1, Value::Int(1)), (2, path)]).map(Some)
+            encode::map([(1, Value::Int(1)), (2, path_iter)]).map(Some)
         }
         _ => Err(RuntimeCatalogCompileError::path(path_str)),
     }
@@ -40,17 +40,17 @@ fn resolve(
     path: &str,
 ) -> Result<(Vec<FieldId>, Target), RuntimeCatalogCompileError> {
     let (fields, terminal) = model_path::resolve(service, target, path)?;
-    fields.iter().try_fold(target, |target, id| {
-        let parent = shape(service, target)?;
+    fields.iter().try_fold(target, |item_target, id| {
+        let parent = shape(service, item_target)?;
         if parent.kind()? != "structure" {
             return Err(RuntimeCatalogCompileError::path(path));
         }
         parent
             .members()?
             .try_fold(None, |found, member| {
-                let member = member?;
-                Ok::<_, RuntimeCatalogCompileError>(if member.id == *id {
-                    Some(member.target)
+                let resolved_member = member?;
+                Ok::<_, RuntimeCatalogCompileError>(if resolved_member.id == *id {
+                    Some(resolved_member.target)
                 } else {
                     found
                 })
@@ -92,14 +92,14 @@ fn tag_member<'a>(
     shape
         .members()?
         .try_fold(None, |found, member| {
-            let member = member?;
-            if !names.contains(&member.name()?) {
+            let resolved_member = member?;
+            if !names.contains(&resolved_member.name()?) {
                 return Ok(found);
             }
             if found.is_some() {
                 return Err(RuntimeCatalogCompileError::path("tag member duplicate"));
             }
-            Ok(Some(member))
+            Ok(Some(resolved_member))
         })?
         .ok_or_else(|| RuntimeCatalogCompileError::path("tag member"))
 }

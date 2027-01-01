@@ -391,14 +391,14 @@ fn resource_and_subject_kinds_must_match_before_pricing() -> FixtureResult<()> {
         Assessment::NoMatch,
         "missing policy kind cannot produce a NAT finding for non-NAT inventory",
     )?;
-    let result = assess_networking(non_nat_observation, &fixture.index, Some(non_nat_input));
+    let next_result = assess_networking(non_nat_observation, &fixture.index, Some(non_nat_input));
     ensure_eq(
-        result,
+        next_result,
         Assessment::NoMatch,
         "non-NAT resource cannot produce a NAT finding",
     )?;
     ensure_eq(
-        result.priced_amount(),
+        next_result.priced_amount(),
         None,
         "non-NAT resource has no savings",
     )?;
@@ -769,12 +769,12 @@ fn required_field_and_interval_failures_are_unknown() -> FixtureResult<()> {
         }),
     ];
     let missing_kind = observation(1, Some(ABOVE_THRESHOLD));
-    let missing_kind = SubjectEvidence {
+    let inner_missing_kind = SubjectEvidence {
         kind: None,
         ..missing_kind
     };
     let missing_kind_resource = NetworkingObservation {
-        evidence: missing_kind,
+        evidence: inner_missing_kind,
         resource: &fixture.resource,
         at: fixture.fixtures.instant(),
     };
@@ -782,7 +782,7 @@ fn required_field_and_interval_failures_are_unknown() -> FixtureResult<()> {
     ensure_eq(
         missing_kind_result,
         Assessment::NotAssessed {
-            subject: missing_kind.subject,
+            subject: inner_missing_kind.subject,
             reason: NotAssessedReason::MissingEligibleKind,
         },
         "NAT resource with missing evidence kind is unknown",
@@ -796,9 +796,9 @@ fn required_field_and_interval_failures_are_unknown() -> FixtureResult<()> {
     for (reason, evidence) in cases {
         let subject = evidence.subject;
         for active in [false, true] {
-            let mut evidence = evidence;
-            evidence.active_counterexample = active;
-            let result = assess_networking(fixture.bound(evidence), &fixture.index, None);
+            let mut inner_evidence = evidence;
+            inner_evidence.active_counterexample = active;
+            let result = assess_networking(fixture.bound(inner_evidence), &fixture.index, None);
             ensure_eq(
                 result,
                 Assessment::NotAssessed { subject, reason },
@@ -960,10 +960,10 @@ fn protection_blocks_cleanup_guidance_and_all_pricing_without_a_billing_claim() 
     ensure_eq(result.remediation(), None, "no cleanup guidance")?;
     ensure_eq(result.priced_amount(), None, "hygiene flag is not billing")?;
 
-    let result = assess_policy(&fixture, observation(52, Some(ABOVE_THRESHOLD)));
+    let next_result = assess_policy(&fixture, observation(52, Some(ABOVE_THRESHOLD)));
     ensure(
         matches!(
-            result,
+            next_result,
             Assessment::Unpriced {
                 reason: UnpricedReason::PriceUnavailable,
                 ..
@@ -972,7 +972,7 @@ fn protection_blocks_cleanup_guidance_and_all_pricing_without_a_billing_claim() 
         "no authenticated variable-byte quote is supplied",
     )?;
     ensure_eq(
-        result.priced_amount(),
+        next_result.priced_amount(),
         None,
         "unproven price is not published",
     )?;

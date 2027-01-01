@@ -56,12 +56,12 @@ fn referred_edges<const N: usize>(
     provenance: &str,
 ) -> Result<[EdgeRow; N], Box<dyn std::error::Error>> {
     let relation = Relation::parse("refers")?;
-    let provenance = Provenance::parse(provenance)?;
+    let parsed_provenance = Provenance::parse(provenance)?;
     Ok(endpoints.map(|(from, to)| EdgeRow {
         from: from.clone(),
         to: to.clone(),
         relation: relation.clone(),
-        provenance: provenance.clone(),
+        provenance: parsed_provenance.clone(),
     }))
 }
 
@@ -191,9 +191,11 @@ async fn a_superseded_session_releases_its_ownership_watch() -> TestResult {
 #[tokio::test]
 async fn clear_stops_after_ten_million_vertices_and_a_final_probe() -> TestResult {
     let peer = peer::Peer::start(|query| match query {
-        query if query == cypher::has_nodes() => Ok("*2\r\n*0\r\n*1\r\n*1\r\n:1\r\n".into()),
+        matched_query if matched_query == cypher::has_nodes() => {
+            Ok("*2\r\n*0\r\n*1\r\n*1\r\n:1\r\n".into())
+        }
         cypher::RESOURCE_INDEX | cypher::TAG_INDEX => Ok(peer::empty()),
-        query if query == cypher::clear_page() => Ok(peer::empty()),
+        matched_query if matched_query == cypher::clear_page() => Ok(peer::empty()),
         _ => Err(format!("unexpected clear query {query}")),
     })?;
     let graph = FalkorDb::connect(&peer.endpoint, "clear_budget")?;
@@ -267,11 +269,11 @@ async fn tag_affiliations_return_the_exact_scoped_rows_and_provenance() -> TestR
     })?;
     let graph = FalkorDb::connect(&peer.endpoint, "tag_rows")?;
     let affiliations = graph.tag_affiliations(&key, 2).await?;
-    let affiliation = |key: &str, value: &str| crate::TagAffiliation {
+    let affiliation = |next_key: &str, value: &str| crate::TagAffiliation {
         tag: crate::ScopedTag {
             account: "123456789012".into(),
             region: "us-east-1".into(),
-            key: key.into(),
+            key: next_key.into(),
             value: value.into(),
         },
         provenance: "inventory.tags".into(),

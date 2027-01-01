@@ -45,7 +45,8 @@ impl ServerClock {
     }
 
     pub(super) fn observe(&self, date: Option<&str>, local: SystemTime) {
-        let Some(server) = date.and_then(|date| httpdate::parse_http_date(date).ok()) else {
+        let Some(server) = date.and_then(|parsed_date| httpdate::parse_http_date(parsed_date).ok())
+        else {
             return;
         };
         let Some(measured) = ClockOffset::between(local, server) else {

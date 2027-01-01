@@ -285,13 +285,13 @@ impl CapturedInventory {
         validate_contract(&contract)?;
         validate_schemas(&schemas)?;
         validate_subject_fields(&schemas, &subject_fields)?;
-        let scopes = canonical_scopes(scopes)?;
-        validate_resources(&schemas, &scopes, &resources)?;
+        let resolved_scopes = canonical_scopes(scopes)?;
+        validate_resources(&schemas, &resolved_scopes, &resources)?;
         Ok(Self {
             contract,
             schemas,
             subject_fields,
-            scopes,
+            scopes: resolved_scopes,
             resources,
         })
     }
@@ -324,8 +324,10 @@ impl CoverageReport {
         if scopes.len() > MAX_CAPTURED_SCOPES {
             return Err(ProjectionError::Limit);
         }
-        let scopes = canonical_coverage_scopes(scopes)?;
-        Ok(Self { scopes })
+        let resolved_scopes = canonical_coverage_scopes(scopes)?;
+        Ok(Self {
+            scopes: resolved_scopes,
+        })
     }
 
     #[must_use]
@@ -533,8 +535,8 @@ fn project_rows(
         } else {
             None
         };
-        if let Some(row) = published_row(safe, row) {
-            rows.push(scalar_row(row)?);
+        if let Some(present_row) = published_row(safe, row) {
+            rows.push(scalar_row(present_row)?);
         }
     }
     Ok(rows)
@@ -615,12 +617,12 @@ fn validate_capture_bytes(
                 .ok_or(ProjectionError::Limit)?;
             bytes
                 .checked_add(column.name().len())
-                .and_then(|bytes| bytes.checked_add(path_bytes))
+                .and_then(|item_bytes| item_bytes.checked_add(path_bytes))
                 .ok_or(ProjectionError::Limit)
         })?;
         total
             .checked_add(schema.kind().as_str().len())
-            .and_then(|total| total.checked_add(columns))
+            .and_then(|item_total| item_total.checked_add(columns))
             .ok_or(ProjectionError::Limit)
     })?;
     let scope_bytes = scopes.iter().try_fold(0usize, |total, scope| {
@@ -1335,12 +1337,12 @@ mod scope_completeness_tests {
         ]
         .into_iter()
         .collect();
-        let report = scopes.and_then(|scopes| CoverageReport::from_scopes(scopes).ok());
+        let report = scopes.and_then(|inner_scopes| CoverageReport::from_scopes(inner_scopes).ok());
         assert!(report.is_some());
-        let Some(report) = report else { return };
-        let index = ScopeCompleteness::index(&report, Subject::Stacks);
+        let Some(present_report) = report else { return };
+        let index = ScopeCompleteness::index(&present_report, Subject::Stacks);
         assert!(index.is_ok());
-        let Ok(index) = index else { return };
+        let Ok(resolved_index) = index else { return };
         for account in [
             "111111111111",
             "222222222222",
@@ -1349,15 +1351,15 @@ mod scope_completeness_tests {
         ] {
             for region in ["us-east-1", "us-west-2", "eu-west-1"] {
                 assert_eq!(
-                    index.is_complete_for(account, region),
-                    report.is_complete_for(Subject::Stacks, Some(account), Some(region)),
+                    resolved_index.is_complete_for(account, region),
+                    present_report.is_complete_for(Subject::Stacks, Some(account), Some(region)),
                     "{account} {region}"
                 );
             }
         }
-        assert!(index.is_complete_for("111111111111", "us-east-1"));
-        assert!(!index.is_complete_for("111111111111", "us-west-2"));
-        assert!(!index.is_complete_for("333333333333", "us-east-1"));
+        assert!(resolved_index.is_complete_for("111111111111", "us-east-1"));
+        assert!(!resolved_index.is_complete_for("111111111111", "us-west-2"));
+        assert!(!resolved_index.is_complete_for("333333333333", "us-east-1"));
     }
 
     #[test]

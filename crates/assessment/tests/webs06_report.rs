@@ -329,40 +329,48 @@ fn ebs_rates_require_authoritative_region_currency_unit_and_effective_date()
     )?;
 
     let hourly = storage_index("USD", "Hrs", AWS_REGION)?;
-    let rates = EbsRates::from_price_index(&hourly, &region, at);
+    let next_rates = EbsRates::from_price_index(&hourly, &region, at);
     ensure(
         classify(
             CheckId::LegacyMagneticRateGap,
             standard_volume(),
-            rates,
+            next_rates,
             100,
         ) == Classification::NotAssessed(NotAssessedReason::MissingSourceRate),
         "hourly-only source rate must remain unavailable",
     )?;
     ensure(
-        classify(CheckId::OversizedFilesystem, oversized_volume, rates, 100)
-            == Classification::Priced {
-                monthly_savings: 64_000_000,
-                guidance: Guidance::Actionable,
-            },
+        classify(
+            CheckId::OversizedFilesystem,
+            oversized_volume,
+            next_rates,
+            100,
+        ) == Classification::Priced {
+            monthly_savings: 64_000_000,
+            guidance: Guidance::Actionable,
+        },
         "hourly input unit must not invalidate monthly target price",
     )?;
 
     let wrong_region = Region::parse("us-west-2")?;
     let regional_index = storage_index("USD", "GB-Mo", AWS_REGION)?;
-    let rates = EbsRates::from_price_index(&regional_index, &wrong_region, at);
+    let next_rates = EbsRates::from_price_index(&regional_index, &wrong_region, at);
     ensure(
         classify(
             CheckId::LegacyMagneticRateGap,
             standard_volume(),
-            rates,
+            next_rates,
             100,
         ) == Classification::NotAssessed(NotAssessedReason::MissingSourceRate),
         "wrong region source price must remain unavailable",
     )?;
     ensure(
-        classify(CheckId::OversizedFilesystem, oversized_volume, rates, 100)
-            == Classification::NotAssessed(NotAssessedReason::MissingTargetRate),
+        classify(
+            CheckId::OversizedFilesystem,
+            oversized_volume,
+            next_rates,
+            100,
+        ) == Classification::NotAssessed(NotAssessedReason::MissingTargetRate),
         "wrong region target price must remain unavailable",
     )?;
     Ok(())
@@ -458,7 +466,7 @@ fn evidence_finding_bound(
         1000,
         amount_basis,
     )?;
-    let price_evidence_reference = match price_evidence_reference {
+    let inner_price_evidence_reference = match price_evidence_reference {
         Some(reference) => reference,
         None if amount_micros.is_some() => EvidenceReference::from_bytes(
             *storage_index("USD", "GB-Mo", AWS_REGION)?.source_sha256(),
@@ -470,7 +478,7 @@ fn evidence_finding_bound(
         RULE_VERSION,
         SUBJECT_KEY,
         source,
-        price_evidence_reference,
+        inner_price_evidence_reference,
         PERIOD,
         envelope,
     )?;
@@ -527,12 +535,12 @@ fn safe_report<'data>(
     let resources: [ResourceId; 0] = [];
     let contacts: [&str; 0] = [];
     let policy = RedactionPolicy::new(&accounts, &resources, &contacts);
-    let policy = if cost_consent {
+    let inner_policy = if cost_consent {
         policy.with_cost_consent()
     } else {
         policy
     };
-    Ok(share_view(view, &policy)?)
+    Ok(share_view(view, &inner_policy)?)
 }
 
 #[test]
@@ -647,7 +655,7 @@ fn computed_webs06_priced_delta_projects_through_the_public_savings_csv()
         return Err("legacy recovery must preserve its exact finding and amount".into());
     }
 
-    let mut rejected_amount = String::new();
+    let mut next_rejected_amount = String::new();
     let undersized_volume = VolumeEvidence {
         provisioned_gib: 99,
         ..volume
@@ -659,7 +667,7 @@ fn computed_webs06_priced_delta_projects_through_the_public_savings_csv()
         "USD",
         BillingPeriod::Monthly,
         pricing_authority(CheckId::LegacyMagneticRateGap, undersized_volume)?,
-        &mut rejected_amount,
+        &mut next_rejected_amount,
     );
     if rejected != Err(IntakeError::UnbackedSavings) {
         return Err(
@@ -667,7 +675,7 @@ fn computed_webs06_priced_delta_projects_through_the_public_savings_csv()
                 .into(),
         );
     }
-    let recovered = current_savings_recommendation(
+    let next_recovered = current_savings_recommendation(
         &view,
         &identity(),
         SECTION_ID,
@@ -676,8 +684,8 @@ fn computed_webs06_priced_delta_projects_through_the_public_savings_csv()
         pricing_authority(CheckId::LegacyMagneticRateGap, volume)?,
         &mut recovered_amount,
     )?;
-    if recovered.finding_id() != finding.stable_id()
-        || recovered.amount().map(SavingsAmount::as_str) != Some("2.000000")
+    if next_recovered.finding_id() != finding.stable_id()
+        || next_recovered.amount().map(SavingsAmount::as_str) != Some("2.000000")
     {
         return Err("legacy projection must recover after rejecting the stale authority".into());
     }
@@ -966,8 +974,8 @@ fn oversized_public_projection_rejects_missing_or_incomplete_guest_observation_t
     )?;
     ensure(
         view.findings()
-            .find(|finding| finding.stable_id() == valid.finding_id())
-            .map(|finding| finding.resource().id.as_str())
+            .find(|item_finding| item_finding.stable_id() == valid.finding_id())
+            .map(|item_finding| item_finding.resource().id.as_str())
             == Some("vol-0abc1234"),
         "valid gp3 recommendation must retain its bound resource identity",
     )?;
@@ -1082,8 +1090,8 @@ fn oversized_public_projection_rejects_missing_or_incomplete_guest_observation_t
     ensure(
         boundary_view
             .findings()
-            .find(|finding| finding.stable_id() == boundary.finding_id())
-            .map(|finding| finding.resource().id.as_str())
+            .find(|item_finding| item_finding.stable_id() == boundary.finding_id())
+            .map(|item_finding| item_finding.resource().id.as_str())
             == Some("vol-0abc1234"),
         "boundary recommendation must retain its bound resource identity",
     )?;
@@ -1395,7 +1403,7 @@ fn a_recommendation_without_subject_proof_is_rejected_then_recovered() -> Result
     }
 
     let mut foreign_amount = String::from("stale");
-    for (source, price_reference) in [
+    for (current_source, current_price_reference) in [
         (
             source.clone(),
             EvidenceReference::from_bytes([23; 32]),
@@ -1412,9 +1420,9 @@ fn a_recommendation_without_subject_proof_is_rejected_then_recovered() -> Result
         let foreign_finding = evidence_finding_bound(
             CheckId::LegacyMagneticRateGap,
             Some(2_000_000),
-            &source,
+            &current_source,
             EvidenceReference::from_bytes([23; 32]),
-            Some(price_reference),
+            Some(current_price_reference),
         )?;
         let foreign_view = view_for(
             &foreign_finding,

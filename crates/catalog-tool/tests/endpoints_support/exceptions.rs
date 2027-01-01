@@ -84,11 +84,11 @@ pub fn verified(
     name: &str,
 ) -> Result<DerivedService, Box<dyn std::error::Error>> {
     let parsed = RuleSet::parse(Path::new("evidence.json"), document)?;
-    let cases: Vec<Case> = serde_json::from_value(cases)?;
-    let counts = parsed.run_cases(&cases)?;
+    let resolved_cases: Vec<Case> = serde_json::from_value(cases)?;
+    let counts = parsed.run_cases(&resolved_cases)?;
     assert_eq!(
         (counts.in_scope(), counts.passed(), counts.failed()),
-        (cases.len(), cases.len(), 0)
+        (resolved_cases.len(), resolved_cases.len(), 0)
     );
     Ok(counts.derive(Some(name))?)
 }

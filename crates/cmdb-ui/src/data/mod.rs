@@ -251,10 +251,12 @@ pub enum GraphContext {
 #[must_use]
 pub fn graph_display_status(graph: &Graph, error: Option<&str>, context: GraphContext) -> String {
     let mut status = match (context, error) {
-        (GraphContext::Passive { .. }, Some(error)) => format!("Graph offline · {error}"),
-        (GraphContext::Explored, Some(error)) => {
+        (GraphContext::Passive { .. }, Some(present_error)) => {
+            format!("Graph offline · {present_error}")
+        }
+        (GraphContext::Explored, Some(present_error)) => {
             format!(
-                "Expansion failed · {error} · {}",
+                "Expansion failed · {present_error} · {}",
                 graph_summary(graph, context)
             )
         }
@@ -317,8 +319,8 @@ fn graph_summary(graph: &Graph, context: GraphContext) -> String {
         }
     }
     write!(status, " · {count} {edge_label}").unwrap_or_default();
-    for (name, count) in counts {
-        write!(status, " · {name}({count})").unwrap_or_default();
+    for (name, current_count) in counts {
+        write!(status, " · {name}({current_count})").unwrap_or_default();
     }
     status
 }
@@ -452,9 +454,9 @@ impl Data {
         }
         self.more_pending = false;
         self.has_more = has_more;
-        if let Some(error) = error {
+        if let Some(present_error) = error {
             self.set_error(Some(format!(
-                "could not finish loading ({} of {} loaded) · {error} · Refresh to retry",
+                "could not finish loading ({} of {} loaded) · {present_error} · Refresh to retry",
                 self.rows.len(),
                 self.total_matching,
             )));
@@ -572,8 +574,8 @@ impl Data {
         };
         if node.record_bytes.is_some() {
             self.selected = Some(node.clone());
-        } else if let Some(selected) = self.selected.as_ref().filter(|_| selected_loaded) {
-            *node = selected.clone();
+        } else if let Some(present_selected) = self.selected.as_ref().filter(|_| selected_loaded) {
+            *node = present_selected.clone();
         }
     }
 

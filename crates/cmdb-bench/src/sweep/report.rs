@@ -71,7 +71,9 @@ mod parity_admission_tests {
 
 pub(super) fn matching_writer_setting(cold: Option<&str>, warm: Option<&str>) -> String {
     match (cold, warm) {
-        (Some(cold), Some(warm)) if cold == warm => cold.to_owned(),
+        (Some(present_cold), Some(present_warm)) if present_cold == present_warm => {
+            present_cold.to_owned()
+        }
         _ => "unverified".into(),
     }
 }
@@ -331,7 +333,7 @@ pub(super) fn extra_rows(runs: &[Run]) -> Result<Vec<Row>, String> {
                         .and_then(|(_, value)| *value)
                 })
                 .collect::<Option<Vec<_>>>();
-            values.map(|values| table::spread(name, &values))
+            values.map(|item_values| table::spread(name, &item_values))
         })
         .collect()
 }
@@ -342,7 +344,7 @@ pub(super) fn combine<T>(
     match (outcome, cleanup) {
         (Ok(value), Ok(())) => Ok(value),
         (Err(error), Ok(())) | (Ok(_), Err(error)) => Err(error),
-        (Err(error), Err(cleanup)) => Err(format!("{error}; cleanup: {cleanup}")),
+        (Err(error), Err(failed_cleanup)) => Err(format!("{error}; cleanup: {failed_cleanup}")),
     }
 }
 pub(super) fn text(error: impl std::fmt::Display) -> String {

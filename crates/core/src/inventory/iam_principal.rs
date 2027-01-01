@@ -51,10 +51,10 @@ fn iam_name_with_path(suffix: &str) -> bool {
         .rsplit_once('/')
         .map_or((None, suffix), |(path, terminal)| (Some(path), terminal));
     name(terminal, 64, b"_+=,.@-")
-        && path.is_none_or(|path| {
-            !path.is_empty()
-                && path.len() <= 510
-                && path.bytes().all(|byte| (b'!'..=b'~').contains(&byte))
+        && path.is_none_or(|item_path| {
+            !item_path.is_empty()
+                && item_path.len() <= 510
+                && item_path.bytes().all(|byte| (b'!'..=b'~').contains(&byte))
         })
 }
 

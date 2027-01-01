@@ -328,9 +328,12 @@ fn scheduled_health_interval_accepts_equal_and_adjacent_bounds_and_rejects_rever
         }
         .record();
         match (health_change::parse_health_change(event), expected) {
-            (Ok(Some(event)), Ok((start, end))) => {
-                assert_eq!(event.start().value(), start);
-                assert_eq!(event.end().map(EpochMillis::value), Some(end));
+            (Ok(Some(present_event)), Ok((matched_start, matched_end))) => {
+                assert_eq!(present_event.start().value(), matched_start);
+                assert_eq!(
+                    present_event.end().map(EpochMillis::value),
+                    Some(matched_end)
+                );
             }
             (Err(error), Err(expected_error)) => assert_eq!(error, expected_error),
             _ => assert!(false, "interval result did not match its expected outcome"),
@@ -816,7 +819,7 @@ fn calendar_replay_replaces_stale_health_evidence() {
         !calendar
             .dated()
             .iter()
-            .any(|entry| entry.source_id == "health:record:stale")
+            .any(|item_entry| item_entry.source_id == "health:record:stale")
     );
     match &entry.target {
         CalendarTarget::HealthChange {
@@ -1121,10 +1124,10 @@ fn parsed_health_event_flows_through_calendar_consumer() -> Result<(), String> {
             },
         },
     ];
-    for calendar in [&recovered_calendar, &reversed_calendar] {
-        check_eq!(calendar.dated(), expected.as_slice());
-        check!(calendar.undated().is_empty());
-        check!(calendar.rejected().is_empty());
+    for current_calendar in [&recovered_calendar, &reversed_calendar] {
+        check_eq!(current_calendar.dated(), expected.as_slice());
+        check!(current_calendar.undated().is_empty());
+        check!(current_calendar.rejected().is_empty());
     }
     for source_id in [String::new(), "x".repeat(4097)] {
         check_eq!(
@@ -1311,7 +1314,10 @@ fn health_calendar_preserves_missing_and_explicitly_empty_targets() -> Result<()
         };
         match &entry.target {
             CalendarTarget::HealthChange { resources, .. } => {
-                check_eq!(resources.map(|resources| resources.len()), expected_count);
+                check_eq!(
+                    resources.map(|item_resources| item_resources.len()),
+                    expected_count
+                );
             }
             _ => return Err(String::from("calendar changed parsed health target")),
         }
@@ -1574,7 +1580,7 @@ fn lambda_page_delivery_preserves_partial_targets_and_rejects_invalid_pages() {
             changes[0]
                 .delivery()
                 .page
-                .is_some_and(|page| page.is_partial()),
+                .is_some_and(|item_page| item_page.is_partial()),
             is_partial
         );
         assert_eq!(changes[0].affected_resources(), Some(resources.as_slice()));
@@ -1945,17 +1951,17 @@ fn calendar_enforces_aggregate_public_entry_limit_and_recovers() {
     }
     .record();
     let recovered = health_change::parse_health_batch([fresh]).expect("fresh public batch");
-    let calendar = build_calendar_entries(&recovered, &lifecycle, &[], &[])
+    let next_calendar = build_calendar_entries(&recovered, &lifecycle, &[], &[])
         .expect("fresh mixed inputs fit the aggregate bound");
-    assert_eq!(calendar.dated().len(), 2);
+    assert_eq!(next_calendar.dated().len(), 2);
     assert!(
-        calendar
+        next_calendar
             .dated()
             .iter()
             .any(|entry| entry.source_id == "health:aggregate:fresh-recovery")
     );
     assert!(
-        calendar
+        next_calendar
             .dated()
             .iter()
             .any(|entry| entry.source_id == "lifecycle:test:1")

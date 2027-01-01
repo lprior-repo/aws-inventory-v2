@@ -37,7 +37,8 @@ fn discovered_region_names_are_deduplicated_in_first_seen_order() {
         .collect::<Result<Vec<_>, _>>();
     assert!(rows.is_ok() && expected.is_ok());
     assert_eq!(
-        rows.ok().and_then(|rows| parse_regions(&rows, &[]).ok()),
+        rows.ok()
+            .and_then(|item_rows| parse_regions(&item_rows, &[]).ok()),
         expected.ok()
     );
 }

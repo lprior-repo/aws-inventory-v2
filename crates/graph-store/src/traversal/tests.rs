@@ -32,10 +32,10 @@ fn node_and_edge_budgets_mark_truncation_without_overfilling() -> TestResult {
     assert_eq!(state.truncation, Truncation::Budget);
     assert!(state.edges.is_empty());
     assert_eq!(state.visited, vec![root.clone()]);
-    let mut state = Traversal::new(&root, GraphLimits::new(2, 3, 1)?)?;
-    state.add_layer(vec![edge(&root, &child)?, edge(&root, &key("other")?)?])?;
-    assert_eq!(state.truncation, Truncation::Budget);
-    assert_eq!(state.edges.len(), 1);
+    let mut resolved_state = Traversal::new(&root, GraphLimits::new(2, 3, 1)?)?;
+    resolved_state.add_layer(vec![edge(&root, &child)?, edge(&root, &key("other")?)?])?;
+    assert_eq!(resolved_state.truncation, Truncation::Budget);
+    assert_eq!(resolved_state.edges.len(), 1);
     Ok(())
 }
 

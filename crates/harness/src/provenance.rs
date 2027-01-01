@@ -198,10 +198,10 @@ pub fn source_fingerprint(root: &Path) -> Result<Value, HarnessError> {
             "sha256": file_sha256(path)?,
         }));
     }
-    let rows = Value::Array(rows);
+    let array_rows = Value::Array(rows);
     Ok(json!({
-        "sha256": canonical_sha256(&rows),
-        "files": rows,
+        "sha256": canonical_sha256(&array_rows),
+        "files": array_rows,
     }))
 }
 
@@ -268,9 +268,9 @@ fn collect_extension(
         return Ok(());
     }
     for entry in fs::read_dir(directory)? {
-        let entry = entry?;
-        let path = entry.path();
-        if entry.file_type()?.is_dir() {
+        let resolved_entry = entry?;
+        let path = resolved_entry.path();
+        if resolved_entry.file_type()?.is_dir() {
             collect_extension(&path, extension, files)?;
         } else if path.extension().and_then(|value| value.to_str()) == Some(extension) {
             files.insert(path);

@@ -27,7 +27,7 @@ pub(crate) fn sync(
     };
     let selected = explored
         .as_ref()
-        .and_then(|explored| explored.stack.clone())
+        .and_then(|item_explored| item_explored.stack.clone())
         .or_else(|| table.selected_key());
     // Path and impact evidence replace the neighborhood, not just its drawing.
     for id in [
@@ -47,7 +47,7 @@ pub(crate) fn sync(
         Some((graph, label)) => (graph, label.to_owned()),
         None => {
             neighborhood = match explored.as_ref() {
-                Some(explored) => std::borrow::Cow::Borrowed(explored.graph),
+                Some(present_explored) => std::borrow::Cow::Borrowed(present_explored.graph),
                 None => table.visual_graph_ref(),
             };
             filtered = crate::map_filter::filtered(
@@ -65,10 +65,10 @@ pub(crate) fn sync(
                 let noun = if count == 1 { "edge" } else { "edges" };
                 filter_status = format!(" · showing {count} matching {noun}");
             }
-            let status = if let Some(explored) = &explored {
+            let status = if let Some(present_explored) = &explored {
                 crate::data::graph_display_status(
-                    explored.graph,
-                    explored.error,
+                    present_explored.graph,
+                    present_explored.error,
                     crate::data::GraphContext::Explored,
                 )
             } else {
@@ -122,12 +122,12 @@ fn update_dag(
         dag.set_evidence(cx, graph);
     } else if let Some(view) = filtered {
         dag.set_filtered(cx, view);
-    } else if let Some(explored) = explored {
+    } else if let Some(present_explored) = explored {
         dag.set_explored(
             cx,
-            explored.graph,
-            explored.marks.clone(),
-            explored.keep_camera,
+            present_explored.graph,
+            present_explored.marks.clone(),
+            present_explored.keep_camera,
         );
     } else {
         dag.set_graph(cx, graph);
@@ -246,8 +246,8 @@ mod tests {
         job: impl FnOnce(&mut ResourceTable, &mut Cx) -> T,
     ) -> TestResult<T> {
         let table = ui.widget(cx, ids!(table));
-        let mut table = table.borrow_mut::<ResourceTable>().ok_or("missing table")?;
-        Ok(job(&mut table, cx))
+        let mut resolved_table = table.borrow_mut::<ResourceTable>().ok_or("missing table")?;
+        Ok(job(&mut resolved_table, cx))
     }
 
     fn dag<T>(ui: &WidgetRef, cx: &mut Cx, job: impl FnOnce(&DagView) -> T) -> TestResult<T> {
@@ -261,15 +261,15 @@ mod tests {
     }
 
     fn select_and_load(ui: &WidgetRef, cx: &mut Cx, graph: Graph) -> TestResult {
-        with_table(ui, cx, |table, cx| {
-            table.apply_selection_result(cx, row("a"), Ok(()));
-            table.apply_graph(cx, graph, None);
+        with_table(ui, cx, |table, item_cx| {
+            table.apply_selection_result(item_cx, row("a"), Ok(()));
+            table.apply_graph(item_cx, graph, None);
         })
     }
 
     fn select(ui: &WidgetRef, cx: &mut Cx) -> TestResult {
-        with_table(ui, cx, |table, cx| {
-            table.apply_selection_result(cx, row("a"), Ok(()));
+        with_table(ui, cx, |table, item_cx| {
+            table.apply_selection_result(item_cx, row("a"), Ok(()));
         })
     }
 
@@ -291,8 +291,8 @@ mod tests {
     fn sync_reports_the_supplied_graph_instead_of_stale_table_status() -> TestResult {
         supervised(|| {
             let (mut cx, ui) = view()?;
-            with_table(&ui, &mut cx, |table, cx| {
-                table.apply_graph(cx, Graph::default(), Some("fixture outage".into()));
+            with_table(&ui, &mut cx, |table, item_cx| {
+                table.apply_graph(item_cx, Graph::default(), Some("fixture outage".into()));
             })?;
             let graph = chain();
             let marks = Marks::default();
@@ -322,8 +322,8 @@ mod tests {
     fn sync_with_an_empty_loaded_graph_keeps_the_selection_hint() -> TestResult {
         supervised(|| {
             let (mut cx, ui) = view()?;
-            with_table(&ui, &mut cx, |table, cx| {
-                table.apply_graph(cx, Graph::default(), None);
+            with_table(&ui, &mut cx, |table, item_cx| {
+                table.apply_graph(item_cx, Graph::default(), None);
             })?;
             sync(&ui, &mut cx, "PostgreSQL", None, Direction::All, None);
             assert_eq!(
@@ -392,8 +392,8 @@ mod tests {
             let (mut cx, ui) = view()?;
             select_and_load(&ui, &mut cx, chain())?;
             sync(&ui, &mut cx, "PostgreSQL", None, Direction::All, None);
-            with_table(&ui, &mut cx, |table, cx| {
-                table.clear_selection(cx);
+            with_table(&ui, &mut cx, |table, item_cx| {
+                table.clear_selection(item_cx);
             })?;
             sync(&ui, &mut cx, "PostgreSQL", None, Direction::All, None);
             assert_eq!(
@@ -409,8 +409,8 @@ mod tests {
         supervised(|| {
             let (mut cx, ui) = view()?;
             select_and_load(&ui, &mut cx, chain())?;
-            with_table(&ui, &mut cx, |table, cx| {
-                table.apply_graph(cx, Graph::default(), Some("fixture outage".to_owned()));
+            with_table(&ui, &mut cx, |table, item_cx| {
+                table.apply_graph(item_cx, Graph::default(), Some("fixture outage".to_owned()));
             })?;
             sync(&ui, &mut cx, "PostgreSQL", None, Direction::All, None);
             assert_eq!(
@@ -528,8 +528,8 @@ mod tests {
         supervised(|| {
             let (mut cx, ui) = view()?;
             let uid = ui.widget(&cx, ids!(dag)).widget_uid();
-            let actions = cx.capture_actions(|cx| {
-                cx.widget_action(
+            let actions = cx.capture_actions(|inner_cx| {
+                inner_cx.widget_action(
                     uid,
                     DagSelectAction {
                         id: Some("node-7".to_owned()),
@@ -541,19 +541,19 @@ mod tests {
                 Some(Some("node-7".to_owned()))
             );
             assert_eq!(click_id(&ui, &mut cx, &[]), None);
-            let other = cx.capture_actions(|cx| {
-                cx.widget_action(
+            let other = cx.capture_actions(|inner_cx| {
+                inner_cx.widget_action(
                     uid,
                     DagOpenAction {
                         id: Some("node-7".into()),
                     },
                 );
-                cx.widget_action(uid, crate::dag::widget::DagEdgeAction { slot: Some(2) });
+                inner_cx.widget_action(uid, crate::dag::widget::DagEdgeAction { slot: Some(2) });
             });
             assert_eq!(click_id(&ui, &mut cx, &other), None);
-            let clear = cx.capture_actions(|cx| {
-                cx.widget_action(uid, crate::dag::widget::DagEdgeAction { slot: Some(2) });
-                cx.widget_action(uid, DagSelectAction { id: None });
+            let clear = cx.capture_actions(|inner_cx| {
+                inner_cx.widget_action(uid, crate::dag::widget::DagEdgeAction { slot: Some(2) });
+                inner_cx.widget_action(uid, DagSelectAction { id: None });
             });
             assert_eq!(click_id(&ui, &mut cx, &clear), Some(None));
             Ok(())

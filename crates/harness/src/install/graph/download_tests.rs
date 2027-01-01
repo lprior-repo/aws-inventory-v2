@@ -18,7 +18,7 @@ fn file_url(path: &Path) -> Result<String, Box<dyn std::error::Error>> {
 
 fn entries(path: &Path) -> Result<Vec<PathBuf>, std::io::Error> {
     std::fs::read_dir(path)?
-        .map(|entry| entry.map(|entry| entry.path()))
+        .map(|entry| entry.map(|item_entry| item_entry.path()))
         .collect()
 }
 
@@ -95,12 +95,12 @@ fn read_request(stream: &mut TcpStream) -> std::io::Result<()> {
         .bytes()
         .find_map(|byte| match byte {
             Err(error) => Some(Err(error)),
-            Ok(byte) => {
+            Ok(resolved_byte) => {
                 tail.rotate_left(1);
                 let Some(last) = tail.last_mut() else {
                     return Some(Err(std::io::Error::other("missing header buffer")));
                 };
-                *last = byte;
+                *last = resolved_byte;
                 (tail == *b"\r\n\r\n").then_some(Ok(()))
             }
         });

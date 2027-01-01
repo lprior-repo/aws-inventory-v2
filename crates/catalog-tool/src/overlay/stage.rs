@@ -14,10 +14,14 @@ pub(crate) fn stage_bindings<'a>(
     plan.bind
         .iter()
         .filter(move |(path, _)| {
-            !branch.is_some_and(|branch| {
-                branch.fixed.contains_key(*path) || branch.bind.contains_key(*path)
+            !branch.is_some_and(|item_branch| {
+                item_branch.fixed.contains_key(*path) || item_branch.bind.contains_key(*path)
             })
         })
         .map(|(_, binding)| binding)
-        .chain(branch.into_iter().flat_map(|branch| branch.bind.values()))
+        .chain(
+            branch
+                .into_iter()
+                .flat_map(|item_branch| item_branch.bind.values()),
+        )
 }

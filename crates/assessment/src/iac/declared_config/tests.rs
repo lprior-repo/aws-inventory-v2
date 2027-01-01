@@ -149,26 +149,26 @@ fn source_specific_resource_type_validation_preserves_format_parity() {
     );
     assert!(matches!(
         configuration,
-        Ok(configuration)
-            if configuration.resource_type() == "1local_component"
+        Ok(resolved_configuration)
+            if resolved_configuration.resource_type() == "1local_component"
                 && matches!(
-                    configuration.property("enabled"),
+                    resolved_configuration.property("enabled"),
                     Ok(super::DeclaredPropertyValue::Known(
                         super::DeclaredValue::Boolean(true)
                     ))
                 )
                 && matches!(
-                    configuration.property("nothing"),
+                    resolved_configuration.property("nothing"),
                     Ok(super::DeclaredPropertyValue::ExplicitNull)
                 )
                 && matches!(
-                    configuration.property("computed"),
+                    resolved_configuration.property("computed"),
                     Ok(super::DeclaredPropertyValue::Unknown(
                         UnknownReason::UnsupportedExpression
                     ))
                 )
                 && matches!(
-                    configuration.property("omitted"),
+                    resolved_configuration.property("omitted"),
                     Ok(super::DeclaredPropertyValue::Absent)
                 )
     ));
@@ -386,11 +386,11 @@ fn string_and_object_key_capacity_is_compacted_before_retention() {
 
     let mut key = String::with_capacity(MAX_VALUE_BYTES + 1);
     key.push('x');
-    let raw = RawValue::object(BTreeMap::from([(key, RawValue::null())]));
+    let converted_raw = RawValue::object(BTreeMap::from([(key, RawValue::null())]));
     assert!(matches!(
-        &raw.kind,
+        &converted_raw.kind,
         super::RawValueKind::Object(values)
-            if values.keys().next().is_some_and(|key| key.len() == 1 && key.capacity() <= MAX_VALUE_BYTES)
+            if values.keys().next().is_some_and(|item_key| item_key.len() == 1 && item_key.capacity() <= MAX_VALUE_BYTES)
     ));
 
     let oversized = RawValue::string("x".repeat(MAX_VALUE_BYTES + 1));

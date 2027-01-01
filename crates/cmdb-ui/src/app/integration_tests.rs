@@ -112,8 +112,8 @@ fn wait_for_condition(
 fn text_action(app: &mut App, cx: &mut Cx, path: &[LiveId], value: &str) {
     let input = app.ui.text_input(cx, path);
     input.set_text(cx, value);
-    let actions = cx.capture_actions(|cx| {
-        cx.widget_action(input.widget_uid(), TextInputAction::Changed(value.into()))
+    let actions = cx.capture_actions(|inner_cx| {
+        inner_cx.widget_action(input.widget_uid(), TextInputAction::Changed(value.into()))
     });
     app.handle_event(cx, &Event::Actions(actions));
 }
@@ -121,15 +121,16 @@ fn text_action(app: &mut App, cx: &mut Cx, path: &[LiveId], value: &str) {
 fn exact_action(app: &mut App, cx: &mut Cx, active: bool) {
     let input = app.ui.check_box(cx, ids!(tag_value_exact));
     input.set_active(cx, active, Animate::No);
-    let actions = cx
-        .capture_actions(|cx| cx.widget_action(input.widget_uid(), CheckBoxAction::Change(active)));
+    let actions = cx.capture_actions(|item_cx| {
+        item_cx.widget_action(input.widget_uid(), CheckBoxAction::Change(active))
+    });
     app.handle_event(cx, &Event::Actions(actions));
 }
 
 fn graph_action(app: &mut App, cx: &mut Cx, key: &str) {
     let uid = app.ui.widget(cx, ids!(dag)).widget_uid();
-    let actions = cx.capture_actions(|cx| {
-        cx.widget_action(
+    let actions = cx.capture_actions(|inner_cx| {
+        inner_cx.widget_action(
             uid,
             crate::dag::widget::DagSelectAction {
                 id: Some(key.into()),

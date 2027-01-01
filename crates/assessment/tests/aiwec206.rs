@@ -168,7 +168,7 @@ fn evidence_binding(
             let created_at = match version_in_use_age_days {
                 Some(age) => i64::try_from(*age)
                     .ok()
-                    .and_then(|age| age.checked_mul(86_400_000))
+                    .and_then(|item_age| item_age.checked_mul(86_400_000))
                     .and_then(|age_ms| OBSERVED_AT.checked_sub(age_ms)),
                 None => Some(OBSERVED_AT),
             };
@@ -295,12 +295,12 @@ fn safe_report<'data>(
     let resources: [ResourceId; 0] = [];
     let contacts: [&str; 0] = [];
     let policy = RedactionPolicy::new(&accounts, &resources, &contacts);
-    let policy = if cost_consent {
+    let inner_policy = if cost_consent {
         policy.with_cost_consent()
     } else {
         policy
     };
-    Ok(share_view(view, &policy)?)
+    Ok(share_view(view, &inner_policy)?)
 }
 
 fn unknown_recommendation<'a>(
@@ -362,7 +362,9 @@ fn public_intake_csv(
     )?;
     let safe = safe_report(view, true)?;
     match recommendation {
-        Some(recommendation) => Ok(encode_savings_csv(view, &safe, &[recommendation])?),
+        Some(present_recommendation) => {
+            Ok(encode_savings_csv(view, &safe, &[present_recommendation])?)
+        }
         None => {
             let unknown = unknown_recommendation(view)?;
             Ok(encode_savings_csv(view, &safe, &[unknown])?)
@@ -1716,7 +1718,7 @@ fn wec206_missing_observation_window_and_foreign_scope_never_produce_savings()
             protected: false,
         },
     );
-    let mut amount_buffer = None;
+    let mut next_amount_buffer = None;
     check_eq!(
         recommendation_for_finding(
             &storage_finding,
@@ -1725,7 +1727,7 @@ fn wec206_missing_observation_window_and_foreign_scope_never_produce_savings()
             price_context,
             "USD",
             BillingPeriod::Monthly,
-            &mut amount_buffer,
+            &mut next_amount_buffer,
         )
         .err(),
         Some(Wec206IntakeError::WrongResourceKind),
@@ -1744,7 +1746,7 @@ fn wec206_missing_observation_window_and_foreign_scope_never_produce_savings()
         SectionStatus::Complete,
     )?;
     let foreign_view_finding = foreign_view.findings().next().ok_or("no foreign finding")?;
-    let (mut observation, price_context) = scoped_inputs(
+    let (mut next_observation, next_price_context) = scoped_inputs(
         &foreign_finding,
         Wec206Check::UnderusedInstanceStorage,
         Wec206Evidence::InstanceStorage {
@@ -1753,16 +1755,16 @@ fn wec206_missing_observation_window_and_foreign_scope_never_produce_savings()
             protected: false,
         },
     );
-    observation.subject_key = b"i-other";
-    let mut amount_buffer = None;
+    next_observation.subject_key = b"i-other";
+    let mut next_amount_buffer = None;
     let foreign_result = recommendation_for_finding(
         &foreign_finding,
         foreign_view_finding,
-        observation,
-        price_context,
+        next_observation,
+        next_price_context,
         "USD",
         BillingPeriod::Monthly,
-        &mut amount_buffer,
+        &mut next_amount_buffer,
     );
     if foreign_result.err() != Some(Wec206IntakeError::ForeignSubject) {
         return Err("foreign subject was accepted".into());
@@ -1916,7 +1918,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         )?
         .is_none()
     );
-    let (observation, missing_price_context) = scoped_inputs(
+    let (next_observation, missing_price_context) = scoped_inputs(
         &priced_f,
         Wec206Check::StaleLaunchTemplate,
         Wec206Evidence::LaunchTemplate {
@@ -1926,7 +1928,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         },
     );
     check_eq!(
-        classify_intake(observation.check, observation.evidence.clone()),
+        classify_intake(next_observation.check, next_observation.evidence.clone()),
         Wec206Classification::Unpriced {
             reason: Wec206NotAssessedReason::MissingRate,
         },
@@ -1935,7 +1937,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         recommendation_for_finding(
             &priced_f,
             view_finding,
-            observation,
+            next_observation,
             missing_price_context,
             "USD",
             BillingPeriod::Monthly,
@@ -2913,7 +2915,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         valid_storage_context,
         invalid,
         {
-            let observation = invalid
+            let next_observation = invalid
                 .binding
                 .observed_at_ms
                 .ok_or("missing observation time")?;
@@ -2922,7 +2924,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
                 .samples
                 .first_mut()
                 .ok_or("missing sample")?;
-            sample.window_end_ms = observation - 30 * 24 * 60 * 60 * 1_000 - 1;
+            sample.window_end_ms = next_observation - 30 * 24 * 60 * 60 * 1_000 - 1;
             sample.window_start_ms = sample.window_end_ms - sample.cadence_ms;
             sample.observed_at_ms = sample.window_end_ms;
             let window_end_ms = sample.window_end_ms;
@@ -3131,25 +3133,25 @@ fn wec206_duplicate_evidence_is_idempotent_per_subject_and_check() -> Result<(),
         proven_windows: Some(30),
         protected: false,
     };
-    let first = public_intake_csv(
+    let next_first = public_intake_csv(
         &is_f,
         &is_view,
         Wec206Check::UnderusedInstanceStorage,
         is_evidence.clone(),
         Some(1200),
     )?;
-    let duplicate = public_intake_csv(
+    let next_duplicate = public_intake_csv(
         &is_f,
         &is_view,
         Wec206Check::UnderusedInstanceStorage,
         is_evidence,
         Some(1200),
     )?;
-    let expected =
+    let next_expected =
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n");
-    check_eq!(first, expected);
-    check_eq!(duplicate, expected);
-    check_eq!(duplicate.lines().count(), 2);
+    check_eq!(next_first, next_expected);
+    check_eq!(next_duplicate, next_expected);
+    check_eq!(next_duplicate.lines().count(), 2);
     Ok(())
 }
 

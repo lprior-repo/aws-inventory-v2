@@ -153,12 +153,12 @@ impl<'a> SavingsRecommendationInput<'a> {
         currency: &'a str,
         billing_period: BillingPeriod,
     ) -> Result<Self, SavingsInputError> {
-        let amount = amount.map(SavingsAmount::new).transpose()?;
-        let currency = CurrencyCode::new(currency)?;
+        let resolved_amount = amount.map(SavingsAmount::new).transpose()?;
+        let resolved_currency = CurrencyCode::new(currency)?;
         Ok(Self {
             finding,
-            amount,
-            currency,
+            amount: resolved_amount,
+            currency: resolved_currency,
             billing_period,
             known_zero: false,
         })
@@ -499,13 +499,13 @@ where
         let Some(Match::One(finding_index, finding, current_finding)) = matches.get(index) else {
             return Err(SavingsProjectionError::UnboundEvidence);
         };
-        let finding_index = *finding_index;
-        let finding = *finding;
-        let current_finding = *current_finding;
-        let Some(view_ordinal) = u32::try_from(finding_index).ok() else {
+        let inner_finding_index = *finding_index;
+        let inner_finding = *finding;
+        let inner_current_finding = *current_finding;
+        let Some(view_ordinal) = u32::try_from(inner_finding_index).ok() else {
             return Err(SavingsProjectionError::UnboundEvidence);
         };
-        let Some(&(safe_bound, account_visible)) = safe_rows.get(&finding_index) else {
+        let Some(&(safe_bound, account_visible)) = safe_rows.get(&inner_finding_index) else {
             return Err(SavingsProjectionError::UnboundEvidence);
         };
         if !safe_bound {
@@ -513,20 +513,20 @@ where
         }
         let binding_matches = safe_report.finding_matches(
             view_ordinal,
-            finding.finding(),
-            finding.resource(),
-            finding.rank(),
+            inner_finding.finding(),
+            inner_finding.resource(),
+            inner_finding.rank(),
         );
         if !binding_matches {
             return Err(SavingsProjectionError::UnboundEvidence);
         }
-        let safe_account = account_visible.then(|| finding.resource().account.as_str());
+        let safe_account = account_visible.then(|| inner_finding.resource().account.as_str());
         projected.push(SavingsRow::new(
-            finding,
+            inner_finding,
             recommendation,
             safe_account,
             safe_report.cost_consent(),
-            current_finding,
+            inner_current_finding,
         ));
     }
     Ok(projected.into_iter())

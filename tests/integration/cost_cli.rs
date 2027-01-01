@@ -192,34 +192,37 @@ async fn every_export_fault_refuses_with_its_reason() -> Result {
     std::fs::remove_dir_all(missing_dir.path().join("metadata"))?;
     check_eq!(refusal(&missing_dir).await, Some(Reason::NoManifest));
 
-    let dir = ExportDir::new()?;
-    dir.manifest(&listed, 1)?;
-    dir.manifest_named("Manifest.json", &listed, 1)?;
-    check_eq!(refusal(&dir).await, Some(Reason::AmbiguousManifest));
+    let resolved_dir = ExportDir::new()?;
+    resolved_dir.manifest(&listed, 1)?;
+    resolved_dir.manifest_named("Manifest.json", &listed, 1)?;
+    check_eq!(
+        refusal(&resolved_dir).await,
+        Some(Reason::AmbiguousManifest)
+    );
 
-    let dir = ExportDir::new()?;
+    let resolved_dir = ExportDir::new()?;
 
-    std::fs::create_dir_all(dir.path().join(format!(
+    std::fs::create_dir_all(resolved_dir.path().join(format!(
         "metadata/BILLING_PERIOD={PERIOD}/run-1/x-Manifest.json"
     )))?;
 
-    std::fs::create_dir_all(dir.path().join(format!(
+    std::fs::create_dir_all(resolved_dir.path().join(format!(
         "metadata/BILLING_PERIOD={PERIOD}/run-2-Manifest.json"
     )))?;
-    dir.manifest(&listed, 1)?;
-    check_eq!(refusal(&dir).await, Some(Reason::PartMissing));
+    resolved_dir.manifest(&listed, 1)?;
+    check_eq!(refusal(&resolved_dir).await, Some(Reason::PartMissing));
 
-    let dir = ExportDir::new()?;
+    let resolved_dir = ExportDir::new()?;
     std::fs::write(
-        dir.path().join(format!(
+        resolved_dir.path().join(format!(
             "metadata/BILLING_PERIOD={PERIOD}/cost-export-Manifest.json"
         )),
         b"{\"dataFiles\":",
     )?;
-    check_eq!(refusal(&dir).await, Some(Reason::BadManifest));
+    check_eq!(refusal(&resolved_dir).await, Some(Reason::BadManifest));
 
-    let dir = ExportDir::new()?;
-    let manifest = dir.path().join(format!(
+    let resolved_dir = ExportDir::new()?;
+    let manifest = resolved_dir.path().join(format!(
         "metadata/BILLING_PERIOD={PERIOD}/cost-export-Manifest.json"
     ));
     let mut padded = br#"{"dataFiles":[],"additionalInfo":{"rowCount":0},"pad":""#.to_vec();
@@ -227,111 +230,118 @@ async fn every_export_fault_refuses_with_its_reason() -> Result {
     padded.extend_from_slice(b"\"}");
     std::fs::write(&manifest, &padded)?;
 
-    check_eq!(refusal(&dir).await, Some(Reason::EmptyPeriod));
+    check_eq!(refusal(&resolved_dir).await, Some(Reason::EmptyPeriod));
     padded.insert(padded.len() - 2, b' ');
     std::fs::write(&manifest, &padded)?;
-    check_eq!(refusal(&dir).await, Some(Reason::BadManifest));
+    check_eq!(refusal(&resolved_dir).await, Some(Reason::BadManifest));
 
-    let dir = ExportDir::new()?;
-    dir.manifest(&[ExportDir::uri("cost-export-00001.csv.gz")], 1)?;
-    check_eq!(refusal(&dir).await, Some(Reason::UnsupportedFormat));
+    let resolved_dir = ExportDir::new()?;
+    resolved_dir.manifest(&[ExportDir::uri("cost-export-00001.csv.gz")], 1)?;
+    check_eq!(
+        refusal(&resolved_dir).await,
+        Some(Reason::UnsupportedFormat)
+    );
 
-    let dir = ExportDir::new()?;
-    dir.manifest(
+    let resolved_dir = ExportDir::new()?;
+    resolved_dir.manifest(
         &[format!("s3://b/cur/data/BILLING_PERIOD=2025-12/{part}")],
         1,
     )?;
-    check_eq!(refusal(&dir).await, Some(Reason::BadDataFile));
+    check_eq!(refusal(&resolved_dir).await, Some(Reason::BadDataFile));
 
-    let dir = ExportDir::new()?;
-    dir.manifest(&[ExportDir::uri(part), ExportDir::uri(part)], 1)?;
-    check_eq!(refusal(&dir).await, Some(Reason::DuplicatePart));
+    let resolved_dir = ExportDir::new()?;
+    resolved_dir.manifest(&[ExportDir::uri(part), ExportDir::uri(part)], 1)?;
+    check_eq!(refusal(&resolved_dir).await, Some(Reason::DuplicatePart));
 
-    let dir = ExportDir::new()?;
+    let resolved_dir = ExportDir::new()?;
     let many: Vec<String> = (0..=4096)
         .map(|index| ExportDir::uri(&format!("p-{index}.parquet")))
         .collect();
-    dir.manifest(&many, 1)?;
-    check_eq!(refusal(&dir).await, Some(Reason::TooManyParts));
+    resolved_dir.manifest(&many, 1)?;
+    check_eq!(refusal(&resolved_dir).await, Some(Reason::TooManyParts));
 
-    let dir = ExportDir::new()?;
-    dir.manifest(&listed, 100_001)?;
-    check_eq!(refusal(&dir).await, Some(Reason::TooManyRows));
+    let resolved_dir = ExportDir::new()?;
+    resolved_dir.manifest(&listed, 100_001)?;
+    check_eq!(refusal(&resolved_dir).await, Some(Reason::TooManyRows));
 
-    let dir = ExportDir::new()?;
-    std::fs::write(dir.data(part), b"PAR1 not really parquet PAR1")?;
-    dir.manifest(&listed, 1)?;
-    check_eq!(refusal(&dir).await, Some(Reason::UnreadablePart));
+    let resolved_dir = ExportDir::new()?;
+    std::fs::write(resolved_dir.data(part), b"PAR1 not really parquet PAR1")?;
+    resolved_dir.manifest(&listed, 1)?;
+    check_eq!(refusal(&resolved_dir).await, Some(Reason::UnreadablePart));
 
-    let dir = ExportDir::new()?;
-    write_part(&dir.data(part), &[usage(ACCOUNT_A, 1.0)], Variant::NoCost)?;
-    dir.manifest(&listed, 1)?;
-    check_eq!(refusal(&dir).await, Some(Reason::MissingColumn));
-
-    let dir = ExportDir::new()?;
+    let resolved_dir = ExportDir::new()?;
     write_part(
-        &dir.data(part),
+        &resolved_dir.data(part),
+        &[usage(ACCOUNT_A, 1.0)],
+        Variant::NoCost,
+    )?;
+    resolved_dir.manifest(&listed, 1)?;
+    check_eq!(refusal(&resolved_dir).await, Some(Reason::MissingColumn));
+
+    let resolved_dir = ExportDir::new()?;
+    write_part(
+        &resolved_dir.data(part),
         &[usage(ACCOUNT_A, 1.0)],
         Variant::StringCost,
     )?;
-    dir.manifest(&listed, 1)?;
-    check_eq!(refusal(&dir).await, Some(Reason::BadColumnType));
+    resolved_dir.manifest(&listed, 1)?;
+    check_eq!(refusal(&resolved_dir).await, Some(Reason::BadColumnType));
 
-    let dir = ExportDir::new()?;
+    let resolved_dir = ExportDir::new()?;
     let mut february = usage(ACCOUNT_A, 1.0);
     february.period_start = Some(JAN + 31 * 24 * HOUR);
     write_part(
-        &dir.data(part),
+        &resolved_dir.data(part),
         &[usage(ACCOUNT_A, 1.0), february],
         Variant::Documented,
     )?;
-    dir.manifest(&listed, 2)?;
-    check_eq!(refusal(&dir).await, Some(Reason::WrongPeriod));
+    resolved_dir.manifest(&listed, 2)?;
+    check_eq!(refusal(&resolved_dir).await, Some(Reason::WrongPeriod));
 
     for (cost, reason) in [
         (f64::NAN, Reason::Nonfinite),
         (f64::INFINITY, Reason::Nonfinite),
         (1e16, Reason::OutOfRange),
     ] {
-        let dir = ExportDir::new()?;
+        let resolved_dir = ExportDir::new()?;
         write_part(
-            &dir.data(part),
+            &resolved_dir.data(part),
             &[usage(ACCOUNT_A, cost)],
             Variant::Documented,
         )?;
-        dir.manifest(&listed, 1)?;
-        check_eq!(refusal(&dir).await, Some(reason));
+        resolved_dir.manifest(&listed, 1)?;
+        check_eq!(refusal(&resolved_dir).await, Some(reason));
     }
 
     for claimed in [0, 2] {
-        let dir = ExportDir::new()?;
+        let resolved_dir = ExportDir::new()?;
         write_part(
-            &dir.data(part),
+            &resolved_dir.data(part),
             &[usage(ACCOUNT_A, 1.0)],
             Variant::Documented,
         )?;
-        dir.manifest(&listed, claimed)?;
-        check_eq!(refusal(&dir).await, Some(Reason::RowCountMismatch));
+        resolved_dir.manifest(&listed, claimed)?;
+        check_eq!(refusal(&resolved_dir).await, Some(Reason::RowCountMismatch));
     }
 
-    let dir = ExportDir::new()?;
-    write_part(&dir.data(part), &[], Variant::Documented)?;
-    dir.manifest(&listed, 0)?;
-    check_eq!(refusal(&dir).await, Some(Reason::EmptyPeriod));
-    let dir = ExportDir::new()?;
-    dir.manifest(&[], 0)?;
-    check_eq!(refusal(&dir).await, Some(Reason::EmptyPeriod));
+    let resolved_dir = ExportDir::new()?;
+    write_part(&resolved_dir.data(part), &[], Variant::Documented)?;
+    resolved_dir.manifest(&listed, 0)?;
+    check_eq!(refusal(&resolved_dir).await, Some(Reason::EmptyPeriod));
+    let resolved_dir = ExportDir::new()?;
+    resolved_dir.manifest(&[], 0)?;
+    check_eq!(refusal(&resolved_dir).await, Some(Reason::EmptyPeriod));
 
-    let dir = ExportDir::new()?;
+    let resolved_dir = ExportDir::new()?;
     let mut no_cost = usage(ACCOUNT_A, 1.0);
     no_cost.cost = None;
-    write_part(&dir.data(part), &[no_cost], Variant::NoOptional)?;
-    dir.manifest(&listed, 1)?;
-    check_eq!(refusal(&dir).await, Some(Reason::InvalidLine));
+    write_part(&resolved_dir.data(part), &[no_cost], Variant::NoOptional)?;
+    resolved_dir.manifest(&listed, 1)?;
+    check_eq!(refusal(&resolved_dir).await, Some(Reason::InvalidLine));
 
-    let dir = rich_export()?;
+    let resolved_dir = rich_export()?;
     let refused = run(&request(
-        &dir,
+        &resolved_dir,
         Format::Json,
         Some("COST_TEST_UNSET_DATABASE_URL"),
     ))

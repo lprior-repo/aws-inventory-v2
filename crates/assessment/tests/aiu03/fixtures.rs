@@ -68,10 +68,10 @@ pub(crate) fn observations(
     resources
         .iter()
         .zip(coverage)
-        .map(|(resource, coverage)| {
+        .map(|(resource, item_coverage)| {
             Ok(TagObservation::dedicated(
                 resource.clone(),
-                *coverage,
+                *item_coverage,
                 Vec::<Tag>::new(),
             )?)
         })
@@ -99,14 +99,20 @@ pub(crate) fn service_catalog(
     service_id: &str,
     application_id: &str,
 ) -> Result<ServiceCatalogRef, Box<dyn Error>> {
-    let catalog_id = ServiceCatalogId::parse(catalog_id)?;
-    let service_id = ServiceId::parse(service_id)?;
-    let application_id =
+    let parsed_catalog_id = ServiceCatalogId::parse(catalog_id)?;
+    let parsed_service_id = ServiceId::parse(service_id)?;
+    let inner_application_id =
         inventory_assessment::ownership::app::ApplicationId::parse(application_id)?;
     let source = inventory_assessment::ownership::app::SourceRef::parse("catalog:reviewed")?;
-    let entry = CatalogEntry::new(catalog_id.clone(), service_id, application_id, None, source);
+    let entry = CatalogEntry::new(
+        parsed_catalog_id.clone(),
+        parsed_service_id,
+        inner_application_id,
+        None,
+        source,
+    );
     Ok(ServiceCatalogRef::new(
-        catalog_id,
+        parsed_catalog_id,
         vec![entry],
         CatalogCoverage::Complete,
     )?)

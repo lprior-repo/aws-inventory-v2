@@ -23,20 +23,20 @@ pub(in crate::execution::page) fn child_work(
     let Some(source) = child_source(context) else {
         return Ok(None);
     };
-    let observation = observation.as_ref();
-    validate_kind(context.parent_plan, row, observation)?;
+    let observation_ref = observation.as_ref();
+    validate_kind(context.parent_plan, row, observation_ref)?;
     let fields = source
         .request
         .as_ref()
-        .map(|request| request_field(context, row, observation, request))
+        .map(|request| request_field(context, row, observation_ref, request))
         .transpose()?;
     if matches!(fields, Some(None)) {
         budget.skip_request();
         return Ok(None);
     }
-    let fields = fields.flatten().into_iter().collect::<Vec<_>>();
+    let fields_iter = fields.flatten().into_iter().collect::<Vec<_>>();
     budget.charge(context.discovery.len())?;
-    make_child(context, observation, fields).map(Some)
+    make_child(context, observation_ref, fields_iter).map(Some)
 }
 
 fn request_field(
@@ -46,9 +46,9 @@ fn request_field(
     request: &TagEndpointRequestPlan,
 ) -> Result<Option<input::InputField>, SweepError> {
     request_value(context, row, observation, request).map(|value| {
-        value.map(|value| input::InputField {
+        value.map(|item_value| input::InputField {
             path: request.input.clone(),
-            value: Value::Text(value.to_owned()),
+            value: Value::Text(item_value.to_owned()),
         })
     })
 }
@@ -98,7 +98,7 @@ fn request_value<'a>(
     };
     match value {
         Some(ValueRef::Text("")) => Ok(None),
-        Some(ValueRef::Text(value)) => Ok(Some(value)),
+        Some(ValueRef::Text(text_value)) => Ok(Some(text_value)),
         None => Ok(None),
         _ => Err(SweepError::Operation("tag endpoint source is not a string")),
     }
@@ -134,11 +134,11 @@ fn child_scope(
         OperationId::parse(context.plan.operation_name())?,
         Some(parent.clone()),
     )?;
-    let scope = match context.branch {
+    let inner_scope = match context.branch {
         Some(branch) => scope.with_branch(branch.discriminator.clone())?,
         None => scope,
     };
-    discovery_scope(scope, context.discovery, context.discovery_digest)
+    discovery_scope(inner_scope, context.discovery, context.discovery_digest)
 }
 
 fn discovery_scope(

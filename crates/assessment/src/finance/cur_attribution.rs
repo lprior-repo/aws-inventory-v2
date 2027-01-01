@@ -260,12 +260,18 @@ fn attribute_one<'data, 'scope>(
     let Attribution::Unresolved(UnresolvedReason::NoResourceMatch) = attribution else {
         return Ok(attribution);
     };
-    let (Some(inventory), Some(freshness)) = (inventory, freshness) else {
+    let (Some(present_inventory), Some(present_freshness)) = (inventory, freshness) else {
         return Ok(Attribution::Unresolved(
             UnresolvedReason::IncompleteNeighborhood,
         ));
     };
-    if inventory_proves_complete_absence(inventory, &key, service_kinds, contribution, freshness)? {
+    if inventory_proves_complete_absence(
+        present_inventory,
+        &key,
+        service_kinds,
+        contribution,
+        present_freshness,
+    )? {
         return Ok(Attribution::Unresolved(UnresolvedReason::NoResourceMatch));
     }
     Ok(Attribution::Unresolved(

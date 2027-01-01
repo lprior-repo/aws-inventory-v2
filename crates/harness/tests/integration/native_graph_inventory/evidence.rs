@@ -21,11 +21,11 @@ pub(super) async fn retain(
     let Some(root) = std::env::var_os("INVENTORY_NATIVE_GRAPH_ARTIFACT_DIR") else {
         return Ok(());
     };
-    let root = PathBuf::from(root);
-    tokio::fs::create_dir_all(&root).await?;
+    let converted_root = PathBuf::from(root);
+    tokio::fs::create_dir_all(&converted_root).await?;
     let owned = tempfile::Builder::new()
         .prefix("native-graph-")
-        .tempdir_in(&root)?;
+        .tempdir_in(&converted_root)?;
     let output = owned.path().join("inventory.pgdump");
     retain_database(database, &output, owned.path()).await?;
     let resources = expected

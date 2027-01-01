@@ -109,11 +109,11 @@ fn repeated_field_term_traversals_are_charged_to_the_section_budget()
     let traversals_per_claim = u64::try_from(claim.target().components().len())?
         .checked_add(1)
         .ok_or(CodecError::Bound)?;
-    let source_bytes = u64::try_from(source_observation.record().as_bytes().len())?;
+    let converted_source_bytes = u64::try_from(source_observation.record().as_bytes().len())?;
     let fully_matched_endpoint_cost = record_bytes
         .checked_mul(traversals_per_claim)
         .ok_or(CodecError::Bound)?;
-    let early_rejected_endpoint_cost = source_bytes;
+    let early_rejected_endpoint_cost = converted_source_bytes;
     let visit_cost = fully_matched_endpoint_cost
         .checked_add(early_rejected_endpoint_cost)
         .ok_or(CodecError::Bound)?;

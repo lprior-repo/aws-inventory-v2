@@ -137,35 +137,41 @@ fn decode<'a>(
         let services = services::Services::open(*catalog);
         (services, schemas(), metadata(), inputs(), models())
     });
-    let services = services?;
+    let resolved_services = services?;
     let (plans, decisions) = std::thread::scope(|scope| {
         let decisions = schedule(scope, parallel, || {
-            metadata::decisions_parsed(extension.decisions, &services)
+            metadata::decisions_parsed(extension.decisions, &resolved_services)
         });
-        let plans = plans::read(extension.version, &services, extension.plans);
+        let plans = plans::read(extension.version, &resolved_services, extension.plans);
         (plans, decisions())
     });
-    let plans = plans?;
+    let resolved_plans = plans?;
     let schemas::SchemaData {
         schemas,
         name_paths,
     } = schema_data?;
     let (relations, coverage, fields) = metadata?;
-    let decisions = decisions?;
-    metadata::validate_decision_plans(&decisions, &plans)?;
+    let resolved_decisions = decisions?;
+    metadata::validate_decision_plans(&resolved_decisions, &resolved_plans)?;
     inputs?;
     models?;
     fields?;
-    plans::validate_model_links(&plans, &schemas, &name_paths, &relations, &coverage)?;
+    plans::validate_model_links(
+        &resolved_plans,
+        &schemas,
+        &name_paths,
+        &relations,
+        &coverage,
+    )?;
     Ok(Decoded {
-        services: services.into_views(),
-        plans,
+        services: resolved_services.into_views(),
+        plans: resolved_plans,
         schemas,
         provenance: extension.provenance,
         name_paths,
         relations,
         coverage,
-        decisions,
+        decisions: resolved_decisions,
     })
 }
 
@@ -237,14 +243,18 @@ pub(super) fn list_value(value: ValueRef<'_>) -> Result<ListRef<'_>, RuntimeCata
 
 pub(super) fn integer_value(value: ValueRef<'_>) -> Result<i64, RuntimeCatalogError> {
     match value {
-        ValueRef::Int(value) => Ok(value),
+        ValueRef::Int(int_value) => Ok(int_value),
         _ => Err(RuntimeCatalogError::Capability),
     }
 }
 
 pub(super) fn text_value(value: ValueRef<'_>) -> Result<String, RuntimeCatalogError> {
     match value {
-        ValueRef::Text(value) if !value.is_empty() && value.len() <= 16_384 => Ok(value.to_owned()),
+        ValueRef::Text(text_value_2)
+            if !text_value_2.is_empty() && text_value_2.len() <= 16_384 =>
+        {
+            Ok(text_value_2.to_owned())
+        }
         _ => Err(RuntimeCatalogError::Capability),
     }
 }

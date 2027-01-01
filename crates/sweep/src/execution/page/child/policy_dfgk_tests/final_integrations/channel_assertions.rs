@@ -50,17 +50,17 @@ async fn given_bound_channel_when_summary_parent_is_equal_absent_or_hostile_then
                 json!({"channels":[{"arn":owner}]}),
             )
             .await?;
-        let lease = scenario
+        let next_lease = scenario
             .store
             .claim(&scenario.sweep, 1001, 10000)
             .await?
             .ok_or("stream-key child absent")?;
-        assert_eq!(lease.scope().operation().as_str(), "ListStreamKeys");
+        assert_eq!(next_lease.scope().operation().as_str(), "ListStreamKeys");
         assert_eq!(
-            lease.scope().parent().map(|parent| parent.id.as_str()),
+            next_lease.scope().parent().map(|parent| parent.id.as_str()),
             Some(owner)
         );
-        let (request, wire) = scenario.prepared_request(child, &lease).await?;
+        let (resolved_request, wire) = scenario.prepared_request(child, &next_lease).await?;
         let body: Json = serde_json::from_slice(wire.body())?;
         assert_eq!(wire.method(), http::Method::POST);
         assert_eq!(wire.uri().path(), "/ListStreamKeys");
@@ -72,7 +72,7 @@ async fn given_bound_channel_when_summary_parent_is_equal_absent_or_hostile_then
                 .ok_or("summary is not an object")?
                 .insert("channelArn".to_owned(), value);
         }
-        let result = scenario.apply(&catalog, child, lease, &request, json!({"streamKeys":[
+        let result = scenario.apply(&catalog, child, next_lease, &resolved_request, json!({"streamKeys":[
             {"arn":"arn:aws:ivs:us-east-1:123456789012:stream-key/first","channelArn":owner}, second
         ]})).await;
         if accepted {

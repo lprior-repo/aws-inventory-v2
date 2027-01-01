@@ -17,8 +17,13 @@ pub(super) fn binding_values(
             let model = catalog_service(services, service)?;
             let target =
                 super::super::model_path::resolve(model, operation.input()?, path.as_str())?.1;
-            let value = fixed_input::compile(model, target, value, path.as_str())?;
-            binding_record(path, 2, (value, Value::Null, Value::Null), services)
+            let resolved_value = fixed_input::compile(model, target, value, path.as_str())?;
+            binding_record(
+                path,
+                2,
+                (resolved_value, Value::Null, Value::Null),
+                services,
+            )
         }))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Value::List(bindings))
@@ -31,32 +36,38 @@ pub(super) fn binding_value(
     services: &super::super::ServiceIndex<'_>,
 ) -> Result<Value, RuntimeCatalogCompileError> {
     if let Binding::Transformed {
-        binding,
+        binding: inner_binding,
         transform: BindingTransform::StripPrefix(prefix),
     } = binding
     {
-        if !valid_transform(binding, prefix) {
+        if !valid_transform(inner_binding, prefix) {
             return Err(path_error(path));
         }
         return encode::map([
             (1, encode::path(services, path.as_str())?),
             (2, Value::Int(9)),
-            (3, plain_binding_value(service, path, binding, services)?),
+            (
+                3,
+                plain_binding_value(service, path, inner_binding, services)?,
+            ),
             (4, Value::Text(prefix.clone())),
         ]);
     }
     if let Binding::Transformed {
-        binding,
+        binding: inner_binding,
         transform: BindingTransform::FilterList(filter_name),
     } = binding
     {
-        if !valid_filter_transform(binding, filter_name) {
+        if !valid_filter_transform(inner_binding, filter_name) {
             return Err(path_error(path));
         }
         return encode::map([
             (1, encode::path(services, path.as_str())?),
             (2, Value::Int(15)),
-            (3, plain_binding_value(service, path, binding, services)?),
+            (
+                3,
+                plain_binding_value(service, path, inner_binding, services)?,
+            ),
             (4, Value::Text(filter_name.clone())),
             (5, Value::Int(i64::from(services.field_id("Name")?.value()))),
             (

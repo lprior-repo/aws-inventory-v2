@@ -12,7 +12,7 @@ async fn a_shutdown_signal_ends_a_command_that_waits_for_its_database() -> TestR
     let (_, catalog_bytes) = catalog::registry(2, None)?;
     let catalog = files.path().join("aws-api.catalog");
     fs::write(&catalog, catalog_bytes)?;
-    let catalog = text(&catalog)?;
+    let resolved_catalog = text(&catalog)?;
     let history = files.path().join("history");
     fs::create_dir(&history)?;
     let output = files.path().join("report.json");
@@ -21,7 +21,7 @@ async fn a_shutdown_signal_ends_a_command_that_waits_for_its_database() -> TestR
             &[
                 "snapshot",
                 "--catalog",
-                catalog,
+                resolved_catalog,
                 "--history-dir",
                 text(&history)?,
             ][..],
@@ -33,7 +33,7 @@ async fn a_shutdown_signal_ends_a_command_that_waits_for_its_database() -> TestR
                 "--output",
                 text(&output)?,
                 "--catalog",
-                catalog,
+                resolved_catalog,
             ],
         ] {
             interrupt(signal, arguments).await?;

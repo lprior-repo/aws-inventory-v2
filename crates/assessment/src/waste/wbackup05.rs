@@ -694,14 +694,15 @@ fn resource_evidence_reference_matches(
     field: &str,
     reference: Option<&str>,
 ) -> bool {
-    let (Some(scope), Some(id), Some(reference)) = (scope, id, reference) else {
+    let (Some(present_scope), Some(present_id), Some(present_reference)) = (scope, id, reference)
+    else {
         return false;
     };
-    let Some(account_region) = scope.strip_prefix("aws/") else {
+    let Some(account_region) = present_scope.strip_prefix("aws/") else {
         return false;
     };
-    let expected = format!("backup-source://{account_region}/{kind}/{id}/{field}");
-    reference == expected
+    let expected = format!("backup-source://{account_region}/{kind}/{present_id}/{field}");
+    present_reference == expected
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -1585,7 +1586,7 @@ mod tests {
     #[test]
     fn missing_or_unknown_vault_lock_evidence_never_excludes_cleanup() {
         let evidence = vault_evidence();
-        for evidence in [
+        for current_evidence in [
             BackupEvidence {
                 vault_lock_mode: None,
                 ..evidence
@@ -1624,7 +1625,7 @@ mod tests {
             },
         ] {
             assert_eq!(
-                classify(CheckId::VaultLockExcludedCleanup, evidence, 100, 30),
+                classify(CheckId::VaultLockExcludedCleanup, current_evidence, 100, 30),
                 Classification::NotAssessed(EvidenceUnavailable::ProtectionStateUnknown),
             );
         }

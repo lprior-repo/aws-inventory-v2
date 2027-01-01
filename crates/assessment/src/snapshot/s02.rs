@@ -102,28 +102,30 @@ impl SweepIdentity {
             completion,
             sweep_id,
         } = input;
-        let accounts = canonicalize(accounts, MAX_SWEEP_ACCOUNTS)?;
-        let regions = canonicalize(regions, MAX_SWEEP_REGIONS)?;
-        let services = canonicalize(services, MAX_SWEEP_SERVICES)?;
-        let operations = canonicalize(operations, MAX_SWEEP_OPERATIONS)?;
-        if accounts.is_empty()
-            || regions.is_empty()
-            || regions.iter().any(|region| match region {
+        let resolved_accounts = canonicalize(accounts, MAX_SWEEP_ACCOUNTS)?;
+        let resolved_regions = canonicalize(regions, MAX_SWEEP_REGIONS)?;
+        let resolved_services = canonicalize(services, MAX_SWEEP_SERVICES)?;
+        let resolved_operations = canonicalize(operations, MAX_SWEEP_OPERATIONS)?;
+        if resolved_accounts.is_empty()
+            || resolved_regions.is_empty()
+            || resolved_regions.iter().any(|region| match region {
                 Region::Global => false,
-                Region::Regional(region) => !partition.accepts_region(region.as_str()),
+                Region::Regional(regional_region) => {
+                    !partition.accepts_region(regional_region.as_str())
+                }
             })
-            || services.is_empty()
-            || operations.is_empty()
+            || resolved_services.is_empty()
+            || resolved_operations.is_empty()
             || decision::interval_gate(started_at.value(), finished_at.value()).is_err()
         {
             return Err(SweepCodecError::Invalid);
         }
         Ok(Self {
             partition,
-            accounts,
-            regions,
-            services,
-            operations,
+            accounts: resolved_accounts,
+            regions: resolved_regions,
+            services: resolved_services,
+            operations: resolved_operations,
             mode,
             started_at,
             finished_at,
@@ -170,22 +172,25 @@ impl SweepSnapshot {
         {
             return Err(SweepCodecError::Bounds);
         }
-        let coverage = canonicalize(coverage, MAX_SWEEP_COVERAGE)?;
-        if coverage
+        let resolved_coverage = canonicalize(coverage, MAX_SWEEP_COVERAGE)?;
+        if resolved_coverage
             .windows(2)
             .any(|pair| match (pair.first(), pair.get(1)) {
                 (Some(left), Some(right)) => same_scope(left, right),
                 _ => false,
             })
-            || coverage
+            || resolved_coverage
                 .iter()
                 .any(|entry| !identity_contains(&identity, entry))
             || (identity.completion == SweepCompletion::Complete
-                && !coverage_is_complete(&identity, &coverage))
+                && !coverage_is_complete(&identity, &resolved_coverage))
         {
             return Err(SweepCodecError::Invalid);
         }
-        Ok(Self { identity, coverage })
+        Ok(Self {
+            identity,
+            coverage: resolved_coverage,
+        })
     }
 
     #[must_use]

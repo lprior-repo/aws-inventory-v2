@@ -190,8 +190,8 @@ fn raw_health_event_enforces_exact_16_mib_and_plus_one_with_both_size_hints() {
                     Err(health_change::HealthEvidenceError::TooManyAffectedResourceBytes)
                 );
             } else {
-                let record = record.expect("exact-limit raw event is accepted");
-                let event = health_change::parse_health_change(record)
+                let inner_record = record.expect("exact-limit raw event is accepted");
+                let event = health_change::parse_health_change(inner_record)
                     .expect("exact-limit raw event parses")
                     .expect("scheduled event retained");
                 let retained_target_bytes = event
@@ -461,7 +461,7 @@ fn byte_limit_precedes_count_limit_with_exact_and_low_size_hints() {
         assert_eq!(pulls.get(), expected_pulls);
 
         let count_pulls = Cell::new(0);
-        let result =
+        let next_result =
             raw_budget_fixture()
                 .record()
                 .try_with_affected_resources(PullCountingTargets {
@@ -471,7 +471,7 @@ fn byte_limit_precedes_count_limit_with_exact_and_low_size_hints() {
                     exact_hint,
                 });
         assert_eq!(
-            result,
+            next_result,
             Err(health_change::HealthEvidenceError::TooManyAffectedResources)
         );
         assert_eq!(count_pulls.get(), health_change::MAX_AFFECTED_RESOURCES + 1);

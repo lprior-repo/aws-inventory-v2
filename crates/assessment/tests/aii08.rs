@@ -200,11 +200,16 @@ fn declarations_preserve_per_stack_duplicate_logical_ids() -> Result<(), Box<dyn
             ),
         ]
     );
-    let (local_path, shared_path) = (local_path.as_str(), shared_path.as_str());
+    let (inner_local_path, inner_shared_path) = (local_path.as_str(), shared_path.as_str());
     assert!(
         tagged
             .iter()
-            .zip([local_path, local_path, shared_path, shared_path])
+            .zip([
+                inner_local_path,
+                inner_local_path,
+                inner_shared_path,
+                inner_shared_path
+            ])
             .all(|(row, path)| std::ptr::eq(row.1, path))
     );
     Ok(())
@@ -276,13 +281,13 @@ fn malformed_resource_after_valid_template_row_does_not_leak_declarations()
     let output = extract_declarations(manifest, &files)?;
 
     assert_eq!(output.coverage(), AssemblyCoverage::Partial);
-    let [valid, invalid] = output.stacks() else {
+    let [valid, next_invalid] = output.stacks() else {
         return Err(unexpected_stack_count());
     };
     assert_eq!(valid.artifact_id(), "a-valid");
-    assert_eq!(invalid.artifact_id(), "m-invalid");
+    assert_eq!(next_invalid.artifact_id(), "m-invalid");
     assert_eq!(
-        invalid.resources(),
+        next_invalid.resources(),
         Err(&DeclarationError::Template(
             TemplateError::InvalidResourceType
         ))
@@ -477,7 +482,7 @@ fn indexed_paths_keep_exact_matches_and_detect_separated_duplicates() -> Result<
         .collect::<Vec<_>>();
     let target = format!("{prefix}4095");
     let manifest = shared_manifest(12);
-    let manifest = String::from_utf8(manifest)?.replace("\"t\"", &format!("\"{target}\""));
+    let resolved_manifest = String::from_utf8(manifest)?.replace("\"t\"", &format!("\"{target}\""));
     let mut files = paths
         .iter()
         .map(|path| ArtifactFile { path, bytes: QUEUE })
@@ -486,12 +491,12 @@ fn indexed_paths_keep_exact_matches_and_detect_separated_duplicates() -> Result<
         path: &target,
         bytes: BUCKET,
     });
-    let accepted = extract_declarations(manifest.as_bytes(), &files)?;
+    let accepted = extract_declarations(resolved_manifest.as_bytes(), &files)?;
     assert_eq!(accepted.coverage(), AssemblyCoverage::Complete);
     assert_shared_bucket_declarations(&accepted, 12, &target)?;
     let first = files.first_mut().ok_or_else(unexpected_stack_count)?;
     first.path = &target;
-    let rejected = extract_declarations(manifest.as_bytes(), &files)?;
+    let rejected = extract_declarations(resolved_manifest.as_bytes(), &files)?;
     assert_eq!(rejected.coverage(), AssemblyCoverage::Partial);
     assert_eq!(rejected.stacks().len(), 12);
     assert!(rejected.declarations().next().is_none());

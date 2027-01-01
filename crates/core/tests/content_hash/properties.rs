@@ -110,11 +110,11 @@ fn different_float(value: Float) -> Float {
 fn changed_scalar(value: &Value) -> TestResult<Value> {
     Ok(match value {
         Value::Null => Value::Bool(false),
-        Value::Bool(value) => Value::Bool(!value),
-        Value::Int(value) => Value::Int(value.wrapping_add(1)),
-        Value::Float(value) => Value::Float(different_float(*value)),
-        Value::Text(value) => Value::Text(format!("{value}x")),
-        Value::Bytes(value) => Value::Bytes(value.iter().copied().chain([0]).collect()),
+        Value::Bool(bool_value) => Value::Bool(!bool_value),
+        Value::Int(int_value) => Value::Int(int_value.wrapping_add(1)),
+        Value::Float(float_value) => Value::Float(different_float(*float_value)),
+        Value::Text(text_value) => Value::Text(format!("{text_value}x")),
+        Value::Bytes(bytes_value) => Value::Bytes(bytes_value.iter().copied().chain([0]).collect()),
         Value::Time(_) | Value::List(_) | Value::Map(_) => {
             return Err("scalar strategy returned a non-generated kind".into());
         }

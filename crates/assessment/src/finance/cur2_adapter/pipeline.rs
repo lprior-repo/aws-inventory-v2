@@ -383,7 +383,7 @@ fn parse_normalization_input<'a>(raw: &RawCurLine<'a>) -> Result<CurLine<'a>, Cu
 #[cfg_attr(inventory_verus, verus_spec(equal => ensures equal == same_resource(expected, actual),))]
 fn resource_ids_match(expected: Option<&str>, actual: Option<&str>) -> bool {
     match (expected, actual) {
-        (Some(expected), Some(actual)) => expected == actual,
+        (Some(present_expected), Some(present_actual)) => present_expected == present_actual,
         (None, None) => true,
         _ => false,
     }
@@ -895,19 +895,19 @@ mod tests {
         let line = adapt_cur2_row(row)?;
         let batch = adapt_cur2_rows(std::slice::from_ref(row))?;
         assert_eq!(batch.as_slice(), &[line]);
-        for line in std::iter::once(&line).chain(&batch) {
-            assert_eq!(line.row_number(), 77);
-            assert_eq!(line.normalized().period(), "2026-01");
+        for current_line in std::iter::once(&line).chain(&batch) {
+            assert_eq!(current_line.row_number(), 77);
+            assert_eq!(current_line.normalized().period(), "2026-01");
             assert_eq!(
-                line.usage_interval().start(),
+                current_line.usage_interval().start(),
                 "2026-01-05T12:00:00.00000000001Z"
             );
             assert_eq!(
-                line.usage_interval().end(),
+                current_line.usage_interval().end(),
                 "2026-01-05T12:00:00.00000000002Z"
             );
-            assert_eq!(line.usage_amount().scaled_units(), 12_500_000_000);
-            let charge = classify_cur_line(line);
+            assert_eq!(current_line.usage_amount().scaled_units(), 12_500_000_000);
+            let charge = classify_cur_line(current_line);
             assert_eq!(charge.category(), ChargeCategory::Fee);
             assert_eq!(charge.line().amount().scaled_units(), units);
             assert!(matches!(

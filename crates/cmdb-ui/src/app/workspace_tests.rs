@@ -66,8 +66,8 @@ fn load(app: &mut App, cx: &mut Cx, rows: Vec<Row>) {
 }
 
 fn select(app: &mut App, mut cx: &mut Cx, id: &str) {
-    gated(app, |app| {
-        app.request_selection(&mut cx, row(id));
+    gated(app, |item_app| {
+        item_app.request_selection(&mut cx, row(id));
     });
 }
 
@@ -86,11 +86,11 @@ fn label_ink(app: &App, cx: &mut Cx, path: &[LiveId]) -> Vec4f {
 fn contrast_ratio(foreground: Vec4f, background: Vec4f) -> f64 {
     fn luminance(color: Vec4f) -> f64 {
         let channel = |value: f32| {
-            let value = f64::from(value);
-            if value <= 0.04045 {
-                value / 12.92
+            let converted_value = f64::from(value);
+            if converted_value <= 0.04045 {
+                converted_value / 12.92
             } else {
-                ((value + 0.055) / 1.055).powf(2.4)
+                ((converted_value + 0.055) / 1.055).powf(2.4)
             }
         };
         0.2126 * channel(color.x) + 0.7152 * channel(color.y) + 0.0722 * channel(color.z)
@@ -102,13 +102,15 @@ fn contrast_ratio(foreground: Vec4f, background: Vec4f) -> f64 {
 
 fn click(app: &mut App, cx: &mut Cx, path: &[LiveId]) {
     let button = app.ui.button(cx, path);
-    let actions = cx.capture_actions(|cx| {
-        cx.widget_action(
+    let actions = cx.capture_actions(|inner_cx| {
+        inner_cx.widget_action(
             button.widget_uid(),
             ButtonAction::Clicked(Default::default()),
         )
     });
-    gated(app, |app| app.handle_event(cx, &Event::Actions(actions)));
+    gated(app, |item_app| {
+        item_app.handle_event(cx, &Event::Actions(actions))
+    });
 }
 
 #[test]
@@ -124,8 +126,8 @@ fn graph_guidance_and_result_summary_have_operator_readable_contrast() -> TestRe
 }
 
 fn load_estate(app: &mut App, mut cx: &mut Cx, estate: Estate, error: Option<String>) {
-    gated(app, |app| {
-        app.apply_worker_event(
+    gated(app, |item_app| {
+        item_app.apply_worker_event(
             &mut cx,
             crate::worker::WorkerEvent::Estate { estate, error },
         )
@@ -470,9 +472,9 @@ fn given_a_cleared_path_when_the_graph_shows_a_path_then_the_neighborhood_is_req
     load(&mut app, &mut cx, vec![row("a"), row("b")]);
     click(&mut app, &mut cx, ids!(open_resource_graph));
     select(&mut app, &mut cx, "a");
-    gated(&mut app, |app| {
-        app.topology_path.update(endpoint("a"), true);
-        app.topology_path.update(endpoint("b"), false);
+    gated(&mut app, |item_app| {
+        item_app.topology_path.update(endpoint("a"), true);
+        item_app.topology_path.update(endpoint("b"), false);
     });
     app.sync_view(&mut cx);
     click(&mut app, &mut cx, ids!(path_clear));
@@ -500,9 +502,9 @@ fn given_the_estate_tab_when_a_dot_is_double_clicked_then_it_opens_in_the_graph(
         key: Some("key-a".to_owned()),
         open: true,
     };
-    let actions = cx.capture_actions(|cx| cx.widget_action(canvas.widget_uid(), open));
-    gated(&mut app, |app| {
-        app.handle_workspace_actions(&mut cx, &actions)
+    let actions = cx.capture_actions(|inner_cx| inner_cx.widget_action(canvas.widget_uid(), open));
+    gated(&mut app, |item_app| {
+        item_app.handle_workspace_actions(&mut cx, &actions)
     });
     assert_eq!(app.view_mode, ViewMode::Graph);
     assert!(app.topology_overlay_hidden);
@@ -529,9 +531,9 @@ fn given_a_dot_single_click_on_the_estate_tab_then_it_only_selects() -> TestResu
         key: Some("key-a".to_owned()),
         open: false,
     };
-    let actions = cx.capture_actions(|cx| cx.widget_action(canvas.widget_uid(), pick));
-    gated(&mut app, |app| {
-        app.handle_workspace_actions(&mut cx, &actions)
+    let actions = cx.capture_actions(|inner_cx| inner_cx.widget_action(canvas.widget_uid(), pick));
+    gated(&mut app, |item_app| {
+        item_app.handle_workspace_actions(&mut cx, &actions)
     });
     assert_eq!(app.view_mode, ViewMode::Estate);
     let selected = app
@@ -578,9 +580,9 @@ fn given_a_selected_dot_when_view_relationships_is_clicked_then_the_explorer_ope
         key: Some("key-a".to_owned()),
         open: false,
     };
-    let actions = cx.capture_actions(|cx| cx.widget_action(canvas.widget_uid(), pick));
-    gated(&mut app, |app| {
-        app.handle_workspace_actions(&mut cx, &actions)
+    let actions = cx.capture_actions(|inner_cx| inner_cx.widget_action(canvas.widget_uid(), pick));
+    gated(&mut app, |item_app| {
+        item_app.handle_workspace_actions(&mut cx, &actions)
     });
     click(&mut app, &mut cx, ids!(estate_open));
     assert_eq!(app.view_mode, ViewMode::Graph);
@@ -623,12 +625,12 @@ fn given_another_tab_when_the_resource_search_is_focused_then_the_inventory_open
     click(&mut app, &mut cx, ids!(saved_views));
     assert_eq!(app.view_mode, ViewMode::Saved);
     assert!(app.ui.widget(&mut cx, ids!(saved_workspace)).visible());
-    gated(&mut app, |app| app.focus_resource_search(&mut cx));
+    gated(&mut app, |item_app| item_app.focus_resource_search(&mut cx));
     assert_eq!(app.view_mode, ViewMode::Table);
     assert!(app.focus_search_after_draw);
     assert!(!app.ui.widget(&mut cx, ids!(saved_workspace)).visible());
     assert!(app.ui.widget(&mut cx, ids!(inventory_workspace)).visible());
-    gated(&mut app, |app| app.focus_resource_search(&mut cx));
+    gated(&mut app, |item_app| item_app.focus_resource_search(&mut cx));
     assert_eq!(app.view_mode, ViewMode::Table);
     Ok(())
 }
@@ -818,16 +820,16 @@ fn given_an_explored_resource_when_another_dot_is_double_clicked_then_the_explor
         key: Some("key-a".to_owned()),
         open: true,
     };
-    let actions = cx.capture_actions(|cx| cx.widget_action(canvas.widget_uid(), open));
-    queued(&mut app, |app| {
-        app.handle_workspace_actions(&mut cx, &actions);
-        assert_eq!(app.view_mode, ViewMode::Graph);
+    let actions = cx.capture_actions(|inner_cx| inner_cx.widget_action(canvas.widget_uid(), open));
+    queued(&mut app, |item_app| {
+        item_app.handle_workspace_actions(&mut cx, &actions);
+        assert_eq!(item_app.view_mode, ViewMode::Graph);
         assert_eq!(
-            app.selected_row(&mut cx).map(|row| row.id),
+            item_app.selected_row(&mut cx).map(|row| row.id),
             Some("a".to_owned())
         );
-        assert_eq!(app.explore.root(), None);
-        assert_eq!(app.explore_ticket, 2);
+        assert_eq!(item_app.explore.root(), None);
+        assert_eq!(item_app.explore_ticket, 2);
         Ok(())
     })
 }
@@ -846,24 +848,24 @@ fn given_an_explored_resource_when_the_inventory_refreshes_then_its_relationship
         has_more: false,
         error: None,
     };
-    queued(&mut app, |app| {
-        app.apply_worker_event(&mut cx, snapshot());
-        assert!(app.explore.contains("key-before"));
-        assert_eq!(app.explore_pending.waiting_seed(), None);
+    queued(&mut app, |item_app| {
+        item_app.apply_worker_event(&mut cx, snapshot());
+        assert!(item_app.explore.contains("key-before"));
+        assert_eq!(item_app.explore_pending.waiting_seed(), None);
 
-        app.refresh_estate(&mut cx);
+        item_app.refresh_estate(&mut cx);
         Ok(())
     })?;
-    queued(&mut app, |app| {
-        app.apply_worker_event(&mut cx, snapshot());
+    queued(&mut app, |item_app| {
+        item_app.apply_worker_event(&mut cx, snapshot());
         assert_eq!(
-            app.explore_pending.waiting_seed().map(|row| row.key),
+            item_app.explore_pending.waiting_seed().map(|row| row.key),
             Some("key-a".to_owned())
         );
-        let ticket = app.explore_ticket;
-        app.apply_explore_outcome(&mut cx, ticket, explored("a", "after"));
-        assert!(app.explore.contains("key-after"));
-        assert!(!app.explore.contains("key-before"));
+        let ticket = item_app.explore_ticket;
+        item_app.apply_explore_outcome(&mut cx, ticket, explored("a", "after"));
+        assert!(item_app.explore.contains("key-after"));
+        assert!(!item_app.explore.contains("key-before"));
         Ok(())
     })
 }
@@ -897,9 +899,9 @@ fn collection_status_loads_on_demand_and_refreshes_with_inventory() -> TestResul
         std::thread::sleep(std::time::Duration::from_millis(5));
         app.poll_workspace(&mut cx);
     }
-    queued(&mut app, |app| {
-        app.refresh_estate(&mut cx);
-        assert_eq!(operations_status(app, &mut cx), LOADING);
+    queued(&mut app, |item_app| {
+        item_app.refresh_estate(&mut cx);
+        assert_eq!(operations_status(item_app, &mut cx), LOADING);
         Ok(())
     })
 }
@@ -909,22 +911,22 @@ fn returning_from_an_out_of_scope_neighbour_restores_the_inspected_inventory_row
     let (mut cx, mut app) = app()?;
     load(&mut app, &mut cx, vec![row("first"), row("policy")]);
     select(&mut app, &mut cx, "policy");
-    queued(&mut app, |app| {
-        app.set_view_mode(&mut cx, ViewMode::Graph);
-        assert!(app.request_selection(&mut cx, row("role")));
-        assert_eq!(label(app, &mut cx, ids!(detail_id)), "role");
-        app.set_view_mode(&mut cx, ViewMode::Overview);
-        app.set_view_mode(&mut cx, ViewMode::Table);
-        assert_eq!(label(app, &mut cx, ids!(detail_id)), "policy");
-        assert_eq!(app.selected_row(&mut cx), Some(row("policy")));
+    queued(&mut app, |item_app| {
+        item_app.set_view_mode(&mut cx, ViewMode::Graph);
+        assert!(item_app.request_selection(&mut cx, row("role")));
+        assert_eq!(label(item_app, &mut cx, ids!(detail_id)), "role");
+        item_app.set_view_mode(&mut cx, ViewMode::Overview);
+        item_app.set_view_mode(&mut cx, ViewMode::Table);
+        assert_eq!(label(item_app, &mut cx, ids!(detail_id)), "policy");
+        assert_eq!(item_app.selected_row(&mut cx), Some(row("policy")));
         Ok(())
     })?;
-    queued(&mut app, |app| {
-        app.set_view_mode(&mut cx, ViewMode::Graph);
-        assert!(app.request_selection(&mut cx, row("first")));
-        app.set_view_mode(&mut cx, ViewMode::Table);
-        assert_eq!(label(app, &mut cx, ids!(detail_id)), "first");
-        assert_eq!(app.selected_row(&mut cx), Some(row("first")));
+    queued(&mut app, |item_app| {
+        item_app.set_view_mode(&mut cx, ViewMode::Graph);
+        assert!(item_app.request_selection(&mut cx, row("first")));
+        item_app.set_view_mode(&mut cx, ViewMode::Table);
+        assert_eq!(label(item_app, &mut cx, ids!(detail_id)), "first");
+        assert_eq!(item_app.selected_row(&mut cx), Some(row("first")));
         Ok(())
     })
 }
@@ -933,12 +935,12 @@ fn returning_from_an_out_of_scope_neighbour_restores_the_inspected_inventory_row
 fn returning_to_empty_inventory_clears_neighbour_details() -> TestResult {
     let (mut cx, mut app) = app()?;
     load(&mut app, &mut cx, Vec::new());
-    queued(&mut app, |app| {
-        app.set_view_mode(&mut cx, ViewMode::Graph);
-        assert!(app.request_selection(&mut cx, row("role")));
-        app.set_view_mode(&mut cx, ViewMode::Table);
-        assert!(app.selected_row(&mut cx).is_none());
-        assert!(!app.ui.view(&mut cx, ids!(detail_body)).visible());
+    queued(&mut app, |item_app| {
+        item_app.set_view_mode(&mut cx, ViewMode::Graph);
+        assert!(item_app.request_selection(&mut cx, row("role")));
+        item_app.set_view_mode(&mut cx, ViewMode::Table);
+        assert!(item_app.selected_row(&mut cx).is_none());
+        assert!(!item_app.ui.view(&mut cx, ids!(detail_body)).visible());
         Ok(())
     })
 }
@@ -947,8 +949,8 @@ fn returning_to_empty_inventory_clears_neighbour_details() -> TestResult {
 fn opening_a_collection_region_preserves_deployment_scope_and_clears_stale_filters() -> TestResult {
     let (mut cx, mut app) = app()?;
     let class = crate::data::RecordClass::WithoutBenchmarks;
-    queued(&mut app, |app| {
-        assert!(app.request_filter(
+    queued(&mut app, |item_app| {
+        assert!(item_app.request_filter(
             &mut cx,
             Filter {
                 class,
@@ -956,13 +958,13 @@ fn opening_a_collection_region_preserves_deployment_scope_and_clears_stale_filte
                 ..Filter::default()
             }
         ));
-        app.set_changed_within(&mut cx, ChangedWithin::Day);
+        item_app.set_changed_within(&mut cx, ChangedWithin::Day);
         Ok(())
     })?;
-    queued(&mut app, |app| {
-        app.open_collection_region(&mut cx, "a".to_owned(), "r".to_owned());
+    queued(&mut app, |item_app| {
+        item_app.open_collection_region(&mut cx, "a".to_owned(), "r".to_owned());
         assert_eq!(
-            app.filter(&mut cx),
+            item_app.filter(&mut cx),
             Filter {
                 account: Some("a".to_owned()),
                 region: Some("r".to_owned()),
@@ -971,7 +973,8 @@ fn opening_a_collection_region_preserves_deployment_scope_and_clears_stale_filte
             }
         );
         assert_eq!(
-            app.table(&mut cx)
+            item_app
+                .table(&mut cx)
                 .borrow::<ResourceTable>()
                 .map(|t| t.changed_within()),
             Some(ChangedWithin::Day)
@@ -990,14 +993,14 @@ fn draw_controls(table: WidgetRef, cx: &mut Cx, size: Vec2d) -> (DrawPass, DrawL
     pass.set_size(cx, size);
     let event = DrawEvent::default();
     let mut draw = CxDraw::new(cx, &event);
-    let mut cx = Cx2d::new(&mut draw);
-    cx.begin_pass(&pass, None);
-    list.begin_always(&mut cx);
-    cx.begin_root_turtle(size, Layout::flow_down());
-    table.draw_all(&mut cx, &mut Scope::empty());
-    cx.end_pass_sized_turtle();
-    list.end(&mut cx);
-    cx.end_pass(&pass);
+    let mut next_cx = Cx2d::new(&mut draw);
+    next_cx.begin_pass(&pass, None);
+    list.begin_always(&mut next_cx);
+    next_cx.begin_root_turtle(size, Layout::flow_down());
+    table.draw_all(&mut next_cx, &mut Scope::empty());
+    next_cx.end_pass_sized_turtle();
+    list.end(&mut next_cx);
+    next_cx.end_pass(&pass);
     (pass, list)
 }
 
@@ -1036,9 +1039,9 @@ fn double_click(app: &mut App, cx: &mut Cx, abs: Vec2d) {
 
 pub(in crate::app) fn pick_resource_action(app: &mut App, cx: &mut Cx, id: LiveId) {
     let owner = live_id!(resource_actions);
-    let actions = cx.capture_actions(|cx| {
-        cx.action(MenuAction::Picked { owner, id });
-        cx.action(MenuAction::Closed { owner });
+    let actions = cx.capture_actions(|inner_cx| {
+        inner_cx.action(MenuAction::Picked { owner, id });
+        inner_cx.action(MenuAction::Closed { owner });
     });
     app.ui.menu_layer(cx, ids!(menus)).close(cx);
     assert!(app.handle_resource_menu(cx, &actions));
@@ -1058,14 +1061,14 @@ fn secondary_click_waits_for_a_matching_release_and_filters_to_the_clicked_row()
     assert!(app.drill_event(&mut cx, &up));
     assert!(app.ui.menu_layer(&mut cx, ids!(menus)).is_open());
     assert_eq!(app.selected_row(&mut cx), Some(row("other")));
-    queued(&mut app, |app| {
-        pick_resource_action(app, &mut cx, live_id!(inspect_resource));
-        let filter = app.filter(&mut cx);
+    queued(&mut app, |item_app| {
+        pick_resource_action(item_app, &mut cx, live_id!(inspect_resource));
+        let filter = item_app.filter(&mut cx);
         assert_eq!(filter.query, "id=policy");
         assert_eq!(filter.account, Some(row("policy").account));
         assert_eq!(filter.region, Some(row("policy").region));
         assert_eq!(filter.kind, Some(row("policy").kind));
-        assert!(app.resource_menu.is_none());
+        assert!(item_app.resource_menu.is_none());
         Ok(())
     })
 }
@@ -1101,16 +1104,17 @@ fn another_right_click_outside_the_menu_retargets_without_selecting_the_row() ->
         let mut down = pointer_press(point, MouseButton::SECONDARY, time);
         down.window_id = window;
         let up = pointer_release(&down, point);
-        let actions = cx.capture_actions(|cx| app.handle_event(cx, &Event::MouseDown(down)));
+        let actions =
+            cx.capture_actions(|inner_cx| app.handle_event(inner_cx, &Event::MouseDown(down)));
         assert!(!app.ui.menu_layer(&mut cx, ids!(menus)).is_open());
         app.handle_event(&mut cx, &Event::Actions(actions));
         app.handle_event(&mut cx, &up);
         assert!(app.ui.menu_layer(&mut cx, ids!(menus)).is_open());
         assert_eq!(app.selected_row(&mut cx), Some(row("first")));
     }
-    queued(&mut app, |app| {
-        pick_resource_action(app, &mut cx, live_id!(inspect_resource));
-        assert_eq!(app.filter(&mut cx).query, "id=third");
+    queued(&mut app, |item_app| {
+        pick_resource_action(item_app, &mut cx, live_id!(inspect_resource));
+        assert_eq!(item_app.filter(&mut cx).query, "id=third");
         Ok(())
     })
 }
@@ -1185,14 +1189,14 @@ fn given_an_open_command_palette_when_it_is_clicked_then_the_table_row_behind_it
         .borrow::<ResourceTable>()
         .and_then(|table| table.resource_at(&cx, abs));
     assert_eq!(behind.as_deref(), Some("key-a"));
-    queued(&mut app, |app| {
-        app.toggle_command_palette(&mut cx);
-        double_click(app, &mut cx, abs);
-        assert_eq!(app.view_mode, ViewMode::Table);
+    queued(&mut app, |item_app| {
+        item_app.toggle_command_palette(&mut cx);
+        double_click(item_app, &mut cx, abs);
+        assert_eq!(item_app.view_mode, ViewMode::Table);
 
-        app.close_command_palette(&mut cx);
-        double_click(app, &mut cx, abs);
-        assert_eq!(app.view_mode, ViewMode::Graph);
+        item_app.close_command_palette(&mut cx);
+        double_click(item_app, &mut cx, abs);
+        assert_eq!(item_app.view_mode, ViewMode::Graph);
         Ok(())
     })
 }
@@ -1221,11 +1225,11 @@ fn overview_distinguishes_loading_from_a_completed_empty_filter() -> TestResult 
         ..crate::data::Filter::default()
     };
     {
-        let mut table = table.borrow_mut::<ResourceTable>().ok_or("missing table")?;
-        assert!(table.apply_filter_result(&mut cx, filter, Ok(())));
+        let mut resolved_table = table.borrow_mut::<ResourceTable>().ok_or("missing table")?;
+        assert!(resolved_table.apply_filter_result(&mut cx, filter, Ok(())));
     }
-    gated(&mut app, |app| {
-        app.apply_worker_event(
+    gated(&mut app, |item_app| {
+        item_app.apply_worker_event(
             &mut cx,
             WorkerEvent::Snapshot {
                 counts: Counts::default(),
@@ -1513,8 +1517,8 @@ fn overview_shows_a_synchronous_next_page_error_without_losing_loaded_rows() -> 
     assert!(!app.ui.widget(&mut cx, ids!(overview_empty)).visible());
     {
         let table = app.table(&mut cx);
-        let table = table.borrow::<ResourceTable>().ok_or("missing table")?;
-        assert_eq!(table.loaded_rows(), &[row("a")]);
+        let resolved_table = table.borrow::<ResourceTable>().ok_or("missing table")?;
+        assert_eq!(resolved_table.loaded_rows(), &[row("a")]);
     }
     load(&mut app, &mut cx, vec![row("a"), row("b")]);
     app.sync_inventory_panels(&mut cx);

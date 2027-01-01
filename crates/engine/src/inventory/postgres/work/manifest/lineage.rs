@@ -294,14 +294,15 @@ mod tests {
         assert!(matches!(keys.push(vec![0; 16_385]), Ok(false)));
         assert!(matches!(keys.push(vec![]), Ok(false)));
         assert!(keys.finish().is_none());
-        let mut keys = ScopeKeys::new(&persisted).unwrap_or_else(|_| unreachable!());
+        let mut next_keys = ScopeKeys::new(&persisted).unwrap_or_else(|_| unreachable!());
         let key = plan.encoded_scopes().first().cloned().unwrap_or_default();
-        assert!(matches!(keys.push(key.clone()), Ok(true)));
-        assert!(matches!(keys.push(key), Ok(false)));
+        assert!(matches!(next_keys.push(key.clone()), Ok(true)));
+        assert!(matches!(next_keys.push(key), Ok(false)));
         assert!(persisted.authority(&[]).is_none());
         assert!(
-            keys.finish()
-                .and_then(|keys| persisted.authority(&keys))
+            next_keys
+                .finish()
+                .and_then(|item_keys| persisted.authority(&item_keys))
                 .is_some()
         );
     }

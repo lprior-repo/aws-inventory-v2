@@ -95,10 +95,15 @@ impl Fixture {
     }
 
     async fn fleet(&self, owner: u8) -> TestResult<FleetLease> {
-        let owner = FleetOwner::parse(&format!("00000000-0000-0000-0000-{owner:012}"))?;
+        let parsed_owner = FleetOwner::parse(&format!("00000000-0000-0000-0000-{owner:012}"))?;
         Ok(self
             .store
-            .claim_fleet(&AccountId::parse(ACCOUNT)?, &owner, &[23; 32], 60_000)
+            .claim_fleet(
+                &AccountId::parse(ACCOUNT)?,
+                &parsed_owner,
+                &[23; 32],
+                60_000,
+            )
             .await?
             .ok_or("fixture fleet lease absent")?)
     }

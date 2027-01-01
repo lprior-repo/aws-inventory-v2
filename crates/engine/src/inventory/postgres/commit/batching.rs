@@ -86,12 +86,12 @@ impl<'a> Prepared<'a> {
         Self::prepare(
             registry,
             batch.iter().map(|item| match item {
-                WorkCommit::Page(item) => Item::Page(item, None),
+                WorkCommit::Page(page_item) => Item::Page(page_item, None),
                 WorkCommit::PageWithExpectedChildren {
-                    item,
+                    item: inner_item,
                     expected_children,
-                } => Item::Page(item, Some(expected_children)),
-                WorkCommit::Finish(item) => Item::Finish(item),
+                } => Item::Page(inner_item, Some(expected_children)),
+                WorkCommit::Finish(finish_item) => Item::Finish(finish_item),
             }),
         )
     }
@@ -257,8 +257,11 @@ impl Outcome {
 
     pub fn work(self, item: WorkCommit) -> WorkCommitResult {
         match item {
-            WorkCommit::Page(item) | WorkCommit::PageWithExpectedChildren { item, .. } => {
-                let (result, kept) = self.owned(item.page);
+            WorkCommit::Page(page_item)
+            | WorkCommit::PageWithExpectedChildren {
+                item: page_item, ..
+            } => {
+                let (result, kept) = self.owned(page_item.page);
                 WorkCommitResult::Page {
                     result,
                     kept: kept.map(Box::new),

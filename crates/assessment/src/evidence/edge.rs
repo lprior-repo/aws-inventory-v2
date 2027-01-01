@@ -408,7 +408,7 @@ impl<'index, 'data, 'scope> EdgeIndex<'index, 'data, 'scope> {
         scopes: &'scope [ScopeEvidence<'scope, 'data>],
     ) -> Result<Self, EdgeIndexError> {
         let (forward, reverse, reference_state) = index_borrowed_references(references)?;
-        let (scopes, scope_bytes) = index_scopes(scopes, &forward)?;
+        let (resolved_scopes, scope_bytes) = index_scopes(scopes, &forward)?;
         let edge_bytes = checked_add(
             edge_storage_bytes(forward.capacity(), reverse.capacity())?,
             scope_bytes,
@@ -423,14 +423,14 @@ impl<'index, 'data, 'scope> EdgeIndex<'index, 'data, 'scope> {
             reverse.capacity(),
             forward_offsets.capacity(),
             reverse_offsets.capacity(),
-            scopes.capacity(),
+            resolved_scopes.capacity(),
         )?;
         Ok(Self {
             forward,
             reverse,
             forward_offsets,
             reverse_offsets,
-            scopes,
+            scopes: resolved_scopes,
             reference_state,
             storage_bytes,
         })
@@ -487,11 +487,11 @@ impl<'index, 'data, 'scope> EdgeIndex<'index, 'data, 'scope> {
             forward,
             reverse: self.reverse(endpoint),
             reference_state: self.reference_state_for_neighborhood(endpoint, scope),
-            scope_outcomes: scope.map(|scope| scope.outcomes),
-            scope_source: scope.and_then(|scope| scope.source),
-            authority: scope.and_then(|scope| scope.authority),
-            expected_scope_count: scope.map(|scope| scope.expected_count),
-            scope_state: scope.map_or(ScopeState::Missing, |scope| scope.state),
+            scope_outcomes: scope.map(|item_scope| item_scope.outcomes),
+            scope_source: scope.and_then(|item_scope| item_scope.source),
+            authority: scope.and_then(|item_scope| item_scope.authority),
+            expected_scope_count: scope.map(|item_scope| item_scope.expected_count),
+            scope_state: scope.map_or(ScopeState::Missing, |item_scope| item_scope.state),
             index_storage_bytes: self.storage_bytes,
         }
     }
@@ -981,8 +981,9 @@ fn lookup<'query, 'data, T>(
         Ok(index) => offsets
             .get(index)
             .and_then(|(_, (start, end), _)| {
-                let (start, end) = decision::bounded_lookup_range(*start, *end, entries.len());
-                entries.get(start..end)
+                let (inner_start, inner_end) =
+                    decision::bounded_lookup_range(*start, *end, entries.len());
+                entries.get(inner_start..inner_end)
             })
             .unwrap_or_default(),
         Err(_) => &[],

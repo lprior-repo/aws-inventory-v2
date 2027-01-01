@@ -208,16 +208,18 @@ pub fn ingest_pulumi_export<'artifact, 'source, 'inventory>(
     let (supplied, read_succeeded, artifact) = match evidence {
         PulumiExportEvidence::NotSupplied => return PulumiImportOutcome::Unobserved,
         PulumiExportEvidence::ReadFailed => (true, false, None),
-        PulumiExportEvidence::Supplied(evidence) => (true, true, Some(evidence)),
+        PulumiExportEvidence::Supplied(supplied_evidence) => (true, true, Some(supplied_evidence)),
     };
     match artifact {
-        Some(evidence) => match ingest_supplied_artifact(evidence, graph, provider_scopes) {
-            Ok(import) => publish_import(import),
-            Err(error) => failed_import(
-                classify_delivery(supplied, read_succeeded, false, false),
-                error,
-            ),
-        },
+        Some(present_evidence) => {
+            match ingest_supplied_artifact(present_evidence, graph, provider_scopes) {
+                Ok(import) => publish_import(import),
+                Err(error) => failed_import(
+                    classify_delivery(supplied, read_succeeded, false, false),
+                    error,
+                ),
+            }
+        }
         None => failed_import(
             classify_delivery(supplied, read_succeeded, false, false),
             PulumiIngestError::ReadFailed,

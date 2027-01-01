@@ -159,7 +159,7 @@ pub fn project<'a, R: TaggedResource>(
     query: &str,
     limits: Limits,
 ) -> Projection<'a, R> {
-    let query = TagQuery::new(query);
+    let inner_query = TagQuery::new(query);
     let mut nodes = Vec::new();
     let mut memberships = Vec::new();
     let mut coverage = Coverage::Complete;
@@ -180,7 +180,7 @@ pub fn project<'a, R: TaggedResource>(
             .filter_map(|tag| {
                 let mut new_hub = false;
                 let slot = (*hubs.entry(tag).or_insert_with(|| {
-                    query.matches(tag).then(|| {
+                    inner_query.matches(tag).then(|| {
                         new_hub = true;
                         let id = next_slot;
                         next_slot = next_slot.saturating_add(1);

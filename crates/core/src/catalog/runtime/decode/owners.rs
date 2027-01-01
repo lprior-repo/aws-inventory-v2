@@ -8,16 +8,16 @@ pub(super) fn read_owner(fields: MapRef<'_>) -> Result<ReferenceOwnerRule, Runti
     let Some(value) = fields.get_field(FieldId::new(8)?)? else {
         return Ok(ReferenceOwnerRule::ExecutionAccount);
     };
-    let fields = map(value)?;
-    metadata::only_fields(fields, &[1, 2, 3, 4, 5])?;
-    if metadata::integer(fields, 1)? != 1 {
+    let resolved_fields = map(value)?;
+    metadata::only_fields(resolved_fields, &[1, 2, 3, 4, 5])?;
+    if metadata::integer(resolved_fields, 1)? != 1 {
         return Err(RuntimeCatalogError::Capability);
     }
     let rule = ArnOwnerRule {
-        partition: metadata::text(fields, 2)?,
-        service: metadata::text(fields, 3)?,
-        resource_prefix: metadata::text(fields, 4)?,
-        region: match metadata::integer(fields, 5)? {
+        partition: metadata::text(resolved_fields, 2)?,
+        service: metadata::text(resolved_fields, 3)?,
+        resource_prefix: metadata::text(resolved_fields, 4)?,
+        region: match metadata::integer(resolved_fields, 5)? {
             0 => ArnRegionRule::Source,
             1 => ArnRegionRule::Global,
             _ => return Err(RuntimeCatalogError::Capability),

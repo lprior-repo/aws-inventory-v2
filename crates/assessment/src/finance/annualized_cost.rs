@@ -165,8 +165,8 @@ impl FxRateVerifier {
     fn verify(&self, rate: &RegionalFxRate<'_>) -> Result<(), FxRateError> {
         let expected = self.authentication_tag(rate);
         let mut difference = 0u8;
-        for (actual, expected) in rate.authenticator.iter().zip(expected.iter()) {
-            difference |= *actual ^ *expected;
+        for (actual, current_expected) in rate.authenticator.iter().zip(expected.iter()) {
+            difference |= *actual ^ *current_expected;
         }
         if difference == 0 {
             Ok(())
@@ -508,13 +508,13 @@ fn annualized_scale(
         numerator
     };
     let (quotient, remainder) = num_integer::Integer::div_rem(&magnitude, &denominator);
-    let quotient = u128::try_from(quotient).ok()?;
-    let remainder = u128::try_from(remainder).ok()?;
-    let denominator = u128::try_from(denominator).ok()?;
+    let converted_quotient = u128::try_from(quotient).ok()?;
+    let converted_remainder = u128::try_from(remainder).ok()?;
+    let converted_denominator = u128::try_from(denominator).ok()?;
     Some(decision::ScaleBasis {
-        quotient,
-        remainder,
-        denominator,
+        quotient: converted_quotient,
+        remainder: converted_remainder,
+        denominator: converted_denominator,
         negative,
     })
 }

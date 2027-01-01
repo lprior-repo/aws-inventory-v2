@@ -58,8 +58,8 @@ pub(super) fn policies_with_values(
     deny: &DenyList<'_>,
     values: ModelValues,
 ) -> Result<PoliciesWithValues, Failure> {
-    let generator = Generator::from_values(source, values, |values| {
-        selection::compiled_services(root, values)
+    let generator = Generator::from_values(source, values, |inner_values| {
+        selection::compiled_services(root, inner_values)
     })?;
     generator.merge_compiled(deny)
 }

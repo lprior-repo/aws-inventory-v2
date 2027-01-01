@@ -474,14 +474,14 @@ fn independent_components_add_and_partial_scope_keeps_verification_typed()
         outcome: ScopeOutcome::Partial,
         source_evidence: "scope-partial",
     }];
-    let result = deduplicate(&recommendations, &partial)?;
-    assert_eq!(result.unknown_scopes().len(), 1);
+    let resolved_result = deduplicate(&recommendations, &partial)?;
+    assert_eq!(resolved_result.unknown_scopes().len(), 1);
     assert_eq!(
-        result.unknown_scopes()[0].source_evidence.as_ref(),
+        resolved_result.unknown_scopes()[0].source_evidence.as_ref(),
         &["scope-partial"]
     );
     assert!(
-        result
+        resolved_result
             .amounts()
             .iter()
             .all(|amount| amount.verified == VerifiedTotal::Incomplete)
@@ -749,8 +749,11 @@ fn checked_total_rejects_currency_mismatch_and_overflow_without_partial_total()
             EstimateKind::Incremental,
         ),
     ];
-    let assessment = deduplicate(&overflowing, &scopes)?;
-    assert_eq!(assessment.checked_total(), Err(AssessmentError::Overflow));
+    let resolved_assessment = deduplicate(&overflowing, &scopes)?;
+    assert_eq!(
+        resolved_assessment.checked_total(),
+        Err(AssessmentError::Overflow)
+    );
 
     let mixed_currency_and_overflow = [
         recommendation(
@@ -782,10 +785,10 @@ fn checked_total_rejects_currency_mismatch_and_overflow_without_partial_total()
             )
         },
     ];
-    let assessment = deduplicate(&mixed_currency_and_overflow, &scopes)?;
-    assert_eq!(assessment.amounts().len(), 3);
+    let resolved_assessment = deduplicate(&mixed_currency_and_overflow, &scopes)?;
+    assert_eq!(resolved_assessment.amounts().len(), 3);
     assert_eq!(
-        assessment.checked_total(),
+        resolved_assessment.checked_total(),
         Err(AssessmentError::MixedCurrency)
     );
     Ok(())
@@ -1101,23 +1104,26 @@ fn selection_explanations_follow_verified_eligibility_basis_and_tie_precedence()
         deduplicate(&[breakdown, incremental], &scopes)?
     );
     assert_eq!(breakdown_priority.amounts().len(), 1);
-    let alternatives = &breakdown_priority.amounts()[0].alternatives;
-    assert_eq!(alternatives.len(), 2);
-    assert_eq!(alternatives[0].source_evidence, "breakdown");
-    assert_eq!(alternatives[0].disposition, CandidateDisposition::Selected);
-    assert_eq!(alternatives[1].source_evidence, "incremental");
+    let alternatives_ref = &breakdown_priority.amounts()[0].alternatives;
+    assert_eq!(alternatives_ref.len(), 2);
+    assert_eq!(alternatives_ref[0].source_evidence, "breakdown");
     assert_eq!(
-        alternatives[0].verified,
+        alternatives_ref[0].disposition,
+        CandidateDisposition::Selected
+    );
+    assert_eq!(alternatives_ref[1].source_evidence, "incremental");
+    assert_eq!(
+        alternatives_ref[0].verified,
         Some(Money::new(100, Currency::USD))
     );
-    assert!(alternatives[0].eligible);
+    assert!(alternatives_ref[0].eligible);
     assert_eq!(
-        alternatives[1].verified,
+        alternatives_ref[1].verified,
         Some(Money::new(100, Currency::USD))
     );
-    assert!(alternatives[1].eligible);
+    assert!(alternatives_ref[1].eligible);
     assert_eq!(
-        alternatives[1].disposition,
+        alternatives_ref[1].disposition,
         CandidateDisposition::Suppressed(SuppressionReason::LowerBasisRank)
     );
     assert_eq!(
@@ -1163,17 +1169,20 @@ fn selection_explanations_follow_verified_eligibility_basis_and_tie_precedence()
     let gross_priority = deduplicate(&[uncertain, gross], &scopes)?;
     assert_eq!(gross_priority, deduplicate(&[gross, uncertain], &scopes)?);
     assert_eq!(gross_priority.amounts().len(), 1);
-    let alternatives = &gross_priority.amounts()[0].alternatives;
-    assert_eq!(alternatives.len(), 2);
-    assert_eq!(alternatives[0].source_evidence, "gross");
-    assert_eq!(alternatives[0].verified, None);
-    assert!(alternatives[0].eligible);
-    assert_eq!(alternatives[0].disposition, CandidateDisposition::Selected);
-    assert_eq!(alternatives[1].source_evidence, "uncertain");
-    assert_eq!(alternatives[1].verified, None);
-    assert!(alternatives[1].eligible);
+    let alternatives_ref = &gross_priority.amounts()[0].alternatives;
+    assert_eq!(alternatives_ref.len(), 2);
+    assert_eq!(alternatives_ref[0].source_evidence, "gross");
+    assert_eq!(alternatives_ref[0].verified, None);
+    assert!(alternatives_ref[0].eligible);
     assert_eq!(
-        alternatives[1].disposition,
+        alternatives_ref[0].disposition,
+        CandidateDisposition::Selected
+    );
+    assert_eq!(alternatives_ref[1].source_evidence, "uncertain");
+    assert_eq!(alternatives_ref[1].verified, None);
+    assert!(alternatives_ref[1].eligible);
+    assert_eq!(
+        alternatives_ref[1].disposition,
         CandidateDisposition::Suppressed(SuppressionReason::LowerBasisRank)
     );
     assert_eq!(
@@ -1212,12 +1221,15 @@ fn selection_explanations_follow_verified_eligibility_basis_and_tie_precedence()
         deduplicate(&[earlier_source, later_source], &scopes)?
     );
     assert_eq!(tie_order.amounts().len(), 1);
-    let alternatives = &tie_order.amounts()[0].alternatives;
-    assert_eq!(alternatives[0].source_evidence, "a-source");
-    assert_eq!(alternatives[0].disposition, CandidateDisposition::Selected);
-    assert_eq!(alternatives[1].source_evidence, "z-source");
+    let alternatives_ref = &tie_order.amounts()[0].alternatives;
+    assert_eq!(alternatives_ref[0].source_evidence, "a-source");
     assert_eq!(
-        alternatives[1].disposition,
+        alternatives_ref[0].disposition,
+        CandidateDisposition::Selected
+    );
+    assert_eq!(alternatives_ref[1].source_evidence, "z-source");
+    assert_eq!(
+        alternatives_ref[1].disposition,
         CandidateDisposition::Suppressed(SuppressionReason::TieBreak)
     );
     Ok(())

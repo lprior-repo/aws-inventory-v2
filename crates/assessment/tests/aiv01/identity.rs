@@ -29,9 +29,9 @@ fn duplicate_node_error_is_independent_of_input_order() -> Result<(), Box<dyn st
     let forward = CanonicalGraph::from_snapshot(&graph_input(&nodes, &[], &[]));
     let reversed = [other, duplicate.clone(), duplicate.clone()];
     let reverse = CanonicalGraph::from_snapshot(&graph_input(&reversed, &[], &[]));
-    let duplicate = GraphError::DuplicateNodeId(nodes[0].clone());
-    assert_eq!(forward, Err(duplicate.clone()));
-    assert_eq!(reverse, Err(duplicate));
+    let duplicate_copy = GraphError::DuplicateNodeId(nodes[0].clone());
+    assert_eq!(forward, Err(duplicate_copy.clone()));
+    assert_eq!(reverse, Err(duplicate_copy));
     Ok(())
 }
 

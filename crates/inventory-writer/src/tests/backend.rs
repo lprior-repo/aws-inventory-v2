@@ -108,9 +108,10 @@ impl Controlled {
             keep: items
                 .iter()
                 .map(|item| match item {
-                    WorkCommit::Page(item) | WorkCommit::PageWithExpectedChildren { item, .. } => {
-                        item.keep_ms
-                    }
+                    WorkCommit::Page(page_item)
+                    | WorkCommit::PageWithExpectedChildren {
+                        item: page_item, ..
+                    } => page_item.keep_ms,
                     WorkCommit::Finish(_) => None,
                 })
                 .collect(),
@@ -177,19 +178,20 @@ impl Controlled {
                     });
                 }
                 Ok(match item {
-                    WorkCommit::Page(item) | WorkCommit::PageWithExpectedChildren { item, .. } => {
-                        WorkCommitResult::Page {
-                            result: CommitResult {
-                                stats,
-                                next_generation: None,
-                                repeated_token: false,
-                            },
-                            kept: item
-                                .keep_ms
-                                .filter(|_| !item.page.done)
-                                .map(|_| Box::new(item.page.lease.clone())),
-                        }
-                    }
+                    WorkCommit::Page(page_item)
+                    | WorkCommit::PageWithExpectedChildren {
+                        item: page_item, ..
+                    } => WorkCommitResult::Page {
+                        result: CommitResult {
+                            stats,
+                            next_generation: None,
+                            repeated_token: false,
+                        },
+                        kept: page_item
+                            .keep_ms
+                            .filter(|_| !page_item.page.done)
+                            .map(|_| Box::new(page_item.page.lease.clone())),
+                    },
                     WorkCommit::Finish(_) => WorkCommitResult::Finish(stats),
                 })
             })
@@ -233,9 +235,10 @@ impl Drop for Flight<'_> {
 
 fn sequence(item: &WorkCommit) -> i64 {
     match item {
-        WorkCommit::Page(item) | WorkCommit::PageWithExpectedChildren { item, .. } => {
-            item.page.observed_at_ms
-        }
-        WorkCommit::Finish(item) => item.observed_at_ms,
+        WorkCommit::Page(page_item)
+        | WorkCommit::PageWithExpectedChildren {
+            item: page_item, ..
+        } => page_item.page.observed_at_ms,
+        WorkCommit::Finish(finish_item) => finish_item.observed_at_ms,
     }
 }

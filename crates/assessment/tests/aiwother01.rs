@@ -308,10 +308,10 @@ fn exact_zero_threshold_and_adjacent_active_values_are_distinguished() {
 
     let mut connections_active = zeros_count();
     connections_active[0] = 1;
-    let mut active_redshift = redshift();
-    active_redshift.connections = redshift_connections(&connections_active);
+    let mut next_active_redshift = redshift();
+    next_active_redshift.connections = redshift_connections(&connections_active);
     assert!(matches!(
-        wother01::classify_redshift(&active_redshift),
+        wother01::classify_redshift(&next_active_redshift),
         Classification::NoFinding {
             check: CheckId::IdleRedshiftCluster
         }
@@ -435,40 +435,40 @@ fn metric_scope_identity_statistics_and_units_are_validated() {
         }
     );
 
-    let mut input = redshift();
-    input.cpu.scope = MetricScope::CacheNode;
+    let mut next_input = redshift();
+    next_input.cpu.scope = MetricScope::CacheNode;
     assert_eq!(
-        wother01::classify_redshift(&input),
+        wother01::classify_redshift(&next_input),
         Classification::NotAssessed {
             check: CheckId::IdleRedshiftCluster,
             reason: NotAssessedReason::WrongScope,
         }
     );
 
-    let mut input = redshift();
-    input.connections.scope_id = "another-cluster".to_owned();
+    let mut next_input = redshift();
+    next_input.connections.scope_id = "another-cluster".to_owned();
     assert_eq!(
-        wother01::classify_redshift(&input),
+        wother01::classify_redshift(&next_input),
         Classification::NotAssessed {
             check: CheckId::IdleRedshiftCluster,
             reason: NotAssessedReason::ScopeIdentityMismatch,
         }
     );
 
-    let mut input = redshift();
-    input.connections.statistic = MetricStatistic::Sum;
+    let mut next_input = redshift();
+    next_input.connections.statistic = MetricStatistic::Sum;
     assert_eq!(
-        wother01::classify_redshift(&input),
+        wother01::classify_redshift(&next_input),
         Classification::NotAssessed {
             check: CheckId::IdleRedshiftCluster,
             reason: NotAssessedReason::WrongStatistic,
         }
     );
 
-    let mut input = redshift();
-    input.connections.unit = MetricUnit::Percent;
+    let mut next_input = redshift();
+    next_input.connections.unit = MetricUnit::Percent;
     assert_eq!(
-        wother01::classify_redshift(&input),
+        wother01::classify_redshift(&next_input),
         Classification::NotAssessed {
             check: CheckId::IdleRedshiftCluster,
             reason: NotAssessedReason::WrongUnit,
@@ -492,44 +492,44 @@ fn missing_duplicate_out_of_order_and_out_of_range_samples_are_not_assessed() {
         }
     );
 
-    let mut input = base.clone();
-    input.nodes[0].processed_commands.samples[5].timestamp_ms =
-        input.nodes[0].processed_commands.samples[4].timestamp_ms;
+    let mut input_copy = base.clone();
+    input_copy.nodes[0].processed_commands.samples[5].timestamp_ms =
+        input_copy.nodes[0].processed_commands.samples[4].timestamp_ms;
     assert_eq!(
-        wother01::classify_cache(&input),
+        wother01::classify_cache(&input_copy),
         Classification::NotAssessed {
             check: CheckId::IdleElastiCacheCluster,
             reason: NotAssessedReason::DuplicateSample,
         }
     );
 
-    let mut input = base.clone();
-    input.nodes[0].processed_commands.samples.swap(5, 6);
+    let mut input_copy = base.clone();
+    input_copy.nodes[0].processed_commands.samples.swap(5, 6);
     assert_eq!(
-        wother01::classify_cache(&input),
+        wother01::classify_cache(&input_copy),
         Classification::NotAssessed {
             check: CheckId::IdleElastiCacheCluster,
             reason: NotAssessedReason::OutOfOrderSample,
         }
     );
 
-    let mut input = base.clone();
-    input.nodes[0].processed_commands.samples[0].timestamp_ms = START + 2 * 86_400_000;
-    input.nodes[0].processed_commands.samples[1].timestamp_ms = START + 86_400_000;
-    input.nodes[0].processed_commands.samples[2].timestamp_ms = START + 86_400_000;
+    let mut input_copy = base.clone();
+    input_copy.nodes[0].processed_commands.samples[0].timestamp_ms = START + 2 * 86_400_000;
+    input_copy.nodes[0].processed_commands.samples[1].timestamp_ms = START + 86_400_000;
+    input_copy.nodes[0].processed_commands.samples[2].timestamp_ms = START + 86_400_000;
     assert_eq!(
-        wother01::classify_cache(&input),
+        wother01::classify_cache(&input_copy),
         Classification::NotAssessed {
             check: CheckId::IdleElastiCacheCluster,
             reason: NotAssessedReason::OutOfOrderSample,
         }
     );
 
-    let mut input = base;
-    input.nodes[0].processed_commands.samples[5].reading =
+    let mut next_input = base;
+    next_input.nodes[0].processed_commands.samples[5].reading =
         MetricReading::Count(wother01::MAX_COUNT + 1);
     assert_eq!(
-        wother01::classify_cache(&input),
+        wother01::classify_cache(&next_input),
         Classification::NotAssessed {
             check: CheckId::IdleElastiCacheCluster,
             reason: NotAssessedReason::ValueOutOfRange,
@@ -689,20 +689,20 @@ fn redshift_partial_coverage_and_identity_mismatch_are_not_assessed() {
         }
     );
 
-    let mut input = redshift();
-    input.cpu.owner_cluster_id = "another-cluster".to_owned();
+    let mut next_input = redshift();
+    next_input.cpu.owner_cluster_id = "another-cluster".to_owned();
     assert_eq!(
-        wother01::classify_redshift(&input),
+        wother01::classify_redshift(&next_input),
         Classification::NotAssessed {
             check: CheckId::IdleRedshiftCluster,
             reason: NotAssessedReason::ClusterIdentityMismatch,
         }
     );
 
-    let mut input = redshift();
-    input.cpu.region_id = "us-west-2".to_owned();
+    let mut next_input = redshift();
+    next_input.cpu.region_id = "us-west-2".to_owned();
     assert_eq!(
-        wother01::classify_redshift(&input),
+        wother01::classify_redshift(&next_input),
         Classification::NotAssessed {
             check: CheckId::IdleRedshiftCluster,
             reason: NotAssessedReason::RegionIdentityMismatch,

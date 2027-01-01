@@ -194,13 +194,13 @@ pub(crate) fn layer(
         return Err(GraphError::Limits);
     }
     let ordered = frontier.len() > 1 && limit > 1;
-    let frontier = key_list(frontier)?;
-    let expanded = key_list(expanded)?;
+    let resolved_frontier = key_list(frontier)?;
+    let resolved_expanded = key_list(expanded)?;
     let mut query = Query::new();
     query.push("CYPHER frontier=")?;
-    query.push(&frontier)?;
+    query.push(&resolved_frontier)?;
     query.push(" excluded=")?;
-    query.push(&expanded)?;
+    query.push(&resolved_expanded)?;
     query.push(" MATCH (s:Resource) WHERE s.key IN $frontier")?;
     if ordered {
         query.push(" WITH s ORDER BY reduce(i=0,k IN $frontier | CASE WHEN k=s.key THEN 0 ELSE i+1 END) DESC")?;
@@ -220,10 +220,10 @@ pub(crate) fn induced(keys: &[NodeKey], limit: usize) -> Result<String, GraphErr
     if keys.len() > MAX_NODES || limit > MAX_EDGES.saturating_add(1) {
         return Err(GraphError::Limits);
     }
-    let keys = key_list(keys)?;
+    let resolved_keys = key_list(keys)?;
     let mut query = Query::new();
     query.push(&format!(
-        "MATCH (s:Resource)-[r]->(t:Resource) WHERE s.key IN {keys} AND t.key IN {keys} RETURN {EDGE_FIELDS} ORDER BY {EDGE_ORDER} LIMIT {limit}"
+        "MATCH (s:Resource)-[r]->(t:Resource) WHERE s.key IN {resolved_keys} AND t.key IN {resolved_keys} RETURN {EDGE_FIELDS} ORDER BY {EDGE_ORDER} LIMIT {limit}"
     ))?;
     Ok(query.finish())
 }

@@ -123,8 +123,8 @@ async fn serve(
     if let Mode::Fanout(state) = mode {
         return fanout::serve(listener, acceptor, stop, state).await;
     }
-    let mode = Arc::new(mode);
-    let concurrent = matches!(*mode, Mode::PauseFirstContinuation(_));
+    let inner_mode = Arc::new(mode);
+    let concurrent = matches!(*inner_mode, Mode::PauseFirstContinuation(_));
     let mut connections = JoinSet::new();
     let mut budget = 32_u8;
     while budget > 0 || !connections.is_empty() {
@@ -133,10 +133,10 @@ async fn serve(
             accepted = listener.accept(), if budget > 0 && (concurrent || connections.is_empty()) => {
                 let (socket, _) = accepted?;
                 budget -= 1;
-                let acceptor = acceptor.clone();
-                let mode = Arc::clone(&mode);
+                let acceptor_copy = acceptor.clone();
+                let mode_copy = Arc::clone(&inner_mode);
                 connections.spawn(async move {
-                    tokio::time::timeout(Duration::from_secs(10), handle(socket, &acceptor, &mode)).await?
+                    tokio::time::timeout(Duration::from_secs(10), handle(socket, &acceptor_copy, &mode_copy)).await?
                 });
             }
             Some(finished) = connections.join_next(), if !connections.is_empty() => {
@@ -153,24 +153,26 @@ async fn serve(
 
 fn client_left(error: &(dyn std::error::Error + 'static)) -> bool {
     use std::io::ErrorKind;
-    error.downcast_ref::<std::io::Error>().is_some_and(|error| {
-        matches!(
-            error.kind(),
-            ErrorKind::BrokenPipe
-                | ErrorKind::ConnectionAborted
-                | ErrorKind::ConnectionReset
-                | ErrorKind::UnexpectedEof
-        )
-    })
+    error
+        .downcast_ref::<std::io::Error>()
+        .is_some_and(|item_error| {
+            matches!(
+                item_error.kind(),
+                ErrorKind::BrokenPipe
+                    | ErrorKind::ConnectionAborted
+                    | ErrorKind::ConnectionReset
+                    | ErrorKind::UnexpectedEof
+            )
+        })
 }
 
 async fn handle(socket: tokio::net::TcpStream, acceptor: &TlsAcceptor, mode: &Mode) -> TestResult {
-    let mut socket = acceptor.accept(socket).await?;
-    let request = read_request(&mut socket).await?;
+    let mut resolved_socket = acceptor.accept(socket).await?;
+    let request = read_request(&mut resolved_socket).await?;
     let Some((status, body)) = response(&request, mode).await? else {
         return Ok(());
     };
-    write(&mut socket, status, &body).await
+    write(&mut resolved_socket, status, &body).await
 }
 
 async fn read_request(socket: &mut (impl AsyncReadExt + Unpin)) -> TestResult<Vec<u8>> {
@@ -188,10 +190,11 @@ async fn read_request(socket: &mut (impl AsyncReadExt + Unpin)) -> TestResult<Ve
             break;
         }
     }
-    let header_end = header_end.ok_or("control peer request exceeds fixed header budget")?;
+    let resolved_header_end =
+        header_end.ok_or("control peer request exceeds fixed header budget")?;
     let header = std::str::from_utf8(
         bytes
-            .get(..header_end)
+            .get(..resolved_header_end)
             .ok_or("request header boundary exceeds buffer")?,
     )?;
     let content_length = header
@@ -205,7 +208,7 @@ async fn read_request(socket: &mut (impl AsyncReadExt + Unpin)) -> TestResult<Ve
     if content_length > 16_384 {
         return Err("control peer request body exceeds fixed budget".into());
     }
-    let request_length = header_end
+    let request_length = resolved_header_end
         .checked_add(4)
         .and_then(|length| length.checked_add(content_length))
         .ok_or("request length overflow")?;
@@ -230,7 +233,7 @@ async fn response(bytes: &[u8], mode: &Mode) -> TestResult<Option<(&'static str,
     }
     if !request
         .lines()
-        .any(|line| line.to_ascii_lowercase().starts_with("authorization:"))
+        .any(|item_line| item_line.to_ascii_lowercase().starts_with("authorization:"))
     {
         return Err("request was not signed".into());
     }

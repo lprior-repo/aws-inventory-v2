@@ -10,19 +10,19 @@ const FNV_OFFSET: u32 = 0x811c_9dc5;
 const FNV_PRIME: u32 = 0x0100_0193;
 
 pub(crate) fn badge_colour(kind: &str) -> Vec4f {
-    let kind = kind.trim();
-    if kind.is_empty() {
+    let trimmed_kind = kind.trim();
+    if trimmed_kind.is_empty() {
         return hex(NEUTRAL);
     }
-    let service = if let Some(api_kind) = kind.strip_prefix("AWS::ApiOnly::") {
+    let service = if let Some(api_kind) = trimmed_kind.strip_prefix("AWS::ApiOnly::") {
         api_kind.split_once("::").map(|(service, _)| service)
     } else {
-        kind.split("::").nth(1)
+        trimmed_kind.split("::").nth(1)
     };
-    let Some(service) = service.filter(|part| !part.is_empty()) else {
+    let Some(present_service) = service.filter(|part| !part.is_empty()) else {
         return hex(NEUTRAL);
     };
-    let hash = service.bytes().fold(FNV_OFFSET, |hash, byte| {
+    let hash = present_service.bytes().fold(FNV_OFFSET, |hash, byte| {
         (hash ^ u32::from(byte)).wrapping_mul(FNV_PRIME)
     });
     let slots = u32::try_from(PALETTE.len()).unwrap_or(1);

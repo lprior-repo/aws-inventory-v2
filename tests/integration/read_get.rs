@@ -93,10 +93,10 @@ async fn exercise(fixture: &Fixture) -> TestResult {
         "tagged lookup failed: {}",
         String::from_utf8_lossy(&tagged.stderr)
     );
-    let row = crate::decode_report(&tagged.stdout)?;
+    let resolved_row = crate::decode_report(&tagged.stdout)?;
     check!(
-        row.get("tags") == Some(&serde_json::json!([["large", "a".repeat(2048)]])),
-        "unexpected tags: {row}"
+        resolved_row.get("tags") == Some(&serde_json::json!([["large", "a".repeat(2048)]])),
+        "unexpected tags: {resolved_row}"
     );
     Ok(())
 }

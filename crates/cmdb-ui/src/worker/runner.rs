@@ -179,7 +179,7 @@ impl WorkerContext {
                     self.cancellation
                         .run(super::ontology::ontology_pass(state, &kind_counts)),
                 );
-                event.is_some_and(|event| self.emit(revision, event))
+                event.is_some_and(|item_event| self.emit(revision, item_event))
             }
         }
     }
@@ -300,7 +300,7 @@ pub(super) fn run_worker(config: WorkerConfig, mut context: WorkerContext) {
         Some(Ok((mut state, initial))) => {
             let started = context.emit(0, state.graph_status())
                 && match initial {
-                    Some(initial) => context.emit(0, initial),
+                    Some(present_initial) => context.emit(0, present_initial),
                     None => context.initial_refresh(&runtime, &mut state),
                 };
             if started {

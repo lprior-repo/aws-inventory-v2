@@ -401,8 +401,8 @@ fn derive_capacity_inventory_bound<'observation>(
     }
     let fields = measure_fields()?;
     let mut coverage = build_coverage(snapshot)?;
-    let census_unresolved = if let Some(census) = census {
-        let authority = NativeAuthorityEvidence::new(census)?;
+    let census_unresolved = if let Some(present_census) = census {
+        let authority = NativeAuthorityEvidence::new(present_census)?;
         census::bind_capacity_census(&authority, observations.clone(), snapshot, &mut coverage)?
     } else {
         mark_capacity_census_unavailable(snapshot, &mut coverage);

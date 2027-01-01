@@ -32,10 +32,10 @@ fn request<'a>(
     limit: u16,
 ) -> Query<'a, Postgres, PgArguments> {
     sqlx::query(READ)
-        .bind(key.map(|key| key.account.as_str()))
-        .bind(key.map(|key| key.region.as_str()))
-        .bind(key.map(|key| key.kind.as_str()))
-        .bind(key.map(|key| key.id.as_str()))
+        .bind(key.map(|item_key| item_key.account.as_str()))
+        .bind(key.map(|item_key| item_key.region.as_str()))
+        .bind(key.map(|item_key| item_key.kind.as_str()))
+        .bind(key.map(|item_key| item_key.id.as_str()))
         .bind(after.map(|cursor| cursor.from_account.as_str()))
         .bind(after.map(|cursor| cursor.from_region.as_str()))
         .bind(after.map(|cursor| cursor.from_kind.as_str()))

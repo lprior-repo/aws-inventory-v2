@@ -359,10 +359,10 @@ fn project_row<'resource, 'state>(
     complete_evidence: bool,
 ) -> LifecycleRow<'resource, 'state> {
     let (state, observed_at, supplied_coverage) = match observation {
-        Some(observation) => (
-            observation.state,
-            observation.observed_at,
-            observation.coverage,
+        Some(present_observation) => (
+            present_observation.state,
+            present_observation.observed_at,
+            present_observation.coverage,
         ),
         None => (None, None, LifecycleCoverageAssertion::Unknown),
     };

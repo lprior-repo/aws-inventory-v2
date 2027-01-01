@@ -60,13 +60,13 @@ impl Output {
             .saturating_sub(self.bytes.len());
         let mut buffer = [0_u8; 16_384];
         let capacity = available.min(buffer.len());
-        let buffer = buffer
+        let inner_buffer = buffer
             .get_mut(..capacity)
             .ok_or_else(|| reject("listing buffer bound"))?;
-        match stdout.read(buffer) {
+        match stdout.read(inner_buffer) {
             Ok(0) => self.eof = true,
             Ok(count) => self.bytes.extend_from_slice(
-                buffer
+                inner_buffer
                     .get(..count)
                     .ok_or_else(|| reject("listing buffer length"))?,
             ),

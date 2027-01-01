@@ -60,12 +60,17 @@ fn align_observation_days(
     window_end: Observed<i64>,
 ) -> (Observed<i64>, Observed<i64>) {
     match window_end {
-        Observed::Known(window_end) => {
+        Observed::Known(known_window_end) => {
             let aligned_created = match created {
-                Observed::Known(created) => {
-                    let age = match window_end.checked_sub(created) {
+                Observed::Known(known_created) => {
+                    let age = match known_window_end.checked_sub(known_created) {
                         Some(age) => age,
-                        None => return (Observed::Known(created), Observed::Known(window_end)),
+                        None => {
+                            return (
+                                Observed::Known(known_created),
+                                Observed::Known(known_window_end),
+                            );
+                        }
                     };
                     SNAPSHOT_OBSERVED_AT_EPOCH_DAY
                         .checked_sub(age)
@@ -75,8 +80,11 @@ fn align_observation_days(
                 Observed::Partial => Some(Observed::Partial),
             };
             match aligned_created {
-                Some(created) => (created, Observed::Known(SNAPSHOT_OBSERVED_AT_EPOCH_DAY)),
-                None => (created, Observed::Known(window_end)),
+                Some(present_created) => (
+                    present_created,
+                    Observed::Known(SNAPSHOT_OBSERVED_AT_EPOCH_DAY),
+                ),
+                None => (created, Observed::Known(known_window_end)),
             }
         }
         Observed::Missing => (created, Observed::Missing),
@@ -890,26 +898,26 @@ fn observation_window_must_match_the_provenance_interval() -> Result<(), Box<dyn
     fallible_assert_eq!(result.remediation, None);
 
     evidence.window_end_epoch_day = Observed::Known(SNAPSHOT_OBSERVED_AT_EPOCH_DAY - 31);
-    let result = evaluate_wbackup01(&evidence);
+    let next_result = evaluate_wbackup01(&evidence);
     fallible_assert!(matches!(
-        result.disposition,
+        next_result.disposition,
         Disposition::NotAssessed(NotAssessedReason::ObservationIntervalMismatch { .. })
     ));
-    fallible_assert_eq!(result.evidence.age_days, None);
-    fallible_assert_eq!(result.remediation, None);
+    fallible_assert_eq!(next_result.evidence.age_days, None);
+    fallible_assert_eq!(next_result.remediation, None);
 
     let mut ebs = ebs_p_evidence();
     ebs.window_end_epoch_day = Observed::Known(SNAPSHOT_OBSERVED_AT_EPOCH_DAY + 91);
-    let result = evaluate_wbackup01(&ebs);
-    fallible_assert_eq!(result.id, CheckId::UnreferencedEbsSnapshot);
+    let next_result = evaluate_wbackup01(&ebs);
+    fallible_assert_eq!(next_result.id, CheckId::UnreferencedEbsSnapshot);
     fallible_assert!(matches!(
-        result.disposition,
+        next_result.disposition,
         Disposition::NotAssessed(NotAssessedReason::ObservationIntervalMismatch { .. })
     ));
-    fallible_assert_eq!(result.evidence.age_days, None);
-    fallible_assert_eq!(result.evidence.size_bytes, None);
-    fallible_assert_eq!(result.economic_effect, no_verified_opportunity());
-    fallible_assert_eq!(result.remediation, None);
+    fallible_assert_eq!(next_result.evidence.age_days, None);
+    fallible_assert_eq!(next_result.evidence.size_bytes, None);
+    fallible_assert_eq!(next_result.economic_effect, no_verified_opportunity());
+    fallible_assert_eq!(next_result.remediation, None);
 
     let finding = ebs_snapshot_finding()?;
     let key = ebs_snapshot_resource_key()?;
@@ -1205,12 +1213,12 @@ fn snapshot_safe_report<'a>(
     let resources: [inventory_core::inventory::ResourceId; 0] = [];
     let contacts: [&str; 0] = [];
     let policy = RedactionPolicy::new(&accounts, &resources, &contacts);
-    let policy = if cost_consent {
+    let inner_policy = if cost_consent {
         policy.with_cost_consent()
     } else {
         policy
     };
-    Ok(share_view(view, &policy)?)
+    Ok(share_view(view, &inner_policy)?)
 }
 
 fn priced_terms() -> (Option<&'static str>, &'static str, BillingPeriod) {
@@ -1869,13 +1877,13 @@ proptest! {
             );
         }
 
-        let finding = ebs_snapshot_finding()
+        let next_finding = ebs_snapshot_finding()
             .map_err(|error| TestCaseError::fail(error.to_string()))?;
-        let key = ebs_snapshot_resource_key()
+        let next_key = ebs_snapshot_resource_key()
             .map_err(|error| TestCaseError::fail(error.to_string()))?;
-        let view = ebs_snapshot_view(&finding, &key)
+        let next_view = ebs_snapshot_view(&next_finding, &next_key)
             .map_err(|error| TestCaseError::fail(error.to_string()))?;
-        let safe = snapshot_safe_report(&view, true)
+        let next_safe = snapshot_safe_report(&next_view, true)
             .map_err(|error| TestCaseError::fail(error.to_string()))?;
         let ebs = ebs_evidence(
             Observed::Known(0),
@@ -1898,7 +1906,7 @@ proptest! {
             rds_accepted,
         );
         let ebs_rows = recommendations_for_pack(
-            &view,
+            &next_view,
             std::slice::from_ref(&ebs),
             None,
             "USD",
@@ -1908,15 +1916,15 @@ proptest! {
         if rds_accepted {
             let ebs_row = ebs_rows.first()
                 .ok_or_else(|| TestCaseError::fail("missing EBS consumer row"))?;
-            prop_assert_eq!(ebs_row.finding_id(), finding.stable_id());
+            prop_assert_eq!(ebs_row.finding_id(), next_finding.stable_id());
             prop_assert_eq!(
-                encode_savings_csv(&view, &safe, &ebs_rows)
+                encode_savings_csv(&next_view, &next_safe, &ebs_rows)
                     .map_err(|error| TestCaseError::fail(error.to_string()))?,
                 format!("{SAVINGS_CSV_HEADER}111122223333,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
             );
         } else {
             prop_assert_eq!(
-                encode_savings_csv(&view, &safe, &ebs_rows)
+                encode_savings_csv(&next_view, &next_safe, &ebs_rows)
                     .map_err(|error| TestCaseError::fail(error.to_string()))?,
                 SAVINGS_CSV_HEADER,
             );

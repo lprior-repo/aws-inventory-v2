@@ -59,16 +59,16 @@ async fn assert_sdk_values<'catalog>(
     let page = session.root_page().await?;
     let row = page.items.first().ok_or("row missing")?;
     let (list, describe) = probe_pair(session, child, &page, row).await?;
-    let Value::Map(list) = ValueRef::Map(list.root()).to_value()? else {
+    let Value::Map(map_list) = ValueRef::Map(list.root()).to_value()? else {
         return Err("list is not a structure".into());
     };
-    let Value::Map(describe) = ValueRef::Map(describe.root()).to_value()? else {
+    let Value::Map(map_describe) = ValueRef::Map(describe.root()).to_value()? else {
         return Err("describe is not a structure".into());
     };
     let name = Key::Field(FieldId::new(30078)?);
-    assert!(!list.contains_key(&name));
+    assert!(!map_list.contains_key(&name));
     assert!(matches!(
-        describe.get(&name),
+        map_describe.get(&name),
         Some(Value::Text(value)) if value == "filled"
     ));
     Ok(())

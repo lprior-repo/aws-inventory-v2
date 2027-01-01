@@ -190,11 +190,11 @@ fn savings_csv_projects_each_id_once_with_stable_evidence() -> Result<(), Box<dy
     let (docdb_evidence, docdb_finding) = series_finding(DOCDB, &docdb_key, 1)?;
     let keys = [mq_key, docdb_key];
     let findings = [&mq_finding, &docdb_finding];
-    let mq_key = keys.first().ok_or("MQ resource key absent")?;
-    let docdb_key = keys.get(1).ok_or("DocDB resource key absent")?;
+    let resolved_mq_key = keys.first().ok_or("MQ resource key absent")?;
+    let resolved_docdb_key = keys.get(1).ok_or("DocDB resource key absent")?;
     let bindings = [
-        FindingResourceBinding::new(&mq_finding, mq_key),
-        FindingResourceBinding::new(&docdb_finding, docdb_key),
+        FindingResourceBinding::new(&mq_finding, resolved_mq_key),
+        FindingResourceBinding::new(&docdb_finding, resolved_docdb_key),
     ];
     let (assessment, safe_report) = bound_report(&keys, &findings, &bindings)?;
     let mq_input = recommendation_for(&assessment, MQ, &mq_evidence, SUBJECT_MQ)?;
@@ -202,22 +202,25 @@ fn savings_csv_projects_each_id_once_with_stable_evidence() -> Result<(), Box<dy
     let inputs: Vec<_> = mq_input.into_iter().chain(docdb_input).collect();
     assert_eq!(inputs.len(), 2);
     assert!(inputs.iter().all(|input| input.amount().is_none()));
-    let mq_input = inputs.first().ok_or("MQ recommendation absent")?;
-    assert_eq!(mq_input.finding_id(), mq_finding.stable_id());
+    let resolved_mq_input = inputs.first().ok_or("MQ recommendation absent")?;
+    assert_eq!(resolved_mq_input.finding_id(), mq_finding.stable_id());
     assert_eq!(
-        mq_input.evidence_reference(),
+        resolved_mq_input.evidence_reference(),
         mq_finding.selected_provenance().evidence_reference()
     );
-    assert_eq!(mq_input.evidence_period(), mq_finding.period());
-    assert_eq!(mq_input.billing_period(), BillingPeriod::Monthly);
-    assert_eq!(mq_input.currency().as_str(), "USD");
-    let docdb_input = inputs.get(1).ok_or("DocDB recommendation absent")?;
-    assert_eq!(docdb_input.finding_id(), docdb_finding.stable_id());
+    assert_eq!(resolved_mq_input.evidence_period(), mq_finding.period());
+    assert_eq!(resolved_mq_input.billing_period(), BillingPeriod::Monthly);
+    assert_eq!(resolved_mq_input.currency().as_str(), "USD");
+    let resolved_docdb_input = inputs.get(1).ok_or("DocDB recommendation absent")?;
+    assert_eq!(resolved_docdb_input.finding_id(), docdb_finding.stable_id());
     assert_eq!(
-        docdb_input.evidence_reference(),
+        resolved_docdb_input.evidence_reference(),
         docdb_finding.selected_provenance().evidence_reference()
     );
-    assert_eq!(docdb_input.evidence_period(), docdb_finding.period());
+    assert_eq!(
+        resolved_docdb_input.evidence_period(),
+        docdb_finding.period()
+    );
     assert_unpriced_rows(
         &assessment,
         &safe_report,

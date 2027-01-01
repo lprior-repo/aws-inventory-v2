@@ -85,14 +85,14 @@ impl Service<Uri> for LimitedTcpConnector {
         let idle = self.idle.clone();
         let pool = self.pool.clone();
         Box::pin(async move {
-            let idle = idle
-                .map(|idle| {
-                    idle.upgrade().ok_or_else(|| {
+            let inner_idle = idle
+                .map(|item_idle| {
+                    item_idle.upgrade().ok_or_else(|| {
                         io::Error::new(io::ErrorKind::Interrupted, "HTTP client was dropped")
                     })
                 })
                 .transpose()?;
-            let host = if idle.is_some() {
+            let host = if inner_idle.is_some() {
                 Some(origin_key(&uri).ok_or_else(|| {
                     io::Error::new(io::ErrorKind::InvalidInput, "URI has no origin")
                 })?)
@@ -102,13 +102,13 @@ impl Service<Uri> for LimitedTcpConnector {
             let stream = Socket::adopt(connect_tcp(&mut inner, uri).await?.into_inner()).await?;
             deadline::enter(deadline::Phase::Tls);
             telemetry.opened();
-            let lifecycle = idle
+            let lifecycle = inner_idle
                 .as_ref()
                 .zip(host.as_ref())
                 .map(|_| Arc::new(ConnectionState::in_pool(pool)));
-            let marker = match (idle.as_ref(), host, lifecycle.as_ref()) {
-                (Some(idle), Some(host), Some(lifecycle)) => {
-                    Some(idle.register_connection(host, lifecycle))
+            let marker = match (inner_idle.as_ref(), host, lifecycle.as_ref()) {
+                (Some(present_idle), Some(present_host), Some(present_lifecycle)) => {
+                    Some(present_idle.register_connection(present_host, present_lifecycle))
                 }
                 _ => None,
             };
@@ -122,8 +122,8 @@ impl Service<Uri> for LimitedTcpConnector {
                 }),
                 telemetry,
             };
-            if let Some(lifecycle) = lifecycle {
-                ensure_pool_current(lifecycle.pool.as_deref())?;
+            if let Some(present_lifecycle) = lifecycle {
+                ensure_pool_current(present_lifecycle.pool.as_deref())?;
             }
             Ok(connection)
         })
@@ -332,8 +332,8 @@ fn io_chain_find<T>(
                 return Some(value);
             }
             current = io_error.get_ref().map(|inner| {
-                let inner: &(dyn std::error::Error + 'static) = inner;
-                inner
+                let inner_inner: &(dyn std::error::Error + 'static) = inner;
+                inner_inner
             });
         } else {
             current = node.source();
@@ -450,10 +450,10 @@ impl OriginCircuits {
         if now < failure.until {
             return Err(failure.wrap(io::Error::other(OriginCircuitOpen)));
         }
-        let name = Arc::clone(name);
+        let name_copy = Arc::clone(name);
         failures.remove(origin);
         failures.insert(
-            name,
+            name_copy,
             Failure {
                 until: now.checked_add(probe_lease).unwrap_or(now),
                 ..failure
@@ -591,19 +591,19 @@ where
                 .host()
                 .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "URI host missing"))?
                 .to_owned();
-            let (permit, origin) = if let Some(permits) = permits {
-                let idle = idle.upgrade().ok_or_else(|| {
+            let (permit, origin) = if let Some(present_permits) = permits {
+                let inner_idle = idle.upgrade().ok_or_else(|| {
                     io::Error::new(io::ErrorKind::Interrupted, "HTTP client was dropped")
                 })?;
                 let origin = origin_key(&uri).ok_or_else(|| {
                     io::Error::new(io::ErrorKind::InvalidInput, "URI has no origin")
                 })?;
                 let permit = acquire_permit_with_timeout(
-                    permits,
-                    idle,
+                    present_permits,
+                    inner_idle,
                     Arc::clone(&telemetry),
                     pool.as_ref()
-                        .map_or_else(|| origin.as_ref(), |pool| pool.origin.as_ref()),
+                        .map_or_else(|| origin.as_ref(), |item_pool| item_pool.origin.as_ref()),
                     pool.as_deref(),
                     admission_timeout,
                 )
@@ -613,13 +613,13 @@ where
                 (None, None)
             };
             ensure_pool_current(pool.as_deref())?;
-            if let Some(origin) = origin.as_deref() {
-                origins.admit(origin, Instant::now(), connect_timeout)?;
+            if let Some(present_origin) = origin.as_deref() {
+                origins.admit(present_origin, Instant::now(), connect_timeout)?;
             }
             let tls = uri.scheme_str() == Some("https");
             let gated = dials
                 .as_deref()
-                .and_then(|dials| Some((dials, origin_key(&uri)?)));
+                .and_then(|item_dials| Some((item_dials, origin_key(&uri)?)));
             let mut started = Instant::now();
             let setup = async {
                 poll_fn(|context| inner.poll_ready(context))
@@ -628,18 +628,18 @@ where
                 inner.call(uri).await.map_err(into_io_error)
             };
             let timed_out = |phase| io::Error::new(io::ErrorKind::TimedOut, phase);
-            let attempt = if let Some((dials, name)) = gated.as_ref() {
+            let attempt = if let Some((dials_ref, name)) = gated.as_ref() {
                 demand::connect(async {
-                    let slot = dials.enter(name).await;
+                    let slot = dials_ref.enter(name).await;
                     started = Instant::now();
                     match deadline::connect_timed_report(connect_timeout, setup).await {
                         Ok((result, handshake)) => {
-                            if let Some(handshake) = handshake {
-                                dials.sample_tcp(
+                            if let Some(present_handshake) = handshake {
+                                dials_ref.sample_tcp(
                                     &host,
-                                    handshake.tcp,
-                                    handshake.tls,
-                                    handshake.tcp >= dial::SLOW_CONNECT,
+                                    present_handshake.tcp,
+                                    present_handshake.tls,
+                                    present_handshake.tcp >= dial::SLOW_CONNECT,
                                 );
                             }
                             match result {
@@ -654,11 +654,11 @@ where
                                                 tls: Duration::ZERO,
                                                 cached_dns: false,
                                             },
-                                            |handshake| deadline::Timing {
-                                                dns: handshake.dns,
-                                                tcp: handshake.tcp,
-                                                tls: handshake.tls,
-                                                cached_dns: handshake.cached_dns,
+                                            |item_handshake| deadline::Timing {
+                                                dns: item_handshake.dns,
+                                                tcp: item_handshake.tcp,
+                                                tls: item_handshake.tls,
+                                                cached_dns: item_handshake.cached_dns,
                                             },
                                         ),
                                         false,
@@ -671,7 +671,7 @@ where
                         }
                         Err(failure) => {
                             trace_dial(slot.wait_duration(), failure.timing, false, false);
-                            dials.failed(&host, failure);
+                            dials_ref.failed(&host, failure);
                             slot.failed();
                             Err(timed_out(failure.phase))
                         }
@@ -689,22 +689,22 @@ where
             };
             let (connection, slot, handshake) = match attempt {
                 Ok(connection) => {
-                    if let Some(origin) = origin.as_deref() {
-                        origins.record_success(origin);
+                    if let Some(present_origin) = origin.as_deref() {
+                        origins.record_success(present_origin);
                     }
                     connection
                 }
                 Err(error) => {
-                    if let Some(origin) = origin.as_deref()
+                    if let Some(present_origin) = origin.as_deref()
                         && is_unreachable(&error)
                     {
-                        return Err(origins.record_failure(origin, Instant::now(), error));
+                        return Err(origins.record_failure(present_origin, Instant::now(), error));
                     }
                     return Err(error);
                 }
             };
             let connected = connection.connected();
-            if let Some(slot) = slot {
+            if let Some(present_slot) = slot {
                 let timing = handshake.map_or(
                     deadline::Timing {
                         dns: Duration::ZERO,
@@ -712,20 +712,20 @@ where
                         tls: Duration::ZERO,
                         cached_dns: false,
                     },
-                    |handshake| deadline::Timing {
-                        dns: handshake.dns,
-                        tcp: handshake.tcp,
-                        tls: handshake.tls,
-                        cached_dns: handshake.cached_dns,
+                    |item_handshake| deadline::Timing {
+                        dns: item_handshake.dns,
+                        tcp: item_handshake.tcp,
+                        tls: item_handshake.tls,
+                        cached_dns: item_handshake.cached_dns,
                     },
                 );
                 trace_dial(
-                    slot.wait_duration(),
+                    present_slot.wait_duration(),
                     timing,
                     connected.is_negotiated_h2(),
                     true,
                 );
-                slot.connected(connected.is_negotiated_h2(), timing.tcp);
+                present_slot.connected(connected.is_negotiated_h2(), timing.tcp);
             }
             let mut extras = Extensions::new();
             connected.get_extras(&mut extras);

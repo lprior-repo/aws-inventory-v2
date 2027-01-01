@@ -413,13 +413,13 @@ fn canonical_graph_partial_and_missing_scopes_remain_indeterminate() -> Result<(
         edges: &no_edges,
         evidence: &no_findings,
     })?;
-    let index = partial_graph.neighborhood_index(std::slice::from_ref(&complete))?;
+    let resolved_index = partial_graph.neighborhood_index(std::slice::from_ref(&complete))?;
     assert_eq!(
-        index.assess(target)?.reference_state,
+        resolved_index.assess(target)?.reference_state,
         ReferenceState::Complete
     );
     assert_eq!(
-        index.assess(target)?.decision,
+        resolved_index.assess(target)?.decision,
         NeighborhoodDecision::Indeterminate
     );
 
@@ -429,9 +429,9 @@ fn canonical_graph_partial_and_missing_scopes_remain_indeterminate() -> Result<(
         edges: &no_edges,
         evidence: &no_findings,
     })?;
-    let index = recovered_graph.neighborhood_index(std::slice::from_ref(&complete))?;
+    let resolved_index = recovered_graph.neighborhood_index(std::slice::from_ref(&complete))?;
     assert_eq!(
-        index.assess(target)?.decision,
+        resolved_index.assess(target)?.decision,
         NeighborhoodDecision::Isolated
     );
     Ok(())

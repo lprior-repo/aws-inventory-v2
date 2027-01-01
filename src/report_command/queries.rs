@@ -126,10 +126,12 @@ async fn entry(
     )
     .await;
     Ok(match answer {
-        Ok(answer) => match decision::query_entry(None, true, Some(RunOutcome::Complete)) {
-            Entry::Answer => Ok(answer),
-            other => Err(other),
-        },
+        Ok(resolved_answer) => {
+            match decision::query_entry(None, true, Some(RunOutcome::Complete)) {
+                Entry::Answer => Ok(resolved_answer),
+                other => Err(other),
+            }
+        }
         Err(reason) if !capture_fits(reason) => Err(decision::query_entry(None, false, None)),
         Err(reason) => match decision::query_entry(None, true, Some(run_outcome(reason))) {
             Entry::Fail => anyhow::bail!("Q{}: the library run failed: {reason}", target.id),

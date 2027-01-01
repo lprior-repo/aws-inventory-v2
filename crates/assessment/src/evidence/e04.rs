@@ -834,12 +834,12 @@ pub fn read_creation_time(
     if timestamp.seconds() < 0 {
         return Err(IntakeError::InvalidTagEvidence);
     }
-    let value = timestamp
+    let next_value = timestamp
         .seconds()
         .checked_mul(1_000)
         .and_then(|ms| ms.checked_add(i64::from(timestamp.nanoseconds().div_ceil(1_000_000))))
         .ok_or(IntakeError::InvalidTagEvidence)?;
-    EpochMillis::new(value)
+    EpochMillis::new(next_value)
         .map(Some)
         .map_err(|_| IntakeError::InvalidTagEvidence)
 }

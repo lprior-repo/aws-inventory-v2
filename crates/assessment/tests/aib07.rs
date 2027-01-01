@@ -515,7 +515,7 @@ fn partial_graph_rejects_stale_complete_report_then_recovers() -> Result<(), Box
         let document = decode_assessment_json(&encoded)?;
         let series = document
             .finance_attribution()
-            .and_then(|report| report.get("annualization"))
+            .and_then(|item_report| item_report.get("annualization"))
             .and_then(|annualization| annualization.get("series"))
             .and_then(Value::as_array)
             .ok_or("partial graph annualization series missing")?;
@@ -573,12 +573,12 @@ fn finance_publisher_replaces_complete_result_with_immediate_adverse_result()
         assert_ne!(published_view, empty_view);
         assert_eq!(empty_view, ViewBuilder::new().finish());
         let published_success = decode_assessment_json(&published_success_json)?;
-        let published_success = published_success
+        let inner_published_success = published_success
             .finance_attribution()
             .ok_or("complete publication missing")?;
         assert_extensions_round_trip(&decode_assessment_json(&published_success_json)?)?;
         assert_published_report(
-            published_success,
+            inner_published_success,
             &complete_coverage,
             (
                 AttributionCoverageState::Complete,
@@ -638,16 +638,16 @@ fn finance_publisher_replaces_complete_result_with_immediate_adverse_result()
         let recovery_report = attribute_reconciliation(&recovery_bill, catalog, graph, index)?;
         let recovery =
             assess_attribution_coverage(AttributionCoverageInput::Reconciled(&recovery_report))?;
-        let mut builder = ViewBuilder::new();
-        builder.publish_finance_attribution(&complete_coverage)?;
-        builder.publish_finance_attribution(&adverse_coverage)?;
-        builder.publish_finance_attribution(&recovery)?;
-        let recovered = decode_assessment_json(&encode_assessment_json(&builder.finish())?)?;
-        let recovered = recovered
+        let mut next_builder = ViewBuilder::new();
+        next_builder.publish_finance_attribution(&complete_coverage)?;
+        next_builder.publish_finance_attribution(&adverse_coverage)?;
+        next_builder.publish_finance_attribution(&recovery)?;
+        let recovered = decode_assessment_json(&encode_assessment_json(&next_builder.finish())?)?;
+        let inner_recovered = recovered
             .finance_attribution()
             .ok_or("recovered coverage missing")?;
         assert_published_report(
-            recovered,
+            inner_recovered,
             &recovery,
             (
                 AttributionCoverageState::Complete,
@@ -758,9 +758,9 @@ fn finance_publisher_preserves_mixed_currency_totals_and_recovers_from_overflow(
         let maximum = "17014118346046923173168730371.5884105727";
         let mut second_usd = cur_row(2, Some(RESOURCE_ID), maximum);
         second_usd.usage = Some("BoxUsage:m7i.xlarge");
-        let mut eur = cur_row(3, Some(RESOURCE_ID), "7");
-        eur.currency = Some("EUR");
-        let overflowing = [cur_row(1, Some(RESOURCE_ID), maximum), second_usd, eur];
+        let mut next_eur = cur_row(3, Some(RESOURCE_ID), "7");
+        next_eur.currency = Some("EUR");
+        let overflowing = [cur_row(1, Some(RESOURCE_ID), maximum), second_usd, next_eur];
         let overflowing_file = BillFile::ingest("coverage-mixed-overflow", &overflowing)?;
         let overflowing_bill = reconcile_bill(std::slice::from_ref(&overflowing_file))?;
         let overflowing_report =
@@ -786,10 +786,10 @@ fn finance_publisher_preserves_mixed_currency_totals_and_recovers_from_overflow(
         recovery_builder.publish_finance_attribution(&mixed_coverage)?;
         let recovered =
             decode_assessment_json(&encode_assessment_json(&recovery_builder.finish())?)?;
-        let recovered = recovered
+        let inner_recovered = recovered
             .finance_attribution()
             .ok_or("mixed-currency recovery publication missing")?;
-        assert_published_totals(recovered, &mixed_coverage)?;
+        assert_published_totals(inner_recovered, &mixed_coverage)?;
         Ok(())
     })
 }
@@ -833,8 +833,8 @@ fn finance_annualization_replaces_valid_estimate_with_degraded_observed_window()
         let complete_rows: Vec<_> = DATES
             .iter()
             .enumerate()
-            .map(|(index, date)| {
-                let mut row = cur_row(index + 1, Some(RESOURCE_ID), "1");
+            .map(|(item_index, date)| {
+                let mut row = cur_row(item_index + 1, Some(RESOURCE_ID), "1");
                 row.bill_billing_period_start_date = Some(*date);
                 row
             })
@@ -878,8 +878,8 @@ fn finance_annualization_replaces_valid_estimate_with_degraded_observed_window()
             .and_then(|series| series.first_mut())
             .and_then(|entry| entry.get_mut("annualized_scaled_units"))
             .ok_or("annualization series estimate missing")? = Value::String("1".to_owned());
-        let tampered_amount = serde_json::to_string(&tampered_amount)?;
-        assert!(decode_assessment_json(&tampered_amount).is_err());
+        let resolved_tampered_amount = serde_json::to_string(&tampered_amount)?;
+        assert!(decode_assessment_json(&resolved_tampered_amount).is_err());
         let mut tampered_currency: Value = serde_json::from_str(&complete_encoded)?;
         *tampered_currency
             .get_mut("finance_attribution")
@@ -889,8 +889,8 @@ fn finance_annualization_replaces_valid_estimate_with_degraded_observed_window()
             .and_then(|series| series.first_mut())
             .and_then(|entry| entry.get_mut("annualized_currency"))
             .ok_or("annualization series estimate missing")? = Value::String("EUR".to_owned());
-        let tampered_currency = serde_json::to_string(&tampered_currency)?;
-        assert!(decode_assessment_json(&tampered_currency).is_err());
+        let resolved_tampered_currency = serde_json::to_string(&tampered_currency)?;
+        assert!(decode_assessment_json(&resolved_tampered_currency).is_err());
 
         let degraded_rows = [complete_rows
             .first()

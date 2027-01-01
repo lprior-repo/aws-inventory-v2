@@ -73,7 +73,7 @@ pub fn decode_payload(
     decoder.finish()?;
     match value {
         None => Err(parse("expected payload member value")),
-        value => Ok(value),
+        matched_value => Ok(matched_value),
     }
 }
 
@@ -241,8 +241,8 @@ impl<'a, 'b> Decoder<'a, 'b> {
         let mut fields = BTreeMap::new();
         while let Some(key) = self.key()? {
             let name = unescape(key, self.legacy)?;
-            let token = self.next()?;
-            let dropped = !self.legacy && matches!(token, Token::ValueNull { .. });
+            let resolved_token = self.next()?;
+            let dropped = !self.legacy && matches!(resolved_token, Token::ValueNull { .. });
             let member = self
                 .find(shape, &name)
                 .filter(|member| {
@@ -253,12 +253,12 @@ impl<'a, 'b> Decoder<'a, 'b> {
                         )
                 })
                 .filter(|member| !dropped && !self.context.excluded(member));
-            let Some(member) = member else {
-                self.skip(&token, depth)?;
+            let Some(present_member) = member else {
+                self.skip(&resolved_token, depth)?;
                 continue;
             };
-            if let Some(value) = self.member_value(member, &token, depth)? {
-                fields.insert(Key::Field(member.field), value);
+            if let Some(value) = self.member_value(present_member, &resolved_token, depth)? {
+                fields.insert(Key::Field(present_member.field), value);
             }
         }
         Ok(fields)
@@ -277,8 +277,8 @@ impl<'a, 'b> Decoder<'a, 'b> {
         let inner = self.context.deeper(depth)?;
         let mut variant = Variant::Absent;
         while let Some(key) = self.key()? {
-            let token = self.next()?;
-            let null = matches!(token, Token::ValueNull { .. });
+            let resolved_token = self.next()?;
+            let null = matches!(resolved_token, Token::ValueNull { .. });
             if legacy && null {
                 continue;
             }
@@ -288,13 +288,13 @@ impl<'a, 'b> Decoder<'a, 'b> {
                 continue;
             }
             if name == TYPE_KEY && (legacy || member.is_none()) {
-                self.skip(&token, inner)?;
+                self.skip(&resolved_token, inner)?;
                 continue;
             }
             if !matches!(variant, Variant::Absent) {
                 return Err(if legacy { parse(MIXED) } else { invalid(MIXED) });
             }
-            variant = self.variant(member, &token, inner)?;
+            variant = self.variant(member, &resolved_token, inner)?;
         }
         match variant {
             Variant::Absent if legacy => Err(parse(LEGACY_NO_VARIANT)),
@@ -306,8 +306,8 @@ impl<'a, 'b> Decoder<'a, 'b> {
 
     fn document_member(&self, member: Option<&'a MemberIr>) -> Result<bool, DecodeError> {
         match member {
-            Some(member) => {
-                let target = self.context.shape(member.target)?;
+            Some(present_member) => {
+                let target = self.context.shape(present_member.target)?;
                 Ok(matches!(target.kind, ShapeKind::Document))
             }
             None => Ok(false),
@@ -320,26 +320,28 @@ impl<'a, 'b> Decoder<'a, 'b> {
         token: &Token<'b>,
         depth: usize,
     ) -> Result<Variant, DecodeError> {
-        let Some(member) = member else {
+        let Some(present_member) = member else {
             self.skip(token, depth)?;
             return Ok(Variant::Unknown);
         };
-        if self.context.excluded(member) {
+        if self.context.excluded(present_member) {
             self.skip(token, depth)?;
             return Ok(Variant::Known(BTreeMap::new()));
         }
-        let value = self.member_value(member, token, depth)?.ok_or_else(|| {
-            parse(&format!(
-                "value for '{}' cannot be null",
-                if self.json_names {
-                    member.json_name()
-                } else {
-                    &member.name
-                }
-            ))
-        })?;
+        let value = self
+            .member_value(present_member, token, depth)?
+            .ok_or_else(|| {
+                parse(&format!(
+                    "value for '{}' cannot be null",
+                    if self.json_names {
+                        present_member.json_name()
+                    } else {
+                        &present_member.name
+                    }
+                ))
+            })?;
         Ok(Variant::Known(BTreeMap::from([(
-            Key::Field(member.field),
+            Key::Field(present_member.field),
             value,
         )])))
     }
@@ -357,8 +359,8 @@ impl<'a, 'b> Decoder<'a, 'b> {
                 "expected array",
             ));
         }
-        let mut token = self.next()?;
-        if matches!(token, Token::EndArray { .. }) {
+        let mut resolved_token = self.next()?;
+        if matches!(resolved_token, Token::EndArray { .. }) {
             return Ok(Value::List(Vec::new()));
         }
         let inner = self.context.deeper(depth)?;
@@ -367,15 +369,15 @@ impl<'a, 'b> Decoder<'a, 'b> {
         let mut items = Vec::new();
         loop {
             self.context.enter(inner)?;
-            let value = if list.sparse && matches!(token, Token::ValueNull { .. }) {
+            let value = if list.sparse && matches!(resolved_token, Token::ValueNull { .. }) {
                 Value::Null
             } else {
-                self.value(target, format, &token, inner)?
+                self.value(target, format, &resolved_token, inner)?
                     .ok_or_else(|| parse("dense list cannot contain null values"))?
             };
             items.push(value);
-            token = self.next()?;
-            if matches!(token, Token::EndArray { .. }) {
+            resolved_token = self.next()?;
+            if matches!(resolved_token, Token::EndArray { .. }) {
                 break;
             }
         }
@@ -397,12 +399,12 @@ impl<'a, 'b> Decoder<'a, 'b> {
         let mut entries = BTreeMap::new();
         while let Some(key) = self.key()? {
             let name = unescape(key, self.legacy)?.into_owned();
-            let token = self.next()?;
+            let resolved_token = self.next()?;
             self.context.enter(inner)?;
-            let value = if map.sparse && matches!(token, Token::ValueNull { .. }) {
+            let value = if map.sparse && matches!(resolved_token, Token::ValueNull { .. }) {
                 Value::Null
             } else {
-                self.value(target, format, &token, inner)?
+                self.value(target, format, &resolved_token, inner)?
                     .ok_or_else(|| parse("dense map cannot contain null values"))?
             };
             entries.insert(Key::Name(name), value);
@@ -571,17 +573,16 @@ fn integer(kind: &ShapeKind, token: &Token<'_>, legacy: bool) -> Result<i64, Dec
             Number::Float(value) => lossless(value, max),
         };
         return wide
-            .filter(|wide| (min..=max).contains(wide))
+            .filter(|item_wide| (min..=max).contains(item_wide))
             .ok_or_else(|| DecodeError::malformed("invalid number"));
     }
     let Token::ValueNumber { value, .. } = token else {
         return Err(mismatch("expected integer"));
     };
     let wide = match value {
-        Number::PosInt(value) => {
-            i64::try_from(*value).map_err(|_| invalid("number too large to fit in target type"))?
-        }
-        Number::NegInt(value) => *value,
+        Number::PosInt(pos_int_value) => i64::try_from(*pos_int_value)
+            .map_err(|_| invalid("number too large to fit in target type"))?,
+        Number::NegInt(neg_int_value) => *neg_int_value,
         Number::Float(_) => {
             return Err(mismatch("expected integer, found floating-point number"));
         }
@@ -690,12 +691,12 @@ fn schema_timestamp(
         Token::ValueNumber { value, .. } => epoch(*value),
         Token::ValueString { value, .. } => {
             let text = unescape(*value, false)?;
-            let format = match format {
+            let inner_format = match format {
                 Some(TimestampFormat::HttpDate) => Format::HttpDate,
                 Some(TimestampFormat::EpochSeconds) => Format::EpochSeconds,
                 Some(TimestampFormat::DateTime) | None => Format::DateTimeWithOffset,
             };
-            DateTime::from_str(&text, format).map_err(|error| {
+            DateTime::from_str(&text, inner_format).map_err(|error| {
                 DecodeError::malformed(format!("invalid timestamp string: {error}"))
             })
         }
@@ -707,7 +708,7 @@ fn legacy_timestamp(
     format: Option<TimestampFormat>,
     token: &Token<'_>,
 ) -> Result<DateTime, DecodeError> {
-    let format = match format {
+    let inner_format = match format {
         Some(TimestampFormat::DateTime) => Format::DateTimeWithOffset,
         Some(TimestampFormat::HttpDate) => Format::HttpDate,
         Some(TimestampFormat::EpochSeconds) | None => {
@@ -724,7 +725,7 @@ fn legacy_timestamp(
     let Token::ValueString { value, .. } = token else {
         return Err(parse(STRING_OR_NULL));
     };
-    DateTime::from_str(value.as_escaped_str(), format)
+    DateTime::from_str(value.as_escaped_str(), inner_format)
         .map_err(|_| parse("failed to parse timestamp"))
 }
 

@@ -621,9 +621,9 @@ mod tests {
             truncated: false,
         });
         anyhow::ensure!(done.is_none());
-        let (rows, rows_truncated) = finished.into_parts();
-        anyhow::ensure!(rows.len() == 1);
-        anyhow::ensure!(!rows_truncated);
+        let (next_rows, next_rows_truncated) = finished.into_parts();
+        anyhow::ensure!(next_rows.len() == 1);
+        anyhow::ensure!(!next_rows_truncated);
 
         Ok(())
     }

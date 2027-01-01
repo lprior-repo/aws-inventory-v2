@@ -64,16 +64,19 @@ impl QuotaPeriod {
                         .all(|b| b.is_ascii_digit())
             })
             .ok_or(QuotaForecastIdentityError::InvalidPeriod)?;
-        let year = year
+        let inner_year = year
             .parse::<u16>()
             .map_err(|_| QuotaForecastIdentityError::InvalidPeriod)?;
-        let month = month
+        let inner_month = month
             .parse::<u8>()
             .map_err(|_| QuotaForecastIdentityError::InvalidPeriod)?;
-        if year == 0 || !(1..=12).contains(&month) {
+        if inner_year == 0 || !(1..=12).contains(&inner_month) {
             return Err(QuotaForecastIdentityError::InvalidPeriod);
         }
-        Ok(Self { year, month })
+        Ok(Self {
+            year: inner_year,
+            month: inner_month,
+        })
     }
 }
 
@@ -154,17 +157,17 @@ pub fn forecast_quota_exhaustion(
     end: OffsetDateTime,
     coverage: CoverageClass,
 ) -> Result<QuotaForecast, QuotaForecastError> {
-    let Some(pairing) = pairing else {
+    let Some(present_pairing) = pairing else {
         return Ok(QuotaForecast::Unknown);
     };
     let window = UtcWindow::new(start, end)?;
     if coverage != CoverageClass::Fresh {
         return Ok(QuotaForecast::Unknown);
     }
-    let Some((first, last)) = usage_bounds(pairing.observations, window) else {
+    let Some((first, last)) = usage_bounds(present_pairing.observations, window) else {
         return Ok(QuotaForecast::Unknown);
     };
-    let limit = decimal(pairing.quota.limit);
+    let limit = decimal(present_pairing.quota.limit);
     let Some(ns) = decision::forecast_samples(first, last, limit)
         .unwrap_or_else(|_| wide_forecast(first, last, limit))
     else {

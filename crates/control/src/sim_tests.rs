@@ -48,10 +48,10 @@ fn authenticated_request_round_trips_under_seeded_latency() -> SimResult {
         let mut sim = simulation(seed).build();
         let server_token = token.clone();
         sim.host("server", move || {
-            let token = server_token.clone();
+            let token_copy = server_token.clone();
             async move {
                 let listener = listen().await?;
-                serve_one(&listener, &token).await?;
+                serve_one(&listener, &token_copy).await?;
                 Ok(())
             }
         });
@@ -76,10 +76,10 @@ fn invalid_request_gets_an_error_frame_not_a_dropped_connection() -> SimResult {
     let mut sim = simulation(3).build();
     let server_token = token.clone();
     sim.host("server", move || {
-        let token = server_token.clone();
+        let token_copy = server_token.clone();
         async move {
             let listener = listen().await?;
-            serve_one(&listener, &token).await?;
+            serve_one(&listener, &token_copy).await?;
             Ok(())
         }
     });
@@ -124,11 +124,11 @@ fn frame_cut_by_a_crashed_client_fails_the_read_instead_of_hanging() -> SimResul
     let mut sim = simulation(11).build();
     let server_token = token.clone();
     sim.host("server", move || {
-        let token = server_token.clone();
+        let token_copy = server_token.clone();
         async move {
             let listener = listen().await?;
             let (mut stream, _peer) = listener.accept().await?;
-            token.accept(&mut stream).await?;
+            token_copy.accept(&mut stream).await?;
             let read = tokio::time::timeout(
                 Duration::from_secs(30),
                 protocol::read_json::<Request>(&mut stream),
@@ -160,11 +160,11 @@ fn oversized_frame_header_is_rejected_before_its_body_arrives() -> SimResult {
     let mut sim = simulation(13).build();
     let server_token = token.clone();
     sim.host("server", move || {
-        let token = server_token.clone();
+        let token_copy = server_token.clone();
         async move {
             let listener = listen().await?;
             let (mut stream, _peer) = listener.accept().await?;
-            token.accept(&mut stream).await?;
+            token_copy.accept(&mut stream).await?;
             match protocol::read(&mut stream).await {
                 Err(Error::Protocol(_reason)) => Ok(()),
                 Err(other) => Err(format!("oversized frame gave {other}").into()),
@@ -200,19 +200,19 @@ fn replay_frame_faults(seed: u64) -> Result<Vec<FrameOutcome>, Box<dyn std::erro
     let (events, trace) = std::sync::mpsc::channel();
     let mut sim = simulation(seed).build();
     sim.host("server", move || {
-        let token = server_token.clone();
-        let events = events.clone();
+        let token_copy = server_token.clone();
+        let events_copy = events.clone();
         async move {
             let listener = listen().await?;
             for _ in 0..SEEDS {
-                let outcome = match serve_one(&listener, &token).await {
+                let outcome = match serve_one(&listener, &token_copy).await {
                     Err(Error::Json(_)) => FrameOutcome::InvalidJson,
                     Err(Error::Protocol("JSON frame required")) => FrameOutcome::WrongKind,
                     other => return Err(format!("unexpected fault result: {other:?}").into()),
                 };
-                events.send(outcome)?;
-                serve_one(&listener, &token).await?;
-                events.send(FrameOutcome::Accepted)?;
+                events_copy.send(outcome)?;
+                serve_one(&listener, &token_copy).await?;
+                events_copy.send(FrameOutcome::Accepted)?;
             }
             Ok(())
         }

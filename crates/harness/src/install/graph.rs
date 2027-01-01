@@ -188,10 +188,10 @@ fn complete<T>(
     cleanup: Result<(), HarnessError>,
 ) -> Result<T, HarnessError> {
     match (result, cleanup) {
-        (result, Ok(())) => result,
-        (Ok(_), Err(cleanup)) => Err(cleanup),
-        (Err(original), Err(cleanup)) => Err(HarnessError::invalid(format!(
-            "{original}; cleanup failed: {cleanup}"
+        (matched_result, Ok(())) => matched_result,
+        (Ok(_), Err(failed_cleanup)) => Err(failed_cleanup),
+        (Err(original), Err(failed_cleanup)) => Err(HarnessError::invalid(format!(
+            "{original}; cleanup failed: {failed_cleanup}"
         ))),
     }
 }

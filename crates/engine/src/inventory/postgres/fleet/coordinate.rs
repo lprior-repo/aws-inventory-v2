@@ -84,14 +84,14 @@ fn released(
     current: Option<FleetLease>,
     expected: &FleetLease,
 ) -> Result<Option<FleetLease>, StoreError> {
-    let mut current = current
+    let mut inner_current = current
         .filter(|lease| state::matches(lease, expected))
         .ok_or(StoreError::FleetLeaseLost)?;
-    if current.lease_until_ms == 0 {
+    if inner_current.lease_until_ms == 0 {
         return Ok(None);
     }
-    current.lease_until_ms = 0;
-    Ok(Some(current))
+    inner_current.lease_until_ms = 0;
+    Ok(Some(inner_current))
 }
 
 fn renewed_lease(state: state::State, lease_ms: i64) -> Result<FleetLease, StoreError> {
@@ -185,12 +185,12 @@ mod tests {
             renewed_lease(state, 30_000),
             Err(StoreError::Invalid(_))
         ));
-        let state = state::State {
+        let next_state = state::State {
             now: 0,
             current: None,
         };
         assert!(matches!(
-            renewed_lease(state, 30_000),
+            renewed_lease(next_state, 30_000),
             Err(StoreError::FleetLeaseLost)
         ));
     }

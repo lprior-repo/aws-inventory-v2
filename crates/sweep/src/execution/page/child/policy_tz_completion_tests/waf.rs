@@ -14,7 +14,7 @@ async fn given_global_and_regional_classic_waf_when_logging_pages_and_both_assoc
                 &["ListLoggingConfigurations", "ListWebACLs"],
             )
             .await?;
-        let (scenario, seen) = scenario.drain(&catalog,service,|plan,request,wire,resumed| {
+        let (inner_scenario, seen) = scenario.drain(&catalog,service,|plan,request,wire,resumed| {
             let native: Json = serde_json::from_slice(wire.body())?;
             assert_eq!(wire.method(),http::Method::POST);
             match plan.operation_name() {
@@ -70,7 +70,7 @@ async fn given_global_and_regional_classic_waf_when_logging_pages_and_both_assoc
         } else {
             "us-east-1"
         };
-        scenario
+        inner_scenario
             .assert_ids_at(logging_kind, stored_region, expected)
             .await?;
         let web_acl_kind = if service == "waf" {
@@ -78,14 +78,14 @@ async fn given_global_and_regional_classic_waf_when_logging_pages_and_both_assoc
         } else {
             "AWS::WAFRegional::WebACL"
         };
-        scenario
+        inner_scenario
             .assert_ids_at(
                 web_acl_kind,
                 stored_region,
                 vec!["acl-1".to_owned(), "acl-2".to_owned()],
             )
             .await?;
-        scenario
+        inner_scenario
             .assert_edges_at(
                 logging_kind,
                 "FOR_WEB_ACL",
@@ -102,12 +102,12 @@ async fn given_global_and_regional_classic_waf_when_logging_pages_and_both_assoc
                     .to_vec(),
             )
             .await?;
-        scenario.assert_edges_at(logging_kind,"LOGS_TO",stored_region,"us-east-1",
+        inner_scenario.assert_edges_at(logging_kind,"LOGS_TO",stored_region,"us-east-1",
             ["1","2"].map(|p| (format!("arn:aws:{service}:{region}:123456789012:webacl/acl-{p}"),
                 "AWS::KinesisFirehose::DeliveryStream".to_owned(),
                 "arn:aws:firehose:us-east-1:123456789012:deliverystream/aws-waf-logs-inventory".to_owned())).to_vec()).await?;
         assert_eq!(seen.get("ListDeliveryStreams"), Some(&2));
-        scenario
+        inner_scenario
             .assert_ids(
                 "AWS::KinesisFirehose::DeliveryStream",
                 ["aws-waf-logs-archive", "aws-waf-logs-inventory", "z-final"]
@@ -119,7 +119,7 @@ async fn given_global_and_regional_classic_waf_when_logging_pages_and_both_assoc
             .await?;
         if service == "waf-regional" {
             assert_eq!(seen.get("ListResourcesForWebACL"), Some(&4));
-            let mut expected = Vec::new();
+            let mut next_expected = Vec::new();
             let mut parents = Vec::new();
             for acl in ["acl-1", "acl-2"] {
                 for (kind, arn) in [
@@ -133,14 +133,14 @@ async fn given_global_and_regional_classic_waf_when_logging_pages_and_both_assoc
                     ),
                 ] {
                     let id = correlated(&[acl, kind, arn]);
-                    expected.push(id.clone());
+                    next_expected.push(id.clone());
                     parents.push((id, web_acl_kind.to_owned(), acl.to_owned()));
                 }
             }
-            scenario
-                .assert_ids("AWS::WAFRegional::WebACLAssociation", expected)
+            inner_scenario
+                .assert_ids("AWS::WAFRegional::WebACLAssociation", next_expected)
                 .await?;
-            scenario
+            inner_scenario
                 .assert_edges(
                     "AWS::WAFRegional::WebACLAssociation",
                     "FOR_WEB_ACL",

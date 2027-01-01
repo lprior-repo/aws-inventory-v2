@@ -80,13 +80,13 @@ async fn given_name_only_iot_roots_when_two_pages_resume_then_canonical_graph_no
                 let query = wire.uri().query().ok_or("IoT query absent")?;
                 let mut actual = query.split('&').collect::<Vec<_>>();
                 actual.sort_unstable();
-                let mut expected = if second_page {
+                let mut next_expected = if second_page {
                     vec!["maxResults=250", "nextToken=next-page"]
                 } else {
                     vec!["maxResults=250"]
                 };
-                expected.sort_unstable();
-                assert_eq!(actual, expected);
+                next_expected.sort_unstable();
+                assert_eq!(actual, next_expected);
                 let region_id = RegionId::parse(region)?;
                 let endpoint = routing::resolve(plan, &region_id)?;
                 assert_eq!(
@@ -180,18 +180,18 @@ async fn assert_durable_nodes(scenario: Scenario<'_, '_>, expected: BTreeSet<Nod
         .await?;
     assert_eq!(facets, 24);
     for (account, region, kind, id) in nodes {
-        let account = AccountId::parse(&account)?;
-        let region = RegionId::parse(&region)?;
+        let parsed_account = AccountId::parse(&account)?;
+        let parsed_region = RegionId::parse(&region)?;
         record::trusted_arn::validate_arn(
             &id,
             Some(&record::IdentityContext {
-                account: &account,
-                region: &region,
+                account: &parsed_account,
+                region: &parsed_region,
             }),
         )?;
         let key = ResourceKey {
-            account,
-            region: Region::Regional(region),
+            account: parsed_account,
+            region: Region::Regional(parsed_region),
             kind: Kind::parse(&kind)?,
             id: ResourceId::parse(&id)?,
         };

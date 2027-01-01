@@ -394,8 +394,8 @@ fn operation_funnel(
     overlay: &Input,
 ) -> Result<Funnel, Error> {
     let known = key_value(models, &key_values(models)?, "operations")?;
-    let classes = class_counts(classes)?;
-    models.expect_equal("classes operations", classes.operations, known)?;
+    let resolved_classes = class_counts(classes)?;
+    models.expect_equal("classes operations", resolved_classes.operations, known)?;
 
     let plan_values = key_values(plans)?;
     plans.expect_equal(
@@ -406,33 +406,37 @@ fn operation_funnel(
     plans.expect_equal(
         "plans enumerate",
         key_value(plans, &plan_values, "enumerate")?,
-        classes.enumerate,
+        resolved_classes.enumerate,
     )?;
     plans.expect_equal(
         "plans expand",
         key_value(plans, &plan_values, "expand")?,
-        classes.expand,
+        resolved_classes.expand,
     )?;
 
-    let overlay = overlay_counts(overlay, known)?;
-    let callable = overlay
+    let resolved_overlay = overlay_counts(overlay, known)?;
+    let callable = resolved_overlay
         .enumerate
-        .checked_add(overlay.expand)
+        .checked_add(resolved_overlay.expand)
         .ok_or_else(|| models.invalid("callable overlay sum exceeds u64::MAX"))?;
     let excluded = sum(&[
-        overlay.denied_overlay,
-        overlay.denied_deny_list,
-        overlay.deferred,
+        resolved_overlay.denied_overlay,
+        resolved_overlay.denied_deny_list,
+        resolved_overlay.deferred,
     ])
     .ok_or_else(|| models.invalid("excluded category sum exceeds u64::MAX"))?;
     overlay_partition(callable, excluded, known)?;
-    let candidate = classes
+    let candidate = resolved_classes
         .enumerate
-        .checked_add(classes.expand)
+        .checked_add(resolved_classes.expand)
         .ok_or_else(|| models.invalid("candidate operations sum exceeds u64::MAX"))?;
 
     Ok(build_operation_funnel(
-        known, candidate, callable, &overlay, &classes,
+        known,
+        candidate,
+        callable,
+        &resolved_overlay,
+        &resolved_classes,
     ))
 }
 

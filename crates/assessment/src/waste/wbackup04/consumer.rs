@@ -177,10 +177,13 @@ fn economic_effect(
     let usd_micros = monthly_savings
         .checked_mul(10_000)
         .ok_or(PublishError::AmountOverflow)?;
-    let usd_micros = u64::try_from(usd_micros).map_err(|_| PublishError::AmountOverflow)?;
+    let converted_usd_micros =
+        u64::try_from(usd_micros).map_err(|_| PublishError::AmountOverflow)?;
     let amount = format!("{}.{:02}", monthly_savings / 100, monthly_savings % 100);
     Ok((
-        AmountBasis::Gross { usd_micros },
+        AmountBasis::Gross {
+            usd_micros: converted_usd_micros,
+        },
         CoverageClass::Fresh,
         ReasonCode::None,
         Some(amount),

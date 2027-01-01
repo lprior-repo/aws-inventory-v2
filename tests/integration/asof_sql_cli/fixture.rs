@@ -33,9 +33,9 @@ pub(super) fn record_with_name(
     kind: &str,
     name: &str,
 ) -> Result<Record, Box<dyn Error>> {
-    let kind = Kind::parse(kind)?;
+    let parsed_kind = Kind::parse(kind)?;
     let path = catalog
-        .name_path(&kind)
+        .name_path(&parsed_kind)
         .ok_or_else(|| io::Error::other("catalog kind has no display-name path"))?;
     let (last, parents) = path
         .path
@@ -143,13 +143,13 @@ fn seal(sections: Vec<(SectionKind, u32, Vec<u8>)>) -> Result<Vec<u8>, Box<dyn E
         let frames = sections
             .iter()
             .zip(&offsets)
-            .map(|((kind, count, bytes), offset)| {
+            .map(|((kind, count, bytes), item_offset)| {
                 Ok(SectionFrame {
                     kind: *kind,
                     version: 1,
                     codec: SectionCodec::Cbor,
                     count: *count,
-                    offset: *offset,
+                    offset: *item_offset,
                     length: u64::try_from(bytes.len())?,
                     digest: Sha256::digest(bytes).into(),
                 })
@@ -158,8 +158,8 @@ fn seal(sections: Vec<(SectionKind, u32, Vec<u8>)>) -> Result<Vec<u8>, Box<dyn E
         let file_length = sections
             .iter()
             .zip(&offsets)
-            .try_fold(0_u64, |_, ((_, _, bytes), offset)| {
-                offset.checked_add(u64::try_from(bytes.len()).ok()?)
+            .try_fold(0_u64, |_, ((_, _, bytes), item_offset)| {
+                item_offset.checked_add(u64::try_from(bytes.len()).ok()?)
             })
             .ok_or_else(|| io::Error::other("snapshot fixture length overflow"))?;
         let directory = SectionDirectory::build(REQUIRED_BITMAP, frames, file_length)?;

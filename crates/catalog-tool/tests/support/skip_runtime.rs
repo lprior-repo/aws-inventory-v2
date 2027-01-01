@@ -50,10 +50,10 @@ fn policy(
     customize: &impl Fn(&mut overlay::OperationOverlay),
 ) -> TestResult<overlay::ServiceOverlay> {
     let mut parent = plan(overlay::Scope::Region, "Items", "Id")?;
-    if let Some(evidence) = evidence {
+    if let Some(present_evidence) = evidence {
         let child = overlay::OperationName::new("DescribeThing")?;
         parent.skip.push(child.clone());
-        parent.skip_evidence.insert(child, evidence.clone());
+        parent.skip_evidence.insert(child, present_evidence.clone());
     }
     if matches!(case, Case::AdditionalEmission) {
         parent
@@ -140,10 +140,10 @@ fn kinds(
         kind: "AWS::ApiOnly::SkipChild",
     }];
     let mut bootstraps = BOOTSTRAPS.to_vec();
-    if let Some(bootstrap) = bootstrap {
-        let purpose = std::mem::discriminant(&bootstrap);
+    if let Some(present_bootstrap) = bootstrap {
+        let purpose = std::mem::discriminant(&present_bootstrap);
         bootstraps.retain(|entry| std::mem::discriminant(entry) != purpose);
-        bootstraps.push(bootstrap);
+        bootstraps.push(present_bootstrap);
     }
     Ok(kind_map::MappingSource {
         api_only: API_KINDS,
@@ -196,8 +196,8 @@ pub fn catalog(case: Case) -> TestResult<Vec<u8>> {
     if matches!(case, Case::Ordinary) {
         return Ok(ordinary);
     }
-    let ordinary = RuntimeCatalog::from_bytes(&ordinary)?;
-    let evidence = receipt(&ordinary)?;
+    let resolved_ordinary = RuntimeCatalog::from_bytes(&ordinary)?;
+    let evidence = receipt(&resolved_ordinary)?;
     catalog_with(case, Some(&evidence), None, false, |_| {})
 }
 

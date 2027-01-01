@@ -60,10 +60,13 @@ async fn stale_member_isolated_after_atomic_rejection_preserves_valid_sibling() 
             .await?;
         let writer = fixture.writer(2)?;
         let handle = writer.handle();
-        let good = handle.enqueue(good).await?;
-        let stale = handle.enqueue(stale).await?;
-        check_eq!(good.wait().await?.0.stats.resources_inserted, 1);
-        check!(matches!(stale.wait().await, Err(StoreError::StaleLease)));
+        let resolved_good = handle.enqueue(good).await?;
+        let resolved_stale = handle.enqueue(stale).await?;
+        check_eq!(resolved_good.wait().await?.0.stats.resources_inserted, 1);
+        check!(matches!(
+            resolved_stale.wait().await,
+            Err(StoreError::StaleLease)
+        ));
         check_eq!(fixture.counts().await?, (1, 1, 1, 1));
         let stats = writer.drain(GRACE).await?;
         check_eq!(stats.commit_attempts, 3);
@@ -87,11 +90,11 @@ async fn late_semantic_failure_rolls_back_then_isolates_without_duplicate_public
         bad.keep_ms = Some(i64::MAX);
         let writer = fixture.writer(2)?;
         let handle = writer.handle();
-        let good = handle.enqueue(good).await?;
-        let bad = handle.enqueue(bad).await?;
-        good.wait().await?;
+        let resolved_good = handle.enqueue(good).await?;
+        let resolved_bad = handle.enqueue(bad).await?;
+        resolved_good.wait().await?;
         check!(matches!(
-            bad.wait().await,
+            resolved_bad.wait().await,
             Err(StoreError::Invalid("lease interval overflow"))
         ));
         check_eq!(fixture.counts().await?, (1, 1, 1, 1));

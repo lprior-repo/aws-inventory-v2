@@ -237,11 +237,11 @@ pub fn project_fixed_savings<'a>(
     let resources: [ResourceId; 0] = [];
     let contacts: [&str; 0] = [];
     let redaction = RedactionPolicy::new(&accounts, &resources, &contacts);
-    let redaction = if cost_consent {
+    let inner_redaction = if cost_consent {
         redaction.with_cost_consent()
     } else {
         redaction
     };
-    let safe = share_view(&view, &redaction)?;
+    let safe = share_view(&view, &inner_redaction)?;
     Ok(Some(encode_savings_csv(&view, &safe, &[recommendation])?))
 }

@@ -142,8 +142,8 @@ async fn run_with_dependencies(
             "duplicate child/page request"
         );
         let (body, path) = response(&operation, &request, second)?;
-        if let Some(path) = path {
-            assert_get(&wire, &path, call_service, &operation, second)?;
+        if let Some(present_path) = path {
+            assert_get(&wire, &present_path, call_service, &operation, second)?;
         } else if is_rpc(call_service) {
             let expected_data = build_rpc_expected(call_service, &operation, second, parent_id)?;
             assert_rpc(&wire, call_service, &operation, &expected_data)?;

@@ -119,10 +119,10 @@ fn typed_record(
     fields: impl IntoIterator<Item = (u32, Value)>,
 ) -> Result<Record, Box<dyn std::error::Error>> {
     use inventory_core::record::{FieldId, Key};
-    let fields = fields
+    let inner_fields = fields
         .into_iter()
         .map(|(id, value)| Ok((Key::Field(FieldId::new(id)?), value)))
         .collect::<Result<std::collections::BTreeMap<_, _>, inventory_core::record::RecordError>>(
         )?;
-    Ok(Record::encode(&Value::Map(fields))?)
+    Ok(Record::encode(&Value::Map(inner_fields))?)
 }

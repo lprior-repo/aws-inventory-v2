@@ -294,19 +294,28 @@ fn given_exactly_max_page_rows_when_assembling_observations_then_page_is_accepte
 
 fn assert_references_match(actual: &[UnresolvedReference], expected: &[UnresolvedReference]) {
     assert_eq!(actual.len(), expected.len());
-    for (actual, expected) in actual.iter().zip(expected) {
-        assert_eq!(actual.from, expected.from);
-        assert_eq!(actual.relation, expected.relation);
-        assert_eq!(actual.source, expected.source);
-        assert_eq!(actual.target.account(), expected.target.account());
-        assert_eq!(actual.target.region(), expected.target.region());
-        assert_eq!(actual.target.kind(), expected.target.kind());
+    for (current_actual, current_expected) in actual.iter().zip(expected) {
+        assert_eq!(current_actual.from, current_expected.from);
+        assert_eq!(current_actual.relation, current_expected.relation);
+        assert_eq!(current_actual.source, current_expected.source);
         assert_eq!(
-            actual.target.candidate_kinds(),
-            expected.target.candidate_kinds()
+            current_actual.target.account(),
+            current_expected.target.account()
         );
-        assert_eq!(actual.target.path(), expected.target.path());
-        assert_eq!(actual.target.value(), expected.target.value());
+        assert_eq!(
+            current_actual.target.region(),
+            current_expected.target.region()
+        );
+        assert_eq!(current_actual.target.kind(), current_expected.target.kind());
+        assert_eq!(
+            current_actual.target.candidate_kinds(),
+            current_expected.target.candidate_kinds()
+        );
+        assert_eq!(current_actual.target.path(), current_expected.target.path());
+        assert_eq!(
+            current_actual.target.value(),
+            current_expected.target.value()
+        );
     }
 }
 
@@ -355,7 +364,7 @@ fn given_scene_page_and_workspace_request_when_prepared_then_nonempty_references
             ],
         )?,
     ];
-    let rows = page_records(&fields, "sceneSummaries", rows, plan)?;
+    let resolved_rows = page_records(&fields, "sceneSummaries", rows, plan)?;
     let kind = plan.kind();
     let relation = catalog
         .relationships_from(kind)
@@ -371,9 +380,9 @@ fn given_scene_page_and_workspace_request_when_prepared_then_nonempty_references
         inventory_core::record::Key::Field(*field),
         Value::Text("factory".to_owned()),
     )])))?;
-    let legacy = scope.legacy(&catalog, plan, &rows)?;
-    let prepared = scope.prepare(&catalog, plan, &rows)?;
-    let expected = scope.references(&catalog, plan, &rows, &legacy)?;
+    let legacy = scope.legacy(&catalog, plan, &resolved_rows)?;
+    let prepared = scope.prepare(&catalog, plan, &resolved_rows)?;
+    let expected = scope.references(&catalog, plan, &resolved_rows, &legacy)?;
     assert!(!expected.is_empty());
     assert_eq!(expected.len(), 2);
     for reference in &expected {
@@ -384,7 +393,7 @@ fn given_scene_page_and_workspace_request_when_prepared_then_nonempty_references
         );
         assert_eq!(reference.target.value().as_str(), "factory");
     }
-    let actual = scope.references(&catalog, plan, &rows, &prepared)?;
+    let actual = scope.references(&catalog, plan, &resolved_rows, &prepared)?;
     assert_references_match(&actual, &expected);
     Ok(())
 }

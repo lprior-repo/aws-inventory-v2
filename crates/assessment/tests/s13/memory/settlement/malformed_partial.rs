@@ -82,7 +82,7 @@ async fn memory_sweep_keeps_shape_and_partial_fence_error_precedence() -> Result
             repeated_token: false,
         }
     );
-    let retained = retained.ok_or("accepted page did not retain its partial cursor")?;
+    let resolved_retained = retained.ok_or("accepted page did not retain its partial cursor")?;
     let accepted_summary = SweepSummary {
         resources_observed: 1,
         work_pending: 1,
@@ -97,7 +97,7 @@ async fn memory_sweep_keeps_shape_and_partial_fence_error_precedence() -> Result
         Vec::new(),
     )?;
     let mut malformed = super::super::continuation(
-        retained.clone(),
+        resolved_retained.clone(),
         1_200,
         b"malformed-next",
         super::SECOND_DIGEST,
@@ -126,7 +126,7 @@ async fn memory_sweep_keeps_shape_and_partial_fence_error_precedence() -> Result
     assert!(matches!(
         store
             .commit_page(super::super::continuation(
-                retained.clone(),
+                resolved_retained.clone(),
                 1_300,
                 b"valid-retry-next",
                 super::SECOND_DIGEST,
@@ -145,7 +145,7 @@ async fn memory_sweep_keeps_shape_and_partial_fence_error_precedence() -> Result
     assert!(matches!(
         store
             .commit_page(super::super::continuation(
-                retained.clone(),
+                resolved_retained.clone(),
                 1_350,
                 b"repeated-digest-next",
                 super::super::FIRST_DIGEST,
@@ -163,7 +163,7 @@ async fn memory_sweep_keeps_shape_and_partial_fence_error_precedence() -> Result
 
     assert_eq!(
         store
-            .finish_scope(retained, ScopeOutcome::Partial, 1_400, None)
+            .finish_scope(resolved_retained, ScopeOutcome::Partial, 1_400, None)
             .await?,
         ChangeStats::default()
     );
@@ -180,20 +180,23 @@ async fn memory_sweep_keeps_shape_and_partial_fence_error_precedence() -> Result
         return Err("rejected page admitted unexpected seed work".into());
     };
     assert_eq!(root_seed.scope(), &root_scope);
-    let [WorkCommit::Page(accepted), WorkCommit::Finish(settled)] = trace.work() else {
+    let [WorkCommit::Page(page_accepted), WorkCommit::Finish(settled)] = trace.work() else {
         return Err("rejected pages changed the staged trace or admitted a child".into());
     };
-    assert_eq!(accepted.page.observations.len(), 1);
+    assert_eq!(page_accepted.page.observations.len(), 1);
     assert_eq!(
-        accepted.page.observations[0].key().id.as_str(),
+        page_accepted.page.observations[0].key().id.as_str(),
         "accepted-partial-page"
     );
-    assert_eq!(accepted.page.next_token.as_deref(), Some(cursor.as_slice()));
     assert_eq!(
-        accepted.page.continuation_digest,
+        page_accepted.page.next_token.as_deref(),
+        Some(cursor.as_slice())
+    );
+    assert_eq!(
+        page_accepted.page.continuation_digest,
         Some(super::super::FIRST_DIGEST)
     );
-    assert!(!accepted.page.done);
+    assert!(!page_accepted.page.done);
     assert_eq!(settled.lease.scope(), &root_scope);
     assert_eq!(settled.lease.token(), Some(cursor.as_slice()));
     assert_eq!(settled.outcome, ScopeOutcome::Partial);
@@ -406,15 +409,18 @@ async fn memory_sweep_rejects_completion_from_wrapped_cursor_missing_partial_mar
     assert_eq!(store.sweep_summary(&sweep).await?, expected);
     let trace = store.freeze()?;
     assert_eq!(trace.summary(), expected);
-    let [WorkCommit::Page(accepted), WorkCommit::Finish(finish)] = trace.work() else {
+    let [WorkCommit::Page(page_accepted), WorkCommit::Finish(finish)] = trace.work() else {
         return Err("refused completion changed the accepted page trace".into());
     };
-    assert_eq!(accepted.page.next_token.as_deref(), Some(cursor.as_slice()));
     assert_eq!(
-        accepted.page.continuation_digest,
+        page_accepted.page.next_token.as_deref(),
+        Some(cursor.as_slice())
+    );
+    assert_eq!(
+        page_accepted.page.continuation_digest,
         Some(super::super::FIRST_DIGEST)
     );
-    assert!(!accepted.page.done);
+    assert!(!page_accepted.page.done);
     assert_eq!(finish.lease.scope(), &scope);
     assert_eq!(finish.lease.token(), Some(cursor.as_slice()));
     assert_eq!(finish.outcome, ScopeOutcome::Partial);
@@ -546,7 +552,7 @@ fn pure_queue_checks_outgoing_shape_before_missing_scope_lookup() -> Result<(), 
             held_until_ms: Some(7),
         })
     );
-    let before = flagged.checkpoint_digest();
+    let next_before = flagged.checkpoint_digest();
     let retained_lease = || LeaseIdentity {
         sweep: SWEEP,
         scope: SCOPE,
@@ -570,7 +576,7 @@ fn pure_queue_checks_outgoing_shape_before_missing_scope_lookup() -> Result<(), 
         ),
         Err(SweepError::Shape)
     );
-    assert_eq!(flagged.checkpoint_digest(), before);
+    assert_eq!(flagged.checkpoint_digest(), next_before);
     assert_eq!(flagged.history_len(), 1);
     assert_eq!(
         commit(
@@ -587,7 +593,7 @@ fn pure_queue_checks_outgoing_shape_before_missing_scope_lookup() -> Result<(), 
         ),
         Err(SweepError::Stale)
     );
-    assert_eq!(flagged.checkpoint_digest(), before);
+    assert_eq!(flagged.checkpoint_digest(), next_before);
     assert_eq!(flagged.history_len(), 1);
     Ok(())
 }
@@ -652,12 +658,12 @@ fn malformed_cursor_precedes_full_history_and_allows_partial_settlement()
         lease(),
         claim_at_ms + 2,
     )?;
-    let state = queue.scope(SCOPE).ok_or("digest scope disappeared")?;
-    assert_eq!(state.token(), Some(malformed_token.as_slice()));
-    assert_eq!(state.history(), &[[1; 32], [2; 32], [3; 32]]);
-    assert_eq!(state.claimed_at_ms(), None);
-    assert_eq!(state.until_ms(), None);
-    assert_eq!(state.outcome(), Some(Outcome::Partial));
+    let resolved_state = queue.scope(SCOPE).ok_or("digest scope disappeared")?;
+    assert_eq!(resolved_state.token(), Some(malformed_token.as_slice()));
+    assert_eq!(resolved_state.history(), &[[1; 32], [2; 32], [3; 32]]);
+    assert_eq!(resolved_state.claimed_at_ms(), None);
+    assert_eq!(resolved_state.until_ms(), None);
+    assert_eq!(resolved_state.outcome(), Some(Outcome::Partial));
     Ok(())
 }
 
@@ -778,13 +784,13 @@ fn assert_capacity_refusal(
     assert_eq!(queue.checkpoint_digest(), checkpoint_before);
     assert_eq!(queue.logical_bytes(), bytes_before);
     assert_eq!(queue.history_len(), HISTORY_CAPACITY);
-    let state = queue.scope(SCOPE).ok_or("digest scope disappeared")?;
-    assert_eq!(state.generation(), generation);
-    assert_eq!(state.token(), Some(raw_token));
-    assert_eq!(state.history(), &[[1; 32], [2; 32], [3; 32]]);
-    assert_eq!(state.claimed_at_ms(), Some(observed_at_ms - 1));
-    assert_eq!(state.until_ms(), Some(observed_at_ms + 9));
-    assert_eq!(state.outcome(), None);
+    let resolved_state = queue.scope(SCOPE).ok_or("digest scope disappeared")?;
+    assert_eq!(resolved_state.generation(), generation);
+    assert_eq!(resolved_state.token(), Some(raw_token));
+    assert_eq!(resolved_state.history(), &[[1; 32], [2; 32], [3; 32]]);
+    assert_eq!(resolved_state.claimed_at_ms(), Some(observed_at_ms - 1));
+    assert_eq!(resolved_state.until_ms(), Some(observed_at_ms + 9));
+    assert_eq!(resolved_state.outcome(), None);
     Ok(())
 }
 

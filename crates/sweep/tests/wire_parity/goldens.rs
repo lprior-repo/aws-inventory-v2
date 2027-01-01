@@ -230,9 +230,9 @@ fn expect_echo(ir: &ServiceIr, operation: &OperationIr, page: &Page, expected: &
         .get_field(echo.field)?
         .ok_or("decoded golden record omitted Echo")?
         .to_value()?;
-    let expected = Value::Text(expected.to_owned());
-    if decoded != expected {
-        return Err(format!("decoded Echo is {decoded:?}, expected {expected:?}").into());
+    let text_expected = Value::Text(expected.to_owned());
+    if decoded != text_expected {
+        return Err(format!("decoded Echo is {decoded:?}, expected {text_expected:?}").into());
     }
     Ok(())
 }

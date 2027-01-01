@@ -112,21 +112,21 @@ fn high_fan_in_keeps_a_witness_from_each_relation_before_repeating_one_kind() {
 fn limits_are_explicit_and_the_target_is_preferred_over_an_unrelated_branch() {
     let trace = fixture(Goal::Directed(2)).trace(0, Limits { hops: 1, ..LIMITS });
     assert!(trace.limited && trace.steps.is_empty());
-    let trace = fixture(Goal::Incoming).trace(
+    let next_trace = fixture(Goal::Incoming).trace(
         2,
         Limits {
             reached: 1,
             ..LIMITS
         },
     );
-    assert!(trace.limited && trace.steps.len() == 1);
-    let trace = fixture(Goal::Incoming).trace(2, Limits { hops: 1, ..LIMITS });
-    assert!(!trace.limited && trace.steps.len() == 3);
+    assert!(next_trace.limited && next_trace.steps.len() == 1);
+    let next_trace = fixture(Goal::Incoming).trace(2, Limits { hops: 1, ..LIMITS });
+    assert!(!next_trace.limited && next_trace.steps.len() == 3);
     let mut search = Search::new(Goal::Directed(99));
     for index in 1..=99 {
         search.insert(0, index, index, "USES");
     }
-    let trace = search.trace(
+    let next_trace = search.trace(
         0,
         Limits {
             branch: 1,
@@ -134,7 +134,7 @@ fn limits_are_explicit_and_the_target_is_preferred_over_an_unrelated_branch() {
         },
     );
     assert_eq!(
-        trace.steps,
+        next_trace.steps,
         [Step {
             from: 0,
             to: 99,

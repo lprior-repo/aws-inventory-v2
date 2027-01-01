@@ -27,13 +27,16 @@ async fn given_bound_package_when_native_duplicate_owner_is_equal_absent_or_host
                 br#"{"packageSummaries":[{"packageName":"owner"}]}"#,
             )
             .await?;
-        let lease = scenario.claim("ListPackageVersions").await?;
+        let resolved_lease = scenario.claim("ListPackageVersions").await?;
         assert_eq!(
-            lease.scope().parent().map(|parent| parent.id.as_str()),
+            resolved_lease
+                .scope()
+                .parent()
+                .map(|parent| parent.id.as_str()),
             Some("owner")
         );
-        let generation = lease.generation();
-        let request = scenario.request(child, &lease)?;
+        let generation = resolved_lease.generation();
+        let resolved_request = scenario.request(child, &resolved_lease)?;
         let mut second = json!({"versionName":"v2","status":"DRAFT"});
         if let Some(value) = duplicate {
             second
@@ -45,7 +48,13 @@ async fn given_bound_package_when_native_duplicate_owner_is_equal_absent_or_host
             {"packageName":"owner","versionName":"v1","status":"DRAFT"}, second
         ]}))?;
         let result = scenario
-            .apply(&catalog, child, lease.clone(), &request, &body)
+            .apply(
+                &catalog,
+                child,
+                resolved_lease.clone(),
+                &resolved_request,
+                &body,
+            )
             .await;
         if let Ok(wire) = &result {
             request_contains(wire, "owner")?;
@@ -80,7 +89,7 @@ async fn given_bound_package_when_native_duplicate_owner_is_equal_absent_or_host
         if !accepted {
             crate::test_store::expire_single_lease(&reader, &scenario.sweep, generation, None)
                 .await?;
-            scenario.store.release_lease(lease).await?;
+            scenario.store.release_lease(resolved_lease).await?;
             let released: Vec<(i64, i64, Option<Vec<u8>>)> = sqlx::query_as(
                 "SELECT generation,lease_until,token FROM work_queue WHERE sweep_id=$1 AND state=0",
             )
@@ -94,15 +103,19 @@ async fn given_bound_package_when_native_duplicate_owner_is_equal_absent_or_host
         if accepted {
             assert!(pending.is_none(), "unexpected detail or credential work");
         } else {
-            let pending = pending.ok_or("rejected page lost retryable durable child work")?;
-            assert_eq!(pending.generation(), generation + 2, "{label}");
-            assert_eq!(pending.scope().operation().as_str(), "ListPackageVersions");
+            let resolved_pending =
+                pending.ok_or("rejected page lost retryable durable child work")?;
+            assert_eq!(resolved_pending.generation(), generation + 2, "{label}");
             assert_eq!(
-                pending.scope().parent().map(|p| p.id.as_str()),
+                resolved_pending.scope().operation().as_str(),
+                "ListPackageVersions"
+            );
+            assert_eq!(
+                resolved_pending.scope().parent().map(|p| p.id.as_str()),
                 Some("owner")
             );
             assert!(
-                pending.token().is_none(),
+                resolved_pending.token().is_none(),
                 "rejected page advanced its persisted cursor"
             );
         }

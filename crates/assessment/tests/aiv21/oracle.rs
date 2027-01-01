@@ -70,10 +70,12 @@ fn stable_identity(encoded: &str) -> Result<[String; 4], ParseError> {
             return Err(ParseError::InvalidTopology);
         }
         let encoded_length = length.checked_mul(2).ok_or(ParseError::InvalidTopology)?;
-        let end = offset
+        let next_end = offset
             .checked_add(encoded_length)
             .ok_or(ParseError::InvalidTopology)?;
-        let hex = bytes.get(offset..end).ok_or(ParseError::InvalidTopology)?;
+        let hex = bytes
+            .get(offset..next_end)
+            .ok_or(ParseError::InvalidTopology)?;
         let mut decoded = Vec::new();
         decoded
             .try_reserve_exact(length)
@@ -82,12 +84,13 @@ fn stable_identity(encoded: &str) -> Result<[String; 4], ParseError> {
             let digits = std::str::from_utf8(pair).map_err(|_| ParseError::InvalidTopology)?;
             decoded.push(u8::from_str_radix(digits, 16).map_err(|_| ParseError::InvalidTopology)?);
         }
-        let decoded = String::from_utf8(decoded).map_err(|_| ParseError::InvalidTopology)?;
+        let resolved_decoded =
+            String::from_utf8(decoded).map_err(|_| ParseError::InvalidTopology)?;
         field
-            .try_reserve_exact(decoded.len())
+            .try_reserve_exact(resolved_decoded.len())
             .map_err(|_| ParseError::Allocation)?;
-        field.push_str(&decoded);
-        offset = end;
+        field.push_str(&resolved_decoded);
+        offset = next_end;
     }
     if offset != bytes.len() {
         return Err(ParseError::InvalidTopology);

@@ -88,8 +88,8 @@ pub(crate) fn supervised(job: impl FnOnce() -> TestResult) -> TestResult {
         (Ok(status), Ok(())) if status.success() => Ok(()),
         (Ok(status), Ok(())) => Err(format!("isolated UI test {name} exited with {status}").into()),
         (Err(error), Ok(())) | (Ok(_), Err(error)) => Err(error),
-        (Err(error), Err(cleanup)) => {
-            Err(format!("{error}; owned graph cleanup also failed: {cleanup}").into())
+        (Err(error), Err(failed_cleanup)) => {
+            Err(format!("{error}; owned graph cleanup also failed: {failed_cleanup}").into())
         }
     }
 }

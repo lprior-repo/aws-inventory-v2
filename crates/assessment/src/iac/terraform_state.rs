@@ -184,8 +184,8 @@ fn copy_string(value: &str) -> Result<String, TfStateError> {
 
 fn own_string(value: Cow<'_, str>) -> Result<String, TfStateError> {
     match value {
-        Cow::Borrowed(value) => copy_string(value),
-        Cow::Owned(value) => Ok(value),
+        Cow::Borrowed(borrowed_value) => copy_string(borrowed_value),
+        Cow::Owned(owned_value) => Ok(owned_value),
     }
 }
 
@@ -208,13 +208,13 @@ fn prepare_tf_state(
         Some(Value::String(value)) => Some(value),
         _ => None,
     };
-    let (header, lineage) = decision::capture_header(
+    let (header, inner_lineage) = decision::capture_header(
         object.get("version").and_then(Value::as_u64),
         object.get("serial").and_then(Value::as_u64),
         lineage,
     )?;
-    validate_lineage(lineage.as_ref())?;
-    let lineage = own_string(lineage)?;
+    validate_lineage(inner_lineage.as_ref())?;
+    let resolved_lineage = own_string(inner_lineage)?;
     if !checks::valid_version(object.get("terraform_version")) {
         return Err(TfStateError::MalformedState);
     }
@@ -235,8 +235,12 @@ fn prepare_tf_state(
         .get("resources")
         .and_then(Value::as_array)
         .ok_or(TfStateError::MalformedState)?;
-    let resources = collect_resources(raw_resources, lineage.len())?;
-    Ok(decision::prepare_decoded_state(header, lineage, resources))
+    let resources = collect_resources(raw_resources, resolved_lineage.len())?;
+    Ok(decision::prepare_decoded_state(
+        header,
+        resolved_lineage,
+        resources,
+    ))
 }
 
 fn collect_resources(
@@ -306,8 +310,8 @@ fn append_resource(
         .map(provider::parse_resource_provider)
         .transpose()?;
     if let Some(declared) = object.get("address") {
-        let declared = declared.as_str().ok_or(TfStateError::MalformedState)?;
-        if !declared_address_matches(declared, &base.base_address) {
+        let resolved_declared = declared.as_str().ok_or(TfStateError::MalformedState)?;
+        if !declared_address_matches(resolved_declared, &base.base_address) {
             return Err(TfStateError::InvalidIdentity);
         }
     }
@@ -333,7 +337,7 @@ fn append_resource(
         let id = instance_id(instance_object, sensitive)?;
         let parsed_provider = match instance_object.get("provider") {
             None => None,
-            Some(Value::String(value)) => Some(parse_provider(value)?),
+            Some(Value::String(string_value)) => Some(parse_provider(string_value)?),
             Some(_) => return Err(TfStateError::MalformedState),
         };
         let provider_address = if let Some(provider) = parsed_provider {
@@ -343,7 +347,7 @@ fn append_resource(
                     .map(|resource| &resource.configuration)
             });
             match prior {
-                Some(prior) if prior != &provider.configuration => {
+                Some(present_prior) if present_prior != &provider.configuration => {
                     return Err(TfStateError::InvalidIdentity);
                 }
                 Some(_) => {}
@@ -759,13 +763,13 @@ fn instance_id<'a>(object: &'a Map<'_>, sensitive: bool) -> Result<Option<&'a st
         Some(_) => return Err(TfStateError::MalformedState),
     };
     let provider_id = attributes.or(flat).and_then(attribute_id);
-    let id = match (id, provider_id) {
+    let inner_id = match (id, provider_id) {
         (Some(direct), Some(nested)) if direct != nested => {
             return Err(TfStateError::InvalidIdentity);
         }
         _ => id.or(provider_id),
     };
-    if sensitive { Ok(None) } else { Ok(id) }
+    if sensitive { Ok(None) } else { Ok(inner_id) }
 }
 
 fn attribute_id<'a>(fields: &'a Map<'_>) -> Option<&'a str> {
@@ -1015,17 +1019,17 @@ mod tests {
             if state.resources.len() == 1 && state.resources[0].id.as_deref() == Some("secret")));
         assert!(matches!(coverage, TerraformCoverage::Complete(_)));
 
-        let (parsed, coverage) = capture("9e646456992");
-        assert_eq!(parsed, Err(TfStateError::MalformedState));
+        let (next_parsed, next_coverage) = capture("9e646456992");
+        assert_eq!(next_parsed, Err(TfStateError::MalformedState));
         assert_eq!(
-            coverage,
+            next_coverage,
             TerraformCoverage::Failed(CoverageFailure::InvalidState(TfStateError::MalformedState))
         );
 
-        let (parsed, coverage) = capture("-1e646456991");
-        assert!(matches!(&parsed, Ok(state)
+        let (next_parsed, next_coverage) = capture("-1e646456991");
+        assert!(matches!(&next_parsed, Ok(state)
             if state.resources.len() == 1 && state.resources[0].id.as_deref() == Some("secret")));
-        assert!(matches!(coverage, TerraformCoverage::Complete(_)));
+        assert!(matches!(next_coverage, TerraformCoverage::Complete(_)));
     }
 
     #[test]
@@ -1045,35 +1049,35 @@ mod tests {
         assert!(matches!(coverage, TerraformCoverage::Complete(_)));
 
         for value in ["+.1e+401", "01."] {
-            let (parsed, coverage) = capture(value);
+            let (next_parsed, next_coverage) = capture(value);
             assert!(
-                matches!(&parsed, Ok(state)
+                matches!(&next_parsed, Ok(state)
                 if state.resources.len() == 1 && state.resources[0].id.as_deref() == Some("secret")),
                 "{value:?}"
             );
             assert!(
-                matches!(coverage, TerraformCoverage::Complete(_)),
+                matches!(next_coverage, TerraformCoverage::Complete(_)),
                 "{value:?}"
             );
         }
 
-        let (parsed, coverage) = capture("1e646456991");
-        assert!(matches!(&parsed, Ok(state)
+        let (next_parsed, next_coverage) = capture("1e646456991");
+        assert!(matches!(&next_parsed, Ok(state)
             if state.resources.len() == 1 && state.resources[0].id.as_deref() == Some("secret")));
-        assert!(matches!(coverage, TerraformCoverage::Complete(_)));
+        assert!(matches!(next_coverage, TerraformCoverage::Complete(_)));
 
-        let (parsed, coverage) = capture("9e646456992");
-        assert_eq!(parsed, Err(TfStateError::MalformedState));
+        let (next_parsed, next_coverage) = capture("9e646456992");
+        assert_eq!(next_parsed, Err(TfStateError::MalformedState));
         assert_eq!(
-            coverage,
+            next_coverage,
             TerraformCoverage::Failed(CoverageFailure::InvalidState(TfStateError::MalformedState))
         );
 
         for value in ["", ".", "1e", "1..", " 1"] {
-            let (parsed, coverage) = capture(value);
-            assert_eq!(parsed, Err(TfStateError::MalformedState), "{value:?}");
+            let (next_parsed, next_coverage) = capture(value);
+            assert_eq!(next_parsed, Err(TfStateError::MalformedState), "{value:?}");
             assert_eq!(
-                coverage,
+                next_coverage,
                 TerraformCoverage::Failed(CoverageFailure::InvalidState(
                     TfStateError::MalformedState
                 )),
@@ -1142,13 +1146,13 @@ mod tests {
         let rendered = format!("{parsed:?} {coverage:?}");
         assert!(!rendered.contains("direct-secret") && !rendered.contains("nested-secret"));
 
-        let (parsed, coverage) = capture("matching-secret", "matching-secret");
-        assert!(matches!(&parsed, Ok(state)
+        let (next_parsed, next_coverage) = capture("matching-secret", "matching-secret");
+        assert!(matches!(&next_parsed, Ok(state)
             if state.resources.len() == 1 && state.resources[0].id.is_none()));
-        assert!(matches!(&coverage, TerraformCoverage::Complete(state)
+        assert!(matches!(&next_coverage, TerraformCoverage::Complete(state)
             if state.state().resources.len() == 1 && state.state().resources[0].id.is_none()));
-        let rendered = format!("{parsed:?} {coverage:?}");
-        assert!(!rendered.contains("matching-secret"));
+        let parsed_rendered = format!("{next_parsed:?} {next_coverage:?}");
+        assert!(!parsed_rendered.contains("matching-secret"));
     }
 
     #[test]

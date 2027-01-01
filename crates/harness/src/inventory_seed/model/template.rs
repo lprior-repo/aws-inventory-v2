@@ -80,12 +80,12 @@ fn list_target(
     let Target::Shape(shape) = target else {
         return Err(SeedError::Invalid("nested seed list has no modeled shape"));
     };
-    let target = service
+    let next_target = service
         .shape(shape)?
         .ok_or(SeedError::Invalid("nested seed list shape is missing"))?
         .element()?
         .ok_or(SeedError::Invalid(
             "nested seed index requires a list shape",
         ))?;
-    Ok((Selector::Index(index), target))
+    Ok((Selector::Index(index), next_target))
 }

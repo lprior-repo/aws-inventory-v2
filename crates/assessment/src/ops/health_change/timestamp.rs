@@ -29,8 +29,8 @@ pub(super) fn retain_wire_timestamps<A, S, R, T>(
         (start.as_bytes(), end.map(str::as_bytes)),
     )
     .map_err(wire_rejection)?;
-    let start = epoch_millis(change.start).map_err(TimestampRejection::InvalidStart)?;
-    let end = change
+    let resolved_start = epoch_millis(change.start).map_err(TimestampRejection::InvalidStart)?;
+    let next_end = change
         .end
         .map(epoch_millis)
         .transpose()
@@ -41,8 +41,8 @@ pub(super) fn retain_wire_timestamps<A, S, R, T>(
         status: change.status,
         region: change.region,
         targets: change.targets,
-        start,
-        end,
+        start: resolved_start,
+        end: next_end,
     })
 }
 
@@ -55,8 +55,8 @@ pub(super) fn retain_typed_timestamps<A, S, R, T>(
     start: EpochMillis,
     end: Option<EpochMillis>,
 ) -> Retention<A, S, R, T> {
-    if let Some(end) = end
-        && !interval_is_ordered(start.value(), end.value())
+    if let Some(present_end) = end
+        && !interval_is_ordered(start.value(), present_end.value())
     {
         return Err(TimestampRejection::ReversedInterval);
     }

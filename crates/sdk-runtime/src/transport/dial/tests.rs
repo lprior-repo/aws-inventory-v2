@@ -53,9 +53,9 @@ async fn cancelled_head_and_tail_leave_the_oldest_survivor_after_origin_reuse() 
     drop(tail);
     drop(head);
     drop(owner);
-    for ticket in [other, survivor, last] {
-        tokio::time::timeout(Duration::from_secs(1), ticket.wait()).await?;
-        ticket.finish();
+    for current_ticket in [other, survivor, last] {
+        tokio::time::timeout(Duration::from_secs(1), current_ticket.wait()).await?;
+        current_ticket.finish();
     }
     ensure(
         turn.waiting() == 0,
@@ -110,10 +110,10 @@ async fn cancellation_preserves_registration_accounting_and_reuses_origin_slots(
     served.finish();
     live.finish();
     for index in 0..4_000 {
-        let demand = turn
+        let next_demand = turn
             .register(Arc::<str>::from(format!("churn-{index}")))
             .await;
-        demand.finish();
+        next_demand.finish();
     }
     let state = super::lock(&turn.state);
     ensure(
@@ -145,28 +145,28 @@ async fn deep_origin_backlog_precedes_a_single_waiting_origin() -> TestResult {
         .connected(false, Duration::ZERO);
     fill_pace(&gate).await;
     let blocker = {
-        let gate = Arc::clone(&gate);
-        tokio::spawn(async move { gate.enter("https://blocker.test").await })
+        let gate_copy = Arc::clone(&gate);
+        tokio::spawn(async move { gate_copy.enter("https://blocker.test").await })
     };
     settled().await;
     let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
     let a = {
-        let gate = Arc::clone(&gate);
-        let sender = sender.clone();
+        let gate_copy = Arc::clone(&gate);
+        let sender_copy = sender.clone();
         tokio::spawn(async move {
-            let slot = gate.enter("https://origin-a.test").await;
-            let sent = sender.send('A').is_ok();
+            let slot = gate_copy.enter("https://origin-a.test").await;
+            let sent = sender_copy.send('A').is_ok();
             slot.connected(false, Duration::ZERO);
             sent
         })
     };
     let b = (0..20)
         .map(|_| {
-            let gate = Arc::clone(&gate);
-            let sender = sender.clone();
+            let gate_copy = Arc::clone(&gate);
+            let sender_copy = sender.clone();
             tokio::spawn(async move {
-                let slot = gate.enter("https://origin-b.test").await;
-                let sent = sender.send('B').is_ok();
+                let slot = gate_copy.enter("https://origin-b.test").await;
+                let sent = sender_copy.send('B').is_ok();
                 slot.connected(false, Duration::ZERO);
                 sent
             })
@@ -210,20 +210,20 @@ async fn dropping_queued_dials_removes_all_turnstile_demand() -> TestResult {
         .connected(false, Duration::ZERO);
     fill_pace(&gate).await;
     let blocker = {
-        let gate = Arc::clone(&gate);
-        tokio::spawn(async move { gate.enter("https://blocker.test").await })
+        let gate_copy = Arc::clone(&gate);
+        tokio::spawn(async move { gate_copy.enter("https://blocker.test").await })
     };
     settled().await;
     let queued = (0..12)
         .map(|index| {
-            let gate = Arc::clone(&gate);
+            let gate_copy = Arc::clone(&gate);
             tokio::spawn(async move {
                 let name = if index < 4 {
                     "https://origin-a.test"
                 } else {
                     "https://origin-b.test"
                 };
-                gate.enter(name).await.connected(false, Duration::ZERO);
+                gate_copy.enter(name).await.connected(false, Duration::ZERO);
             })
         })
         .collect::<Vec<_>>();
@@ -254,14 +254,14 @@ async fn dial_queue_wait_is_outside_the_connection_timeout() -> TestResult {
     let gate = Arc::new(DialGate::with_rate(MIN_RATE));
     fill_pace(&gate).await;
     let blocker = {
-        let gate = Arc::clone(&gate);
-        tokio::spawn(async move { gate.enter("https://blocker.test").await })
+        let gate_copy = Arc::clone(&gate);
+        tokio::spawn(async move { gate_copy.enter("https://blocker.test").await })
     };
     settled().await;
     let queued = {
-        let gate = Arc::clone(&gate);
+        let gate_copy = Arc::clone(&gate);
         tokio::spawn(async move {
-            let slot = gate.enter("https://queued.test").await;
+            let slot = gate_copy.enter("https://queued.test").await;
             let result =
                 crate::transport::deadline::connect_timed(Duration::from_millis(1), async {
                     Ok::<(), std::io::Error>(())
@@ -282,8 +282,8 @@ async fn unknown_origin_admits_one_probe_then_http1_dials_in_parallel() -> TestR
     let probe = gate.enter("https://one.test").await;
     let queued: Vec<_> = (0..PARALLEL_DIALS.saturating_add(1))
         .map(|_| {
-            let gate = Arc::clone(&gate);
-            tokio::spawn(async move { gate.enter("https://one.test").await })
+            let gate_copy = Arc::clone(&gate);
+            tokio::spawn(async move { gate_copy.enter("https://one.test").await })
         })
         .collect();
     settled().await;
@@ -350,8 +350,8 @@ async fn http1_burst_dials_wait_the_reuse_grace_instead_of_dialing_again() -> Te
     let probe = gate.enter(name).await;
     let queued: Vec<_> = (0..3)
         .map(|_| {
-            let gate = Arc::clone(&gate);
-            tokio::spawn(async move { gate.enter(name).await })
+            let gate_copy = Arc::clone(&gate);
+            tokio::spawn(async move { gate_copy.enter(name).await })
         })
         .collect();
     settled().await;
@@ -389,8 +389,8 @@ async fn http1_fanout_dials_in_parallel_instead_of_waiting_the_reuse_grace() -> 
     let probe = gate.enter(name).await;
     let queued: Vec<_> = (0..16)
         .map(|_| {
-            let gate = Arc::clone(&gate);
-            tokio::spawn(async move { gate.enter(name).await })
+            let gate_copy = Arc::clone(&gate);
+            tokio::spawn(async move { gate_copy.enter(name).await })
         })
         .collect();
     settled().await;
@@ -430,12 +430,12 @@ async fn http2_origin_holds_queued_dials_for_the_pool_handoff() -> TestResult {
         .connected(true, Duration::ZERO);
     let started = Instant::now();
     let waiter = {
-        let gate = Arc::clone(&gate);
-        tokio::spawn(async move { gate.enter("https://two.test").await })
+        let gate_copy = Arc::clone(&gate);
+        tokio::spawn(async move { gate_copy.enter("https://two.test").await })
     };
     let behind = {
-        let gate = Arc::clone(&gate);
-        tokio::spawn(async move { gate.enter("https://two.test").await })
+        let gate_copy = Arc::clone(&gate);
+        tokio::spawn(async move { gate_copy.enter("https://two.test").await })
     };
     settled().await;
     ensure(
@@ -467,8 +467,8 @@ async fn failed_probe_lets_the_remaining_requests_dial_together() -> TestResult 
     let probe = gate.enter("https://dead.test").await;
     let queued: Vec<_> = (0..3)
         .map(|_| {
-            let gate = Arc::clone(&gate);
-            tokio::spawn(async move { gate.enter("https://dead.test").await })
+            let gate_copy = Arc::clone(&gate);
+            tokio::spawn(async move { gate_copy.enter("https://dead.test").await })
         })
         .collect();
     settled().await;
@@ -488,12 +488,12 @@ async fn abandoning_a_queued_dial_keeps_the_probe_exclusive() -> TestResult {
     let gate = Arc::new(DialGate::with_rate(MAX_RATE));
     let probe = gate.enter("https://one.test").await;
     let abandoned = {
-        let gate = Arc::clone(&gate);
-        tokio::spawn(async move { gate.enter("https://one.test").await })
+        let gate_copy = Arc::clone(&gate);
+        tokio::spawn(async move { gate_copy.enter("https://one.test").await })
     };
     let waiting = {
-        let gate = Arc::clone(&gate);
-        tokio::spawn(async move { gate.enter("https://one.test").await })
+        let gate_copy = Arc::clone(&gate);
+        tokio::spawn(async move { gate_copy.enter("https://one.test").await })
     };
     settled().await;
     abandoned.abort();
@@ -643,8 +643,8 @@ async fn abandoned_dial_hands_its_departure_to_the_next_one() -> TestResult {
         .ok_or("zero rate")?;
     let started = Instant::now();
     let queue = |name: &'static str| {
-        let gate = Arc::clone(&gate);
-        tokio::spawn(async move { gate.enter(name).await })
+        let gate_copy = Arc::clone(&gate);
+        tokio::spawn(async move { gate_copy.enter(name).await })
     };
     let abandoned = queue("https://abandoned.test");
     settled().await;
@@ -679,8 +679,8 @@ async fn a_lower_rate_reaches_dials_that_are_already_queued() -> TestResult {
     let started = Instant::now();
     let queued: Vec<_> = (0..2_000_u32)
         .map(|index| {
-            let gate = Arc::clone(&gate);
-            tokio::spawn(async move { gate.enter(&format!("https://q-{index}.test")).await })
+            let gate_copy = Arc::clone(&gate);
+            tokio::spawn(async move { gate_copy.enter(&format!("https://q-{index}.test")).await })
         })
         .collect();
     settled().await;
@@ -994,8 +994,8 @@ async fn departure_abandoned_long_ago_is_not_reused() -> TestResult {
         gate.enter(&format!("https://burst-{index}.test")).await;
     }
     let abandoned = {
-        let gate = Arc::clone(&gate);
-        tokio::spawn(async move { gate.enter("https://abandoned.test").await })
+        let gate_copy = Arc::clone(&gate);
+        tokio::spawn(async move { gate_copy.enter("https://abandoned.test").await })
     };
     settled().await;
     abandoned.abort();
@@ -1073,11 +1073,13 @@ async fn origin_map_stays_bounded_when_every_admission_is_live() -> TestResult {
     let completed = Arc::new(AtomicUsize::new(0));
     let handles: Vec<_> = (0..total)
         .map(|index| {
-            let gate = Arc::clone(&gate);
-            let completed = Arc::clone(&completed);
+            let gate_copy = Arc::clone(&gate);
+            let completed_copy = Arc::clone(&completed);
             tokio::spawn(async move {
-                let slot = gate.enter(&format!("https://origin-{index}.test")).await;
-                completed.fetch_add(1, Ordering::Relaxed);
+                let slot = gate_copy
+                    .enter(&format!("https://origin-{index}.test"))
+                    .await;
+                completed_copy.fetch_add(1, Ordering::Relaxed);
                 slot
             })
         })

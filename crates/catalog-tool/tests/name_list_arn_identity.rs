@@ -121,9 +121,9 @@ fn given_glue_blueprint_names_when_the_policy_compiles_then_the_key_uses_the_blu
 
 fn response_shape<'a>(service: Service<'a>, name: &str) -> model::TestResult<Shape<'a>> {
     for operation in service.operations()? {
-        let operation = operation?;
-        if operation.name()? == name {
-            return shape(service, operation.output()?);
+        let resolved_operation = operation?;
+        if resolved_operation.name()? == name {
+            return shape(service, resolved_operation.output()?);
         }
     }
     Err(format!("missing modeled operation {name}").into())
@@ -138,9 +138,9 @@ fn shape(service: Service<'_>, target: Target) -> model::TestResult<Shape<'_>> {
 
 fn member_target(shape: Shape<'_>, id: FieldId) -> model::TestResult<Target> {
     for member in shape.members()? {
-        let member = member?;
-        if member.id == id {
-            return Ok(member.target);
+        let resolved_member = member?;
+        if resolved_member.id == id {
+            return Ok(resolved_member.target);
         }
     }
     Err("missing modeled member".into())

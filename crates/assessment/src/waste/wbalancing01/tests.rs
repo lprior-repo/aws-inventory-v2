@@ -233,7 +233,7 @@ fn required_interval(observation: &Observation<u64>) -> Interval {
         "price fixture requires an observed interval"
     );
     match interval {
-        Some(interval) => interval,
+        Some(present_interval) => present_interval,
         None => Interval {
             start_ms: 0,
             end_ms: 0,
@@ -933,7 +933,7 @@ fn deployed_evidence_requires_dependency_scope_and_paired_observation_window()
         };
         let active =
             observation_from_deployed_evidence(id, &finding, &fixture.resource, &active_deployed)?;
-        let active_group = active_group
+        let inner_active_group = active_group
             .first()
             .copied()
             .ok_or_else(|| std::io::Error::other("active group fixture is missing"))?;
@@ -941,7 +941,7 @@ fn deployed_evidence_requires_dependency_scope_and_paired_observation_window()
             .first()
             .copied()
             .ok_or_else(|| std::io::Error::other("active listener fixture is missing"))?;
-        let mixed_groups = [active_group, foreign_group];
+        let mixed_groups = [inner_active_group, foreign_group];
         let mixed_listeners = [active_listener, foreign_listener];
         let mixed_deployed = DeployedBalancerEvidence {
             target_groups: Some(&mixed_groups),
@@ -1360,69 +1360,69 @@ fn removed_required_fields_are_unknown_immediately_after_success()
         let mut changed = valid;
         changed.source = None;
         cases.push((changed, NotAssessedReason::MissingSource));
-        let mut changed = valid;
-        changed.dependency_source = None;
-        cases.push((changed, NotAssessedReason::MissingDependencySource));
-        let mut changed = valid;
-        changed.provenance = None;
-        cases.push((changed, NotAssessedReason::MissingProvenance));
-        let mut changed = valid;
-        changed.interval = None;
-        cases.push((changed, NotAssessedReason::MissingInterval));
-        let mut changed = valid;
-        changed
+        let mut next_changed = valid;
+        next_changed.dependency_source = None;
+        cases.push((next_changed, NotAssessedReason::MissingDependencySource));
+        let mut next_changed = valid;
+        next_changed.provenance = None;
+        cases.push((next_changed, NotAssessedReason::MissingProvenance));
+        let mut next_changed = valid;
+        next_changed.interval = None;
+        cases.push((next_changed, NotAssessedReason::MissingInterval));
+        let mut next_changed = valid;
+        next_changed
             .interval
             .as_mut()
             .ok_or_else(|| std::io::Error::other("counterexample interval is missing"))?
             .complete = false;
-        cases.push((changed, NotAssessedReason::IncompleteInterval));
-        let mut changed = valid;
-        changed.interval = Some(Interval {
+        cases.push((next_changed, NotAssessedReason::IncompleteInterval));
+        let mut next_changed = valid;
+        next_changed.interval = Some(Interval {
             start_ms: 9,
             end_ms: 9,
             complete: true,
         });
-        cases.push((changed, NotAssessedReason::InvalidInterval));
-        let mut changed = valid;
-        changed
+        cases.push((next_changed, NotAssessedReason::InvalidInterval));
+        let mut next_changed = valid;
+        next_changed
             .interval
             .as_mut()
             .ok_or_else(|| std::io::Error::other("counterexample interval is missing"))?
             .end_ms -= 1;
-        cases.push((changed, NotAssessedReason::InsufficientLookback));
-        let mut changed = valid;
-        changed.interval = Some(Interval {
+        cases.push((next_changed, NotAssessedReason::InsufficientLookback));
+        let mut next_changed = valid;
+        next_changed.interval = Some(Interval {
             start_ms: 1,
             end_ms: 1 + core::LOOKBACK_MS,
             complete: true,
         });
-        cases.push((changed, NotAssessedReason::InvalidInterval));
-        let mut changed = valid;
-        changed.interval = Some(Interval {
+        cases.push((next_changed, NotAssessedReason::InvalidInterval));
+        let mut next_changed = valid;
+        next_changed.interval = Some(Interval {
             start_ms: 0,
             end_ms: core::LOOKBACK_MS + 1,
             complete: true,
         });
-        cases.push((changed, NotAssessedReason::InvalidInterval));
-        let mut changed = valid;
-        changed.scope = EvidenceScope::Partial;
-        cases.push((changed, NotAssessedReason::IncompleteScope));
-        let mut changed = valid;
-        changed.scope = EvidenceScope::Unknown;
-        cases.push((changed, NotAssessedReason::IncompleteScope));
-        let mut changed = valid;
-        changed.signal = None;
-        cases.push((changed, NotAssessedReason::MissingSignal));
-        let mut changed = valid;
-        changed
+        cases.push((next_changed, NotAssessedReason::InvalidInterval));
+        let mut next_changed = valid;
+        next_changed.scope = EvidenceScope::Partial;
+        cases.push((next_changed, NotAssessedReason::IncompleteScope));
+        let mut next_changed = valid;
+        next_changed.scope = EvidenceScope::Unknown;
+        cases.push((next_changed, NotAssessedReason::IncompleteScope));
+        let mut next_changed = valid;
+        next_changed.signal = None;
+        cases.push((next_changed, NotAssessedReason::MissingSignal));
+        let mut next_changed = valid;
+        next_changed
             .signal
             .as_mut()
             .ok_or_else(|| std::io::Error::other("counterexample signal is missing"))?
             .count = -1;
-        cases.push((changed, NotAssessedReason::InvalidSignal));
+        cases.push((next_changed, NotAssessedReason::InvalidSignal));
 
-        for (changed, reason) in cases {
-            assert_unknown(changed, reason)?;
+        for (current_changed, reason) in cases {
+            assert_unknown(current_changed, reason)?;
         }
         assert!(matches!(
             classify(valid, Some(valid_price)),
@@ -1444,21 +1444,21 @@ fn active_counterexamples_never_match_or_publish() -> Result<(), Box<dyn std::er
             .ok_or_else(|| std::io::Error::other("counterexample signal is missing"))?
             .count = 1;
         cases.push(changed);
-        let mut changed = valid;
-        changed.kind = Kind::Other;
-        cases.push(changed);
-        let mut changed = valid;
-        changed.source = Some(AwsSource::Other);
-        cases.push(changed);
-        let mut changed = valid;
-        changed.dependency_source = Some(AwsSource::Other);
-        cases.push(changed);
-        let mut changed = valid;
-        changed.source = valid.dependency_source;
-        changed.dependency_source = valid.source;
-        cases.push(changed);
-        let mut changed = valid;
-        changed
+        let mut next_changed = valid;
+        next_changed.kind = Kind::Other;
+        cases.push(next_changed);
+        let mut next_changed = valid;
+        next_changed.source = Some(AwsSource::Other);
+        cases.push(next_changed);
+        let mut next_changed = valid;
+        next_changed.dependency_source = Some(AwsSource::Other);
+        cases.push(next_changed);
+        let mut next_changed = valid;
+        next_changed.source = valid.dependency_source;
+        next_changed.dependency_source = valid.source;
+        cases.push(next_changed);
+        let mut next_changed = valid;
+        next_changed
             .signal
             .as_mut()
             .ok_or_else(|| std::io::Error::other("counterexample signal is missing"))?
@@ -1467,13 +1467,17 @@ fn active_counterexamples_never_match_or_publish() -> Result<(), Box<dyn std::er
         } else {
             SignalUnit::RegisteredTargets
         };
-        cases.push(changed);
-        for changed in cases {
+        cases.push(next_changed);
+        for current_changed in cases {
             assert_eq!(
-                classify(changed, Some(price(&valid))),
+                classify(current_changed, Some(price(&valid))),
                 Classification::NoMatch
             );
-            assert!(assess_batch(&[changed], &[price(&valid)])?.items.is_empty());
+            assert!(
+                assess_batch(&[current_changed], &[price(&valid)])?
+                    .items
+                    .is_empty()
+            );
         }
     }
     Ok(())
@@ -1537,51 +1541,51 @@ fn price_join_rejects_every_unproven_binding() -> Result<(), Box<dyn std::error:
         let mut changed = valid;
         changed.subject = OTHER_SUBJECT;
         cases.push((changed, UnpricedReason::SubjectMismatch));
-        let mut changed = valid;
-        changed.id = if id == CheckId::LoadBalancerNoTargets {
+        let mut next_changed = valid;
+        next_changed.id = if id == CheckId::LoadBalancerNoTargets {
             CheckId::LoadBalancerEmptyListeners
         } else {
             CheckId::LoadBalancerNoTargets
         };
-        cases.push((changed, UnpricedReason::CheckMismatch));
-        let mut changed = valid;
-        changed.interval.end_ms += 1;
-        cases.push((changed, UnpricedReason::IntervalMismatch));
-        let mut changed = valid;
-        changed.unit = PriceUnit::Other;
-        cases.push((changed, UnpricedReason::UnitMismatch));
-        let mut changed = valid;
-        changed.source = PriceSource::Unknown;
-        cases.push((changed, UnpricedReason::UnknownSource));
-        let mut changed = valid;
-        changed.provenance = None;
-        cases.push((changed, UnpricedReason::MissingProvenance));
-        let mut changed = valid;
-        changed.provenance = Some(provenance(99));
-        cases.push((changed, UnpricedReason::ProvenanceMismatch));
-        let mut changed = valid;
-        changed.quantity_scaled = -1;
-        cases.push((changed, UnpricedReason::InvalidQuantity));
-        let mut changed = valid;
-        changed.rate_minor_per_scaled_hour = -1;
-        cases.push((changed, UnpricedReason::InvalidQuantity));
-        let mut changed = valid;
-        changed.amount_minor = -1;
-        cases.push((changed, UnpricedReason::InvalidAmount));
-        let mut changed = valid;
-        changed.quantity_scaled = 18446744073709551616i128;
-        changed.rate_minor_per_scaled_hour = 18446744073709551616i128;
-        cases.push((changed, UnpricedReason::AmountOverflow));
-        let mut changed = valid;
-        changed.quantity_scaled = 1;
-        changed.rate_minor_per_scaled_hour = 1;
-        changed.amount_minor = 0;
-        cases.push((changed, UnpricedReason::InexactAmount));
-        let mut changed = valid;
-        changed.amount_minor += core::MONEY_SCALE;
-        cases.push((changed, UnpricedReason::AmountQuantityMismatch));
-        for (changed, reason) in cases {
-            assert_unpriced(observed, changed, reason)?;
+        cases.push((next_changed, UnpricedReason::CheckMismatch));
+        let mut next_changed = valid;
+        next_changed.interval.end_ms += 1;
+        cases.push((next_changed, UnpricedReason::IntervalMismatch));
+        let mut next_changed = valid;
+        next_changed.unit = PriceUnit::Other;
+        cases.push((next_changed, UnpricedReason::UnitMismatch));
+        let mut next_changed = valid;
+        next_changed.source = PriceSource::Unknown;
+        cases.push((next_changed, UnpricedReason::UnknownSource));
+        let mut next_changed = valid;
+        next_changed.provenance = None;
+        cases.push((next_changed, UnpricedReason::MissingProvenance));
+        let mut next_changed = valid;
+        next_changed.provenance = Some(provenance(99));
+        cases.push((next_changed, UnpricedReason::ProvenanceMismatch));
+        let mut next_changed = valid;
+        next_changed.quantity_scaled = -1;
+        cases.push((next_changed, UnpricedReason::InvalidQuantity));
+        let mut next_changed = valid;
+        next_changed.rate_minor_per_scaled_hour = -1;
+        cases.push((next_changed, UnpricedReason::InvalidQuantity));
+        let mut next_changed = valid;
+        next_changed.amount_minor = -1;
+        cases.push((next_changed, UnpricedReason::InvalidAmount));
+        let mut next_changed = valid;
+        next_changed.quantity_scaled = 18446744073709551616i128;
+        next_changed.rate_minor_per_scaled_hour = 18446744073709551616i128;
+        cases.push((next_changed, UnpricedReason::AmountOverflow));
+        let mut next_changed = valid;
+        next_changed.quantity_scaled = 1;
+        next_changed.rate_minor_per_scaled_hour = 1;
+        next_changed.amount_minor = 0;
+        cases.push((next_changed, UnpricedReason::InexactAmount));
+        let mut next_changed = valid;
+        next_changed.amount_minor += core::MONEY_SCALE;
+        cases.push((next_changed, UnpricedReason::AmountQuantityMismatch));
+        for (current_changed, reason) in cases {
+            assert_unpriced(observed, current_changed, reason)?;
         }
     }
     Ok(())
@@ -1695,11 +1699,11 @@ fn duplicates_conflicts_reordering_and_recovery_preserve_one_result()
 
         let mut conflicting_price = priced;
         conflicting_price.amount_minor += core::MONEY_SCALE;
-        let conflict = assess_batch(&[observed], &[priced, conflicting_price])?;
-        assert_eq!(conflict.items.len(), 1);
-        assert_eq!(item_at(&conflict.items, 0)?.amount_minor(), None);
+        let resolved_conflict = assess_batch(&[observed], &[priced, conflicting_price])?;
+        assert_eq!(resolved_conflict.items.len(), 1);
+        assert_eq!(item_at(&resolved_conflict.items, 0)?.amount_minor(), None);
         assert!(matches!(
-            item_at(&conflict.items, 0)?,
+            item_at(&resolved_conflict.items, 0)?,
             Item::Assessed(assessment)
                 if matches!(
                     &**assessment,
@@ -2148,7 +2152,7 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
     )?
     .ok_or_else(|| std::io::Error::other("valid batch produced no savings row"))?;
     assert!(batch_csv.ends_with("123456789012,6,USD,hourly,known\r\n"));
-    let adverse_deployed = match id {
+    let next_adverse_deployed = match id {
         CheckId::LoadBalancerNoTargets => DeployedBalancerEvidence {
             target_health_interval: None,
             ..deployed
@@ -2159,7 +2163,7 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
         },
     };
     let adverse_input = [DeployedPolicyInput {
-        evidence: &adverse_deployed,
+        evidence: &next_adverse_deployed,
         ..input
     }];
     let adverse = assess_deployed_batch(&adverse_input, &[scoped.price()])?;
@@ -2354,7 +2358,7 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
     );
 
     let recovered = classify(observed, Some(scoped.price()));
-    let recovered_csv = encode_scoped_savings(
+    let next_recovered_csv = encode_scoped_savings(
         &view,
         &log,
         &safe_report,
@@ -2363,7 +2367,7 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
         BillingPeriod::Hourly,
     )?
     .ok_or_else(|| std::io::Error::other("recovered assessment produced no savings row"))?;
-    assert_eq!(recovered_csv, csv);
+    assert_eq!(next_recovered_csv, csv);
 
     let mut active = observed;
     let signal = active
@@ -3063,7 +3067,7 @@ fn report_rejects_forged_assessments_and_invalid_finding_envelopes()
         let invalid_classification = classify(invalid_observed, Some(invalid_scoped.price()));
         let invalid_batch = Batch {
             items: vec![Item::Assessed(Box::new(match invalid_classification {
-                Classification::Match(assessment) => assessment,
+                Classification::Match(match_assessment) => match_assessment,
                 _ => {
                     return Err(std::io::Error::other("invalid evidence was not assessed").into());
                 }

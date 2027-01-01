@@ -180,7 +180,7 @@ impl<'a> DataView<'a> {
             if source_matches {
                 uncertain = true;
             }
-            if edge.is_some_and(|edge| endpoint_matches_key(edge.to(), store)) {
+            if edge.is_some_and(|item_edge| endpoint_matches_key(item_edge.to(), store)) {
                 return Ok(DataTopology::Connected);
             }
             if decision_match::target_may_match(link.outcome, store) {
@@ -594,15 +594,16 @@ fn link_resolution<'a>(
     }
     let edge = outcome.edge();
     let source_store = decision::is_data_store_kind(outcome.from().kind());
-    let target_store = edge.is_some_and(|edge| decision::is_data_store_kind(edge.to().kind()));
+    let target_store =
+        edge.is_some_and(|inner_edge| decision::is_data_store_kind(inner_edge.to().kind()));
     if relation::observed_data_edge_admitted(
         outcome.relation(),
         source_store,
         target_store,
         edge.is_some(),
-    ) && let Some(edge) = edge
+    ) && let Some(present_edge) = edge
     {
-        return DataLinkResolution::Evidence(edge);
+        return DataLinkResolution::Evidence(present_edge);
     }
     match outcome.resolution() {
         ResolutionStatus::Unresolved => DataLinkResolution::Unresolved,

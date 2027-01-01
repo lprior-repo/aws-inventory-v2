@@ -351,11 +351,11 @@ fn rds_milestone_kind(kind: MilestoneKind) -> Option<RdsMilestoneKind> {
 ))]
 fn map_decision_error(error: MilestoneDecisionError<LifecycleInputError>) -> LifecycleInputError {
     match error {
-        MilestoneDecisionError::Key(error) => map_key_error(error),
+        MilestoneDecisionError::Key(key_error) => map_key_error(key_error),
         MilestoneDecisionError::UnsupportedMilestoneKind => {
             LifecycleInputError::UnsupportedMilestoneKind
         }
-        MilestoneDecisionError::InvalidDate(error) => error,
+        MilestoneDecisionError::InvalidDate(invalid_date_error) => invalid_date_error,
     }
 }
 

@@ -91,7 +91,7 @@ fn observation_with_identity(
     service: &str,
     period: &str,
 ) -> Result<QuotaUsageObservation, Box<dyn Error>> {
-    let usage = usage.map(QuotaQuantity::parse).transpose()?;
+    let parsed_usage = usage.map(QuotaQuantity::parse).transpose()?;
     Ok(QuotaUsageObservation::new(
         AccountId::parse(account)?,
         Region::parse(region)?,
@@ -99,7 +99,7 @@ fn observation_with_identity(
         QuotaUnit::parse(unit)?,
         ServiceId::parse(service)?,
         QuotaPeriod::parse(period)?,
-        QuotaUsagePoint::new(timestamp(nanoseconds)?, usage),
+        QuotaUsagePoint::new(timestamp(nanoseconds)?, parsed_usage),
     ))
 }
 
@@ -113,7 +113,7 @@ fn evaluate(
     let input = quota.map(forecast_input).transpose()?;
     let pairing = input
         .as_ref()
-        .map(|input| QuotaForecastPairing::new(input, observations))
+        .map(|item_input| QuotaForecastPairing::new(item_input, observations))
         .transpose()?;
     Ok(forecast_quota_exhaustion(
         pairing.as_ref(),

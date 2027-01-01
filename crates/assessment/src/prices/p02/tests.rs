@@ -302,7 +302,7 @@ fn assert_assignment_matches_reference(
         let begin = row.begin.to_string();
         let end_text = row
             .end
-            .map_or_else(|| "Inf".to_owned(), |end| end.to_string());
+            .map_or_else(|| "Inf".to_owned(), |item_end| item_end.to_string());
         assert_eq!(rate.begin_range(), begin);
         assert_eq!(rate.end_range(), end_text);
         assert_eq!(
@@ -490,9 +490,9 @@ fn exact_tiers_allow_touching_bounds_but_reject_overlap() -> Result<(), Box<dyn 
     {
         let date = "2026-01-01";
         let overlap = offer((below_max, max), (below_max, "Inf"), date, "0.104")?;
-        for region in ["us-east-1", "us-east-2"] {
+        for current_region in ["us-east-1", "us-east-2"] {
             assert_eq!(
-                ingest_offer_file(Partition::Aws, Region::parse(region)?, &overlap),
+                ingest_offer_file(Partition::Aws, Region::parse(current_region)?, &overlap),
                 Err(OfferListError::InvalidRange),
             );
         }

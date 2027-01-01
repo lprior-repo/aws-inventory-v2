@@ -266,9 +266,9 @@ fn verify_rest_route(
     if !expected.starts_with('/') {
         expected.insert(0, '/');
     }
-    if let Some(bucket) = bucket {
+    if let Some(present_bucket) = bucket {
         let suffix = expected.strip_prefix('/').unwrap_or(expected.as_str());
-        expected = format!("/{bucket}/{suffix}");
+        expected = format!("/{present_bucket}/{suffix}");
     }
     if capture.uri.path() != expected {
         return Err(format!(
@@ -321,8 +321,8 @@ fn verify_query_member(
         )
         .into());
     }
-    for (actual, value) in values.iter().zip(expected) {
-        form_expectation(service, &item, value)?.matches(actual, item.name)?;
+    for (actual, current_value) in values.iter().zip(expected) {
+        form_expectation(service, &item, current_value)?.matches(actual, item.name)?;
     }
     Ok(())
 }
@@ -347,7 +347,7 @@ fn verify_query_params(
         if shape
             .members
             .iter()
-            .any(|other| matches!(&other.binding, Binding::Query(key) if key.as_ref() == name))
+            .any(|other| matches!(&other.binding, Binding::Query(query_key) if query_key.as_ref() == name))
         {
             continue;
         }

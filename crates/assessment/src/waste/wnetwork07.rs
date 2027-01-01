@@ -1009,8 +1009,8 @@ mod tests {
 
         let mut retained = evidence();
         retained.retention_required = true;
-        let result = assess_with(id, retained, charge(Some(201)));
-        assert_eq!(result.guidance, Guidance::BlockedByRetention);
-        assert_eq!(result.savings_minor(), Some(201));
+        let next_result = assess_with(id, retained, charge(Some(201)));
+        assert_eq!(next_result.guidance, Guidance::BlockedByRetention);
+        assert_eq!(next_result.savings_minor(), Some(201));
     }
 }

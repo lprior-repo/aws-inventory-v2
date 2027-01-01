@@ -47,11 +47,11 @@ fn function_and_flow_log_resolve_the_configured_group_and_its_exact_encryption_k
         ("LoggingConfig", map([("LogGroup", text("/team/orders"))])),
     ]))?;
     let valid = flow(LOG_ARN)?;
-    let logs = regional(LOGS, LOG_ARN, &logs);
-    let key = regional(KMS, KMS_ARN, &key);
-    let function = regional(FUNCTION, FUNCTION_ARN, &function);
+    let inner_logs = regional(LOGS, LOG_ARN, &logs);
+    let inner_key = regional(KMS, KMS_ARN, &key);
+    let inner_function = regional(FUNCTION, FUNCTION_ARN, &function);
     let flow_log = regional(FLOW_LOG, "fl-123", &valid);
-    let edges = iam_edges([logs, key, function, flow_log], catalog);
+    let edges = iam_edges([inner_logs, inner_key, inner_function, flow_log], catalog);
     assert_eq!(
         edges.iter().map(relation).collect::<Vec<_>>(),
         [
@@ -62,20 +62,26 @@ fn function_and_flow_log_resolve_the_configured_group_and_its_exact_encryption_k
     );
     assert!(edges.iter().all(|e| e.provenance.starts_with("record:")));
     let foreign = flow(&LOG_ARN.replace(OWNER, ORG_OWNER))?;
-    assert!(iam_edges([regional(FLOW_LOG, "fl-123", &foreign), logs], catalog).is_empty());
-    assert!(iam_edges([function, logs, logs], catalog).is_empty());
+    assert!(
+        iam_edges(
+            [regional(FLOW_LOG, "fl-123", &foreign), inner_logs],
+            catalog
+        )
+        .is_empty()
+    );
+    assert!(iam_edges([inner_function, inner_logs, inner_logs], catalog).is_empty());
     let other_id = LOG_ARN.replace(REGION, "us-east-1");
     let other = log_group(&other_id)?;
-    let other = Stored {
+    let inner_other = Stored {
         region: "us-east-1",
         ..regional(LOGS, &other_id, &other)
     };
-    assert!(iam_edges([function, flow_log, other, key], catalog).is_empty());
+    assert!(iam_edges([inner_function, flow_log, inner_other, inner_key], catalog).is_empty());
     let wrong = Stored {
         account: ORG_OWNER,
-        ..logs
+        ..inner_logs
     };
-    assert!(iam_edges([function, flow_log, wrong, key], catalog).is_empty());
+    assert!(iam_edges([inner_function, flow_log, wrong, inner_key], catalog).is_empty());
     Ok(())
 }
 
@@ -101,12 +107,12 @@ fn kms_alias_and_snapshot_require_consistent_arn_id_and_encryption_evidence() ->
         ]))
     };
     let target = key(KMS_ID, KMS_ARN)?;
-    let target = regional(KMS, KMS_ARN, &target);
-    let alias = regional(KMS_ALIAS, alias_id, &alias);
+    let inner_target = regional(KMS, KMS_ARN, &target);
+    let inner_alias = regional(KMS_ALIAS, alias_id, &alias);
     let protected = snapshot(true)?;
     let unencrypted = snapshot(false)?;
     let snap = regional(SNAPSHOT, snap_id, &protected);
-    let edges = iam_edges([alias, target, snap], catalog);
+    let edges = iam_edges([inner_alias, inner_target, snap], catalog);
     assert_eq!(
         edges.iter().map(relation).collect::<Vec<_>>(),
         [
@@ -125,12 +131,18 @@ fn kms_alias_and_snapshot_require_consistent_arn_id_and_encryption_evidence() ->
         },
         Stored {
             account: ORG_OWNER,
-            ..target
+            ..inner_target
         },
     ] {
-        assert!(iam_edges([alias, snap, invalid], catalog).is_empty());
+        assert!(iam_edges([inner_alias, snap, invalid], catalog).is_empty());
     }
-    assert!(iam_edges([target, regional(SNAPSHOT, snap_id, &unencrypted)], catalog).is_empty());
+    assert!(
+        iam_edges(
+            [inner_target, regional(SNAPSHOT, snap_id, &unencrypted)],
+            catalog
+        )
+        .is_empty()
+    );
     Ok(())
 }
 
@@ -178,8 +190,8 @@ fn enabled_alarm_actions_preserve_transition_labels_and_reject_unobserved_or_mis
     let key = Record::encode(&map([("KeyId", text(KMS_ID)), ("KeyArn", text(KMS_ARN))]))?;
     let source = regional(ALARM, ALARM_ARN, &enabled);
     let target = regional(TOPIC, TOPIC_ARN, &observed);
-    let key = regional(KMS, KMS_ARN, &key);
-    let edges = iam_edges([key, target, source], catalog);
+    let inner_key = regional(KMS, KMS_ARN, &key);
+    let edges = iam_edges([inner_key, target, source], catalog);
     assert_eq!(
         edges.iter().map(relation).collect::<Vec<_>>(),
         [
@@ -190,9 +202,15 @@ fn enabled_alarm_actions_preserve_transition_labels_and_reject_unobserved_or_mis
         ]
     );
     assert!(iam_edges([regional(ALARM, ALARM_ARN, &disabled), target], catalog).is_empty());
-    assert!(iam_edges([source, key, regional(TOPIC, TOPIC_ARN, &other)], catalog).is_empty());
-    assert!(iam_edges([source, key], catalog).is_empty());
-    assert!(iam_edges([source, target, target, key], catalog).is_empty());
+    assert!(
+        iam_edges(
+            [source, inner_key, regional(TOPIC, TOPIC_ARN, &other)],
+            catalog
+        )
+        .is_empty()
+    );
+    assert!(iam_edges([source, inner_key], catalog).is_empty());
+    assert!(iam_edges([source, target, target, inner_key], catalog).is_empty());
     Ok(())
 }
 
@@ -243,11 +261,11 @@ fn active_route_must_reach_an_observed_gateway_in_the_same_vpc() -> TestResult {
             ),
         ]))
     };
-    let gateway = regional("AWS::EC2::InternetGateway", gateway_id, &gateway);
-    let subnet = regional("AWS::EC2::Subnet", subnet_id, &subnet);
+    let inner_gateway = regional("AWS::EC2::InternetGateway", gateway_id, &gateway);
+    let inner_subnet = regional("AWS::EC2::Subnet", subnet_id, &subnet);
     let active = table(vpc, "active")?;
     let valid = regional("AWS::EC2::RouteTable", table_id, &active);
-    let edges = iam_edges([gateway, subnet, valid], catalog);
+    let edges = iam_edges([inner_gateway, inner_subnet, valid], catalog);
     assert_eq!(
         edges
             .iter()
@@ -263,8 +281,8 @@ fn active_route_must_reach_an_observed_gateway_in_the_same_vpc() -> TestResult {
     assert!(
         iam_edges(
             [
-                gateway,
-                subnet,
+                inner_gateway,
+                inner_subnet,
                 Stored {
                     record: wrong.as_bytes(),
                     ..valid
@@ -277,7 +295,7 @@ fn active_route_must_reach_an_observed_gateway_in_the_same_vpc() -> TestResult {
     assert!(
         iam_edges(
             [
-                gateway,
+                inner_gateway,
                 Stored {
                     record: inactive.as_bytes(),
                     ..valid
@@ -290,8 +308,8 @@ fn active_route_must_reach_an_observed_gateway_in_the_same_vpc() -> TestResult {
     assert!(
         iam_edges(
             [
-                gateway,
-                subnet,
+                inner_gateway,
+                inner_subnet,
                 Stored {
                     region: "us-east-1",
                     ..valid

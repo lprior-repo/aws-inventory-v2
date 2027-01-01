@@ -22,8 +22,8 @@ async fn given_live_list_when_detail_is_absent_twice_after_reopen_then_only_deta
     pool.close().await;
     let reopened = crate::test_store::open(&database).await?;
     persist(&reopened, &catalog, "GetPortal", json!({}), 7).await?;
-    let pool = crate::test_store::reader(&database).await?;
-    let current = state(&pool, &catalog).await?;
+    let resolved_pool = crate::test_store::reader(&database).await?;
+    let current = state(&resolved_pool, &catalog).await?;
     assert_eq!(field(&current.0, 2)?, None);
     assert_eq!(
         field(&current.0, 3)?,
@@ -52,19 +52,19 @@ async fn given_live_list_when_detail_is_absent_twice_after_reopen_then_only_deta
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM unresolved_refs WHERE from_id=$1")
             .bind(PORTAL)
-            .fetch_one(&pool)
+            .fetch_one(&resolved_pool)
             .await?,
         0
     );
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_facets WHERE id=$1")
             .bind(PORTAL)
-            .fetch_one(&pool)
+            .fetch_one(&resolved_pool)
             .await?,
         2
     );
     reopened.close().await;
-    pool.close().await;
+    resolved_pool.close().await;
     database.finish().await?;
     Ok(())
 }
@@ -142,10 +142,13 @@ async fn given_competing_reference_owners_when_detail_wins_then_exact_edges_foll
             8,
         )
         .await?;
-        let pool = crate::test_store::reader(&database).await?;
-        let current = state(&pool, &catalog).await?.0;
-        assert_eq!(field(&current, 2)?, None);
-        assert_eq!(field(&current, 10)?, Some(Value::Text(SIBLING.to_owned())));
+        let resolved_pool = crate::test_store::reader(&database).await?;
+        let resolved_current = state(&resolved_pool, &catalog).await?.0;
+        assert_eq!(field(&resolved_current, 2)?, None);
+        assert_eq!(
+            field(&resolved_current, 10)?,
+            Some(Value::Text(SIBLING.to_owned()))
+        );
         assert_eq!(
             edge_image(&reopened).await?,
             vec![(
@@ -157,7 +160,7 @@ async fn given_competing_reference_owners_when_detail_wins_then_exact_edges_foll
             ),]
         );
         reopened.close().await;
-        pool.close().await;
+        resolved_pool.close().await;
         database.finish().await?;
     }
     Ok(())

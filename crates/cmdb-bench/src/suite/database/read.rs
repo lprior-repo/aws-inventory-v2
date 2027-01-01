@@ -127,12 +127,12 @@ async fn prime(
 ) -> SuiteResult<Option<Cursor>> {
     let (_, after) = stream::iter(0..count)
         .map(Ok::<_, Box<dyn std::error::Error + Send + Sync>>)
-        .try_fold((snapshot, None), |(snapshot, after), _| async move {
-            let page = snapshot.page(after.as_ref(), budget, cancel).await?;
+        .try_fold((snapshot, None), |(item_snapshot, after), _| async move {
+            let page = item_snapshot.page(after.as_ref(), budget, cancel).await?;
             let next = page
                 .next
                 .ok_or("deep-cursor priming exhausted the result set")?;
-            Ok((snapshot, Some(next)))
+            Ok((item_snapshot, Some(next)))
         })
         .await?;
     Ok(after)
@@ -164,12 +164,12 @@ pub(super) async fn collect(
         .map(Ok::<_, Box<dyn std::error::Error + Send + Sync>>)
         .try_fold(
             (snapshot, initial),
-            |(snapshot, mut collected), _| async move {
+            |(item_snapshot, mut collected), _| async move {
                 if collected.complete {
-                    return Ok((snapshot, collected));
+                    return Ok((item_snapshot, collected));
                 }
                 let started = Instant::now();
-                let page = snapshot
+                let page = item_snapshot
                     .page(collected.after.as_ref(), budget, cancel)
                     .await?;
                 collected.latencies.push(elapsed(started)?);
@@ -181,7 +181,7 @@ pub(super) async fn collect(
                 collected.after = page.next;
                 collected.rows.try_reserve(page.rows.len())?;
                 collected.rows.extend(page.rows);
-                Ok((snapshot, collected))
+                Ok((item_snapshot, collected))
             },
         )
         .await?;
@@ -334,8 +334,13 @@ pub(super) async fn ready(
     let query = reader.prepare(QuerySpec::default());
     let first_read_started = Instant::now();
     let result: SuiteResult<_> = match query {
-        Ok(query) => reader
-            .live_page(&query, None, budget(256), &CancellationToken::new())
+        Ok(resolved_query) => reader
+            .live_page(
+                &resolved_query,
+                None,
+                budget(256),
+                &CancellationToken::new(),
+            )
             .await
             .map_err(Into::into),
         Err(error) => Err(error.into()),

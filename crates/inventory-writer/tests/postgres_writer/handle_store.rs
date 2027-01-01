@@ -237,12 +237,12 @@ async fn empty_continuation_commits_while_a_sibling_operation_waits_for_projecti
         continuation(&mut first, b"more");
         let (_, kept) =
             tokio::time::timeout(GRACE, handle.commit_page_keeping(first.page, 60_000)).await??;
-        let kept = kept.ok_or("missing continued lease")?;
+        let resolved_kept = kept.ok_or("missing continued lease")?;
         let stored: Vec<u8> =
             sqlx::query_scalar("SELECT token FROM inventory.work_queue WHERE token IS NOT NULL")
                 .fetch_one(&fixture.pool)
                 .await?;
-        if kept.token() != Some(b"more".as_slice()) || stored != b"more" {
+        if resolved_kept.token() != Some(b"more".as_slice()) || stored != b"more" {
             return Err("empty page did not durably preserve its continuation".into());
         }
         let blocked = ticket.wait();
@@ -252,7 +252,9 @@ async fn empty_continuation_commits_while_a_sibling_operation_waits_for_projecti
         }
         blocker.commit().await?;
         blocked.await?;
-        handle.commit_page(support::page(kept, 103).page).await?;
+        handle
+            .commit_page(support::page(resolved_kept, 103).page)
+            .await?;
         let stats = writer.drain(GRACE).await?;
         if (stats.accepted_pages, stats.committed_pages) != (3, 3)
             || fixture.counts().await? != (1, 1, 2, 1)

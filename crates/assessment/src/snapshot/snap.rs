@@ -56,8 +56,8 @@ record! {
 impl<'a> Snapshot<'a> {
     fn validate_tag_scopes(&self) -> Result<(), SnapshotError> {
         for history in self.tag_histories()? {
-            let history = history?;
-            if !history_scope_is_complete(&self.sweep, history.resource()) {
+            let resolved_history = history?;
+            if !history_scope_is_complete(&self.sweep, resolved_history.resource()) {
                 return Err(FrameValidationError::InvalidPayload.into());
             }
         }

@@ -427,8 +427,8 @@ pub fn try_visit_pulumi_matches_with<'artifact, 'source, 'inventory, E>(
         visit((associate_artifact(artifact, provenance), matched))
     })
     .map_err(|error| match error {
-        MatchVisitError::Matching(error) => PulumiAssociationError::Match(error),
-        MatchVisitError::Visitor(error) => PulumiAssociationError::Visitor(error),
+        MatchVisitError::Matching(matching_error) => PulumiAssociationError::Match(matching_error),
+        MatchVisitError::Visitor(visitor_error) => PulumiAssociationError::Visitor(visitor_error),
     })
 }
 
@@ -489,8 +489,8 @@ pub fn try_visit_pulumi_matches_with_candidates<
         visit((associate_artifact(artifact, provenance), matched))
     })
     .map_err(|error| match error {
-        MatchVisitError::Matching(error) => PulumiAssociationError::Match(error),
-        MatchVisitError::Visitor(error) => PulumiAssociationError::Visitor(error),
+        MatchVisitError::Matching(matching_error) => PulumiAssociationError::Match(matching_error),
+        MatchVisitError::Visitor(visitor_error) => PulumiAssociationError::Visitor(visitor_error),
     })
 }
 

@@ -156,15 +156,15 @@ fn validate_call(object: &serde_json::Map<String, Value>) -> Result<(), Fault> {
     let Some(name) = object.get("fn") else {
         return Ok(());
     };
-    let name = name
+    let inner_name = name
         .as_str()
         .ok_or_else(|| Fault::Malformed("fn must be a string".into()))?;
     let args = object
         .get("argv")
         .and_then(Value::as_array)
-        .ok_or_else(|| Fault::Arguments(name.into()))?;
-    if Function::parse(name).is_some_and(|function| args.len() != function.arity()) {
-        return Err(Fault::Arguments(name.into()));
+        .ok_or_else(|| Fault::Arguments(inner_name.into()))?;
+    if Function::parse(inner_name).is_some_and(|function| args.len() != function.arity()) {
+        return Err(Fault::Arguments(inner_name.into()));
     }
     Ok(())
 }

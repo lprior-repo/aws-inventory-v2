@@ -859,8 +859,8 @@ fn fixed_price_adapter_preserves_charge_and_unknown_traffic() -> Result<(), Box<
             .iter()
             .find(|charge| charge.component() == support::NetworkingComponent::LoadBalancer)
             .and_then(|charge| match charge {
-                support::ComponentCharge::Priced(charge) => {
-                    Some(charge.billed_hours().scaled_units())
+                support::ComponentCharge::Priced(priced_charge) => {
+                    Some(priced_charge.billed_hours().scaled_units())
                 }
                 support::ComponentCharge::Unpriced { .. } => None,
             }),
@@ -869,17 +869,17 @@ fn fixed_price_adapter_preserves_charge_and_unknown_traffic() -> Result<(), Box<
     )?;
     let charge = support::charge_for(&fixed, support::NetworkingComponent::LoadBalancer)?;
     match charge {
-        support::ComponentCharge::Priced(charge) => {
+        support::ComponentCharge::Priced(priced_charge) => {
             support::ensure_eq(
-                charge.billed_hours().scaled_units(),
+                priced_charge.billed_hours().scaled_units(),
                 support::HOUR_SCALE * 168,
                 "the resolved fixture preserves 168 billed hours",
             )?;
             ensure_assert_eq!(
-                charge.amount(),
+                priced_charge.amount(),
                 support::Money::new(42_000_000_000, support::Currency::USD)
             );
-            ensure_assert_eq!(charge.amount().currency(), support::Currency::USD);
+            ensure_assert_eq!(priced_charge.amount().currency(), support::Currency::USD);
         }
         support::ComponentCharge::Unpriced { .. } => {
             return Err("known LoadBalancer rate was not priced".into());
@@ -1224,9 +1224,13 @@ fn same_window_evidence_removal_revokes_success_without_stale_csv() -> Result<()
         )?;
         ensure_assert_eq!(retired.classification, Classification::NotMatched);
         ensure_assert!(reverse_log.is_empty());
-        let mut missing = valid;
-        missing.value = None;
-        let unknown = record(&mut reverse_log, input(check, missing, 32, &key), &price)?;
+        let mut next_missing = valid;
+        next_missing.value = None;
+        let unknown = record(
+            &mut reverse_log,
+            input(check, next_missing, 32, &key),
+            &price,
+        )?;
         ensure_assert_eq!(
             unknown.classification,
             Classification::Unknown(UnknownReason::MissingValue)
@@ -1880,8 +1884,8 @@ fn same_account_region_origins_cannot_cross_real_consumer() -> Result<(), Box<dy
     let other_finding = log
         .entries()
         .iter()
-        .find(|finding| {
-            finding
+        .find(|item_finding| {
+            item_finding
                 .selected_provenance()
                 .evidence_reference()
                 .as_bytes()
@@ -1957,7 +1961,7 @@ fn resource_kind_origins_are_distinct_through_public_consumers() -> Result<(), B
         BalancingPrice::resolve(&index, &other_key, evidence)
             .err()
             .and_then(|error| match error {
-                BalanceError::NetworkingCost(error) => Some(error),
+                BalanceError::NetworkingCost(networking_cost_error) => Some(networking_cost_error),
                 _ => None,
             }),
         NetworkingCostError::UnsupportedResourceKind,

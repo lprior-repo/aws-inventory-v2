@@ -130,7 +130,7 @@ fn select_single_tap(view: &mut DagView, cx: &mut Cx, abs: DVec2) {
     }
     view.tap_id = node
         .and_then(|index| view.graph.node(index))
-        .map(|node| node.id().to_owned());
+        .map(|item_node| item_node.id().to_owned());
     select_node(view, cx, node);
 }
 
@@ -180,8 +180,8 @@ fn select_node(view: &mut DagView, cx: &mut Cx, node: Option<usize>) {
     }
     view.selection = node;
     view.flow_changed(cx);
-    if let Some(node) = node {
-        view.start_pulse(cx, node);
+    if let Some(present_node) = node {
+        view.start_pulse(cx, present_node);
     }
     view.redraw(cx);
     emit_selection(view, cx);

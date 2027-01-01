@@ -369,7 +369,7 @@ fn assert_reviewed_safety(reviewed: &ServiceOverlay, generated: &ServiceOverlay)
             }
             Some(OverlayClass::Defer) if entry.generation_blocker.is_none() => {
                 assert!(
-                    proposal.is_none_or(|entry| entry.class == Some(OverlayClass::Defer)),
+                    proposal.is_none_or(|item_entry| item_entry.class == Some(OverlayClass::Defer)),
                     "{}/{}",
                     reviewed.service(),
                     name

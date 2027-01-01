@@ -42,8 +42,8 @@ fn layout_overrides(service: &str) -> Vec<LayoutOverride> {
             if owner != service {
                 return None;
             }
-            let (shape, fields) = fields.split_once('\t')?;
-            let (member, direction) = fields.split_once('\t')?;
+            let (shape, resolved_fields) = fields.split_once('\t')?;
+            let (member, direction) = resolved_fields.split_once('\t')?;
             Some(LayoutOverride {
                 shape,
                 member,
@@ -78,7 +78,7 @@ impl Scope {
             _ => None,
         };
         index
-            .and_then(|index| u32::try_from(index).ok())
+            .and_then(|item_index| u32::try_from(item_index).ok())
             .map(ShapeId::new)
             .ok_or(WireError::Capacity)
     }
@@ -87,8 +87,8 @@ impl Scope {
 impl ServiceIr {
     pub fn speaks(service: Service<'_>) -> Result<bool, CatalogError> {
         for protocol in service.protocols()? {
-            let protocol = protocol?;
-            if PROTOCOLS.iter().any(|(text, _)| *text == protocol) {
+            let resolved_protocol = protocol?;
+            if PROTOCOLS.iter().any(|(text, _)| *text == resolved_protocol) {
                 return Ok(true);
             }
         }
@@ -149,9 +149,9 @@ fn target_prefix(shape_id: &str) -> &str {
 }
 
 fn namespace(namespace: Option<XmlNamespace<'_>>) -> Option<XmlNamespaceIr> {
-    namespace.map(|namespace| XmlNamespaceIr {
-        uri: namespace.uri.into(),
-        prefix: namespace.prefix.map(Into::into),
+    namespace.map(|item_namespace| XmlNamespaceIr {
+        uri: item_namespace.uri.into(),
+        prefix: item_namespace.prefix.map(Into::into),
     })
 }
 
@@ -361,8 +361,8 @@ fn query_name(
         return None;
     }
     let base = xml_name.unwrap_or(name);
-    if let Some(ec2_name) = ec2_name {
-        return (ec2_name != base).then(|| ec2_name.into());
+    if let Some(present_ec2_name) = ec2_name {
+        return (present_ec2_name != base).then(|| present_ec2_name.into());
     }
     let mut characters = base.chars();
     let first = characters.next()?;
@@ -413,10 +413,11 @@ fn compile_operation(
         })?;
     let http = operation.http()?;
     let (method, uri, success_code) = match http {
-        Some(http) => (
-            Method::from_bytes(http.method.as_bytes()).map_err(|_| uri_error(name, http.method))?,
-            uri_pattern(http.uri, input_shape, name, scope.legacy)?,
-            http.code,
+        Some(present_http) => (
+            Method::from_bytes(present_http.method.as_bytes())
+                .map_err(|_| uri_error(name, present_http.method))?,
+            uri_pattern(present_http.uri, input_shape, name, scope.legacy)?,
+            present_http.code,
         ),
         None => (
             Method::POST,
@@ -493,12 +494,12 @@ fn uri_pattern(
     let (path, query) = pattern
         .split_once('?')
         .map_or((pattern, None), |(path, query)| (path, Some(query)));
-    let path = if legacy && path.len() > 1 {
+    let inner_path = if legacy && path.len() > 1 {
         path.strip_suffix('/').unwrap_or(path)
     } else {
         path
     };
-    let segments = pieces(path, operation)?
+    let segments = pieces(inner_path, operation)?
         .into_iter()
         .map(|piece| match piece {
             Piece::Literal(literal) => Ok(UriSegment::Literal(literal.into())),
@@ -513,9 +514,9 @@ fn uri_pattern(
             }
         })
         .collect::<Result<Box<[_]>, WireError>>()?;
-    let query = query
+    let inner_query = query
         .into_iter()
-        .flat_map(|query| query.split('&'))
+        .flat_map(|item_query| item_query.split('&'))
         .filter(|pair| !pair.is_empty())
         .map(|pair| match pair.split_once('=') {
             Some((key, value)) => QueryLiteral {
@@ -528,7 +529,10 @@ fn uri_pattern(
             },
         })
         .collect();
-    Ok(UriPattern { segments, query })
+    Ok(UriPattern {
+        segments,
+        query: inner_query,
+    })
 }
 
 fn host_prefix(
@@ -536,10 +540,10 @@ fn host_prefix(
     input: &ShapeIr,
     operation: &str,
 ) -> Result<Box<[HostSegment]>, WireError> {
-    let Some(prefix) = prefix else {
+    let Some(present_prefix) = prefix else {
         return Ok(Box::default());
     };
-    pieces(prefix, operation)?
+    pieces(present_prefix, operation)?
         .into_iter()
         .map(|piece| match piece {
             Piece::Literal(literal) => Ok(HostSegment::Literal(literal.into())),

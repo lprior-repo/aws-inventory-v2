@@ -166,8 +166,8 @@ impl Revisions {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let revision = self.page();
-        if let Some(page) = page {
-            if !matches!(page, WorkerEvent::Snapshot { error: None, .. }) {
+        if let Some(present_page) = page {
+            if !matches!(present_page, WorkerEvent::Snapshot { error: None, .. }) {
                 *delivery = EstateDelivery::default();
                 return None;
             }
@@ -281,13 +281,13 @@ pub(super) fn current_events(
                 }
             },
         );
-    let estate = revisions.deliver_estate(page.as_ref(), estate);
+    let estate_ref = revisions.deliver_estate(page.as_ref(), estate);
     status
         .into_iter()
         .chain(graph)
         .chain(page)
         .chain(appended)
-        .chain(estate)
+        .chain(estate_ref)
         .chain(ontology)
         .chain(explore)
         .collect()

@@ -102,9 +102,12 @@ async fn repeated_crashes_stop_at_the_configured_attempt_bound() -> TestResult {
         fixture.expire().await?;
         lease = fixture.store.acquire().await?;
     }
-    let job = fixture.store.job(&job.id).await?;
-    assert_eq!(job.state, JobState::Failed);
-    assert_eq!(job.error_code.as_deref(), Some("recovery_exhausted"));
+    let resolved_job = fixture.store.job(&job.id).await?;
+    assert_eq!(resolved_job.state, JobState::Failed);
+    assert_eq!(
+        resolved_job.error_code.as_deref(),
+        Some("recovery_exhausted")
+    );
     assert!(fixture.store.claim(&lease).await?.is_none());
     fixture.store.release(&lease).await?;
     fixture.finish().await

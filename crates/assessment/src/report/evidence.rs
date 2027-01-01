@@ -81,7 +81,7 @@ fn evidence_reference_slot(report: &EvidenceReport, reference: EvidenceReference
 }
 
 fn evidence_link_for_reference(reference: Option<EvidenceReference>) -> Option<EvidenceLink> {
-    let bytes = reference.map(|reference| *reference.as_bytes());
+    let bytes = reference.map(|inner_reference| *inner_reference.as_bytes());
     let (Some(anchor), Some(label)) = evidence_link_components_if_present(bytes) else {
         return None;
     };
@@ -377,15 +377,16 @@ impl EvidenceReport {
         } else {
             Some(0)
         };
-        let Some(link_count) = link_count else {
+        let Some(present_link_count) = link_count else {
             return Err(EvidenceReportError::TooManyEvidenceLinks);
         };
-        if !within_limit(link_count, MAX_REPORT_EVIDENCE_LINKS) {
+        if !within_limit(present_link_count, MAX_REPORT_EVIDENCE_LINKS) {
             return Err(EvidenceReportError::TooManyEvidenceLinks);
         }
 
         let mut findings = crate::try_vec_exact(finding_count, EvidenceReportError::Allocation)?;
-        let mut anchors = crate::try_vec_exact(link_count, EvidenceReportError::Allocation)?;
+        let mut anchors =
+            crate::try_vec_exact(present_link_count, EvidenceReportError::Allocation)?;
         for finding in view.findings() {
             append_finding(finding, render_scope, &mut findings, &mut anchors)?;
         }

@@ -33,23 +33,23 @@ async fn read_settings(url: &str) -> SuiteResult<Vec<Setting>> {
     .fetch_all(&mut connection)
     .await;
     let closed = connection.close().await;
-    let rows = rows.map_err(|_| "PostgreSQL settings query failed")?;
+    let resolved_rows = rows.map_err(|_| "PostgreSQL settings query failed")?;
     closed.map_err(|_| "Could not close PostgreSQL settings connection")?;
-    Ok(rows)
+    Ok(resolved_rows)
 }
 
 fn render(rows: Vec<Setting>) -> SuiteResult<String> {
     let mut output = String::from("name\tsetting\tunit\n");
     for (name, setting, unit) in rows {
-        let setting = setting.as_deref().unwrap_or_default();
-        let unit = unit.as_deref().unwrap_or_default();
-        if [name.as_str(), setting, unit]
+        let setting_ref = setting.as_deref().unwrap_or_default();
+        let unit_ref = unit.as_deref().unwrap_or_default();
+        if [name.as_str(), setting_ref, unit_ref]
             .iter()
             .any(|value| value.contains(['\t', '\r', '\n']))
         {
             return Err("PostgreSQL setting cannot be represented as TSV".into());
         }
-        writeln!(output, "{name}\t{setting}\t{unit}")?;
+        writeln!(output, "{name}\t{setting_ref}\t{unit_ref}")?;
     }
     Ok(output)
 }

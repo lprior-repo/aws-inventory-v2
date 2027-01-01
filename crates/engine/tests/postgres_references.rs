@@ -165,20 +165,20 @@ async fn concurrent_insertion(store: &PgStore, pool: &PgPool, url: &str) -> Test
             outbox.rollback().await?;
             waiting.map(|_| ())
         };
-        let (guarded, target, published) =
+        let (guarded, inner_target, published) =
             tokio::join!(source_guard, peer.commit_page(target), publish);
         guarded?;
-        target?;
+        inner_target?;
         published?;
         Ok(())
     };
-    let (source, driver) = tokio::time::timeout(Duration::from_secs(20), async {
+    let (inner_source, inner_driver) = tokio::time::timeout(Duration::from_secs(20), async {
         tokio::join!(store.commit_page(source), driver)
     })
     .await?;
     peer.close().await;
-    source?;
-    driver?;
+    inner_source?;
+    inner_driver?;
     assert_eq!(
         endpoints(pool).await?,
         [(B.to_owned(), "target".to_owned())]

@@ -18,8 +18,8 @@ pub(super) fn read(
     };
     let members = metadata::bounded(
         list,
-        |value| {
-            let path = metadata::id_path(super::super::list_value(value)?)?;
+        |item_value| {
+            let path = metadata::id_path(super::super::list_value(item_value)?)?;
             validate(service, operation.output()?, &path)?;
             path.last().copied().ok_or(RuntimeCatalogError::Capability)
         },
@@ -35,24 +35,24 @@ fn validate(
 ) -> Result<(), RuntimeCatalogError> {
     path.iter()
         .try_fold(output, |target, field| {
-            let target = aggregate_element(service, target)?;
-            Ok(tags::member(tags::shape(service, target)?, *field)?.target)
+            let resolved_target = aggregate_element(service, target)?;
+            Ok(tags::member(tags::shape(service, resolved_target)?, *field)?.target)
         })
         .map(|_| ())
 }
 
 fn aggregate_element(service: Service<'_>, target: Target) -> Result<Target, RuntimeCatalogError> {
-    let target = (0..8).try_fold(target, |target, _| {
-        match tags::target_kind(service, target)? {
-            "list" => tags::shape(service, target)?
+    let inner_target = (0..8).try_fold(target, |inner_target_2, _| {
+        match tags::target_kind(service, inner_target_2)? {
+            "list" => tags::shape(service, inner_target_2)?
                 .element()?
                 .ok_or(RuntimeCatalogError::Capability),
             "map" => Err(RuntimeCatalogError::Capability),
-            _ => Ok(target),
+            _ => Ok(inner_target_2),
         }
     })?;
-    if tags::target_kind(service, target)? == "list" {
+    if tags::target_kind(service, inner_target)? == "list" {
         return Err(RuntimeCatalogError::Bounds);
     }
-    Ok(target)
+    Ok(inner_target)
 }

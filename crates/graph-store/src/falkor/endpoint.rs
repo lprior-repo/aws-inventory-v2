@@ -23,11 +23,11 @@ pub(super) fn connect(endpoint: &str) -> Result<(Client, String), GraphError> {
             ..
         } => identity("rediss", host, *port, db),
         ConnectionAddr::Unix(path) => {
-            let path = path
+            let inner_path = path
                 .to_str()
                 .filter(|s| !s.chars().any(char::is_control))
                 .ok_or_else(invalid_endpoint)?;
-            format!("redis+unix://{path}?db={db}")
+            format!("redis+unix://{inner_path}?db={db}")
         }
         _ => {
             return Err(GraphError::Command(
@@ -56,11 +56,11 @@ fn loopback(host: &str) -> bool {
 }
 
 fn identity(scheme: &str, host: &str, port: u16, db: i64) -> String {
-    let host = match host.parse::<IpAddr>() {
+    let parsed_host = match host.parse::<IpAddr>() {
         Ok(IpAddr::V6(addr)) => format!("[{addr}]"),
         _ => host.to_ascii_lowercase(),
     };
-    let base = format!("{scheme}://{host}:{port}");
+    let base = format!("{scheme}://{parsed_host}:{port}");
     if db == 0 {
         base
     } else {

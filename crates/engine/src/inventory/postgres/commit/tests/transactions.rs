@@ -48,15 +48,15 @@ async fn validated_lineage_and_missing_lineage_are_stored_as_pairs() -> TestResu
         let mut page = pages::page(lease, Vec::new(), 1, 2);
         page.children.push(child);
         store.commit_page(page).await?;
-        let lease = pages::claim(store, "members", 3).await?;
+        let resolved_lease = pages::claim(store, "members", 3).await?;
         sqlx::query("UPDATE inventory.work_queue SET planned_root_scope_key=NULL WHERE state=1")
             .execute(pool)
             .await?;
-        let mut child = pages::work("members", Some(pages::key("second")?))?;
-        child.mark_scope_member(pages::key("second")?.id);
-        let mut page = pages::page(lease, Vec::new(), 2, 4);
-        page.children.push(child);
-        store.commit_page(page).await?;
+        let mut resolved_child = pages::work("members", Some(pages::key("second")?))?;
+        resolved_child.mark_scope_member(pages::key("second")?.id);
+        let mut next_page = pages::page(resolved_lease, Vec::new(), 2, 4);
+        next_page.children.push(resolved_child);
+        store.commit_page(next_page).await?;
         let rows: Vec<(String, bool, bool)> = sqlx::query_as(
             "SELECT member_id,planned_root_scope_key IS NOT NULL,authority_fingerprint IS NOT NULL
              FROM inventory.scope_members ORDER BY member_id",

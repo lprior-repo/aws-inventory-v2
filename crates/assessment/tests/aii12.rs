@@ -304,7 +304,7 @@ fn assert_associations<'artifact, 'source>(
     expected: &[(&str, &str)],
     linked: bool,
 ) -> Result<(), Box<dyn Error>> {
-    let mut expected = expected.iter().copied();
+    let mut expected_iter = expected.iter().copied();
     let artifact_file = ArtifactFile {
         path: artifact_key.path,
         bytes: template,
@@ -315,7 +315,7 @@ fn assert_associations<'artifact, 'source>(
         artifact_key.revision,
         provenance,
         |association| {
-            let (logical_id, resource_type) = expected.next().expect("unexpected declaration");
+            let (logical_id, resource_type) = expected_iter.next().expect("unexpected declaration");
             match association {
                 DeclarationAssociation::SourceLinked(linked_declaration) if linked => {
                     let declaration = linked_declaration.declaration();
@@ -336,7 +336,7 @@ fn assert_associations<'artifact, 'source>(
             }
         },
     )?;
-    assert!(expected.next().is_none(), "missing declaration");
+    assert!(expected_iter.next().is_none(), "missing declaration");
     Ok(())
 }
 

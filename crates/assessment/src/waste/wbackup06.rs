@@ -1111,15 +1111,15 @@ pub fn consume_savings_csv<'a>(
             let scope_text = scope_id.to_string();
             let mut candidates = view.findings().filter(|candidate| {
                 let resource = candidate.resource();
-                let finding = candidate.finding();
-                finding.rule_id() == check_id.as_bytes()
+                let next_finding = candidate.finding();
+                next_finding.rule_id() == check_id.as_bytes()
                     && resource.digest().as_bytes() == &resource_key_digest
                     && resource.id.as_str().as_bytes() == point_text.as_bytes()
                     && resource.kind.as_str() == "AWS::Backup::RecoveryPoint"
-                    && finding.subject_key() == resource.id.as_str().as_bytes()
-                    && finding.envelope().coverage_class()
+                    && next_finding.subject_key() == resource.id.as_str().as_bytes()
+                    && next_finding.envelope().coverage_class()
                         == crate::evidence::fact::CoverageClass::Fresh
-                    && matches!(finding.selected_context().scope(),
+                    && matches!(next_finding.selected_context().scope(),
                         crate::evidence::fact::ResourceScope::Known(scope)
                             if scope.as_bytes() == scope_text.as_bytes())
             });
@@ -1256,10 +1256,10 @@ mod tests {
             assess(e, THRESHOLD, LOOKBACK).temporary_migration_backup,
             Finding::NoMatch { .. }
         ));
-        let mut e = migration(30);
-        e.migration_completed = Some(false);
+        let mut next_e = migration(30);
+        next_e.migration_completed = Some(false);
         assert!(matches!(
-            assess(e, THRESHOLD, LOOKBACK).temporary_migration_backup,
+            assess(next_e, THRESHOLD, LOOKBACK).temporary_migration_backup,
             Finding::NoMatch { .. }
         ));
         let mut a = archive(4);
@@ -1530,7 +1530,7 @@ mod tests {
                 assessment
                     .all()
                     .iter()
-                    .filter(|finding| priced_component(finding).is_some())
+                    .filter(|item_finding| priced_component(item_finding).is_some())
                     .count(),
                 0
             );

@@ -103,11 +103,12 @@ pub async fn execute(
         let _ = done.send(());
         Ok::<_, std::io::Error>(output)
     };
-    let (output, requests) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
-        tokio::try_join!(output, server.serve(replies, finished))
-    })
-    .await??;
-    Ok((output, requests))
+    let (inner_output, requests) =
+        tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            tokio::try_join!(output, server.serve(replies, finished))
+        })
+        .await??;
+    Ok((inner_output, requests))
 }
 
 pub fn topic_report(output: &[u8]) -> TestResult<String> {

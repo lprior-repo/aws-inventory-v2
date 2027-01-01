@@ -72,21 +72,21 @@ pub(super) fn mismatch() -> StoreError {
 
 fn boolean(value: ValueRef<'_>) -> Result<bool, StoreError> {
     match value {
-        ValueRef::Bool(value) => Ok(value),
+        ValueRef::Bool(bool_value) => Ok(bool_value),
         _ => Err(mismatch()),
     }
 }
 
 fn integer(value: ValueRef<'_>) -> Result<i64, StoreError> {
     match value {
-        ValueRef::Int(value) => Ok(value),
+        ValueRef::Int(int_value) => Ok(int_value),
         _ => Err(mismatch()),
     }
 }
 
 fn real(value: ValueRef<'_>) -> Result<f64, StoreError> {
     match value {
-        ValueRef::Float(value) => Ok(value.to_f64()),
+        ValueRef::Float(float_value) => Ok(float_value.to_f64()),
         _ => Err(mismatch()),
     }
 }
@@ -97,27 +97,27 @@ pub(super) fn nul_text() -> StoreError {
 
 fn text(value: ValueRef<'_>) -> Result<&str, StoreError> {
     match value {
-        ValueRef::Text(value) if value.contains('\0') => Err(nul_text()),
-        ValueRef::Text(value) => Ok(value),
+        ValueRef::Text(text_value) if text_value.contains('\0') => Err(nul_text()),
+        ValueRef::Text(text_value) => Ok(text_value),
         _ => Err(mismatch()),
     }
 }
 
 fn blob(value: ValueRef<'_>) -> Result<&[u8], StoreError> {
     match value {
-        ValueRef::Bytes(value) => Ok(value),
+        ValueRef::Bytes(bytes_value) => Ok(bytes_value),
         _ => Err(mismatch()),
     }
 }
 
 fn timestamp(value: ValueRef<'_>) -> Result<PgInterval, StoreError> {
-    let ValueRef::Time(value) = value else {
+    let ValueRef::Time(time_value) = value else {
         return Err(mismatch());
     };
     Ok(PgInterval {
         months: 0,
         days: 0,
-        microseconds: super::super::copy::timestamp(value)?,
+        microseconds: super::super::copy::timestamp(time_value)?,
     })
 }
 

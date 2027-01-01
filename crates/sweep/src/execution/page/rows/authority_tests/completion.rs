@@ -48,12 +48,12 @@ async fn given_pending_parent_discovery_when_late_equivalent_positive_context_is
             discovery = Some(lease);
         }
     }
-    let (discovery, hosted) = discovery
+    let (inner_discovery, inner_hosted) = discovery
         .zip(hosted)
         .ok_or("planned listings not both leased")?;
     page(
         &store,
-        hosted,
+        inner_hosted,
         Vec::new(),
         vec![contextual_work(&sweep, 2, None)?],
         5,
@@ -73,7 +73,7 @@ async fn given_pending_parent_discovery_when_late_equivalent_positive_context_is
     assert_eq!(first_seen(&pool).await?, original_seen);
     page(
         &store,
-        discovery,
+        inner_discovery,
         vec![portal_observation(
             &catalog,
             "ListPortals",
@@ -137,12 +137,12 @@ async fn given_equivalent_contexts_when_empty_and_positive_complete_in_either_or
             original
         );
         assert_eq!(first_seen(&pool).await?, original_seen);
-        let observations = if positive_first {
+        let next_observations = if positive_first {
             Vec::new()
         } else {
             vec![portal_observation(&catalog, "GetPortal", PORTAL, "stable")?]
         };
-        page(&store, second, observations, Vec::new(), 7).await?;
+        page(&store, second, next_observations, Vec::new(), 7).await?;
         assert_eq!(
             crate::test_store::projection_resource(&store, &key()?)
                 .await?
@@ -151,19 +151,20 @@ async fn given_equivalent_contexts_when_empty_and_positive_complete_in_either_or
         );
         assert_eq!(first_seen(&pool).await?, original_seen);
         assert_eq!(ownership(&pool).await?, (1, 0));
-        let (first, second) = pair(&store, "duplicate-missing-one", 4, 8).await?;
-        page(&store, first, Vec::new(), Vec::new(), 9).await?;
+        let (resolved_first, resolved_second) = pair(&store, "duplicate-missing-one", 4, 8).await?;
+        page(&store, resolved_first, Vec::new(), Vec::new(), 9).await?;
         assert_eq!(ownership(&pool).await?, (1, 0));
-        page(&store, second, Vec::new(), Vec::new(), 10).await?;
+        page(&store, resolved_second, Vec::new(), Vec::new(), 10).await?;
         assert_eq!(ownership(&pool).await?, (1, 1));
-        let (first, second) = pair(&store, "duplicate-missing-two", 6, 11).await?;
-        page(&store, first, Vec::new(), Vec::new(), 12).await?;
+        let (resolved_first, resolved_second) =
+            pair(&store, "duplicate-missing-two", 6, 11).await?;
+        page(&store, resolved_first, Vec::new(), Vec::new(), 12).await?;
         assert!(
             crate::test_store::projection_resource(&store, &key()?)
                 .await?
                 .is_some()
         );
-        page(&store, second, Vec::new(), Vec::new(), 13).await?;
+        page(&store, resolved_second, Vec::new(), Vec::new(), 13).await?;
         assert!(
             crate::test_store::projection_resource(&store, &key()?)
                 .await?

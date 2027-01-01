@@ -59,11 +59,11 @@ async fn assert_persisted_tags(
     resource: &ResourceKey,
     expected: &[(&str, &str)],
 ) -> TestResult<()> {
-    let expected = expected
+    let inner_expected = expected
         .iter()
         .map(|&(key, value)| (key.to_owned(), value.to_owned()))
         .collect::<Vec<_>>();
-    check_eq!(durable_tags(pool, resource).await?, expected);
+    check_eq!(durable_tags(pool, resource).await?, inner_expected);
     Ok(())
 }
 

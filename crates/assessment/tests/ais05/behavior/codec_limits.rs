@@ -307,10 +307,10 @@ fn directory_byte_budget_includes_all_cbor_headers() -> Result<(), Box<dyn std::
                 .iter()
                 .enumerate()
                 .map(|(i, id)| {
-                    let length = length
+                    let inner_length = length
                         .checked_add(usize::from(i < extra))
                         .ok_or(CodecError::Bound)?;
-                    endpoint(id.get(..length).ok_or(CodecError::Endpoint)?)
+                    endpoint(id.get(..inner_length).ok_or(CodecError::Endpoint)?)
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(ReferenceOutcome::ambiguous(

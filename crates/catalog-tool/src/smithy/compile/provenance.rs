@@ -72,7 +72,7 @@ fn hash_file(path: &Path, hash: &mut Sha256) -> Result<(), CompileError> {
         }
         total = total
             .checked_add(u64::try_from(read).map_err(commit_error)?)
-            .filter(|total| *total <= length)
+            .filter(|item_total| *item_total <= length)
             .ok_or_else(|| CompileError::Commit("model source changed during capture".into()))?;
         hash.update(
             buffer
@@ -172,8 +172,8 @@ fn committed_models(source: &Path, commit: &str) -> Result<(), CompileError> {
                 String::from_utf8_lossy(&output.stderr).into_owned(),
             ));
         }
-        let output = String::from_utf8(output.stdout).map_err(commit_error)?;
-        let mut objects = output.lines();
+        let resolved_output = String::from_utf8(output.stdout).map_err(commit_error)?;
+        let mut objects = resolved_output.lines();
         for path in paths {
             let object = objects
                 .next()
@@ -202,16 +202,16 @@ fn portable_relative_path(path: &Path, root: &Path) -> Result<String, CompileErr
     let relative = path.strip_prefix(root).map_err(commit_error)?;
     let mut normalized = String::new();
     for component in relative.components() {
-        let Component::Normal(component) = component else {
+        let Component::Normal(normal_component) = component else {
             return Err(CompileError::Commit("invalid model path".into()));
         };
-        let component = component
+        let inner_component = normal_component
             .to_str()
             .ok_or_else(|| CompileError::Commit("non-UTF-8 model path".into()))?;
         if !normalized.is_empty() {
             normalized.push('/');
         }
-        normalized.push_str(component);
+        normalized.push_str(inner_component);
     }
     if normalized.is_empty() {
         return Err(CompileError::Commit("empty model path".into()));
@@ -231,16 +231,16 @@ fn committed_model_objects(tree: &str) -> Result<BTreeMap<&str, &str>, CompileEr
         {
             continue;
         }
-        let mut header = header.split_whitespace();
-        let mode = header.next();
-        let kind = header.next();
-        let object = header
+        let mut inner_header = header.split_whitespace();
+        let mode = inner_header.next();
+        let kind = inner_header.next();
+        let object = inner_header
             .next()
             .ok_or_else(|| CompileError::Commit("missing committed model object".into()))?;
         if !matches!(mode, Some("100644" | "100755")) || kind != Some("blob") {
             return Err(CompileError::SourceModified(PathBuf::from(path)));
         }
-        if header.next().is_some()
+        if inner_header.next().is_some()
             || objects.insert(path, object).is_some()
             || objects.len() > 65_536
         {

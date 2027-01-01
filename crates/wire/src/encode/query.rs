@@ -88,7 +88,7 @@ fn escape(text: &str, out: &mut Vec<u8>) {
 }
 
 fn ordinal(index: usize) -> Encoder {
-    Encoder::from(u64::try_from(index).map_or(u64::MAX, |index| index.saturating_add(1)))
+    Encoder::from(u64::try_from(index).map_or(u64::MAX, |item_index| item_index.saturating_add(1)))
 }
 
 impl<'a> Writer<'a, '_> {
@@ -148,8 +148,8 @@ impl<'a> Writer<'a, '_> {
 
     fn union(&mut self, shape: &ShapeIr, value: &Value, depth: usize) -> Result<(), EncodeError> {
         guard(depth)?;
-        let (member, value) = super::union(shape, value)?;
-        self.value(&Slot::member(member), value, depth)
+        let (member, resolved_value) = super::union(shape, value)?;
+        self.value(&Slot::member(member), resolved_value, depth)
     }
 
     fn list(
@@ -260,11 +260,11 @@ impl<'a> Writer<'a, '_> {
                 self.param(&encoded);
             }
             ShapeKind::Timestamp => {
-                let format = format
+                let inner_format = format
                     .or(target.timestamp_format)
                     .map_or(Format::DateTime, smithy_format);
                 let encoded = super::timestamp(target, value)?
-                    .fmt(format)
+                    .fmt(inner_format)
                     .map_err(|error| EncodeError::invalid(error.to_string()))?;
                 self.param(&encoded);
             }

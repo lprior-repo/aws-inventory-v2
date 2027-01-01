@@ -113,7 +113,7 @@ pub(super) fn reviewed_routing(
     match &*REVIEWED_ROUTING {
         Ok(routes) => Ok(routes
             .get(service)
-            .and_then(|routes| routes.get(operation))
+            .and_then(|item_routes| item_routes.get(operation))
             .cloned()),
         Err(error) => Err(super::OverlayError::Name(error.clone())),
     }
@@ -125,7 +125,7 @@ fn member_tag_endpoint(
     fields: Option<(&str, &str)>,
     parents: &[(&str, &str)],
 ) -> Result<TagEndpoint, NameError> {
-    let parents = parents
+    let inner_parents = parents
         .iter()
         .map(|(operation, field)| {
             Ok(TagEndpointParent {
@@ -147,7 +147,10 @@ fn member_tag_endpoint(
             path: path(output)?,
         },
     };
-    Ok(TagEndpoint { parents, selector })
+    Ok(TagEndpoint {
+        parents: inner_parents,
+        selector,
+    })
 }
 
 pub(super) fn empty() -> OperationOverlay {
@@ -159,8 +162,8 @@ pub(super) fn service(
     operations: Vec<(&str, OperationOverlay)>,
 ) -> Result<ServiceOverlay, NameError> {
     validate_service(service, operations.len())?;
-    let operations = operation_map(service, operations)?;
-    let format = if operations.iter().any(|(_, operation)| {
+    let resolved_operations = operation_map(service, operations)?;
+    let format = if resolved_operations.iter().any(|(_, operation)| {
         operation
             .items
             .as_ref()
@@ -170,7 +173,7 @@ pub(super) fn service(
     } else {
         1
     };
-    super::policy::validate(&operations)?;
+    super::policy::validate(&resolved_operations)?;
     Ok(ServiceOverlay {
         service: service.to_owned(),
         format,
@@ -182,7 +185,7 @@ pub(super) fn service(
             fixture_tested: false,
             emulator_tested: false,
         },
-        operations,
+        operations: resolved_operations,
         origin: BTreeMap::new(),
     })
 }
@@ -208,10 +211,10 @@ fn operation_map(
     operations
         .into_iter()
         .try_fold(BTreeMap::new(), |mut result, (key, value)| {
-            let key = name(key)?;
-            if result.insert(key.clone(), value).is_some() {
+            let resolved_key = name(key)?;
+            if result.insert(resolved_key.clone(), value).is_some() {
                 return Err(NameError {
-                    value: format!("{service}/{key}: duplicate operation"),
+                    value: format!("{service}/{resolved_key}: duplicate operation"),
                 });
             }
             Ok(result)

@@ -1,12 +1,15 @@
 use super::{BindingSource, ConsumerIndexError, Dependency, MAX_SOURCE_DEPTH, Producer};
 
 pub(super) fn dependency(source: &BindingSource) -> Result<Dependency<'_>, ConsumerIndexError> {
-    let leaf = std::iter::successors(Some(source), |source| match source {
-        BindingSource::Transformed { source, .. } => Some(source.as_ref()),
+    let leaf = std::iter::successors(Some(source), |present_source| match present_source {
+        BindingSource::Transformed {
+            source: matched_source,
+            ..
+        } => Some(matched_source.as_ref()),
         _ => None,
     })
     .take(MAX_SOURCE_DEPTH)
-    .find(|source| !matches!(source, BindingSource::Transformed { .. }))
+    .find(|item_source| !matches!(item_source, BindingSource::Transformed { .. }))
     .ok_or(ConsumerIndexError::SourceDepth)?;
     staged_dependency(leaf)
 }

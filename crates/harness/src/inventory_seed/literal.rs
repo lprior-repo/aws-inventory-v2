@@ -15,18 +15,18 @@ fn validate_nodes(value: &Value, placeholders: bool) -> Result<usize, SeedError>
     let mut pending = vec![(value, 0_usize)];
     let mut count = 0_usize;
     for _ in 0..256 {
-        let Some((value, depth)) = pending.pop() else {
+        let Some((present_value, depth)) = pending.pop() else {
             return Ok(count);
         };
         if depth > 8 {
             return Err(SeedError::Invalid("seed literal exceeds its depth limit"));
         }
-        if matches!(value, Value::Null) && placeholders {
+        if matches!(present_value, Value::Null) && placeholders {
             count = count
                 .checked_add(1)
                 .ok_or(SeedError::Invalid("seed placeholder count overflow"))?;
         } else {
-            validate_node(value, depth, &mut pending)?;
+            validate_node(present_value, depth, &mut pending)?;
         }
     }
     if pending.is_empty() {
@@ -45,9 +45,9 @@ fn validate_node<'a>(
         .checked_add(1)
         .ok_or(SeedError::Invalid("seed literal depth overflow"))?;
     match value {
-        Value::Text(value) if value.len() <= super::MAX_VALUE_BYTES => Ok(()),
+        Value::Text(text_value) if text_value.len() <= super::MAX_VALUE_BYTES => Ok(()),
         Value::Bool(_) | Value::Int(_) => Ok(()),
-        Value::Float(value) if value.to_f64().is_finite() => Ok(()),
+        Value::Float(float_value) if float_value.to_f64().is_finite() => Ok(()),
         Value::List(items) if items.len() <= 256 => {
             pending.extend(items.iter().map(|item| (item, next)));
             Ok(())
@@ -78,14 +78,17 @@ fn finish(keys: Option<Vec<Key>>, length: usize, values: &mut Vec<Value>) -> Res
         .len()
         .checked_sub(length)
         .ok_or(SeedError::Invalid("seed literal container is incomplete"))?;
-    if keys.as_ref().is_some_and(|keys| keys.len() != length) {
+    if keys
+        .as_ref()
+        .is_some_and(|item_keys| item_keys.len() != length)
+    {
         return Err(SeedError::Invalid(
             "seed literal container keys are incomplete",
         ));
     }
     let children = values.split_off(offset);
     let value = match keys {
-        Some(keys) => Value::Map(keys.into_iter().zip(children).collect()),
+        Some(present_keys) => Value::Map(present_keys.into_iter().zip(children).collect()),
         None => Value::List(children),
     };
     values.push(value);

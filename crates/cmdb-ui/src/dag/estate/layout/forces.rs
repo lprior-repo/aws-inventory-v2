@@ -26,12 +26,12 @@ pub(super) fn force_directed(points: &mut [[f64; 2]], links: &[(usize, usize)]) 
         checks = checks.saturating_add(repel(points, &mut displacement, &grid));
         attract(points, &mut displacement, links);
         for (point, push) in points.iter_mut().zip(&displacement) {
-            let push = [push[0] - point[0] * GRAVITY, push[1] - point[1] * GRAVITY];
-            let length = push[0].hypot(push[1]);
+            let inner_push = [push[0] - point[0] * GRAVITY, push[1] - point[1] * GRAVITY];
+            let length = inner_push[0].hypot(inner_push[1]);
             if length > f64::EPSILON {
                 let step = length.min(temperature) / length;
-                point[0] += push[0] * step;
-                point[1] += push[1] * step;
+                point[0] += inner_push[0] * step;
+                point[1] += inner_push[1] * step;
             }
         }
     }

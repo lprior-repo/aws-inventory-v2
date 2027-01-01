@@ -6,9 +6,9 @@ impl ApiExecutor {
     }
 
     pub fn with_seed(config: ExecutorConfig, jitter_seed: u64) -> Result<Self, ApiError> {
-        let config = config.validate()?;
+        let resolved_config = config.validate()?;
         Ok(Self::from_validated(
-            config,
+            resolved_config,
             Registry::default(),
             jitter_seed,
             None,

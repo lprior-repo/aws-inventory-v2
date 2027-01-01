@@ -26,10 +26,10 @@ fn report_input_decision_rejects_each_stale_source_and_accepts_coherent_sources(
 fn pdf_escapes_pdf_literal_delimiters() {
     let lines = ["Quarter (final)\\analysis".to_owned()];
     let content = page_content(&lines);
-    let content = content.as_ref().ok();
+    let content_ref = content.as_ref().ok();
     let literal = b"(Quarter \\(final\\)\\\\analysis) Tj";
     assert!(
-        content
+        content_ref
             .as_deref()
             .is_some_and(|value| value.windows(literal.len()).any(|part| part == literal))
     );
@@ -128,9 +128,16 @@ fn pdf_pages_and_encoded_bytes_fail_closed_at_their_limits() {
         .map(|index| format!("line {index}"))
         .collect::<Vec<_>>();
     let pages = paginate(&lines).ok();
-    assert!(pages.as_ref().is_some_and(|pages| pages.len() == 2));
-    if let Some(pages) = pages {
-        assert_eq!(encode_document(&pages, 1024), Err(PdfError::TooManyBytes));
+    assert!(
+        pages
+            .as_ref()
+            .is_some_and(|item_pages| item_pages.len() == 2)
+    );
+    if let Some(present_pages) = pages {
+        assert_eq!(
+            encode_document(&present_pages, 1024),
+            Err(PdfError::TooManyBytes)
+        );
     }
     assert!(PdfLimits::new(MAX_PDF_BYTES + 1, 64, 128).is_err());
     assert_eq!(PdfLimits::new(1024, 64, 128).ok().map(|_| ()), Some(()));
@@ -152,8 +159,8 @@ fn publisher_rejects_clipped_writer_shaped_streams_without_publishing()
     assert!(!directory.path().join("too-many-lines.pdf").exists());
 
     let too_wide = ["W".repeat(60)];
-    let one_page = [too_wide.as_slice()];
-    let clipped_horizontal = encode_document(&one_page, MAX_PDF_BYTES)?;
+    let next_one_page = [too_wide.as_slice()];
+    let clipped_horizontal = encode_document(&next_one_page, MAX_PDF_BYTES)?;
     assert!(matches!(
         publish_pdf(directory.path(), "too-wide-line.pdf", &clipped_horizontal),
         Err(super::PdfPublicationError::Pdf(PdfError::InvalidDocument))
@@ -170,8 +177,8 @@ fn pdf_page_stream_is_one_based_searchable_pdf_with_balanced_text_operators() {
     ];
     let pages = [lines.as_slice()];
     let output = encode_document(&pages, MAX_PDF_BYTES);
-    let output = output.as_ref().ok();
-    assert!(output.is_some_and(|bytes| {
+    let output_ref = output.as_ref().ok();
+    assert!(output_ref.is_some_and(|bytes| {
         bytes.starts_with(b"%PDF-1.4")
             && bytes.ends_with(b"%%EOF\n")
             && bytes

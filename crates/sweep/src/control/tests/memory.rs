@@ -115,13 +115,16 @@ async fn memory_collection_stages_exactly_one_bound_child_per_parent() -> TestRe
     assert!(ids(&parent.page).is_empty());
     let mut observed = BTreeSet::new();
     for child in trace.work() {
-        let WorkCommit::PageWithExpectedChildren { item: child, .. } = child else {
+        let WorkCommit::PageWithExpectedChildren {
+            item: inner_child, ..
+        } = child
+        else {
             continue;
         };
-        if child.page.lease.scope().operation().as_str() != "GetQueueAttributes" {
+        if inner_child.page.lease.scope().operation().as_str() != "GetQueueAttributes" {
             continue;
         }
-        let page = &child.page;
+        let page = &inner_child.page;
         let scope = page.lease.scope();
         let spec = parent
             .page

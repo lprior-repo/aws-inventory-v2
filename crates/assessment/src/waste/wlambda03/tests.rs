@@ -219,9 +219,9 @@ fn non_divisible_storage_delta_rounds_once_after_applying_rate() {
             monthly_savings: 1
         }
     );
-    let rates = resolved_for_amount(CheckId::OverallocatedEphemeralStorage, "0.0000010000");
+    let next_rates = resolved_for_amount(CheckId::OverallocatedEphemeralStorage, "0.0000010000");
     assert_eq!(
-        classify(CheckId::OverallocatedEphemeralStorage, e, rates),
+        classify(CheckId::OverallocatedEphemeralStorage, e, next_rates),
         Classification::NotEligible
     );
 }
@@ -572,58 +572,58 @@ fn batch_consumer_rejects_missing_prerequisites_after_valid_case_and_recovers() 
 
         let mut missing_scope = valid.clone();
         missing_scope.dependency_scope = None;
-        let rejected = select_priced([valid.clone(), missing_scope.clone()]);
+        let rejected_copy = select_priced([valid.clone(), missing_scope.clone()]);
         assert_eq!(
-            sole(&rejected).classification(),
+            sole(&rejected_copy).classification(),
             Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
         );
-        assert_eq!(rejected.publication().count(), 0);
-        let same_batch_recovery =
+        assert_eq!(rejected_copy.publication().count(), 0);
+        let next_same_batch_recovery =
             select_priced([valid.clone(), missing_scope.clone(), valid.clone()]);
         assert_eq!(
-            sole(&same_batch_recovery).classification(),
+            sole(&next_same_batch_recovery).classification(),
             Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
         );
-        assert_eq!(same_batch_recovery.publication().count(), 0);
-        let recovered = select_priced([valid.clone()]);
-        assert_eq!(sole(&recovered).monthly_savings(), expected_savings(check));
+        assert_eq!(next_same_batch_recovery.publication().count(), 0);
+        let recovered_copy = select_priced([valid.clone()]);
+        assert_eq!(sole(&recovered_copy).monthly_savings(), expected_savings(check));
         assert_eq!(
-            recovered.publication().count(),
+            recovered_copy.publication().count(),
             expected_publications(check)
         );
 
         let mut short_lookback = valid.clone();
         short_lookback.evidence.observation_seconds = Some(LOOKBACK_SECONDS - 1);
-        let rejected = select_priced([valid.clone(), short_lookback.clone()]);
+        let rejected_copy = select_priced([valid.clone(), short_lookback.clone()]);
         assert_eq!(
-            sole(&rejected).classification(),
+            sole(&rejected_copy).classification(),
             Classification::NotAssessed(NotAssessedReason::IncompleteLookback)
         );
-        assert_eq!(rejected.publication().count(), 0);
-        let same_batch_recovery =
+        assert_eq!(rejected_copy.publication().count(), 0);
+        let next_same_batch_recovery =
             select_priced([valid.clone(), short_lookback.clone(), valid.clone()]);
         assert_eq!(
-            sole(&same_batch_recovery).classification(),
+            sole(&next_same_batch_recovery).classification(),
             Classification::NotAssessed(NotAssessedReason::IncompleteLookback)
         );
-        assert_eq!(same_batch_recovery.publication().count(), 0);
-        let recovered = select_priced([valid.clone()]);
-        assert_eq!(sole(&recovered).monthly_savings(), expected_savings(check));
+        assert_eq!(next_same_batch_recovery.publication().count(), 0);
+        let recovered_copy = select_priced([valid.clone()]);
+        assert_eq!(sole(&recovered_copy).monthly_savings(), expected_savings(check));
         assert_eq!(
-            recovered.publication().count(),
+            recovered_copy.publication().count(),
             expected_publications(check)
         );
 
         let mut equal_allocation = valid.clone();
         let allocated_observation = allocated_observation(&equal_allocation);
         set_measured_observation(&mut equal_allocation, allocated_observation);
-        let rejected = select_priced([valid.clone(), equal_allocation.clone()]);
+        let rejected_copy = select_priced([valid.clone(), equal_allocation.clone()]);
         assert_eq!(
-            sole(&rejected).classification(),
+            sole(&rejected_copy).classification(),
             Classification::NotEligible
         );
-        assert_eq!(rejected.recommendations().count(), 0);
-        assert_eq!(rejected.publication().count(), 0);
+        assert_eq!(rejected_copy.recommendations().count(), 0);
+        assert_eq!(rejected_copy.publication().count(), 0);
 
         for rows in [
             [valid.clone(), equal_allocation.clone(), valid.clone()],
@@ -676,10 +676,10 @@ fn batch_consumer_deduplicates_each_subject_check_and_blocks_excluded_inputs() {
 
         let mut retained = valid.clone();
         retained.retained = true;
-        let blocked = select_priced([valid, retained]);
-        assert_eq!(sole(&blocked).classification(), Classification::NotEligible);
-        assert_eq!(blocked.recommendations().count(), 0);
-        assert_eq!(blocked.publication().count(), 0);
+        let next_blocked = select_priced([valid, retained]);
+        assert_eq!(sole(&next_blocked).classification(), Classification::NotEligible);
+        assert_eq!(next_blocked.recommendations().count(), 0);
+        assert_eq!(next_blocked.publication().count(), 0);
     }
 }
 
@@ -1592,10 +1592,10 @@ mod consumer {
             delta in 8_i16..=32,
             billed in 1_000_i16..=10_000,
         ) {
-            let measured = i128::from(measured);
-            let delta = i128::from(delta);
-            let allocated = measured * 4 + delta;
-            let billed = i128::from(billed);
+            let converted_measured = i128::from(measured);
+            let converted_delta = i128::from(delta);
+            let allocated = converted_measured * 4 + converted_delta;
+            let converted_billed = i128::from(billed);
             for (check, evidence_byte) in [
                 (CheckId::LowMeasuredMemory, 41),
                 (CheckId::OverallocatedEphemeralStorage, 42),
@@ -1652,16 +1652,16 @@ mod consumer {
                     evidence_reference: EvidenceReference::from_bytes([evidence_byte; 32]),
                     period: 17,
                 });
-                input.evidence.billed_gb_seconds = Some(billed);
+                input.evidence.billed_gb_seconds = Some(converted_billed);
                 input.evidence.observation_seconds = Some(LOOKBACK_SECONDS);
                 match check {
                     CheckId::LowMeasuredMemory => {
                         input.evidence.allocated_memory_mb = Some(allocated);
-                        input.evidence.measured_memory_mb = Some(i128::from(measured));
+                        input.evidence.measured_memory_mb = Some(i128::from(converted_measured));
                     }
                     CheckId::OverallocatedEphemeralStorage => {
                         input.evidence.allocated_storage_mb = Some(allocated);
-                        input.evidence.measured_storage_mb = Some(i128::from(measured));
+                        input.evidence.measured_storage_mb = Some(i128::from(converted_measured));
                     }
                 }
 
@@ -1689,7 +1689,7 @@ mod consumer {
 
                     continue;
                 }
-                let expected = billed * (allocated - measured) / allocated;
+                let expected = converted_billed * (allocated - converted_measured) / allocated;
                 prop_assert!(expected > 0);
                 prop_assert_eq!(projected.len(), 1);
                 let Some(recommendation) = projected.first() else {

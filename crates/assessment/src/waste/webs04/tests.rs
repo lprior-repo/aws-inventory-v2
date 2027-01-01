@@ -30,8 +30,8 @@ fn input(
             attached: Some(state == VolumeState::InUse),
             provisioned_gib,
             provisioned_iops,
-            observed_iops_p95: p95.map(|(p95, window_complete_30d)| UtilizationObservation {
-                p95,
+            observed_iops_p95: p95.map(|(item_p95, window_complete_30d)| UtilizationObservation {
+                p95: item_p95,
                 window_complete_30d,
             }),
             guest_filesystem_mounted: mounted,
@@ -377,8 +377,10 @@ fn incomplete_unknown_and_invalid_inputs_never_become_findings()
         missing_cloudwatch_assessment
             .missing_producers
             .iter()
-            .any(|missing| missing.check == CheckId::UnderusedIo2Iops
-                && missing.producer == Producer::CloudWatchVolumeOps)
+            .any(
+                |item_missing| item_missing.check == CheckId::UnderusedIo2Iops
+                    && item_missing.producer == Producer::CloudWatchVolumeOps
+            )
     );
     let unknown = input(
         "vol-unknown",

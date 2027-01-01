@@ -58,11 +58,15 @@ fn observation_reference(
 
 fn encode_optional_quantity(quantity: Option<i128>) -> [u8; 17] {
     let mut encoded = [0; 17];
-    if let Some(quantity) = quantity {
+    if let Some(present_quantity) = quantity {
         if let Some(tag) = encoded.first_mut() {
             *tag = 1;
         }
-        for (target, source) in encoded.iter_mut().skip(1).zip(quantity.to_be_bytes()) {
+        for (target, source) in encoded
+            .iter_mut()
+            .skip(1)
+            .zip(present_quantity.to_be_bytes())
+        {
             *target = source;
         }
     }
@@ -190,12 +194,12 @@ impl RateAuthority {
         let region_matches =
             self.region_sha256 == sha256(finding.resource().region.as_str().as_bytes());
         let quote_month = time::Month::try_from(self.quoted_at.month());
-        let Ok(quote_month) = quote_month else {
+        let Ok(resolved_quote_month) = quote_month else {
             return false;
         };
         let Ok(quoted_at) = time::Date::from_calendar_date(
             i32::from(self.quoted_at.year()),
-            quote_month,
+            resolved_quote_month,
             self.quoted_at.day(),
         ) else {
             return false;
@@ -295,12 +299,16 @@ fn resolve_component_rate(
     if spec.sku.is_empty()
         || spec.dimension_code.is_empty()
         || spec.dimension_code.split('.').next() != Some(spec.sku)
-        || spec.dimensions.iter().enumerate().any(|(index, (key, _))| {
-            spec.dimensions
-                .iter()
-                .take(index)
-                .any(|(prior, _)| prior == key)
-        })
+        || spec
+            .dimensions
+            .iter()
+            .enumerate()
+            .any(|(item_index, (key, _))| {
+                spec.dimensions
+                    .iter()
+                    .take(item_index)
+                    .any(|(prior, _)| prior == key)
+            })
     {
         return None;
     }
@@ -377,14 +385,15 @@ impl Rates {
         throughput: Option<RateSpecification<'_>>,
         storage: Option<RateSpecification<'_>>,
     ) -> Self {
-        let throughput = throughput
+        let inner_throughput = throughput
             .and_then(|spec| resolve_component_rate(index, spec, Unit::MonthlyThroughput));
-        let storage = storage.and_then(|spec| resolve_component_rate(index, spec, Unit::GBMonth));
+        let inner_storage =
+            storage.and_then(|spec| resolve_component_rate(index, spec, Unit::GBMonth));
         Self {
-            throughput_per_mbps_month: throughput.map(|(amount, _)| amount),
-            storage_per_gib_month: storage.map(|(amount, _)| amount),
-            throughput_authority: throughput.map(|(_, authority)| authority),
-            storage_authority: storage.map(|(_, authority)| authority),
+            throughput_per_mbps_month: inner_throughput.map(|(amount, _)| amount),
+            storage_per_gib_month: inner_storage.map(|(amount, _)| amount),
+            throughput_authority: inner_throughput.map(|(_, authority)| authority),
+            storage_authority: inner_storage.map(|(_, authority)| authority),
         }
     }
 }
@@ -1105,12 +1114,12 @@ pub(crate) mod consumer_tests {
         let resources: [ResourceId; 0] = [];
         let contacts: [&str; 0] = [];
         let policy = RedactionPolicy::new(&accounts, &resources, &contacts);
-        let policy = if cost_consent {
+        let inner_policy = if cost_consent {
             policy.with_cost_consent()
         } else {
             policy
         };
-        let safe = share_view(&view, &policy)?;
+        let safe = share_view(&view, &inner_policy)?;
         let view_findings: Vec<FindingView> = view.findings().collect();
         run(&view, &safe, &view_findings)
     }
@@ -1762,25 +1771,29 @@ pub(crate) mod consumer_tests {
                 evidence: recovery,
                 ..case
             };
-            with_live_report(true, &[recovery_case], |view, safe, findings| {
-                let finding = finding_for(findings, recovery_case.check)?;
-                let observation = DbObservation::from_finding(finding, recovery)?;
-                assert!(matches!(
-                    project_savings_observation(
-                        view,
-                        safe,
-                        finding,
-                        observation,
-                        rates()?,
-                        100,
-                        CleanupGuards::default(),
-                    ),
-                    Err(SavingsProjectionError::NotPriced(
-                        Classification::NotAssessed(NotAssessedReason::MissingLookback)
-                    ))
-                ));
-                Ok(())
-            })?;
+            with_live_report(
+                true,
+                &[recovery_case],
+                |item_view, item_safe, item_findings| {
+                    let resolved_finding = finding_for(item_findings, recovery_case.check)?;
+                    let observation = DbObservation::from_finding(resolved_finding, recovery)?;
+                    assert!(matches!(
+                        project_savings_observation(
+                            item_view,
+                            item_safe,
+                            resolved_finding,
+                            observation,
+                            rates()?,
+                            100,
+                            CleanupGuards::default(),
+                        ),
+                        Err(SavingsProjectionError::NotPriced(
+                            Classification::NotAssessed(NotAssessedReason::MissingLookback)
+                        ))
+                    ));
+                    Ok(())
+                },
+            )?;
             Ok(())
         })
     }

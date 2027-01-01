@@ -63,9 +63,9 @@ pub struct Region(String);
 
 impl Region {
     pub fn new(value: impl Into<String>) -> Result<Self, RegionError> {
-        let value = value.into();
-        if region_is_valid(&value) {
-            Ok(Self(value))
+        let inner_value = value.into();
+        if region_is_valid(&inner_value) {
+            Ok(Self(inner_value))
         } else {
             Err(RegionError::Invalid)
         }
@@ -324,9 +324,9 @@ impl<'a> ValidatedQueryCatalog<'a> {
         definitions: Vec<NamedQueryDefinition>,
         schema: &'a SnapshotSchema,
     ) -> Result<Self, NamedQueryError> {
-        let definitions = admit_catalog_definitions(definitions, schema)?;
+        let resolved_definitions = admit_catalog_definitions(definitions, schema)?;
         Ok(Self {
-            definitions,
+            definitions: resolved_definitions,
             schema,
         })
     }
@@ -335,8 +335,8 @@ impl<'a> ValidatedQueryCatalog<'a> {
         &mut self,
         definitions: Vec<NamedQueryDefinition>,
     ) -> Result<(), NamedQueryError> {
-        let definitions = admit_catalog_definitions(definitions, self.schema)?;
-        self.definitions = definitions;
+        let resolved_definitions = admit_catalog_definitions(definitions, self.schema)?;
+        self.definitions = resolved_definitions;
         Ok(())
     }
 

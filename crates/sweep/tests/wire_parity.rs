@@ -339,9 +339,9 @@ fn cbor_fixture(encoder: &mut minicbor::Encoder<Vec<u8>>, value: &serde_json::Va
     match value {
         serde_json::Value::Object(fields) => {
             encoder.map(u64::try_from(fields.len())?)?;
-            for (key, value) in fields {
+            for (key, current_value) in fields {
                 encoder.str(key)?;
-                cbor_fixture(encoder, value)?;
+                cbor_fixture(encoder, current_value)?;
             }
         }
         serde_json::Value::Array(items) if items.is_empty() => {
@@ -353,8 +353,8 @@ fn cbor_fixture(encoder: &mut minicbor::Encoder<Vec<u8>>, value: &serde_json::Va
         serde_json::Value::Number(number) => {
             encoder.i64(number.as_i64().ok_or("non-integer CBOR fixture")?)?;
         }
-        serde_json::Value::Bool(value) => {
-            encoder.bool(*value)?;
+        serde_json::Value::Bool(bool_value) => {
+            encoder.bool(*bool_value)?;
         }
         _ => return Err("unsupported CBOR fixture value".into()),
     }
@@ -472,12 +472,12 @@ fn load_wire_catalog(bytes: &[u8]) -> TestResult<(Services<'_>, WireCases<'_>)> 
     let services = Services::from_runtime(&catalog)?;
     let mut cases = BTreeSet::new();
     for service in Catalog::borrow(bytes)?.services()? {
-        let service = service?;
-        let name = service.name()?;
-        for operation in service.operations()? {
-            let operation = operation?.name()?;
-            if catalog.lookup(name, operation).is_some() {
-                cases.insert((name, operation));
+        let resolved_service = service?;
+        let name = resolved_service.name()?;
+        for operation in resolved_service.operations()? {
+            let resolved_operation = operation?.name()?;
+            if catalog.lookup(name, resolved_operation).is_some() {
+                cases.insert((name, resolved_operation));
             }
         }
     }

@@ -168,11 +168,11 @@ async fn assert_server_refusal(
         .err()
         .ok_or("expected an error")?;
     match error {
-        SqlError::Database(sqlx::Error::Database(error)) => {
-            assert_eq!(error.code().as_deref(), Some(code), "{statement}");
-            assert_eq!(error.message(), message, "{statement}");
+        SqlError::Database(sqlx::Error::Database(database_error)) => {
+            assert_eq!(database_error.code().as_deref(), Some(code), "{statement}");
+            assert_eq!(database_error.message(), message, "{statement}");
         }
-        error => return Err(format!("unexpected refusal: {error}").into()),
+        matched_error => return Err(format!("unexpected refusal: {matched_error}").into()),
     }
     Ok(())
 }
@@ -844,11 +844,11 @@ async fn statement_error_reconnect(fixture: &Fixture) -> TestResult {
         .await
         .err()
         .ok_or("expected an error")?;
-    let SqlError::Database(sqlx::Error::Database(error)) = error else {
+    let SqlError::Database(sqlx::Error::Database(database_error)) = error else {
         return Err(format!("expected a PostgreSQL statement error, received: {error}").into());
     };
-    assert_eq!(error.code().as_deref(), Some("22012"));
-    assert_eq!(error.message(), "division by zero");
+    assert_eq!(database_error.code().as_deref(), Some("22012"));
+    assert_eq!(database_error.message(), "division by zero");
     let result = run(&fixture.reader, "SELECT 42 AS n", Bounds::default()).await?;
     assert_eq!(result.columns, vec!["n"]);
     assert_eq!(result.rows, vec![vec![SqlValue::Int(42)]]);
@@ -879,7 +879,7 @@ async fn writer_error_rollback(fixture: &Fixture) -> TestResult {
     assert_eq!(
         database
             .as_database_error()
-            .and_then(|error| error.code())
+            .and_then(|item_error| item_error.code())
             .as_deref(),
         Some("42501")
     );

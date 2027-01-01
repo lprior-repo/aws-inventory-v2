@@ -169,7 +169,7 @@ fn target(hash: &mut Sha256, target: &ReviewedRelationTarget) {
 fn path(hash: &mut Sha256, value: &ReviewedValuePath) {
     match value {
         ReviewedValuePath::RootText => fields(hash, ["root_text"]),
-        ReviewedValuePath::Fields(value) => fields(hash, ["fields", value]),
+        ReviewedValuePath::Fields(fields_value) => fields(hash, ["fields", fields_value]),
     }
 }
 
@@ -263,12 +263,12 @@ mod tests {
         first.relation = "A_LINK".to_owned();
         let mut actual = Sha256::new();
         legacy_expanded_groups(&mut actual, &[last, first]);
-        let actual: [u8; 32] = actual.finalize().into();
+        let inner_actual: [u8; 32] = actual.finalize().into();
         let mut legacy = Sha256::new();
         legacy.update(b"relation_targets\0AWS::EC2::Subnet\0VpcId\0A_LINK\0\xffAWS::ApiOnly::AlternateVPC\0AWS::EC2::VPC\0\xff");
         legacy.update(b"relation_targets\0AWS::EC2::Subnet\0VpcId\0Z_LINK\0\xffAWS::ApiOnly::AlternateVPC\0AWS::EC2::VPC\0\xff");
         let expected: [u8; 32] = legacy.finalize().into();
-        assert_eq!(actual, expected);
+        assert_eq!(inner_actual, expected);
         Ok(())
     }
 

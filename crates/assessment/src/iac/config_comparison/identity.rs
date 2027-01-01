@@ -9,17 +9,17 @@ pub(crate) fn resource_type_matches_kind(resource_type: &str, inventory_kind: &s
         return false;
     }
 
-    if let Some(resource_type) = resource_type
+    if let Some(present_resource_type) = resource_type
         .strip_prefix("AWS::")
         .or_else(|| resource_type.strip_prefix("aws::"))
     {
-        return cfn_type_matches_kind(resource_type, service, name);
+        return cfn_type_matches_kind(present_resource_type, service, name);
     }
-    if let Some(resource_type) = resource_type.strip_prefix("aws:") {
-        return pulumi_type_matches_kind(resource_type, service, name);
+    if let Some(present_resource_type) = resource_type.strip_prefix("aws:") {
+        return pulumi_type_matches_kind(present_resource_type, service, name);
     }
-    if let Some(resource_type) = resource_type.strip_prefix("aws_") {
-        return terraform_type_matches_kind(resource_type, service, name);
+    if let Some(present_resource_type) = resource_type.strip_prefix("aws_") {
+        return terraform_type_matches_kind(present_resource_type, service, name);
     }
     false
 }
@@ -83,10 +83,10 @@ fn terraform_name_matches(declared: &str, observed: &str) -> bool {
     if declared.is_empty() || declared.split('_').any(str::is_empty) {
         return false;
     }
-    let mut observed = observed.chars();
+    let mut inner_observed = observed.chars();
     for segment in declared.split('_') {
         for (index, character) in segment.chars().enumerate() {
-            let Some(actual) = observed.next() else {
+            let Some(actual) = inner_observed.next() else {
                 return false;
             };
             let expected = if index == 0 {
@@ -99,7 +99,7 @@ fn terraform_name_matches(declared: &str, observed: &str) -> bool {
             }
         }
     }
-    observed.next().is_none()
+    inner_observed.next().is_none()
 }
 
 #[cfg(test)]

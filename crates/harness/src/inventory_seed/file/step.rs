@@ -9,17 +9,17 @@ pub(super) fn convert(
     index: u16,
 ) -> Result<SeedStep, SeedError> {
     let inputs = inputs(raw, bindings, position, index)?;
-    let service = raw.service.map_or(service, |value| value).to_owned();
+    let owned_service = raw.service.map_or(service, |value| value).to_owned();
     let step = match raw.identity {
         Some(identity) => SeedStep::new(
             id,
-            service,
+            owned_service,
             raw.operation.into(),
             raw.kind.into(),
             seed_identity(identity)?,
             inputs,
         ),
-        None => SeedStep::auxiliary(id, service, raw.operation.into(), inputs),
+        None => SeedStep::auxiliary(id, owned_service, raw.operation.into(), inputs),
     };
     Ok(step
         .with_response_checks(checks(raw)?)
@@ -48,23 +48,23 @@ fn checks(raw: &RawStep<'_>) -> Result<Vec<SeedOutputCheck>, SeedError> {
     raw.checks
         .iter()
         .map(|(output, input)| {
-            let input = input
+            let inner_input = input
                 .as_str()
                 .ok_or(SeedError::Invalid("seed check must name an input path"))?;
-            Ok(SeedOutputCheck::new(path(output)?, path(input)?))
+            Ok(SeedOutputCheck::new(path(output)?, path(inner_input)?))
         })
         .collect()
 }
 
 fn seed_identity(value: &toml::Value) -> Result<super::super::SeedIdentity, SeedError> {
     use super::super::SeedIdentity;
-    if let Some(value) = value.as_str() {
-        return Ok(SeedIdentity::Response(path(value)?));
+    if let Some(present_value) = value.as_str() {
+        return Ok(SeedIdentity::Response(path(present_value)?));
     }
-    let value = descriptor::table(value)?;
-    if value.contains_key("list") {
-        keys(value, &["list", "member", "count"])?;
-        let count = value
+    let resolved_value = descriptor::table(value)?;
+    if resolved_value.contains_key("list") {
+        keys(resolved_value, &["list", "member", "count"])?;
+        let count = resolved_value
             .get("count")
             .and_then(toml::Value::as_integer)
             .and_then(|count| usize::try_from(count).ok())
@@ -72,18 +72,18 @@ fn seed_identity(value: &toml::Value) -> Result<super::super::SeedIdentity, Seed
                 "seed response identity count must be an integer",
             ))?;
         return Ok(SeedIdentity::ResponseList {
-            list: path(field(value, "list")?)?,
-            member: path(field(value, "member")?)?,
+            list: path(field(resolved_value, "list")?)?,
+            member: path(field(resolved_value, "member")?)?,
             count,
         });
     }
-    keys(value, &["input", "template"])?;
-    let template = value
+    keys(resolved_value, &["input", "template"])?;
+    let template = resolved_value
         .get("template")
-        .map(|_| field(value, "template").map(str::to_owned))
+        .map(|_| field(resolved_value, "template").map(str::to_owned))
         .transpose()?;
     Ok(SeedIdentity::Request {
-        input_field: path(field(value, "input")?)?,
+        input_field: path(field(resolved_value, "input")?)?,
         template,
     })
 }

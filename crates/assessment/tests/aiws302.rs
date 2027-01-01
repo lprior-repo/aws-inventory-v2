@@ -669,12 +669,12 @@ proptest! {
             } else {
                 UnpricedReason::NotAssessed(NotAssessedReason::MissingStaleRate)
             };
-            let evidence = BucketEvidence {
+            let inner_evidence = BucketEvidence {
                 noncurrent_gib: Some(stale_gib),
                 age_qualified_noncurrent_gib: Some(stale_gib),
                 ..evidence
             };
-            (CheckId::StaleNoncurrentVersions, evidence, expected)
+            (CheckId::StaleNoncurrentVersions, inner_evidence, expected)
         };
 
         let expected_id = match check {
@@ -781,9 +781,9 @@ fn stale_noncurrent_deployed_example_is_unpriced_without_s3_catalog_rate()
             oldest_noncurrent_age_days: Some(age),
             ..stale_evidence()
         };
-        let result = assessment(CheckId::StaleNoncurrentVersions, evidence);
+        let next_result = assessment(CheckId::StaleNoncurrentVersions, evidence);
         ensure_equal(
-            result.outcome,
+            next_result.outcome,
             AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
                 NotAssessedReason::MissingStaleRate,
             )),
@@ -1517,7 +1517,7 @@ fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), 
                         finding.get("period").and_then(serde_json::Value::as_u64) == Some(period)
                             && finding
                                 .get("resource")
-                                .and_then(|resource| resource.get("id"))
+                                .and_then(|item_resource| item_resource.get("id"))
                                 .and_then(serde_json::Value::as_str)
                                 == Some(resource.id.as_str())
                     })
@@ -1666,10 +1666,10 @@ fn positive_adverse_recovery_remains_check_and_evidence_bound() -> Result<(), Bo
     for (index, (check, accepted, adverse, adverse_reason, stable_id)) in
         cases.into_iter().enumerate()
     {
-        let index = u64::try_from(index)?;
+        let converted_index = u64::try_from(index)?;
         let accepted_period =
             50u64
-                .checked_add(index.checked_mul(3).ok_or_else(|| {
+                .checked_add(converted_index.checked_mul(3).ok_or_else(|| {
                     std::io::Error::other("accepted period multiplication overflow")
                 })?)
                 .ok_or_else(|| std::io::Error::other("accepted period overflow"))?;
@@ -1831,12 +1831,12 @@ fn threshold_and_retention_controls_are_preserved_at_report_boundary() -> Result
     }
 
     let aggregate_only = markers_at_count(Some(1), Some(false), BucketProtection::Unprotected);
-    let aggregate_only = BucketEvidence {
+    let inner_aggregate_only = BucketEvidence {
         individually_qualified_expired_delete_marker_count: None,
         ..aggregate_only
     };
     result_assert_eq!(
-        assessment(CheckId::ExpiredDeleteMarkers, aggregate_only).outcome,
+        assessment(CheckId::ExpiredDeleteMarkers, inner_aggregate_only).outcome,
         AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
             NotAssessedReason::MissingMarkerCount
         ))

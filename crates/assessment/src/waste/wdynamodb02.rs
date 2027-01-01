@@ -672,8 +672,8 @@ pub fn classify_batch(
             let binding_valid = supported_kind
                 && result.evidence.deployed_resource_digest
                     == Some(*result.binding.resource.digest().as_bytes())
-                && view.is_some_and(|view| {
-                    finding_for_result(view, &result)
+                && view.is_some_and(|item_view| {
+                    finding_for_result(item_view, &result)
                         .is_some_and(|finding| finding_scope_is_known(&finding))
                 });
             if !binding_valid

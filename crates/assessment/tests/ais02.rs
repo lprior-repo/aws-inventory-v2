@@ -57,8 +57,8 @@ proptest! {
         };
         let account = AccountId::parse(&format!("{account_number:012}"))
             .expect("generated account is 12 digits");
-        let started_at = EpochMillis::new(started_at).expect("generated time is nonnegative");
-        let finished_at = EpochMillis::new(started_at.value() + 1)
+        let inner_started_at = EpochMillis::new(started_at).expect("generated time is nonnegative");
+        let finished_at = EpochMillis::new(inner_started_at.value() + 1)
             .expect("generated adjacent time is nonnegative");
         let sweep_identity = SweepIdentity::new(SweepIdentityInput {
             partition,
@@ -67,7 +67,7 @@ proptest! {
             services: vec![ServiceId::parse("s3").expect("fixed service is valid")],
             operations: vec![OperationId::parse("ListBuckets").expect("fixed operation is valid")],
             mode: if selected { SweepMode::Selected } else { SweepMode::Full },
-            started_at,
+            started_at: inner_started_at,
             finished_at,
             completion: SweepCompletion::Complete,
             sweep_id: ResourceId::parse("sweep-generated").expect("fixed sweep id is valid"),

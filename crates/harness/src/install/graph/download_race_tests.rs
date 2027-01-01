@@ -17,14 +17,14 @@ pub(in super::super) fn publication_checkpoint(
 ) -> Result<(), crate::HarnessError> {
     BOUNDARY.with(|boundary| {
         let borrowed = boundary.borrow();
-        let Some(boundary) = borrowed.as_ref() else {
+        let Some(present_boundary) = borrowed.as_ref() else {
             return Ok(());
         };
-        boundary
+        present_boundary
             .observations
             .send((before, staged.metadata()?))
             .map_err(|error| crate::HarnessError::invalid(error.to_string()))?;
-        boundary
+        present_boundary
             .resume
             .recv_timeout(std::time::Duration::from_secs(5))
             .map_err(|error| crate::HarnessError::invalid(error.to_string()))
@@ -223,8 +223,8 @@ fn observe_commit(
     assert_eq!(staged.nlink(), 0);
     assert!(!output.try_exists()?);
     resume.send(())?;
-    let (before, committed) = observed.recv_timeout(deadline)?;
-    assert!(!before);
+    let (resolved_before, committed) = observed.recv_timeout(deadline)?;
+    assert!(!resolved_before);
     let visible = std::fs::metadata(output)?;
     assert_eq!((visible.dev(), visible.ino()), (staged.dev(), staged.ino()));
     assert_eq!(

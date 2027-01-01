@@ -41,14 +41,14 @@ fn modeled_request<const N: usize>(
         .operation(operation_name)
         .ok_or("operation missing")?;
     let input = service.shape(operation.input)?;
-    let fields = fields
+    let inner_fields = fields
         .into_iter()
         .map(|(name, value)| {
             let (_, member) = input.member_by_name(name).ok_or("member missing")?;
             Ok((Key::Field(member.field), value))
         })
         .collect::<TestResult<BTreeMap<_, _>>>()?;
-    let members = encode::members(input, &fields, encode::UNKNOWN_MEMBER)?;
+    let members = encode::members(input, &inner_fields, encode::UNKNOWN_MEMBER)?;
     Ok(build(
         service,
         operation,

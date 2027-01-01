@@ -350,7 +350,7 @@ async fn given_unsupported_after_first_page_when_listing_then_fails_instead_of_d
         "UnsupportedActionException",
         "TypeNotFoundException",
     ];
-    let fixture = &fixture;
+    let fixture_ref = &fixture;
     futures_util::stream::iter(codes.into_iter().map(Ok::<_, Box<dyn std::error::Error>>))
         .try_for_each(|code| async move {
             let body = serde_json::json!({"__type":code,"message":"unsupported"}).to_string();
@@ -361,13 +361,13 @@ async fn given_unsupported_after_first_page_when_listing_then_fails_instead_of_d
                 ),
                 (400, body.as_str()),
             ];
-            let (output, requests) = execute(fixture, &replies, None).await?;
+            let (output, requests) = execute(fixture_ref, &replies, None).await?;
             assert_eq!(output.status.code(), Some(1));
             assert_eq!(
                 String::from_utf8(output.stderr)?,
                 "Cloud Control ListResources AWS::SNS::Topic: service error\n"
             );
-            assert!(!fixture.report.try_exists()?);
+            assert!(!fixture_ref.report.try_exists()?);
             assert_eq!(requests.len(), 2);
             Ok(())
         })
@@ -578,14 +578,14 @@ async fn given_multiple_accounts_when_command_runs_then_explicit_account_resolve
     assert_eq!(requests.len(), 1);
     assert!(!fixture.report.try_exists()?);
     fixture.account = Some("123456789012".into());
-    let (output, requests) = execute(&fixture, &[(200, TOPIC)], None).await?;
-    assert_eq!(output.status.code(), Some(0));
-    assert_eq!(String::from_utf8(output.stderr)?, "");
+    let (resolved_output, resolved_requests) = execute(&fixture, &[(200, TOPIC)], None).await?;
+    assert_eq!(resolved_output.status.code(), Some(0));
+    assert_eq!(String::from_utf8(resolved_output.stderr)?, "");
     assert_eq!(
-        topic_report(&output.stdout)?,
+        topic_report(&resolved_output.stdout)?,
         "AWS::SNS::Topic\tmatched\t1\tmissing_from_sweep\t0\textra_in_sweep\t0\n"
     );
-    assert_eq!(requests.len(), 1);
-    assert_eq!(std::fs::read(&fixture.report)?, output.stdout);
+    assert_eq!(resolved_requests.len(), 1);
+    assert_eq!(std::fs::read(&fixture.report)?, resolved_output.stdout);
     Ok(())
 }

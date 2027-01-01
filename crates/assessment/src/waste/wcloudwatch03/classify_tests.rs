@@ -557,10 +557,10 @@ fn metric_lookback_one_day_short_is_missing_observation() {
         classify(CheckId::UnusedCustomMetrics, m, policy()),
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     );
-    let mut m = metric(40, Some(0), Some(0));
-    m.lookback_days = Some(90);
+    let mut next_m = metric(40, Some(0), Some(0));
+    next_m.lookback_days = Some(90);
     assert_eq!(
-        classify(CheckId::UnusedCustomMetrics, m, policy()),
+        classify(CheckId::UnusedCustomMetrics, next_m, policy()),
         Classification::Priced {
             monthly_savings: 80_000_000
         }
@@ -580,15 +580,15 @@ fn alarm_lookback_one_day_short_is_missing_observation() {
         classify(CheckId::OrphanedPaidAlarms, a, policy()),
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     );
-    let mut a = alarm(
+    let mut next_a = alarm(
         Some(AlarmKind::StandardResolution),
         Some(false),
         Some(3),
         Some(0),
     );
-    a.lookback_days = Some(14);
+    next_a.lookback_days = Some(14);
     assert_eq!(
-        classify(CheckId::OrphanedPaidAlarms, a, policy()),
+        classify(CheckId::OrphanedPaidAlarms, next_a, policy()),
         Classification::Priced {
             monthly_savings: 30_000_000
         }
@@ -672,8 +672,8 @@ fn zero_lookback_policy_is_invalid_policy() {
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
     );
-    let mut p = policy();
-    p.alarms_lookback_days = 0;
+    let mut next_p = policy();
+    next_p.alarms_lookback_days = 0;
     assert_eq!(
         classify(
             CheckId::OrphanedPaidAlarms,
@@ -683,7 +683,7 @@ fn zero_lookback_policy_is_invalid_policy() {
                 Some(3),
                 Some(0)
             ),
-            p,
+            next_p,
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
     );
@@ -817,15 +817,15 @@ fn quote_authority_fields_must_match_the_check_and_catalog_interval() {
         |quote| {
             let byte = quote.service_code.first_mut();
             assert!(byte.is_some(), "service code fixture has a first byte");
-            if let Some(byte) = byte {
-                *byte = b'X';
+            if let Some(present_byte) = byte {
+                *present_byte = b'X';
             }
         },
         |quote| {
             let byte = quote.unit.first_mut();
             assert!(byte.is_some(), "unit fixture has a first byte");
-            if let Some(byte) = byte {
-                *byte = b'A';
+            if let Some(present_byte) = byte {
+                *present_byte = b'A';
             }
         },
         |quote| quote.effective_date = (2026, 1, 1),

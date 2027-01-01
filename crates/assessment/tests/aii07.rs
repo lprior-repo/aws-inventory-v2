@@ -55,8 +55,8 @@ fn cdk_assembly_resolves_each_supplied_stack_template_exactly() {
     assert_eq!(first, repeated);
     let outcomes = first.as_ref().ok();
 
-    assert_eq!(outcomes.map(|outcomes| outcomes.len()), Some(2));
-    let app = outcomes.and_then(|outcomes| stack_outcome(outcomes, "Stack-app"));
+    assert_eq!(outcomes.map(|item_outcomes| item_outcomes.len()), Some(2));
+    let app = outcomes.and_then(|inner_outcomes| stack_outcome(inner_outcomes, "Stack-app"));
     assert_eq!(
         app.map(|outcome| outcome.as_ref().map(|artifact| (
             artifact.artifact_id.as_str(),
@@ -69,8 +69,8 @@ fn cdk_assembly_resolves_each_supplied_stack_template_exactly() {
             template.as_slice()
         )))
     );
-    let missing = outcomes.and_then(|outcomes| {
-        outcomes.iter().find(|outcome| {
+    let missing = outcomes.and_then(|inner_outcomes| {
+        inner_outcomes.iter().find(|outcome| {
             matches!(outcome, Err(ArtifactError::MissingTemplate(path)) if path == "missing.json")
         })
     });
@@ -93,14 +93,14 @@ fn cdk_assembly_preserves_valid_result_when_later_reference_is_missing() {
     let result = parse_cloud_assembly(MANIFEST, &files);
     let outcomes = result.as_ref().ok();
 
-    assert_eq!(outcomes.map(|outcomes| outcomes.len()), Some(2));
-    let app = outcomes.and_then(|outcomes| stack_outcome(outcomes, "Stack-app"));
+    assert_eq!(outcomes.map(|item_outcomes| item_outcomes.len()), Some(2));
+    let app = outcomes.and_then(|inner_outcomes| stack_outcome(inner_outcomes, "Stack-app"));
     assert_eq!(
         app.map(|outcome| outcome.as_ref().map(|artifact| artifact.template_bytes)),
         Some(Ok(template))
     );
-    let missing = outcomes.and_then(|outcomes| {
-        outcomes.iter().find(|outcome| {
+    let missing = outcomes.and_then(|inner_outcomes| {
+        inner_outcomes.iter().find(|outcome| {
             matches!(outcome, Err(ArtifactError::MissingTemplate(path)) if path == "missing.json")
         })
     });
@@ -417,9 +417,9 @@ fn cdk_assembly_preserves_mixed_sibling_outcomes_and_error_priority() {
     let parsed = parse_cloud_assembly(manifest, &files);
     let outcomes = parsed.as_ref().ok();
 
-    assert_eq!(outcomes.map(|outcomes| outcomes.len()), Some(6));
-    let invalid_id = outcomes.and_then(|outcomes| {
-        outcomes
+    assert_eq!(outcomes.map(|item_outcomes| item_outcomes.len()), Some(6));
+    let invalid_id = outcomes.and_then(|inner_outcomes| {
+        inner_outcomes
             .iter()
             .find(|outcome| matches!(outcome, Err(ArtifactError::InvalidArtifactId)))
     });
@@ -427,8 +427,8 @@ fn cdk_assembly_preserves_mixed_sibling_outcomes_and_error_priority() {
         invalid_id.map(|outcome| outcome.as_ref().err()),
         Some(Some(&ArtifactError::InvalidArtifactId))
     );
-    let missing_reference = outcomes.and_then(|outcomes| {
-        outcomes
+    let missing_reference = outcomes.and_then(|inner_outcomes| {
+        inner_outcomes
             .iter()
             .find(|outcome| matches!(outcome, Err(ArtifactError::MissingTemplateReference)))
     });
@@ -436,8 +436,8 @@ fn cdk_assembly_preserves_mixed_sibling_outcomes_and_error_priority() {
         missing_reference.map(|outcome| outcome.as_ref().err()),
         Some(Some(&ArtifactError::MissingTemplateReference))
     );
-    let invalid_path = outcomes.and_then(|outcomes| {
-        outcomes.iter().find(|outcome| {
+    let invalid_path = outcomes.and_then(|inner_outcomes| {
+        inner_outcomes.iter().find(|outcome| {
             matches!(outcome, Err(ArtifactError::InvalidTemplatePath(path)) if path == "../unsafe.json")
         })
     });
@@ -447,8 +447,8 @@ fn cdk_assembly_preserves_mixed_sibling_outcomes_and_error_priority() {
             "../unsafe.json".to_owned()
         )))
     );
-    let missing = outcomes.and_then(|outcomes| {
-        outcomes.iter().find(|outcome| {
+    let missing = outcomes.and_then(|inner_outcomes| {
+        inner_outcomes.iter().find(|outcome| {
             matches!(outcome, Err(ArtifactError::MissingTemplate(path)) if path == "missing.json")
         })
     });
@@ -458,8 +458,8 @@ fn cdk_assembly_preserves_mixed_sibling_outcomes_and_error_priority() {
             "missing.json".to_owned()
         )))
     );
-    let ambiguous = outcomes.and_then(|outcomes| {
-        outcomes.iter().find(|outcome| {
+    let ambiguous = outcomes.and_then(|inner_outcomes| {
+        inner_outcomes.iter().find(|outcome| {
             matches!(outcome, Err(ArtifactError::AmbiguousTemplate(path)) if path == "duplicate.json")
         })
     });
@@ -469,7 +469,7 @@ fn cdk_assembly_preserves_mixed_sibling_outcomes_and_error_priority() {
             "duplicate.json".to_owned()
         )))
     );
-    let good = outcomes.and_then(|outcomes| stack_outcome(outcomes, "Stack-good"));
+    let good = outcomes.and_then(|inner_outcomes| stack_outcome(inner_outcomes, "Stack-good"));
     assert_eq!(
         good.map(|outcome| {
             outcome.as_ref().map(|artifact| {

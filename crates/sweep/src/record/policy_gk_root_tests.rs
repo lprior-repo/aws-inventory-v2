@@ -109,8 +109,10 @@ fn response(case: &cases::Case, page: usize) -> TestResult<Json> {
         }
     };
     let mut body = json!({case.items:items});
-    if let (Some(name), Some(token), Some(fields)) = (case.token, token, body.as_object_mut()) {
-        fields.insert(name.to_owned(), json!(token));
+    if let (Some(name), Some(present_token), Some(fields)) =
+        (case.token, token, body.as_object_mut())
+    {
+        fields.insert(name.to_owned(), json!(present_token));
     }
     Ok(body)
 }
@@ -273,8 +275,11 @@ async fn consume(
         case.token.is_none() || page == 2,
         "empty pages must retain continuation"
     );
-    let (next_token, continuation_digest) = next.map_or((None, None), |next| {
-        (Some(next.cursor.into_bytes()), next.continuation_digest)
+    let (next_token, continuation_digest) = next.map_or((None, None), |inner_next| {
+        (
+            Some(inner_next.cursor.into_bytes()),
+            inner_next.continuation_digest,
+        )
     });
     store
         .commit_page(PageCommit {

@@ -142,7 +142,9 @@ fn failed_expansion_keeps_the_seed_and_retry_merges_coverage_without_stale_error
         let cached = "2 nodes · 1 relationship · model(1) · direct relationships only";
         assert!(counts.text().ends_with(cached));
 
-        with_gated_worker(&mut app, |app| app.explore_expand(&mut cx, branch.clone()));
+        with_gated_worker(&mut app, |item_app| {
+            item_app.explore_expand(&mut cx, branch.clone())
+        });
         app.apply_worker_event(&mut cx, failure(app.explore_ticket, "branch", "timeout"));
         assert!(counts.text().contains("Expansion failed · timeout"));
         assert!(counts.text().ends_with(cached));
@@ -158,7 +160,9 @@ fn failed_expansion_keeps_the_seed_and_retry_merges_coverage_without_stale_error
         assert!(counts.text().contains("Expansion failed · timeout"));
         assert!(!counts.text().contains("stale passive outage"));
 
-        with_gated_worker(&mut app, |app| app.explore_expand(&mut cx, branch.clone()));
+        with_gated_worker(&mut app, |item_app| {
+            item_app.explore_expand(&mut cx, branch.clone())
+        });
         app.apply_worker_event(
             &mut cx,
             WorkerEvent::ExploreAnswer {
@@ -208,7 +212,7 @@ fn failed_send_cancels_the_ticket_and_start_over_discards_late_expansion_errors(
         assert!(counts.text().contains("inventory worker is not running"));
         assert!(counts.text().ends_with("1 node · 0 relationships"));
 
-        with_gated_worker(&mut app, |app| app.explore_expand(&mut cx, root));
+        with_gated_worker(&mut app, |item_app| item_app.explore_expand(&mut cx, root));
         let ticket = app.explore_ticket;
         app.explore_reset(&mut cx);
         app.apply_worker_event(&mut cx, failure(ticket, "root", "obsolete"));
@@ -277,8 +281,8 @@ fn narrowing_closes_the_actual_panel_and_allows_reopening_without_a_reload() -> 
         app.resize_explore_panel(&mut cx, 1_440.0);
         assert!(!panel.visible());
         assert!(toggle.visible());
-        let actions = cx.capture_actions(|cx| {
-            cx.widget_action(
+        let actions = cx.capture_actions(|inner_cx| {
+            inner_cx.widget_action(
                 toggle.widget_uid(),
                 ButtonAction::Clicked(Default::default()),
             )
@@ -327,8 +331,8 @@ fn hiding_the_only_kind_explains_how_to_restore_it_in_legend() -> TestResult {
         );
         let counts = app.ui.label(&cx, ids!(graph_counts));
         let toggle = app.ui.button(&cx, ids!(legend_kind_0));
-        let actions = cx.capture_actions(|cx| {
-            cx.widget_action(
+        let actions = cx.capture_actions(|inner_cx| {
+            inner_cx.widget_action(
                 toggle.widget_uid(),
                 ButtonAction::Clicked(Default::default()),
             )
@@ -415,16 +419,16 @@ fn given_capacity_freed_after_a_cut_unfold_when_bulk_add_then_the_stack_unfolds(
         let sa: Vec<Row> = (0..299)
             .map(|index| member(&format!("a-{index:03}"), "kind-m"))
             .collect();
-        let mut nodes = vec![branch.clone()];
-        nodes.extend(sa.iter().cloned());
-        let edges = sa
+        let mut nodes_copy = vec![branch.clone()];
+        nodes_copy.extend(sa.iter().cloned());
+        let next_edges = sa
             .iter()
             .map(|member| edge("Y", &member.key, "uses"))
             .collect();
         let expand = Graph {
             tag_root: Some("Y".into()),
-            nodes,
-            edges,
+            nodes: nodes_copy,
+            edges: next_edges,
             ..Graph::default()
         };
         app.explore_pending

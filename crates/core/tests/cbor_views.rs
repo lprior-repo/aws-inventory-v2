@@ -192,8 +192,10 @@ fn nested_maps_with_multibyte_headers_preserve_lookup_iteration_and_following_va
             let entries = map
                 .iter()?
                 .map(|entry| {
-                    entry.and_then(|(key, value)| {
-                        value.to_value().map(|value| (key.to_key(), value))
+                    entry.and_then(|(key, item_value)| {
+                        item_value
+                            .to_value()
+                            .map(|item_value| (key.to_key(), item_value))
                     })
                 })
                 .collect::<Result<BTreeMap<_, _>, _>>()?;
@@ -233,7 +235,11 @@ fn map_and_list_iterators_continue_correctly_after_container_valued_entries() ->
         .root()
         .iter()?
         .map(|entry| {
-            entry.and_then(|(key, value)| value.to_value().map(|value| (key.to_key(), value)))
+            entry.and_then(|(key, item_value)| {
+                item_value
+                    .to_value()
+                    .map(|item_value| (key.to_key(), item_value))
+            })
         })
         .collect::<Result<BTreeMap<_, _>, _>>()?;
     let items = named_list(&record, "a")?

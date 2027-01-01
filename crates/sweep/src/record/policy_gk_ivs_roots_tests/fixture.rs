@@ -84,26 +84,26 @@ pub(super) fn fields() -> TestResult<smithy::Registry> {
 
 pub(super) fn json_value(value: Value, fields: &smithy::Registry) -> TestResult<Json> {
     match value {
-        Value::Text(value) => Ok(json!(value)),
-        Value::Int(value) => Ok(json!(value)),
-        Value::Bool(value) => Ok(json!(value)),
+        Value::Text(text_value) => Ok(json!(text_value)),
+        Value::Int(int_value) => Ok(json!(int_value)),
+        Value::Bool(bool_value) => Ok(json!(bool_value)),
         Value::List(values) => Ok(Json::Array(
             values
                 .into_iter()
-                .map(|value| json_value(value, fields))
+                .map(|item_value| json_value(item_value, fields))
                 .collect::<TestResult<_>>()?,
         )),
         Value::Map(values) => Ok(Json::Object(
             values
                 .into_iter()
-                .map(|(key, value)| {
+                .map(|(key, item_value)| {
                     let name = match key {
                         Key::Field(id) => {
                             fields.name(id).ok_or("unknown persisted field")?.to_owned()
                         }
                         Key::Name(name) => name,
                     };
-                    Ok((name, json_value(value, fields)?))
+                    Ok((name, json_value(item_value, fields)?))
                 })
                 .collect::<TestResult<_>>()?,
         )),

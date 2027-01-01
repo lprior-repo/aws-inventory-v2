@@ -255,13 +255,13 @@ impl DiscoveryContext {
             }
             current = node.previous.as_deref();
         };
-        let Some(frame) = frame else {
+        let Some(present_frame) = frame else {
             return Ok(None);
         };
         let record = match source {
-            ContextSource::SelectedItem => &frame.selected,
-            ContextSource::Response => &frame.response,
-            ContextSource::Request => &frame.request,
+            ContextSource::SelectedItem => &present_frame.selected,
+            ContextSource::Response => &present_frame.response,
+            ContextSource::Request => &present_frame.request,
         };
         projection::value(record, path)
     }

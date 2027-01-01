@@ -58,7 +58,7 @@ fn selected_model(service: &str, date: &str, operations: &[&str]) -> TestResult<
             || name
                 .rsplit('#')
                 .next()
-                .is_some_and(|name| operations.contains(&name))
+                .is_some_and(|item_name| operations.contains(&item_name))
     });
     let targets = shapes
         .iter()
@@ -68,8 +68,10 @@ fn selected_model(service: &str, date: &str, operations: &[&str]) -> TestResult<
     shapes
         .values_mut()
         .filter(|shape| shape.get("type").and_then(Value::as_str) == Some("service"))
-        .try_for_each(|service| -> TestResult {
-            let object = service.as_object_mut().ok_or("service is not an object")?;
+        .try_for_each(|item_service| -> TestResult {
+            let object = item_service
+                .as_object_mut()
+                .ok_or("service is not an object")?;
             object.insert("operations".to_owned(), Value::Array(targets.clone()));
             object.remove("resources");
             Ok(())
@@ -169,7 +171,7 @@ fn compile_many_with_relations(
     let mappings = kind_map::embedded(&fs::read(
         root().join("catalog/cloudcontrol-universal.json"),
     )?)?;
-    let mappings = if let Some(relation_kinds) = relation_kinds {
+    let inner_mappings = if let Some(present_relation_kinds) = relation_kinds {
         let generated = fs::read_to_string(root().join("catalog/relations.generated.tsv"))?;
         let selected = generated
             .lines()
@@ -178,7 +180,7 @@ fn compile_many_with_relations(
                 matches!(
                     (cells.next(), cells.next(), cells.next(), cells.next()),
                     (Some("relation"), Some(source), Some(_), Some(target))
-                        if relation_kinds.contains(&(source, target))
+                        if present_relation_kinds.contains(&(source, target))
                 )
             })
             .collect::<Vec<_>>()
@@ -187,7 +189,7 @@ fn compile_many_with_relations(
     } else {
         mappings
     };
-    let bytes = runtime_catalog::augment(&base, &checked, &mappings, &endpoints)?;
+    let bytes = runtime_catalog::augment(&base, &checked, &inner_mappings, &endpoints)?;
     temporary.close()?;
     Ok(Compiled { bytes, fields })
 }

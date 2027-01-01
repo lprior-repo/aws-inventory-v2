@@ -31,16 +31,16 @@ fn timestamp_nanos(nanoseconds: i128) -> Result<OffsetDateTime, time::error::Com
 }
 
 fn point(seconds: i64, usage: Option<&str>) -> Result<QuotaUsagePoint, Box<dyn Error>> {
-    let usage = usage.map(QuotaQuantity::parse).transpose()?;
-    Ok(QuotaUsagePoint::new(timestamp(seconds)?, usage))
+    let parsed_usage = usage.map(QuotaQuantity::parse).transpose()?;
+    Ok(QuotaUsagePoint::new(timestamp(seconds)?, parsed_usage))
 }
 
 fn point_from_timestamp(
     timestamp: OffsetDateTime,
     usage: Option<&str>,
 ) -> Result<QuotaUsagePoint, Box<dyn Error>> {
-    let usage = usage.map(QuotaQuantity::parse).transpose()?;
-    Ok(QuotaUsagePoint::new(timestamp, usage))
+    let parsed_usage = usage.map(QuotaQuantity::parse).transpose()?;
+    Ok(QuotaUsagePoint::new(timestamp, parsed_usage))
 }
 
 fn observations(
@@ -100,7 +100,7 @@ fn selected_points_borrow_the_exact_matching_source_entries() -> Result<(), Box<
         actual
             .iter()
             .zip(expected)
-            .all(|(actual, expected)| std::ptr::eq(*actual, expected))
+            .all(|(item_actual, item_expected)| std::ptr::eq(*item_actual, item_expected))
     );
     assert_eq!(selected.unit().as_str(), "Count");
     Ok(())
@@ -318,7 +318,7 @@ fn consuming_iterator_preserves_timestamped_samples_across_adjacent_utc_dates()
         actual
             .iter()
             .zip(expected)
-            .all(|(actual, expected)| std::ptr::eq(*actual, expected))
+            .all(|(item_actual, item_expected)| std::ptr::eq(*item_actual, item_expected))
     );
     let consumed_samples = actual
         .iter()
@@ -453,13 +453,13 @@ proptest! {
                 .ok()?;
             Some(QuotaUsagePoint::new(timestamp, usage))
         }).collect::<Option<Vec<_>>>();
-        let Some(points) = points else {
+        let Some(present_points) = points else {
             return Err(TestCaseError::fail("bounded generated point was invalid"));
         };
-        let selected = select_quota_usage_window(&unit, &points, window)
+        let selected = select_quota_usage_window(&unit, &present_points, window)
             .map_err(|error| TestCaseError::fail(error.to_string()))?;
         let actual = observations(&selected);
-        let mut expected = points.iter()
+        let mut expected = present_points.iter()
             .filter(|point| point.timestamp() >= start_at && point.timestamp() <= end_at)
             .copied()
             .collect::<Vec<_>>();

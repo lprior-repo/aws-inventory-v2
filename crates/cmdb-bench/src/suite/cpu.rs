@@ -296,36 +296,39 @@ pub(crate) fn cases(profile: Profile) -> Vec<Case> {
 fn record_cases(profile: Profile) -> Vec<Case> {
     let (fields, payloads, shapes) = dimensions(profile);
     let mut cases = Vec::new();
-    for &fields in fields {
+    for &current_fields in fields {
         for &payload in payloads {
             for &shape in shapes {
-                if shape == Shape::Mixed && fields < 4 {
+                if shape == Shape::Mixed && current_fields < 4 {
                     continue;
                 }
                 for operation in record_operations() {
-                    if operation == RecordOperation::HashExcludeHalf && fields < 4 {
+                    if operation == RecordOperation::HashExcludeHalf && current_fields < 4 {
                         continue;
                     }
                     cases.push(Case::Record {
                         operation,
-                        fields,
+                        fields: current_fields,
                         payload,
                         shape,
                     });
                 }
             }
-            cases.push(Case::RecordBuilder { fields, payload });
+            cases.push(Case::RecordBuilder {
+                fields: current_fields,
+                payload,
+            });
             for position in [
                 Position::First,
                 Position::Middle,
                 Position::Last,
                 Position::Missing,
             ] {
-                if fields < 4 && matches!(position, Position::Middle | Position::Last) {
+                if current_fields < 4 && matches!(position, Position::Middle | Position::Last) {
                     continue;
                 }
                 cases.push(Case::Lookup {
-                    fields,
+                    fields: current_fields,
                     payload,
                     position,
                 });

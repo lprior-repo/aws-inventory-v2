@@ -155,7 +155,7 @@ fn globalresolver(service: &mut ServiceOverlay) -> Result<(), NameError> {
     .into_iter()
     .try_for_each(|(operation, items, field, source)| {
         let mut plan = match field {
-            Some(field) => arn(items, field, Some(("nextToken", "nextToken")))?,
+            Some(present_field) => arn(items, present_field, Some(("nextToken", "nextToken")))?,
             None => qualified(
                 items,
                 if operation == "ListFirewallRules" {
@@ -167,8 +167,8 @@ fn globalresolver(service: &mut ServiceOverlay) -> Result<(), NameError> {
                 Some(("nextToken", "nextToken")),
             )?,
         };
-        if let Some((input, source)) = source {
-            parent(&mut plan, input, source, "id")?;
+        if let Some((input, present_source)) = source {
+            parent(&mut plan, input, present_source, "id")?;
         }
         plan.queryable.push(path("id")?);
         plan.scope = Some(Scope::Account);

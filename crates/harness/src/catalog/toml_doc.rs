@@ -26,7 +26,7 @@ fn to_toml(value: &Value, path: &str) -> Result<toml::Value, HarnessError> {
                 "null array element at {path} has no TOML encoding"
             )));
         }
-        Value::Bool(value) => toml::Value::Boolean(*value),
+        Value::Bool(bool_value) => toml::Value::Boolean(*bool_value),
         Value::Number(number) => number_to_toml(number, path)?,
         Value::String(text) => toml::Value::String(text.clone()),
         Value::Array(items) => toml::Value::Array(
@@ -53,10 +53,10 @@ fn number_to_toml(number: &serde_json::Number, path: &str) -> Result<toml::Value
         return Ok(toml::Value::Integer(value));
     }
     if let Some(value) = number.as_u64() {
-        let value = i64::try_from(value).map_err(|_| {
+        let converted_value = i64::try_from(value).map_err(|_| {
             HarnessError::invalid(format!("integer at {path} exceeds TOML's i64 range"))
         })?;
-        return Ok(toml::Value::Integer(value));
+        return Ok(toml::Value::Integer(converted_value));
     }
     number
         .as_f64()

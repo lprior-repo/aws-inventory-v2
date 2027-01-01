@@ -211,11 +211,11 @@ fn exported_tree_manifest_selects_only_listed_sources() -> TestResult {
         .current_dir(tree.path())
         .output()?;
     assert!(git.status.success());
-    let git = Command::new("git")
+    let next_git = Command::new("git")
         .args(["add", "outer.txt"])
         .current_dir(tree.path())
         .output()?;
-    assert!(git.status.success());
+    assert!(next_git.status.success());
     let manifest = format!(
         "{}  README.md\n{}  catalog/aws-api.catalog\n",
         sha256_hex(&fs::read(root.join("README.md"))?),
@@ -421,9 +421,9 @@ fn executable_modes_survive_packaging_and_manifest_guided_repack() -> TestResult
 
     let extracted = fixture.path().join("extracted");
     fs::create_dir(&extracted)?;
-    let mut archive = ZipArchive::new(File::open(&destination)?)?;
-    for index in 0..archive.len() {
-        let mut entry = archive.by_index(index)?;
+    let mut resolved_archive = ZipArchive::new(File::open(&destination)?)?;
+    for index in 0..resolved_archive.len() {
+        let mut entry = resolved_archive.by_index(index)?;
         let full_name = entry.name()?.into_owned();
         let name = full_name
             .strip_prefix(PREFIX)

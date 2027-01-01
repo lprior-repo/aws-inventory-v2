@@ -55,9 +55,9 @@ fn wider_member_range_precedes_narrower_target_range() -> Result<(), Box<dyn std
         .pointer_mut("/shapes/n#Input/members/Limit/traits/smithy.api#range/max")
         .ok_or("missing member range maximum")?;
     *member_max = serde_json::json!(1000);
-    let model = serde_json::to_string(&model)?;
+    let resolved_model = serde_json::to_string(&model)?;
     for (page_size, expected) in [(Some(500), 500), (None, 1000)] {
-        let root = fixture(&model, "")?;
+        let root = fixture(&resolved_model, "")?;
         let mut plan = inferred()?;
         plan.page_size = page_size;
         let checked = checked(&root, vec![("ListThings", plan)])?;
@@ -103,7 +103,7 @@ fn given_explicit_fixed_page_limit_when_model_infers_default_then_only_explicit_
         overlay::FixedValue::Integer(5),
     );
     let reviewed = checked(&root, vec![("ListThings", plan)])?;
-    let plan = reviewed
+    let next_plan = reviewed
         .services()
         .first()
         .ok_or("service")?
@@ -111,9 +111,9 @@ fn given_explicit_fixed_page_limit_when_model_infers_default_then_only_explicit_
         .first()
         .ok_or("callable")?
         .plan();
-    assert_eq!(plan.page_size, None);
+    assert_eq!(next_plan.page_size, None);
     assert_eq!(
-        plan.fixed.get(&overlay::MemberPath::new("Limit")?),
+        next_plan.fixed.get(&overlay::MemberPath::new("Limit")?),
         Some(&overlay::FixedValue::Integer(5))
     );
     Ok(())
@@ -132,7 +132,7 @@ fn given_modeled_string_page_limit_when_explicit_then_decimal_text_constraints_a
             checked(&root, vec![("ListThings", plan)]).map_err(|error| *error),
         ) {
             (1 | 10, Ok(when)) => {
-                let plan = when
+                let next_plan = when
                     .services()
                     .first()
                     .ok_or("service")?
@@ -140,7 +140,7 @@ fn given_modeled_string_page_limit_when_explicit_then_decimal_text_constraints_a
                     .first()
                     .ok_or("callable")?
                     .plan();
-                assert_eq!(plan.page_size, Some(value));
+                assert_eq!(next_plan.page_size, Some(value));
             }
             (0 | 100_001 | i64::MAX, Err(CheckError::Policy(error))) => {
                 assert_eq!(error.value, "page_size: outside 1..=100000")

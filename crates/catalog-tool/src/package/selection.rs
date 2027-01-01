@@ -80,28 +80,31 @@ fn tracked_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBuf
         .arg(root)
         .args(["rev-parse", "--show-toplevel"])
         .output();
-    let top = match top {
-        Ok(top) => top,
+    let inner_top = match top {
+        Ok(resolved_top) => resolved_top,
         Err(error) if error.kind() == io::ErrorKind::NotFound && has_git_metadata(root) => {
             return Err(io::Error::other("Git is required to package this checkout"));
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error),
     };
-    if !top.status.success() {
+    if !inner_top.status.success() {
         if has_git_metadata(root) {
             return Err(io::Error::other(format!(
                 "could not resolve Git checkout for package root: {}",
-                String::from_utf8_lossy(&top.stderr).trim()
+                String::from_utf8_lossy(&inner_top.stderr).trim()
             )));
         }
         return Ok(None);
     }
-    let stdout = top.stdout.strip_suffix(b"\n").unwrap_or(&top.stdout);
-    let top = git_path(stdout)?;
-    let top = fs::canonicalize(top)?;
+    let stdout = inner_top
+        .stdout
+        .strip_suffix(b"\n")
+        .unwrap_or(&inner_top.stdout);
+    let resolved_top = git_path(stdout)?;
+    let resolved_top_2 = fs::canonicalize(resolved_top)?;
     let root_prefix = root
-        .strip_prefix(&top)
+        .strip_prefix(&resolved_top_2)
         .map_err(|_| io::Error::other("package root is outside its Git checkout"))?;
     let output = Command::new("git")
         .arg("-C")
@@ -121,8 +124,8 @@ fn tracked_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBuf
         .split(|byte| *byte == 0)
         .filter(|part| !part.is_empty())
     {
-        let source = git_path(source)?;
-        let Ok(relative) = source.strip_prefix(root_prefix) else {
+        let resolved_source = git_path(source)?;
+        let Ok(relative) = resolved_source.strip_prefix(root_prefix) else {
             continue;
         };
         add_checkout_file(
@@ -182,13 +185,13 @@ fn has_git_metadata(root: &Path) -> bool {
         let Some(git_dir) = pointer.trim().strip_prefix("gitdir:").map(str::trim) else {
             return false;
         };
-        let git_dir = Path::new(git_dir);
-        let git_dir = if git_dir.is_absolute() {
-            git_dir.to_path_buf()
+        let inner_git_dir = Path::new(git_dir);
+        let inner_git_dir_2 = if inner_git_dir.is_absolute() {
+            inner_git_dir.to_path_buf()
         } else {
-            ancestor.join(git_dir)
+            ancestor.join(inner_git_dir)
         };
-        git_dir.join("HEAD").is_file()
+        inner_git_dir_2.join("HEAD").is_file()
     })
 }
 

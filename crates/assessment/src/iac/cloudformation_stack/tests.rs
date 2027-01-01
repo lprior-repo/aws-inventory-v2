@@ -137,11 +137,11 @@ proptest! {
         let region = Region::parse("us-east-1")
             .map_err(|error| TestCaseError::fail(error.to_string()))?;
         let (summaries, expected) = mixed_page(&rows);
-        let Value::Array(mut rows) = summaries else {
+        let Value::Array(mut array_rows) = summaries else {
             return Err(TestCaseError::fail("fixture did not produce stack summaries"));
         };
         let accepted = parse_stack_list_response(
-            &json!({"StackSummaries": rows, "NextToken": token}),
+            &json!({"StackSummaries": array_rows, "NextToken": token}),
             region.clone(),
         ).map_err(|error| TestCaseError::fail(error.to_string()))?;
         prop_assert_eq!(accepted.next_token(), Some(token.as_str()));
@@ -158,15 +158,15 @@ proptest! {
         } else {
             (json!({"StackId": "arn:aws:cloudformation:us-east-1:111122223333:stack/app/*", "StackName": "app", "StackStatus": "DELETE_COMPLETE"}), StackParseError::MalformedStackId)
         };
-        rows.push(bad);
+        array_rows.push(bad);
         let rejected = parse_stack_list_response(
-            &json!({"StackSummaries": rows, "NextToken": "rejected"}),
+            &json!({"StackSummaries": array_rows, "NextToken": "rejected"}),
             region.clone(),
         );
         prop_assert_eq!(rejected, Err(error));
-        prop_assert!(rows.pop().is_some());
-        let recovered = parse_stack_list_response(&json!({"StackSummaries": rows}), region)
-            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        prop_assert!(array_rows.pop().is_some());
+        let recovered = parse_stack_list_response(&json!({"StackSummaries": array_rows}), region)
+            .map_err(|item_error| TestCaseError::fail(item_error.to_string()))?;
         prop_assert_eq!(recovered.next_token(), None);
         prop_assert_eq!(recovered.records(), accepted.records());
     }

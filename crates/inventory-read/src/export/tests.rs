@@ -878,22 +878,28 @@ async fn exact_export_byte_budget_accepts_exact_sequence_boundary() -> TestResul
     assert_eq!((writer.bytes, writer.rows), (0, 0));
     assert_eq!(writer.sha256(), empty_hash);
     drop(writer);
-    let options = ExportOptions {
+    let inner_options = ExportOptions {
         max_bytes: exact_limit,
         ..options
     };
-    let mut writer = Writer::create(&mut paths, options).await?;
-    writer.item(&exact, true, &cancel).await?;
-    assert_eq!((writer.bytes, writer.rows), (exact_limit, 1));
-    let exact_hash = writer.sha256();
+    let mut resolved_writer = Writer::create(&mut paths, inner_options).await?;
+    resolved_writer.item(&exact, true, &cancel).await?;
+    assert_eq!(
+        (resolved_writer.bytes, resolved_writer.rows),
+        (exact_limit, 1)
+    );
+    let exact_hash = resolved_writer.sha256();
     assert!(matches!(
-        writer.item(&false, false, &cancel).await,
+        resolved_writer.item(&false, false, &cancel).await,
         Err(ReadError::ExportBudget("byte"))
     ));
-    assert_eq!((writer.bytes, writer.rows), (exact_limit, 1));
-    assert_eq!(writer.sha256(), exact_hash);
-    writer.synchronize().await?;
-    drop(writer);
+    assert_eq!(
+        (resolved_writer.bytes, resolved_writer.rows),
+        (exact_limit, 1)
+    );
+    assert_eq!(resolved_writer.sha256(), exact_hash);
+    resolved_writer.synchronize().await?;
+    drop(resolved_writer);
     let output = paths.output.clone();
     paths.publish(lock).await?;
     let actual = tokio::fs::read(output).await?;

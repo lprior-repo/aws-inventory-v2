@@ -389,21 +389,21 @@ async fn scoped_config_cache_stays_bounded_under_unique_caller_inputs() -> TestR
             "a scoped body limit was lost",
         )?;
     }
-    let configs = context.shared.scoped_configs.lock().map_err(|_| "lock")?;
+    let configs_guard = context.shared.scoped_configs.lock().map_err(|_| "lock")?;
     ensure_eq(
-        configs.regions.len(),
+        configs_guard.regions.len(),
         super::MAX_SCOPED_REGIONS,
         "the region cache exceeded its bound",
     )?;
     ensure(
-        configs
+        configs_guard
             .regions
             .values()
             .all(|limits| limits.len() <= super::MAX_BODY_LIMITS_PER_REGION),
         "a region exceeded its body-limit bound",
     )?;
     ensure_eq(
-        configs
+        configs_guard
             .regions
             .get("region-0")
             .map_or(0, |limits| limits.len()),

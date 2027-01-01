@@ -260,7 +260,7 @@ async fn collect(
     while !state.complete {
         check_cancel(cancel)?;
         let mut native = match snapshot.take() {
-            Some(snapshot) => snapshot,
+            Some(present_snapshot) => present_snapshot,
             None => cancel_read(cancel, reader.native.snapshot()).await?,
         };
         if cursor::contract(native.contract()) != state.contract {
@@ -295,8 +295,8 @@ async fn collect(
         }
         after_page();
     }
-    if let Some(snapshot) = snapshot {
-        cancel_read(cancel, snapshot.finish()).await?;
+    if let Some(present_snapshot) = snapshot {
+        cancel_read(cancel, present_snapshot.finish()).await?;
     }
     state.writer.synchronize().await?;
     check_cancel(cancel)?;
@@ -347,9 +347,9 @@ async fn write_rows(
 ) -> Result<(), ReadError> {
     if options.projection == ExportProjection::Headers {
         stream::iter(rows.into_iter().map(Ok))
-            .try_fold(writer, |writer, row| async move {
-                writer.item(&row, true, cancel).await?;
-                Ok::<_, ReadError>(writer)
+            .try_fold(writer, |item_writer, row| async move {
+                item_writer.item(&row, true, cancel).await?;
+                Ok::<_, ReadError>(item_writer)
             })
             .await?;
         return Ok(());

@@ -88,7 +88,7 @@ async fn read_settings(connection: &mut PgConnection) -> SuiteResult<BTreeMap<St
             return Err(format!("benchmark requires {setting}=on").into());
         }
     }
-    let (ssl, version, cipher, bits): (bool, Option<String>, Option<String>, Option<i32>) =
+    let (ssl, next_version, cipher, bits): (bool, Option<String>, Option<String>, Option<i32>) =
         sqlx::query_as(
             "SELECT ssl,version,cipher,bits FROM pg_catalog.pg_stat_ssl WHERE pid=pg_backend_pid()",
         )
@@ -98,7 +98,7 @@ async fn read_settings(connection: &mut PgConnection) -> SuiteResult<BTreeMap<St
         ("admin_ssl".into(), if ssl { "on" } else { "off" }.into()),
         (
             "admin_ssl_version".into(),
-            version.unwrap_or_else(|| "none".into()),
+            next_version.unwrap_or_else(|| "none".into()),
         ),
         (
             "admin_ssl_cipher".into(),
@@ -106,7 +106,7 @@ async fn read_settings(connection: &mut PgConnection) -> SuiteResult<BTreeMap<St
         ),
         (
             "admin_ssl_bits".into(),
-            bits.map_or_else(|| "none".into(), |bits| bits.to_string()),
+            bits.map_or_else(|| "none".into(), |item_bits| item_bits.to_string()),
         ),
     ]);
     Ok(settings)
@@ -164,17 +164,17 @@ fn ledger_names(scratch: &Path, pid: u32, started: u64) -> SuiteResult<Ledger> {
                 issue = Some("database ledger event limit exceeded; cleanup was truncated".into());
                 break;
             }
-            let Some(line) = line.strip_suffix('\n') else {
+            let Some(present_line) = line.strip_suffix('\n') else {
                 issue = Some("database ledger ended with an incomplete record".into());
                 break;
             };
-            let Some((state, name)) = line.split_once('\t') else {
+            let Some((state, name)) = present_line.split_once('\t') else {
                 issue = Some(
                     "database ledger contains an unconfirmed legacy entry; refusing cleanup".into(),
                 );
                 break;
             };
-            let state = match state {
+            let inner_state = match state {
                 "pending" => Ownership::Pending,
                 "owned" => Ownership::Owned,
                 _ => {
@@ -187,7 +187,7 @@ fn ledger_names(scratch: &Path, pid: u32, started: u64) -> SuiteResult<Ledger> {
                     Some("refusing cleanup of a database outside this worker's ownership".into());
                 break;
             }
-            if state == Ownership::Owned && states.get(name) != Some(&Ownership::Pending) {
+            if inner_state == Ownership::Owned && states.get(name) != Some(&Ownership::Pending) {
                 issue =
                     Some("database ledger confirmed a name without a pending registration".into());
                 break;
@@ -196,21 +196,21 @@ fn ledger_names(scratch: &Path, pid: u32, started: u64) -> SuiteResult<Ledger> {
                 issue = Some("worker database count exceeded sample limit".into());
                 break;
             }
-            states.insert(name.to_owned(), state);
+            states.insert(name.to_owned(), inner_state);
         }
     }
-    let mut ledger = Ledger {
+    let mut next_ledger = Ledger {
         issue,
         ..Ledger::default()
     };
     for (name, state) in states {
         if state == Ownership::Owned {
-            ledger.owned.insert(name);
+            next_ledger.owned.insert(name);
         } else {
-            ledger.pending.insert(name);
+            next_ledger.pending.insert(name);
         }
     }
-    Ok(ledger)
+    Ok(next_ledger)
 }
 
 async fn settle_registered(connection: &mut PgConnection, ledger: &Ledger) -> SuiteResult {
@@ -223,19 +223,19 @@ async fn settle_registered(connection: &mut PgConnection, ledger: &Ledger) -> Su
             pending_error = Some(error);
         }
     }
-    if let Some(owned_error) = owned_error.as_ref()
-        && let Some(pending_error) = pending_error.as_ref()
+    if let Some(present_owned_error) = owned_error.as_ref()
+        && let Some(present_pending_error) = pending_error.as_ref()
     {
         return Err(format!(
-            "confirmed database cleanup failed: {owned_error}; pending database settlement also failed: {pending_error}"
+            "confirmed database cleanup failed: {present_owned_error}; pending database settlement also failed: {present_pending_error}"
         )
         .into());
     }
-    if let Some(owned_error) = owned_error {
-        return Err(owned_error);
+    if let Some(present_owned_error) = owned_error {
+        return Err(present_owned_error);
     }
-    if let Some(pending_error) = pending_error {
-        return Err(pending_error);
+    if let Some(present_pending_error) = pending_error {
+        return Err(present_pending_error);
     }
     if ledger.pending.is_empty() {
         return Ok(());
@@ -311,7 +311,7 @@ fn owns(name: &str, pid: u32, started: u64) -> bool {
     u32::from_str_radix(process, 16).ok() == Some(pid)
         && u32::from_str_radix(time, 16)
             .ok()
-            .is_some_and(|time| u64::from(time) >= started)
+            .is_some_and(|item_time| u64::from(item_time) >= started)
 }
 
 #[cfg(test)]

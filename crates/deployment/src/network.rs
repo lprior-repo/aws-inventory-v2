@@ -43,10 +43,10 @@ pub(super) fn internet_gateway(
     };
     let mut deployment = Deployment::Deployed;
     for attachment in attachments.iter()? {
-        let ValueRef::Map(attachment) = attachment? else {
+        let ValueRef::Map(map_attachment) = attachment? else {
             return Ok(Deployment::Unclassified);
         };
-        let Some(vpc) = text(attachment, &["VpcId"], catalog)? else {
+        let Some(vpc) = text(map_attachment, &["VpcId"], catalog)? else {
             return Ok(Deployment::Unclassified);
         };
         match in_vpc(vpc, scope) {
@@ -74,10 +74,10 @@ pub(super) fn route_table(
         return Ok(Deployment::Unclassified);
     };
     for association in associations.iter()? {
-        let ValueRef::Map(association) = association? else {
+        let ValueRef::Map(map_association) = association? else {
             return Ok(Deployment::Unclassified);
         };
-        match flag(association, "Main", catalog)? {
+        match flag(map_association, "Main", catalog)? {
             Some(true) => return Ok(Deployment::Excluded),
             Some(false) => {}
             None => return Ok(Deployment::Unclassified),

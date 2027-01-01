@@ -41,11 +41,11 @@ fn compile(skip: bool) -> TestResult<fixture::Compiled> {
             .operations()
             .iter()
             .map(|(name, plan)| {
-                let mut plan = plan.clone();
+                let mut plan_copy = plan.clone();
                 if name.as_str() == "ListAnalyzers" {
                     let child = OperationName::new("GetAnalyzer")?;
-                    plan.skip.push(child.clone());
-                    plan.skip_evidence.insert(
+                    plan_copy.skip.push(child.clone());
+                    plan_copy.skip_evidence.insert(
                         child,
                         SkipEvidence::new(
                             service,
@@ -58,7 +58,7 @@ fn compile(skip: bool) -> TestResult<fixture::Compiled> {
                         )?,
                     );
                 }
-                Ok((name.as_str(), plan))
+                Ok((name.as_str(), plan_copy))
             })
             .collect::<TestResult<Vec<_>>>()?;
         Ok(ServiceOverlay::new(service, entries)?)
@@ -172,16 +172,16 @@ fn compile_pair(child: &str, operations: &[&str]) -> TestResult<fixture::Compile
                 .operations()
                 .iter()
                 .map(|(name, plan)| {
-                    let mut plan = plan.clone();
+                    let mut plan_copy = plan.clone();
                     if name.as_str() == "ListAnalyzers" {
-                        let child = OperationName::new(child)?;
-                        plan.skip.push(child.clone());
-                        plan.skip_evidence.insert(
-                            child.clone(),
+                        let resolved_child = OperationName::new(child)?;
+                        plan_copy.skip.push(resolved_child.clone());
+                        plan_copy.skip_evidence.insert(
+                            resolved_child.clone(),
                             SkipEvidence::new(
                                 service,
                                 "ListAnalyzers",
-                                child.as_str(),
+                                resolved_child.as_str(),
                                 &"a".repeat(64),
                                 "seeded comparison",
                                 1,
@@ -189,7 +189,7 @@ fn compile_pair(child: &str, operations: &[&str]) -> TestResult<fixture::Compile
                             )?,
                         );
                     }
-                    Ok((name.as_str(), plan))
+                    Ok((name.as_str(), plan_copy))
                 })
                 .collect::<TestResult<Vec<_>>>()?;
             Ok(ServiceOverlay::new(service, entries)?)

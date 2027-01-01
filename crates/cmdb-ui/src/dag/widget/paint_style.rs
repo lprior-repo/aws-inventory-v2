@@ -17,11 +17,11 @@ pub(crate) fn rgb(hex: u32) -> [f32; 3] {
 }
 
 pub(crate) fn mix_rgb(from: u32, to: u32, t: f32) -> [f32; 3] {
-    let (a, b, t) = (rgb(from), rgb(to), t.clamp(0.0, 1.0));
+    let (a, b, inner_t) = (rgb(from), rgb(to), t.clamp(0.0, 1.0));
     [
-        a[0] + (b[0] - a[0]) * t,
-        a[1] + (b[1] - a[1]) * t,
-        a[2] + (b[2] - a[2]) * t,
+        a[0] + (b[0] - a[0]) * inner_t,
+        a[1] + (b[1] - a[1]) * inner_t,
+        a[2] + (b[2] - a[2]) * inner_t,
     ]
 }
 

@@ -40,8 +40,9 @@ impl Registry {
         if text.is_empty() {
             return Ok(Self::default());
         }
-        let text = text.strip_suffix('\n').ok_or(Error::MissingFinalNewline)?;
-        text.split('\n')
+        let resolved_text = text.strip_suffix('\n').ok_or(Error::MissingFinalNewline)?;
+        resolved_text
+            .split('\n')
             .try_fold(Self::default(), |mut registry, name| {
                 registry.push_name(name.to_owned())?;
                 Ok(registry)

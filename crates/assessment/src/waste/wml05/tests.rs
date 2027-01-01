@@ -1415,7 +1415,7 @@ mod consumer {
             return Err(std::io::Error::other("no recommendation produced").into());
         };
         let amount_text = priced_amount_text(&recommendation);
-        let input = savings_input(
+        let next_input = savings_input(
             &view,
             &assessment,
             &recommendation,
@@ -1425,7 +1425,7 @@ mod consumer {
         )?
         .ok_or("no priced savings row produced")?;
         let safe = safe_report_with_consent(&view, cost_consent)?;
-        Ok(encode_savings_csv(&view, &safe, &[input])?)
+        Ok(encode_savings_csv(&view, &safe, &[next_input])?)
     }
 
     #[test]

@@ -237,7 +237,7 @@ pub(crate) async fn native_page(
     let next = page
         .next
         .as_ref()
-        .map(|key| Cursor::new(query, &contract, nonce, key))
+        .map(|item_key| Cursor::new(query, &contract, nonce, item_key))
         .transpose()?;
     Ok(HeaderPage {
         rows: page.rows.into_iter().map(ResourceHeader::from).collect(),

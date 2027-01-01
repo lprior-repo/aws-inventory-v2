@@ -605,11 +605,11 @@ impl App {
         };
         let previous = self.selected_row(cx).filter(|old| old.key != row.key);
         if self.explore_select_row(cx, row) {
-            if let Some(previous) = previous {
+            if let Some(present_previous) = previous {
                 if self.map_history.len() == HISTORY_CAP {
                     self.map_history.pop_front();
                 }
-                self.map_history.push_back(previous);
+                self.map_history.push_back(present_previous);
             }
             self.explore.visit(id);
         }
@@ -641,13 +641,13 @@ impl App {
 
     pub(super) fn explore_open(&mut self, cx: &mut Cx, id: &str) {
         match canvas::open_action(id) {
-            NodeAction::Expand(id) => {
-                if let Some(row) = self.explore_rows.get(&id).cloned() {
+            NodeAction::Expand(expand_id) => {
+                if let Some(row) = self.explore_rows.get(&expand_id).cloned() {
                     self.explore_expand(cx, row);
                 }
             }
-            NodeAction::Unfold(id) => self.explore_unfold(cx, &id),
-            NodeAction::Select(id) => self.explore_select(cx, &id),
+            NodeAction::Unfold(unfold_id) => self.explore_unfold(cx, &unfold_id),
+            NodeAction::Select(select_id) => self.explore_select(cx, &select_id),
         }
     }
 
@@ -777,14 +777,14 @@ impl App {
             Purpose::Expand => Some(&pending.root),
             Purpose::Page(stack) => Some(stack),
         };
-        if let Some(target) = target {
-            if !self.explore.contains(target) {
+        if let Some(present_target) = target {
+            if !self.explore.contains(present_target) {
                 return;
             }
             if self
                 .expansion_error
                 .as_ref()
-                .is_some_and(|error| &error.target == target)
+                .is_some_and(|error| &error.target == present_target)
             {
                 self.expansion_error = None;
             }
@@ -834,8 +834,8 @@ impl App {
         let target = match pending.purpose {
             Purpose::Seed => {
                 self.explore_failed = Some(pending.row);
-                if let Some(graph) = graph {
-                    self.apply_scoped_graph(cx, graph, Some(message));
+                if let Some(present_graph) = graph {
+                    self.apply_scoped_graph(cx, present_graph, Some(message));
                 } else if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
                     table.graph_request_failed(cx, message);
                 }
@@ -1113,7 +1113,7 @@ impl App {
         }
         let selected = self.selected_row(cx).map(|row| row.key);
         let pinned = match (marks, selected.as_deref()) {
-            (Some(marks), Some(key)) => marks.pinned.contains(key),
+            (Some(present_marks), Some(key)) => present_marks.pinned.contains(key),
             _ => false,
         };
         self.ui
@@ -1161,7 +1161,7 @@ impl App {
         }
         let selected = self.selected_row(cx).map(|row| row.key);
         let expanded = match (marks, selected.as_deref()) {
-            (Some(marks), Some(key)) => marks.expanded.contains(key),
+            (Some(present_marks), Some(key)) => present_marks.expanded.contains(key),
             _ => false,
         };
         let rows: Vec<NeighbourRow> = selected
@@ -1215,30 +1215,36 @@ impl App {
         for (index, row_id) in NEIGHBOUR_ROW_IDS.iter().enumerate() {
             let row = rows.get(index);
             self.ui.widget(cx, row_id).set_visible(cx, row.is_some());
-            let Some(row) = row else {
+            let Some(present_row) = row else {
                 continue;
             };
-            let partial = if row.partial { "+" } else { "" };
+            let partial = if present_row.partial { "+" } else { "" };
             self.ui
                 .label(
                     cx,
                     NEIGHBOUR_RELATION_IDS.get(index).copied().unwrap_or(&[]),
                 )
-                .set_text(cx, &format!("{} {}", row.arrow(), row.relation));
+                .set_text(
+                    cx,
+                    &format!("{} {}", present_row.arrow(), present_row.relation),
+                );
             self.ui
                 .label(cx, NEIGHBOUR_KIND_IDS.get(index).copied().unwrap_or(&[]))
-                .set_text(cx, &panel::kind_label(&row.kind));
+                .set_text(cx, &panel::kind_label(&present_row.kind));
             self.ui
                 .label(cx, NEIGHBOUR_COUNT_IDS.get(index).copied().unwrap_or(&[]))
-                .set_text(cx, &format!("{} of {}{partial}", row.shown, row.total));
+                .set_text(
+                    cx,
+                    &format!("{} of {}{partial}", present_row.shown, present_row.total),
+                );
             let add = NEIGHBOUR_ADD_IDS.get(index).copied().unwrap_or(&[]);
-            let refused = row
+            let refused = present_row
                 .stack
                 .as_deref()
                 .is_some_and(|stack| self.explore.page_refused(stack));
             let (text, enabled) = if refused {
                 ("Limit", false)
-            } else if row.stack.is_some() {
+            } else if present_row.stack.is_some() {
                 ("Add", true)
             } else {
                 ("Shown", false)
@@ -1368,15 +1374,15 @@ impl App {
                     LEGEND_RELATION_ROW_IDS.get(index).copied().unwrap_or(&[]),
                 )
                 .set_visible(cx, row.is_some());
-            let Some(row) = row else {
+            let Some(present_row) = row else {
                 continue;
             };
             let mut label = self.ui.label(
                 cx,
                 LEGEND_RELATION_NAME_IDS.get(index).copied().unwrap_or(&[]),
             );
-            label.set_text(cx, &row.name);
-            if row.hidden {
+            label.set_text(cx, &present_row.name);
+            if present_row.hidden {
                 script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.text_faint } });
             } else {
                 script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.text_secondary } });
@@ -1386,10 +1392,10 @@ impl App {
                     cx,
                     LEGEND_RELATION_COUNT_IDS.get(index).copied().unwrap_or(&[]),
                 )
-                .set_text(cx, &row.count.to_string());
+                .set_text(cx, &present_row.count.to_string());
             self.ui
                 .button(cx, LEGEND_RELATION_IDS.get(index).copied().unwrap_or(&[]))
-                .set_text(cx, if row.hidden { "Show" } else { "Hide" });
+                .set_text(cx, if present_row.hidden { "Show" } else { "Hide" });
         }
         rows.len().saturating_sub(LEGEND_ROWS)
     }

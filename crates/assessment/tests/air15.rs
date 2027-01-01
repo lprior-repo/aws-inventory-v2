@@ -785,22 +785,22 @@ fn oversized_field_is_rejected_without_stale_partial_output() -> Result<(), Box<
         &Branding::new(true, Some(&overlong), None, None),
     );
     assert_eq!(document, Err(StandaloneHtmlError::FieldTooLong));
-    let document = render_standalone_html(
+    let next_document = render_standalone_html(
         &fixture.view,
         &presentation,
         &actions,
         &controls,
         &Branding::new(true, Some("valid"), None, None),
     )?;
-    check!(document.contains("</html>"));
-    let document = render_standalone_html(
+    check!(next_document.contains("</html>"));
+    let next_document = render_standalone_html(
         &fixture.view,
         &presentation,
         &actions,
         &controls,
         &branding_opted_in(),
     )?;
-    check!(document.contains("</html>"));
+    check!(next_document.contains("</html>"));
     Ok(())
 }
 

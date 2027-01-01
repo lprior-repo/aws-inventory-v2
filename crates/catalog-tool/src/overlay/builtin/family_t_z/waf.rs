@@ -228,14 +228,14 @@ fn overlay_for(waf: ClassicWaf) -> Result<ServiceOverlay, NameError> {
             operations.push((name, Policy::Missing(fields).compile()));
         }
     }
-    for &(operation, output, key, list_operation, queryable) in GET {
+    for &(operation, output, current_key, list_operation, queryable) in GET {
         operations.push((
             operation,
-            get(scope, output, key, list_operation, queryable)?,
+            get(scope, output, current_key, list_operation, queryable)?,
         ));
     }
-    for &(operation, output, key) in LIST {
-        operations.push((operation, list(scope, output, key)?));
+    for &(operation, output, current_key) in LIST {
+        operations.push((operation, list(scope, output, current_key)?));
     }
     super::super::service(key, operations)
 }

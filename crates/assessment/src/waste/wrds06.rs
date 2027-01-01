@@ -736,7 +736,7 @@ mod tests {
             ),
             Classification::NotAssessed(NotAssessedReason::InvalidRate)
         );
-        let r = ClassRates {
+        let next_r = ClassRates {
             current_rate_per_hour: Some(-1_200_000),
             ..rates()
         };
@@ -744,7 +744,7 @@ mod tests {
             classify(
                 CheckId::PreviousGenerationDelta,
                 deployed(false, GenerationClass::Previous),
-                r,
+                next_r,
                 THRESHOLD
             ),
             Classification::NotAssessed(NotAssessedReason::InvalidRate)
@@ -767,7 +767,7 @@ mod tests {
             classify(CheckId::ExtendedSupportPremium, e, r, THRESHOLD),
             Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
         );
-        let r = ClassRates {
+        let next_r = ClassRates {
             previous_rate_per_hour: Some(i128::MAX),
             current_rate_per_hour: Some(0),
             ..rates()
@@ -776,7 +776,7 @@ mod tests {
             classify(
                 CheckId::PreviousGenerationDelta,
                 deployed(false, GenerationClass::Previous),
-                r,
+                next_r,
                 THRESHOLD
             ),
             Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)

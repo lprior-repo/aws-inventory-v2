@@ -138,13 +138,13 @@ async fn verify_plans_and_order(
                 .query_async(connection)
                 .await?;
             assert_eq!(response::edges(&rows, 2)?, expected.map(Clone::clone));
-            let query = cypher::layer(&frontier, &[], 1, direction)?;
-            let rows: Value = redis::cmd(cypher::READ_COMMAND)
+            let resolved_query = cypher::layer(&frontier, &[], 1, direction)?;
+            let next_rows: Value = redis::cmd(cypher::READ_COMMAND)
                 .arg(GRAPH)
-                .arg(query)
+                .arg(resolved_query)
                 .query_async(connection)
                 .await?;
-            assert_eq!(response::edges(&rows, 1)?.len(), 1);
+            assert_eq!(response::edges(&next_rows, 1)?.len(), 1);
         }
     }
     Ok(())

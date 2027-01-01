@@ -128,8 +128,8 @@ async fn retiring_members_keeps_a_child_with_a_live_member() -> TestResult {
             page.children.push(live);
             store.commit_page(page).await?;
             for (index, expected_parent) in ["a", "b"].into_iter().enumerate() {
-                let index = i64::try_from(index).expect("fixture index fits i64");
-                let lease = pages::claim(store, sweep, at + 2 + index).await?;
+                let converted_index = i64::try_from(index).expect("fixture index fits i64");
+                let lease = pages::claim(store, sweep, at + 2 + converted_index).await?;
                 assert_eq!(
                     lease.scope().parent().map(|key| key.id.as_str()),
                     Some(expected_parent)
@@ -140,7 +140,7 @@ async fn retiring_members_keeps_a_child_with_a_live_member() -> TestResult {
                     Vec::new()
                 };
                 store
-                    .commit_page(pages::terminal_page(lease, rows, at + 3 + index))
+                    .commit_page(pages::terminal_page(lease, rows, at + 3 + converted_index))
                     .await?;
             }
             let children: Vec<String> = sqlx::query_scalar(
@@ -348,10 +348,15 @@ async fn repeated(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     store
         .commit_page(pages::page(lease, vec![observation], 7, 2))
         .await?;
-    let lease = pages::claim(store, "repeated", 3).await?;
-    let observation = pages::observation("same", [], Exclusions::none())?;
+    let resolved_lease = pages::claim(store, "repeated", 3).await?;
+    let resolved_observation = pages::observation("same", [], Exclusions::none())?;
     let result = store
-        .commit_page(pages::page(lease, vec![observation], 7, 4))
+        .commit_page(pages::page(
+            resolved_lease,
+            vec![resolved_observation],
+            7,
+            4,
+        ))
         .await?;
     assert!(result.repeated_token);
     assert_eq!(result.next_generation, None);
@@ -392,9 +397,9 @@ async fn stale(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
         .fetch_one(pool)
         .await?;
     assert_eq!(count, 0);
-    let observation = pages::observation("current", [], Exclusions::none())?;
+    let resolved_observation = pages::observation("current", [], Exclusions::none())?;
     let result = store
-        .commit_page(pages::page(current, vec![observation], 2, 10_003))
+        .commit_page(pages::page(current, vec![resolved_observation], 2, 10_003))
         .await?;
     assert_eq!(result.stats.resources_inserted, 1);
     Ok(())

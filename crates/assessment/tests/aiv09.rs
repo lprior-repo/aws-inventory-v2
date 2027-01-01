@@ -189,7 +189,11 @@ fn replication_configuration_is_not_projected_as_a_store() -> TestResult {
         &["data-topology-source", "data-topology-target"]
     );
     assert!(link.typed_edge().is_none());
-    assert!(view.links().iter().all(|link| link.typed_edge().is_none()));
+    assert!(
+        view.links()
+            .iter()
+            .all(|item_link| item_link.typed_edge().is_none())
+    );
     assert_eq!(view.topology(store_key)?, DataTopology::Unknown);
     Ok(())
 }
@@ -328,17 +332,17 @@ fn unverified_or_unresolved_links_never_become_successful_relationships() -> Tes
         target(target_endpoint)?,
         &["unresolved-access"],
     )?;
-    let graph = CanonicalGraph::from_snapshot(&input(
+    let next_graph = CanonicalGraph::from_snapshot(&input(
         SnapshotCoverage::Complete,
         &nodes,
         std::slice::from_ref(&unresolved),
     ))?;
-    let catalog = load_catalog()?;
-    let view = DataView::from_graph(&graph, &catalog)?;
-    assert_eq!(view.access_links().count(), 1);
-    assert_eq!(view.resolved_accesses().count(), 0);
-    assert_eq!(view.topology(source_key)?, DataTopology::Unknown);
-    assert_eq!(view.topology(target_key)?, DataTopology::Unknown);
+    let resolved_catalog = load_catalog()?;
+    let resolved_view = DataView::from_graph(&next_graph, &resolved_catalog)?;
+    assert_eq!(resolved_view.access_links().count(), 1);
+    assert_eq!(resolved_view.resolved_accesses().count(), 0);
+    assert_eq!(resolved_view.topology(source_key)?, DataTopology::Unknown);
+    assert_eq!(resolved_view.topology(target_key)?, DataTopology::Unknown);
     Ok(())
 }
 
@@ -358,10 +362,10 @@ fn only_complete_empty_relationships_prove_isolation_and_foreign_identity_is_not
     assert_eq!(view.topology(local_key)?, DataTopology::Isolated);
 
     let partial = CanonicalGraph::from_snapshot(&input(SnapshotCoverage::Partial, &nodes, &[]))?;
-    let view = DataView::from_graph(&partial, &load_catalog()?)?;
-    assert_eq!(view.coverage(), SnapshotCoverage::Partial);
-    assert!(!view.relationships_complete());
-    assert_eq!(view.topology(foreign_key)?, DataTopology::Unknown);
+    let resolved_view = DataView::from_graph(&partial, &load_catalog()?)?;
+    assert_eq!(resolved_view.coverage(), SnapshotCoverage::Partial);
+    assert!(!resolved_view.relationships_complete());
+    assert_eq!(resolved_view.topology(foreign_key)?, DataTopology::Unknown);
     Ok(())
 }
 
@@ -395,11 +399,14 @@ fn equal_ids_in_other_account_and_region_do_not_connect_local_stores() -> TestRe
     let catalog = load_catalog()?;
     let view = DataView::from_graph(&graph, &catalog)?;
 
-    let [foreign_source_key, _, local_key] = nodes.as_slice() else {
+    let [next_foreign_source_key, _, local_key] = nodes.as_slice() else {
         return Err("foreign and local store keys were not constructed".into());
     };
     assert_eq!(view.topology(local_key)?, DataTopology::Isolated);
-    assert_eq!(view.topology(foreign_source_key)?, DataTopology::Unknown);
+    assert_eq!(
+        view.topology(next_foreign_source_key)?,
+        DataTopology::Unknown
+    );
     assert_eq!(view.resolved_replications().count(), 0);
     Ok(())
 }

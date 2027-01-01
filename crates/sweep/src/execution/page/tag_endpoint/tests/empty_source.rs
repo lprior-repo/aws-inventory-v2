@@ -33,10 +33,10 @@ fn given_required_child_sources_when_missing_or_empty_then_only_those_requests_a
         .ok_or("tag child missing")?;
     let field = compiled.fields.id("arn").ok_or("ARN field missing")?;
     for value in [None, Some(""), Some(" "), Some("invalid-arn")] {
-        let fields = value.map(|value| (Key::Field(field), Value::Text(value.into())));
+        let fields = value.map(|text_value| (Key::Field(field), Value::Text(text_value.into())));
         let row = Record::encode(&Value::Map(fields.into_iter().collect()))?;
         let (work, skipped) = source_work(parent, plan, &row)?;
-        let present = value.is_some_and(|value| !value.is_empty());
+        let present = value.is_some_and(|inner_value| !inner_value.is_empty());
         assert_eq!(work.is_some(), present);
         assert_eq!(skipped, u64::from(!present));
     }

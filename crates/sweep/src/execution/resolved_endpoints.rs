@@ -53,7 +53,7 @@ impl ResolvedEndpoints {
             )?,
             _ => super::routing::resolve(plan, region)?,
         };
-        let endpoint = Arc::new(endpoint);
+        let inner_endpoint = Arc::new(endpoint);
         if self
             .slots
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
@@ -64,10 +64,10 @@ impl ResolvedEndpoints {
             return Ok(self
                 .entries
                 .get(&key)
-                .map_or(endpoint, |entry| Arc::clone(entry.value())));
+                .map_or(inner_endpoint, |entry| Arc::clone(entry.value())));
         }
-        let winner = self.entries.get_or_insert(key, Arc::clone(&endpoint));
-        if !Arc::ptr_eq(winner.value(), &endpoint) {
+        let winner = self.entries.get_or_insert(key, Arc::clone(&inner_endpoint));
+        if !Arc::ptr_eq(winner.value(), &inner_endpoint) {
             self.slots.fetch_sub(1, Ordering::Relaxed);
         }
         Ok(Arc::clone(winner.value()))

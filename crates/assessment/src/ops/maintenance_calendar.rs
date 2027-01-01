@@ -447,11 +447,11 @@ fn count_lifecycle_entries(
         LifecycleSignal::Lambda(_) | LifecycleSignal::Rds(_) => {
             counts.record(CalendarDestination::Dated)
         }
-        LifecycleSignal::Eks(signal) => support_dates(signal.milestone)
+        LifecycleSignal::Eks(eks_signal) => support_dates(eks_signal.milestone)
             .into_iter()
             .try_for_each(|(_, date)| counts.record(date_destination(date))),
-        LifecycleSignal::UndatedRetirement(signal) => {
-            let record = signal.record;
+        LifecycleSignal::UndatedRetirement(undated_retirement_signal) => {
+            let record = undated_retirement_signal.record;
             record_retirement_key_bytes(
                 retirement_key_bytes,
                 record.notice_id,
@@ -519,13 +519,13 @@ fn checked_health_key_bytes(total: usize, change: &ScheduledChange) -> Option<us
         .into_iter()
         .flatten()
         .try_fold(metadata, |bytes, resource| {
-            let fields = [
+            let next_fields = [
                 resource.account.as_str(),
                 resource.region.as_str(),
                 resource.kind.as_str(),
                 resource.id.as_str(),
             ];
-            checked_key_bytes(bytes, MAX_HEALTH_KEY_BYTES, fields.map(Some))
+            checked_key_bytes(bytes, MAX_HEALTH_KEY_BYTES, next_fields.map(Some))
         })
 }
 
@@ -620,10 +620,18 @@ fn kind_order_key(kind: &CalendarSignalKind) -> (u8, u8, u8, HealthEventDelivery
             },
             *delivery,
         ),
-        CalendarSignalKind::LambdaLifecycle(kind) => (1, milestone_order(*kind), 0, none),
-        CalendarSignalKind::RdsLifecycle(kind) => (2, milestone_order(*kind), 0, none),
-        CalendarSignalKind::EksLifecycle(kind) => (3, milestone_order(*kind), 0, none),
-        CalendarSignalKind::UnknownLifecycle(kind) => (4, milestone_order(*kind), 0, none),
+        CalendarSignalKind::LambdaLifecycle(lambda_lifecycle_kind) => {
+            (1, milestone_order(*lambda_lifecycle_kind), 0, none)
+        }
+        CalendarSignalKind::RdsLifecycle(rds_lifecycle_kind) => {
+            (2, milestone_order(*rds_lifecycle_kind), 0, none)
+        }
+        CalendarSignalKind::EksLifecycle(eks_lifecycle_kind) => {
+            (3, milestone_order(*eks_lifecycle_kind), 0, none)
+        }
+        CalendarSignalKind::UnknownLifecycle(unknown_lifecycle_kind) => {
+            (4, milestone_order(*unknown_lifecycle_kind), 0, none)
+        }
         CalendarSignalKind::CertificateExpiry => (5, 0, 0, none),
         CalendarSignalKind::Retirement => (6, 0, 0, none),
     }
@@ -675,12 +683,16 @@ fn compare_targets(left: &CalendarTarget<'_>, right: &CalendarTarget<'_>) -> Ord
         ) => left_arn.cmp(right_arn).then_with(|| {
             compare_health_targets(left_region, left_resources, right_region, right_resources)
         }),
-        (CalendarTarget::LambdaRuntime(left), CalendarTarget::LambdaRuntime(right)) => {
-            left.as_str().cmp(right.as_str())
-        }
-        (CalendarTarget::EksVersion(left), CalendarTarget::EksVersion(right)) => {
-            left.minor().cmp(&right.minor())
-        }
+        (
+            CalendarTarget::LambdaRuntime(lambda_runtime_left),
+            CalendarTarget::LambdaRuntime(lambda_runtime_right),
+        ) => lambda_runtime_left
+            .as_str()
+            .cmp(lambda_runtime_right.as_str()),
+        (
+            CalendarTarget::EksVersion(eks_version_left),
+            CalendarTarget::EksVersion(eks_version_right),
+        ) => eks_version_left.minor().cmp(&eks_version_right.minor()),
         (
             CalendarTarget::RdsEngine {
                 engine: left_engine,
@@ -691,7 +703,10 @@ fn compare_targets(left: &CalendarTarget<'_>, right: &CalendarTarget<'_>) -> Ord
                 version: right_version,
             },
         ) => compare_rds_targets(left_engine, left_version, right_engine, right_version),
-        (CalendarTarget::Certificate(left), CalendarTarget::Certificate(right)) => left.cmp(right),
+        (
+            CalendarTarget::Certificate(certificate_left),
+            CalendarTarget::Certificate(certificate_right),
+        ) => certificate_left.cmp(certificate_right),
         (
             CalendarTarget::Retirement {
                 service: left_service,
@@ -730,9 +745,10 @@ fn compare_targets(left: &CalendarTarget<'_>, right: &CalendarTarget<'_>) -> Ord
             right_version,
             *right_resource,
         ),
-        (CalendarTarget::UnknownLifecycle(left), CalendarTarget::UnknownLifecycle(right)) => {
-            left.cmp(right)
-        }
+        (
+            CalendarTarget::UnknownLifecycle(unknown_lifecycle_left),
+            CalendarTarget::UnknownLifecycle(unknown_lifecycle_right),
+        ) => unknown_lifecycle_left.cmp(unknown_lifecycle_right),
         _ => target_order(left).cmp(&target_order(right)),
     }
 }
@@ -804,24 +820,32 @@ fn add_lifecycle<'a>(
             },
             rows,
         ),
-        LifecycleSignal::Eks(signal) => add_eks_lifecycle(signal, rows),
-        LifecycleSignal::UndatedRetirement(signal) => add_undated_retirement(signal, rows),
+        LifecycleSignal::Eks(eks_signal) => add_eks_lifecycle(eks_signal, rows),
+        LifecycleSignal::UndatedRetirement(undated_retirement_signal) => {
+            add_undated_retirement(undated_retirement_signal, rows)
+        }
         LifecycleSignal::Unknown {
             source_id,
             kind,
             date,
             target,
         } => {
-            let kind = CalendarSignalKind::UnknownLifecycle(*kind);
-            let target = CalendarTarget::UnknownLifecycle(*target);
+            let unknown_lifecycle_kind = CalendarSignalKind::UnknownLifecycle(*kind);
+            let unknown_lifecycle_target = CalendarTarget::UnknownLifecycle(*target);
             let Some(cause) = unknown_source_rejection(source_id) else {
-                return add_milestone(source_id, kind, *date, target, rows);
+                return add_milestone(
+                    source_id,
+                    unknown_lifecycle_kind,
+                    *date,
+                    unknown_lifecycle_target,
+                    rows,
+                );
             };
             rows.push_rejected(RejectedSignal {
-                kind,
+                kind: unknown_lifecycle_kind,
                 source_id,
                 cause,
-                target,
+                target: unknown_lifecycle_target,
             })
         }
     }

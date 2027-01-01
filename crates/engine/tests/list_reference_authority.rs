@@ -44,9 +44,9 @@ mod support {
         let Some(Value::Bytes(bytes)) = services.first_mut() else {
             return Err("service missing".into());
         };
-        let record = Record::from_bytes(bytes.clone())?;
+        let record_copy = Record::from_bytes(bytes.clone())?;
         let Value::Map(mut service) =
-            inventory_core::record::ValueRef::Map(record.root()).to_value()?
+            inventory_core::record::ValueRef::Map(record_copy.root()).to_value()?
         else {
             return Err("service is not a map".into());
         };
@@ -112,9 +112,9 @@ mod support {
                 (12, Value::Int(mode)),
             ])?]),
         );
-        let mut root = Value::Map(root);
-        seal_catalog(&mut root)?;
-        Ok(Record::encode(&root)?.into_bytes())
+        let mut map_root = Value::Map(root);
+        seal_catalog(&mut map_root)?;
+        Ok(Record::encode(&map_root)?.into_bytes())
     }
 
     pub(super) fn scalar_term_catalog(component: bool) -> TestResult<Vec<u8>> {
@@ -175,11 +175,11 @@ use std::collections::BTreeMap;
 use support::*;
 
 fn record(fields: impl IntoIterator<Item = (u32, Value)>) -> TestResult<Record> {
-    let fields = fields
+    let inner_fields = fields
         .into_iter()
         .map(|(id, value)| Ok((Key::Field(FieldId::new(id)?), value)))
         .collect::<Result<BTreeMap<_, _>, inventory_core::record::RecordError>>()?;
-    Ok(Record::encode(&Value::Map(fields))?)
+    Ok(Record::encode(&Value::Map(inner_fields))?)
 }
 
 fn source_observation(value: Value) -> TestResult<Observation> {

@@ -60,8 +60,8 @@ impl Drop for OwnedChild {
             }
             match rustix::process::kill_process_group(self.pid, Signal::KILL) {
                 Ok(()) | Err(rustix::io::Errno::SRCH) => {}
-                Err(error) => {
-                    eprintln!("signal-test process group cleanup failed: {error}");
+                Err(failed_error) => {
+                    eprintln!("signal-test process group cleanup failed: {failed_error}");
                     return;
                 }
             }
@@ -325,8 +325,8 @@ async fn sample_signal(signal: Signal) -> TestResult {
     let child = OwnedChild::spawn(command)?;
     let state = root.path().join("work/run-0-ours/state");
     wait_for_marker(&child, &state, &root.path().join("stderr"))?;
-    let state = std::fs::read_to_string(state)?;
-    let mut fields = state.lines();
+    let resolved_state = std::fs::read_to_string(state)?;
+    let mut fields = resolved_state.lines();
     let leader = fields.next().ok_or("missing sample PID")?.parse::<i32>()?;
     let descendant = fields
         .next()

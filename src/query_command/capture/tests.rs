@@ -40,13 +40,13 @@ fn row(
     root: &PlannedRoot,
     outcome: ScopeOutcome,
 ) -> TestResult<StoredScopeOutcome> {
-    let account = AccountId::parse(account)?;
-    let region = Region::parse(region)?;
-    let key = planned_key(&account, &region, root).ok_or("key")?;
+    let parsed_account = AccountId::parse(account)?;
+    let parsed_region = Region::parse(region)?;
+    let key = planned_key(&parsed_account, &parsed_region, root).ok_or("key")?;
     Ok(StoredScopeOutcome {
         scope_key: key.into_boxed_slice(),
-        account,
-        region,
+        account: parsed_account,
+        region: parsed_region,
         service: root.service.clone(),
         operation: root.operation.clone(),
         has_parent: false,
@@ -184,22 +184,22 @@ fn coverage_folds_each_pair_over_every_planned_key() -> TestResult {
             ),
         ]
     );
-    let planned = [branched.clone()];
+    let planned_copy = [branched.clone()];
     let unbranched = [row(A, "us-east-1", &first, complete)?];
     assert_eq!(
-        coverages(&captured_coverage(&unbranched, &planned, &kind)),
+        coverages(&captured_coverage(&unbranched, &planned_copy, &kind)),
         [(A.to_owned(), "us-east-1".to_owned(), MISSING)]
     );
     let with_branch = [row(A, "us-east-1", &branched, complete)?];
     assert_eq!(
-        coverages(&captured_coverage(&with_branch, &planned, &kind)),
+        coverages(&captured_coverage(&with_branch, &planned_copy, &kind)),
         [(
             A.to_owned(),
             "us-east-1".to_owned(),
             CapturedCoverage::Complete
         )]
     );
-    assert!(captured_coverage(&[], &planned, &kind).is_empty());
+    assert!(captured_coverage(&[], &planned_copy, &kind).is_empty());
     Ok(())
 }
 

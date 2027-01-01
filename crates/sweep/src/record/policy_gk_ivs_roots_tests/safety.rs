@@ -16,20 +16,20 @@ fn structure(model: &Json, name: &str, expected: &[(&str, &str)]) -> TestResult 
         .and_then(Json::as_object)
         .ok_or("structure members absent")?
         .iter()
-        .map(|(name, member)| {
+        .map(|(item_name, member)| {
             let target = member
                 .get("target")
                 .and_then(Json::as_str)
                 .ok_or("member target absent")?;
-            Ok((name.clone(), target.to_owned()))
+            Ok((item_name.clone(), target.to_owned()))
         })
         .collect::<TestResult<BTreeMap<_, _>>>()?;
-    let expected = expected
+    let inner_expected = expected
         .iter()
-        .map(|(name, target)| (name.to_string(), format!("com.amazonaws.ivs#{target}")))
+        .map(|(item_name, target)| (item_name.to_string(), format!("com.amazonaws.ivs#{target}")))
         .collect::<BTreeMap<_, _>>();
     assert_eq!(
-        actual, expected,
+        actual, inner_expected,
         "unreviewed descendants appeared in {name}"
     );
     Ok(())

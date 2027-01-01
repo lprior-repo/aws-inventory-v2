@@ -541,14 +541,14 @@ fn stale_date_and_missing_rate_after_success_are_unknown() -> Result<(), Box<dyn
     assert_eq!(support_unknown.cost.conclusion(), CostConclusion::Unknown);
     assert_eq!(support_unknown.cost.amount(), None);
     assert_eq!(support_unknown.cost.billable_millis(), None);
-    let lifecycle = support_unknown
+    let next_lifecycle = support_unknown
         .lifecycle
         .ok_or("lifecycle result was absent")?;
     assert!(matches!(
-        lifecycle.exposure,
+        next_lifecycle.exposure,
         EksExposure::Unknown(EksExposureUnknownReason::IncompleteSupportCalendar)
     ));
-    assert_eq!(lifecycle.dates.extended_support_end, None);
+    assert_eq!(next_lifecycle.dates.extended_support_end, None);
 
     let recovered = assess_via_ops_boundary(
         &index,

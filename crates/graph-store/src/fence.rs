@@ -85,7 +85,7 @@ impl Session {
             .arg(server_timeout_ms(deadline, Instant::now())?)
             .query_async(&mut self.connection)
             .await;
-        let response = match response {
+        let inner_response = match response {
             Err(error)
                 if matches!(query, cypher::RESOURCE_INDEX | cypher::TAG_INDEX)
                     && index_already_exists(&error) =>
@@ -95,7 +95,7 @@ impl Session {
             Err(error) if is_query_timeout(&error) => return Err(GraphError::Timeout),
             result => result?,
         };
-        response
+        inner_response
             .map(|(value,)| value)
             .ok_or(GraphError::OwnershipLost)
     }

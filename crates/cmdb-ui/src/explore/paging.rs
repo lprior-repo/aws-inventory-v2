@@ -94,19 +94,19 @@ impl ExploreGraph {
             consumed = consumed.saturating_add(1);
             added.push(node.id.clone());
         }
-        if let Some(stack) = self.stacks.get_mut(stack_id) {
-            stack.members.extend(added.iter().cloned());
-            stack.loaded = stack.loaded.saturating_add(consumed);
+        if let Some(present_stack) = self.stacks.get_mut(stack_id) {
+            present_stack.members.extend(added.iter().cloned());
+            present_stack.loaded = present_stack.loaded.saturating_add(consumed);
             if exhausted
                 && !page.totals_partial
                 && let Some(group_total) = page.totals.iter().find(|t| {
-                    t.relation == stack.relation
-                        && t.outgoing == stack.outgoing
-                        && t.kind == stack.kind
+                    t.relation == present_stack.relation
+                        && t.outgoing == present_stack.outgoing
+                        && t.kind == present_stack.kind
                 })
             {
-                stack.total = Some(group_total.total);
-                stack.partial = false;
+                present_stack.total = Some(group_total.total);
+                present_stack.partial = false;
             }
         }
         for edge in &page.edges {
@@ -135,12 +135,12 @@ mod tests {
             nodes.push(node(&id, "Svc"));
         }
         let mut hood = neighbourhood("root", nodes, edges);
-        if let Some(total) = total {
+        if let Some(present_total) = total {
             hood.totals = vec![GroupTotal {
                 relation: "uses".to_owned(),
                 outgoing: true,
                 kind: "Svc".to_owned(),
-                total,
+                total: present_total,
             }];
         }
         hood

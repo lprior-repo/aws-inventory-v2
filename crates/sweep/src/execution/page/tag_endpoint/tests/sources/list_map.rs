@@ -166,8 +166,8 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
                 OperationId::parse(operation)?,
                 None,
             )?;
-            if let Some(branch) = branch {
-                scope = scope.with_branch(branch.discriminator.clone())?;
+            if let Some(present_branch) = branch {
+                scope = scope.with_branch(present_branch.discriminator.clone())?;
             }
             store
                 .seed_planned(&[WorkSpec::new(
@@ -275,7 +275,7 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
                     ("environment".into(), "production".into())
                 ]
             );
-            for (suffix, body, expected, committed_at) in [
+            for (suffix, current_body, expected, committed_at) in [
                 (
                     "absent",
                     json!({}),
@@ -325,8 +325,9 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
                     OperationId::parse(operation)?,
                     None,
                 )?;
-                if let Some(branch) = branch {
-                    attempt_root = attempt_root.with_branch(branch.discriminator.clone())?;
+                if let Some(present_branch) = branch {
+                    attempt_root =
+                        attempt_root.with_branch(present_branch.discriminator.clone())?;
                 }
                 store
                     .seed_planned(&[WorkSpec::new(
@@ -361,17 +362,17 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
                     .await?;
                 store.close().await;
                 store = crate::test_store::open(&database).await?;
-                let lease = claim(&store, &attempt, committed_at - 1).await?;
-                let parts = prepare_page(
+                let resolved_lease = claim(&store, &attempt, committed_at - 1).await?;
+                let next_parts = prepare_page(
                     &catalog,
                     &key.account,
                     10,
-                    &lease,
+                    &resolved_lease,
                     tag_plan,
-                    decode_cursor(lease.token())?,
-                    decode(&compiled.fields, &body, source.map)?,
+                    decode_cursor(resolved_lease.token())?,
+                    decode(&compiled.fields, &current_body, source.map)?,
                 )?;
-                commit(&store, lease, parts, committed_at).await?;
+                commit(&store, resolved_lease, next_parts, committed_at).await?;
                 store.close().await;
                 store = crate::test_store::open(&database).await?;
                 assert_eq!(tags(&store, &key).await?, expected);

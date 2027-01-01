@@ -75,11 +75,11 @@ async fn run_clean_writer_mode(
     let result = run_writer_mode(native, &database, oracle, direct_page_commits).await;
     let cleanup = database.finish().await;
     match (result, cleanup) {
-        (Ok(result), Ok(())) => Ok(result),
+        (Ok(resolved_result), Ok(())) => Ok(resolved_result),
         (Err(error), Ok(())) => Err(error),
         (Ok(_), Err(error)) => Err(error.into()),
-        (Err(error), Err(cleanup)) => Err(format!(
-            "writer mode failed: {error}; test database cleanup failed: {cleanup}"
+        (Err(error), Err(failed_cleanup)) => Err(format!(
+            "writer mode failed: {error}; test database cleanup failed: {failed_cleanup}"
         )
         .into()),
     }
@@ -238,8 +238,8 @@ fn collector(
     if direct_page_commits {
         command.arg("--direct-page-commits");
     }
-    if let Some(service) = service {
-        command.arg("--service").arg(service);
+    if let Some(present_service) = service {
+        command.arg("--service").arg(present_service);
     }
     Ok(command)
 }
@@ -297,8 +297,8 @@ async fn store_evidence(pool: &PgPool) -> TestResult {
     let Some(directory) = std::env::var_os("INVENTORY_SEED_ARTIFACT_DIR") else {
         return Ok(());
     };
-    let directory = PathBuf::from(directory);
-    std::fs::create_dir_all(&directory)?;
+    let converted_directory = PathBuf::from(directory);
+    std::fs::create_dir_all(&converted_directory)?;
     let resources: Vec<(String, String, String, String)> = sqlx::query_as(
         "SELECT account,region,kind,id FROM inventory.resources ORDER BY account,region,kind,id",
     )
@@ -310,11 +310,11 @@ async fn store_evidence(pool: &PgPool) -> TestResult {
         )
         .fetch_all(pool)
         .await?;
-    let resources = resources
+    let inner_resources = resources
         .into_iter()
         .map(|(account, region, kind, id)| text_list([account, region, kind, id]))
         .collect();
-    let edges = edges
+    let inner_edges = edges
         .into_iter()
         .map(|(fa, fr, fk, fi, ta, tr, tk, ti, relation, source)| {
             Value::List(vec![
@@ -327,10 +327,13 @@ async fn store_evidence(pool: &PgPool) -> TestResult {
         .collect();
     let record = Record::encode(&Value::Map(BTreeMap::from([
         (Key::Name(String::from("format")), Value::Int(1)),
-        (Key::Name(String::from("resources")), Value::List(resources)),
-        (Key::Name(String::from("edges")), Value::List(edges)),
+        (
+            Key::Name(String::from("resources")),
+            Value::List(inner_resources),
+        ),
+        (Key::Name(String::from("edges")), Value::List(inner_edges)),
     ])))?;
-    std::fs::write(directory.join("store.record"), record.as_bytes())?;
+    std::fs::write(converted_directory.join("store.record"), record.as_bytes())?;
     Ok(())
 }
 
@@ -342,10 +345,13 @@ fn oracle_evidence(oracles: &[ScenarioSeedOracle]) -> TestResult {
     let Some(directory) = std::env::var_os("INVENTORY_SEED_ARTIFACT_DIR") else {
         return Ok(());
     };
-    let directory = PathBuf::from(directory);
-    std::fs::create_dir_all(&directory)?;
+    let converted_directory = PathBuf::from(directory);
+    std::fs::create_dir_all(&converted_directory)?;
     let record = oracle_record(oracles)?;
-    std::fs::write(directory.join("seed-oracle.record"), record.as_bytes())?;
+    std::fs::write(
+        converted_directory.join("seed-oracle.record"),
+        record.as_bytes(),
+    )?;
     Ok(())
 }
 

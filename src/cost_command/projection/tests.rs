@@ -361,13 +361,13 @@ fn only_cost_rounding_sets_the_cost_rounded_flag() -> Result<(), Reason> {
     assert_eq!(row.usage_amount.as_deref(), Some("0.0000009537"));
     assert!(!row.cost_rounded);
 
-    let row = project(&[
+    let next_row = project(&[
         (Slot::Amount, Field::Double(-2.5e-10)),
         (Slot::UsageAmount, Field::Double(123.25)),
     ])?;
-    assert_eq!(row.amount.as_deref(), Some("-0.0000000002"));
-    assert_eq!(row.usage_amount.as_deref(), Some("123.25"));
-    assert!(row.cost_rounded);
+    assert_eq!(next_row.amount.as_deref(), Some("-0.0000000002"));
+    assert_eq!(next_row.usage_amount.as_deref(), Some("123.25"));
+    assert!(next_row.cost_rounded);
     Ok(())
 }
 
@@ -442,8 +442,8 @@ fn values_must_carry_the_unit_their_column_declares() -> Result<(), Reason> {
             ),
         ])
     };
-    let read = |row: Row| {
-        project_row(&row, &projection, "2026-01", 1, "p").map_err(|refusal| refusal.reason)
+    let read = |next_row: Row| {
+        project_row(&next_row, &projection, "2026-01", 1, "p").map_err(|refusal| refusal.reason)
     };
     let owned = read(row(Field::TimestampMicros(JAN * 1000 + 7)))?;
     assert_eq!(owned.period_start.as_deref(), Some("2026-01-01T00:00:00Z"));

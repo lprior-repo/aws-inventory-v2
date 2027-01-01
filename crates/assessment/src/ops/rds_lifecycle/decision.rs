@@ -253,11 +253,15 @@ pub(crate) fn admit_milestone<K, D, E>(
         Ok(key) => key,
         Err(error) => return Err(MilestoneDecisionError::Key(error)),
     };
-    let Some(kind) = kind else {
+    let Some(present_kind) = kind else {
         return Err(MilestoneDecisionError::UnsupportedMilestoneKind);
     };
     match date {
-        Ok(date) => Ok(MilestoneDecision { key, kind, date }),
+        Ok(resolved_date) => Ok(MilestoneDecision {
+            key,
+            kind: present_kind,
+            date: resolved_date,
+        }),
         Err(error) => Err(MilestoneDecisionError::InvalidDate(error)),
     }
 }

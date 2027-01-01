@@ -117,7 +117,7 @@ fn selected_id(result: &q06::AsOfQueryResult) -> Option<&str> {
     match &result.outcome {
         q03::QueryOutcome::Complete { rows, .. } => {
             rows.first()?.0.first().and_then(|value| match value {
-                q03::Scalar::Text(value) => Some(value.as_ref()),
+                q03::Scalar::Text(text_value) => Some(text_value.as_ref()),
                 _ => None,
             })
         }

@@ -273,9 +273,9 @@ async fn given_local_sweep_failure_when_driven_then_counts_and_resweep_do_not_ru
 #[test]
 fn given_two_failing_stages_when_recorded_then_first_stage_is_reported() -> TestResult {
     let recorded = first_failure(None, Stage::Baseline, 0);
-    let recorded = first_failure(recorded, Stage::Baseline, 2);
-    let recorded = first_failure(recorded, Stage::Sweep, 5);
-    let error = reject_recorded_failure(recorded)
+    let inner_recorded = first_failure(recorded, Stage::Baseline, 2);
+    let inner_recorded_2 = first_failure(inner_recorded, Stage::Sweep, 5);
+    let error = reject_recorded_failure(inner_recorded_2)
         .err()
         .ok_or("recorded failure passed")?;
     assert_eq!(error.to_string(), "collector baseline failed=2; expected 0");

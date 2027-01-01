@@ -358,7 +358,7 @@ fn multibyte_identity_limits_are_bytes_and_precede_period_errors() {
         Ok((id.as_str(), Some(id.as_str()))),
     );
     id.push('x');
-    for (field, raw) in [
+    for (field, current_raw) in [
         (
             CurField::PayerAccount,
             RawCurLine {
@@ -376,7 +376,7 @@ fn multibyte_identity_limits_are_bytes_and_precede_period_errors() {
         ),
     ] {
         assert_eq!(
-            parse_cur_line(&raw),
+            parse_cur_line(&current_raw),
             Err(CurParseError::FieldTooLong(field))
         );
     }
@@ -818,12 +818,12 @@ fn parsed_cur_rows_feed_exact_money_aggregation_and_ordered_errors() -> Result<(
                 .map(|sum| sum.map(|money| (money.scaled_units(), money.currency().code()))),
             Ok(Some((5_000_000_000, code)))
         );
-        let left = parse_cur_line(&left)?;
-        let right = parse_cur_line(&right)?;
-        assert_cur_identity(left);
-        assert_cur_identity(right);
-        assert_eq!(left.amount().scaled_units(), 1_000_000_000);
-        assert_eq!(right.amount().scaled_units(), 2_000_000_000);
+        let parsed_left = parse_cur_line(&left)?;
+        let parsed_right = parse_cur_line(&right)?;
+        assert_cur_identity(parsed_left);
+        assert_cur_identity(parsed_right);
+        assert_eq!(parsed_left.amount().scaled_units(), 1_000_000_000);
+        assert_eq!(parsed_right.amount().scaled_units(), 2_000_000_000);
         let observed = |money: Money| (money.scaled_units(), money.currency().code());
         assert_eq!(
             accepted.map(|total| total.map(observed)),
@@ -832,10 +832,10 @@ fn parsed_cur_rows_feed_exact_money_aggregation_and_ordered_errors() -> Result<(
     }
 
     let credit_raw = cur_row(Some("-0.1"), "EUR");
-    let credit = parse_cur_line(&credit_raw)?;
-    assert_cur_identity(credit);
-    assert_eq!(credit.amount().scaled_units(), -1_000_000_000);
-    assert_eq!(credit.amount().currency(), Currency::EUR);
+    let parsed_credit = parse_cur_line(&credit_raw)?;
+    assert_cur_identity(parsed_credit);
+    assert_eq!(parsed_credit.amount().scaled_units(), -1_000_000_000);
+    assert_eq!(parsed_credit.amount().currency(), Currency::EUR);
     Ok(())
 }
 
@@ -889,7 +889,7 @@ proptest! {
         let line = parse_cur_line(&raw);
         let digits = format!("{sign}{whole}{fraction:0<10}");
         let expected = digits.parse::<i128>().map_err(|error| TestCaseError::fail(error.to_string()))?;
-        prop_assert_eq!(line.map(|line| line.amount().scaled_units()), Ok(expected));
+        prop_assert_eq!(line.map(|item_line| item_line.amount().scaled_units()), Ok(expected));
     }
 
     #[test]

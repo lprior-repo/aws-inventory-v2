@@ -73,7 +73,7 @@ pub(crate) fn resolve(
             let position = directory.names.iter().position(|name| *name == selector);
             match q08::classify_selector(selector, position.is_some()) {
                 q08::SelectorDisposition::ResolvedByName => position
-                    .and_then(|position| directory.ids.get(position))
+                    .and_then(|item_position| directory.ids.get(item_position))
                     .and_then(|id| q07::QueryId::new(*id).ok())
                     .map(target)
                     .ok_or(Reason::UnknownName),
@@ -116,19 +116,19 @@ pub(crate) fn check_request(
     if !database_configured {
         return Err(Reason::DatabaseRequired);
     }
-    let account = account
+    let inner_account = account
         .map(AccountId::parse)
         .transpose()
         .map_err(|_| Reason::InvalidFilter)?;
-    let region = region
+    let inner_region = region
         .map(Region::parse)
         .transpose()
         .map_err(|_| Reason::InvalidFilter)?;
     Ok(LibraryRequest {
         subject,
         question,
-        account,
-        region,
+        account: inner_account,
+        region: inner_region,
     })
 }
 

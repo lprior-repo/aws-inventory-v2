@@ -304,9 +304,9 @@ pub(crate) fn pdf_delivery(error: PdfError) -> DeliveryError {
 
 pub(crate) fn pdf_publication_error(error: PdfPublicationError) -> DeliveryError {
     match error {
-        PdfPublicationError::Delivery(error) => error,
-        PdfPublicationError::Bounds(error) => DeliveryError::Bounds(error),
-        PdfPublicationError::Pdf(error) => pdf_delivery(error),
+        PdfPublicationError::Delivery(delivery_error) => delivery_error,
+        PdfPublicationError::Bounds(bounds_error) => DeliveryError::Bounds(bounds_error),
+        PdfPublicationError::Pdf(pdf_error) => pdf_delivery(pdf_error),
     }
 }
 

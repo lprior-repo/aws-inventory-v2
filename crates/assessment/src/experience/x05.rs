@@ -215,8 +215,8 @@ impl Row {
             id: ResourceId::parse(&self.id).map_err(|_| PortableError::InvalidRow("id"))?,
         };
         let mut tags = crate::try_vec_exact(self.tags.len(), PortableError::AllocationFailed)?;
-        tags.extend(self.tags.iter().map(|(key, value)| ResourceTag {
-            key: key.clone(),
+        tags.extend(self.tags.iter().map(|(item_key, value)| ResourceTag {
+            key: item_key.clone(),
             value: value.clone(),
         }));
         let tag_observation = self

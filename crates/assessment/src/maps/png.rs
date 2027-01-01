@@ -373,7 +373,7 @@ fn draw_partial_coverage(raw: &mut [u8], dimensions: PngDimensions) -> Result<()
 
 fn coordinates(index: usize, layout: Option<&Layout<'_>>) -> Result<(usize, usize), PngError> {
     match layout {
-        Some(layout) => layout
+        Some(present_layout) => present_layout
             .positions()
             .get(index)
             .map(|position| (position.x(), position.y()))
@@ -722,8 +722,8 @@ fn encode_png(raw: &[u8], plan: PngPlan) -> Result<Vec<u8>, PngError> {
         .checked_add(block_count.checked_mul(5).ok_or(PngError::SizeOverflow)?)
         .and_then(|value| value.checked_add(6))
         .ok_or(PngError::SizeOverflow)?;
-    let zlib_length = u32::try_from(zlib_length).map_err(|_| PngError::SizeOverflow)?;
-    append_chunk_header(&mut output, *b"IDAT", zlib_length);
+    let converted_zlib_length = u32::try_from(zlib_length).map_err(|_| PngError::SizeOverflow)?;
+    append_chunk_header(&mut output, *b"IDAT", converted_zlib_length);
     let crc_start = output.len().checked_sub(4).ok_or(PngError::SizeOverflow)?;
     output.extend_from_slice(&[0x78, 0x01]);
     let mut remaining = raw;

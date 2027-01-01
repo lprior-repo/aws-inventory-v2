@@ -129,19 +129,24 @@ async fn rebuild_ack_persists_destination_only_for_the_current_revision() -> Tes
         store.mark_projection_rebuild_required().await?;
         store.request_graph_rebuild().await?;
         let stale = store.drain_projection(1).await?;
-        let stale = stale
+        let inner_stale = stale
             .first()
             .ok_or("missing first rebuild marker")?
             .revision;
 
         store.request_graph_rebuild().await?;
         let current = store.drain_projection(1).await?;
-        let current = current
+        let inner_current = current
             .first()
             .ok_or("missing second rebuild marker")?
             .revision;
-        assert_ne!(stale, current);
-        assert_eq!(store.ack_projection_rebuild(stale, &destination).await?, 0);
+        assert_ne!(inner_stale, inner_current);
+        assert_eq!(
+            store
+                .ack_projection_rebuild(inner_stale, &destination)
+                .await?,
+            0
+        );
         assert_eq!(
             store.read_projection_identity().await?,
             Some(original.clone())
@@ -154,18 +159,23 @@ async fn rebuild_ack_persists_destination_only_for_the_current_revision() -> Tes
         };
         assert!(
             store
-                .ack_projection_rebuild(current, &invalid)
+                .ack_projection_rebuild(inner_current, &invalid)
                 .await
                 .is_err()
         );
         assert_eq!(store.read_projection_identity().await?, Some(original));
         let pending = store.drain_projection(1).await?;
         assert_eq!(pending.len(), 1);
-        assert_eq!(pending.first().map(|entry| entry.revision), Some(current));
+        assert_eq!(
+            pending.first().map(|entry| entry.revision),
+            Some(inner_current)
+        );
         assert!(store.projection_state().await?.rebuild_required);
 
         assert_eq!(
-            store.ack_projection_rebuild(current, &destination).await?,
+            store
+                .ack_projection_rebuild(inner_current, &destination)
+                .await?,
             1
         );
         let status = store.projection_state().await?;
@@ -205,8 +215,8 @@ async fn missing_malformed_and_detectably_stale_accounting_reconcile_safely() ->
         assert_accounting(store, pool).await?;
 
         store.request_graph_rebuild().await?;
-        let marker = store.drain_projection(1).await?;
-        let revision = marker.first().ok_or("missing rebuild marker")?.revision;
+        let resolved_marker = store.drain_projection(1).await?;
+        let resolved_revision = resolved_marker.first().ok_or("missing rebuild marker")?.revision;
         sqlx::query("UPDATE inventory.metadata SET value=$1 WHERE key='projection_outbox_pending_count'")
             .bind([0xff_u8].as_slice())
             .execute(pool)
@@ -215,15 +225,15 @@ async fn missing_malformed_and_detectably_stale_accounting_reconcile_safely() ->
         assert_accounting(store, pool).await?;
         assert_eq!(
             store
-                .ack_projection(ProjectionAck::full_rebuild(revision)?)
+                .ack_projection(ProjectionAck::full_rebuild(resolved_revision)?)
                 .await?,
             1
         );
         assert_accounting(store, pool).await?;
 
         store.request_graph_rebuild().await?;
-        let marker = store.drain_projection(1).await?;
-        let revision = marker.first().ok_or("missing rebuild marker")?.revision;
+        let resolved_marker = store.drain_projection(1).await?;
+        let resolved_revision = resolved_marker.first().ok_or("missing rebuild marker")?.revision;
         sqlx::query("UPDATE inventory.metadata SET value=$1 WHERE key='projection_outbox_pending_count'")
             .bind(b"0".as_slice())
             .execute(pool)
@@ -232,7 +242,7 @@ async fn missing_malformed_and_detectably_stale_accounting_reconcile_safely() ->
         assert_accounting(store, pool).await?;
         assert_eq!(
             store
-                .ack_projection(ProjectionAck::full_rebuild(revision)?)
+                .ack_projection(ProjectionAck::full_rebuild(resolved_revision)?)
                 .await?,
             1
         );

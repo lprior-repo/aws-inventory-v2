@@ -132,10 +132,14 @@ fn claimed_partial_cursor() -> TestResult<(QueueState<'static>, Vec<u8>, Claim)>
     assert_eq!(state(&queue, SCOPE)?.history(), &[D1]);
 
     let scopes = scope_set(&[SCOPE]);
-    let mut queue = restore_queue(queue, 1, 1, &scopes)?;
-    assert_eq!(state(&queue, SCOPE)?.token(), Some(cursor.as_slice()));
-    assert_eq!(state(&queue, SCOPE)?.history(), &[D1]);
-    let next = claim(&mut queue, SCOPE, 100, 100)?.ok_or("expected partial continuation")?;
+    let mut resolved_queue = restore_queue(queue, 1, 1, &scopes)?;
+    assert_eq!(
+        state(&resolved_queue, SCOPE)?.token(),
+        Some(cursor.as_slice())
+    );
+    assert_eq!(state(&resolved_queue, SCOPE)?.history(), &[D1]);
+    let next =
+        claim(&mut resolved_queue, SCOPE, 100, 100)?.ok_or("expected partial continuation")?;
     assert_eq!(
         next,
         Claim {
@@ -143,7 +147,7 @@ fn claimed_partial_cursor() -> TestResult<(QueueState<'static>, Vec<u8>, Claim)>
             until_ms: 200
         }
     );
-    Ok((queue, cursor, next))
+    Ok((resolved_queue, cursor, next))
 }
 
 #[test]

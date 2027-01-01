@@ -93,9 +93,9 @@ pub struct Decision {
 
 fn splitmix(value: u64) -> u64 {
     let z = value.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    let z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    let z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    z ^ (z >> 31)
+    let inner_z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    let inner_z_2 = (inner_z ^ (inner_z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    inner_z_2 ^ (inner_z_2 >> 31)
 }
 
 fn scope_word(seed: u64, scope: &Scope) -> u64 {
@@ -112,10 +112,10 @@ fn scope_word(seed: u64, scope: &Scope) -> u64 {
 
         Scope::Unsigned => (seed, ["unsigned"; 3]),
     };
-    names.into_iter().fold(word, |word, name| {
+    names.into_iter().fold(word, |item_word, name| {
         name.bytes()
             .chain([0])
-            .fold(word, |w, byte| splitmix(w ^ u64::from(byte)))
+            .fold(item_word, |w, byte| splitmix(w ^ u64::from(byte)))
     })
 }
 

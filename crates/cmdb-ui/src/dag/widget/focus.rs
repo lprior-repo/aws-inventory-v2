@@ -111,8 +111,8 @@ impl DagView {
 
     pub(super) fn toggle_focus(&mut self, cx: &mut Cx, id: Option<String>) {
         match id {
-            Some(id) if self.focused_id() != Some(id.as_str()) => {
-                self.focus_id(cx, &id);
+            Some(present_id) if self.focused_id() != Some(present_id.as_str()) => {
+                self.focus_id(cx, &present_id);
             }
             _ => self.clear_focus(cx),
         }

@@ -40,13 +40,13 @@ pub fn supports(catalog: Catalog<'_>, service: &str, operation: &str) -> bool {
 }
 
 fn declared(catalog: Catalog<'_>, service: &str, operation: &str) -> Result<bool, CatalogError> {
-    let Some(service) = catalog.service(service)? else {
+    let Some(present_service) = catalog.service(service)? else {
         return Ok(false);
     };
-    if !ServiceIr::speaks(service)? {
+    if !ServiceIr::speaks(present_service)? {
         return Ok(false);
     }
-    for candidate in service.operations()? {
+    for candidate in present_service.operations()? {
         if candidate?.name()? == operation {
             return Ok(true);
         }
@@ -173,23 +173,23 @@ fn finish(
     let legacy = call.service.legacy;
     let decoded = match decode(&decoder, call.operation, status, &headers, response.body()) {
         Err(failure @ DecodeError::Malformed(_)) => {
-            let failure = failure.into_service_error(response, legacy);
-            return Err(failure.with_decode_ns(elapsed(complete)));
+            let inner_failure = failure.into_service_error(response, legacy);
+            return Err(inner_failure.with_decode_ns(elapsed(complete)));
         }
         other => other,
     };
     let version = response.http_version();
-    let (response, absent) = match call.presence {
+    let (inner_response, absent) = match call.presence {
         Some(presence) => {
-            let (response, present) = response
+            let (inner_response_2, present) = response
                 .presence(presence.protocol, &presence.names)
                 .map_err(|failure| failure.with_decode_ns(elapsed(complete)))?;
-            (response, missing(presence, &present))
+            (inner_response_2, missing(presence, &present))
         }
         None => (response, Vec::new()),
     };
     let record = decoded
-        .map_err(|failure| failure.into_service_error(response, legacy))
+        .map_err(|failure| failure.into_service_error(inner_response, legacy))
         .and_then(|fields| convert(&decoder, call.operation, fields, &absent))
         .map_err(|failure| failure.with_decode_ns(elapsed(complete)))?;
     Ok(Page::new(record, headers, version).with_decode_ns(elapsed(complete)))
@@ -218,8 +218,10 @@ fn convert(
         .map_err(|failure| SdkServiceError::internal(failure.to_string()))?;
     defaults::fill_except(decoder, shape, &mut fields, 0, absent).map_err(
         |failure| match failure {
-            DecodeError::Record(failure) => SdkServiceError::from_record_error(failure),
-            DecodeError::Wire(failure) => SdkServiceError::from(failure),
+            DecodeError::Record(record_failure) => {
+                SdkServiceError::from_record_error(record_failure)
+            }
+            DecodeError::Wire(wire_failure) => SdkServiceError::from(wire_failure),
             other => SdkServiceError::invalid_input(other.to_string()),
         },
     )?;

@@ -71,20 +71,22 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
         let cancel = control.cancel;
         let (mut config, resources) = transport.bind(credentials, cancel.clone()).await?;
         config.catalog_loaded_ms = catalog_loaded_ms;
-        let mut resources = Box::new(resources);
-        resources.executor = resources.executor.with_cancellation_parent(&cancel);
-        resources.set_shutdown_grace(control.shutdown_grace);
-        resources.set_attempts(control.attempts);
-        resources
+        let mut inner_resources = Box::new(resources);
+        inner_resources.executor = inner_resources.executor.with_cancellation_parent(&cancel);
+        inner_resources.set_shutdown_grace(control.shutdown_grace);
+        inner_resources.set_attempts(control.attempts);
+        inner_resources
             .metrics
             .begin_collection(config.catalog_loaded_ms, config.phase_origin);
-        resources.context.register_successful_api_latency_services(
-            catalog
-                .plans()
-                .iter()
-                .map(inventory_core::catalog::runtime::CallablePlan::service_name),
-        );
-        let bootstrap = resources.bootstrap(catalog, &config, credentials, &services);
+        inner_resources
+            .context
+            .register_successful_api_latency_services(
+                catalog
+                    .plans()
+                    .iter()
+                    .map(inventory_core::catalog::runtime::CallablePlan::service_name),
+            );
+        let bootstrap = inner_resources.bootstrap(catalog, &config, credentials, &services);
         let (account, regions) = bootstrap::standalone_discovery(&bootstrap).await?;
         if let Some(routes) = config.regional_emulators.as_ref() {
             routes
@@ -96,7 +98,7 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
             services,
             config,
             credentials,
-            resources,
+            resources: inner_resources,
             cancel,
             progress: Progress::new(control.progress),
             started,

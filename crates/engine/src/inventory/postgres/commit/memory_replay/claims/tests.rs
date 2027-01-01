@@ -129,10 +129,10 @@ fn reclaimed_retained_scope_is_rejected_before_sql() -> TestResult {
         validate_continuity(&work, &[]),
         Err(StoreError::Invalid(_))
     ));
-    let Some(WorkCommit::Finish(retained)) = work.last_mut() else {
+    let Some(WorkCommit::Finish(finish_retained)) = work.last_mut() else {
         return Err("retained finish vanished".into());
     };
-    retained.lease.generation = 3;
+    finish_retained.lease.generation = 3;
     assert!(matches!(
         validate_continuity(&work, &renewed),
         Err(StoreError::StaleLease)
@@ -192,21 +192,21 @@ async fn claim_fixture(url: &str) -> TestResult {
     let work = [ready, retained];
     let mut tx = conn.begin().await?;
     let claimed = acquire(&mut tx, &sweep, &work).await?;
-    assert!(matches!(claimed.as_slice(), [ready, retained]
-        if ready.scope() == &scope(20)? && ready.generation() == 1 && ready.lease_until_ms == 999
-            && retained.scope() == &scope(10)? && retained.generation() == 4
-            && retained.lease_until_ms == 100 && retained.token() == Some([7].as_slice())));
+    assert!(matches!(claimed.as_slice(), [next_ready, next_retained]
+        if next_ready.scope() == &scope(20)? && next_ready.generation() == 1 && next_ready.lease_until_ms == 999
+            && next_retained.scope() == &scope(10)? && next_retained.generation() == 4
+            && next_retained.lease_until_ms == 100 && next_retained.token() == Some([7].as_slice())));
     tx.commit().await?;
     conn.close().await?;
 
     let mut reader = PgConnection::connect(url).await?;
-    let [ready, retained] = &work;
+    let [ready_ref, retained_ref] = &work;
     assert_eq!(
-        queue_fence(&mut reader, ready).await?,
+        queue_fence(&mut reader, ready_ref).await?,
         (1, 1, 1, 1, 999, None)
     );
     assert_eq!(
-        queue_fence(&mut reader, retained).await?,
+        queue_fence(&mut reader, retained_ref).await?,
         (1, 4, 4, 0, 100, Some(vec![7]))
     );
     reader.close().await?;

@@ -62,12 +62,14 @@ pub struct Assessment {
 #[must_use]
 pub fn assess(check: CheckId, evidence: Evidence<'_>, _observed_at_ms: u64) -> Assessment {
     let classification = match (check, evidence) {
-        (CheckId::EmptyInventoryDestination, Evidence::InventoryDestination(evidence)) => {
-            assess_inventory_destination(evidence)
-        }
-        (CheckId::UnconsumedAnalyticsExports, Evidence::AnalyticsExport(evidence)) => {
-            assess_analytics_exports(evidence)
-        }
+        (
+            CheckId::EmptyInventoryDestination,
+            Evidence::InventoryDestination(inventory_destination_evidence),
+        ) => assess_inventory_destination(inventory_destination_evidence),
+        (
+            CheckId::UnconsumedAnalyticsExports,
+            Evidence::AnalyticsExport(analytics_export_evidence),
+        ) => assess_analytics_exports(analytics_export_evidence),
         _ => Classification::NotEligible,
     };
     Assessment {

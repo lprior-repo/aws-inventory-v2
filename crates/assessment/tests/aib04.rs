@@ -1257,8 +1257,8 @@ fn decimal() -> impl Strategy<Value = String> {
             whole.to_string()
         } else {
             let digits = usize::from(scale);
-            let fraction = fraction.rem_euclid(10_u64.pow(u32::from(scale)));
-            format!("{whole}.{fraction:0digits$}")
+            let converted_fraction = fraction.rem_euclid(10_u64.pow(u32::from(scale)));
+            format!("{whole}.{converted_fraction:0digits$}")
         }
     })
 }
@@ -1280,8 +1280,8 @@ proptest! {
                 .map_or((false, value), |digits| (true, digits));
             let (whole, fractional) = unsigned.split_once('.').unwrap_or((unsigned, ""));
             let fractional_digits = fractional.len();
-            let whole: i128 = whole.parse().expect("generated whole number");
-            let fractional: i128 = if fractional.is_empty() {
+            let parsed_whole: i128 = whole.parse().expect("generated whole number");
+            let inner_fractional: i128 = if fractional.is_empty() {
                 0
             } else {
                 fractional.parse().expect("generated fractional digits")
@@ -1289,7 +1289,7 @@ proptest! {
             let fraction_scale = 10_i128.pow(
                 u32::try_from(fractional_digits).expect("bounded generated scale"),
             );
-            let scaled = whole * 10_000_000_000 + fractional * (10_000_000_000 / fraction_scale);
+            let scaled = parsed_whole * 10_000_000_000 + inner_fractional * (10_000_000_000 / fraction_scale);
             if negative {
                 -scaled
             } else {

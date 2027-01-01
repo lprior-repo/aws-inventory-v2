@@ -55,7 +55,7 @@ fn verify_tag_children(catalog: &RuntimeCatalog<'_>, report: &str) {
             words.next() == Some(plan.service_name()) && words.next() == Some(plan.operation_name())
         });
         assert!(
-            line.and_then(|line| line.splitn(4, ' ').nth(3))
+            line.and_then(|item_line| item_line.splitn(4, ' ').nth(3))
                 == Some("skipped child tag endpoint uses dedicated resource tag binding"),
             "tag endpoint must report the dedicated binding skip: {} {}: {line:?}",
             plan.service_name(),

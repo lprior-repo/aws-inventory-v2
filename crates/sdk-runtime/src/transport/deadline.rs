@@ -152,11 +152,11 @@ pub(super) async fn connect_timed_report<T>(
 }
 
 pub(super) fn phase_sample(handshake: Option<Handshake>) -> Option<PhaseSample> {
-    let handshake = handshake?;
+    let resolved_handshake = handshake?;
     Some(PhaseSample {
-        dns_ns: crate::latency::duration_ns(handshake.dns),
-        tcp_ns: crate::latency::duration_ns(handshake.tcp),
-        tls_ns: crate::latency::duration_ns(handshake.tls),
+        dns_ns: crate::latency::duration_ns(resolved_handshake.dns),
+        tcp_ns: crate::latency::duration_ns(resolved_handshake.tcp),
+        tls_ns: crate::latency::duration_ns(resolved_handshake.tls),
     })
 }
 

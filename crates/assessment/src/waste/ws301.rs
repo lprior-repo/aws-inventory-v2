@@ -152,9 +152,9 @@ impl AgeQualifiedBytes {
                     upload.incomplete_part_bytes,
                     lookback_days,
                 )?;
-                let observed = observed.checked_add(upload.incomplete_part_bytes)?;
-                let qualified = qualified.checked_add(item.bytes)?;
-                Some((observed, qualified))
+                let resolved_observed = observed.checked_add(upload.incomplete_part_bytes)?;
+                let resolved_qualified = qualified.checked_add(item.bytes)?;
+                Some((resolved_observed, resolved_qualified))
             })
             .ok_or(NotAssessedReason::InvalidQuantity)?;
         if observed_bytes != aggregate_bytes {
@@ -784,8 +784,8 @@ fn classify_abandoned_gate(
         5 => Classification::NotAssessed(NotAssessedReason::InvalidRate),
         8 => Classification::NotAssessed(NotAssessedReason::MissingRate),
         0 => match (ev.age_qualified_bytes, rates.standard_per_gib_month) {
-            (Some(qualified), Some(rate)) if qualified.lookback_days == lookback_days => {
-                match abandoned_delta(qualified.bytes, rate) {
+            (Some(qualified), Some(present_rate)) if qualified.lookback_days == lookback_days => {
+                match abandoned_delta(qualified.bytes, present_rate) {
                     Ok(delta) => threshold_classification(delta, threshold),
                     Err(reason) => Classification::NotAssessed(reason),
                 }
@@ -1226,7 +1226,7 @@ fn inspect_price_contract(
         matching_currency = true;
         if rate.effective_interval().contains_instant(at) {
             match rate.as_rate() {
-                Some(rate) if rate.unit() == Unit::GBMonth => {
+                Some(present_rate) if present_rate.unit() == Unit::GBMonth => {
                     matching_date_and_unit = true;
                 }
                 Some(_) => matching_other_unit = true,
@@ -1813,7 +1813,7 @@ mod tests {
             crate::prices::p02::ingest_offer_file(Partition::Aws, region.clone(), expired).unwrap();
         let mut context = test_price_context(&expired_index, &region);
         context.at = PriceInstant::parse("2026-12-10T00:00:00Z").unwrap();
-        let input = PolicyInput {
+        let next_input = PolicyInput {
             resource: bucket(),
             partition: Partition::Aws,
             subject: "bucket-1",
@@ -1824,12 +1824,12 @@ mod tests {
             observation: abandoned_ev(),
             price: Some(context),
         };
-        let output = assess(input, "2026-12", LOOKBACK_DAYS, THRESHOLD).unwrap();
+        let next_output = assess(next_input, "2026-12", LOOKBACK_DAYS, THRESHOLD).unwrap();
         assert_eq!(
-            output[0].classification,
+            next_output[0].classification,
             Classification::NotAssessed(NotAssessedReason::UnpricedEffectiveDate)
         );
-        assert_eq!(output[0].price, None);
+        assert_eq!(next_output[0].price, None);
     }
 
     #[test]

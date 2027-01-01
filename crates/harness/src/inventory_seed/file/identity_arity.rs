@@ -65,10 +65,10 @@ fn part_is_well_formed(part: &str) -> bool {
     let Some((length, body)) = part.split_once(':') else {
         return false;
     };
-    let Ok(length) = length.parse::<usize>() else {
+    let Ok(resolved_length) = length.parse::<usize>() else {
         return false;
     };
-    body.contains('{') || body.len() == length
+    body.contains('{') || body.len() == resolved_length
 }
 
 fn template_arity(template: &str) -> Option<usize> {

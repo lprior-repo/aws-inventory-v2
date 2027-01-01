@@ -55,8 +55,8 @@ async fn remove_last(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
         done: false,
         observed_at_ms: 102,
     };
-    let result = store.commit_page(update).await?;
-    assert_eq!(result.stats.resources_changed, 1);
+    let resolved_result = store.commit_page(update).await?;
+    assert_eq!(resolved_result.stats.resources_changed, 1);
     assert!(endpoints(pool).await?.is_empty());
     let counts: (i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM inventory.unresolved_refs),\
@@ -272,9 +272,9 @@ async fn projection_ack_batch_rejects_rebuild_sentinel_atomically_and_preserves_
             })
             .collect::<TestResult<Vec<_>>>()?;
         assert_eq!(store.ack_projection_batch(&exact).await?, 2);
-        let state = store.projection_state().await?;
-        assert_eq!(state.pending, 0);
-        assert!(state.rebuild_required);
+        let resolved_state = store.projection_state().await?;
+        assert_eq!(resolved_state.pending, 0);
+        assert!(resolved_state.rebuild_required);
         Ok(())
     })
     .await

@@ -64,7 +64,7 @@ fn content_length(head: &str) -> io::Result<usize> {
         .transpose()
         .map_err(io::Error::other)?;
     match length {
-        Some(length) if length <= 65_536 => Ok(length),
+        Some(present_length) if present_length <= 65_536 => Ok(present_length),
         _ => Err(io::Error::other("request body length missing or oversized")),
     }
 }

@@ -598,7 +598,7 @@ fn network_inventory_snapshot(
         ReferenceSection::new(Vec::new()),
         "build network inventory reference section",
     )?;
-    let edges = fixture_step(
+    let inner_edges = fixture_step(
         edges.encode_to_vec(),
         "encode network inventory reference section",
     )?;
@@ -616,7 +616,7 @@ fn network_inventory_snapshot(
         sweep_bytes,
         vec![0x80],
         vec![0x80],
-        edges,
+        inner_edges,
         authority_bytes,
         records,
     ];
@@ -1708,9 +1708,10 @@ fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureR
         .as_slice()
         .split_first()
         .ok_or("two batch results were expected")?;
-    let second = second.first().ok_or("two batch results were expected")?;
+    let resolved_second = second.first().ok_or("two batch results were expected")?;
     let first_subject = subject_of(first).ok_or("first batch decision has no subject")?;
-    let second_subject = subject_of(second).ok_or("second batch decision has no subject")?;
+    let second_subject =
+        subject_of(resolved_second).ok_or("second batch decision has no subject")?;
     ensure_eq(
         first_subject < second_subject,
         true,
@@ -1856,28 +1857,28 @@ fn eip_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
             "protected EIP blocks cleanup guidance",
         )?;
     }
-    let active = DeployedNetwork {
+    let next_active = DeployedNetwork {
         evidence: Evidence {
             active_counterexample: Some(true),
             ..input.evidence
         },
         ..input
     };
-    let rejected = fixture_step(
-        assess_report_batch(&index, &[active], &view, &safe),
+    let next_rejected = fixture_step(
+        assess_report_batch(&index, &[next_active], &view, &safe),
         "reject active EIP after-success report savings",
     )?;
     ensure(
-        rejected.decisions().is_empty(),
+        next_rejected.decisions().is_empty(),
         "active EIP after success publishes no stale result",
     )?;
     ensure(
-        rejected.savings_csv() == HEADER_ONLY_SAVINGS_CSV,
+        next_rejected.savings_csv() == HEADER_ONLY_SAVINGS_CSV,
         "active EIP after success publishes no savings",
     )?;
     ensure(
         matches!(
-            assess_report_batch(&index, &[input, active], &view, &safe),
+            assess_report_batch(&index, &[input, next_active], &view, &safe),
             Err(NetworkReportError::Assessment(
                 NetworkConsumerError::ConflictingEvidence { .. }
             ))
@@ -2120,7 +2121,7 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
             "protected NAT blocks cleanup guidance",
         )?;
     }
-    let active = DeployedNetwork {
+    let next_active = DeployedNetwork {
         evidence: Evidence {
             active_counterexample: Some(true),
             route_references: Some(0),
@@ -2128,11 +2129,11 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
         },
         ..input
     };
-    let rejected = fixture_step(
+    let next_rejected = fixture_step(
         with_nat_inventory(
             &fixtures,
             &fixture_step(catalog(), "load catalog for active NAT after success")?,
-            active,
+            next_active,
             false,
             ScopeOutcome::Complete,
             |inventory| {
@@ -2145,7 +2146,7 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
                         &index,
                         &catalog,
                         inventory,
-                        &[active],
+                        &[next_active],
                         &view,
                         &safe,
                     ),
@@ -2156,11 +2157,11 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
         "assess active NAT after prior success",
     )?;
     ensure(
-        rejected.decisions().is_empty(),
+        next_rejected.decisions().is_empty(),
         "active NAT after success publishes no stale result",
     )?;
     ensure(
-        rejected.savings_csv() == HEADER_ONLY_SAVINGS_CSV,
+        next_rejected.savings_csv() == HEADER_ONLY_SAVINGS_CSV,
         "active NAT after success publishes no savings",
     )?;
     let conflicting_catalog = fixture_step(catalog(), "load catalog for conflicting NAT report")?;
@@ -2175,7 +2176,7 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
                 &index,
                 &conflicting_catalog,
                 inventory,
-                &[input, active],
+                &[input, next_active],
                 &view,
                 &safe,
             ))
@@ -2328,12 +2329,12 @@ fn batch_keeps_the_two_ids_independent_without_double_counting() -> FixtureResul
         "assess independent-ID report with complete route inventory",
     )?;
     ensure_eq(report.decisions().len(), 2, "report caller keeps both IDs")?;
-    let eip_subject = stable_resource_subject_id(&eip_resource);
+    let next_eip_subject = stable_resource_subject_id(&eip_resource);
     let nat_subject = stable_resource_subject_id(&nat_resource);
     ensure(
         report.decisions().iter().any(|decision| {
             decision.check() == Some(CheckId::UnassociatedElasticIp)
-                && subject_of(decision) == Some(eip_subject)
+                && subject_of(decision) == Some(next_eip_subject)
                 && decision.savings() == Some(50_000_000)
         }),
         "report caller binds the EIP finding and component to its ID",
@@ -2513,7 +2514,7 @@ fn batch_keeps_the_two_ids_independent_without_double_counting() -> FixtureResul
     ensure(
         remaining_decisions.iter().any(|decision| {
             decision.check() == Some(CheckId::UnassociatedElasticIp)
-                && subject_of(decision) == Some(eip_subject)
+                && subject_of(decision) == Some(next_eip_subject)
                 && decision.savings() == Some(50_000_000)
         }),
         "active NAT does not displace the independent EIP result",

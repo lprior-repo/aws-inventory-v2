@@ -534,11 +534,12 @@ async fn execute_batch<Q: Clone, R: PageReader<Q>>(
                 .last()
                 .and_then(|page| page.queries.get(index))
                 .filter(|entry| entry.query_index == index);
-            let complete = entry.is_some_and(|entry| entry.status == PageQueryStatus::Complete);
+            let complete =
+                entry.is_some_and(|inner_entry| inner_entry.status == PageQueryStatus::Complete);
             if !complete {
                 query.status = QueryCompletion::Unavailable(
                     entry
-                        .and_then(|entry| page_status_reason(entry.status))
+                        .and_then(|item_entry| page_status_reason(item_entry.status))
                         .unwrap_or(UnavailableReason::Unobserved),
                 );
             }
@@ -594,14 +595,16 @@ async fn execute_batch<Q: Clone, R: PageReader<Q>>(
     }
     let reason = batch_failure.unwrap_or(UnavailableReason::BudgetExceeded);
     let completion = finish_unavailable(&mut queries, reason);
-    let completion = if batch_failure.is_some() {
+    let inner_completion = if batch_failure.is_some() {
         completion
     } else {
         queries
             .iter()
             .map(|query| query.status)
             .find_map(|status| match status {
-                QueryCompletion::Unavailable(reason) => Some(BatchCompletion::Unavailable(reason)),
+                QueryCompletion::Unavailable(unavailable_reason) => {
+                    Some(BatchCompletion::Unavailable(unavailable_reason))
+                }
                 QueryCompletion::Complete => None,
             })
             .unwrap_or(BatchCompletion::Complete)
@@ -609,7 +612,7 @@ async fn execute_batch<Q: Clone, R: PageReader<Q>>(
     BatchReport {
         queries,
         pages,
-        completion,
+        completion: inner_completion,
     }
 }
 

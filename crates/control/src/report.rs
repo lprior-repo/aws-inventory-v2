@@ -50,7 +50,7 @@ impl Report {
     pub fn encode(value: &impl serde::Serialize, maximum: u32) -> Result<Self> {
         let mut writer = BoundedWriter::new(maximum)?;
         let encoded = ciborium::ser::into_writer(value, &mut writer).map_err(|error| match error {
-            CborError::Io(error) => Error::Io(error),
+            CborError::Io(io_error) => Error::Io(io_error),
             CborError::Value(message) => Error::Cbor(message),
         });
         writer.finish(ReportFormat::Cbor, encoded)
@@ -109,7 +109,7 @@ impl BoundedWriter {
 impl Write for BoundedWriter {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         let length = self.bytes.len().checked_add(bytes.len());
-        if length.is_none_or(|length| length > self.maximum) {
+        if length.is_none_or(|item_length| item_length > self.maximum) {
             self.exceeded = true;
             return Err(std::io::Error::other("report byte limit"));
         }

@@ -37,12 +37,12 @@ impl<'a> Webs06Identity<'a> {
 
     #[must_use]
     pub fn matches(&self, finding: &FindingView<'_>) -> bool {
-        let finding = finding.finding();
-        finding.rule_id() == self.rule_id
+        let inner_finding = finding.finding();
+        inner_finding.rule_id() == self.rule_id
             && self.rule_version == RULE_VERSION
-            && finding.rule_version() == RULE_VERSION
-            && finding.subject_key() == self.subject_key
-            && finding.period() == self.period
+            && inner_finding.rule_version() == RULE_VERSION
+            && inner_finding.subject_key() == self.subject_key
+            && inner_finding.period() == self.period
     }
 }
 
@@ -187,7 +187,7 @@ fn price_source_matches(authority: &PricingAuthority<'_>, finding: &FindingView<
         && fields.next() == Some(authority.check.as_str().as_bytes())
         && fields
             .next()
-            .is_some_and(|source| source.starts_with(b"cur://"))
+            .is_some_and(|item_source| item_source.starts_with(b"cur://"))
 }
 
 fn price_date_matches(text: &[u8], date: PriceDate) -> bool {

@@ -144,8 +144,8 @@ fn write_metrics(golden: &mut String, actual: &str, expected: &Summary) -> Resul
                 .with_context(|| format!("{name} missing"))?;
             match text.parse::<u64>() {
                 Ok(value) => {
-                    if let Some(expected_value) = expected_value {
-                        check_eq!(value, expected_value, "{name}");
+                    if let Some(present_expected_value) = expected_value {
+                        check_eq!(value, present_expected_value, "{name}");
                     }
                     if name == "bytes_read" {
                         ensure!(value > 0, "TLS responses must contribute bytes_read");

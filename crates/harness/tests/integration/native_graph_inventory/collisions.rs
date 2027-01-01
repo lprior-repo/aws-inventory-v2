@@ -212,8 +212,8 @@ pub(super) async fn insert(
     sweep: SweepId,
     keys: impl IntoIterator<Item = TestResult<ResourceKey>>,
 ) -> TestResult {
-    let mut keys = keys.into_iter();
-    let first = keys.next().ok_or("empty resource scope")??;
+    let mut keys_iter = keys.into_iter();
+    let first = keys_iter.next().ok_or("empty resource scope")??;
     let (scope, bindings) = tags::tag_commit::fixture_work(&first, None)?;
     let record = Record::encode(&Value::Map(BTreeMap::new()))?;
     let work = WorkSpec::new(sweep.clone(), scope, None, bindings.as_bytes().to_vec())?;
@@ -223,12 +223,12 @@ pub(super) async fn insert(
         .await?
         .ok_or("fixture scope unclaimable")?;
     let observations = std::iter::once(Ok(first))
-        .chain(keys)
+        .chain(keys_iter)
         .map(|key| {
-            let key = key?;
-            let arn = key.id.as_str().into();
+            let resolved_key = key?;
+            let arn = resolved_key.id.as_str().into();
             Ok(Observation::new(
-                key,
+                resolved_key,
                 record.clone(),
                 &Exclusions::none(),
                 Some(arn),
@@ -287,7 +287,7 @@ async fn initialize_tags(
             .get(key)
             .ok_or("literal baseline tags missing")?
             .iter()
-            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .map(|(item_key, value)| (item_key.as_str(), value.as_str()))
             .collect();
         tags::tag_commit::replace(
             store,

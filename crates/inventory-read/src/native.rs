@@ -59,7 +59,7 @@ pub struct NativeSnapshot {
 
 impl NativeReader {
     pub async fn open(target: &str, options: NativeReadOptions) -> Result<Self, NativeReadError> {
-        let options = options.validate()?;
+        let resolved_options = options.validate()?;
         if target.len() > 8_192 || !crate::model::is_postgres_url(target) {
             return Err(NativeReadError::Backend);
         }
@@ -67,12 +67,15 @@ impl NativeReader {
             PgConnectOptions::from_str(target).map_err(|_| NativeReadError::Backend)?;
         let endpoint_host = connection.get_host().to_owned();
         let endpoint_port = connection.get_port();
-        let database =
-            pg::Database::open_configured(target, options.max_connections, options.acquire_timeout)
-                .await?;
+        let database = pg::Database::open_configured(
+            target,
+            resolved_options.max_connections,
+            resolved_options.acquire_timeout,
+        )
+        .await?;
         Ok(Self {
             database,
-            options,
+            options: resolved_options,
             endpoint_host,
             endpoint_port,
         })
@@ -196,14 +199,14 @@ impl NativeSnapshot {
         budget: NativePageBudget,
     ) -> Result<NativeHeaderPage, NativeReadError> {
         filter.validate()?;
-        let budget = budget.validate()?;
+        let resolved_budget = budget.validate()?;
         if after.is_some_and(|key| !filter.permits_key(key)) {
             return Err(NativeReadError::Filter);
         }
         let mut snapshot = self.take()?;
         let result = self
             .clock
-            .bound(snapshot.native_page(filter, after, budget))
+            .bound(snapshot.native_page(filter, after, resolved_budget))
             .await?;
         self.finish_read(snapshot, result)
     }

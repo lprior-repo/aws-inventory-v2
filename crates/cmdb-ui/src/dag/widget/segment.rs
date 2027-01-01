@@ -11,11 +11,11 @@ pub(crate) fn draw_segment(
     width: f32,
     color: Vec4f,
 ) {
-    let Some((a, b)) = clip_segment(rect, a, b, f64::from(width) * 0.5) else {
+    let Some((converted_a, converted_b)) = clip_segment(rect, a, b, f64::from(width) * 0.5) else {
         return;
     };
-    let dx = b.x - a.x;
-    let dy = b.y - a.y;
+    let dx = converted_b.x - converted_a.x;
+    let dy = converted_b.y - converted_a.y;
     let length = dx.hypot(dy);
     if length < 0.25 {
         return;
@@ -30,8 +30,8 @@ pub(crate) fn draw_segment(
             tangent_y,
             -tangent_y,
             tangent_x,
-            a.x + tangent_y * half_width,
-            a.y - tangent_x * half_width,
+            converted_a.x + tangent_y * half_width,
+            converted_a.y - tangent_x * half_width,
         ],
         dvec2(length, f64::from(width)),
     );

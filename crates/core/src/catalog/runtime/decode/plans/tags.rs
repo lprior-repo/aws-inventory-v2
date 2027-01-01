@@ -76,24 +76,26 @@ fn validate(
     let item = selected_item(service, operation, items)?;
     match tags {
         TagPlan::List { path, key, value } => {
-            let tags = shape(service, resolve(service, item, path)?)?;
-            if tags.kind()? != "list" {
+            let resolved_tags = shape(service, resolve(service, item, path)?)?;
+            if resolved_tags.kind()? != "list" {
                 return Err(RuntimeCatalogError::Capability);
             }
             let element = shape(
                 service,
-                tags.element()?.ok_or(RuntimeCatalogError::Capability)?,
+                resolved_tags
+                    .element()?
+                    .ok_or(RuntimeCatalogError::Capability)?,
             )?;
             string(service, Some(member(element, *key)?.target))?;
             string(service, Some(member(element, *value)?.target))
         }
         TagPlan::Map { path } => {
-            let tags = shape(service, resolve(service, item, path)?)?;
-            if tags.kind()? != "map" {
+            let resolved_tags = shape(service, resolve(service, item, path)?)?;
+            if resolved_tags.kind()? != "map" {
                 return Err(RuntimeCatalogError::Capability);
             }
-            string(service, tags.map_key()?)?;
-            string(service, tags.map_value()?)
+            string(service, resolved_tags.map_key()?)?;
+            string(service, resolved_tags.map_value()?)
         }
     }
 }
@@ -114,8 +116,8 @@ pub(super) fn resolve(
     if path.len() > 8 {
         return Err(RuntimeCatalogError::Bounds);
     }
-    path.iter().try_fold(target, |target, id| {
-        Ok(member(shape(service, target)?, *id)?.target)
+    path.iter().try_fold(target, |item_target, id| {
+        Ok(member(shape(service, item_target)?, *id)?.target)
     })
 }
 
@@ -127,14 +129,14 @@ pub(super) fn optional_member<'a>(
         return Err(RuntimeCatalogError::Capability);
     }
     shape.members()?.try_fold(None, |found, candidate| {
-        let candidate = candidate?;
-        if candidate.id != id {
+        let resolved_candidate = candidate?;
+        if resolved_candidate.id != id {
             return Ok(found);
         }
         if found.is_some() {
             return Err(RuntimeCatalogError::Capability);
         }
-        Ok(Some(candidate))
+        Ok(Some(resolved_candidate))
     })
 }
 

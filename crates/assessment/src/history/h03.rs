@@ -177,8 +177,8 @@ fn compare_configuration_tags(
         Comparability::Comparable => None,
         Comparability::Incompatible(reason) => Some(reason.clone()),
     };
-    if let Some(reason) = reason {
-        return TagComparison::Incompatible(reason);
+    if let Some(present_reason) = reason {
+        return TagComparison::Incompatible(present_reason);
     }
     if prior_tags.is_empty()
         || current_tags.is_empty()
@@ -191,7 +191,7 @@ fn compare_configuration_tags(
     }
     match compare_tags(prior_tags, current_tags, &prior.selected_scopes, catalog) {
         Ok(changes) => TagComparison::Comparable(changes),
-        Err(reason) => TagComparison::Incompatible(reason),
+        Err(failed_reason) => TagComparison::Incompatible(failed_reason),
     }
 }
 
@@ -283,17 +283,24 @@ fn compare_tag_pair(
             let before_tag = before.get(key).copied();
             let after_tag = after.get(key).copied();
             let change = match (before_tag, after_tag) {
-                (Some(before_tag), Some(after_tag)) if before_tag.value() != after_tag.value() => {
-                    Some(Change::Changed(before_tag.clone(), after_tag.clone()))
+                (Some(present_before_tag), Some(present_after_tag))
+                    if present_before_tag.value() != present_after_tag.value() =>
+                {
+                    Some(Change::Changed(
+                        present_before_tag.clone(),
+                        present_after_tag.clone(),
+                    ))
                 }
-                (Some(before_tag), None) if tag_complete(current.coverage()) => {
-                    Some(Change::Removed(before_tag.clone()))
+                (Some(present_before_tag), None) if tag_complete(current.coverage()) => {
+                    Some(Change::Removed(present_before_tag.clone()))
                 }
-                (Some(before_tag), None) => Some(Change::UncertainRemoval(before_tag.clone())),
-                (None, Some(after_tag))
+                (Some(present_before_tag), None) => {
+                    Some(Change::UncertainRemoval(present_before_tag.clone()))
+                }
+                (None, Some(present_after_tag))
                     if tag_complete(prior.coverage()) && tag_observed(current.coverage()) =>
                 {
-                    Some(Change::Added(after_tag.clone()))
+                    Some(Change::Added(present_after_tag.clone()))
                 }
                 _ => None,
             }?;
@@ -431,9 +438,9 @@ fn required_fields_observed(
     observations.iter().try_fold(true, |complete, observation| {
         required_fields
             .iter()
-            .try_fold(complete, |complete, field| {
+            .try_fold(complete, |item_complete, field| {
                 let present = observation.record().root().get_field(*field)?.is_some();
-                Ok(complete && present)
+                Ok(item_complete && present)
             })
     })
 }
@@ -485,8 +492,9 @@ fn compare_field(
     let before = prior.record().root().get_field(field)?;
     let after = current.record().root().get_field(field)?;
     let changed = match (before, after) {
-        (Some(before), Some(after)) => {
-            field_content_hash(prior, field, before)? != field_content_hash(current, field, after)?
+        (Some(present_before), Some(present_after)) => {
+            field_content_hash(prior, field, present_before)?
+                != field_content_hash(current, field, present_after)?
         }
         (Some(_), None) | (None, Some(_)) | (None, None) => false,
     };
@@ -547,11 +555,11 @@ fn changed_field(
     after: Option<inventory_core::record::ValueRef<'_>>,
 ) -> Result<Option<CoveredFieldChange>, RecordError> {
     match (before, after) {
-        (Some(before), Some(after)) => Ok(Some(CoveredFieldChange::Changed {
+        (Some(present_before), Some(present_after)) => Ok(Some(CoveredFieldChange::Changed {
             subject: subject.clone(),
             field,
-            prior: before.to_value()?,
-            current: after.to_value()?,
+            prior: present_before.to_value()?,
+            current: present_after.to_value()?,
         })),
         (Some(_), None) | (None, Some(_)) | (None, None) => Ok(None),
     }
@@ -652,16 +660,18 @@ fn semantic_field_changes(
             .then(|| semantic_observation(current, subject, field))
             .transpose()?
             .flatten();
-        let change = match (before, after) {
-            (Some(before), Some(after)) => Change::Changed(before, after),
-            (Some(before), None) => Change::Removed(before),
-            (None, Some(after)) => Change::Added(after),
+        let next_change = match (before, after) {
+            (Some(present_before), Some(present_after)) => {
+                Change::Changed(present_before, present_after)
+            }
+            (Some(present_before), None) => Change::Removed(present_before),
+            (None, Some(present_after)) => Change::Added(present_after),
             (None, None) => return Ok(output),
         };
         output.push(super::h01::FieldChange {
             resource: subject.clone(),
             field,
-            change,
+            change: next_change,
         });
         Ok(output)
     })

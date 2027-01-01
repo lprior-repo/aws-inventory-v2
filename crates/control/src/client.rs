@@ -56,7 +56,7 @@ impl Client {
             let response = protocol::read_json(&mut stream).await?;
             match response {
                 Response::Error { code } => Err(Error::Remote(code)),
-                response => Ok(response),
+                matched_response => Ok(matched_response),
             }
         };
         tokio::select! {

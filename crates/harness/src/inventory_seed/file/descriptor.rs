@@ -152,7 +152,7 @@ fn array<'a>(value: &'a Table, key: &str) -> Result<&'a [toml::Value], SeedError
 fn fields<'a>(value: &'a Table, key: &str) -> Result<&'a Table, SeedError> {
     static EMPTY: std::sync::LazyLock<Table> = std::sync::LazyLock::new(Table::new);
     let result = match value.get(key) {
-        Some(value) => table(value)?,
+        Some(present_value) => table(present_value)?,
         None => &EMPTY,
     };
     if result.len() > 64 {

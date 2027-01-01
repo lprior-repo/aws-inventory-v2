@@ -48,7 +48,7 @@ fn given_both_search_engines_when_listing_domains_then_opensearch_retains_both()
         assert_eq!(
             plan.fixed.get(&engine),
             value
-                .map(|value| FixedValue::String(value.to_owned()))
+                .map(|string_value| FixedValue::String(string_value.to_owned()))
                 .as_ref()
         );
         assert_eq!(

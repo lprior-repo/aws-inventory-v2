@@ -374,22 +374,26 @@ fn sharded_registration_and_eviction_never_close_active_sockets() -> TestResult 
     let held = std::thread::scope(|scope| {
         let workers = (0..4)
             .map(|worker| {
-                let client = &client;
-                let barrier = &barrier;
+                let client_ref = &client;
+                let barrier_ref = &barrier;
                 scope.spawn(move || {
                     let mut held = Vec::new();
-                    barrier.wait();
+                    barrier_ref.wait();
                     for round in 0..128 {
                         let host = format!("https://{worker}-{round}.test");
-                        let (_, activity) = client.idle.client_for_request(&host, &client.factory);
-                        let (_, cancelled) = client.idle.client_for_request(&host, &client.factory);
-                        let pool = lock(client.idle.state_for(&host))
+                        let (_, activity) = client_ref
+                            .idle
+                            .client_for_request(&host, &client_ref.factory);
+                        let (_, cancelled) = client_ref
+                            .idle
+                            .client_for_request(&host, &client_ref.factory);
+                        let pool = lock(client_ref.idle.state_for(&host))
                             .clients
                             .get(host.as_str())
                             .map(|c| Arc::clone(&c.pool))
                             .ok_or("active pool missing")?;
                         let socket = Arc::new(ConnectionState::in_pool(Some(Arc::clone(&pool))));
-                        let marker = client.idle.register_connection(host.into(), &socket);
+                        let marker = client_ref.idle.register_connection(host.into(), &socket);
                         marker.report(round % 2 == 0);
                         drop(cancelled);
                         std::thread::yield_now();

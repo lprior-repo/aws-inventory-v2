@@ -159,7 +159,7 @@ impl Question {
                 "Lists explicit incomplete detail evidence in fully covered matching scopes; unavailable scopes are rejected, not empty.",
             ),
         };
-        let eligibility = match (subject, self) {
+        let inner_eligibility = match (subject, self) {
             (Subject::Buckets, Self::ByState) => {
                 "Groups captured S3 BucketRegion location classification in fully covered matching scopes; not lifecycle state. Rows with unavailable classification evidence are excluded."
             }
@@ -218,7 +218,7 @@ impl Question {
         QuestionDocumentation {
             stable_name: self.slug(),
             input_units,
-            eligibility,
+            eligibility: inner_eligibility,
             result_schema,
         }
     }

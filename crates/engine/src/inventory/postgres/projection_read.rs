@@ -84,11 +84,11 @@ fn page<R, T, C>(
     decode: impl FnMut(R) -> Result<T, StoreError>,
     cursor: impl FnOnce(&T) -> C,
 ) -> Result<(Vec<T>, Option<C>), StoreError> {
-    let limit = usize::from(limit);
-    let more = rows.len() > limit;
+    let converted_limit = usize::from(limit);
+    let more = rows.len() > converted_limit;
     let items = rows
         .into_iter()
-        .take(limit)
+        .take(converted_limit)
         .map(decode)
         .collect::<Result<Vec<_>, _>>()?;
     let next = if more { items.last().map(cursor) } else { None };
@@ -112,7 +112,7 @@ mod tests {
     fn continuation_names_last_delivered_key_and_lookahead_is_not_decoded() {
         let rows = vec![Ok(1), Ok(2), Err(StoreError::Invalid("lookahead"))];
         let result = page(rows, 2, std::convert::identity, |item| *item);
-        assert!(matches!(result, Ok((rows, Some(2))) if rows == [1, 2]));
+        assert!(matches!(result, Ok((present_rows, Some(2))) if present_rows == [1, 2]));
         assert!(matches!(
             page(vec![1, 2], 2, Ok, |item| *item),
             Ok((_, None))

@@ -303,12 +303,12 @@ async fn given_valid_status_and_key_when_later_key_identity_is_missing_then_atom
         .await?;
     assert_eq!(committed.outcomes.complete, 1);
     assert_eq!(committed.rows, 2);
-    let mut scenario = scenario.reopen(&catalog).await?;
-    let saved = scenario.saved().await?;
+    let mut resolved_scenario = scenario.reopen(&catalog).await?;
+    let saved = resolved_scenario.saved().await?;
     assert_eq!(count(&saved, "AWS::Route53::DNSSEC"), 1);
     assert_eq!(count(&saved, "AWS::Route53::KeySigningKey"), 1);
     assert_eq!(
-        scenario
+        resolved_scenario
             .edges()
             .await?
             .iter()
@@ -316,24 +316,28 @@ async fn given_valid_status_and_key_when_later_key_identity_is_missing_then_atom
             .count(),
         2
     );
-    scenario.sweep = SweepId::new("multi-emission-atomic-failure".to_owned())?;
-    seed_zone(&scenario, &catalog).await?;
-    let lease = scenario
+    resolved_scenario.sweep = SweepId::new("multi-emission-atomic-failure".to_owned())?;
+    seed_zone(&resolved_scenario, &catalog).await?;
+    let next_lease = resolved_scenario
         .store
-        .claim(&scenario.sweep, super::super::super::now_ms()?, 60_000)
+        .claim(
+            &resolved_scenario.sweep,
+            super::super::super::now_ms()?,
+            60_000,
+        )
         .await?
         .ok_or("refresh DNSSEC child absent")?;
-    let expected = atomic::snapshot(&scenario, atomic::Checkpoint::AfterFailure).await?;
+    let expected = atomic::snapshot(&resolved_scenario, atomic::Checkpoint::AfterFailure).await?;
     let status = "<Status><ServeSignature>NOT_SIGNING</ServeSignature></Status>";
     let keys = "<KeySigningKeys><member><Name>key-a</Name><Status>INACTIVE</Status></member><member><Name>key-b</Name><Status>ACTIVE</Status></member><member><Status>ACTIVE</Status></member></KeySigningKeys>";
     let result = driver
-        .commit(&scenario, &catalog, lease, status, keys)
+        .commit(&resolved_scenario, &catalog, next_lease, status, keys)
         .await?;
     assert_eq!(result, atomic::failed());
-    let scenario = scenario.reopen(&catalog).await?;
-    atomic::assert_finalized(&scenario).await?;
+    let resolved_scenario_2 = resolved_scenario.reopen(&catalog).await?;
+    atomic::assert_finalized(&resolved_scenario_2).await?;
     assert_eq!(
-        atomic::snapshot(&scenario, atomic::Checkpoint::Current).await?,
+        atomic::snapshot(&resolved_scenario_2, atomic::Checkpoint::Current).await?,
         expected,
         "failed native multi-emission page changed checkpoint payload, canonical rows, facets, references or edges"
     );

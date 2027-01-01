@@ -51,11 +51,11 @@ impl ProbePlan {
             return self.root_count.checked_sub(1);
         }
         let region_index = self.regions.iter().position(|item| item == region)?;
-        let region_index = u16::try_from(region_index).ok()?;
+        let converted_region_index = u16::try_from(region_index).ok()?;
         if self.root_count == 1 && operation == "DescribeInstances" {
             return Some(0);
         }
-        let root = region_index.checked_mul(2)?;
+        let root = converted_region_index.checked_mul(2)?;
         match operation {
             "DescribeInstances" if self.instance_roots > 0 => Some(root),
             "DescribeVolumes" if self.volume_roots > 0 => root.checked_add(1),
@@ -79,11 +79,14 @@ pub(crate) fn probe_plan(root_count: u16) -> Result<ProbePlan> {
     } else {
         regional_roots / 2
     };
-    let region_count = usize::from(region_count);
-    ensure!(region_count <= REGIONS.len(), "probe region bound");
+    let converted_region_count = usize::from(region_count);
+    ensure!(
+        converted_region_count <= REGIONS.len(),
+        "probe region bound"
+    );
     let regions = REGIONS
         .iter()
-        .take(region_count)
+        .take(converted_region_count)
         .map(|region| (*region).to_owned())
         .collect();
     let mut selectors = vec!["ec2:DescribeInstances".to_owned()];
@@ -145,10 +148,10 @@ mod tests {
                 plan.volume_roots,
                 plan.bucket_roots,
             );
-            let expected = (regions, instances, volumes, buckets);
+            let next_expected = (regions, instances, volumes, buckets);
             ensure!(
-                actual == expected,
-                "probe plan differs from literal expectation for {roots} roots: expected {expected:?}, got {actual:?}"
+                actual == next_expected,
+                "probe plan differs from literal expectation for {roots} roots: expected {next_expected:?}, got {actual:?}"
             );
             let assigned = assigned_roots(&plan)?;
             ensure!(

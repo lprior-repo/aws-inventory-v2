@@ -85,7 +85,7 @@ fn member(
     ) {
         return Err(CatalogError::Reference);
     }
-    if previous.is_some_and(|previous| previous >= id) {
+    if previous.is_some_and(|item_previous| item_previous >= id) {
         return Err(CatalogError::Reference);
     }
     super::super::field_name(shape.field_names, shape.field_offsets, id)?;

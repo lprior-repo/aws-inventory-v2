@@ -411,8 +411,8 @@ fn rank_services<'a>(
         .collect();
     let mut totals: HashMap<&str, ServiceTotals> = HashMap::new();
     for service in &services {
-        let service = totals.entry(service).or_default();
-        service.deployed = service.deployed.saturating_add(1);
+        let inner_service = totals.entry(service).or_default();
+        inner_service.deployed = inner_service.deployed.saturating_add(1);
     }
     for record in records {
         let service = totals
@@ -432,7 +432,7 @@ fn rank_services<'a>(
     }
     let mut ranked: Vec<(String, ServiceTotals)> = totals
         .into_iter()
-        .map(|(name, totals)| (name.to_owned(), totals))
+        .map(|(name, item_totals)| (name.to_owned(), item_totals))
         .collect();
     ranked.sort_by(|a, b| b.1.deployed.cmp(&a.1.deployed).then_with(|| a.0.cmp(&b.0)));
     let rank: HashMap<&str, usize> = ranked

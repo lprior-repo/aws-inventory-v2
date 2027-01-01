@@ -84,22 +84,22 @@ async fn measure(store: &PgStore, pool: &PgPool, count: u32, mixed: bool) -> Tes
         } else {
             count
         };
-        let start = Instant::now();
+        let next_start = Instant::now();
         let (first, rest) = legacy_claim(store, &sweep, now, LIMIT).await?;
-        let legacy_ns = start.elapsed().as_nanos();
+        let legacy_ns = next_start.elapsed().as_nanos();
         let legacy_scopes = verify_legacy_claim(first, rest, LIMIT, u64::from(pending))?;
         expire_claimed(pool, &sweep).await?;
         let next_now = now.saturating_add(1);
-        let start = Instant::now();
+        let next_start = Instant::now();
         let leases = store
             .claim_batch_with_depth(&sweep, next_now, 60_000, LIMIT)
             .await?;
-        let ns = start.elapsed().as_nanos();
+        let ns = next_start.elapsed().as_nanos();
         let generation = i64::from(sample).saturating_add(1).saturating_mul(2);
         let scopes = verify_batched_claim(&leases, u64::from(pending), generation, legacy_scopes);
-        if let Some(expected) = &expected {
+        if let Some(present_expected) = &expected {
             assert_eq!(
-                &scopes, expected,
+                &scopes, present_expected,
                 "claim changed its eligible priority prefix"
             );
         } else {
@@ -137,9 +137,10 @@ fn verify_legacy_claim(
     limit: u16,
     pending: u64,
 ) -> TestResult<Vec<ScopeKey>> {
-    let first = first.ok_or_else(|| std::io::Error::other("legacy claim returned no lease"))?;
+    let resolved_first =
+        first.ok_or_else(|| std::io::Error::other("legacy claim returned no lease"))?;
     require(
-        first.pending_work() == Some(pending),
+        resolved_first.pending_work() == Some(pending),
         "legacy first claim has unexpected pending depth",
     )?;
     require(
@@ -147,7 +148,7 @@ fn verify_legacy_claim(
         "legacy follow-up claim returned an unexpected count",
     )?;
     let mut scopes = Vec::with_capacity(usize::from(limit));
-    scopes.push(first.scope().clone());
+    scopes.push(resolved_first.scope().clone());
     scopes.extend(rest.iter().map(|lease| lease.scope().clone()));
     Ok(scopes)
 }

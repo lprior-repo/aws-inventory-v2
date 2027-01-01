@@ -260,10 +260,10 @@ impl Snapshot {
                 after.as_ref().map(|link| &link.parent),
             ] {
                 query = query
-                    .bind(node.map(|node| node.account.as_str()))
-                    .bind(node.map(|node| node.region.as_str()))
-                    .bind(node.map(|node| node.kind.as_str()))
-                    .bind(node.map(|node| node.id.as_str()));
+                    .bind(node.map(|item_node| item_node.account.as_str()))
+                    .bind(node.map(|item_node| item_node.region.as_str()))
+                    .bind(node.map(|item_node| item_node.kind.as_str()))
+                    .bind(node.map(|item_node| item_node.id.as_str()));
             }
             let rows = query.bind(limit).fetch_all(&mut *self.tx).await?;
             let mut last = None;
@@ -379,12 +379,12 @@ impl Snapshot {
             (true, true) => EDGE_NEXT_ALL,
         };
         let query = sqlx::query(query_text);
-        let query = if let Some(edge) = after {
+        let inner_query = if let Some(edge) = after {
             queries::bind_edge(query, edge)
         } else {
             query
         };
-        Ok(query.bind(limit).fetch_all(&mut *self.tx).await?)
+        Ok(inner_query.bind(limit).fetch_all(&mut *self.tx).await?)
     }
 
     pub async fn visit_records(
@@ -469,14 +469,14 @@ impl Snapshot {
         )
         .fetch_one(&mut *self.tx)
         .await?;
-        let count = usize::try_from(count).map_err(|_| StoreError::StoredRow)?;
-        if count > max_rows {
+        let converted_count = usize::try_from(count).map_err(|_| StoreError::StoredRow)?;
+        if converted_count > max_rows {
             return Err(RecordVisitLimit::Rows { max: max_rows }.into());
         }
         if invalid_identity {
             return Err(StoreError::StoredRow.into());
         }
-        Ok(count)
+        Ok(converted_count)
     }
 
     async fn visit_bounded_kind<E: std::fmt::Debug>(

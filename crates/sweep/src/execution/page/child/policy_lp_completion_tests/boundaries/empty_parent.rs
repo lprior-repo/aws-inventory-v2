@@ -18,16 +18,16 @@ async fn given_a_native_graph_with_empty_request_parent_field_when_child_work_is
     scenario
         .apply(&catalog, root, lease, &request, response)
         .await?;
-    let scenario = scenario.reopen(&catalog).await?;
+    let resolved_scenario = scenario.reopen(&catalog).await?;
     assert_eq!(
-        scenario
+        resolved_scenario
             .stored("AWS::NeptuneGraph::PrivateGraphEndpoint")
             .await?,
         (BTreeSet::new(), BTreeSet::new())
     );
-    let pending = scenario
+    let pending = resolved_scenario
         .store
-        .claim(&scenario.sweep, 20_000, 10_000)
+        .claim(&resolved_scenario.sweep, 20_000, 10_000)
         .await?;
     assert!(
         pending.is_none(),

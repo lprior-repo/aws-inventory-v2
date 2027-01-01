@@ -469,7 +469,7 @@ fn after_terraform_expression<'a>(
             (Expression { .. }, b'#', tail) | (Expression { .. }, b'/', [b'/', tail @ ..]) => {
                 let end = tail
                     .iter()
-                    .position(|&byte| byte == b'\n')
+                    .position(|&item_byte| item_byte == b'\n')
                     .ok_or(InvalidDeclaration)?;
                 tail.get(end..).ok_or(InvalidDeclaration)?
             }
@@ -509,15 +509,15 @@ fn after_terraform_expression<'a>(
                     nested_braces,
                     nonempty,
                 },
-                byte,
+                inner_byte,
                 _,
             ) => {
-                *nested_braces = match byte {
+                *nested_braces = match inner_byte {
                     b'{' => nested_braces.checked_add(1).ok_or(InvalidDeclaration)?,
                     b'}' => nested_braces.checked_sub(1).ok_or(InvalidDeclaration)?,
                     _ => *nested_braces,
                 };
-                *nonempty |= !byte.is_ascii_whitespace();
+                *nonempty |= !inner_byte.is_ascii_whitespace();
                 rest
             }
         };
@@ -689,8 +689,8 @@ pub fn normalize_declared_property(
     property: &str,
     raw: RawProperty,
 ) -> Result<DeclaredProperty, DeclaredConfigError> {
-    let resource_type = normalize_resource_type(resource_type)?;
-    normalize_declared_property_with_type(resource_type, property, raw)
+    let resolved_resource_type = normalize_resource_type(resource_type)?;
+    normalize_declared_property_with_type(resolved_resource_type, property, raw)
 }
 
 fn normalize_declared_property_with_type(
@@ -714,8 +714,8 @@ pub fn normalize_declared_configuration(
     resource_type: &str,
     properties: BTreeMap<String, RawValue>,
 ) -> Result<DeclaredConfiguration, DeclaredConfigError> {
-    let resource_type = normalize_resource_type(resource_type)?;
-    normalize_configuration_with_type(resource_type, properties)
+    let resolved_resource_type = normalize_resource_type(resource_type)?;
+    normalize_configuration_with_type(resolved_resource_type, properties)
 }
 
 pub fn normalize_declared_configuration_for_source<'a>(
@@ -723,15 +723,15 @@ pub fn normalize_declared_configuration_for_source<'a>(
     resource_type: impl Into<Cow<'a, str>>,
     properties: BTreeMap<String, RawValue>,
 ) -> Result<DeclaredConfiguration, DeclaredConfigError> {
-    let resource_type = resource_type.into();
-    validate_resource_type_for_source(&resource_type, source)?;
-    let resource_type = match resource_type {
+    let inner_resource_type = resource_type.into();
+    validate_resource_type_for_source(&inner_resource_type, source)?;
+    let inner_resource_type_2 = match inner_resource_type {
         Cow::Owned(value) if value.capacity() > MAX_RESOURCE_TYPE_BYTES => {
             value.into_boxed_str().into_string()
         }
         value => value.into_owned(),
     };
-    normalize_configuration_with_type(resource_type, properties)
+    normalize_configuration_with_type(inner_resource_type_2, properties)
 }
 
 fn normalize_configuration_with_type(
@@ -795,12 +795,16 @@ impl DeclaredConfiguration {
                 .map(String::as_str)
                 .cmp(property.split('.').map(str::trim))
         });
-        Ok(match index.ok().and_then(|index| properties.get(index)) {
-            None | Some((_, ConfiguredValue::Absent)) => DeclaredPropertyValue::Absent,
-            Some((_, ConfiguredValue::ExplicitNull)) => DeclaredPropertyValue::ExplicitNull,
-            Some((_, ConfiguredValue::Known(value))) => DeclaredPropertyValue::Known(value),
-            Some((_, ConfiguredValue::Unknown(reason))) => DeclaredPropertyValue::Unknown(reason),
-        })
+        Ok(
+            match index.ok().and_then(|item_index| properties.get(item_index)) {
+                None | Some((_, ConfiguredValue::Absent)) => DeclaredPropertyValue::Absent,
+                Some((_, ConfiguredValue::ExplicitNull)) => DeclaredPropertyValue::ExplicitNull,
+                Some((_, ConfiguredValue::Known(value))) => DeclaredPropertyValue::Known(value),
+                Some((_, ConfiguredValue::Unknown(reason))) => {
+                    DeclaredPropertyValue::Unknown(reason)
+                }
+            },
+        )
     }
 }
 
@@ -816,8 +820,8 @@ fn validate_property_path(property: &str) -> Result<u8, DeclaredConfigError> {
         }
         segment_count = segment_count.saturating_add(1);
         valid = valid && {
-            let segment = segment.trim();
-            !segment.is_empty() && !segment.chars().any(char::is_control)
+            let trimmed_segment = segment.trim();
+            !trimmed_segment.is_empty() && !trimmed_segment.chars().any(char::is_control)
         };
     }
     if !valid {
@@ -1060,11 +1064,11 @@ fn normalize_array(
         return ConfiguredValue::Unknown(UnknownReason::ValueLimitExceeded);
     }
     for value in values.into_vec() {
-        let value = normalize_value(value.kind, depth, remaining_nodes);
-        if let ConfiguredValue::Unknown(_) = value {
-            return value;
+        let inner_value = normalize_value(value.kind, depth, remaining_nodes);
+        if let ConfiguredValue::Unknown(_) = inner_value {
+            return inner_value;
         }
-        normalized.push(value);
+        normalized.push(inner_value);
     }
     ConfiguredValue::Known(DeclaredValue::Array(normalized.into_boxed_slice()))
 }
@@ -1076,11 +1080,11 @@ fn normalize_object(
 ) -> ConfiguredValue {
     let mut normalized = BTreeMap::new();
     for (key, value) in values {
-        let value = normalize_value(value.kind, depth, remaining_nodes);
-        if let ConfiguredValue::Unknown(_) = value {
-            return value;
+        let inner_value = normalize_value(value.kind, depth, remaining_nodes);
+        if let ConfiguredValue::Unknown(_) = inner_value {
+            return inner_value;
         }
-        normalized.insert(key, value);
+        normalized.insert(key, inner_value);
     }
     ConfiguredValue::Known(DeclaredValue::Object(normalized))
 }
@@ -1111,7 +1115,7 @@ fn explicit_null_through_sensitive_wrappers(value: &RawValue) -> bool {
     loop {
         match &payload.kind {
             RawValueKind::Null => return true,
-            RawValueKind::Sensitive(value) => payload = value,
+            RawValueKind::Sensitive(sensitive_value) => payload = sensitive_value,
             _ => return false,
         }
     }
@@ -1128,11 +1132,13 @@ fn inspect_raw(value: &RawValue, depth: usize) -> Result<(), UnknownReason> {
         RawValueKind::Null | RawValueKind::Scalar(_) => Ok(()),
         RawValueKind::Array(values) => values
             .iter()
-            .try_for_each(|value| inspect_raw(value, depth.saturating_add(1))),
+            .try_for_each(|item_value| inspect_raw(item_value, depth.saturating_add(1))),
         RawValueKind::Object(values) => values
             .values()
-            .try_for_each(|value| inspect_raw(value, depth.saturating_add(1))),
-        RawValueKind::Sensitive(value) => inspect_raw(value, depth.saturating_add(1)),
+            .try_for_each(|item_value| inspect_raw(item_value, depth.saturating_add(1))),
+        RawValueKind::Sensitive(sensitive_value) => {
+            inspect_raw(sensitive_value, depth.saturating_add(1))
+        }
         RawValueKind::UnsupportedExpression => Err(UnknownReason::UnsupportedExpression),
         RawValueKind::UnresolvedExpression(reason) | RawValueKind::Invalid(reason) => {
             Err(reason.clone())
@@ -1318,9 +1324,9 @@ fn sensitive_wrappers_preserve_explicit_null_and_existing_limits() {
         ConfiguredValue::Unknown(UnknownReason::ValueLimitExceeded)
     );
 
-    let mut remaining_nodes = 2;
+    let mut next_remaining_nodes = 2;
     assert_eq!(
-        normalize_sensitive(RawValue::null(), MAX_NESTING, &mut remaining_nodes),
+        normalize_sensitive(RawValue::null(), MAX_NESTING, &mut next_remaining_nodes),
         ConfiguredValue::Unknown(UnknownReason::NestingLimitExceeded)
     );
 }

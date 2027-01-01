@@ -77,10 +77,11 @@ pub(super) fn check_token_shapes(
     output_shape: Option<plans::model::ShapeRef<'_>>,
     violations: &mut Vec<Violation>,
 ) -> bool {
-    let (Some(input_shape), Some(output_shape)) = (input_shape, output_shape) else {
+    let (Some(present_input_shape), Some(present_output_shape)) = (input_shape, output_shape)
+    else {
         return false;
     };
-    let valid = token_shapes_valid(model, &input_shape, &output_shape);
+    let valid = token_shapes_valid(model, &present_input_shape, &present_output_shape);
     if !valid {
         invalid_token(service, operation, input, violations);
     }

@@ -547,14 +547,14 @@ async fn missing_endpoint_scope_is_unknown_then_recovers_without_cross_account_m
                     library::projection::CoverageFailure::MissingScope,
                 )
     }));
-    let subnet_adverse = subnet_adverse.project(Subject::Endpoints)?.into_parts();
+    let resolved_subnet_adverse = subnet_adverse.project(Subject::Endpoints)?.into_parts();
     for question in Question::ALL {
         assert_rows(
             run_consumer(
                 &library,
                 Subject::Endpoints,
                 question,
-                &subnet_adverse,
+                &resolved_subnet_adverse,
                 None,
                 None,
             )

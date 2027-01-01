@@ -95,12 +95,12 @@ fn given_duplicate_or_malformed_rows_when_loaded_then_exact_error_is_returned() 
         error.to_string(),
         "invalid typed kind mapping entry 1: duplicate generated relation"
     );
-    let error = given_map(&[])?
+    let resolved_error = given_map(&[])?
         .with_generated_relations(b"relation\tAWS::EC2::Subnet\tVpcId\n")
         .err()
         .ok_or("expected an error")?;
     assert_eq!(
-        error.to_string(),
+        resolved_error.to_string(),
         "invalid typed kind mapping entry 0: generated relation requires seven tab-separated columns"
     );
     Ok(())

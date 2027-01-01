@@ -112,7 +112,7 @@ impl<'a> Waste<'a> {
                 Runner::Snapshot(evaluate) => {
                     let before = waste.rows.len();
                     let matching = context.records.iter().filter(|(key, _)| {
-                        account.is_none_or(|account| *account == key.account)
+                        account.is_none_or(|item_account| *item_account == key.account)
                             && check.kinds.contains(&key.kind.as_str())
                     });
                     for (resource, record) in matching {
@@ -312,7 +312,7 @@ impl<'a> Waste<'a> {
             values.extend([
                 disposition.to_owned(),
                 reason.unwrap_or_default().to_owned(),
-                age.map_or_else(String::new, |age| age.to_string()),
+                age.map_or_else(String::new, |item_age| item_age.to_string()),
             ]);
             values.extend(row.savings().map_or_else(
                 || [String::new(), String::new(), String::new()],
@@ -331,7 +331,7 @@ impl<'a> Waste<'a> {
     pub(crate) fn pdf_lines(&self) -> impl Iterator<Item = String> + '_ {
         self.rows.iter().filter_map(|row| {
             let (disposition, reason, age) = row.outcome();
-            let reason = reason?;
+            let resolved_reason = reason?;
             let subject = row.resource.map_or_else(String::new, |key| {
                 format!(
                     " {} {} {} {}",
@@ -341,7 +341,7 @@ impl<'a> Waste<'a> {
                     key.id.as_str()
                 )
             });
-            let age = age.map_or_else(String::new, |days| format!(" ({days} days)"));
+            let inner_age = age.map_or_else(String::new, |days| format!(" ({days} days)"));
             let savings = row.savings().map_or_else(String::new, |claim| {
                 format!(
                     "; {} micro-USD ({}, {})",
@@ -351,7 +351,7 @@ impl<'a> Waste<'a> {
                 )
             });
             Some(format!(
-                "{}{subject}: {disposition}: {reason}{age}{savings}",
+                "{}{subject}: {disposition}: {resolved_reason}{inner_age}{savings}",
                 row.check.id
             ))
         })
@@ -398,7 +398,7 @@ mod tests {
         let context = context(&catalog, &records, &scopes, 1);
         let waste = Waste::assess(&context, None, 1)??;
         let rows = waste.json();
-        let rows = rows.as_array().expect("waste report rows");
+        let inner_rows = rows.as_array().expect("waste report rows");
 
         for id in [
             "ebs.stopped_instance_retention",
@@ -410,7 +410,10 @@ mod tests {
             "ml.gpu_inference_headroom",
             "ml.idle_async_endpoint",
         ] {
-            let matching: Vec<_> = rows.iter().filter(|row| row["check_id"] == id).collect();
+            let matching: Vec<_> = inner_rows
+                .iter()
+                .filter(|row| row["check_id"] == id)
+                .collect();
             assert_eq!(matching.len(), 1, "one report dispatch for {id}");
             assert_eq!(matching[0]["disposition"], "NotAssessed");
             assert!(

@@ -339,7 +339,7 @@ async fn cloneable_discovery_errors_keep_their_variants_for_followers()
                     )
                 ));
             }
-            error => return Err(format!("unexpected leader error: {error}").into()),
+            matched_error => return Err(format!("unexpected leader error: {matched_error}").into()),
         }
     }
     Ok(())

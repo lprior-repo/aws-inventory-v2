@@ -42,22 +42,22 @@ fn given_guarded_membership_when_null_empty_or_hostile_types_arrive_then_only_ex
         ["one", "two"]
     );
     for value in [Value::Null, Value::Text("inactive".into())] {
-        let request = typed_record([(2, value)])?;
-        let mut output = Vec::new();
+        let resolved_request = typed_record([(2, value)])?;
+        let mut next_output = Vec::new();
         super::relations::Context {
             row: &row,
-            request: &request,
+            request: &resolved_request,
             observation: &observation,
             home: &home,
             parent: None,
         }
-        .append(&rule, &mut output, 10)?;
-        assert_eq!(output.len(), 0);
+        .append(&rule, &mut next_output, 10)?;
+        assert_eq!(next_output.len(), 0);
     }
-    let request = typed_record([(2, Value::Bool(true))])?;
+    let resolved_request = typed_record([(2, Value::Bool(true))])?;
     let error = super::relations::Context {
         row: &row,
-        request: &request,
+        request: &resolved_request,
         observation: &observation,
         home: &home,
         parent: None,
@@ -120,7 +120,7 @@ fn given_root_and_compound_selectors_when_extracted_then_namespaces_and_conjunct
     assert_eq!(term.path.as_ref(), &[FieldId::new(3)?]);
     assert_eq!(term.value.as_str(), "context-operand");
     let missing = typed_record([])?;
-    let mut output = Vec::new();
+    let mut next_output = Vec::new();
     super::relations::Context {
         row: &row,
         request: &missing,
@@ -128,8 +128,8 @@ fn given_root_and_compound_selectors_when_extracted_then_namespaces_and_conjunct
         home: &home,
         parent: None,
     }
-    .append(&rule, &mut output, 1)?;
-    assert_eq!(output.len(), 0);
+    .append(&rule, &mut next_output, 1)?;
+    assert_eq!(next_output.len(), 0);
     Ok(())
 }
 
@@ -191,7 +191,7 @@ fn given_parent_rule_when_selected_decoy_differs_then_only_authoritative_parent_
             "page exceeds the atomic reference bound"
         ))
     ));
-    let mut output = Vec::new();
+    let mut next_output = Vec::new();
     super::relations::Context {
         row: &row,
         request: &request,
@@ -199,7 +199,7 @@ fn given_parent_rule_when_selected_decoy_differs_then_only_authoritative_parent_
         home: &home,
         parent: None,
     }
-    .append(&rule, &mut output, 1)?;
-    assert_eq!(output.len(), 0);
+    .append(&rule, &mut next_output, 1)?;
+    assert_eq!(next_output.len(), 0);
     Ok(())
 }

@@ -18,8 +18,8 @@ pub(super) fn path_target(
     target: Target,
     path: &FieldPath,
 ) -> Result<Target, SeedError> {
-    path.parts().iter().try_fold(target, |target, name| {
-        Ok(member(service, target, name)?.target)
+    path.parts().iter().try_fold(target, |item_target, name| {
+        Ok(member(service, item_target, name)?.target)
     })
 }
 
@@ -37,9 +37,11 @@ pub(in crate::inventory_seed) fn member<'a>(
     shape
         .members()?
         .try_fold(None, |found, candidate| {
-            let candidate = candidate?;
-            if candidate.name()? == name {
-                Ok::<Option<Member<'a>>, inventory_core::catalog::CatalogError>(Some(candidate))
+            let resolved_candidate = candidate?;
+            if resolved_candidate.name()? == name {
+                Ok::<Option<Member<'a>>, inventory_core::catalog::CatalogError>(Some(
+                    resolved_candidate,
+                ))
             } else {
                 Ok(found)
             }

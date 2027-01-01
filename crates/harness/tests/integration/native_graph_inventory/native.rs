@@ -162,12 +162,12 @@ impl NativeGraph {
     }
 
     pub(super) async fn rows(&self, query: &str) -> TestResult<Vec<Vec<String>>> {
-        let query = format!("{query} LIMIT {}", MAX_ROWS + 1);
+        let inner_query = format!("{query} LIMIT {}", MAX_ROWS + 1);
         let value: redis::Value = request(
             &self.endpoint,
             redis::cmd("GRAPH.RO_QUERY")
                 .arg(self.name)
-                .arg(query)
+                .arg(inner_query)
                 .arg("TIMEOUT")
                 .arg(10_000_u32),
             self.request_budget,
@@ -191,8 +191,12 @@ impl NativeGraph {
                 fields
                     .iter()
                     .map(|field| match field {
-                        redis::Value::BulkString(value) => Ok(String::from_utf8(value.clone())?),
-                        redis::Value::SimpleString(value) => Ok(value.clone()),
+                        redis::Value::BulkString(bulk_string_value) => {
+                            Ok(String::from_utf8(bulk_string_value.clone())?)
+                        }
+                        redis::Value::SimpleString(simple_string_value) => {
+                            Ok(simple_string_value.clone())
+                        }
                         _ => Err(format!("native graph field is not text: {field:?}").into()),
                     })
                     .collect()

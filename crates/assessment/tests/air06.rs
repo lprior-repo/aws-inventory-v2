@@ -40,11 +40,14 @@ fn opted_in_branding_exposes_supplied_fields_to_the_actual_renderer_boundary() {
         "Report: Audit\nSummary: Verified inventory\nOrganization: Northstar Research\nLogo reference: logos/northstar.svg\nContact name: Avery Chen\nContact email: avery.chen@example.invalid\nContact phone: +1-555-0142\nContact website: https://northstar.example.invalid"
     );
     assert!(contact.is_some());
-    if let Some(contact) = contact {
-        assert_eq!(contact.name(), Some("Avery Chen"));
-        assert_eq!(contact.email(), Some("avery.chen@example.invalid"));
-        assert_eq!(contact.phone(), Some("+1-555-0142"));
-        assert_eq!(contact.website(), Some("https://northstar.example.invalid"));
+    if let Some(present_contact) = contact {
+        assert_eq!(present_contact.name(), Some("Avery Chen"));
+        assert_eq!(present_contact.email(), Some("avery.chen@example.invalid"));
+        assert_eq!(present_contact.phone(), Some("+1-555-0142"));
+        assert_eq!(
+            present_contact.website(),
+            Some("https://northstar.example.invalid")
+        );
     }
 }
 
@@ -221,12 +224,12 @@ proptest! {
         website in prop::option::of("https://[a-z]{1,10}\\.invalid"),
         empty_field in any::<bool>(),
     ) {
-        let name = if empty_field { Some(String::new()) } else { name };
-        let email = if empty_field { Some(String::new()) } else { email };
-        let phone = if empty_field { Some(String::new()) } else { phone };
-        let website = if empty_field { Some(String::new()) } else { website };
+        let inner_name = if empty_field { Some(String::new()) } else { name };
+        let inner_email = if empty_field { Some(String::new()) } else { email };
+        let inner_phone = if empty_field { Some(String::new()) } else { phone };
+        let inner_website = if empty_field { Some(String::new()) } else { website };
         let input_contact = ContactDetails::new(
-            name.as_deref(), email.as_deref(), phone.as_deref(), website.as_deref(),
+            inner_name.as_deref(), inner_email.as_deref(), inner_phone.as_deref(), inner_website.as_deref(),
         );
         let branding = Branding::new(
             opted_in,
@@ -237,16 +240,16 @@ proptest! {
         let render = branding.render_input();
         prop_assert_eq!(render.organization(), opted_in.then_some("Example Org"));
         prop_assert_eq!(render.logo_reference(), opted_in.then_some("brand.svg"));
-        let any_contact = name.as_ref().is_some_and(|value| !value.is_empty())
-            || email.as_ref().is_some_and(|value| !value.is_empty())
-            || phone.as_ref().is_some_and(|value| !value.is_empty())
-            || website.as_ref().is_some_and(|value| !value.is_empty());
+        let any_contact = inner_name.as_ref().is_some_and(|value| !value.is_empty())
+            || inner_email.as_ref().is_some_and(|value| !value.is_empty())
+            || inner_phone.as_ref().is_some_and(|value| !value.is_empty())
+            || inner_website.as_ref().is_some_and(|value| !value.is_empty());
         prop_assert_eq!(render.contact_block().is_some(), opted_in && any_contact);
         if let Some(contact) = render.contact_block() {
-            prop_assert_eq!(contact.name(), name.as_deref().filter(|value| !value.is_empty()));
-            prop_assert_eq!(contact.email(), email.as_deref().filter(|value| !value.is_empty()));
-            prop_assert_eq!(contact.phone(), phone.as_deref().filter(|value| !value.is_empty()));
-            prop_assert_eq!(contact.website(), website.as_deref().filter(|value| !value.is_empty()));
+            prop_assert_eq!(contact.name(), inner_name.as_deref().filter(|value| !value.is_empty()));
+            prop_assert_eq!(contact.email(), inner_email.as_deref().filter(|value| !value.is_empty()));
+            prop_assert_eq!(contact.phone(), inner_phone.as_deref().filter(|value| !value.is_empty()));
+            prop_assert_eq!(contact.website(), inner_website.as_deref().filter(|value| !value.is_empty()));
         }
     }
 }

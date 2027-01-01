@@ -20,12 +20,12 @@ fn given_old_extension_schema_when_loaded_then_reader_rejects_without_compatibil
 -> TestResult {
     let bytes = compiled("Items", Some("Tags"), LIST, ITEM)?;
     for version in [1, 2, 3] {
-        let bytes = rewrite(&bytes, |extension| {
+        let inner_bytes = rewrite(&bytes, |extension| {
             extension.insert(Key::Field(FieldId::new(1)?), Value::Int(version));
             Ok(())
         })?;
         assert!(
-            matches!(RuntimeCatalog::from_bytes(&bytes), Err(RuntimeCatalogError::ExtensionVersion(actual)) if actual == version)
+            matches!(RuntimeCatalog::from_bytes(&inner_bytes), Err(RuntimeCatalogError::ExtensionVersion(actual)) if actual == version)
         );
     }
     Ok(())
@@ -40,7 +40,7 @@ fn given_tampered_numeric_tag_shape_when_loaded_then_model_mismatch_is_rejected(
         (3, Value::Int(2)),
         (4, Value::Int(4)),
     ] {
-        let bytes = rewrite(&bytes, |extension| {
+        let inner_bytes = rewrite(&bytes, |extension| {
             let Some(Value::List(plans)) = extension.get_mut(&Key::Field(FieldId::new(2)?)) else {
                 return Err("plans absent".into());
             };
@@ -54,7 +54,7 @@ fn given_tampered_numeric_tag_shape_when_loaded_then_model_mismatch_is_rejected(
             Ok(())
         })?;
         assert!(matches!(
-            RuntimeCatalog::from_bytes(&bytes),
+            RuntimeCatalog::from_bytes(&inner_bytes),
             Err(RuntimeCatalogError::Capability)
         ));
     }
@@ -66,7 +66,7 @@ fn given_nonmap_tag_metadata_when_loaded_then_invalid_type_is_not_treated_as_uno
 -> TestResult {
     let bytes = compiled("Items", Some("Tags"), LIST, ITEM)?;
     for replacement in [Value::Null, Value::Int(0), Value::List(Vec::new())] {
-        let bytes = rewrite(&bytes, |extension| {
+        let inner_bytes = rewrite(&bytes, |extension| {
             let Some(Value::List(plans)) = extension.get_mut(&Key::Field(FieldId::new(2)?)) else {
                 return Err("plans absent".into());
             };
@@ -77,7 +77,7 @@ fn given_nonmap_tag_metadata_when_loaded_then_invalid_type_is_not_treated_as_uno
             Ok(())
         })?;
         assert!(matches!(
-            RuntimeCatalog::from_bytes(&bytes),
+            RuntimeCatalog::from_bytes(&inner_bytes),
             Err(RuntimeCatalogError::Capability)
         ));
     }
@@ -88,7 +88,7 @@ fn given_nonmap_tag_metadata_when_loaded_then_invalid_type_is_not_treated_as_uno
 fn given_map_tag_metadata_pointing_to_list_shape_when_loaded_then_shape_kind_mismatch_is_rejected()
 -> TestResult {
     let bytes = compiled("Items", Some("Tags"), LIST, ITEM)?;
-    let bytes = rewrite(&bytes, |extension| {
+    let inner_bytes = rewrite(&bytes, |extension| {
         let Some(Value::List(plans)) = extension.get_mut(&Key::Field(FieldId::new(2)?)) else {
             return Err("plans absent".into());
         };
@@ -104,7 +104,7 @@ fn given_map_tag_metadata_pointing_to_list_shape_when_loaded_then_shape_kind_mis
         Ok(())
     })?;
     assert!(matches!(
-        RuntimeCatalog::from_bytes(&bytes),
+        RuntimeCatalog::from_bytes(&inner_bytes),
         Err(RuntimeCatalogError::Capability)
     ));
     Ok(())

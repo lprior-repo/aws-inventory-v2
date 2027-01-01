@@ -104,31 +104,33 @@ pub(super) async fn connect(
 pub(super) async fn list(client: &Client, type_name: &str) -> Result<Listed, HarnessError> {
     let state = (Some(String::new()), BTreeSet::new(), 0_usize);
     let pages = stream::try_unfold(state, |(token, mut seen, page)| async move {
-        let Some(token) = token else { return Ok(None) };
+        let Some(present_token) = token else {
+            return Ok(None);
+        };
         if page >= MAX_PAGES {
             return Err(CloudControlError::PageBound);
         }
-        let token = (!token.is_empty()).then_some(token);
+        let inner_token = (!present_token.is_empty()).then_some(present_token);
         let output = client
             .list_resources()
             .type_name(type_name)
             .max_results(PAGE_SIZE)
-            .set_next_token(token)
+            .set_next_token(inner_token)
             .send()
             .await
             .map_err(|error| list_error(type_name, page, error))?;
         let next = output
             .next_token()
-            .filter(|token| !token.is_empty())
+            .filter(|item_token| !item_token.is_empty())
             .map(str::to_owned);
         if next
             .as_ref()
-            .is_some_and(|token| !seen.insert(token.clone()))
+            .is_some_and(|item_token| !seen.insert(item_token.clone()))
         {
             return Err(CloudControlError::RepeatedToken);
         }
-        let page = page.saturating_add(1);
-        Ok(Some(((output, page), (next, seen, page))))
+        let inner_page = page.saturating_add(1);
+        Ok(Some(((output, inner_page), (next, seen, inner_page))))
     });
     let result = pages
         .try_fold(
@@ -188,7 +190,9 @@ fn list_error(
             limit: transport::MAX_RESPONSE_BYTES,
         };
     }
-    let code = error.as_service_error().and_then(|error| error.code());
+    let code = error
+        .as_service_error()
+        .and_then(|inner_error| inner_error.code());
     if page == 0 && unsupported(code) {
         return CloudControlError::NotListable;
     }

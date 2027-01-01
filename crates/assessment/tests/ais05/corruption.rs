@@ -443,8 +443,8 @@ fn stale_records_with_rebuilt_directory_fail_closed_then_reload_current_records(
     let marker = b"source-value";
     let marker_offset = file
         .get(records_start..records_end)
-        .and_then(|records| {
-            records
+        .and_then(|item_records| {
+            item_records
                 .windows(marker.len())
                 .position(|window| window == marker)
         })
@@ -477,9 +477,9 @@ fn stale_records_with_rebuilt_directory_fail_closed_then_reload_current_records(
         directory.verify(SectionKind::Records, &file),
         Err(DirectoryError::DigestMismatch)
     );
-    let stale_records = stale_directory.verify(SectionKind::Records, &file)?;
+    let resolved_stale_records = stale_directory.verify(SectionKind::Records, &file)?;
     assert!(
-        stale_records
+        resolved_stale_records
             .bytes
             .windows(marker.len())
             .any(|window| { window == b"stale--value" })

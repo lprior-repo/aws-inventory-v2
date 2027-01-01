@@ -433,7 +433,7 @@ fn removing_required_evidence_is_not_assessed_not_zero() {
         ),
         Classification::NotAssessed(NotAssessedReason::MissingQuantity)
     );
-    for unresolved in [
+    for current_unresolved in [
         Rates {
             standard_per_gib_month: None,
             ..rates()
@@ -447,7 +447,7 @@ fn removing_required_evidence_is_not_assessed_not_zero() {
             classify(
                 CheckId::S3ColdStandardObjects,
                 cold_bucket(90, 400),
-                unresolved,
+                current_unresolved,
                 VERSION_GROWTH_THRESHOLD_BASIS_POINTS,
                 COLD_DAYS_THRESHOLD,
                 SAVINGS_THRESHOLD

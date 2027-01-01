@@ -98,28 +98,28 @@ fn request_payload(request: &PageRequest) -> TestResult<Json> {
 
 fn binding_json(value: ValueRef<'_>, fields: &catalog_tool::smithy::Registry) -> TestResult<Json> {
     match value {
-        ValueRef::Text(value) => Ok(json!(value)),
-        ValueRef::Int(value) => Ok(json!(value)),
-        ValueRef::Bool(value) => Ok(json!(value)),
-        ValueRef::Float(value) => Ok(json!(value.to_f64())),
+        ValueRef::Text(text_value) => Ok(json!(text_value)),
+        ValueRef::Int(int_value) => Ok(json!(int_value)),
+        ValueRef::Bool(bool_value) => Ok(json!(bool_value)),
+        ValueRef::Float(float_value) => Ok(json!(float_value.to_f64())),
         ValueRef::List(values) => Ok(Json::Array(
             values
                 .iter()?
-                .map(|value| binding_json(value?, fields))
+                .map(|item_value| binding_json(item_value?, fields))
                 .collect::<TestResult<_>>()?,
         )),
         ValueRef::Map(values) => Ok(Json::Object(
             values
                 .iter()?
                 .map(|entry| {
-                    let (key, value) = entry?;
+                    let (key, resolved_value) = entry?;
                     let name = match key {
                         KeyRef::Field(id) => {
                             fields.name(id).ok_or("unknown request field")?.to_owned()
                         }
                         KeyRef::Name(name) => name.to_owned(),
                     };
-                    Ok((name, binding_json(value, fields)?))
+                    Ok((name, binding_json(resolved_value, fields)?))
                 })
                 .collect::<TestResult<_>>()?,
         )),
@@ -334,9 +334,9 @@ pub(super) async fn synthetic(count: usize) -> TestResult {
         count.saturating_mul(2)
     );
     let second = SweepId::new("alternatives-reordered".to_owned())?;
-    let store = crate::test_store::open(&database).await?;
-    seed(&store, &catalog, &second, true).await?;
-    drop(store);
+    let resolved_store = crate::test_store::open(&database).await?;
+    seed(&resolved_store, &catalog, &second, true).await?;
+    drop(resolved_store);
     assert_eq!(run(&database, &catalog, &second).await?, expected);
     assert_eq!(
         saved(&database).await?,

@@ -241,9 +241,9 @@ impl Op {
         plan.queryable = lowering::members(path, self.query)?;
         plan.bind = lowering::from_entries(MemberPath::new, path, self.bind)?;
         for (input, operation, member) in self.inherited {
-            let (input, binding) =
+            let (inner_input, binding) =
                 lowering::context_entry(MemberPath::new, input, operation, member)?;
-            plan.bind.insert(input, binding);
+            plan.bind.insert(inner_input, binding);
         }
         if let Some(tags) = self.tags {
             plan.tags = Some(MemberPath::selected(tags)?);

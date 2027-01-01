@@ -26,7 +26,7 @@ pub(super) fn select<'a>(
     offset: usize,
 ) -> Result<Chunk<'a>, SweepError> {
     filter_chunk(selected, offset, |row| {
-        let Some(row) = resource_projection::select_view(
+        let Some(present_row) = resource_projection::select_view(
             page.plan,
             page.branch,
             row,
@@ -36,14 +36,14 @@ pub(super) fn select<'a>(
         else {
             return Ok(None);
         };
-        if provider_catalog_item(page, &row)? {
+        if provider_catalog_item(page, &present_row)? {
             return Ok(None);
         }
-        if record::nested_foreign_owned(&row, page.plan.items(), page.context.account)? {
+        if record::nested_foreign_owned(&present_row, page.plan.items(), page.context.account)? {
             return Ok(None);
         }
         if record::foreign_owned(
-            &row,
+            &present_row,
             page.plan.identity(),
             &record::IdentityContext {
                 account: page.context.account,
@@ -54,9 +54,9 @@ pub(super) fn select<'a>(
             return Ok(None);
         }
         if page.bulk_lambda {
-            return crate::execution::lambda::function_row(page.plan, row);
+            return crate::execution::lambda::function_row(page.plan, present_row);
         }
-        Ok(Some(row))
+        Ok(Some(present_row))
     })
 }
 
@@ -73,17 +73,17 @@ fn filter_chunk<'a>(
         .enumerate()
         .try_for_each(|(ordinal, row)| {
             chunk.raw_count = add_ordinal(chunk.raw_count, 1)?;
-            let Some(row) = retain(row?)? else {
+            let Some(present_row) = retain(row?)? else {
                 return Ok::<_, SweepError>(());
             };
-            let ordinal = add_ordinal(offset, ordinal)?;
+            let resolved_ordinal = add_ordinal(offset, ordinal)?;
             *retained.next().ok_or(SweepError::Operation(
                 "discovery item ordinal exceeds bound",
-            ))? = ordinal;
+            ))? = resolved_ordinal;
             if chunk.items.is_empty() {
                 chunk.items.try_reserve(ROWS_PER_CHECKPOINT)?;
             }
-            chunk.items.push(row);
+            chunk.items.push(present_row);
             Ok(())
         })?;
     Ok(chunk)

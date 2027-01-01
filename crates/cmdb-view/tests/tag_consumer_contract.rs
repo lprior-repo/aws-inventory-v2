@@ -326,15 +326,15 @@ async fn given_complete_then_every_degraded_and_absent_observation_when_reading_
         assert_eq!(retained.detail(&selected).await?, Some(original));
         retained.finish().await?;
         drop(database);
-        let fixture = fixture.reopen().await?;
-        let reopened = Database::open(fixture.url()).await?;
+        let resolved_fixture = fixture.reopen().await?;
+        let reopened = Database::open(resolved_fixture.url()).await?;
         assert_eq!(reopened.detail(&selected).await?, Some(final_row.clone()));
         assert_eq!(
             reopened.page(&literal, page(1)).await?.resources,
             vec![final_row]
         );
         drop(reopened);
-        fixture.finish().await?;
+        resolved_fixture.finish().await?;
         Ok(())
     })
     .await
@@ -432,8 +432,8 @@ async fn given_legacy_metadata_without_tag_status_when_writer_records_complete_e
         assert_eq!(retained.detail(&selected).await?, Some(legacy));
         retained.finish().await?;
         drop(database);
-        let fixture = fixture.reopen().await?;
-        let reopened = Database::open(fixture.url()).await?;
+        let resolved_fixture = fixture.reopen().await?;
+        let reopened = Database::open(resolved_fixture.url()).await?;
         assert_eq!(reopened.detail(&selected).await?, Some(empty.clone()));
         assert_eq!(
             reopened
@@ -443,7 +443,7 @@ async fn given_legacy_metadata_without_tag_status_when_writer_records_complete_e
             vec![empty]
         );
         drop(reopened);
-        fixture.finish().await?;
+        resolved_fixture.finish().await?;
         Ok(())
     })
     .await
@@ -694,17 +694,20 @@ async fn given_over_one_thousand_literal_tag_matches_when_paging_at_both_limits_
                 ViewError::Store(inventory_read::StoreError::PageLimit)
             ));
             assert_eq!(error.to_string(), "page limit must be in 1..=1000");
-            let error = match snapshot.page(&literal, page(invalid)).await {
-                Err(error) => error,
+            let completed_error = match snapshot.page(&literal, page(invalid)).await {
+                Err(failed_error) => failed_error,
                 Ok(page) => {
                     return Err(format!("snapshot limit {invalid} returned {page:?}").into());
                 }
             };
             assert!(matches!(
-                error,
+                completed_error,
                 ViewError::Store(inventory_read::StoreError::PageLimit)
             ));
-            assert_eq!(error.to_string(), "page limit must be in 1..=1000");
+            assert_eq!(
+                completed_error.to_string(),
+                "page limit must be in 1..=1000"
+            );
         }
         snapshot.finish().await?;
         drop(database);

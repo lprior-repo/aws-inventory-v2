@@ -57,7 +57,10 @@ impl GraphAccess {
     pub fn new(url: Option<String>, name: Option<String>, limits: GraphLimits) -> Self {
         let config = match (url, name) {
             (None, None) => GraphConfig::Postgres,
-            (Some(url), Some(name)) => GraphConfig::Configured { url, name },
+            (Some(present_url), Some(present_name)) => GraphConfig::Configured {
+                url: present_url,
+                name: present_name,
+            },
             _ => GraphConfig::Unavailable("configure both --graph-url and --graph-name".to_owned()),
         };
         let state = connect_graph(
@@ -146,7 +149,7 @@ impl GraphAccess {
         };
         let (event, access_failure) = match (&self.config, &session.connection) {
             (GraphConfig::Postgres, None) => {
-                let Some(database) = database else {
+                let Some(present_database) = database else {
                     return scoped_graph_failure(
                         &node,
                         "PostgreSQL graph fallback requires an inventory database".to_owned(),
@@ -154,7 +157,7 @@ impl GraphAccess {
                 };
                 let result = tokio::time::timeout(
                     Duration::from_secs(8),
-                    postgres_neighborhood(database, &node, self.limits, wiring),
+                    postgres_neighborhood(present_database, &node, self.limits, wiring),
                 )
                 .await;
                 match result {
@@ -561,7 +564,7 @@ fn classify_graph_error(error: cmdb_view::ViewError) -> String {
     match error {
         cmdb_view::ViewError::Backend(cmdb_view::GraphError::Transport(message)) => {
             let detail = match message.strip_prefix("connection refused: ") {
-                Some(message) => message,
+                Some(present_message) => present_message,
                 None => message.as_str(),
             };
             format!("connection/query unavailable · {detail}")
@@ -600,7 +603,7 @@ pub(super) fn scoped_graph_failure(node: &GraphNode, error: String) -> WorkerEve
             },
             error: Some(error),
         },
-        Err(error) => graph_failure(format!("invalid graph identity · {error}")),
+        Err(failed_error) => graph_failure(format!("invalid graph identity · {failed_error}")),
     }
 }
 
@@ -670,19 +673,20 @@ mod tests {
         assert_eq!(selected, [reverse.clone(), forward.clone()]);
         assert!(!truncated);
 
-        let (selected, _, truncated) = select_grouped(
+        let (next_selected, _, next_truncated) = select_grouped(
             vec![forward.clone(), forward.clone(), forward.clone()],
             &root,
             2,
             1,
             false,
         )?;
-        assert_eq!(selected, [forward.clone()]);
-        assert!(!truncated);
+        assert_eq!(next_selected, [forward.clone()]);
+        assert!(!next_truncated);
 
-        let (selected, _, truncated) = select_grouped(vec![forward], &root, 1, 2, false)?;
-        assert!(selected.is_empty());
-        assert!(truncated);
+        let (resolved_selected, _, resolved_truncated) =
+            select_grouped(vec![forward], &root, 1, 2, false)?;
+        assert!(resolved_selected.is_empty());
+        assert!(resolved_truncated);
         Ok(())
     }
 
@@ -733,7 +737,7 @@ mod tests {
             access.record(&graph_failure(message.clone()), access_failure);
             assert!(matches!(
                 access.status(),
-                WorkerEvent::GraphStatus { error: Some(error) } if error == message
+                WorkerEvent::GraphStatus { error: Some(present_error) } if present_error == message
             ));
         }
     }
@@ -769,7 +773,7 @@ mod tests {
         access.reconnect();
         assert!(matches!(
             access.status(),
-            WorkerEvent::GraphStatus { error: Some(error) } if error == message
+            WorkerEvent::GraphStatus { error: Some(present_error) } if present_error == message
         ));
         access.record(
             &WorkerEvent::Graph {

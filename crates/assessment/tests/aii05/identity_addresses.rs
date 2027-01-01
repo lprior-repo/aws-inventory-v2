@@ -66,13 +66,13 @@ fn escaped_provider_key_uses_decoded_length_at_the_boundary() -> Result<(), Stri
                 && state.resources()[0].id().map(String::as_str) == Some("bucket-1")
     ));
     let over_boundary = format!("{}$${{", filled("a", 255));
-    let provider =
+    let next_provider =
         format!("provider[\"registry.terraform.io/hashicorp/aws\"].west[\"{over_boundary}\"]");
-    let bytes = encode_state(json!({
+    let next_bytes = encode_state(json!({
         "mode": "managed", "type": "aws_item", "name": "bucket",
-        "instances": [{"id": "bucket-1", "provider": provider}],
+        "instances": [{"id": "bucket-1", "provider": next_provider}],
     }))?;
-    expect_error_after_success(&bytes, TfStateError::InvalidIdentity)
+    expect_error_after_success(&next_bytes, TfStateError::InvalidIdentity)
 }
 
 #[test]

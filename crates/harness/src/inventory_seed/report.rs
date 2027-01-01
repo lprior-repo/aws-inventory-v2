@@ -46,13 +46,13 @@ impl SeedRunReport {
 pub(super) fn bounded_text(text: &str) -> String {
     text.chars()
         .scan(0_usize, |bytes, character| {
-            let character = if character.is_control() {
+            let inner_character = if character.is_control() {
                 ' '
             } else {
                 character
             };
-            *bytes = bytes.saturating_add(character.len_utf8());
-            (*bytes <= 200).then_some(character)
+            *bytes = bytes.saturating_add(inner_character.len_utf8());
+            (*bytes <= 200).then_some(inner_character)
         })
         .collect()
 }
@@ -60,9 +60,9 @@ pub(super) fn bounded_text(text: &str) -> String {
 pub(super) fn rejection(error: SeedError) -> StepOutcome {
     match error {
         SeedError::Rejected { code, message } => StepOutcome::Rejected { code, message },
-        error => StepOutcome::Rejected {
+        matched_error => StepOutcome::Rejected {
             code: "SeedError".into(),
-            message: bounded_text(&error.to_string()),
+            message: bounded_text(&matched_error.to_string()),
         },
     }
 }
@@ -101,9 +101,9 @@ fn append_outcome(
     match outcome {
         StepOutcome::Accepted => row.push_str("accepted"),
         StepOutcome::Rejected { code, message } => {
-            let code = bounded_text(code);
-            let message = bounded_text(message);
-            write!(row, "rejected\t{code}\t{message}")
+            let inner_code = bounded_text(code);
+            let inner_message = bounded_text(message);
+            write!(row, "rejected\t{inner_code}\t{inner_message}")
                 .map_err(|_| SeedError::Invalid("seed report formatting failed"))?;
         }
         StepOutcome::Skipped { dependency } => {

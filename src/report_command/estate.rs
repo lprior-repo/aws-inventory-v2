@@ -84,7 +84,7 @@ pub(crate) fn classify<'a>(
     let mut selected = records
         .iter()
         .zip(report.records)
-        .filter(|((key, _), _)| account.is_none_or(|account| key.account == *account))
+        .filter(|((key, _), _)| account.is_none_or(|item_account| key.account == *item_account))
         .map(|((key, _), estate)| Selected {
             key,
             disposition: disposition(estate.disposition),

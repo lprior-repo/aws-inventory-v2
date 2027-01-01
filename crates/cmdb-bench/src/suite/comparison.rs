@@ -76,9 +76,9 @@ fn compare(
     }
     before
         .into_iter()
-        .map(|(id, baseline)| {
-            let candidate = after.get(id).ok_or("candidate scenario missing")?;
-            compare_case(baseline, candidate, options)
+        .map(|(id, item_baseline)| {
+            let resolved_candidate = after.get(id).ok_or("candidate scenario missing")?;
+            compare_case(item_baseline, resolved_candidate, options)
         })
         .collect()
 }
@@ -195,8 +195,8 @@ fn validated<'a>(
         );
     }
     let selected = manifest::select(&report.options)?;
-    if let Some(catalogue) = catalogue {
-        check_catalogue(report, &selected, catalogue)?;
+    if let Some(present_catalogue) = catalogue {
+        check_catalogue(report, &selected, present_catalogue)?;
     }
     if (catalogue.is_none() && report.counts.catalogued != selected.catalogued)
         || report.counts.selected != selected.selected

@@ -513,9 +513,9 @@ fn hex32(hex: &str) -> [u8; 32] {
     let mut bytes = [0_u8; 32];
     for (index, pair) in hex.as_bytes().chunks_exact(2).enumerate() {
         if let (Some(high), Some(low)) = (pair.first(), pair.get(1)) {
-            if let (Some(high), Some(low)) = (hex_nibble(*high), hex_nibble(*low)) {
+            if let (Some(present_high), Some(present_low)) = (hex_nibble(*high), hex_nibble(*low)) {
                 if let Some(slot) = bytes.get_mut(index) {
-                    *slot = high * 16 + low;
+                    *slot = present_high * 16 + present_low;
                 }
             }
         }

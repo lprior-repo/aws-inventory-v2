@@ -67,8 +67,8 @@ fn lambda_offer_index_with_memory_and_group(
         "regionCode": region.as_str(),
         "memorytype": format!("{memory_mib} MB"),
     });
-    if let Some(group) = group {
-        attributes["group"] = serde_json::json!(group);
+    if let Some(present_group) = group {
+        attributes["group"] = serde_json::json!(present_group);
     }
     let source = serde_json::json!({
         "formatVersion": "v1.0",
@@ -104,8 +104,8 @@ fn lambda_offer_index_with_memory_and_group(
             },
         },
     });
-    let source = serde_json::to_vec(&source).expect("serialize Lambda offer file");
-    crate::prices::p02::ingest_offer_file(Partition::Aws, region.clone(), &source)
+    let inner_source = serde_json::to_vec(&source).expect("serialize Lambda offer file");
+    crate::prices::p02::ingest_offer_file(Partition::Aws, region.clone(), &inner_source)
         .expect("well-formed Lambda offer file")
 }
 
@@ -276,16 +276,16 @@ fn caller_supplied_numeric_rate_is_not_authoritative() {
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidRate),
     );
-    let assessment = assess_authoritative(&request(
+    let next_assessment = assess_authoritative(&request(
         vec![idle_input("fn-unpriced-publication", 10, 720, 0)],
         unpriced,
     ));
     assert_eq!(
-        assessment.items()[0].classification,
+        next_assessment.items()[0].classification,
         Classification::NotAssessed(NotAssessedReason::InvalidRate)
     );
-    assert!(assessment.publication().is_empty());
-    assert_eq!(assessment.priced_total_monthly_savings(), 0);
+    assert!(next_assessment.publication().is_empty());
+    assert_eq!(next_assessment.priced_total_monthly_savings(), 0);
 }
 fn unresolved() -> ResolvedRate {
     let region = Region::parse("us-east-1").expect("valid region");
@@ -303,12 +303,12 @@ fn lambda_resource(id: &str) -> Result<ResourceKey, Box<dyn std::error::Error>> 
     let account = AccountId::parse("123456789012")?;
     let region = Region::parse("us-east-1")?;
     let kind = Kind::parse("AWS::Lambda::Function")?;
-    let id = ResourceId::parse(id)?;
+    let parsed_id = ResourceId::parse(id)?;
     Ok(ResourceKey {
         account,
         region,
         kind,
-        id,
+        id: parsed_id,
     })
 }
 
@@ -1701,8 +1701,8 @@ fn project_priced(check: CheckId, subject: &str, cost_consent: bool) -> Result<S
         BillingPeriod::Monthly,
     )
     .map_err(|error| error.to_string())?;
-    let savings = savings.ok_or("savings input rejected")?;
-    encode_savings_csv(&view, &safe, &[savings]).map_err(|error| error.to_string())
+    let resolved_savings = savings.ok_or("savings input rejected")?;
+    encode_savings_csv(&view, &safe, &[resolved_savings]).map_err(|error| error.to_string())
 }
 
 fn project_unpriced(check: CheckId, subject: &str) -> Result<String, String> {
@@ -1939,11 +1939,11 @@ fn excess_consumer_prices_only_capacity_above_positive_peak() -> Result<(), Stri
         "USD",
         BillingPeriod::Monthly,
     );
-    let projected = projected
+    let inner_projected = projected
         .map_err(|error| format!("authentic excess amount rejected: {error:?}"))?
         .ok_or_else(|| "priced excess omitted from consumer".to_string())?;
     assert_eq!(
-        projected.amount().map(SavingsAmount::as_str),
+        inner_projected.amount().map(SavingsAmount::as_str),
         Some("1620.00")
     );
     Ok(())

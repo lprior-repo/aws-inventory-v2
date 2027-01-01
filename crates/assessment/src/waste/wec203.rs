@@ -391,7 +391,9 @@ fn burst_credit_status<'id, 'data>(
             continue;
         };
         let Some(contribution) = (match &index {
-            Some(index) => indexed_contribution(index, contributions, billing, shard, row_cost),
+            Some(present_index) => {
+                indexed_contribution(present_index, contributions, billing, shard, row_cost)
+            }
             None => contributions.iter().find(|contribution| {
                 contribution.source_file_id() == shard.partition()
                     && contribution.source_line().row_number() == row_cost.source_row_number()
@@ -443,9 +445,9 @@ fn burst_credit_status<'id, 'data>(
         {
             continue;
         }
-        let start = start.value();
-        let end = end.value();
-        if start < window.start_ms || end > window.end_ms || end <= start {
+        let inner_start = start.value();
+        let inner_end = end.value();
+        if inner_start < window.start_ms || inner_end > window.end_ms || inner_end <= inner_start {
             continue;
         }
         return CreditEvidenceStatus::QualifyingUnpriced {
@@ -457,8 +459,8 @@ fn burst_credit_status<'id, 'data>(
             currency: line.currency(),
             billing_year: period.year,
             billing_month: period.month,
-            interval_start_ms: start,
-            interval_end_ms: end,
+            interval_start_ms: inner_start,
+            interval_end_ms: inner_end,
         };
     }
     if costs.rows().is_empty() {
@@ -639,7 +641,7 @@ pub fn assess_many<'a>(
     }
     Ok(unique
         .into_iter()
-        .flat_map(|evidence| assess_all(evidence))
+        .flat_map(|item_evidence| assess_all(item_evidence))
         .collect())
 }
 
@@ -840,7 +842,9 @@ pub fn recommendation_projection<'a>(
         _ => {}
     }
     let amount = match savings {
-        Some(savings) => Some(amount_text(savings).ok_or(ProjectionError::AmountTooLarge)?),
+        Some(present_savings) => {
+            Some(amount_text(present_savings).ok_or(ProjectionError::AmountTooLarge)?)
+        }
         None => None,
     };
     Ok(SavingsProjection {
@@ -993,10 +997,10 @@ pub fn project_assessment_batch_with_cur2<'a, 'id, 'data>(
                     && candidate.subject_key == outcome.subject_key
             }),
         };
-        let Some(subject) = subject else {
+        let Some(present_subject) = subject else {
             return Err(AssessmentReportError::UnboundEvidence);
         };
-        outcome.credit_evidence = Some(burst_credit_status(subject, billing, costs));
+        outcome.credit_evidence = Some(burst_credit_status(present_subject, billing, costs));
     }
     let csv = encode_assessment_outcomes(view, safe_report, &outcomes, currency, billing_period)?;
     Ok(AssessmentReportProjection { csv, outcomes })

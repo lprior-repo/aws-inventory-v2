@@ -51,7 +51,7 @@ async fn publish(options: SnapshotArgs) -> Result<(String, ExitCode)> {
                 plan::restates_latest(&read, &catalog_bytes, &identity, latest)
             });
             plan::admitted(plan::admission(
-                listing.map(|(listing, _)| listing),
+                listing.map(|(item_listing, _)| item_listing),
                 restates,
                 finished_ms,
                 length,
@@ -158,17 +158,17 @@ async fn read_snapshot(snapshot: &mut Snapshot) -> Result<Result<Read, Refusal>>
     }
     let (rows, rows_truncated) = row_accumulator.into_parts();
     let mut scope_accumulator = assemble::ScopeAccumulator::new();
-    let mut after: Option<Box<[u8]>> = None;
+    let mut next_after: Option<Box<[u8]>> = None;
     loop {
         let page = snapshot
             .latest_scope_outcomes(
                 &ScopeOutcomeFilter::default(),
-                after.as_deref(),
+                next_after.as_deref(),
                 MAX_PAGE_LIMIT,
             )
             .await?;
         match scope_accumulator.push_page(page) {
-            Ok(Some(next)) => after = Some(next),
+            Ok(Some(next)) => next_after = Some(next),
             Ok(None) => break,
             Err(refusal) => return Ok(Err(refusal)),
         }

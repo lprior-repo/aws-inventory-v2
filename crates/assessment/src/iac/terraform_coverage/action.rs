@@ -5,10 +5,10 @@ use std::path::Path;
 
 #[must_use]
 pub fn read_state_source(path: Option<&Path>) -> TerraformCoverage {
-    let Some(path) = path else {
+    let Some(present_path) = path else {
         return classify_state_source(StateFileEvidence::NotSupplied);
     };
-    let file = match crate::input_file::open_leaf(path) {
+    let file = match crate::input_file::open_leaf(present_path) {
         Ok(file) => file,
         Err(error) if error.kind() == ErrorKind::NotFound => {
             return classify_state_source(StateFileEvidence::Absent);

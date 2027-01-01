@@ -132,8 +132,8 @@ fn legal_hold(resource: &ResourceKey) -> BackupObservation<'_> {
 
 fn expected_csv(amount: Option<&str>) -> String {
     match amount {
-        Some(amount) => format!(
-            "{SAVINGS_CSV_HEADER}123456789012,{amount},USD,monthly,{KNOWN_SAVINGS_COVERAGE}\r\n"
+        Some(present_amount) => format!(
+            "{SAVINGS_CSV_HEADER}123456789012,{present_amount},USD,monthly,{KNOWN_SAVINGS_COVERAGE}\r\n"
         ),
         None => {
             format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
@@ -342,9 +342,9 @@ fn missing_evidence_and_active_counterexamples_do_not_reuse_success() -> TestRes
 
     let mut hygiene_only = valid;
     hygiene_only.evidence = WarmTierEvidence::ColdConfigured;
-    let rejected = publish(std::slice::from_ref(&hygiene_only), &publish_policy())?;
+    let resolved_rejected = publish(std::slice::from_ref(&hygiene_only), &publish_policy())?;
     assert_only(
-        &rejected,
+        &resolved_rejected,
         &hygiene_only,
         Classification::NotAssessed(NotAssessedReason::MissingQuantity),
         None,
@@ -354,9 +354,9 @@ fn missing_evidence_and_active_counterexamples_do_not_reuse_success() -> TestRes
     for evidence in [WarmTierEvidence::Missing, WarmTierEvidence::Partial] {
         let mut incomplete = valid;
         incomplete.evidence = evidence;
-        let rejected = publish(std::slice::from_ref(&incomplete), &publish_policy())?;
+        let resolved_rejected = publish(std::slice::from_ref(&incomplete), &publish_policy())?;
         assert_only(
-            &rejected,
+            &resolved_rejected,
             &incomplete,
             Classification::NotAssessed(NotAssessedReason::MissingTierEvidence),
             None,
@@ -366,9 +366,9 @@ fn missing_evidence_and_active_counterexamples_do_not_reuse_success() -> TestRes
 
     let mut missing_window = valid;
     missing_window.lookback_days = 0;
-    let rejected = publish(std::slice::from_ref(&missing_window), &publish_policy())?;
+    let resolved_rejected = publish(std::slice::from_ref(&missing_window), &publish_policy())?;
     assert_only(
-        &rejected,
+        &resolved_rejected,
         &missing_window,
         Classification::NotAssessed(NotAssessedReason::MissingObservationWindow),
         None,
@@ -410,9 +410,9 @@ fn missing_evidence_and_active_counterexamples_do_not_reuse_success() -> TestRes
     let mut counterexample = valid;
     counterexample.evidence = WarmTierEvidence::NoColdTransition;
     counterexample.lookback_days = WARM_TIER_AGE_DAYS - 1;
-    let rejected = publish(std::slice::from_ref(&counterexample), &publish_policy())?;
-    ensure!(rejected.items.is_empty());
-    ensure_eq!(rejected.savings_csv, SAVINGS_CSV_HEADER);
+    let resolved_rejected = publish(std::slice::from_ref(&counterexample), &publish_policy())?;
+    ensure!(resolved_rejected.items.is_empty());
+    ensure_eq!(resolved_rejected.savings_csv, SAVINGS_CSV_HEADER);
 
     let recovered = publish(std::slice::from_ref(&valid), &publish_policy())?;
     ensure_eq!(recovered, accepted);
@@ -471,12 +471,12 @@ fn protections_block_warm_pricing_and_cleanup_for_both_ids() -> TestResult {
 
     let mut hold_without_eligibility = eligible_cleanup;
     hold_without_eligibility.protection = Protection::LegalHold;
-    let publication = publish(
+    let next_publication = publish(
         std::slice::from_ref(&hold_without_eligibility),
         &publish_policy(),
     )?;
     assert_only(
-        &publication,
+        &next_publication,
         &hold_without_eligibility,
         Classification::NotAssessed(NotAssessedReason::MissingCleanupEligibility),
         None,
@@ -484,9 +484,9 @@ fn protections_block_warm_pricing_and_cleanup_for_both_ids() -> TestResult {
     )?;
     for mut observation in [warm(&warm_key), legal_hold(&hold_key)] {
         observation.protection = Protection::Unknown;
-        let publication = publish(std::slice::from_ref(&observation), &publish_policy())?;
+        let resolved_publication = publish(std::slice::from_ref(&observation), &publish_policy())?;
         assert_only(
-            &publication,
+            &resolved_publication,
             &observation,
             Classification::NotAssessed(NotAssessedReason::UnknownProtection),
             None,
@@ -549,16 +549,16 @@ fn legal_hold_without_cleanup_eligibility_is_not_a_cleanup_exclusion() -> TestRe
     ensure_eq!(publication.savings_csv, SAVINGS_CSV_HEADER);
 
     observation.protection = Protection::LegalHold;
-    let publication = publish(std::slice::from_ref(&observation), &publish_policy())?;
+    let resolved_publication = publish(std::slice::from_ref(&observation), &publish_policy())?;
     assert_only(
-        &publication,
+        &resolved_publication,
         &observation,
         Classification::NotAssessed(NotAssessedReason::MissingCleanupEligibility),
         None,
         AmountBasis::Absent,
     )?;
     ensure_eq!(
-        publication
+        resolved_publication
             .items
             .first()
             .ok_or("missing Backup item")?
@@ -656,8 +656,8 @@ fn wrong_kind_and_released_hold_are_active_counterexamples() -> TestResult {
     ensure!(publication.items.is_empty());
     ensure_eq!(publication.savings_csv, SAVINGS_CSV_HEADER);
 
-    let key = resource_key("released-hold")?;
-    let valid = legal_hold(&key);
+    let resolved_key = resource_key("released-hold")?;
+    let valid = legal_hold(&resolved_key);
     let successful = publish(std::slice::from_ref(&valid), &publish_policy())?;
     assert_only(
         &successful,
@@ -669,9 +669,9 @@ fn wrong_kind_and_released_hold_are_active_counterexamples() -> TestResult {
 
     let mut released = valid;
     released.protection = Protection::Released;
-    let publication = publish(std::slice::from_ref(&released), &publish_policy())?;
-    ensure!(publication.items.is_empty());
-    ensure_eq!(publication.savings_csv, SAVINGS_CSV_HEADER);
+    let resolved_publication = publish(std::slice::from_ref(&released), &publish_policy())?;
+    ensure!(resolved_publication.items.is_empty());
+    ensure_eq!(resolved_publication.savings_csv, SAVINGS_CSV_HEADER);
 
     let recovered = publish(std::slice::from_ref(&valid), &publish_policy())?;
     ensure_eq!(recovered, successful);

@@ -174,8 +174,8 @@ fn ancestors_admitted(
     explicit_component: bool,
     custom_leaf: bool,
 ) -> bool {
-    ancestors.is_none_or(|ancestors| {
-        ancestors.split('$').all(|part| {
+    ancestors.is_none_or(|item_ancestors| {
+        item_ancestors.split('$').all(|part| {
             if explicit_component {
                 valid_component_type(part)
             } else if custom_leaf && part.contains(':') {
@@ -277,8 +277,8 @@ mod tests {
             br#"{"version":3,"deployment":{"resources":[{"urn":"urn:pulumi:dev::proj::app::Parent$aws:m:T::b","type":"app","custom":false}]}}"#,
         );
         assert_eq!(
-            export.as_ref().map(|export| {
-                export
+            export.as_ref().map(|item_export| {
+                item_export
                     .by_urn(URN)
                     .map(|resource| (resource.urn().key(), resource.resource_type()))
             }),
@@ -302,7 +302,7 @@ mod tests {
         assert_eq!(
             export
                 .as_ref()
-                .map(|export| { export.by_urn(URN).map(PulumiResource::resource_type) }),
+                .map(|item_export| { item_export.by_urn(URN).map(PulumiResource::resource_type) }),
             Ok(Some("1local_component")),
         );
     }
@@ -368,8 +368,8 @@ mod tests {
             br#"{"version":3,"deployment":{"resources":[{"urn":"urn:pulumi:dev::proj::Group::x$::child","type":"Group","custom":false},{"urn":"urn:pulumi:dev::proj::Group::x$aws:m:T::","type":"Group","custom":false}]}}"#,
         );
         assert_eq!(
-            export.as_ref().map(|export| {
-                urns.map(|urn| export.by_urn(urn).map(PulumiResource::resource_type))
+            export.as_ref().map(|item_export| {
+                urns.map(|urn| item_export.by_urn(urn).map(PulumiResource::resource_type))
             }),
             Ok([Some("Group"), Some("Group")]),
         );
@@ -436,10 +436,13 @@ mod tests {
         let standalone = |leaf| json!({"urn": CHILD, "type": leaf, "custom": false});
         let spoofed =
             json!({"version": 3, "deployment": {"resources": [standalone("Other")]}}).to_string();
-        let spoofed = spoofed.as_bytes();
-        assert_eq!(parse_pulumi_export(spoofed), Err(PulumiError::InvalidType));
+        let inner_spoofed = spoofed.as_bytes();
+        assert_eq!(
+            parse_pulumi_export(inner_spoofed),
+            Err(PulumiError::InvalidType)
+        );
         assert!(matches!(
-            preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(spoofed)),
+            preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(inner_spoofed)),
             Err(DeclaredConfigPreviewError::Pulumi(PulumiError::InvalidType))
         ));
 
@@ -450,18 +453,18 @@ mod tests {
             (json!([child, parent]), "Other"),
         ] {
             let bytes = json!({"version": 3, "deployment": {"resources": rows}}).to_string();
-            let bytes = bytes.as_bytes();
-            let export = parse_pulumi_export(bytes);
+            let inner_bytes = bytes.as_bytes();
+            let export = parse_pulumi_export(inner_bytes);
             assert_eq!(
-                export.as_ref().map(|export| export
+                export.as_ref().map(|item_export| item_export
                     .by_urn(CHILD)
                     .map(|row| (row.urn().key(), row.resource_type()))),
                 Ok(Some((CHILD, leaf))),
             );
             let previews =
-                preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(bytes));
+                preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(inner_bytes));
             assert_eq!(
-                previews.as_ref().map(|rows| rows
+                previews.as_ref().map(|item_rows| item_rows
                     .iter()
                     .find(|row| row.declaration_id() == CHILD)
                     .map(|row| row.configuration().resource_type())),
@@ -636,7 +639,7 @@ mod tests {
         .to_string();
         let export = parse_pulumi_export(bytes.as_bytes());
         assert_eq!(
-            export.as_ref().map(|export| export
+            export.as_ref().map(|item_export| item_export
                 .declarations()
                 .map(|row| (row.urn().key(), row.resource_type()))
                 .collect::<Vec<_>>()),
@@ -664,7 +667,7 @@ mod tests {
             if accepted {
                 assert_eq!(constructed.as_ref().map(PulumiUrn::key), Ok(urn));
                 assert_eq!(
-                    export.as_ref().map(|export| export
+                    export.as_ref().map(|item_export| item_export
                         .by_urn(urn)
                         .map(|resource| (resource.urn().key(), resource.resource_type()))),
                     Ok(Some((urn, component))),
@@ -718,8 +721,8 @@ mod tests {
             .as_bytes(),
         );
         assert_eq!(
-            export.as_ref().map(|export| {
-                export
+            export.as_ref().map(|item_export| {
+                item_export
                     .by_urn(&accepted_urn)
                     .map(PulumiResource::resource_type)
             }),
@@ -777,8 +780,8 @@ mod tests {
         for (urn, leaf, _) in cases {
             assert_eq!(PulumiUrn::parse(urn).as_ref().map(PulumiUrn::key), Ok(urn));
             assert_eq!(
-                export.as_ref().map(|export| {
-                    export
+                export.as_ref().map(|item_export| {
+                    item_export
                         .by_urn(urn)
                         .map(|row| (row.urn().key(), row.resource_type()))
                 }),
@@ -812,16 +815,18 @@ mod tests {
             let row = export
                 .as_ref()
                 .map_err(|error| *error)
-                .and_then(|export| export.by_urn(key).ok_or(PulumiError::InvalidResource));
+                .and_then(|item_export| {
+                    item_export.by_urn(key).ok_or(PulumiError::InvalidResource)
+                });
             assert_eq!(row.map(PulumiResource::resource_type), Ok(leaf));
             assert_eq!(PulumiUrn::parse(key), Err(PulumiError::InvalidUrn));
             assert_eq!(
-                row.and_then(|row| PulumiUrn::from_exported_key(key, row))
+                row.and_then(|item_row| PulumiUrn::from_exported_key(key, item_row))
                     .map(PulumiUrn::key),
                 Ok(key),
             );
             assert_eq!(
-                row.map(|row| PulumiUrn::from_exported_key(other_key, row)),
+                row.map(|item_row| PulumiUrn::from_exported_key(other_key, item_row)),
                 Ok(Err(PulumiError::InvalidUrn)),
             );
         }

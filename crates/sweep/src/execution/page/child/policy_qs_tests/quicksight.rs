@@ -138,7 +138,7 @@ async fn given_owned_quicksight_metadata_and_colliding_child_ids_when_native_pag
         assert!(
             saved
                 .iter()
-                .filter(|(saved, _, _)| saved == kind)
+                .filter(|(item_saved, _, _)| item_saved == kind)
                 .all(|(_, id, region)| id.starts_with(&format!(
                     "arn:aws:quicksight:us-east-1:123456789012:{resource}/"
                 )) && region == "us-east-1")

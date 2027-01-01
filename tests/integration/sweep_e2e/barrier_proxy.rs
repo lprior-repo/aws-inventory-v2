@@ -172,9 +172,9 @@ fn upstream_client(ca_bundle: &Path) -> Result<TlsConnector> {
     let mut roots = tokio_rustls::rustls::RootCertStore::empty();
     let mut certificate_count = 0_usize;
     rustls_pki_types::CertificateDer::pem_slice_iter(&pem).try_for_each(|certificate| {
-        let certificate = certificate.context("decoding emulator CA certificate")?;
+        let resolved_certificate = certificate.context("decoding emulator CA certificate")?;
         roots
-            .add(certificate)
+            .add(resolved_certificate)
             .context("adding emulator CA certificate")?;
         certificate_count = certificate_count
             .checked_add(1)
@@ -236,8 +236,8 @@ async fn serve_connection(stream: TcpStream, context: &mut ProxyContext) -> Resu
         tokio::time::timeout(Duration::from_secs(5), context.acceptor.accept(stream)).await??;
     let (request, checkpoint) =
         tokio::time::timeout(Duration::from_secs(5), read_request(&mut tls)).await??;
-    if let Some(checkpoint) = checkpoint.filter(|_| context.checkpoint.is_some())
-        && !hold_checkpoint(context, checkpoint).await?
+    if let Some(present_checkpoint) = checkpoint.filter(|_| context.checkpoint.is_some())
+        && !hold_checkpoint(context, present_checkpoint).await?
     {
         return Ok(true);
     }
@@ -265,11 +265,11 @@ async fn send_upstream(
     let (parts, mut incoming) = response.into_parts();
     let body = collect_response(&mut incoming).await?;
     connection_task.stop().await?;
-    let mut response = http::Response::builder().status(parts.status);
-    *response
+    let mut next_response = http::Response::builder().status(parts.status);
+    *next_response
         .headers_mut()
         .context("building emulator response headers")? = parts.headers;
-    Ok(response.body(Bytes::from(body))?)
+    Ok(next_response.body(Bytes::from(body))?)
 }
 
 async fn collect_response(body: &mut hyper::body::Incoming) -> Result<Vec<u8>> {

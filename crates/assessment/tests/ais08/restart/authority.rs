@@ -203,17 +203,17 @@ fn native_scope_regions_from_keys(
         (US_EAST_SCOPE, "us-east-1"),
         (US_WEST_SCOPE, "us-west-2"),
     ];
-    let first = regions
+    let inner_first = regions
         .iter()
         .find(|(key, _)| *key == first)
         .map(|(_, region)| *region)
         .ok_or_else(|| io::Error::other("unknown native authority scope"))?;
-    let second = regions
+    let inner_second = regions
         .iter()
         .find(|(key, _)| *key == second)
         .map(|(_, region)| *region)
         .ok_or_else(|| io::Error::other("unknown native authority scope"))?;
-    Ok((first, second))
+    Ok((inner_first, inner_second))
 }
 
 fn authority_expectations(

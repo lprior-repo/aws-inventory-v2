@@ -109,12 +109,13 @@ impl Expected {
             if !self.resources.contains(resource) {
                 continue;
             }
-            let provided: Vec<_> = provided.iter().filter(|(key, _)| *key != TAG_KEY).collect();
-            if provided.is_empty() {
+            let provided_iter: Vec<_> =
+                provided.iter().filter(|(key, _)| *key != TAG_KEY).collect();
+            if provided_iter.is_empty() {
                 continue;
             }
             let entry = merged.entry(resource.clone()).or_default();
-            for (key, value) in provided {
+            for (key, value) in provided_iter {
                 entry.entry(key.clone()).or_insert_with(|| value.clone());
             }
         }
@@ -217,7 +218,7 @@ async fn assert_sql_projection(store: &PgStore, expected: &Expected) -> TestResu
         value
     };
     assert_eq!(page.next, None, "fixture exceeds exact edge budget");
-    let count = page.edges.len();
+    let next_count = page.edges.len();
     let edges: BTreeSet<Vec<String>> = page
         .edges
         .into_iter()
@@ -229,7 +230,11 @@ async fn assert_sql_projection(store: &PgStore, expected: &Expected) -> TestResu
                 .collect()
         })
         .collect();
-    assert_eq!(count, edges.len(), "duplicate PostgreSQL dependency edge");
+    assert_eq!(
+        next_count,
+        edges.len(),
+        "duplicate PostgreSQL dependency edge"
+    );
     assert_eq!(
         edges, expected.edges,
         "PostgreSQL exact reviewed dependency set"
@@ -282,29 +287,29 @@ async fn assert_native(database: &str, graph: &NativeGraph, expected: &Expected)
                 .collect::<Vec<_>>(),
         );
     }
-    let rows = graph
+    let next_rows = graph
         .rows(inventory_graph::cypher::diagnostics::UNNAMED_RESOURCES)
         .await?;
     assert_eq!(
-        rows.len(),
+        next_rows.len(),
         metadata.len(),
         "null names are distinct from empty strings"
     );
     assert_eq!(
-        rows.into_iter().collect::<BTreeSet<_>>(),
+        next_rows.into_iter().collect::<BTreeSet<_>>(),
         metadata,
         "native names/hashes must match independently checked public canonical records"
     );
-    let rows = graph
+    let next_rows = graph
         .rows(inventory_graph::cypher::diagnostics::RESOURCE_EDGES)
         .await?;
     assert_eq!(
-        rows.len(),
+        next_rows.len(),
         expected.edges.len(),
         "native dependency cardinality"
     );
     assert_eq!(
-        rows.into_iter().collect::<BTreeSet<_>>(),
+        next_rows.into_iter().collect::<BTreeSet<_>>(),
         expected.edges,
         "native directed dependency relation/provenance set"
     );
@@ -312,7 +317,7 @@ async fn assert_native(database: &str, graph: &NativeGraph, expected: &Expected)
 }
 
 async fn assert_read_model(database: &str, graph: &NativeGraph, expected: &Expected) -> TestResult {
-    let database = Database::open(database).await?;
+    let resolved_database = Database::open(database).await?;
     let catalog_bytes = std::fs::read(super::runtime::catalog_path())?;
     let catalog = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&catalog_bytes)?;
     assert_eq!(
@@ -320,14 +325,14 @@ async fn assert_read_model(database: &str, graph: &NativeGraph, expected: &Expec
         expected.resources.len(),
         "every resource needs independent safe field evidence"
     );
-    assert_read_page(&database, expected).await?;
+    assert_read_page(&resolved_database, expected).await?;
     let graph_reader = GraphConnection::connect(graph.endpoint(), graph.name())?;
     let mut sql_edges = BTreeSet::new();
     let mut native_edges = BTreeSet::new();
     let mut issues = super::safe_shape::Violations::default();
     for key in &expected.resources {
         let node = node(key);
-        let detail = database
+        let detail = resolved_database
             .detail(&node)
             .await?
             .ok_or("UI reader lost seeded resource detail")?;
@@ -337,7 +342,7 @@ async fn assert_read_model(database: &str, graph: &NativeGraph, expected: &Expec
             .get(key)
             .ok_or("missing independent safe-field fixture")?;
         super::safe_fields::inspect_detail(&detail, fields, &catalog, &mut issues)?;
-        let edges = database
+        let edges = resolved_database
             .edges_page(
                 &node,
                 EdgePageRequest {

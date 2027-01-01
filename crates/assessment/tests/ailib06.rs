@@ -109,8 +109,8 @@ fn address_record(
         (paths.1, instance_id),
         (paths.2, network_interface_id),
     ] {
-        if let Some(value) = value {
-            builder.scalar(Some(KeyRef::Field(field)), ValueRef::Text(value))?;
+        if let Some(present_value) = value {
+            builder.scalar(Some(KeyRef::Field(field)), ValueRef::Text(present_value))?;
         }
     }
     builder.end()?;
@@ -492,7 +492,7 @@ async fn all_five_address_questions_match_independent_native_fixture_answers() -
             assert!(documentation.eligibility.contains("unassociated"));
             assert!(documentation.eligibility.contains("complete"));
         }
-        let schema = documentation
+        let next_schema = documentation
             .result_schema
             .iter()
             .map(|column| {
@@ -506,9 +506,12 @@ async fn all_five_address_questions_match_independent_native_fixture_answers() -
                 )
             })
             .collect::<Vec<_>>();
-        assert_eq!(schema, expected_schema(question));
+        assert_eq!(next_schema, expected_schema(question));
         assert_eq!(
-            schema.iter().map(|column| column.0).collect::<Vec<_>>(),
+            next_schema
+                .iter()
+                .map(|column| column.0)
+                .collect::<Vec<_>>(),
             expected(question).0
         );
         let rows = expected(question).1;

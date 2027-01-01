@@ -37,13 +37,13 @@ fn every_catalog_field_type_mutation_keeps_service_shape_member_and_wire_errors(
                 (CatalogKey::MemberRequired, Value::Bool(false)),
             ])?;
             set(&mut member, *key, replacement.clone())?;
-            let mut candidate_shape = shape()?;
+            let mut resolved_candidate_shape = shape()?;
             set(
-                &mut candidate_shape,
+                &mut resolved_candidate_shape,
                 CatalogKey::Members,
                 Value::List(vec![member]),
             )?;
-            same_value(&service_with_shapes(vec![candidate_shape])?)?;
+            same_value(&service_with_shapes(vec![resolved_candidate_shape])?)?;
             let mut wire = map([])?;
             set(&mut wire, *key, replacement)?;
             let list = map([
@@ -139,9 +139,13 @@ fn absent_namespace_or_error_identity_keeps_uninterpreted_fields_ignored() -> Te
     let record = Record::encode(&value)?;
     let (names, offsets) = registry()?;
     Service::open(record.as_bytes(), &names, &offsets)?;
-    let mut value = value;
-    set(&mut value, CatalogKey::NoErrorWrapping, Value::Int(123))?;
-    same_value(&value)?;
+    let mut inner_value = value;
+    set(
+        &mut inner_value,
+        CatalogKey::NoErrorWrapping,
+        Value::Int(123),
+    )?;
+    same_value(&inner_value)?;
     Ok(())
 }
 

@@ -61,7 +61,7 @@ async fn exercise(session: &Session, script: &Script, expected_buckets: i64) -> 
         fixture::collect_child(child),
         terminate_at_checkpoint(session, script, pid)
     );
-    let (output, (before, signalled)) = joined(output, schedule)?;
+    let (resolved_output, (before, signalled)) = joined(output, schedule)?;
     let elapsed = started.elapsed();
     let cancellation_elapsed = signalled.elapsed();
     ensure!(
@@ -69,12 +69,12 @@ async fn exercise(session: &Session, script: &Script, expected_buckets: i64) -> 
         "SIGTERM waited for the 40-second account deadline: {cancellation_elapsed:?}"
     );
     ensure!(
-        output.status.code() == Some(130),
+        resolved_output.status.code() == Some(130),
         "SIGTERM e2e exit {}; stderr={}",
-        output.status,
-        String::from_utf8_lossy(&output.stderr)
+        resolved_output.status,
+        String::from_utf8_lossy(&resolved_output.stderr)
     );
-    let report = artifacts::receipt(&directory, &output).await?;
+    let report = artifacts::receipt(&directory, &resolved_output).await?;
     artifacts::status(&report, "cancelled", 2, false, false, false)?;
     ensure!(
         report
@@ -102,13 +102,13 @@ async fn exercise(session: &Session, script: &Script, expected_buckets: i64) -> 
     script.release();
     script.set_phase(Phase::Recovered)?;
     let recovery = session.fixture.root.path().join("recovered-e2e");
-    let (output, _) = run(session, &recovery).await?;
+    let (resolved_output, _) = run(session, &recovery).await?;
     ensure!(
-        output.status.code() == Some(0),
+        resolved_output.status.code() == Some(0),
         "e2e recovery failed: {}",
-        String::from_utf8_lossy(&output.stderr)
+        String::from_utf8_lossy(&resolved_output.stderr)
     );
-    let recovered = artifacts::receipt(&recovery, &output).await?;
+    let recovered = artifacts::receipt(&recovery, &resolved_output).await?;
     artifacts::status(&recovered, "complete", 2, true, true, true)?;
     let sweeps = assertions::settled(session, true).await?;
     ensure!(
@@ -166,9 +166,11 @@ async fn send_term(pid: u32) -> Result<()> {
 
 fn joined(output: Result<Output>, checkpoint: Result<Terminated>) -> Result<(Output, Terminated)> {
     match (output, checkpoint) {
-        (Ok(output), Ok(checkpoint)) => Ok((output, checkpoint)),
-        (Err(output), Err(schedule)) => {
-            Err(output.context(format!("cancellation schedule also failed: {schedule:#}")))
+        (Ok(resolved_output), Ok(resolved_checkpoint)) => {
+            Ok((resolved_output, resolved_checkpoint))
+        }
+        (Err(failed_output), Err(schedule)) => {
+            Err(failed_output.context(format!("cancellation schedule also failed: {schedule:#}")))
         }
         (Err(error), Ok(_)) | (Ok(_), Err(error)) => Err(error),
     }

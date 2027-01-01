@@ -703,22 +703,32 @@ fn collect_resources<'data>(
         .sections()
         .iter()
         .try_fold(0usize, |count, section| {
-            let section = filtered_section(filtered, section.id())?;
+            let resolved_section = filtered_section(filtered, section.id())?;
             count
-                .checked_add(section.resource_coverage().len())
-                .and_then(|n| n.checked_add(section.findings().len()))
-                .and_then(|n| n.checked_add(section.source_links().len()))
-                .and_then(|n| n.checked_add(section.scope_outcomes().len()))
+                .checked_add(resolved_section.resource_coverage().len())
+                .and_then(|n| n.checked_add(resolved_section.findings().len()))
+                .and_then(|n| n.checked_add(resolved_section.source_links().len()))
+                .and_then(|n| n.checked_add(resolved_section.scope_outcomes().len()))
                 .ok_or(ComposeError::ReferenceLimit)
         })?;
     bounded_vec(count, |output| {
         for section in selected.sections() {
-            let section = filtered_section(filtered, section.id())?;
-            output.extend(section.resource_coverage().iter().map(|row| row.resource()));
-            output.extend(section.findings().iter().map(|row| row.resource()));
-            output.extend(section.source_links().iter().map(|row| row.resource()));
+            let resolved_section = filtered_section(filtered, section.id())?;
             output.extend(
-                section
+                resolved_section
+                    .resource_coverage()
+                    .iter()
+                    .map(|row| row.resource()),
+            );
+            output.extend(resolved_section.findings().iter().map(|row| row.resource()));
+            output.extend(
+                resolved_section
+                    .source_links()
+                    .iter()
+                    .map(|row| row.resource()),
+            );
+            output.extend(
+                resolved_section
                     .scope_outcomes()
                     .iter()
                     .filter_map(|row| row.scope().parent()),
@@ -736,13 +746,13 @@ fn collect_filter_metadata<'data>(
 ) -> Result<Vec<ResourceFilterMetadata>, ComposeError> {
     bounded_vec(resources.len(), |output| {
         for resource in resources {
-            let metadata = metadata
+            let inner_metadata = metadata
                 .binary_search_by(|item| item.resource().cmp(resource))
                 .ok()
                 .and_then(|index| metadata.get(index).copied());
             output.push(ResourceFilterMetadata {
-                service: metadata.and_then(ResourceMetadata::service).cloned(),
-                lifecycle: metadata
+                service: inner_metadata.and_then(ResourceMetadata::service).cloned(),
+                lifecycle: inner_metadata
                     .and_then(ResourceMetadata::lifecycle)
                     .map(|lifecycle| lifecycle.as_str().to_owned()),
             });
@@ -759,17 +769,27 @@ fn collect_scopes<'data>(
         .sections()
         .iter()
         .try_fold(0usize, |count, section| {
-            let section = filtered_section(filtered, section.id())?;
+            let resolved_section = filtered_section(filtered, section.id())?;
             count
-                .checked_add(section.scope_outcomes().len())
-                .and_then(|n| n.checked_add(section.scope_explanations().len()))
+                .checked_add(resolved_section.scope_outcomes().len())
+                .and_then(|n| n.checked_add(resolved_section.scope_explanations().len()))
                 .ok_or(ComposeError::ReferenceLimit)
         })?;
     bounded_vec(count, |output| {
         for section in selected.sections() {
-            let section = filtered_section(filtered, section.id())?;
-            output.extend(section.scope_outcomes().iter().map(|row| row.scope()));
-            output.extend(section.scope_explanations().iter().map(|row| row.scope()));
+            let resolved_section = filtered_section(filtered, section.id())?;
+            output.extend(
+                resolved_section
+                    .scope_outcomes()
+                    .iter()
+                    .map(|row| row.scope()),
+            );
+            output.extend(
+                resolved_section
+                    .scope_explanations()
+                    .iter()
+                    .map(|row| row.scope()),
+            );
         }
         output.sort_unstable();
         output.dedup();
@@ -1139,14 +1159,14 @@ fn filter_json_array<T, U>(
     }
     let positions = row_positions(source, selected, same)?;
     let mut projected = crate::try_vec_exact(positions.len(), ComposeError::Allocation)?;
-    let mut positions = positions.into_iter().peekable();
+    let mut positions_iter = positions.into_iter().peekable();
     for (index, row) in original.into_iter().enumerate() {
-        if positions.peek().copied() == Some(index) {
+        if positions_iter.peek().copied() == Some(index) {
             projected.push(row);
-            positions.next();
+            positions_iter.next();
         }
     }
-    if positions.next().is_some() {
+    if positions_iter.next().is_some() {
         return Err(ComposeError::ProjectionMismatch);
     }
     object.insert(field.to_owned(), Value::Array(projected));
@@ -1247,7 +1267,7 @@ fn finding_rows<'data>(
                 .resource_coverage()
                 .binary_search_by(|resource| resource.resource().cmp(row.resource()))
                 .ok()
-                .and_then(|index| safe_resources.get(index));
+                .and_then(|item_index| safe_resources.get(item_index));
             validate_safe_finding(safe_row, row, original_index, safe_resource)?;
             Ok(FindingRow {
                 owner: context.owner,
@@ -1512,17 +1532,17 @@ fn validate_safe_finding(
         && provenance
             .iter()
             .zip(finding.finding().provenance())
-            .all(|(safe, source)| {
+            .all(|(item_safe, source)| {
                 if expected_local.is_some() {
-                    safe.get("report_local_id").and_then(Value::as_u64) == Some(local_id_value)
-                        && safe.get("evidence_reference").is_none()
+                    item_safe.get("report_local_id").and_then(Value::as_u64) == Some(local_id_value)
+                        && item_safe.get("evidence_reference").is_none()
                 } else {
-                    safe.get("report_local_id").is_none()
+                    item_safe.get("report_local_id").is_none()
                         && bytes_match(
-                            safe.get("evidence_reference"),
+                            item_safe.get("evidence_reference"),
                             source.evidence_reference().as_bytes(),
                         )
-                        && bytes_match(safe.get("source"), source.source())
+                        && bytes_match(item_safe.get("source"), source.source())
                 }
             });
     let resource_matches = safe.get("resource").is_some_and(Value::is_object)
@@ -1544,7 +1564,7 @@ fn bytes_match(value: Option<&Value>, expected: &[u8]) -> bool {
             && actual
                 .iter()
                 .zip(expected)
-                .all(|(value, byte)| value.as_u64() == Some(u64::from(*byte)))
+                .all(|(item_value, byte)| item_value.as_u64() == Some(u64::from(*byte)))
     })
 }
 

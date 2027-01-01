@@ -324,7 +324,7 @@ impl PageSizeBinding {
 
     #[must_use]
     pub fn capped(&self, cap: Option<u32>) -> crate::record::Value {
-        let size = cap.map_or(self.max, |cap| self.max.min(cap));
+        let size = cap.map_or(self.max, |inner_cap| self.max.min(inner_cap));
         match self.value_type {
             PageSizeType::String => crate::record::Value::Text(size.to_string()),
             PageSizeType::Integer => crate::record::Value::Int(i64::from(size)),

@@ -77,7 +77,7 @@ pub fn merge_tag_evidence(
 ) -> TagEvidenceVisibility {
     use TagEvidenceVisibility::{FailedVisible, Incomplete, Unobserved, Verified};
     match (current, next) {
-        (None, next) => next,
+        (None, matched_next) => matched_next,
         (Some(FailedVisible), _) | (_, FailedVisible) => FailedVisible,
         (Some(Unobserved), Unobserved) => Unobserved,
         (Some(Verified), Verified) => Verified,

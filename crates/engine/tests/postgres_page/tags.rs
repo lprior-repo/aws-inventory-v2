@@ -129,9 +129,9 @@ async fn complete_empty_and_sparse_changes_keep_untouched_pair_versions() -> Tes
         store.commit_page(page).await?;
         let retained = "SELECT ctid::text FROM inventory.tags WHERE id='first' AND tag_key='keep'";
         let tid: String = sqlx::query_scalar(retained).fetch_one(pool).await?;
-        let lease = pages::claim(store, "tag-change", 3).await?;
-        let mut page = pages::page(lease, vec![], 2, 4);
-        page.tags.push(TagObservation::new(
+        let resolved_lease = pages::claim(store, "tag-change", 3).await?;
+        let mut next_page = pages::page(resolved_lease, vec![], 2, 4);
+        next_page.tags.push(TagObservation::new(
             pages::key("first")?,
             TagCoverage::Complete,
             vec![
@@ -140,24 +140,24 @@ async fn complete_empty_and_sparse_changes_keep_untouched_pair_versions() -> Tes
                 Tag::new("add", "new")?,
             ],
         )?);
-        page.tags.push(TagObservation::new(
+        next_page.tags.push(TagObservation::new(
             pages::key("other")?,
             TagCoverage::Complete,
             vec![],
         )?);
-        store.commit_page(page).await?;
+        store.commit_page(next_page).await?;
         super::verify(
             sqlx::query_scalar::<_, String>(retained)
                 .fetch_one(pool)
                 .await?,
             tid,
         )?;
-        let rows: Vec<(String, String, String)> =
+        let next_rows: Vec<(String, String, String)> =
             sqlx::query_as("SELECT id,tag_key,tag_value FROM inventory.tags ORDER BY tag_key")
                 .fetch_all(pool)
                 .await?;
         super::verify(
-            rows,
+            next_rows,
             vec![
                 ("first".into(), "add".into(), "new".into()),
                 ("first".into(), "change".into(), "after".into()),

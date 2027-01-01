@@ -96,13 +96,13 @@ fn append_tags(
     tags: &inventory_core::catalog::runtime::TagPlan,
 ) -> Result<(Vec<TagObservation>, usize), SweepError> {
     let snapshot = record::tag_observation(row, observation.as_ref(), tags)?;
-    let count = count
+    let inner_count = count
         .checked_add(snapshot.tags().len())
-        .filter(|count| *count <= 50_000)
+        .filter(|item_count| *item_count <= 50_000)
         .ok_or(SweepError::Operation(
             "page exceeds the atomic tag pair bound",
         ))?;
     snapshots.try_reserve(1)?;
     snapshots.push(snapshot);
-    Ok((snapshots, count))
+    Ok((snapshots, inner_count))
 }

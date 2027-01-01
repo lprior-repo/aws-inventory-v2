@@ -267,8 +267,8 @@ impl<'graph, 'data> ApplicationView<'graph, 'data> {
             return None;
         }
         let group = self.group_for(resource);
-        if let Some(group) = group {
-            return Some(ApplicationResourceStatus::Grouped(group));
+        if let Some(present_group) = group {
+            return Some(ApplicationResourceStatus::Grouped(present_group));
         }
         let observed = self
             .grouping

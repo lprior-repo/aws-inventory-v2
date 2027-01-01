@@ -73,9 +73,9 @@ impl RdsEvidence {
 fn hash_option_i128(hash: &mut blake3::Hasher, value: Option<i128>) {
     match value {
         None => hash.update(&[0]),
-        Some(value) => {
+        Some(present_value) => {
             hash.update(&[1]);
-            hash.update(&value.to_le_bytes())
+            hash.update(&present_value.to_le_bytes())
         }
     };
 }

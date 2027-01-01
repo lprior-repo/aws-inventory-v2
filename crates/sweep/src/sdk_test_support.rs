@@ -72,14 +72,14 @@ impl SdkReplay {
         responses: impl IntoIterator<Item = ReplayResponse>,
         loopback: bool,
     ) -> io::Result<Self> {
-        let responses = responses.into_iter().collect::<Vec<_>>();
-        let expected_requests = responses.len();
+        let responses_iter = responses.into_iter().collect::<Vec<_>>();
+        let expected_requests = responses_iter.len();
         let listener = TcpListener::bind(("::1", 0)).await?;
         let address = listener.local_addr()?;
         let (acceptor, ca_pem) = tls_acceptor()?;
         let captured = Arc::new(Mutex::new(Vec::new()));
         let server_captured = Arc::clone(&captured);
-        let server = tokio::spawn(serve(listener, acceptor, responses, server_captured));
+        let server = tokio::spawn(serve(listener, acceptor, responses_iter, server_captured));
         Ok(Self {
             endpoint: if loopback {
                 format!("https://[::1]:{}", address.port())
@@ -250,7 +250,7 @@ pub(crate) async fn invoke_replay_result(
         .with_exclusions(plan.excluded_members());
     let endpoint_signing_name = inventory_core::inventory::RegionId::parse(region)
         .ok()
-        .and_then(|region| crate::execution::routing::resolve(plan, &region).ok())
+        .and_then(|item_region| crate::execution::routing::resolve(plan, &item_region).ok())
         .map(|endpoint| endpoint.signing_name);
     let page = invoke_with_signing_name(
         catalog,
@@ -413,19 +413,21 @@ async fn serve(
             tokio::time::timeout(std::time::Duration::from_secs(5), listener.accept())
                 .await
                 .map_err(|_| replay_timeout(index, "accept"))??;
-        let mut socket =
+        let mut inner_socket =
             tokio::time::timeout(std::time::Duration::from_secs(5), acceptor.accept(socket))
                 .await
                 .map_err(|_| replay_timeout(index, "TLS handshake"))??;
-        let request =
-            tokio::time::timeout(std::time::Duration::from_secs(5), read_request(&mut socket))
-                .await
-                .map_err(|_| replay_timeout(index, "request read"))??;
+        let request = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            read_request(&mut inner_socket),
+        )
+        .await
+        .map_err(|_| replay_timeout(index, "request read"))??;
         captured
             .lock()
             .map_err(|_| io::Error::other("SDK replay request capture was poisoned"))?
             .push(request);
-        write_response(&mut socket, response).await?;
+        write_response(&mut inner_socket, response).await?;
     }
     Ok(())
 }
@@ -452,9 +454,9 @@ async fn read_request(
             ));
         }
     }
-    let head = std::str::from_utf8(&head)
+    let inner_head = std::str::from_utf8(&head)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-    let mut lines = head.split("\r\n");
+    let mut lines = inner_head.split("\r\n");
     let line = lines
         .next()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "request line absent"))?;
@@ -469,22 +471,21 @@ async fn read_request(
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "request URI absent"))?
         .parse()
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-    let headers = lines.take_while(|line| !line.is_empty()).try_fold(
-        HeaderMap::new(),
-        |mut headers, line| {
-            let (name, value) = line.split_once(':').ok_or_else(|| {
+    let headers = lines
+        .take_while(|next_line| !next_line.is_empty())
+        .try_fold(HeaderMap::new(), |mut headers, item_line| {
+            let (name, value) = item_line.split_once(':').ok_or_else(|| {
                 io::Error::new(io::ErrorKind::InvalidData, "malformed request header")
             })?;
-            let name = HeaderName::from_bytes(name.trim().as_bytes())
+            let trimmed_name = HeaderName::from_bytes(name.trim().as_bytes())
                 .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-            let value = value
+            let inner_value = value
                 .trim()
                 .parse()
                 .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-            headers.append(name, value);
+            headers.append(trimmed_name, inner_value);
             Ok::<_, io::Error>(headers)
-        },
-    )?;
+        })?;
     if headers.contains_key(http::header::TRANSFER_ENCODING) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,

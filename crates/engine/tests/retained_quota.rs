@@ -101,8 +101,10 @@ async fn rejected_retry_after_releases_retained_quota_after_job_idle_expiry() ->
     assert_eq!(budget.retained_entries(), 1);
 
     tokio::time::advance(Duration::from_secs(301)).await;
-    let executor = second.begin_job()?;
-    executor.execute("new", || async { Ok(()) }).await?;
+    let resolved_executor = second.begin_job()?;
+    resolved_executor
+        .execute("new", || async { Ok(()) })
+        .await?;
     assert_eq!(budget.retained_entries(), 1);
     Ok(())
 }
@@ -130,13 +132,15 @@ async fn valid_retry_after_retains_quota_until_its_cooldown_expires() -> TestRes
     drop(executor);
 
     tokio::time::advance(Duration::from_secs(299)).await;
-    let executor = second.begin_job()?;
+    let resolved_executor = second.begin_job()?;
     assert!(matches!(
-        executor.execute("new", || async { Ok(()) }).await,
+        resolved_executor.execute("new", || async { Ok(()) }).await,
         Err(ApiError::Exhausted(_))
     ));
     tokio::time::advance(Duration::from_secs(1)).await;
-    executor.execute("new", || async { Ok(()) }).await?;
+    resolved_executor
+        .execute("new", || async { Ok(()) })
+        .await?;
     assert_eq!(budget.retained_entries(), 1);
     Ok(())
 }

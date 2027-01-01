@@ -332,11 +332,11 @@ async fn transport_profile_and_probe_progress_while_the_calling_thread_decodes_t
     let (started, arrivals) = std::sync::mpsc::sync_channel(3);
     let release = CancellationToken::new();
     let input = |name: &'static str| {
-        let started = started.clone();
-        let release = release.clone();
+        let started_copy = started.clone();
+        let release_copy = release.clone();
         async move {
-            started.send(name)?;
-            release.cancelled().await;
+            started_copy.send(name)?;
+            release_copy.cancelled().await;
             Ok(name)
         }
     };
@@ -665,11 +665,17 @@ async fn credentials_resolve_while_transport_and_fresh_probe_are_pending() -> Re
     let profile = start_input(async { Ok("profile") });
     let (release, gate) = tokio::sync::oneshot::channel();
     let probe = start_input(async move { Ok(gate.await?) });
-    let inputs = await_inputs(probe, profile, false, transport, async move |profile| {
-        assert_eq!(profile, "profile");
-        assert!(resolved.send(()).is_ok());
-        Ok("cached")
-    });
+    let inputs = await_inputs(
+        probe,
+        profile,
+        false,
+        transport,
+        async move |completed_profile| {
+            assert_eq!(completed_profile, "profile");
+            assert!(resolved.send(()).is_ok());
+            Ok("cached")
+        },
+    );
     let (pair, readiness) = tokio::time::timeout(Duration::from_secs(1), inputs).await??;
     assert_eq!(pair, ("cached", "client"));
     assert!(release.send("ready").is_ok());

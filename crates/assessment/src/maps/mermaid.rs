@@ -91,13 +91,13 @@ pub fn render_mermaid(
     scene: &ExportScene<'_>,
     limits: RenderLimits,
 ) -> Result<String, RenderError> {
-    let limits = limits.bounded();
+    let inner_limits = limits.bounded();
     check_routes(scene)?;
     let labels = label_bytes(scene)?;
-    if labels > limits.max_label_bytes {
+    if labels > inner_limits.max_label_bytes {
         return Err(RenderError::LabelLimitExceeded {
             actual: labels,
-            limit: limits.max_label_bytes,
+            limit: inner_limits.max_label_bytes,
         });
     }
     let (financial_nodes, financial_edges) = financial_topology_counts(scene);
@@ -120,19 +120,19 @@ pub fn render_mermaid(
             labels,
         },
         BudgetLimits {
-            max_nodes: limits.max_nodes,
-            max_edges: limits.max_edges,
-            max_labels: limits.max_label_bytes,
+            max_nodes: inner_limits.max_nodes,
+            max_edges: inner_limits.max_edges,
+            max_labels: inner_limits.max_label_bytes,
             max_output_items: usize::MAX,
         },
     )
     .map_err(map_budget_error)?;
     let mut counter = ByteCounter::default();
     render_diagram(&mut counter, scene).map_err(|_| RenderError::SizeOverflow)?;
-    if counter.0 > limits.max_output_bytes {
+    if counter.0 > inner_limits.max_output_bytes {
         return Err(RenderError::OutputLimitExceeded {
             actual: counter.0,
-            limit: limits.max_output_bytes,
+            limit: inner_limits.max_output_bytes,
         });
     }
     let mut output = String::new();
@@ -475,15 +475,15 @@ fn write_identity_label(output: &mut impl FmtWrite, key: &ResourceKey) -> fmt::R
 fn write_text(output: &mut impl FmtWrite, value: &str) -> fmt::Result {
     for byte in value.bytes() {
         match decision::label_emission(byte) {
-            decision::LabelEmission::Literal(byte) => {
-                output.write_char(char::from(byte))?;
+            decision::LabelEmission::Literal(literal_byte) => {
+                output.write_char(char::from(literal_byte))?;
             }
             decision::LabelEmission::Escaped(high, low) => {
-                let high = decision::uppercase_hex_digit(high).ok_or(fmt::Error)?;
-                let low = decision::uppercase_hex_digit(low).ok_or(fmt::Error)?;
+                let resolved_high = decision::uppercase_hex_digit(high).ok_or(fmt::Error)?;
+                let resolved_low = decision::uppercase_hex_digit(low).ok_or(fmt::Error)?;
                 output.write_char(char::from(decision::escape_prefix_byte()))?;
-                output.write_char(char::from(high))?;
-                output.write_char(char::from(low))?;
+                output.write_char(char::from(resolved_high))?;
+                output.write_char(char::from(resolved_low))?;
             }
         }
     }

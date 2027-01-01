@@ -25,11 +25,11 @@ impl<'a, const N: usize> IndexedFields<'a, N> {
             let (key, position) = entry?;
             match key {
                 KeyRef::Field(id) => {
-                    let Some(index) = id
-                        .value()
-                        .checked_sub(1)
-                        .and_then(|index| usize::try_from(index).ok().filter(|index| *index < N))
-                    else {
+                    let Some(index) = id.value().checked_sub(1).and_then(|index| {
+                        usize::try_from(index)
+                            .ok()
+                            .filter(|item_index| *item_index < N)
+                    }) else {
                         has_out_of_range_field = true;
                         continue;
                     };
@@ -54,10 +54,11 @@ impl<'a, const N: usize> IndexedFields<'a, N> {
     }
 
     pub(super) fn get(self, key: u32) -> Result<Option<ValueRef<'a>>, RuntimeCatalogError> {
-        if let Some(index) = key
-            .checked_sub(1)
-            .and_then(|index| usize::try_from(index).ok().filter(|index| *index < N))
-        {
+        if let Some(index) = key.checked_sub(1).and_then(|index| {
+            usize::try_from(index)
+                .ok()
+                .filter(|item_index| *item_index < N)
+        }) {
             let position = *self
                 .positions
                 .get(index)
@@ -65,10 +66,11 @@ impl<'a, const N: usize> IndexedFields<'a, N> {
             if position == 0 {
                 return Ok(None);
             }
-            let position = usize::try_from(position).map_err(|_| RuntimeCatalogError::Bounds)?;
+            let converted_position =
+                usize::try_from(position).map_err(|_| RuntimeCatalogError::Bounds)?;
             return self
                 .map
-                .indexed_value(position)
+                .indexed_value(converted_position)
                 .map(Some)
                 .map_err(Into::into);
         }
@@ -260,7 +262,7 @@ fn coverage_entry(value: ValueRef<'_>) -> Result<super::super::KindCoverage, Run
     let fields = map(value)?;
     let cfn_type = optional_text(&fields, 1)?;
     let kind = optional_text(&fields, 2)?
-        .map(|value| crate::inventory::Kind::parse(&value))
+        .map(|item_value| crate::inventory::Kind::parse(&item_value))
         .transpose()?;
     let mapped = boolean(&fields, 3)?;
     let reason = optional_text(&fields, 4)?;
@@ -331,8 +333,10 @@ fn decision(value: ValueRef<'_>) -> Result<ReviewDecision, RuntimeCatalogError> 
     fields.only_fields(&[1, 2, 3, 4])?;
     let kind = fields.integer(3)?;
     let reason = match fields.get(4)? {
-        Some(ValueRef::Text(value)) if !value.is_empty() && value.len() <= 16_384 => {
-            Some(value.to_owned())
+        Some(ValueRef::Text(text_value_2))
+            if !text_value_2.is_empty() && text_value_2.len() <= 16_384 =>
+        {
+            Some(text_value_2.to_owned())
         }
         Some(ValueRef::Null) | None => None,
         _ => return Err(RuntimeCatalogError::Capability),

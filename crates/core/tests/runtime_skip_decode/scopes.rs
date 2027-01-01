@@ -23,11 +23,15 @@ fn given_a_grandchild_when_its_grandparent_lists_it_as_a_skip_then_only_a_direct
             .iter()
             .map(|binding| match &binding.source {
                 BindingSource::Operation {
-                    service, operation, ..
+                    service,
+                    operation: next_operation,
+                    ..
                 }
                 | BindingSource::Context {
-                    service, operation, ..
-                } => Ok((service.as_ref(), operation.as_ref())),
+                    service,
+                    operation: next_operation,
+                    ..
+                } => Ok((service.as_ref(), next_operation.as_ref())),
                 _ => Err("expected a direct operation binding".into()),
             })
             .collect::<TestResult<BTreeSet<_>>>()
@@ -132,14 +136,14 @@ fn archive_rule_skip(binding: AnalyzerBinding) -> TestResult<Vec<u8>> {
             .map(|id| Value::Int(i64::from(id.value())))
             .collect(),
     );
-    let base = carrier_artifact(base, SERVICE, ARCHIVE_CHILD, false, |child| {
+    let inner_base = carrier_artifact(base, SERVICE, ARCHIVE_CHILD, false, |child| {
         let Some(Value::List(bindings)) = child.get_mut(&key(7)?) else {
             return Err("missing archive rule child bindings".into());
         };
         let source_key = key(2)?;
         let analyzer = bindings
             .iter_mut()
-            .find(|binding| matches!(binding, Value::Map(map) if map.get(&source_key) == Some(&Value::Int(7))))
+            .find(|item_binding| matches!(item_binding, Value::Map(map) if map.get(&source_key) == Some(&Value::Int(7))))
             .ok_or("missing analyzerName binding")?;
         let destination = fields(analyzer)?
             .get(&key(1)?)
@@ -148,9 +152,9 @@ fn archive_rule_skip(binding: AnalyzerBinding) -> TestResult<Vec<u8>> {
         *analyzer = analyzer_binding(binding, destination, name_path)?;
         Ok(())
     })?;
-    RuntimeCatalog::from_bytes(&base)?;
-    carrier_artifact(&base, SERVICE, ARCHIVE_PARENT, false, |parent| {
-        parent.insert(key(26)?, skips([ARCHIVE_CHILD]));
+    RuntimeCatalog::from_bytes(&inner_base)?;
+    carrier_artifact(&inner_base, SERVICE, ARCHIVE_PARENT, false, |item_parent| {
+        item_parent.insert(key(26)?, skips([ARCHIVE_CHILD]));
         Ok(())
     })
 }

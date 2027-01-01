@@ -91,12 +91,12 @@ fn script(
             ),
         ]),
     };
-    let keys = keys
+    let inner_keys = keys
         .iter()
-        .map(|key| crate::encoding::digest(key).map(|key| format!("'{key}'")))
+        .map(|key| crate::encoding::digest(key).map(|item_key| format!("'{item_key}'")))
         .collect::<Result<Vec<_>, _>>()?
         .join(",");
-    script.push_back((format!("MATCH (s:Resource)-[r]->(t:Resource) WHERE s.key IN [{keys}] AND t.key IN [{keys}] RETURN s.account,s.region,s.kind,s.id,t.account,t.region,t.kind,t.id,r.relation,r.provenance ORDER BY s.key,t.key,r.relation,r.provenance LIMIT 11"), edge_rows(edges)));
+    script.push_back((format!("MATCH (s:Resource)-[r]->(t:Resource) WHERE s.key IN [{inner_keys}] AND t.key IN [{inner_keys}] RETURN s.account,s.region,s.kind,s.id,t.account,t.region,t.kind,t.id,r.relation,r.provenance ORDER BY s.key,t.key,r.relation,r.provenance LIMIT 11"), edge_rows(edges)));
     Ok(script)
 }
 

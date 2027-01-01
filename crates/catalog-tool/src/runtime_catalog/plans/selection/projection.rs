@@ -99,11 +99,17 @@ fn tag_endpoint_paths(
                 continue;
             }
             match &parent.request {
-                TagEndpointRequest::Member { parent, .. } => {
-                    paths.selected.insert(parent.to_string());
+                TagEndpointRequest::Member {
+                    parent: matched_parent,
+                    ..
+                } => {
+                    paths.selected.insert(matched_parent.to_string());
                 }
-                TagEndpointRequest::Context { parent, .. } => {
-                    paths.request.insert(parent.to_string());
+                TagEndpointRequest::Context {
+                    parent: matched_parent,
+                    ..
+                } => {
+                    paths.request.insert(matched_parent.to_string());
                 }
                 TagEndpointRequest::None | TagEndpointRequest::Owner { .. } => {}
             }
@@ -115,14 +121,14 @@ fn encode_paths_map(
     paths: Paths,
     services: &ServiceIndex<'_>,
 ) -> Result<Value, RuntimeCatalogCompileError> {
-    let encode_paths = |paths: BTreeSet<String>| -> Result<Value, RuntimeCatalogCompileError> {
-        if paths.len() > 64 {
+    let encode_paths = |next_paths: BTreeSet<String>| -> Result<Value, RuntimeCatalogCompileError> {
+        if next_paths.len() > 64 {
             return Err(RuntimeCatalogCompileError::path(
                 "selection projection path count",
             ));
         }
         Ok(Value::List(
-            paths
+            next_paths
                 .iter()
                 .map(|path| selected_path(services, path))
                 .collect::<Result<_, _>>()?,
@@ -211,15 +217,18 @@ fn other_binding_paths(
 
 fn binding_inner(binding: &Binding) -> Result<&Binding, RuntimeCatalogCompileError> {
     match binding {
-        Binding::Transformed { binding, .. } => {
-            if matches!(binding.as_ref(), Binding::Transformed { .. }) {
+        Binding::Transformed {
+            binding: matched_binding,
+            ..
+        } => {
+            if matches!(matched_binding.as_ref(), Binding::Transformed { .. }) {
                 return Err(RuntimeCatalogCompileError::path(
                     "binding transform nesting",
                 ));
             }
-            Ok(binding.as_ref())
+            Ok(matched_binding.as_ref())
         }
-        binding => Ok(binding),
+        matched_binding => Ok(matched_binding),
     }
 }
 

@@ -171,7 +171,7 @@ fn read_bytes(file: &Path, limit: u64) -> Result<Vec<u8>, Error> {
 }
 
 fn ensure_size(file: &Path, limit: u64, length: usize) -> Result<(), Error> {
-    if u64::try_from(length).map_or(true, |length| length > limit) {
+    if u64::try_from(length).map_or(true, |item_length| item_length > limit) {
         return Err(Error::TooLarge {
             file: file.to_path_buf(),
             limit,
@@ -221,7 +221,7 @@ fn discover_entry(
     pending: &mut Vec<PathBuf>,
     files: &mut Vec<PathBuf>,
 ) -> Result<(), Error> {
-    let entry = entry.map_err(|source| Error::Io {
+    let inner_entry = entry.map_err(|source| Error::Io {
         file: directory.to_path_buf(),
         source,
     })?;
@@ -231,7 +231,7 @@ fn discover_entry(
             directory: directory.to_path_buf(),
             limit: max_entries,
         })?;
-    collect_entry(entry, pending, files)
+    collect_entry(inner_entry, pending, files)
 }
 
 fn collect_entry(

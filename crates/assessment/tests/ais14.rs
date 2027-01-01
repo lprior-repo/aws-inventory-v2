@@ -301,12 +301,12 @@ fn accepted_pages_reach_queue_consumer_in_order_without_rejected_publication() {
         }
     );
 
-    let first = receiver.try_recv().unwrap();
-    assert_eq!(first.as_bytes(), b"first");
-    drop(first);
-    let second = receiver.try_recv().unwrap();
-    assert_eq!(second.as_bytes(), b"second");
-    drop(second);
+    let next_first = receiver.try_recv().unwrap();
+    assert_eq!(next_first.as_bytes(), b"first");
+    drop(next_first);
+    let next_second = receiver.try_recv().unwrap();
+    assert_eq!(next_second.as_bytes(), b"second");
+    drop(next_second);
     assert_eq!(admission.usage(), PageUsage { pages: 0, bytes: 0 });
     assert!(matches!(receiver.try_recv(), Err(TryRecvError::Empty)));
 }
@@ -382,24 +382,24 @@ async fn consumer_fixture() -> TestResult<(
     }
     let mut queue =
         QueueState::new_for_catalog(b"ais14-raw-page-admission", 2, 4, 1_048_576, catalog_digest)?;
-    let mut work = Vec::new();
+    let mut next_work = Vec::new();
     for lease in leases {
-        let scope = lease.scope().clone();
-        let scope_bytes = if scope.operation().as_str() == "DescribeVpcs" {
+        let scope_copy = lease.scope().clone();
+        let inner_scope_bytes = if scope_copy.operation().as_str() == "DescribeVpcs" {
             scope_bytes.clone()
         } else {
             second_scope_bytes.clone()
         };
         queue.seed_scope(ScopeIdentity::new(
-            scope_bytes.clone(),
+            inner_scope_bytes.clone(),
             lease.bindings().to_vec(),
             lease.context().to_vec(),
         )?)?;
-        claim(&mut queue, &scope_bytes, 1, 100)?.ok_or("missing pure queue claim")?;
-        work.push((scope, scope_bytes, lease));
+        claim(&mut queue, &inner_scope_bytes, 1, 100)?.ok_or("missing pure queue claim")?;
+        next_work.push((scope_copy, inner_scope_bytes, lease));
     }
-    work.sort_unstable_by(|left, right| left.0.cmp(&right.0));
-    Ok((store, sweep, account, work, queue))
+    next_work.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+    Ok((store, sweep, account, next_work, queue))
 }
 
 fn encode_consumer_scope(scope: &ScopeKey) -> TestResult<Vec<u8>> {
@@ -883,9 +883,9 @@ async fn same_length_typed_payload_from_another_page_cannot_be_committed() -> Te
             .outcome()
             .is_none()
     );
-    let source_staging = prepare_page_staging(&mut queue, &store.admit_page(&source)?)?;
-    let mut source_future = Box::pin(source_staging.stage());
-    let Poll::Ready(Ok(source_staged)) = poll_once(&mut source_future) else {
+    let resolved_source_staging = prepare_page_staging(&mut queue, &store.admit_page(&source)?)?;
+    let mut next_source_future = Box::pin(resolved_source_staging.stage());
+    let Poll::Ready(Ok(resolved_source_staged)) = poll_once(&mut next_source_future) else {
         panic!("source typed-page staging did not complete immediately");
     };
     assert_eq!(
@@ -895,7 +895,7 @@ async fn same_length_typed_payload_from_another_page_cannot_be_committed() -> Te
             consumer_projection(&source, &work[0].1),
             Vec::new(),
             store.admit_page(&source)?,
-            source_staged,
+            resolved_source_staged,
         )?,
         Committed {
             repeated: false,
@@ -1335,7 +1335,7 @@ fn proptest_repeated_stage_and_release_matches_independent_capacity_ledger() {
             };
             match (stage_page(&admission, request), expected) {
                 (Ok(page), Ok(())) => active.push(page),
-                (Err(StageError::Admission(actual)), Err(expected)) => prop_assert_eq!(actual, expected),
+                (Err(StageError::Admission(actual)), Err(failed_expected)) => prop_assert_eq!(actual, failed_expected),
                 _ => prop_assert!(false, "admission disagrees with independent ledger for {request} bytes"),
             }
             let usage = admission.usage();

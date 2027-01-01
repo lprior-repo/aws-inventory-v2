@@ -52,7 +52,7 @@ fn tag_inputs(state: &mut State<'_, '_, '_>) -> BTreeSet<String> {
                 ));
             }
             Some(match shared {
-                Some(shared) => provided.intersection(&shared).cloned().collect(),
+                Some(present_shared) => provided.intersection(&present_shared).cloned().collect(),
                 None => provided,
             })
         });
@@ -109,7 +109,8 @@ fn request_input(request: &TagEndpointRequest) -> Option<&str> {
 }
 
 fn text(target: Option<ShapeRef<'_>>) -> bool {
-    target.is_some_and(|target| matches!(shape_type(target.value), Some("string" | "enum")))
+    target
+        .is_some_and(|item_target| matches!(shape_type(item_target.value), Some("string" | "enum")))
 }
 
 fn invalid(state: &mut State<'_, '_, '_>, key: &str, value: &str) {

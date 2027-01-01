@@ -18,11 +18,15 @@ use super::*;
 fn cause(text: &str, owner: &str) -> Result<CompileError, Box<dyn std::error::Error>> {
     let source = tempfile::tempdir()?;
     identities::model(source.path(), "ec2", "model.json", text)?;
-    let CompileError::Shape { shape, source } = service_failure(source.path(), "ec2")? else {
+    let CompileError::Shape {
+        shape,
+        source: resolved_source,
+    } = service_failure(source.path(), "ec2")?
+    else {
         return Err("expected owning shape context".into());
     };
     assert_eq!(shape, owner);
-    Ok(*source)
+    Ok(*resolved_source)
 }
 
 #[test]

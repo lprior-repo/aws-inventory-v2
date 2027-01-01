@@ -137,7 +137,7 @@ impl<'rows, 'data> BillFile<'rows, 'data> {
             return Err(BillError::TooManyLines);
         }
         let lines = adapt_cur2_rows(candidate_rows)?;
-        let (source_identity, source_row_numbers) = match source_identity {
+        let (inner_source_identity, source_row_numbers) = match source_identity {
             Some(identity) => (identity, source_identity::source_rows(file_id, &lines)?),
             None => {
                 let (checksum, row_numbers) = source_identity::fingerprints(file_id, &lines)?;
@@ -150,7 +150,7 @@ impl<'rows, 'data> BillFile<'rows, 'data> {
         Ok(Self {
             file_id,
             input_line_count: candidate_rows.len(),
-            source_identity,
+            source_identity: inner_source_identity,
             source_row_numbers,
             lines,
         })

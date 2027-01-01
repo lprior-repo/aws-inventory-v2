@@ -54,16 +54,16 @@ fn initial_token_is_bounded_and_fences_the_first_page_after_restore() -> TestRes
     assert_eq!(state(&queue, SCOPE)?.bindings(), BINDINGS);
     assert_eq!(state(&queue, SCOPE)?.context(), CONTEXT);
     let scopes = super::scope_set(&[SCOPE]);
-    let mut queue = super::restore_queue(queue, 1, 0, &scopes)?;
-    let seeded = state(&queue, SCOPE)?;
+    let mut resolved_queue = super::restore_queue(queue, 1, 0, &scopes)?;
+    let seeded = state(&resolved_queue, SCOPE)?;
     assert_eq!(seeded.generation(), 0);
     assert_eq!(seeded.token(), Some(max.as_slice()));
     assert_eq!(seeded.bindings(), BINDINGS);
     assert_eq!(seeded.context(), CONTEXT);
     assert!(claimable(seeded, 0));
-    assert_eq!(queue.history_len(), 0);
+    assert_eq!(resolved_queue.history_len(), 0);
     assert_eq!(
-        claim(&mut queue, SCOPE, 0, 10)?,
+        claim(&mut resolved_queue, SCOPE, 0, 10)?,
         Some(Claim {
             generation: 1,
             until_ms: 10,
@@ -71,17 +71,20 @@ fn initial_token_is_bounded_and_fences_the_first_page_after_restore() -> TestRes
     );
     let terminal = |cursor| page(1, cursor, 1, None, None, true, None);
     assert_eq!(
-        commit(&mut queue, SCOPE, terminal(None)),
+        commit(&mut resolved_queue, SCOPE, terminal(None)),
         Err(SweepError::Stale)
     );
-    assert_eq!(state(&queue, SCOPE)?.token(), Some(max.as_slice()));
-    assert_eq!(state(&queue, SCOPE)?.until_ms(), Some(10));
+    assert_eq!(state(&resolved_queue, SCOPE)?.token(), Some(max.as_slice()));
+    assert_eq!(state(&resolved_queue, SCOPE)?.until_ms(), Some(10));
     assert_eq!(
-        commit(&mut queue, SCOPE, terminal(Some(max.as_slice())))?,
+        commit(&mut resolved_queue, SCOPE, terminal(Some(max.as_slice())))?,
         released(false)
     );
-    assert_eq!(state(&queue, SCOPE)?.outcome(), Some(Outcome::Complete));
-    assert_eq!(state(&queue, SCOPE)?.token(), None);
+    assert_eq!(
+        state(&resolved_queue, SCOPE)?.outcome(),
+        Some(Outcome::Complete)
+    );
+    assert_eq!(state(&resolved_queue, SCOPE)?.token(), None);
     Ok(())
 }
 
@@ -102,12 +105,15 @@ fn empty_and_terminal_pages_admit_seeded_children() -> TestResult {
         assert_eq!(parent.token(), next);
         let history: &[_] = if done { &[] } else { &[D1] };
         assert_eq!(parent.history(), history);
-        let child = state(&queue, OTHER)?;
+        let resolved_child = state(&queue, OTHER)?;
         assert_eq!(
-            snapshot(child),
+            snapshot(resolved_child),
             (0, Some(CHILD_TOKEN.to_vec()), None, 0, None)
         );
-        assert_eq!((child.bindings(), child.context()), (BINDINGS, CONTEXT));
+        assert_eq!(
+            (resolved_child.bindings(), resolved_child.context()),
+            (BINDINGS, CONTEXT)
+        );
         assert_eq!(
             claim(&mut queue, OTHER, 1, 10)?.map(|grant| grant.generation),
             Some(1)
@@ -152,20 +158,23 @@ fn partial_settlement_releases_a_live_fence_without_requiring_history() -> TestR
     let bytes = queue.logical_bytes();
     settle_partial(&mut queue, SCOPE, lease(), 9)?;
     let scopes = super::scope_set(&[SCOPE]);
-    let mut queue = super::restore_queue(queue, 1, 0, &scopes)?;
+    let mut resolved_queue = super::restore_queue(queue, 1, 0, &scopes)?;
     let terminal = page(1, Some(b""), 9, None, None, true, None);
-    assert_eq!(commit(&mut queue, SCOPE, terminal), Err(SweepError::Stale));
     assert_eq!(
-        settle_partial(&mut queue, SCOPE, lease(), 9),
+        commit(&mut resolved_queue, SCOPE, terminal),
         Err(SweepError::Stale)
     );
-    assert_eq!(claim(&mut queue, SCOPE, 10, 10)?, None);
     assert_eq!(
-        snapshot(state(&queue, SCOPE)?),
+        settle_partial(&mut resolved_queue, SCOPE, lease(), 9),
+        Err(SweepError::Stale)
+    );
+    assert_eq!(claim(&mut resolved_queue, SCOPE, 10, 10)?, None);
+    assert_eq!(
+        snapshot(state(&resolved_queue, SCOPE)?),
         (1, Some(Vec::new()), None, 0, Some(Outcome::Partial))
     );
-    assert_eq!(queue.history_len(), 0);
-    assert_eq!(queue.logical_bytes(), bytes);
+    assert_eq!(resolved_queue.history_len(), 0);
+    assert_eq!(resolved_queue.logical_bytes(), bytes);
     Ok(())
 }
 
@@ -524,14 +533,14 @@ fn checkpoint_digest_binds_seed_prefix_authority_across_terminal_restore() -> Te
     let token_digest = token_seeded.checkpoint_digest();
     assert_ne!(fresh_digest, token_digest);
     let scopes = super::scope_set(&[SCOPE]);
-    let fresh = super::restore_queue(fresh, 1, 0, &scopes)?;
-    let token_seeded = super::restore_queue(token_seeded, 1, 0, &scopes)?;
-    assert_eq!(fresh.checkpoint_digest(), fresh_digest);
-    assert_eq!(token_seeded.checkpoint_digest(), token_digest);
-    assert!(state(&fresh, SCOPE)?.prefix_complete());
-    assert!(!state(&token_seeded, SCOPE)?.prefix_complete());
+    let resolved_fresh = super::restore_queue(fresh, 1, 0, &scopes)?;
+    let resolved_token_seeded = super::restore_queue(token_seeded, 1, 0, &scopes)?;
+    assert_eq!(resolved_fresh.checkpoint_digest(), fresh_digest);
+    assert_eq!(resolved_token_seeded.checkpoint_digest(), token_digest);
+    assert!(state(&resolved_fresh, SCOPE)?.prefix_complete());
+    assert!(!state(&resolved_token_seeded, SCOPE)?.prefix_complete());
 
-    let bytes = token_seeded.logical_bytes();
+    let bytes = resolved_token_seeded.logical_bytes();
     let tampered = super::restore_mapped(
         SWEEP,
         terminal_queue(Some(b"seed-start"))?,
@@ -611,8 +620,8 @@ fn checked_restore_rejects_equal_size_outcome_and_digest_tampering() -> TestResu
     };
     let tampered = history.into_scopes().map(|mut checkpoint| {
         if checkpoint.identity.scope() == SCOPE {
-            if let Some(digest) = checkpoint.history.first_mut() {
-                *digest = [9; 32];
+            if let Some(present_digest) = checkpoint.history.first_mut() {
+                *present_digest = [9; 32];
             }
         }
         checkpoint
@@ -641,13 +650,13 @@ fn checked_restore_rejects_truncation_and_incorrect_totals() -> TestResult {
         logical_bytes,
         digest,
     };
-    let restore = |manifest| {
+    let restore = |next_manifest| {
         QueueState::restore_checked(
             SWEEP,
             2,
             history,
             bytes,
-            manifest,
+            next_manifest,
             super::two_scope_history()?.into_scopes(),
         )
     };
@@ -798,9 +807,9 @@ mod memory_parity {
             bytes.push(1);
             put_scope_text(&mut bytes, scope.branch().unwrap_or_default())?;
             match context {
-                Some(context) => {
+                Some(present_context) => {
                     bytes.push(1);
-                    bytes.extend_from_slice(context.as_bytes());
+                    bytes.extend_from_slice(present_context.as_bytes());
                 }
                 None => bytes.push(0),
             }
@@ -1034,22 +1043,21 @@ mod memory_parity {
                 },
             )
         );
-        let [root, child]: [WorkLease; 2] =
-            store
-                .claim_batch(&sweep, 1, 10, 3)
-                .await?
-                .try_into()
-                .map_err(|_| "expected the root continuation and seeded child")?;
-        compare_claim(&mut queue, &root, 1)?;
-        compare_claim(&mut queue, &child, 1)?;
-        assert_eq!(root.token(), Some(NEXT));
-        assert_eq!(child.token(), Some(CHILD_TOKEN));
-        let root_scope = canonical_scope(root.scope())?;
-        let child_scope = canonical_scope(child.scope())?;
-        partial(&mut queue, &store, stale_root, child).await?;
+        let [next_root, next_child]: [WorkLease; 2] = store
+            .claim_batch(&sweep, 1, 10, 3)
+            .await?
+            .try_into()
+            .map_err(|_| "expected the root continuation and seeded child")?;
+        compare_claim(&mut queue, &next_root, 1)?;
+        compare_claim(&mut queue, &next_child, 1)?;
+        assert_eq!(next_root.token(), Some(NEXT));
+        assert_eq!(next_child.token(), Some(CHILD_TOKEN));
+        let root_scope = canonical_scope(next_root.scope())?;
+        let child_scope = canonical_scope(next_child.scope())?;
+        partial(&mut queue, &store, stale_root, next_child).await?;
         let followup = work(&sweep, &account, FOLLOWUP, Some(FOLLOWUP_TOKEN))?;
         assert_eq!(
-            compare_page(&mut queue, &store, root, 2, b"ignored", followup).await?,
+            compare_page(&mut queue, &store, next_root, 2, b"ignored", followup).await?,
             (
                 released(true),
                 CommitResult {
@@ -1073,14 +1081,14 @@ mod memory_parity {
             assert_eq!(state(&queue, settled)?.outcome(), Some(Outcome::Partial));
             assert_eq!(claim(&mut queue, settled, 12, 10)?, None);
         }
-        let [followup]: [WorkLease; 1] = store
+        let [next_followup]: [WorkLease; 1] = store
             .claim_batch(&sweep, 12, 10, 3)
             .await?
             .try_into()
             .map_err(|_| "expected only the follow-up after settlement")?;
-        assert_eq!(followup.scope().operation().as_str(), FOLLOWUP);
-        assert_eq!(followup.token(), Some(FOLLOWUP_TOKEN));
-        compare_claim(&mut queue, &followup, 12)
+        assert_eq!(next_followup.scope().operation().as_str(), FOLLOWUP);
+        assert_eq!(next_followup.token(), Some(FOLLOWUP_TOKEN));
+        compare_claim(&mut queue, &next_followup, 12)
     }
 
     #[tokio::test]
@@ -1148,7 +1156,7 @@ mod memory_parity {
         let history_len = queue.history_len();
         let logical_bytes = queue.logical_bytes();
         let scopes = BTreeSet::from([root_scope.as_slice(), child_scope.as_slice()]);
-        let mut queue = QueueState::restore_checked(
+        let mut inner_queue = QueueState::restore_checked(
             sweep.as_str().as_bytes(),
             3,
             1,
@@ -1161,23 +1169,23 @@ mod memory_parity {
             },
             queue.into_scopes(),
         )?;
-        assert_eq!(queue.checkpoint_digest(), digest);
-        assert_eq!(queue.history_len(), history_len);
-        assert_eq!(queue.logical_bytes(), logical_bytes);
+        assert_eq!(inner_queue.checkpoint_digest(), digest);
+        assert_eq!(inner_queue.history_len(), history_len);
+        assert_eq!(inner_queue.logical_bytes(), logical_bytes);
         assert_eq!(
-            snapshot(state(&queue, &root_scope)?),
+            snapshot(state(&inner_queue, &root_scope)?),
             (1, Some(NEXT.to_vec()), None, 1, None)
         );
-        let unavailable = state(&queue, &child_scope)?;
+        let unavailable = state(&inner_queue, &child_scope)?;
         assert_eq!(
             snapshot(unavailable),
             (0, Some(CHILD_TOKEN.to_vec()), None, 0, None)
         );
         assert!(unavailable.is_unavailable());
-        assert_eq!(claim(&mut queue, &child_scope, 1, 10)?, None);
-        assert_eq!(queue.checkpoint_digest(), digest);
+        assert_eq!(claim(&mut inner_queue, &child_scope, 1, 10)?, None);
+        assert_eq!(inner_queue.checkpoint_digest(), digest);
         assert_eq!(
-            snapshot(state(&queue, &child_scope)?),
+            snapshot(state(&inner_queue, &child_scope)?),
             (0, Some(CHILD_TOKEN.to_vec()), None, 0, None)
         );
 
@@ -1196,7 +1204,7 @@ mod memory_parity {
                 .map_err(|_| "expected only the root continuation to be claimable")?;
         assert_eq!(memory_root.scope().operation().as_str(), ROOT);
         assert_eq!(memory_root.token(), Some(NEXT));
-        compare_claim(&mut queue, &memory_root, 1)?;
+        compare_claim(&mut inner_queue, &memory_root, 1)?;
         assert_eq!(
             store.sweep_summary(&sweep).await?,
             SweepSummary {
@@ -1205,11 +1213,11 @@ mod memory_parity {
             }
         );
 
-        let digest = queue.checkpoint_digest();
-        let history_len = queue.history_len();
-        let logical_bytes = queue.logical_bytes();
+        let next_digest = inner_queue.checkpoint_digest();
+        let next_history_len = inner_queue.history_len();
+        let next_logical_bytes = inner_queue.logical_bytes();
         let mut available_identity = Some(available_child_identity);
-        let tampered = queue.into_scopes().map(|mut checkpoint| {
+        let tampered = inner_queue.into_scopes().map(|mut checkpoint| {
             if checkpoint.identity.scope() == child_scope.as_slice() {
                 if let Some(identity) = available_identity.take() {
                     checkpoint.identity = identity;
@@ -1222,12 +1230,12 @@ mod memory_parity {
                 sweep.as_str().as_bytes(),
                 3,
                 1,
-                logical_bytes,
+                next_logical_bytes,
                 RestoreManifest {
                     scopes: &scopes,
-                    history_len,
-                    logical_bytes,
-                    digest,
+                    history_len: next_history_len,
+                    logical_bytes: next_logical_bytes,
+                    digest: next_digest,
                 },
                 tampered,
             ),

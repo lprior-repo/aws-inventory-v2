@@ -14,8 +14,8 @@ pub(super) fn merge(
         }
     }
     for mut policy in hand {
-        if let Some(generated) = services.remove(policy.service()) {
-            add_generated(&mut policy, generated)?;
+        if let Some(present_generated) = services.remove(policy.service()) {
+            add_generated(&mut policy, present_generated)?;
         }
         services.insert(policy.service.clone(), policy);
     }

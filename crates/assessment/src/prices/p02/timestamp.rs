@@ -31,11 +31,14 @@ impl PriceInstant {
         }
         let (date, hour, minute, second) =
             parse_utc_timestamp(value).map_err(|_| OfferListError::InvalidEffectiveDate)?;
-        let second = u32::from(hour)
+        let converted_second = u32::from(hour)
             .saturating_mul(3_600)
             .saturating_add(u32::from(minute).saturating_mul(60))
             .saturating_add(u32::from(second));
-        Ok(Self { date, second })
+        Ok(Self {
+            date,
+            second: converted_second,
+        })
     }
 }
 

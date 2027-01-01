@@ -57,7 +57,10 @@ impl ExploreGraph {
             .filter(|member| self.drawn(member.as_str()))
             .count();
         let (total, partial) = match stack {
-            Some((_, stack)) => (stack.total.unwrap_or(held).max(held), stack.partial),
+            Some((_, matched_stack)) => (
+                matched_stack.total.unwrap_or(held).max(held),
+                matched_stack.partial,
+            ),
             None => (held, false),
         };
         NeighbourRow {
@@ -226,11 +229,11 @@ mod tests {
         }
         graph.set_kind_hidden("Subnet", false);
         graph.set_relation_hidden("uses", false);
-        let legend = graph.legend();
-        if legend
+        let next_legend = graph.legend();
+        if next_legend
             .kinds
             .iter()
-            .chain(legend.relations.iter())
+            .chain(next_legend.relations.iter())
             .any(|row| row.hidden)
         {
             return Err("shown again should clear the hidden state".to_owned());

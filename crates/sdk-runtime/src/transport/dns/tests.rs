@@ -86,10 +86,10 @@ async fn successful_answers_are_cached_until_the_sixty_second_expiry() -> TestRe
     let mut resolver = SharedResolver::new(inner.clone());
     let name: Name = "cached.example.test".parse()?;
     let first = resolver.call(name.clone());
-    let mut first = Box::pin(first);
-    check(futures_util::poll!(&mut first).is_pending(), true)?;
+    let mut inner_first = Box::pin(first);
+    check(futures_util::poll!(&mut inner_first).is_pending(), true)?;
     inner.release.add_permits(1);
-    check(timeout(DEADLINE, first).await??.count(), 2)?;
+    check(timeout(DEADLINE, inner_first).await??.count(), 2)?;
     let next = resolver.call(name.clone());
     check(timeout(DEADLINE, next).await??.count(), 2)?;
     check(inner.calls(), 1)?;
@@ -164,11 +164,11 @@ async fn cache_insertions_remain_within_the_explicit_entry_cap() -> TestResult {
     super::cache_success(&cache, refreshed.clone(), addresses().into());
     let name: Name = "one-more.cache.test".parse()?;
     super::cache_success(&cache, name.clone(), addresses().into());
-    let cache = cache.lock().map_err(|_| "poisoned cache")?;
-    check(cache.len(), super::MAX_NAMES)?;
-    check(cache.contains_key(&name), true)?;
-    check(cache.contains_key(&refreshed), true)?;
-    check(cache.contains_key(&oldest), false)
+    let cache_guard = cache.lock().map_err(|_| "poisoned cache")?;
+    check(cache_guard.len(), super::MAX_NAMES)?;
+    check(cache_guard.contains_key(&name), true)?;
+    check(cache_guard.contains_key(&refreshed), true)?;
+    check(cache_guard.contains_key(&oldest), false)
 }
 
 #[tokio::test(start_paused = true)]
@@ -179,8 +179,8 @@ async fn distinct_lookups_never_exceed_the_sixty_four_lookup_limit() -> TestResu
         .map(|index| format!("host-{index}.example.test").parse::<Name>())
         .collect::<Result<Vec<_>, _>>()?;
     let lookups = futures_util::future::join_all(names.into_iter().map(|name| {
-        let mut resolver = resolver.clone();
-        async move { resolver.call(name).await.map(|addrs| addrs.count()) }
+        let mut resolver_copy = resolver.clone();
+        async move { resolver_copy.call(name).await.map(|addrs| addrs.count()) }
     }));
     tokio::pin!(lookups);
     check(futures_util::poll!(&mut lookups).is_pending(), true)?;
@@ -296,9 +296,9 @@ async fn cancelled_dns_owner_leaves_waiter_in_dns_until_the_shared_lookup_comple
     let name: Name = "blocked.example.test".parse()?;
     let first = connect(Duration::from_millis(10), resolver.call(name.clone()));
     let other = connect(Duration::from_millis(20), resolver.call(name.clone()));
-    let (first, other) = tokio::join!(biased; first, other);
-    check(first.err(), Some(Phase::Dns))?;
-    check(other.err(), Some(Phase::Dns))?;
+    let (inner_first, inner_other) = tokio::join!(biased; first, other);
+    check(inner_first.err(), Some(Phase::Dns))?;
+    check(inner_other.err(), Some(Phase::Dns))?;
     check(inner.calls(), 2)?;
     inner.release.add_permits(1);
     let after_lookup = connect(DEADLINE, async {

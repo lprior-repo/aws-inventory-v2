@@ -256,14 +256,14 @@ pub(super) async fn rooted(
         OPERATION
     );
     commit(&store, lease, parts).await?;
-    let store = reopen(store, &database, catalog).await?;
-    let lease = store
+    let resolved_store = reopen(store, &database, catalog).await?;
+    let next_lease = resolved_store
         .claim(&sweep, now_ms()?, 3_600_000)
         .await?
         .ok_or("discovered constraint lease absent")?;
-    assert_eq!(lease.scope().operation().as_str(), OPERATION);
+    assert_eq!(next_lease.scope().operation().as_str(), OPERATION);
     assert_eq!(
-        lease
+        next_lease
             .scope()
             .parent()
             .ok_or("discovered portfolio parent absent")?
@@ -271,7 +271,7 @@ pub(super) async fn rooted(
             .as_str(),
         PORTFOLIO_ARN
     );
-    Ok((database, store, lease))
+    Ok((database, resolved_store, next_lease))
 }
 
 pub(super) async fn reader(database: &TestDatabase) -> TestResult<sqlx::PgPool> {

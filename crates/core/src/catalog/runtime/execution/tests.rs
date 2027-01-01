@@ -108,17 +108,22 @@ fn oracle(count: usize, edges: &[(usize, StageId)]) -> Option<Vec<u16>> {
             }
             let mut depth = Some(0_u16);
             for (_, parent) in edges.iter().filter(|edge| edge.0 == index) {
-                let parent = parent
+                let inner_parent = parent
                     .index()
-                    .and_then(|parent| depths.get(parent))
+                    .and_then(|item_parent| depths.get(item_parent))
                     .copied()
                     .flatten();
-                depth = depth.zip(parent).and_then(|(depth, parent): (u16, u16)| {
-                    parent.checked_add(1).map(|next| depth.max(next))
-                });
+                depth =
+                    depth
+                        .zip(inner_parent)
+                        .and_then(|(inner_depth, inner_parent): (u16, u16)| {
+                            inner_parent
+                                .checked_add(1)
+                                .map(|next| inner_depth.max(next))
+                        });
             }
-            if let Some(depth) = depth {
-                *depths.get_mut(index)? = Some(depth);
+            if let Some(present_depth) = depth {
+                *depths.get_mut(index)? = Some(present_depth);
                 changed = true;
             }
         }
@@ -138,20 +143,20 @@ proptest! {
         pairs in prop::collection::vec((0_usize..33, 0_usize..33), 0..160),
     ) {
         let edges = pairs.into_iter().filter(|(child, parent)| *child < count && *parent < count)
-            .map(|(child, parent)| StageId::new(parent).map(|parent| (child, parent)))
+            .map(|(child, parent)| StageId::new(parent).map(|item_parent| (child, item_parent)))
             .collect::<Result<Vec<_>, _>>()?;
         let expected = oracle(count, &edges);
         match (expected, graph::Graph::from_edges(count, edges.clone())) {
             (None, Err(ExecutionIndexError::Cycle)) => {},
-            (Some(expected), Ok(graph)) => {
-                prop_assert_eq!(&graph.depths, &expected);
+            (Some(present_expected), Ok(graph)) => {
+                prop_assert_eq!(&graph.depths, &present_expected);
                 prop_assert_eq!(graph.topology.len(), count);
                 let unique = graph.topology.iter().copied().collect::<BTreeSet<_>>();
                 prop_assert_eq!(unique.len(), count);
                 for (child, parent) in edges {
-                    let child = StageId::new(child)?;
+                    let resolved_child = StageId::new(child)?;
                     let before = graph.topology.iter().position(|id| *id == parent);
-                    let after = graph.topology.iter().position(|id| *id == child);
+                    let after = graph.topology.iter().position(|id| *id == resolved_child);
                     prop_assert!(before < after);
                 }
             },
@@ -167,7 +172,7 @@ proptest! {
     ) {
         let expected = exact.iter().chain(&staged).chain(&wildcard).copied()
             .map(PlanId::new).collect::<Result<BTreeSet<_>, _>>()?;
-        let links = |values: Vec<usize>| values.into_iter().map(|id| PlanId::new(id).map(|id| (0, id)))
+        let links = |values: Vec<usize>| values.into_iter().map(|id| PlanId::new(id).map(|id_iter| (0, id_iter)))
             .collect::<Result<Vec<_>, _>>();
         let mut wildcards = wildcard.into_iter().map(PlanId::new).collect::<Result<Vec<_>, _>>()?;
         wildcards.sort_unstable();

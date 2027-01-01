@@ -161,8 +161,9 @@ fn has_attribute(attributes: &[(String, String)], key: &str, value: &str) -> boo
 
 #[cfg(not(inventory_verus))]
 fn hash_length(hasher: &mut blake3::Hasher, length: usize) -> Result<(), LambdaTelemetryError> {
-    let length = u64::try_from(length).map_err(|_| LambdaTelemetryError::InvalidCounts)?;
-    hasher.update(&length.to_le_bytes());
+    let converted_length =
+        u64::try_from(length).map_err(|_| LambdaTelemetryError::InvalidCounts)?;
+    hasher.update(&converted_length.to_le_bytes());
     Ok(())
 }
 
@@ -477,21 +478,22 @@ impl LambdaTelemetryObservation {
                 evidence.recursive_chain_depth = peak_count;
             }
         }
-        let bound_facts = facts.filter(|facts| {
-            facts.function_arn == self.resource.id.as_str()
-                && facts.region == self.resource.region
-                && facts.window_start_ms == self.window_start_ms
-                && facts.evidence_id == self.provenance.source_evidence_id
+        let bound_facts = facts.filter(|inner_facts| {
+            inner_facts.function_arn == self.resource.id.as_str()
+                && inner_facts.region == self.resource.region
+                && inner_facts.window_start_ms == self.window_start_ms
+                && inner_facts.evidence_id == self.provenance.source_evidence_id
         });
-        if let Some(facts) = bound_facts {
+        if let Some(present_facts) = bound_facts {
             match check {
                 CheckId::HighRetrySpend => {
-                    evidence.dlq_async_complete = Some(facts.dlq_async_complete);
-                    evidence.retry_gb_seconds = Some(facts.retry_gb_seconds);
+                    evidence.dlq_async_complete = Some(present_facts.dlq_async_complete);
+                    evidence.retry_gb_seconds = Some(present_facts.retry_gb_seconds);
                 }
                 CheckId::RecursiveInvocationCost => {
-                    evidence.recursion_guard_complete = Some(facts.recursion_guard_complete);
-                    evidence.recursive_gb_seconds = Some(facts.recursive_gb_seconds);
+                    evidence.recursion_guard_complete =
+                        Some(present_facts.recursion_guard_complete);
+                    evidence.recursive_gb_seconds = Some(present_facts.recursive_gb_seconds);
                 }
             }
         }

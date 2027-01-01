@@ -358,7 +358,7 @@ fn map_amount_fault(error: decision::AmountError) -> CurParseError {
         AmountError::Missing => CurParseError::MissingField(CurField::Amount),
         AmountError::Empty => CurParseError::EmptyField(CurField::Amount),
         AmountError::TooLong => CurParseError::FieldTooLong(CurField::Amount),
-        AmountError::Invalid(error) => CurParseError::InvalidAmount(match error {
+        AmountError::Invalid(invalid_error) => CurParseError::InvalidAmount(match invalid_error {
             DecimalError::Invalid => PriceError::InvalidDecimal,
             DecimalError::TooPrecise => PriceError::TooPrecise,
             DecimalError::Overflow => PriceError::Overflow,
@@ -437,9 +437,9 @@ fn validate_optional_identity(value: Option<&str>, field: CurField) -> Result<()
 
 pub(crate) fn next_month(year: u16, month: u8) -> Option<(u16, u8)> {
     if month == 12 {
-        year.checked_add(1).map(|year| (year, 1))
+        year.checked_add(1).map(|item_year| (item_year, 1))
     } else {
-        month.checked_add(1).map(|month| (year, month))
+        month.checked_add(1).map(|item_month| (year, item_month))
     }
 }
 

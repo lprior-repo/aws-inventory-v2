@@ -133,17 +133,17 @@ impl DagLayout {
     }
 
     fn size_fan_cards(&mut self, width: f32) {
-        let width = width.clamp(NODE_W * 1.6, NODE_W * 3.5);
+        let inner_width = width.clamp(NODE_W * 1.6, NODE_W * 3.5);
         for (index, column) in self.columns.iter_mut().enumerate() {
-            column.x = PADDING + f32_index(index) * (width + RELATIONSHIP_H_GAP);
+            column.x = PADDING + f32_index(index) * (inner_width + RELATIONSHIP_H_GAP);
             for node in self.order.get(column.slots.clone()).into_iter().flatten() {
                 if let Some(Some(rect)) = self.rects.get_mut(*node) {
                     rect.x = column.x;
-                    rect.width = width;
+                    rect.width = inner_width;
                 }
             }
         }
-        self.width = (PADDING + width) * 2.0 + RELATIONSHIP_H_GAP;
+        self.width = (PADDING + inner_width) * 2.0 + RELATIONSHIP_H_GAP;
     }
 
     pub(in crate::dag) fn fit_fan_width(&mut self, aspect: f32) {
@@ -250,8 +250,8 @@ impl DagLayout {
     #[must_use]
     pub fn hit_test(&self, x: f32, y: f32) -> Option<usize> {
         let column = self.columns.partition_point(|column| column.x <= x);
-        let column = self.columns.get(column.checked_sub(1)?)?;
-        let nodes = self.order.get(column.slots.clone())?;
+        let resolved_column = self.columns.get(column.checked_sub(1)?)?;
+        let nodes = self.order.get(resolved_column.slots.clone())?;
         let row = nodes.partition_point(|&node| self.rect(node).is_some_and(|rect| rect.y <= y));
         let &node = nodes.get(row.checked_sub(1)?)?;
         self.rect(node)?.contains(x, y).then_some(node)
@@ -273,28 +273,29 @@ impl DagLayout {
     }
 
     pub(in crate::dag) fn visible_rows(&self, column: usize, bounds: LayoutRect) -> Range<usize> {
-        let Some(column) = self.columns.get(column) else {
+        let Some(present_column) = self.columns.get(column) else {
             return 0..0;
         };
-        let Some(nodes) = self.order.get(column.slots.clone()) else {
+        let Some(nodes) = self.order.get(present_column.slots.clone()) else {
             return 0..0;
         };
         let bottom = bounds.bottom();
         let head = nodes.first().and_then(|&node| self.rect(node));
         let tail = nodes.last().and_then(|&node| self.rect(node));
-        if let Some((head, tail)) = head.zip(tail) {
-            if tail.bottom() < bounds.y || bottom < head.y {
+        if let Some((present_head, present_tail)) = head.zip(tail) {
+            if present_tail.bottom() < bounds.y || bottom < present_head.y {
                 return 0..0;
             }
-            if head.bottom() >= bounds.y && tail.y <= bottom {
-                return column.slots.clone();
+            if present_head.bottom() >= bounds.y && present_tail.y <= bottom {
+                return present_column.slots.clone();
             }
         }
         let start = nodes
             .partition_point(|&node| self.rect(node).is_some_and(|rect| rect.bottom() < bounds.y));
         let end =
             nodes.partition_point(|&node| self.rect(node).is_some_and(|rect| rect.y <= bottom));
-        column.slots.start.saturating_add(start)..column.slots.start.saturating_add(end)
+        present_column.slots.start.saturating_add(start)
+            ..present_column.slots.start.saturating_add(end)
     }
 }
 

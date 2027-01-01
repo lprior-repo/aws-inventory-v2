@@ -21,7 +21,7 @@ impl Observation {
     ) -> Result<Self, InventoryError> {
         if name
             .as_ref()
-            .is_some_and(|name| name.len() > 4096 || name.contains('\0'))
+            .is_some_and(|item_name| item_name.len() > 4096 || item_name.contains('\0'))
         {
             return Err(InventoryError::Name);
         }

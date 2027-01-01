@@ -91,8 +91,8 @@ async fn gzip_response_is_decoded_with_both_size_limits() -> TestResult {
 
     let mut valid = response(SdkBody::from(compressed))?;
     valid.headers_mut().try_insert(CONTENT_ENCODING, "gzip")?;
-    let capped = bounded_response(valid, 2048, SharedStatistics::default(), false, None)?;
-    let mut decoded = super::decode_gzip_response(capped, 2048)
+    let resolved_capped = bounded_response(valid, 2048, SharedStatistics::default(), false, None)?;
+    let mut decoded = super::decode_gzip_response(resolved_capped, 2048)
         .await
         .map_err(std::io::Error::other)?;
     let body = decoded
@@ -378,8 +378,8 @@ async fn gzip_partial_members_and_trailing_bytes_match_the_reader() -> TestResul
             decoded.is_ok() == legacy.is_ok(),
             &format!("gzip parity failed at suffix length {}", tail.len()),
         )?;
-        if let Ok(response) = decoded {
-            crate::check_eq(response.body().bytes(), Some(expected.as_slice()))?;
+        if let Ok(resolved_response) = decoded {
+            crate::check_eq(resolved_response.body().bytes(), Some(expected.as_slice()))?;
         }
     }
     Ok(())

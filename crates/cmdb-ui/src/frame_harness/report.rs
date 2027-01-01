@@ -56,7 +56,7 @@ pub fn series(name: &str, samples: &mut [Sample]) {
 
 fn metric(value: Option<f64>) -> String {
     match value {
-        Some(value) => format!("{value:.6}"),
+        Some(present_value) => format!("{present_value:.6}"),
         None => "unavailable".to_owned(),
     }
 }

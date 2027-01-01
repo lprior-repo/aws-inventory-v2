@@ -26,8 +26,9 @@ pub(crate) struct TraceScope<'a>(Option<std::collections::HashSet<[&'a str; 4]>>
 
 impl<'a> TraceScope<'a> {
     pub(crate) fn new(rows: Option<&'a [Row]>) -> Self {
-        Self(rows.map(|rows| {
-            rows.iter()
+        Self(rows.map(|item_rows| {
+            item_rows
+                .iter()
                 .map(|row| {
                     [
                         row.account.as_str(),
@@ -213,8 +214,8 @@ impl Worker {
 
 impl Session {
     fn start(target: &str) -> Result<Self, String> {
-        let target: Arc<str> = target.into();
-        let database = Arc::clone(&target);
+        let inner_target: Arc<str> = target.into();
+        let database = Arc::clone(&inner_target);
         let (jobs, receiver) = queue::channel(QUEUE_LIMIT);
         let (shutdown, stopped) = oneshot::channel();
         let thread = thread::Builder::new()
@@ -241,7 +242,7 @@ impl Session {
             })
             .map_err(|error| format!("Could not start topology worker · {error}"))?;
         Ok(Self {
-            target,
+            target: inner_target,
             jobs,
             shutdown,
             thread: Some(thread),

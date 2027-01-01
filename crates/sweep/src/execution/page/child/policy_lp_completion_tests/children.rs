@@ -76,7 +76,7 @@ fn assert_source_fields(
     assert_index_link(catalog, root, child, parent_branch)?;
 
     let fields = crate::sdk_test_support::production_fields()?;
-    let response = crate::sdk_test_support::record_from_json(&fields, response)?;
+    let resolved_response = crate::sdk_test_support::record_from_json(&fields, response)?;
     let source_path = child
         .bindings()
         .iter()
@@ -93,7 +93,8 @@ fn assert_source_fields(
             _ => None,
         })
         .ok_or("child has no matching operation source binding")?;
-    let items = crate::execution::page::child::record::item_records(&response, root.items())?;
+    let items =
+        crate::execution::page::child::record::item_records(&resolved_response, root.items())?;
     assert_eq!(items.len(), 2, "root item plan {:?}", root.items());
     let parent_execution_branch = parent_branch.and_then(|discriminator| {
         root.branches()
@@ -115,21 +116,35 @@ fn assert_source_fields(
         root,
         &projected,
         request,
-        &response,
+        &resolved_response,
         &inventory_core::inventory::DiscoveryContext::empty(),
         scope,
     )?;
     assert_eq!(ancestries.len(), 2);
-    for ((item, projected), ancestry) in items.iter().zip(&projected).zip(&ancestries) {
+    for ((item, current_projected), ancestry) in items.iter().zip(&projected).zip(&ancestries) {
         assert!(
-            crate::row_policy::selected(root, parent_execution_branch, item, request, &response)?,
+            crate::row_policy::selected(
+                root,
+                parent_execution_branch,
+                item,
+                request,
+                &resolved_response
+            )?,
             "root item rejected by row policy"
         );
         assert!(
-            crate::row_policy::child(child, None, root, projected, ancestry, parent_branch)?,
+            crate::row_policy::child(
+                child,
+                None,
+                root,
+                current_projected,
+                ancestry,
+                parent_branch
+            )?,
             "child row policy rejected root item"
         );
-        let (_, value) = crate::execution::page::child::binding::row_value(projected, source_path)?;
+        let (_, value) =
+            crate::execution::page::child::binding::row_value(current_projected, source_path)?;
         assert!(
             matches!(
                 &value,
@@ -205,7 +220,7 @@ async fn child_pages(
         };
         expect_child_rows(case, &rows, &parent, owner, &mut expected)?;
         let body = json!({(case.items):rows});
-        let body = if case.paginated {
+        let inner_body = if case.paginated {
             let token_id = child
                 .pagination()
                 .tokens
@@ -218,7 +233,7 @@ async fn child_pages(
             body
         };
         scenario
-            .apply(catalog, child, lease, &request, body)
+            .apply(catalog, child, lease, &request, inner_body)
             .await?;
     }
     assert_eq!(

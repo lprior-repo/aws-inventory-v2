@@ -59,18 +59,18 @@ fn given_mixed_sample_outcomes_when_settled_then_hard_failure_precedes_items_and
         Outcome::Failed { class: "denied", detail }
             if detail == "API executor error: access denied: policy"
     ));
-    let unsupported = SweepError::Api(ApiError::UnsupportedType("unavailable".into()));
-    let absent = SweepError::Absent("not configured".into());
-    let errors = [absent, unsupported];
+    let next_unsupported = SweepError::Api(ApiError::UnsupportedType("unavailable".into()));
+    let next_absent = SweepError::Absent("not configured".into());
+    let errors = [next_absent, next_unsupported];
     assert!(matches!(sampled(plan, 2, &errors), Outcome::Items(2)));
     assert!(matches!(
         sampled(plan, 0, &errors),
         Outcome::Unsupported(detail)
             if detail == "API executor error: provider does not support this type: unavailable"
     ));
-    let absent = SweepError::Absent("not configured".into());
+    let next_absent = SweepError::Absent("not configured".into());
     assert!(matches!(
-        sampled(plan, 0, &[absent]),
+        sampled(plan, 0, &[next_absent]),
         Outcome::EmptyReason(detail) if detail == "inventory feature or singleton absent: not configured"
     ));
     assert!(matches!(sampled(plan, 0, &[]), Outcome::Empty));

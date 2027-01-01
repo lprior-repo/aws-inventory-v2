@@ -19,12 +19,12 @@ pub(super) async fn connect<T>(setup: impl Future<Output = io::Result<T>>) -> io
     }) else {
         return setup.await;
     };
-    let mut setup = std::pin::pin!(setup);
+    let mut inner_setup = std::pin::pin!(setup);
     let foreground = std::future::poll_fn(|cx| {
         if DEMAND.try_with(|_| ()).is_err() {
             return std::task::Poll::Ready(Err(io::ErrorKind::Interrupted.into()));
         }
-        setup.as_mut().poll(cx)
+        inner_setup.as_mut().poll(cx)
     });
     tokio::select! {
         biased;

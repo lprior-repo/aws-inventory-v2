@@ -56,14 +56,20 @@ impl Proxy {
         config: Config,
         bind: SocketAddr,
     ) -> Result<Self, ProxyError> {
-        let (config, target) = ValidatedConfig::parse(config).await?;
-        let target = Arc::new(target);
-        let state = Shared::new(&config)?;
+        let (parsed_config, target) = ValidatedConfig::parse(config).await?;
+        let inner_target = Arc::new(target);
+        let state = Shared::new(&parsed_config)?;
         let listener = N::bind(bind).await?;
         let address = N::local_addr(&listener)?;
         let (commands, receiver) = mpsc::channel(CONTROL_CAPACITY);
         let cancel = CancellationToken::new();
-        let context = Context::new(config, target, state.clone(), commands.clone(), &cancel);
+        let context = Context::new(
+            parsed_config,
+            inner_target,
+            state.clone(),
+            commands.clone(),
+            &cancel,
+        );
         let permits = Arc::new(Semaphore::new(MAX_CONNECTIONS));
         let owner = tokio::spawn(super::owner::run::<N>(listener, receiver, context, permits));
         Ok(Self {

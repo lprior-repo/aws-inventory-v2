@@ -78,8 +78,9 @@ fn read_values(
                     if shape.kind()? != "map" {
                         return Err(RuntimeCatalogError::Capability);
                     }
-                    let value = shape.map_value()?.ok_or(RuntimeCatalogError::Capability)?;
-                    if !super::validation::text_kind(tags::target_kind(service, value)?) {
+                    let resolved_value =
+                        shape.map_value()?.ok_or(RuntimeCatalogError::Capability)?;
+                    if !super::validation::text_kind(tags::target_kind(service, resolved_value)?) {
                         return Err(RuntimeCatalogError::Capability);
                     }
                     let key = metadata::text(fields, 3)?;
@@ -100,11 +101,11 @@ fn read_values(
             string_path(service, item, &path)?;
             let variants = metadata::bounded(metadata::list(fields, 2)?, variant, 64)?;
             if variants.is_empty()
-                || variants.iter().enumerate().any(|(index, (value, _))| {
+                || variants.iter().enumerate().any(|(index, (item_value, _))| {
                     variants
                         .iter()
                         .take(index)
-                        .any(|(previous, _)| previous == value)
+                        .any(|(previous, _)| previous == item_value)
                 })
             {
                 return Err(RuntimeCatalogError::Capability);
@@ -134,9 +135,9 @@ fn string_path(
 fn variant(value: ValueRef<'_>) -> Result<(String, Kind), RuntimeCatalogError> {
     let fields = super::super::map(value)?;
     metadata::only_fields(fields, &[1, 2])?;
-    let value = metadata::text(fields, 1)?;
-    if value.is_empty() || value.len() > 256 || !value.is_ascii() {
+    let resolved_value = metadata::text(fields, 1)?;
+    if resolved_value.is_empty() || resolved_value.len() > 256 || !resolved_value.is_ascii() {
         return Err(RuntimeCatalogError::Capability);
     }
-    Ok((value, Kind::parse(&metadata::text(fields, 2)?)?))
+    Ok((resolved_value, Kind::parse(&metadata::text(fields, 2)?)?))
 }

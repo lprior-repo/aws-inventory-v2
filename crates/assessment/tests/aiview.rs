@@ -291,7 +291,7 @@ fn offline_json_publication_rejects_adverse_input_without_stale_success_and_reco
         publication
             .published()
             .and_then(|report| report.sections().first())
-            .map(|section| &section["coverage"]["unknown_resources"]),
+            .map(|item_section| &item_section["coverage"]["unknown_resources"]),
         Some(&serde_json::json!(1)),
     );
     assert_eq!(publication.published_json(), Some(canonical.as_str()));
@@ -468,9 +468,9 @@ fn json_consumer_rejects_unknown_green_coverage_duplicate_active_ids_and_recover
     assert!(decoded_history.is_green());
 
     duplicate_history["historical_sections"] = serde_json::json!([section.clone(), section]);
-    let decoded_history = decode(&duplicate_history.to_string())?;
-    assert_eq!(decoded_history.historical_sections().len(), 2);
-    assert!(decoded_history.is_green());
+    let owned_decoded_history = decode(&duplicate_history.to_string())?;
+    assert_eq!(owned_decoded_history.historical_sections().len(), 2);
+    assert!(owned_decoded_history.is_green());
 
     let partial = json_for_finding(
         &partial_finding(source, b"i-0abc1234")?,
@@ -657,12 +657,12 @@ fn json_decoder_rejects_forged_finding_priority_and_tie_break_order() -> Result<
         serde_json::json!(b"i-0abc1234".to_vec()),
     );
     let mut forged_tie_order: serde_json::Value = serde_json::from_str(&tie_wire)?;
-    let findings = forged_tie_order["sections"][0]["findings"]
+    let next_findings = forged_tie_order["sections"][0]["findings"]
         .as_array_mut()
         .ok_or("findings was not an array")?;
-    findings.swap(0, 1);
-    findings[0]["rank"] = serde_json::json!(1);
-    findings[1]["rank"] = serde_json::json!(2);
+    next_findings.swap(0, 1);
+    next_findings[0]["rank"] = serde_json::json!(1);
+    next_findings[1]["rank"] = serde_json::json!(2);
     assert_eq!(
         decode(&forged_tie_order.to_string()),
         Err(JsonError::InvalidField("findings")),
@@ -937,15 +937,15 @@ fn complete_section_roundtrips_findings_coverage_sources_and_timestamp()
     );
 
     let finding = finding(evidence_source, b"i-0abc1234")?;
-    let key = resource_key("i-0abc1234")?;
-    let scope = scope_key("us-east-1", "DescribeInstances", Some(key.clone()))?;
+    let resolved_key = resource_key("i-0abc1234")?;
+    let scope_copy = scope_key("us-east-1", "DescribeInstances", Some(resolved_key.clone()))?;
     let complete_scope = [ScopeOutcomeEvidence::new(
-        &scope,
+        &scope_copy,
         ScopeOutcome::Complete,
         evidence_source,
     )];
     let coverage_keys = [
-        key.clone(),
+        resolved_key.clone(),
         resource_key("i-0def5678")?,
         resource_key("i-01234567")?,
         resource_key("i-89abcdef")?,
@@ -992,7 +992,7 @@ fn complete_section_roundtrips_findings_coverage_sources_and_timestamp()
     ];
     let coverage_links = coverage_keys
         .each_ref()
-        .map(|key| (key, evidence_source.as_slice()));
+        .map(|item_key| (item_key, evidence_source.as_slice()));
     let mut first_builder = ViewBuilder::new();
     first_builder.add_section_with_finding_resources(
         SectionInput {
@@ -1010,7 +1010,7 @@ fn complete_section_roundtrips_findings_coverage_sources_and_timestamp()
             },
             expected_scopes: ScopeDenominator::Known { expected: 1 },
             scope_outcomes: &[ScopeOutcomeEvidence::new(
-                &scope,
+                &scope_copy,
                 ScopeOutcome::Complete,
                 finding.evidence_source(),
             )],
@@ -1018,7 +1018,7 @@ fn complete_section_roundtrips_findings_coverage_sources_and_timestamp()
             scope_explanations: &[],
             observed_at_ms: 1_735_689_600_000,
         },
-        &[FindingResourceBinding::new(&finding, &key)],
+        &[FindingResourceBinding::new(&finding, &resolved_key)],
     )?;
     let first = first_builder.finish();
     let mut repeat_builder = ViewBuilder::new();
@@ -1038,7 +1038,7 @@ fn complete_section_roundtrips_findings_coverage_sources_and_timestamp()
             },
             expected_scopes: ScopeDenominator::Known { expected: 1 },
             scope_outcomes: &[ScopeOutcomeEvidence::new(
-                &scope,
+                &scope_copy,
                 ScopeOutcome::Complete,
                 finding.evidence_source(),
             )],
@@ -1046,7 +1046,7 @@ fn complete_section_roundtrips_findings_coverage_sources_and_timestamp()
             scope_explanations: &[],
             observed_at_ms: 1_735_689_600_000,
         },
-        &[FindingResourceBinding::new(&finding, &key)],
+        &[FindingResourceBinding::new(&finding, &resolved_key)],
     )?;
     let repeated = repeat_builder.finish();
 
@@ -1084,12 +1084,12 @@ fn complete_section_roundtrips_findings_coverage_sources_and_timestamp()
     assert_eq!(section.partial_scopes(), 0);
     assert_eq!(section.unavailable_scopes(), 0);
     assert_eq!(section.unknown_scopes(), 0);
-    assert_eq!(section.scope_outcomes()[0].scope(), &scope);
+    assert_eq!(section.scope_outcomes()[0].scope(), &scope_copy);
     assert_eq!(section.observed_at_ms(), 1_735_689_600_000);
     assert_eq!(section.findings().len(), 1);
     assert_eq!(section.findings()[0].rank(), 1);
     assert_eq!(section.findings()[0].finding().subject_key(), b"i-0abc1234");
-    assert_eq!(section.findings()[0].resource(), &key);
+    assert_eq!(section.findings()[0].resource(), &resolved_key);
     assert_eq!(
         section.findings()[0].finding().envelope().amount_basis(),
         finding.envelope().amount_basis()
@@ -1389,29 +1389,29 @@ fn findings_roundtrip_full_resource_keys_across_account_collisions() -> Result<(
     }
 
     let mut swapped = serde_json::from_str::<serde_json::Value>(&wire)?;
-    let findings = swapped["sections"][0]["findings"]
+    let next_findings = swapped["sections"][0]["findings"]
         .as_array_mut()
         .ok_or("missing findings")?;
-    let first_resource = findings
+    let next_first_resource = next_findings
         .first()
         .and_then(|finding| finding.get("resource"))
         .cloned()
         .ok_or("missing first finding resource")?;
-    let second_resource = findings
+    let next_second_resource = next_findings
         .get(1)
         .and_then(|finding| finding.get("resource"))
         .cloned()
         .ok_or("missing second finding resource")?;
-    findings
+    next_findings
         .get_mut(0)
         .and_then(serde_json::Value::as_object_mut)
         .ok_or("first finding is not an object")?
-        .insert("resource".to_owned(), second_resource);
-    findings
+        .insert("resource".to_owned(), next_second_resource);
+    next_findings
         .get_mut(1)
         .and_then(serde_json::Value::as_object_mut)
         .ok_or("second finding is not an object")?
-        .insert("resource".to_owned(), first_resource);
+        .insert("resource".to_owned(), next_first_resource);
     assert_eq!(
         decode(&swapped.to_string()),
         Err(JsonError::InvalidField("findings"))
@@ -1475,7 +1475,9 @@ fn unavailable_after_complete_never_reuses_green_publication() -> Result<(), Box
             source,
         ),
     ];
-    let coverage_links = coverage_keys.each_ref().map(|key| (key, source.as_slice()));
+    let coverage_links = coverage_keys
+        .each_ref()
+        .map(|next_key| (next_key, source.as_slice()));
     let absent_coverage = [ResourceCoverageEvidence::new(
         &key,
         Eligibility::Eligible,
@@ -1515,16 +1517,23 @@ fn unavailable_after_complete_never_reuses_green_publication() -> Result<(), Box
         observed_at_ms: 1,
     })?;
     let unavailable_section = unavailable_builder.finish();
-    let unavailable_section = unavailable_section
+    let inner_unavailable_section = unavailable_section
         .section("inaccessible")
         .ok_or("missing unavailable scope")?;
-    assert_eq!(unavailable_section.unavailable_scopes(), 1);
-    assert_eq!(unavailable_section.unknown_scopes(), 0);
+    assert_eq!(inner_unavailable_section.unavailable_scopes(), 1);
+    assert_eq!(inner_unavailable_section.unknown_scopes(), 0);
     assert_eq!(
-        unavailable_section.unavailable_scope_explanations().count(),
+        inner_unavailable_section
+            .unavailable_scope_explanations()
+            .count(),
         1
     );
-    assert_eq!(unavailable_section.unknown_scope_explanations().count(), 0);
+    assert_eq!(
+        inner_unavailable_section
+            .unknown_scope_explanations()
+            .count(),
+        0
+    );
     let missing_scope = scope_key("us-east-1", "DescribeInstances", None)?;
     let mut scope_without_resource = ViewBuilder::new();
     let missing_outcome = [ScopeOutcomeEvidence::new(
@@ -1631,7 +1640,7 @@ fn unavailable_after_complete_never_reuses_green_publication() -> Result<(), Box
         }),
         Err(ViewError::InvalidStatus)
     );
-    let inaccessible_scope = [ScopeOutcomeEvidence::new(
+    let next_inaccessible_scope = [ScopeOutcomeEvidence::new(
         &successful_scope,
         ScopeOutcome::Inaccessible,
         source,
@@ -1752,8 +1761,8 @@ fn unavailable_after_complete_never_reuses_green_publication() -> Result<(), Box
     assert_eq!(current["findings"].as_array().map(Vec::len), Some(1));
     assert_eq!(repaired_report.clone().into_json_string()?, repaired_wire);
 
-    let mut next = ViewBuilder::new();
-    next.add_section(SectionInput {
+    let mut next_next = ViewBuilder::new();
+    next_next.add_section(SectionInput {
         id: "cost",
         status: SectionStatus::Complete,
         findings: &[&finding],
@@ -1772,12 +1781,12 @@ fn unavailable_after_complete_never_reuses_green_publication() -> Result<(), Box
         scope_explanations: &[],
         observed_at_ms: 1_735_689_600_002,
     })?;
-    let recovered = next
+    let recovered = next_next
         .section("cost")
         .ok_or("complete recovery was not published")?;
     assert!(recovered.is_green());
     assert_eq!(recovered.observed_at_ms(), 1_735_689_600_002);
-    next.replace_section(SectionInput {
+    next_next.replace_section(SectionInput {
         id: "cost",
         status: SectionStatus::Unavailable,
         findings: &[],
@@ -1791,7 +1800,7 @@ fn unavailable_after_complete_never_reuses_green_publication() -> Result<(), Box
         },
         resource_coverage: &absent_coverage,
         expected_scopes: ScopeDenominator::Unknown,
-        scope_outcomes: &inaccessible_scope,
+        scope_outcomes: &next_inaccessible_scope,
         source_links: &[(&key, source)],
         scope_explanations: &[ScopeExplanation::new(
             ScopeOutcome::Inaccessible,
@@ -1802,10 +1811,11 @@ fn unavailable_after_complete_never_reuses_green_publication() -> Result<(), Box
         observed_at_ms: 1_735_689_600_001,
     })?;
     assert!(
-        next.section("cost")
+        next_next
+            .section("cost")
             .is_some_and(|section| !section.is_green())
     );
-    let rejected = next.finish();
+    let rejected = next_next.finish();
     assert!(!rejected.is_green());
     let section = rejected.section("cost").ok_or("missing adverse section")?;
     assert_eq!(section.status(), SectionStatus::Unavailable);
@@ -1855,12 +1865,15 @@ fn unavailable_after_complete_never_reuses_green_publication() -> Result<(), Box
         observed_at_ms: 1_735_689_600_002,
     })?;
     let unavailable_view = unavailable_with_complete_counts.finish();
-    let unavailable_section = unavailable_view
+    let next_unavailable_section = unavailable_view
         .section("cost")
         .ok_or("missing unavailable section with complete counts")?;
-    assert_eq!(unavailable_section.status(), SectionStatus::Unavailable);
-    assert!(unavailable_section.coverage_complete());
-    assert!(!unavailable_section.is_green());
+    assert_eq!(
+        next_unavailable_section.status(),
+        SectionStatus::Unavailable
+    );
+    assert!(next_unavailable_section.coverage_complete());
+    assert!(!next_unavailable_section.is_green());
     Ok(())
 }
 
@@ -1985,11 +1998,11 @@ fn uncollected_resource_population_round_trips_without_known_zero() -> Result<()
         Err(JsonError::InvalidField("eligible_resources"))
     );
     let mut no_unobserved = original;
-    let coverage = &mut no_unobserved["sections"][0]["coverage"];
-    coverage["scopes"] = serde_json::json!([]);
-    coverage["explanations"] = serde_json::json!([]);
-    coverage["expected_scopes"] = serde_json::json!({"state": "known", "expected": 0});
-    coverage["unknown_scopes"] = serde_json::json!(0);
+    let coverage_ref = &mut no_unobserved["sections"][0]["coverage"];
+    coverage_ref["scopes"] = serde_json::json!([]);
+    coverage_ref["explanations"] = serde_json::json!([]);
+    coverage_ref["expected_scopes"] = serde_json::json!({"state": "known", "expected": 0});
+    coverage_ref["unknown_scopes"] = serde_json::json!(0);
     assert_eq!(
         decode(&no_unobserved.to_string()),
         Err(JsonError::InvalidField("eligible_resources"))
@@ -3398,11 +3411,11 @@ fn scope_explanations_roundtrip_and_are_bound_to_incomplete_outcomes_and_sources
     );
     assert!(misattributed_scope.finish().sections().is_empty());
 
-    let unlinked_outcomes = [
+    let next_unlinked_outcomes = [
         ScopeOutcomeEvidence::new(&first_scope, ScopeOutcome::Unobserved, unlinked_source),
         outcomes[1],
     ];
-    let unlinked_explanations = [
+    let next_unlinked_explanations = [
         ScopeExplanation::new(
             ScopeOutcome::Unobserved,
             &first_scope,
@@ -3421,9 +3434,9 @@ fn scope_explanations_roundtrip_and_are_bound_to_incomplete_outcomes_and_sources
             default_resources: ResourceDenominator::Unknown,
             resource_coverage: &unlinked_coverage,
             expected_scopes: ScopeDenominator::Known { expected: 2 },
-            scope_outcomes: &unlinked_outcomes,
+            scope_outcomes: &next_unlinked_outcomes,
             source_links: &[(&first_key, first_source), (&second_key, second_source)],
-            scope_explanations: &unlinked_explanations[..2],
+            scope_explanations: &next_unlinked_explanations[..2],
             observed_at_ms: 42,
         }),
         Err(ViewError::ScopeEvidenceWithoutLink)
@@ -4046,11 +4059,11 @@ proptest! {
             ]),
             Some(decimal.as_str()),
         );
-        let expected_quoted = format!(r#""quoted":"{expected_quoted}""#);
+        let inner_expected_quoted = format!(r#""quoted":"{expected_quoted}""#);
         prop_assert!(
             report
                 .raw_extension("future")
-                .is_some_and(|raw| raw.get().contains(&expected_quoted)),
+                .is_some_and(|raw| raw.get().contains(&inner_expected_quoted)),
         );
     }
 }

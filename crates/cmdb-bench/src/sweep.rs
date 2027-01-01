@@ -75,7 +75,9 @@ impl RegionalStack {
                         let cleanup = stop_regional(&mut started);
                         return match cleanup {
                             Ok(()) => Err(text(error)),
-                            Err(cleanup) => Err(format!("{}; cleanup: {cleanup}", text(error))),
+                            Err(failed_cleanup) => {
+                                Err(format!("{}; cleanup: {failed_cleanup}", text(error)))
+                            }
                         };
                     }
                 };

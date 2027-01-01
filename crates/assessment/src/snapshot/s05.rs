@@ -574,9 +574,10 @@ fn field_at<'a>(
     source: TraversalSource<'_>,
     budget: &mut ScanBudget,
 ) -> Result<Option<ValueRef<'a>>, CodecError> {
-    let field = FieldId::new(field).map_err(|_| CodecError::Target)?;
+    let resolved_field = FieldId::new(field).map_err(|_| CodecError::Target)?;
     source.charge(budget)?;
-    root.get_field(field).map_err(|_| CodecError::Resolution)
+    root.get_field(resolved_field)
+        .map_err(|_| CodecError::Resolution)
 }
 
 pub type Resolution<'a> = decision::ResolverOutcome<Endpoint<'a>, Box<[Endpoint<'a>]>>;
@@ -842,7 +843,9 @@ impl<'a> ReferenceOutcome<'a> {
             (Some(left), Some(right)) => {
                 let endpoints_match = match (&left.endpoint, &right.endpoint) {
                     (None, None) => true,
-                    (Some(left), Some(right)) => left.same_verified_endpoint(right),
+                    (Some(present_left), Some(present_right)) => {
+                        present_left.same_verified_endpoint(present_right)
+                    }
                     _ => false,
                 };
                 endpoints_match

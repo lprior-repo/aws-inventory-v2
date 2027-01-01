@@ -20,12 +20,12 @@ pub(super) fn exercise(bytes: &[u8]) -> Result<String, CatalogError> {
     let catalog = Catalog::borrow(bytes)?;
     catalog.models_commit()?;
     catalog.services()?.try_for_each(|service| {
-        let service = service?;
-        inspect_service(service)?;
+        let resolved_service = service?;
+        inspect_service(resolved_service)?;
         let lookup = catalog
-            .service(service.name()?)?
+            .service(resolved_service.name()?)?
             .ok_or(CatalogError::Reference)?;
-        assert_eq!(lookup.shape_id()?, service.shape_id()?);
+        assert_eq!(lookup.shape_id()?, resolved_service.shape_id()?);
         inspect_service(lookup)
     })?;
     let counts = catalog.counts()?;
@@ -44,11 +44,11 @@ fn inspect_service(service: Service<'_>) -> Result<(), CatalogError> {
         .resources()?
         .try_for_each(|value| value.map(|_| ()))?;
     service.operations()?.try_for_each(|operation| {
-        let operation = operation?;
-        operation.name()?;
-        assert!(operation.flags()? <= 31);
-        check_target(operation.input()?, service.shape_count());
-        check_target(operation.output()?, service.shape_count());
+        let resolved_operation = operation?;
+        resolved_operation.name()?;
+        assert!(resolved_operation.flags()? <= 31);
+        check_target(resolved_operation.input()?, service.shape_count());
+        check_target(resolved_operation.output()?, service.shape_count());
         Ok::<_, CatalogError>(())
     })?;
     inspect_shapes(service)
@@ -59,10 +59,10 @@ fn inspect_shapes(service: Service<'_>) -> Result<(), CatalogError> {
         .shapes()?
         .enumerate()
         .try_for_each(|(index, shape)| {
-            let shape = shape?;
-            inspect_shape(shape, service.shape_count())?;
+            let resolved_shape = shape?;
+            inspect_shape(resolved_shape, service.shape_count())?;
             let indexed = service.shape(index)?.ok_or(CatalogError::Reference)?;
-            assert_eq!(indexed.name()?, shape.name()?);
+            assert_eq!(indexed.name()?, resolved_shape.name()?);
             inspect_shape(indexed, service.shape_count())
         })?;
     assert!(service.shape(service.shape_count())?.is_none());

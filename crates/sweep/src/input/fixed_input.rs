@@ -57,12 +57,12 @@ fn step<'a>(
 
 fn read<'a>(value: &'a BindingValue, work: &mut Vec<Work<'a>>, output: &mut Vec<Value>) {
     let scalar = match value {
-        BindingValue::String(value) => Some(Value::Text(value.clone())),
-        BindingValue::Integer(value) => Some(Value::Int(*value)),
-        BindingValue::Boolean(value) => Some(Value::Bool(*value)),
-        BindingValue::Float(value) => Some(Value::Float(*value)),
-        BindingValue::Bytes(value) => Some(Value::Bytes(value.to_vec())),
-        BindingValue::Timestamp(value) => Some(Value::Time(*value)),
+        BindingValue::String(string_value) => Some(Value::Text(string_value.clone())),
+        BindingValue::Integer(integer_value) => Some(Value::Int(*integer_value)),
+        BindingValue::Boolean(boolean_value) => Some(Value::Bool(*boolean_value)),
+        BindingValue::Float(float_value) => Some(Value::Float(*float_value)),
+        BindingValue::Bytes(bytes_value) => Some(Value::Bytes(bytes_value.to_vec())),
+        BindingValue::Timestamp(timestamp_value) => Some(Value::Time(*timestamp_value)),
         BindingValue::Strings(values) => Some(Value::List(
             values.iter().cloned().map(Value::Text).collect(),
         )),
@@ -76,8 +76,8 @@ fn read<'a>(value: &'a BindingValue, work: &mut Vec<Work<'a>>, output: &mut Vec<
             None
         }
     };
-    if let Some(value) = scalar {
-        output.push(value);
+    if let Some(present_value) = scalar {
+        output.push(present_value);
     }
 }
 

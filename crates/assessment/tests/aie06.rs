@@ -916,10 +916,13 @@ fn maximum_registry_publishes_bounded_results_without_reordering_facts()
         .map(|id| RuleDefinition::new(id, "1", RuleCheck::AnySelected))
         .collect::<Result<Vec<_>, _>>()?;
     let registry = RuleRegistry::new(&definitions)?;
-    let ids = ids.iter().map(String::as_str).collect::<Vec<_>>();
-    let selection = registry.select(&ids)?;
+    let ids_iter = ids.iter().map(String::as_str).collect::<Vec<_>>();
+    let selection = registry.select(&ids_iter)?;
     assert_eq!(selection.len(), MAX_RULES);
-    assert_eq!(registry.select(&ids[..MAX_RULES - 1])?.len(), MAX_RULES - 1);
+    assert_eq!(
+        registry.select(&ids_iter[..MAX_RULES - 1])?.len(),
+        MAX_RULES - 1
+    );
     let too_many = vec!["rule-0"; MAX_RULES + 1];
     assert_eq!(
         registry.select(&too_many).err(),

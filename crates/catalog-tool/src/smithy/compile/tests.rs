@@ -44,11 +44,15 @@ fn service_failure(
     expected: &str,
 ) -> Result<CompileError, Box<dyn std::error::Error>> {
     let result = build_catalog(source, &Registry::parse("Zulu\nAlpha\n")?, "fixture");
-    let Err(Error::Compile(CompileError::Service { service, source })) = result else {
+    let Err(Error::Compile(CompileError::Service {
+        service,
+        source: compile_source,
+    })) = result
+    else {
         return Err("expected a contextual service error".into());
     };
     assert_eq!(service, expected);
-    Ok(*source)
+    Ok(*compile_source)
 }
 fn root(service: Record) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let root = encode::map([
@@ -241,7 +245,7 @@ fn shared_reader_compiles_inherited_blob_default_and_client_optional() -> TestRe
         .ok_or("member")??;
     assert_eq!(member.target, Target::Prelude("blob"));
     assert!(
-        matches!(member.default_value()?, Some(inventory_core::record::ValueRef::Bytes(bytes)) if bytes == [1, 2, 3])
+        matches!(member.default_value()?, Some(inventory_core::record::ValueRef::Bytes(bytes_bytes)) if bytes_bytes == [1, 2, 3])
     );
     assert!(member.client_optional()?);
     Ok(())

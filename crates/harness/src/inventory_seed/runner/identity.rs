@@ -44,7 +44,9 @@ pub(super) fn resources(
         } => {
             let value = request_value(inputs, input_field)?;
             let id = match template {
-                Some(template) => ResourceId::parse(&render(template, value, state)?)?,
+                Some(present_template) => {
+                    ResourceId::parse(&render(present_template, value, state)?)?
+                }
                 None => ResourceId::parse(value)?,
             };
             (id, SeedIdentityEvidence::Request)
@@ -69,11 +71,11 @@ fn complete_list<'a>(
     if observed != expected {
         return Err(SeedError::ResponseListCount { expected, observed });
     }
-    if let Some(token) = token
-        && optional_value(ValueRef::Map(root), &token.path)?.is_some()
+    if let Some(present_token) = token
+        && optional_value(ValueRef::Map(root), &present_token.path)?.is_some()
     {
         return Err(SeedError::ResponseListContinuation {
-            member: token.member.clone(),
+            member: present_token.member.clone(),
         });
     }
     Ok(items)
@@ -120,10 +122,10 @@ pub(super) fn request_value<'a>(
         .iter()
         .find(|(prefix, _)| path.starts_with(prefix))
         .ok_or(SeedError::Invalid("request identity input is missing"))?;
-    let value = path
+    let inner_value = path
         .iter()
         .skip(prefix.len())
-        .try_fold(value, |value, field| match value {
+        .try_fold(value, |item_value, field| match item_value {
             Value::Map(items) => items
                 .get(&inventory_core::record::Key::Field(*field))
                 .ok_or(SeedError::Invalid(
@@ -133,8 +135,8 @@ pub(super) fn request_value<'a>(
                 "request identity path is not a structure",
             )),
         })?;
-    match value {
-        Value::Text(value) => Ok(value),
+    match inner_value {
+        Value::Text(text_value) => Ok(text_value),
         _ => Err(SeedError::Invalid("request identity must select text")),
     }
 }
@@ -177,7 +179,7 @@ fn append(output: &mut String, text: &str) -> Result<(), SeedError> {
 }
 
 pub(super) fn caller_identity(account: &str, arn: &str) -> Result<(AccountId, String), SeedError> {
-    let account = AccountId::parse(account)?;
+    let parsed_account = AccountId::parse(account)?;
     let mut parts = arn.split(':');
     let prefix = parts.next();
     let partition = parts
@@ -185,7 +187,7 @@ pub(super) fn caller_identity(account: &str, arn: &str) -> Result<(AccountId, St
         .ok_or(SeedError::Invalid("caller ARN partition is missing"))?;
     let arn_account = parts.nth(2);
     if prefix != Some("arn")
-        || arn_account != Some(account.as_str())
+        || arn_account != Some(parsed_account.as_str())
         || partition.is_empty()
         || !partition
             .bytes()
@@ -195,5 +197,5 @@ pub(super) fn caller_identity(account: &str, arn: &str) -> Result<(AccountId, St
             "caller ARN must confirm account and partition",
         ));
     }
-    Ok((account, partition.to_owned()))
+    Ok((parsed_account, partition.to_owned()))
 }

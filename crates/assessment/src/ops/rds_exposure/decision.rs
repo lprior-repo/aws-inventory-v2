@@ -34,7 +34,7 @@ pub(super) fn project_lifecycle<Resource, Date>(
     date: Option<Date>,
 ) -> ResourceLifecycleProjection<Resource, Date> {
     let state = match date {
-        Some(date) => LifecycleProjectionState::Observed { date },
+        Some(present_date) => LifecycleProjectionState::Observed { date: present_date },
         None => LifecycleProjectionState::Unknown,
     };
     ResourceLifecycleProjection { resource, state }

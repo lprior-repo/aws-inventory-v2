@@ -127,9 +127,9 @@ fn given_superseded_refresh_after_admission_when_runner_completes_then_next_expa
                 0,
                 "superseded producer result must not publish"
             );
-            let command = runner.commands.try_recv()?;
-            assert!(matches!(command, Command::Refresh { .. }));
-            assert!(runner.process(command, &runtime, &mut state));
+            let resolved_command = runner.commands.try_recv()?;
+            assert!(matches!(resolved_command, Command::Refresh { .. }));
+            assert!(runner.process(resolved_command, &runtime, &mut state));
             let events = worker.drain();
             let estate = events.iter().find_map(|event| match event {
                 WorkerEvent::Estate {
@@ -139,21 +139,21 @@ fn given_superseded_refresh_after_admission_when_runner_completes_then_next_expa
                 _ => None,
             });
             assert_eq!(
-                estate.map(|estate| estate.nodes.len()),
+                estate.map(|item_estate| item_estate.nodes.len()),
                 Some(3),
                 "the next accepted refresh must publish the estate"
             );
             worker.expand(a)?;
-            let command = runner.commands.try_recv()?;
-            let current = match &command {
+            let resolved_command = runner.commands.try_recv()?;
+            let next_current = match &resolved_command {
                 Command::Expand { revision, .. } => *revision,
                 _ => return Err("expected real queued expansion".into()),
             };
-            assert!(runner.process(command, &runtime, &mut state));
+            assert!(runner.process(resolved_command, &runtime, &mut state));
             let output = outputs(&worker)?
                 .pop()
                 .ok_or("real expansion result missing")?;
-            assert_eq!(output.revision, Some(current));
+            assert_eq!(output.revision, Some(next_current));
             let WorkerEvent::Graph { graph, error } = output.event else {
                 return Err("expected native graph".into());
             };
@@ -248,16 +248,19 @@ fn given_obsolete_selection_queued_before_latest_refresh_when_real_runner_drains
                     estate, error: None
                 }) if estate.nodes.len() == 4
             ));
-            let graph = events
+            let next_graph = events
                 .into_iter()
                 .find_map(|event| match event {
-                    WorkerEvent::Graph { graph, error: None } => Some(graph),
+                    WorkerEvent::Graph {
+                        graph: matched_graph,
+                        error: None,
+                    } => Some(matched_graph),
                     _ => None,
                 })
                 .ok_or("latest graph refresh missing")?;
-            assert_edges(&graph, &[selected])?;
+            assert_edges(&next_graph, &[selected])?;
             assert_eq!(
-                graph
+                next_graph
                     .nodes
                     .iter()
                     .map(|row| row.name.as_str())
@@ -423,9 +426,9 @@ fn given_full_queue_when_expansion_is_rejected_then_real_graph_is_delivered_unti
                 "deselect must reject already queued native output"
             );
             worker.expand(a)?;
-            let command = runner.commands.try_recv()?;
+            let resolved_command = runner.commands.try_recv()?;
             worker.invalidate_graph()?;
-            assert!(runner.process(command, &runtime, &mut state));
+            assert!(runner.process(resolved_command, &runtime, &mut state));
             assert!(
                 outputs(&worker)?.is_empty(),
                 "post-deselect native result must never publish"

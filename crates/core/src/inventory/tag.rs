@@ -12,13 +12,16 @@ pub struct Tag {
 
 impl Tag {
     pub fn new(key: impl Into<String>, value: impl Into<String>) -> Result<Self, InventoryError> {
-        let key: String = key.into();
-        check_key(&key)?;
-        let value: String = value.into();
-        if value.chars().count() > MAX_TAG_VALUE_CHARS || value.contains('\0') {
+        let inner_key: String = key.into();
+        check_key(&inner_key)?;
+        let inner_value: String = value.into();
+        if inner_value.chars().count() > MAX_TAG_VALUE_CHARS || inner_value.contains('\0') {
             return Err(InventoryError::TagValue);
         }
-        Ok(Self { key, value })
+        Ok(Self {
+            key: inner_key,
+            value: inner_value,
+        })
     }
 }
 

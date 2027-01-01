@@ -256,7 +256,7 @@ fn directory_does_not_truncate_to_sample_budget_and_excludes_unobserved_rows() {
         model.relations.first().map(|r| directory.pairs(r).len()),
         Some(2560)
     );
-    let (model, directory) = Directory::memberships(
+    let (next_model, next_directory) = Directory::memberships(
         &rows,
         "",
         Limits {
@@ -264,12 +264,12 @@ fn directory_does_not_truncate_to_sample_budget_and_excludes_unobserved_rows() {
             memberships: 1,
         },
     );
-    assert!(model.truncated);
+    assert!(next_model.truncated);
     assert_eq!(
-        directory.members("Tag · Project=Example"),
+        next_directory.members("Tag · Project=Example"),
         &[Endpoint::Resource(0)]
     );
-    assert!(directory.members("AWS::IAM::Role").is_empty());
+    assert!(next_directory.members("AWS::IAM::Role").is_empty());
 }
 
 #[test]
@@ -347,7 +347,7 @@ fn browsing_filters_on_either_endpoint_without_reversing_pairs_or_promoting_tag_
         directory.browse(Browse::Kind("AWS::IAM::Role"), |index| index == 2),
         vec![Entry::resource(2)]
     );
-    let (model, tags) = Directory::memberships(
+    let (next_model, tags) = Directory::memberships(
         &rows,
         "Example",
         Limits {
@@ -355,7 +355,7 @@ fn browsing_filters_on_either_endpoint_without_reversing_pairs_or_promoting_tag_
             memberships: 3,
         },
     );
-    for relation in &model.relations {
+    for relation in &next_model.relations {
         assert!(
             tags.browse(Browse::Relation(relation), |_| true)
                 .iter()

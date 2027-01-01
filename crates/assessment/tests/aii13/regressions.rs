@@ -758,7 +758,7 @@ fn iac_i13_cdk_preview_shares_projected_value_node_budget_and_recovers()
     let assert_accepted = |tail_enabled| -> Result<(), Box<dyn Error>> {
         let tail = cdk_value_node_template(TAIL_NULLS, tail_enabled)?;
         let accepted = preview(&tail)?;
-        let Some((tail, stacks)) = accepted.split_last() else {
+        let Some((present_tail, stacks)) = accepted.split_last() else {
             return Err("missing exact-budget CDK previews".into());
         };
         assert_eq!(stacks.len(), SHARED_STACK_COUNT);
@@ -770,7 +770,7 @@ fn iac_i13_cdk_preview_shares_projected_value_node_budget_and_recovers()
                 true,
             )?;
         }
-        assert_cdk_value_node_preview(tail, "Tail/Bucket", TAIL_NULLS, tail_enabled)
+        assert_cdk_value_node_preview(present_tail, "Tail/Bucket", TAIL_NULLS, tail_enabled)
     };
 
     assert_accepted(true)?;

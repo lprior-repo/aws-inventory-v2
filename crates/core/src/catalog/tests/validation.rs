@@ -84,10 +84,10 @@ fn full_pinned_catalog_matches_the_scanned_validator() -> TestResult {
     let bytes = std::fs::read(path)?;
     let catalog = Catalog::borrow(&bytes)?;
     for raw in catalog.services.iter()? {
-        let ValueRef::Bytes(raw) = raw? else {
+        let ValueRef::Bytes(bytes_raw) = raw? else {
             return Err("catalog service is not bytes".into());
         };
-        same_registry(raw, catalog.field_names, catalog.field_offsets)?;
+        same_registry(bytes_raw, catalog.field_names, catalog.field_offsets)?;
     }
     Ok(())
 }

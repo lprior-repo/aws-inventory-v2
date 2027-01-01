@@ -33,10 +33,10 @@ pub enum TrustSummaryError {
 }
 
 pub fn summarize(document: Option<&str>) -> Result<Vec<Value>, TrustSummaryError> {
-    let Some(document) = document else {
+    let Some(present_document) = document else {
         return Ok(Vec::new());
     };
-    let policy = decode(document)?;
+    let policy = decode(present_document)?;
     let statements = policy
         .get("Statement")
         .ok_or(TrustSummaryError::MissingStatement)?;
@@ -71,7 +71,7 @@ fn check_principal_count(summaries: &[Value]) -> Result<(), TrustSummaryError> {
         .try_fold(0_usize, |count, values| {
             count
                 .checked_add(values.len())
-                .filter(|count| *count <= MAX_PRINCIPALS)
+                .filter(|item_count| *item_count <= MAX_PRINCIPALS)
                 .ok_or(TrustSummaryError::Principals)
         })?;
     Ok(())
@@ -87,11 +87,11 @@ fn checked_text(value: &str) -> Result<String, TrustSummaryError> {
 fn string_values(value: Option<&Value>, limit: usize) -> Result<Vec<String>, TrustSummaryError> {
     match value {
         None => Ok(Vec::new()),
-        Some(Value::String(value)) => Ok(vec![checked_text(value)?]),
+        Some(Value::String(string_value)) => Ok(vec![checked_text(string_value)?]),
         Some(Value::Array(values)) if values.len() <= limit => values
             .iter()
-            .map(|value| {
-                value
+            .map(|item_value| {
+                item_value
                     .as_str()
                     .ok_or(TrustSummaryError::Reference)
                     .and_then(checked_text)
@@ -103,20 +103,20 @@ fn string_values(value: Option<&Value>, limit: usize) -> Result<Vec<String>, Tru
 
 fn principals(value: Option<&Value>) -> Result<BTreeMap<&str, Vec<String>>, TrustSummaryError> {
     match value {
-        Some(Value::String(value)) if value == "*" => {
-            Ok(BTreeMap::from([("AWS", vec![value.clone()])]))
+        Some(Value::String(string_value)) if string_value == "*" => {
+            Ok(BTreeMap::from([("AWS", vec![string_value.clone()])]))
         }
         Some(Value::Object(values)) => ["AWS", "Service", "Federated", "CanonicalUser"]
             .into_iter()
             .try_fold(BTreeMap::new(), |mut result, kind| {
-                let value = values.get(kind);
-                if value
+                let next_value = values.get(kind);
+                if next_value
                     .and_then(Value::as_array)
-                    .is_some_and(|values| values.len() > MAX_PRINCIPALS)
+                    .is_some_and(|item_values| item_values.len() > MAX_PRINCIPALS)
                 {
                     return Err(TrustSummaryError::Principals);
                 }
-                let references = string_values(value, MAX_PRINCIPALS)?;
+                let references = string_values(next_value, MAX_PRINCIPALS)?;
                 if !references.is_empty() {
                     result.insert(kind, references);
                 }

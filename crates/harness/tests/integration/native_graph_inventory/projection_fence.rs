@@ -150,9 +150,9 @@ async fn tag_replacement_case(
     assert_eq!(delivered.acknowledged, 0);
     assert_eq!(delivered.pending, 1);
     assert_eq!(second.drain_projection(1000).await?, latest);
-    let delivered = project(&second, native, name).await?;
-    assert_eq!(delivered.acknowledged, 1);
-    assert_eq!(delivered.pending, 0);
+    let resolved_delivered = project(&second, native, name).await?;
+    assert_eq!(resolved_delivered.acknowledged, 1);
+    assert_eq!(resolved_delivered.pending, 0);
     assert_target(native, name, target, "bob").await?;
     assert_sets(url, &second, native, name).await
 }
@@ -395,9 +395,9 @@ async fn stale_rebuild_case(fixture: &Isolated, native: &NativeGraph) -> TestRes
     assert_eq!(delivered.acknowledged, 0);
     assert_eq!(delivered.pending, 1);
     assert_eq!(second.drain_projection(1000).await?, latest);
-    let delivered = project(&second, native, name).await?;
-    assert_eq!(delivered.acknowledged, 1);
-    assert_eq!(delivered.pending, 0);
+    let resolved_delivered = project(&second, native, name).await?;
+    assert_eq!(resolved_delivered.acknowledged, 1);
+    assert_eq!(resolved_delivered.pending, 0);
     assert_sets(url, &second, native, name).await
 }
 
@@ -437,11 +437,11 @@ async fn seed_baseline(
         std::iter::once(Ok(target.clone())),
     )
     .await?;
-    let tags: Vec<(&str, &str)> = tags
+    let inner_tags: Vec<(&str, &str)> = tags
         .iter()
         .map(|(key, value)| (key.as_str(), value.as_str()))
         .collect();
-    tag_commit::replace(&store, target, tags, "fence-baseline-tags", 1_000).await?;
+    tag_commit::replace(&store, target, inner_tags, "fence-baseline-tags", 1_000).await?;
     let seeded = project(&store, native, name).await?;
     assert_eq!(seeded.pending, 0);
     recovery::request_rebuild(url).await?;
@@ -538,17 +538,17 @@ async fn delete_after_two_misses(store: &PgStore, target: &ResourceKey) -> TestR
         ("fence-missing-one", 4_000_000_000_002),
         ("fence-missing-two", 4_000_000_000_003),
     ] {
-        let sweep = SweepId::new(sweep.into())?;
+        let resolved_sweep = SweepId::new(sweep.into())?;
         store
             .seed_works(&[WorkSpec::new(
-                sweep.clone(),
+                resolved_sweep.clone(),
                 scope.clone(),
                 None,
                 bindings.as_bytes().to_vec(),
             )?])
             .await?;
         let lease = store
-            .claim(&sweep, at - 1, 100)
+            .claim(&resolved_sweep, at - 1, 100)
             .await?
             .ok_or("missing deletion lease")?;
         store
@@ -560,7 +560,7 @@ async fn delete_after_two_misses(store: &PgStore, target: &ResourceKey) -> TestR
             snapshot.finish().await?;
             value
         };
-        assert_eq!(present, sweep.as_str() == "fence-missing-one");
+        assert_eq!(present, resolved_sweep.as_str() == "fence-missing-one");
     }
     Ok(())
 }
@@ -662,13 +662,17 @@ async fn assert_tag_sets(
     .await?;
     assert_eq!(actual.len(), expected.len());
     assert_eq!(actual.into_iter().collect::<BTreeSet<_>>(), expected);
-    let actual = rows(native, name, inventory_graph::cypher::diagnostics::TAG_ROWS).await?;
+    let resolved_actual =
+        rows(native, name, inventory_graph::cypher::diagnostics::TAG_ROWS).await?;
     assert_eq!(
-        actual.len(),
+        resolved_actual.len(),
         vertices.len(),
         "no orphan or duplicate native tag vertices"
     );
-    assert_eq!(actual.into_iter().collect::<BTreeSet<_>>(), vertices);
+    assert_eq!(
+        resolved_actual.into_iter().collect::<BTreeSet<_>>(),
+        vertices
+    );
     Ok((expected.len(), vertices.len()))
 }
 
@@ -761,7 +765,9 @@ async fn rows(native: &NativeGraph, name: &str, query: &str) -> TestResult<Vec<V
                 .iter()
                 .map(|field| match field {
                     redis::Value::BulkString(bytes) => Ok(String::from_utf8(bytes.clone())?),
-                    redis::Value::SimpleString(value) => Ok(value.clone()),
+                    redis::Value::SimpleString(simple_string_value) => {
+                        Ok(simple_string_value.clone())
+                    }
                     _ => Err(format!("native field is not text: {field:?}").into()),
                 })
                 .collect()

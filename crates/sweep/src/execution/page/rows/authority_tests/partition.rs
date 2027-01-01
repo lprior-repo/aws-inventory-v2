@@ -8,10 +8,10 @@ fn projected_work(
 ) -> TestResult<WorkSpec> {
     let mut request =
         BTreeMap::from([(Key::Field(FieldId::new(5)?), Value::Text(PORTAL.to_owned()))]);
-    if let Some(branch) = branch {
+    if let Some(present_branch) = branch {
         request.insert(
             Key::Field(FieldId::new(11)?),
-            Value::Text(branch.to_owned()),
+            Value::Text(present_branch.to_owned()),
         );
     }
     let bound = Record::encode(&Value::Map(request))?;
@@ -43,14 +43,14 @@ fn projected_work(
         OperationId::parse("GetPortal")?,
         None,
     )?;
-    let scope = if let Some(branch) = branch {
-        scope.with_branch(branch.to_owned())?
+    let inner_scope = if let Some(present_branch) = branch {
+        scope.with_branch(present_branch.to_owned())?
     } else {
         scope
     };
     Ok(WorkSpec::new(
         sweep.clone(),
-        scope.with_context(context.discriminator()?),
+        inner_scope.with_context(context.discriminator()?),
         None,
         bound.into_bytes(),
     )?
@@ -182,11 +182,18 @@ async fn projected_member_page_with(
         at.saturating_add(1),
     )
     .await?;
-    let member = store
+    let next_member = store
         .claim(&sweep, at.saturating_add(2), 100)
         .await?
         .ok_or("member child work absent")?;
-    page(store, member, Vec::new(), Vec::new(), at.saturating_add(3)).await?;
+    page(
+        store,
+        next_member,
+        Vec::new(),
+        Vec::new(),
+        at.saturating_add(3),
+    )
+    .await?;
     Ok(bindings)
 }
 
@@ -282,7 +289,8 @@ async fn member_identity_by_key(
     .bind(&identity.member_id)
     .fetch_optional(pool)
     .await?;
-    row.map(|row| member_identity_from_row(&row)).transpose()
+    row.map(|item_row| member_identity_from_row(&item_row))
+        .transpose()
 }
 
 async fn member_count(pool: &PgPool) -> TestResult<i64> {
@@ -378,7 +386,7 @@ async fn given_scope_member_on_contextual_owner_when_work_key_drifts_then_only_d
         store.close().await;
         pool.close().await;
         let reopened = crate::test_store::open(&database).await?;
-        let pool = crate::test_store::reader(&database).await?;
+        let resolved_pool = crate::test_store::reader(&database).await?;
         let miss_two = projected_work(
             &SweepId::new("member-miss-two".to_owned())?,
             27,
@@ -387,17 +395,24 @@ async fn given_scope_member_on_contextual_owner_when_work_key_drifts_then_only_d
         )?;
         projected_page(&reopened, miss_two, Vec::new(), 30).await?;
         assert!(
-            member_identity_by_key(&pool, &retiring).await?.is_none(),
+            member_identity_by_key(&resolved_pool, &retiring)
+                .await?
+                .is_none(),
             "retired member remains at its stored key"
         );
-        let surviving_after = member_identity_by_key(&pool, &surviving)
+        let surviving_after = member_identity_by_key(&resolved_pool, &surviving)
             .await?
             .ok_or("same-child peer did not survive")?;
         assert_eq!(surviving_after.missing_complete, 1);
         assert_eq!(&surviving_after.work_scope_key, &surviving.work_scope_key);
         assert_eq!(&surviving_after.child_scope, &retiring.child_scope);
-        assert_eq!(member_miss_and_work_scope(&pool, "member-two").await?.0, 1);
-        assert_eq!(member_count(&pool).await?, 1);
+        assert_eq!(
+            member_miss_and_work_scope(&resolved_pool, "member-two")
+                .await?
+                .0,
+            1
+        );
+        assert_eq!(member_count(&resolved_pool).await?, 1);
         assert!(
             crate::test_store::projection_resource(&reopened, &key()?)
                 .await?
@@ -405,11 +420,11 @@ async fn given_scope_member_on_contextual_owner_when_work_key_drifts_then_only_d
             "physical owner survived its second complete miss"
         );
         assert!(
-            !owner_scope_exists(&pool, &owner).await?,
+            !owner_scope_exists(&resolved_pool, &owner).await?,
             "physical owner scope survived at its stored key"
         );
         reopened.close().await;
-        pool.close().await;
+        resolved_pool.close().await;
         database.finish().await?;
     }
     Ok(())
@@ -473,7 +488,7 @@ async fn given_equal_bindings_with_different_unbound_selected_response_and_reque
     store.close().await;
     pool.close().await;
     let reopened = crate::test_store::open(&database).await?;
-    let pool = crate::test_store::reader(&database).await?;
+    let resolved_pool = crate::test_store::reader(&database).await?;
     let fourth = projected_work(
         &SweepId::new("projection-miss-two".to_owned())?,
         27,
@@ -493,7 +508,7 @@ async fn given_equal_bindings_with_different_unbound_selected_response_and_reque
         Vec::new()
     );
     reopened.close().await;
-    pool.close().await;
+    resolved_pool.close().await;
     database.finish().await?;
     Ok(())
 }
@@ -567,10 +582,10 @@ fn branch_observation(
         (Key::Field(FieldId::new(5)?), Value::Text(PORTAL.to_owned())),
         (Key::Field(FieldId::new(3)?), Value::Text(name.to_owned())),
     ]);
-    if let Some(metadata) = metadata {
+    if let Some(present_metadata) = metadata {
         fields.insert(
             Key::Field(FieldId::new(10)?),
-            Value::Text(metadata.to_owned()),
+            Value::Text(present_metadata.to_owned()),
         );
     }
     Ok(Observation::new(
@@ -640,7 +655,7 @@ async fn given_two_branches_owning_the_same_resource_when_one_retires_then_only_
         store.close().await;
         pool.close().await;
         let reopened = crate::test_store::open(&database).await?;
-        let pool = crate::test_store::reader(&database).await?;
+        let resolved_pool = crate::test_store::reader(&database).await?;
         projected_page(
             &reopened,
             projected_work(
@@ -655,15 +670,15 @@ async fn given_two_branches_owning_the_same_resource_when_one_retires_then_only_
         .await?;
         assert_eq!(reopened_name(&reopened).await?, "branch-B");
         assert_eq!(
-            field(&state(&pool, &catalog).await?.0, 3)?,
+            field(&state(&resolved_pool, &catalog).await?.0, 3)?,
             Some(Value::Text("branch-B".to_owned()))
         );
-        assert_eq!(field(&state(&pool, &catalog).await?.0, 10)?, None);
-        assert_eq!(first_seen(&pool).await?, seen);
+        assert_eq!(field(&state(&resolved_pool, &catalog).await?.0, 10)?, None);
+        assert_eq!(first_seen(&resolved_pool).await?, seen);
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_facets WHERE id=$1")
                 .bind(PORTAL)
-                .fetch_one(&pool)
+                .fetch_one(&resolved_pool)
                 .await?,
             1
         );
@@ -672,13 +687,13 @@ async fn given_two_branches_owning_the_same_resource_when_one_retires_then_only_
                 "SELECT count(*) FROM resource_scopes WHERE id=$1 AND missing_complete=0"
             )
             .bind(PORTAL)
-            .fetch_one(&pool)
+            .fetch_one(&resolved_pool)
             .await?,
             1
         );
-        assert_eq!(owner_miss_counts(&pool).await?, vec![2, 0]);
+        assert_eq!(owner_miss_counts(&resolved_pool).await?, vec![2, 0]);
         reopened.close().await;
-        pool.close().await;
+        resolved_pool.close().await;
         database.finish().await?;
     }
     Ok(())

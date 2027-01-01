@@ -51,24 +51,24 @@ fn is_attribute_start(tag: &[u8], index: usize) -> bool {
 }
 
 fn parse_attribute_value(value: &[u8]) -> Option<&[u8]> {
-    let value = value.trim_ascii_start();
-    if let Some(quoted) = value.strip_prefix(b"'") {
+    let inner_value = value.trim_ascii_start();
+    if let Some(quoted) = inner_value.strip_prefix(b"'") {
         return quoted
             .iter()
             .position(|byte| *byte == b'\'')
             .and_then(|end| quoted.get(..end));
     }
-    if let Some(quoted) = value.strip_prefix(b"\"") {
+    if let Some(quoted) = inner_value.strip_prefix(b"\"") {
         return quoted
             .iter()
             .position(|byte| *byte == b'\"')
             .and_then(|end| quoted.get(..end));
     }
-    let end = value
+    let end = inner_value
         .iter()
         .position(|byte| byte.is_ascii_whitespace() || *byte == b'>')
-        .unwrap_or(value.len());
-    value.get(..end)
+        .unwrap_or(inner_value.len());
+    inner_value.get(..end)
 }
 
 fn is_local_anchor(value: &[u8]) -> bool {

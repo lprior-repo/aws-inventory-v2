@@ -44,22 +44,22 @@ fn modern(
     bytes: &mut usize,
 ) -> Result<Value, CompileError> {
     match value {
-        serde_json::Value::String(value) if !integer => text(value, bytes),
-        serde_json::Value::Number(value) if integer => Ok(Value::Int(
-            value
+        serde_json::Value::String(string_value) if !integer => text(string_value, bytes),
+        serde_json::Value::Number(number_value) if integer => Ok(Value::Int(
+            number_value
                 .as_i64()
-                .filter(|value| i32::try_from(*value).is_ok())
+                .filter(|item_value| i32::try_from(*item_value).is_ok())
                 .ok_or_else(invalid)?,
         )),
         _ => Err(invalid()),
     }
 }
 fn legacy(values: &serde_json::Value, bytes: &mut usize) -> Result<Vec<Value>, CompileError> {
-    let values = values
+    let inner_values = values
         .as_array()
-        .filter(|values| values.len() <= MAX_VALUES)
+        .filter(|item_values| item_values.len() <= MAX_VALUES)
         .ok_or_else(invalid)?;
-    values
+    inner_values
         .iter()
         .map(|value| {
             text(

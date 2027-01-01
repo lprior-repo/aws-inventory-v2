@@ -74,14 +74,14 @@ async fn read_state_connection(
             "inventory schema exists without metadata",
         ));
     }
-    let row = sqlx::query(
+    let next_row = sqlx::query(
         "SELECT EXISTS(SELECT 1 FROM inventory.metadata WHERE key='schema_version') AS ready, \
          (SELECT value FROM inventory.metadata WHERE key='catalog_digest' LIMIT 1) AS digest",
     )
     .fetch_one(&mut *connection)
     .await?;
-    let ready: bool = row.try_get("ready")?;
-    let digest: Option<Vec<u8>> = row.try_get("digest")?;
+    let ready: bool = next_row.try_get("ready")?;
+    let digest: Option<Vec<u8>> = next_row.try_get("digest")?;
     Ok((
         if ready {
             SchemaState::Ready
@@ -508,16 +508,16 @@ mod tests {
                 .bind(b"corrupted catalog".as_slice())
                 .execute(&pool)
                 .await?;
-            let (_, matches) = catalog_open_state(&pool, &expected).await?;
-            assert!(!matches);
+            let (_, resolved_matches) = catalog_open_state(&pool, &expected).await?;
+            assert!(!resolved_matches);
 
             sqlx::query("UPDATE inventory.metadata SET value=$1 WHERE key='catalog_digest'")
                 .bind([8_u8; 32].as_slice())
                 .execute(&pool)
                 .await?;
-            let (digest, matches) = catalog_open_state(&pool, &expected).await?;
-            assert_eq!(digest.as_slice(), [8_u8; 32].as_slice());
-            assert!(!matches);
+            let (resolved_digest, resolved_matches) = catalog_open_state(&pool, &expected).await?;
+            assert_eq!(resolved_digest.as_slice(), [8_u8; 32].as_slice());
+            assert!(!resolved_matches);
 
             let oversized = vec![b'x'; crate::inventory::MAX_CATALOG_BYTES + 1];
             sqlx::query("UPDATE inventory.metadata SET value=$1 WHERE key='catalog_digest'")

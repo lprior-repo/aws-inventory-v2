@@ -244,8 +244,8 @@ fn rates() -> Result<(ResolvedRate, ResolvedRate), Box<dyn Error>> {
             },
         },
     });
-    let offer = serde_json::to_vec(&offer)?;
-    let index = ingest_offer_file(Partition::Aws, region.clone(), &offer)?;
+    let resolved_offer = serde_json::to_vec(&offer)?;
+    let index = ingest_offer_file(Partition::Aws, region.clone(), &resolved_offer)?;
     let resolved = resolve_published_rate(
         &index,
         Partition::Aws,
@@ -295,8 +295,8 @@ fn project_csv(
     let contacts: [&str; 0] = [];
     let policy = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
     let safe = share_view(view, &policy)?;
-    let projected = projected.into_iter().collect::<Vec<_>>();
-    Ok(encode_savings_csv(view, &safe, &projected)?)
+    let projected_iter = projected.into_iter().collect::<Vec<_>>();
+    Ok(encode_savings_csv(view, &safe, &projected_iter)?)
 }
 
 fn priced_csv(amount: &str) -> String {
@@ -546,18 +546,18 @@ fn excess_public_consumer_repeats_and_recovers_after_missing_peak() -> Result<()
     )?;
     let mut missing_lookback = valid.clone();
     missing_lookback.evidence.lookback_hours = None;
-    let missing_lookback = assess_lambda(
+    let inner_missing_lookback = assess_lambda(
         &view,
         &request(vec![missing_lookback], LambdaPolicy::default_policy(), rate),
     );
     assert_not_assessed(
-        &missing_lookback,
+        &inner_missing_lookback,
         valid.check,
         NotAssessedReason::MissingLookbackHours,
     );
     assert_unpriced_projection(
         &view,
-        &missing_lookback,
+        &inner_missing_lookback,
         valid.check,
         NotAssessedReason::MissingLookbackHours,
     )?;
@@ -683,31 +683,31 @@ fn idle_requires_complete_coverage_and_excludes_required_capacity() -> Result<()
 
     let mut incomplete = valid.clone();
     incomplete.evidence.lookback_hours = Some(719);
-    let incomplete = assess_lambda(
+    let inner_incomplete = assess_lambda(
         &view,
         &request(vec![incomplete], LambdaPolicy::default_policy(), rate),
     );
     assert_not_assessed(
-        &incomplete,
+        &inner_incomplete,
         CheckId::IdleProvisionedConcurrency,
         NotAssessedReason::IncompleteScope,
     );
 
     let mut required = valid.clone();
     required.evidence.required_floor_excluded = Some(true);
-    let required = assess_lambda(
+    let inner_required = assess_lambda(
         &view,
         &request(vec![required], LambdaPolicy::default_policy(), rate),
     );
-    assert_not_eligible(&view, &required, CheckId::IdleProvisionedConcurrency);
+    assert_not_eligible(&view, &inner_required, CheckId::IdleProvisionedConcurrency);
 
     let mut active = valid.clone();
     active.evidence.observed_invocations = Some(1);
-    let active = assess_lambda(
+    let inner_active = assess_lambda(
         &view,
         &request(vec![active], LambdaPolicy::default_policy(), rate),
     );
-    assert_not_eligible(&view, &active, CheckId::IdleProvisionedConcurrency);
+    assert_not_eligible(&view, &inner_active, CheckId::IdleProvisionedConcurrency);
     Ok(())
 }
 
@@ -745,30 +745,38 @@ fn excess_uses_peak_spare_and_ignores_invocation_observations() -> Result<(), Bo
     let mut near_miss = valid.clone();
     near_miss.evidence.observed_peak_concurrency = Some(9);
     near_miss.evidence.metered_gb_seconds = Some(MONTHLY_HOURS * GB_SECONDS_PER_CONCURRENCY_HOUR);
-    let near_miss = assess_lambda(
+    let inner_near_miss = assess_lambda(
         &view,
         &request(vec![near_miss], LambdaPolicy::default_policy(), rate),
     );
-    assert_not_eligible(&view, &near_miss, CheckId::ExcessProvisionedConcurrency);
+    assert_not_eligible(
+        &view,
+        &inner_near_miss,
+        CheckId::ExcessProvisionedConcurrency,
+    );
 
     let mut missing_peak = valid.clone();
     missing_peak.evidence.observed_peak_concurrency = None;
-    let missing_peak = assess_lambda(
+    let inner_missing_peak = assess_lambda(
         &view,
         &request(vec![missing_peak], LambdaPolicy::default_policy(), rate),
     );
     assert_not_assessed(
-        &missing_peak,
+        &inner_missing_peak,
         CheckId::ExcessProvisionedConcurrency,
         NotAssessedReason::MissingPeakObservation,
     );
 
     let mut required = valid.clone();
     required.evidence.required_floor_excluded = Some(true);
-    let required = assess_lambda(
+    let inner_required = assess_lambda(
         &view,
         &request(vec![required], LambdaPolicy::default_policy(), rate),
     );
-    assert_not_eligible(&view, &required, CheckId::ExcessProvisionedConcurrency);
+    assert_not_eligible(
+        &view,
+        &inner_required,
+        CheckId::ExcessProvisionedConcurrency,
+    );
     Ok(())
 }

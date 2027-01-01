@@ -152,8 +152,9 @@ impl Comparison<'_> {
 
     fn identity_comparable(&self, key: &ResourceKey) -> bool {
         let service = self.mapped_service(&key.kind);
-        let groups_proven =
-            service.is_some_and(|service| covered(&self.cover, &key.account, &key.region, service));
+        let groups_proven = service.is_some_and(|item_service| {
+            covered(&self.cover, &key.account, &key.region, item_service)
+        });
         decision::comparable(
             service.is_some(),
             groups_proven,
@@ -165,7 +166,7 @@ impl Comparison<'_> {
     fn kind_proven(&self, kind: &Kind, unproven_kinds: &BTreeSet<&Kind>) -> bool {
         let service = self.mapped_service(kind);
         let services_proven = service
-            .and_then(|service| self.cover.services.get(service))
+            .and_then(|item_service| self.cover.services.get(item_service))
             .copied()
             .unwrap_or(false);
         decision::kind_proven(
@@ -217,9 +218,9 @@ fn validate(capture: &Capture) -> Result<(), ReleaseError> {
     }
     for (kind, presence) in &capture.kinds {
         let observed = counts.get(kind).copied().unwrap_or(0);
-        let observed = decision::checked_count(observed)
+        let inner_observed = decision::checked_count(observed)
             .ok_or_else(|| ReleaseError::CountOverflow(kind.clone()))?;
-        if !fits(*presence, observed) {
+        if !fits(*presence, inner_observed) {
             return Err(ReleaseError::CountMismatch(kind.clone()));
         }
     }

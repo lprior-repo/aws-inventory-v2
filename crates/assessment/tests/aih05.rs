@@ -130,7 +130,7 @@ fn payloads(
         }],
     )?
     .to_bytes()?;
-    let tags = record_list(&tags)?;
+    let resolved_tags = record_list(&tags)?;
     let edges = ReferenceSection::new(Vec::new())?.encode_to_vec()?;
     let authority = inventory_assessment::snapshot::s06::AuthoritySnapshot {
         resource_count: 0,
@@ -146,7 +146,13 @@ fn payloads(
         &mut minicbor::Encoder::new(&mut records),
     )?;
     Ok(vec![
-        identity, sweep, history, tags, edges, authority, records,
+        identity,
+        sweep,
+        history,
+        resolved_tags,
+        edges,
+        authority,
+        records,
     ])
 }
 

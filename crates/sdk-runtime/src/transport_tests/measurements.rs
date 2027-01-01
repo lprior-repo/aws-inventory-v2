@@ -93,21 +93,21 @@ async fn gzip_comparison() -> TestResult {
             let limit = bytes.max(wire.len());
             let started = Instant::now();
             let jobs = (0..8).map(|_| {
-                let wire = wire.clone();
-                let mode = mode.as_str();
-                let pool = Arc::clone(&pool);
+                let wire_copy = wire.clone();
+                let inner_mode = mode.as_str();
+                let pool_copy = Arc::clone(&pool);
                 async move {
-                    let mut wire = wire;
+                    let mut inner_wire = wire_copy;
                     let chunks = std::iter::from_fn(move || {
-                        if wire.is_empty() {
+                        if inner_wire.is_empty() {
                             return None;
                         }
-                        let data = wire.split_to(wire.len().min(4096));
+                        let data = inner_wire.split_to(inner_wire.len().min(4096));
                         Some(Ok::<_, io::Error>(http_body::Frame::data(
                             Bytes::copy_from_slice(&data),
                         )))
                     });
-                    let chunks = futures_util::stream::iter(chunks).enumerate().then(
+                    let inner_chunks = futures_util::stream::iter(chunks).enumerate().then(
                         move |(index, frame)| async move {
                             if paced && index.is_multiple_of(16) {
                                 tokio::task::yield_now().await;
@@ -115,7 +115,7 @@ async fn gzip_comparison() -> TestResult {
                             frame
                         },
                     );
-                    let body = SdkBody::from_body_1_x(StreamBody::new(chunks));
+                    let body = SdkBody::from_body_1_x(StreamBody::new(inner_chunks));
                     let mut capped = bounded_response(
                         response(body)?,
                         limit,
@@ -123,16 +123,23 @@ async fn gzip_comparison() -> TestResult {
                         true,
                         None,
                     )?;
-                    let body = capped.take_body();
-                    let result = match mode {
+                    let next_body = capped.take_body();
+                    let result = match inner_mode {
                         "aggregate" => old_decode(
-                            body.collect().await.map_err(io::Error::other)?.aggregate(),
+                            next_body
+                                .collect()
+                                .await
+                                .map_err(io::Error::other)?
+                                .aggregate(),
                             limit,
                         )?,
                         "blocking" => {
-                            let permit = pool.acquire_owned().await?;
-                            let compressed =
-                                body.collect().await.map_err(io::Error::other)?.aggregate();
+                            let permit = pool_copy.acquire_owned().await?;
+                            let compressed = next_body
+                                .collect()
+                                .await
+                                .map_err(io::Error::other)?
+                                .aggregate();
                             tokio::task::spawn_blocking(move || {
                                 let _permit = permit;
                                 old_decode(compressed, limit)
@@ -143,7 +150,7 @@ async fn gzip_comparison() -> TestResult {
                             capped
                                 .headers_mut()
                                 .try_insert(http::header::CONTENT_ENCODING, "gzip")?;
-                            *capped.body_mut() = body;
+                            *capped.body_mut() = next_body;
                             let result = decode_gzip_response(capped, limit)
                                 .await
                                 .map_err(io::Error::other)?;

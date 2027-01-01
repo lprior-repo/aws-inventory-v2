@@ -36,13 +36,13 @@ pub struct LifecycleRuleObservation {
 pub fn expired_marker_lifecycle_observation(
     rules: Option<&[LifecycleRuleObservation]>,
 ) -> (Option<bool>, Option<bool>) {
-    let Some(rules) = rules else {
+    let Some(present_rules) = rules else {
         return (None, None);
     };
     (
-        Some(rules.iter().any(|rule| rule.enabled)),
+        Some(present_rules.iter().any(|rule| rule.enabled)),
         Some(
-            rules
+            present_rules
                 .iter()
                 .any(|rule| rule.enabled && rule.expires_expired_delete_markers),
         ),

@@ -72,10 +72,16 @@ fn binding(
     if !compatible(model, &source, &input) {
         return None;
     }
-    let member = MemberPath::new(member).ok()?;
-    let operation = OperationName::new(parent).ok()?;
+    let resolved_member = MemberPath::new(member).ok()?;
+    let resolved_operation = OperationName::new(parent).ok()?;
     let path = MemberPath::new(identifier).ok()?;
-    Some((member, Binding::From { operation, path }))
+    Some((
+        resolved_member,
+        Binding::From {
+            operation: resolved_operation,
+            path,
+        },
+    ))
 }
 
 fn overridden(plan: &OperationOverlay, member: &str) -> bool {

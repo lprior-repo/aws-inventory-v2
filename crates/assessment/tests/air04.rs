@@ -58,9 +58,9 @@ fn finding_at(
     let finding = Finding::new(
         b"rule", b"1", subject, b"source", reference, period, envelope,
     )?;
-    let account = std::str::from_utf8(account)?;
+    let resolved_account = std::str::from_utf8(account)?;
     let resource = ResourceKey {
-        account: AccountId::parse(account)?,
+        account: AccountId::parse(resolved_account)?,
         region: Region::parse(region)?,
         kind: Kind::parse("AWS::EC2::Instance")?,
         id: ResourceId::parse(std::str::from_utf8(subject)?)?,
@@ -726,8 +726,8 @@ proptest! {
                     EvidenceRenderScope::Withheld,
                 );
                 prop_assert!(rendered.is_ok());
-                if let Ok(rendered) = rendered {
-                    let rendered_is_share_safe = rendered.lines().all(|line| {
+                if let Ok(resolved_rendered) = rendered {
+                    let rendered_is_share_safe = resolved_rendered.lines().all(|line| {
                         line.starts_with("coverage-")
                             || line.starts_with("render-scope=")
                             || line.starts_with("historical-sections-")
@@ -739,13 +739,13 @@ proptest! {
             }
             for (row, (_, reference)) in report.findings().iter().zip(rows) {
                 prop_assert_eq!(row.has_evidence(), reference.is_some());
-                if let Some(reference) = reference {
+                if let Some(present_reference) = reference {
                     let Some(link) = row.links().first() else {
                         return Err(proptest::test_runner::TestCaseError::fail("linked finding has no link"));
                     };
-                    prop_assert_eq!(link.anchor().reference(), reference);
-                    prop_assert_eq!(link.label().reference(), reference);
-                    prop_assert_eq!(report.find_anchor(reference), Some(link.anchor()));
+                    prop_assert_eq!(link.anchor().reference(), present_reference);
+                    prop_assert_eq!(link.label().reference(), present_reference);
+                    prop_assert_eq!(report.find_anchor(present_reference), Some(link.anchor()));
                 }
             }
         }

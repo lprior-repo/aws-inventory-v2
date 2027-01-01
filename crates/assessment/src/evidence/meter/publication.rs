@@ -94,11 +94,11 @@ impl<'frame> IdlePublication<'frame> {
                 .zip(by_series)
                 .enumerate()
                 .filter_map(|(series_index, (series, evidence))| {
-                    evidence.map(|evidence| PublishedIdleRow {
+                    evidence.map(|item_evidence| PublishedIdleRow {
                         series_index,
                         timestamp_unit: series.unit,
                         provenance: Cow::Owned(series.provenance),
-                        evidence,
+                        evidence: item_evidence,
                     })
                 }),
         );

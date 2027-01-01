@@ -953,7 +953,7 @@ mod tests {
             ),
             Classification::NotAssessed(NotAssessedReason::InvalidRate)
         );
-        let r = ClassRates {
+        let next_r = ClassRates {
             io2_per_gib_month: Some(-9),
             ..rates()
         };
@@ -961,13 +961,13 @@ mod tests {
             classify(
                 CheckId::Io1ToIo2Delta,
                 io1_vol(100, None),
-                r,
+                next_r,
                 baseline(),
                 THRESHOLD
             ),
             Classification::NotAssessed(NotAssessedReason::InvalidRate)
         );
-        let r = ClassRates {
+        let next_r = ClassRates {
             io2_iops_rate_per_unit: Some(-1),
             ..rates()
         };
@@ -975,7 +975,7 @@ mod tests {
             classify(
                 CheckId::Io1ToIo2Delta,
                 io1_vol(100, Some(1000)),
-                r,
+                next_r,
                 baseline(),
                 THRESHOLD
             ),
@@ -993,9 +993,15 @@ mod tests {
             classify(CheckId::Gp2ToGp3Delta, gp2_vol(100), rates(), b, THRESHOLD),
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
-        let b = Gp3Baseline::aws_default().with_excess_rates(-1, 1);
+        let next_b = Gp3Baseline::aws_default().with_excess_rates(-1, 1);
         assert_eq!(
-            classify(CheckId::Gp2ToGp3Delta, gp2_vol(100), rates(), b, THRESHOLD),
+            classify(
+                CheckId::Gp2ToGp3Delta,
+                gp2_vol(100),
+                rates(),
+                next_b,
+                THRESHOLD
+            ),
             Classification::NotAssessed(NotAssessedReason::InvalidRate)
         );
     }

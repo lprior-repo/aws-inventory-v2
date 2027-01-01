@@ -29,13 +29,13 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
         catalog: &'a RuntimeCatalog<'catalog>,
         limits: ExecutionIndexLimits,
     ) -> Result<Self, ExecutionIndexError> {
-        let limits = limits.validate()?;
-        let mut stages = stages::Stages::build(catalog.plans(), limits)?;
-        let graph = graph::Graph::build(catalog, &stages, limits)?;
+        let resolved_limits = limits.validate()?;
+        let mut stages = stages::Stages::build(catalog.plans(), resolved_limits)?;
+        let graph = graph::Graph::build(catalog, &stages, resolved_limits)?;
         for (stage, depth) in stages.items.iter_mut().zip(&graph.depths) {
             stage.depth = *depth;
         }
-        let consumers = consumers::Consumers::build(catalog, &stages, limits)?;
+        let consumers = consumers::Consumers::build(catalog, &stages, resolved_limits)?;
         Ok(Self {
             catalog,
             stages,
@@ -160,7 +160,7 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
         branch: Option<&str>,
     ) -> impl Iterator<Item = &'a CallablePlan<'catalog>> + '_ {
         let parent = self.plan_id(service, operation);
-        let stage = parent.and_then(|parent| self.stages.find(parent, branch));
+        let stage = parent.and_then(|inner_parent| self.stages.find(inner_parent, branch));
         self.consumers
             .candidates(parent, stage)
             .filter(move |consumer| !self.skipped(parent, *consumer))
@@ -174,7 +174,7 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
         branch: Option<&str>,
     ) -> impl Iterator<Item = &'a CallablePlan<'catalog>> + '_ {
         let parent = self.plan_id(service, operation);
-        let stage = parent.and_then(|parent| self.stages.find(parent, branch));
+        let stage = parent.and_then(|inner_parent| self.stages.find(inner_parent, branch));
         self.consumers
             .candidates(parent, stage)
             .filter_map(|id| self.plan(id))
@@ -210,10 +210,14 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
             let [parent] = self.parents(stage.id()) else {
                 continue;
             };
-            let Some(parent) = self.stage(*parent).and_then(|s| self.plan(s.plan_id())) else {
+            let Some(present_parent) = self.stage(*parent).and_then(|s| self.plan(s.plan_id()))
+            else {
                 return Err(ExecutionIndexError::Inconsistent);
             };
-            if plan.is_detail_of(parent, self.catalog.name_path(parent.kind())) {
+            if plan.is_detail_of(
+                present_parent,
+                self.catalog.name_path(present_parent.kind()),
+            ) {
                 pending.try_reserve(1)?;
                 pending.push((std::cmp::Reverse(stage.depth()), ordinal, id, stage.id()));
             }
@@ -250,7 +254,7 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
     fn has_live_consumers(&self, id: PlanId, stage: StageId) -> bool {
         self.dependents(stage).iter().any(|dependent| {
             self.stage(*dependent)
-                .is_none_or(|dependent| !self.skipped(Some(id), dependent.plan_id()))
+                .is_none_or(|item_dependent| !self.skipped(Some(id), item_dependent.plan_id()))
         }) || self.consumers(stage).next().is_some()
     }
 
@@ -265,12 +269,12 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
         parent
             .and_then(|id| self.plan(id))
             .zip(self.plan(child))
-            .is_some_and(|(parent, child)| {
-                parent.service_name() == child.service_name()
-                    && parent
+            .is_some_and(|(item_parent, item_child)| {
+                item_parent.service_name() == item_child.service_name()
+                    && item_parent
                         .skips()
                         .iter()
-                        .any(|skip| skip.as_ref() == child.operation_name())
+                        .any(|skip| skip.as_ref() == item_child.operation_name())
             })
     }
 }

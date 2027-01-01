@@ -107,8 +107,11 @@ fn json_page(
     }
     let mut value = serde_json::Map::new();
     value.insert("data".to_owned(), Value::Array(records));
-    if let Some(token) = token {
-        value.insert("$skipToken".to_owned(), Value::String(token.to_owned()));
+    if let Some(present_token) = token {
+        value.insert(
+            "$skipToken".to_owned(),
+            Value::String(present_token.to_owned()),
+        );
     }
     serde_json::to_vec(&Value::Object(value))
 }

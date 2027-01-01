@@ -81,13 +81,13 @@ fn identities() -> SimResult<(TlsAcceptor, TlsConnector)> {
 fn upstream(sim: &mut turmoil::Sim<'_>) -> mpsc::UnboundedReceiver<Vec<u8>> {
     let (seen, requests) = mpsc::unbounded_channel();
     sim.host(UPSTREAM, move || {
-        let seen = seen.clone();
+        let seen_copy = seen.clone();
         async move {
             let listener =
                 turmoil::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, UPSTREAM_PORT)).await?;
             loop {
                 let (socket, _peer) = listener.accept().await?;
-                drop(tokio::task::spawn_local(echo(socket, seen.clone())));
+                drop(tokio::task::spawn_local(echo(socket, seen_copy.clone())));
             }
         }
     });
@@ -318,12 +318,13 @@ fn failed_handshakes_and_an_unreachable_upstream_are_counted_and_survived() -> S
             })?;
 
             turmoil::hold(FRONT, UPSTREAM);
-            let began = Instant::now();
+            let next_began = Instant::now();
             let held = exchange(&connector, &post(b"held")).await;
-            let waited = began.elapsed();
-            ensure(no_answer(&held) && waited >= HANDSHAKE_DEADLINE, || {
-                format!("seed {seed}: held upstream answered after {waited:?}: {held:?}")
-            })?;
+            let next_waited = next_began.elapsed();
+            ensure(
+                no_answer(&held) && next_waited >= HANDSHAKE_DEADLINE,
+                || format!("seed {seed}: held upstream answered after {next_waited:?}: {held:?}"),
+            )?;
             turmoil::release(FRONT, UPSTREAM);
 
             let response = exchange(&connector, &post(&body)).await?;

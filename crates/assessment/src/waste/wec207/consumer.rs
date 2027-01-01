@@ -119,12 +119,12 @@ pub(crate) mod consumer_tests {
         let resources: [ResourceId; 0] = [];
         let contacts: [&str; 0] = [];
         let policy = RedactionPolicy::new(&accounts, &resources, &contacts);
-        let policy = if cost_consent {
+        let inner_policy = if cost_consent {
             policy.with_cost_consent()
         } else {
             policy
         };
-        let safe = share_view(&view, &policy)?;
+        let safe = share_view(&view, &inner_policy)?;
         let view_finding = view
             .findings()
             .find(|finding| finding.finding().rule_id() == check.finding_rule_id())

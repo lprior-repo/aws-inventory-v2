@@ -52,7 +52,7 @@ pub(crate) fn project_children(
         items
             .iter()
             .zip(&contexts)
-            .map(|(row, ancestry)| {
+            .map(|(row, item_ancestry)| {
                 page_rows::observation(
                     catalog,
                     record::IdentityContext {
@@ -63,7 +63,7 @@ pub(crate) fn project_children(
                     scope.region(),
                     row.clone(),
                     request,
-                    ancestry,
+                    item_ancestry,
                 )
             })
             .collect::<Result<Vec<_>, _>>()?

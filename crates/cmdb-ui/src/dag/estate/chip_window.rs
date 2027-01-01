@@ -38,8 +38,8 @@ pub fn page_of(index: usize) -> usize {
 pub fn chip_window(total: usize, page: usize) -> Window {
     let pages = page_count(total);
     let last = if pages == 0 { 0 } else { pages - 1 };
-    let page = if page < last { page } else { last };
-    let start = page * CHIP_SLOTS;
+    let inner_page = if page < last { page } else { last };
+    let start = inner_page * CHIP_SLOTS;
     let remaining = total - start;
     let len = if remaining < CHIP_SLOTS {
         remaining

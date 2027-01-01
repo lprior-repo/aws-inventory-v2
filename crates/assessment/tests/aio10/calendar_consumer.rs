@@ -42,9 +42,10 @@ fn parsed_certificate_expiry_flows_through_calendar_consumer() -> Result<(), Str
     ))) {
         Err(error) => Err(error),
         Ok(expiry) => {
-            let calendar = build_calendar_entries(&[], &[], std::slice::from_ref(&expiry), &[])
-                .expect("accepted timestamp reaches calendar consumer");
-            assert_eq!(calendar.dated().len(), 1);
+            let next_calendar =
+                build_calendar_entries(&[], &[], std::slice::from_ref(&expiry), &[])
+                    .expect("accepted timestamp reaches calendar consumer");
+            assert_eq!(next_calendar.dated().len(), 1);
             Ok(())
         }
     };
@@ -62,17 +63,20 @@ fn parsed_certificate_expiry_flows_through_calendar_consumer() -> Result<(), Str
     check_eq!(after_invalid_calendar.dated().len(), 1);
     check!(after_invalid_calendar.undated().is_empty());
     check!(after_invalid_calendar.rejected().is_empty());
-    let entry = match after_invalid_calendar.dated().first() {
-        Some(entry) => entry,
+    let next_entry = match after_invalid_calendar.dated().first() {
+        Some(present_entry) => present_entry,
         None => return Err(String::from("calendar omitted fresh certificate expiry")),
     };
-    check_eq!(entry.source_id, "acm:certificate:cert-1");
-    check_eq!(entry.date.to_calendar_date(), (2031, time::Month::April, 4));
+    check_eq!(next_entry.source_id, "acm:certificate:cert-1");
     check_eq!(
-        entry.instant.map(EpochMillis::value),
+        next_entry.date.to_calendar_date(),
+        (2031, time::Month::April, 4)
+    );
+    check_eq!(
+        next_entry.instant.map(EpochMillis::value),
         Some(1_933_111_800_000)
     );
-    match &entry.target {
+    match &next_entry.target {
         CalendarTarget::Certificate(certificate_id) => {
             check_eq!(*certificate_id, "cert-1");
         }
@@ -220,24 +224,24 @@ proptest! {
             Some(offset_timestamp),
             source_id.clone(),
         ));
-        let utc = utc.map_err(|error| {
+        let inner_utc = utc.map_err(|error| {
             TestCaseError::fail(format!("generated UTC timestamp rejected: {error:?}"))
         })?;
-        let offset = offset.map_err(|error| {
+        let inner_offset = offset.map_err(|error| {
             TestCaseError::fail(format!("generated offset timestamp rejected: {error:?}"))
         })?;
         let expected = EpochMillis::new(1_933_156_800_000 + i64::from(millisecond))
             .expect("generated expiry is in range");
-        prop_assert_eq!(utc.certificate_id(), certificate_id.as_str());
-        prop_assert_eq!(offset.certificate_id(), certificate_id.as_str());
-        prop_assert_eq!(utc.source().as_str(), source_id.as_str());
-        prop_assert_eq!(offset.source().as_str(), source_id.as_str());
-        prop_assert_eq!(utc.expiry(), certificate_expiry::CertificateExpiryValue::Known(expected));
-        prop_assert_eq!(offset.expiry(), certificate_expiry::CertificateExpiryValue::Known(expected));
+        prop_assert_eq!(inner_utc.certificate_id(), certificate_id.as_str());
+        prop_assert_eq!(inner_offset.certificate_id(), certificate_id.as_str());
+        prop_assert_eq!(inner_utc.source().as_str(), source_id.as_str());
+        prop_assert_eq!(inner_offset.source().as_str(), source_id.as_str());
+        prop_assert_eq!(inner_utc.expiry(), certificate_expiry::CertificateExpiryValue::Known(expected));
+        prop_assert_eq!(inner_offset.expiry(), certificate_expiry::CertificateExpiryValue::Known(expected));
 
-        let utc_calendar = build_calendar_entries(&[], &[], std::slice::from_ref(&utc), &[])
+        let utc_calendar = build_calendar_entries(&[], &[], std::slice::from_ref(&inner_utc), &[])
             .map_err(|error| TestCaseError::fail(format!("UTC expiry calendar rejected: {error:?}")))?;
-        let offset_calendar = build_calendar_entries(&[], &[], std::slice::from_ref(&offset), &[])
+        let offset_calendar = build_calendar_entries(&[], &[], std::slice::from_ref(&inner_offset), &[])
             .map_err(|error| TestCaseError::fail(format!("offset expiry calendar rejected: {error:?}")))?;
         prop_assert_eq!(&utc_calendar, &offset_calendar);
         prop_assert_eq!(utc_calendar.dated().len(), 1);

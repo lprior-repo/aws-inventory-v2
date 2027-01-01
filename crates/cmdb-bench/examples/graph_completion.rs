@@ -180,19 +180,19 @@ impl Benchmark<'_> {
             let started = Instant::now();
             self.call::<false>(operation, false).await?;
             baseline.push(started.elapsed().as_micros());
-            let started = Instant::now();
+            let next_started = Instant::now();
             self.call::<false>(operation, true).await?;
-            completed.push(started.elapsed().as_micros());
+            completed.push(next_started.elapsed().as_micros());
         }
-        let baseline = summary(baseline)?;
-        let completed = summary(completed)?;
+        let resolved_baseline = summary(baseline)?;
+        let resolved_completed = summary(completed)?;
         println!(
             "operation={operation:?} samples=20 without_induced_median_us={} without_induced_worst_us={} with_induced_median_us={} with_induced_worst_us={} induced_more_than_doubles_median={}",
-            baseline.0,
-            baseline.1,
-            completed.0,
-            completed.1,
-            completed.0 > baseline.0.saturating_mul(2)
+            resolved_baseline.0,
+            resolved_baseline.1,
+            resolved_completed.0,
+            resolved_completed.1,
+            resolved_completed.0 > resolved_baseline.0.saturating_mul(2)
         );
         Ok(())
     }

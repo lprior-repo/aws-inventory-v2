@@ -284,21 +284,24 @@ fn unobserved_region_invalidates_an_assessment_even_after_replay()
     );
     assert_eq!(retained_absence.envelope().observed_at_ms(), 2);
 
-    let mut log = FindingLog::new();
-    assert_eq!(log.record_observation(success)?, DedupOutcome::Added);
-    assert_eq!(first_entry(&log)?.envelope().next_action(), Next::Assess);
-    let recovered_key = first_entry(&log)?.observation_key();
+    let mut next_log = FindingLog::new();
+    assert_eq!(next_log.record_observation(success)?, DedupOutcome::Added);
+    assert_eq!(
+        first_entry(&next_log)?.envelope().next_action(),
+        Next::Assess
+    );
+    let recovered_key = first_entry(&next_log)?.observation_key();
     let rejected_absence = ObservationInput {
         observed_at_ms: u64::MAX,
         ..absence
     };
     fact_err(
-        log.record_observation(rejected_absence),
+        next_log.record_observation(rejected_absence),
         FactError::InvalidObservationTime,
         "invalid CloudFormation absence is rejected after a successful assessment",
     )?;
     ok(
-        log.is_empty(),
+        next_log.is_empty(),
         "rejected CloudFormation absence revokes stale successful publication",
     )?;
 
@@ -307,22 +310,22 @@ fn unobserved_region_invalidates_an_assessment_even_after_replay()
         ..success
     };
     eq(
-        log.record_observation(recovered_success)?,
+        next_log.record_observation(recovered_success)?,
         DedupOutcome::Added,
         "newer CloudFormation success restores assessment",
     )?;
-    let recovered_snapshot = *first_entry(&log)?;
+    let recovered_snapshot = *first_entry(&next_log)?;
     assert_eq!(recovered_snapshot.observation_key(), recovered_key);
     assert_eq!(recovered_snapshot.envelope().amount_basis(), ZERO);
     assert_eq!(recovered_snapshot.envelope().observed_at_ms(), 4);
     assert_eq!(recovered_snapshot.envelope().next_action(), Next::Assess);
     fact_err(
-        log.record_observation(rejected_absence),
+        next_log.record_observation(rejected_absence),
         FactError::InvalidObservationTime,
         "replayed rejected CloudFormation absence remains invalid",
     )?;
     eq(
-        log.entries(),
+        next_log.entries(),
         &[recovered_snapshot][..],
         "rejected replay preserves the complete recovered snapshot",
     )?;
@@ -1279,10 +1282,10 @@ fn invalid_clock_with_empty_source_does_not_revoke_or_mutate() -> TestResult {
 fn full_log_distinct_revocations_recover_without_exceeding_capacity() -> TestResult {
     let mut log = FindingLog::new();
     for period in 1..=MAX_LOG_ENTRIES {
-        let period = u64::try_from(period)?;
+        let converted_period = u64::try_from(period)?;
         log.record_observation(ObservationInput {
-            period,
-            ..known_zero_at(period)?
+            period: converted_period,
+            ..known_zero_at(converted_period)?
         })?;
     }
     eq(

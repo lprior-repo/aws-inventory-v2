@@ -7,15 +7,15 @@ fn exact<'a>(bytes: &'a [u8], catalog: Catalog<'_>, name: &str) -> Option<&'a st
     let mut found = None;
     for entry in root.iter().ok()? {
         let (key, value) = entry.ok()?;
-        let key = match key {
+        let inner_key = match key {
             KeyRef::Field(id) => catalog.field_name(id).ok()?,
-            KeyRef::Name(key) => key,
+            KeyRef::Name(name_key) => name_key,
         };
-        if key == name {
-            let ValueRef::Text(value) = value else {
+        if inner_key == name {
+            let ValueRef::Text(text_value) = value else {
                 return None;
             };
-            if found.replace(value).is_some() {
+            if found.replace(text_value).is_some() {
                 return None;
             }
         }

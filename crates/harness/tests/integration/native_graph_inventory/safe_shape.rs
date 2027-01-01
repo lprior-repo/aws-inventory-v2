@@ -7,10 +7,13 @@ pub(super) struct Violations(BTreeSet<String>);
 
 impl Violations {
     pub(super) fn add(&mut self, kind: &str, path: &str, value: Option<&Value>, reason: &str) {
-        let path = if path.is_empty() { "<root>" } else { path };
+        let inner_path = if path.is_empty() { "<root>" } else { path };
         self.0.insert(match value {
-            Some(value) => format!("{kind} | {path} | {:?} | {reason}", value_kind(value)),
-            None => format!("{kind} | {path} | Absent | {reason}"),
+            Some(present_value) => format!(
+                "{kind} | {inner_path} | {:?} | {reason}",
+                value_kind(present_value)
+            ),
+            None => format!("{kind} | {inner_path} | Absent | {reason}"),
         });
     }
 
@@ -110,8 +113,8 @@ fn visit(
         .map(|(_, shape)| *shape);
     match shape {
         None => issues.add(kind, path, Some(value), "unreviewed safe member"),
-        Some(shape) if !matches_shape(shape, value) => {
-            let reason = format!("violates explicit {shape:?} predicate");
+        Some(matched_shape) if !matches_shape(matched_shape, value) => {
+            let reason = format!("violates explicit {matched_shape:?} predicate");
             issues.add(kind, path, Some(value), &reason);
         }
         _ => {}
@@ -130,7 +133,9 @@ fn visit(
                     issues.add(kind, &named, Some(child), "forbidden safe member");
                 }
                 let named_pattern = (path != pattern).then(|| member_path(pattern, name));
-                let candidate = named_pattern.as_deref().map_or(named.as_str(), |path| path);
+                let candidate = named_pattern
+                    .as_deref()
+                    .map_or(named.as_str(), |path_ref| path_ref);
                 if tree.iter().any(|(reviewed, _)| *reviewed == candidate) {
                     visit(kind, child, &named, candidate, tree, next, issues);
                 } else {

@@ -627,28 +627,28 @@ fn public_bound_consumer_fail_closed_then_recovers_for_both_ids() -> Result<(), 
             assert_eq!(sole(&rejected)?.classification(), expected);
             assert_eq!(sole(&rejected)?.monthly_savings(), None);
             assert_eq!(rejected.publication().count(), 0);
-            let projected = recommendations(&view, &rejected);
+            let next_projected = recommendations(&view, &rejected);
             if matches!(
                 expected,
                 Classification::NotEligible
                     | Classification::NotAssessed(NotAssessedReason::IncompleteLookback)
                     | Classification::NotAssessed(NotAssessedReason::IncompleteMetricCoverage)
             ) {
-                assert!(projected.is_empty());
+                assert!(next_projected.is_empty());
             } else {
-                assert_eq!(projected.len(), 1);
-                let recommendation = projected
+                assert_eq!(next_projected.len(), 1);
+                let next_recommendation = next_projected
                     .first()
                     .ok_or("unpriced result was not projected")?;
-                assert_eq!(recommendation.subject_id(), subject(check));
-                assert_eq!(recommendation.check_id(), check.as_str());
+                assert_eq!(next_recommendation.subject_id(), subject(check));
+                assert_eq!(next_recommendation.check_id(), check.as_str());
                 assert_eq!(
-                    recommendation.evidence_reference(),
+                    next_recommendation.evidence_reference(),
                     evidence_reference(check)
                 );
-                assert_eq!(recommendation.evidence_period(), PERIOD);
-                assert_eq!(recommendation.priced_monthly_savings_micros(), None);
-                assert_eq!(priced_amount_text(recommendation), None);
+                assert_eq!(next_recommendation.evidence_period(), PERIOD);
+                assert_eq!(next_recommendation.priced_monthly_savings_micros(), None);
+                assert_eq!(priced_amount_text(next_recommendation), None);
             }
             assert_eq!(
                 savings_csv(&view, &safe, &rejected, "USD", BillingPeriod::Monthly)?,
@@ -659,14 +659,14 @@ fn public_bound_consumer_fail_closed_then_recovers_for_both_ids() -> Result<(), 
             assert_eq!(sole(&still_rejected)?.classification(), expected);
             assert_eq!(sole(&still_rejected)?.monthly_savings(), None);
             assert_eq!(still_rejected.publication().count(), 0);
-            let projected = recommendations(&view, &still_rejected);
+            let next_projected = recommendations(&view, &still_rejected);
             if matches!(
                 expected,
                 Classification::NotEligible
                     | Classification::NotAssessed(NotAssessedReason::IncompleteLookback)
                     | Classification::NotAssessed(NotAssessedReason::IncompleteMetricCoverage)
             ) {
-                assert!(projected.is_empty());
+                assert!(next_projected.is_empty());
             }
             assert_eq!(
                 savings_csv(&view, &safe, &still_rejected, "USD", BillingPeriod::Monthly)?,
@@ -705,10 +705,10 @@ fn public_bound_consumer_fail_closed_then_recovers_for_both_ids() -> Result<(), 
             }
         );
         assert_eq!(recovered.publication().count(), 1);
-        let projected = recommendations(&view, &recovered);
-        assert_eq!(projected.len(), 1);
+        let next_projected = recommendations(&view, &recovered);
+        assert_eq!(next_projected.len(), 1);
         assert_eq!(
-            projected
+            next_projected
                 .first()
                 .ok_or("recovered result was not projected")?
                 .priced_monthly_savings_micros(),
@@ -834,9 +834,9 @@ fn same_local_name_in_distinct_accounts_keeps_independent_bound_results()
             assert_eq!(first_result.classification(), Classification::NotEligible);
             assert_eq!(first_result.monthly_savings(), None);
             assert_eq!(second_result.monthly_savings(), Some(150));
-            let projected = recommendations(&view, &conflicted);
-            assert_eq!(projected.len(), 1);
-            assert_eq!(projected[0].subject_id(), subject);
+            let next_projected = recommendations(&view, &conflicted);
+            assert_eq!(next_projected.len(), 1);
+            assert_eq!(next_projected[0].subject_id(), subject);
             assert_eq!(
                 savings_csv(&view, &safe, &conflicted, "USD", BillingPeriod::Monthly)?,
                 format!("{SAVINGS_CSV_HEADER}222222222222,0.000150,USD,monthly,known\r\n")
@@ -956,16 +956,22 @@ fn public_duplicate_identity_and_cleanup_exclusions_are_fail_closed() -> Result<
         let mut retained = valid.clone();
         retained.retained = true;
         for excluded in [protected, retained] {
-            let assessment = select_priced([valid.clone(), excluded]);
+            let assessment_copy = select_priced([valid.clone(), excluded]);
             assert_eq!(
-                sole(&assessment)?.classification(),
+                sole(&assessment_copy)?.classification(),
                 Classification::NotEligible
             );
-            assert_eq!(assessment.recommendations().count(), 0);
-            assert_eq!(assessment.publication().count(), 0);
-            assert!(recommendations(&view, &assessment).is_empty());
+            assert_eq!(assessment_copy.recommendations().count(), 0);
+            assert_eq!(assessment_copy.publication().count(), 0);
+            assert!(recommendations(&view, &assessment_copy).is_empty());
             assert_eq!(
-                savings_csv(&view, &safe, &assessment, "USD", BillingPeriod::Monthly)?,
+                savings_csv(
+                    &view,
+                    &safe,
+                    &assessment_copy,
+                    "USD",
+                    BillingPeriod::Monthly
+                )?,
                 SAVINGS_CSV_HEADER
             );
         }

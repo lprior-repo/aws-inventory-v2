@@ -151,9 +151,9 @@ fn recommendation_rejects_rebound_or_unproven_priced_claims() -> Result<(), Box<
         b"cw://stream-unproven",
     );
     missing_quantity.evidence.monthly_metric_records = None;
-    let missing_quantity = assess(missing_quantity)?;
-    ensure_eq!(missing_quantity.resource(), &key);
-    let view = view_for(&[&missing_quantity])?;
+    let resolved_missing_quantity = assess(missing_quantity)?;
+    ensure_eq!(resolved_missing_quantity.resource(), &key);
+    let view = view_for(&[&resolved_missing_quantity])?;
     let section = view
         .section("wcloudwatch04")
         .ok_or_else(|| std::io::Error::other("CloudWatch section is missing"))?;
@@ -166,14 +166,14 @@ fn recommendation_rejects_rebound_or_unproven_priced_claims() -> Result<(), Box<
         }
     );
     ensure_eq!(
-        publish(&[&missing_quantity])?,
+        publish(&[&resolved_missing_quantity])?,
         expected_row(None, UNKNOWN_SAVINGS_COVERAGE)
     );
     ensure_eq!(
-        publish(&[&missing_quantity, &missing_quantity])?,
+        publish(&[&resolved_missing_quantity, &resolved_missing_quantity])?,
         expected_row(None, UNKNOWN_SAVINGS_COVERAGE)
     );
-    let candidate = missing_quantity.candidate(&view)?;
+    let candidate = resolved_missing_quantity.candidate(&view)?;
     let recommendations = savings_recommendations(&[candidate])?;
     ensure_eq!(recommendations.len(), 1);
     ensure_eq!(
@@ -213,34 +213,44 @@ fn recommendation_rejects_rebound_or_unproven_priced_claims() -> Result<(), Box<
         b"cw://stream-wrong-scope",
     );
     missing_scope.dependency_scope = Some(b"aws/210987654321");
-    let missing_scope = assess(missing_scope)?;
+    let resolved_missing_scope = assess(missing_scope)?;
     ensure_eq!(
-        missing_scope.classification(),
+        resolved_missing_scope.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
     );
-    ensure_eq!(missing_scope.amount(), None);
-    let view = view_for(&[&missing_scope])?;
-    let section = view
+    ensure_eq!(resolved_missing_scope.amount(), None);
+    let resolved_view = view_for(&[&resolved_missing_scope])?;
+    let next_section = resolved_view
         .section("wcloudwatch04")
         .ok_or_else(|| std::io::Error::other("CloudWatch section is missing"))?;
-    ensure_eq!(section.eligible_resources(), ResourceDenominator::Unknown);
-    ensure_eq!(section.default_resources(), ResourceDenominator::Unknown);
-    ensure_eq!(section.status(), SectionStatus::Partial);
     ensure_eq!(
-        publish(&[&missing_scope])?,
+        next_section.eligible_resources(),
+        ResourceDenominator::Unknown
+    );
+    ensure_eq!(
+        next_section.default_resources(),
+        ResourceDenominator::Unknown
+    );
+    ensure_eq!(next_section.status(), SectionStatus::Partial);
+    ensure_eq!(
+        publish(&[&resolved_missing_scope])?,
         expected_row(None, UNKNOWN_SAVINGS_COVERAGE)
     );
-    let candidate = missing_scope.candidate(&view)?;
-    let recommendations = savings_recommendations(&[candidate])?;
-    ensure_eq!(recommendations.len(), 1);
+    let resolved_candidate = resolved_missing_scope.candidate(&resolved_view)?;
+    let resolved_recommendations = savings_recommendations(&[resolved_candidate])?;
+    ensure_eq!(resolved_recommendations.len(), 1);
     ensure_eq!(
-        encode_savings_csv(&view, &safe_report(&view)?, &recommendations)?,
+        encode_savings_csv(
+            &resolved_view,
+            &safe_report(&resolved_view)?,
+            &resolved_recommendations
+        )?,
         expected_row(None, UNKNOWN_SAVINGS_COVERAGE)
     );
     ensure!(
         savings_recommendation(
-            candidate.check,
-            candidate.finding,
+            resolved_candidate.check,
+            resolved_candidate.finding,
             Classification::Priced {
                 monthly_savings: 3_000_000_000,
             },
@@ -258,12 +268,12 @@ fn recommendation_rejects_rebound_or_unproven_priced_claims() -> Result<(), Box<
         dashboard_evidence(),
         b"cw://stream-wrong-kind",
     ))?;
-    let view = view_for(&[&wrong_kind])?;
-    let candidate = wrong_kind.candidate(&view)?;
+    let resolved_view = view_for(&[&wrong_kind])?;
+    let resolved_candidate = wrong_kind.candidate(&resolved_view)?;
     ensure!(
         savings_recommendation(
-            candidate.check,
-            candidate.finding,
+            resolved_candidate.check,
+            resolved_candidate.finding,
             Classification::Priced {
                 monthly_savings: 3_000_000_000,
             },
@@ -307,17 +317,21 @@ fn stream_evidence() -> CloudWatchResourceEvidence {
 
 fn stream_rate_with_offer(resource: &ResourceKey, observed_at_ms: u64, offer: &str) -> StreamRates {
     let region = resource.region.as_str();
-    let offer = offer.replace("us-east-1", region);
-    let index = ingest_offer_file(Partition::Aws, resource.region.clone(), offer.as_bytes());
+    let inner_offer = offer.replace("us-east-1", region);
+    let index = ingest_offer_file(
+        Partition::Aws,
+        resource.region.clone(),
+        inner_offer.as_bytes(),
+    );
     assert!(
         index.is_ok(),
         "well-formed synthetic CloudWatch offer fixture"
     );
-    let Ok(index) = index else {
+    let Ok(resolved_index) = index else {
         return StreamRates::unresolved();
     };
     StreamRates::resolve(
-        &index,
+        &resolved_index,
         resource,
         "CW-STREAM-SKU",
         "CW-STREAM-SKU.T1.Update",
@@ -1198,12 +1212,12 @@ fn rejected_case_then_recovery_through_the_real_consumer() -> Result<(), Box<dyn
         b"cw://dashboard-active",
     );
     dashboard_active.evidence.last_update_days_ago = Some(90);
-    let dashboard_active = assess(dashboard_active)?;
+    let resolved_dashboard_active = assess(dashboard_active)?;
     ensure_eq!(
-        dashboard_active.classification(),
+        resolved_dashboard_active.classification(),
         Classification::NotEligible
     );
-    ensure_eq!(publish(&[&dashboard_active])?, SAVINGS_CSV_HEADER);
+    ensure_eq!(publish(&[&resolved_dashboard_active])?, SAVINGS_CSV_HEADER);
     let dashboard_recovered = assess(input(
         CheckId::DormantDashboard,
         &dashboard_key,
@@ -1320,7 +1334,7 @@ fn threshold_exact_either_side_and_duplicate_evidence() -> Result<(), Box<dyn Er
         }
     }
 
-    for (check, key, evidence, source, active_at, inactive_at) in [
+    for (check, current_key, evidence, source, active_at, inactive_at) in [
         (
             CheckId::DormantDashboard,
             dashboard_key()?,
@@ -1344,7 +1358,7 @@ fn threshold_exact_either_side_and_duplicate_evidence() -> Result<(), Box<dyn Er
         } else {
             active_evidence.last_delivery_days_ago = Some(active_at);
         }
-        let active = assess(input(check, &key, active_evidence, source))?;
+        let active = assess(input(check, &current_key, active_evidence, source))?;
         ensure_eq!(active.classification(), Classification::NotEligible);
         ensure_eq!(active.amount(), None);
         ensure_eq!(publish(&[&active])?, SAVINGS_CSV_HEADER);
@@ -1354,7 +1368,7 @@ fn threshold_exact_either_side_and_duplicate_evidence() -> Result<(), Box<dyn Er
         } else {
             flagged_evidence.last_delivery_days_ago = Some(inactive_at);
         }
-        let flagged = assess(input(check, &key, flagged_evidence, source))?;
+        let flagged = assess(input(check, &current_key, flagged_evidence, source))?;
         match check {
             CheckId::DormantDashboard => {
                 ensure_eq!(flagged.classification(), Classification::UnpricedHygiene);
@@ -1413,19 +1427,19 @@ fn threshold_exact_either_side_and_duplicate_evidence() -> Result<(), Box<dyn Er
 
     let mut missing_dashboard_protection = dashboard_evidence();
     missing_dashboard_protection.cleanup_protected_or_retained = None;
-    let missing_dashboard_protection = assess(input(
+    let inner_missing_dashboard_protection = assess(input(
         CheckId::DormantDashboard,
         &dashboard_key,
         missing_dashboard_protection,
         b"cw://dashboard-missing-protection",
     ))?;
     ensure_eq!(
-        missing_dashboard_protection.classification(),
+        inner_missing_dashboard_protection.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingProtectionStatus)
     );
-    ensure_eq!(missing_dashboard_protection.amount(), None);
+    ensure_eq!(inner_missing_dashboard_protection.amount(), None);
     ensure_eq!(
-        publish(&[&missing_dashboard_protection])?,
+        publish(&[&inner_missing_dashboard_protection])?,
         expected_row(None, UNKNOWN_SAVINGS_COVERAGE)
     );
 
@@ -1480,9 +1494,9 @@ fn property_try<T, E: std::fmt::Display>(
 }
 
 fn expected_thousands(records: i128) -> Result<i128, proptest::test_runner::TestCaseError> {
-    let records = u128::try_from(records)
+    let converted_records = u128::try_from(records)
         .map_err(|_| proptest::test_runner::TestCaseError::fail("negative record count"))?;
-    let rounded = records
+    let rounded = converted_records
         .checked_add(999)
         .ok_or_else(|| proptest::test_runner::TestCaseError::fail("record ceiling overflow"))?;
     let thousands = rounded
@@ -1514,28 +1528,28 @@ proptest! {
             dashboard_observation,
             b"cw://property-dashboard",
         ));
-        let dashboard = property_try(dashboard)?;
-        prop_assert_eq!(dashboard.finding().rule_id(), b"wcloudwatch04.dormant_dashboard");
-        prop_assert_eq!(dashboard.finding().evidence_source(), b"cw://property-dashboard");
-        prop_assert_eq!(dashboard.amount(), None);
+        let resolved_dashboard = property_try(dashboard)?;
+        prop_assert_eq!(resolved_dashboard.finding().rule_id(), b"wcloudwatch04.dormant_dashboard");
+        prop_assert_eq!(resolved_dashboard.finding().evidence_source(), b"cw://property-dashboard");
+        prop_assert_eq!(resolved_dashboard.amount(), None);
         let expected_dashboard = if dashboard_days > 90 {
             Classification::UnpricedHygiene
         } else {
             Classification::NotEligible
         };
-        prop_assert_eq!(dashboard.classification(), expected_dashboard);
+        prop_assert_eq!(resolved_dashboard.classification(), expected_dashboard);
         let expected_dashboard_basis = if dashboard_days > 90 {
             AmountBasis::Absent
         } else {
             AmountBasis::KnownZero
         };
-        prop_assert_eq!(dashboard.finding().envelope().amount_basis(), expected_dashboard_basis);
+        prop_assert_eq!(resolved_dashboard.finding().envelope().amount_basis(), expected_dashboard_basis);
                 let expected_dashboard_csv = if dashboard_days > 90 {
             expected_row(None, UNKNOWN_SAVINGS_COVERAGE)
         } else {
             SAVINGS_CSV_HEADER.to_string()
         };
-        prop_assert_eq!(property_try(publish(&[&dashboard]))?, expected_dashboard_csv);
+        prop_assert_eq!(property_try(publish(&[&resolved_dashboard]))?, expected_dashboard_csv);
 
         let stream_key = property_try(stream_key())?;
         let mut stream_observation = stream_evidence();
@@ -1547,9 +1561,9 @@ proptest! {
             stream_observation,
             b"cw://property-stream",
         ));
-        let stream = property_try(stream)?;
-        prop_assert_eq!(stream.finding().rule_id(), b"wcloudwatch04.unused_metric_stream");
-        prop_assert_eq!(stream.finding().evidence_source(), b"cw://property-stream");
+        let resolved_stream = property_try(stream)?;
+        prop_assert_eq!(resolved_stream.finding().rule_id(), b"wcloudwatch04.unused_metric_stream");
+        prop_assert_eq!(resolved_stream.finding().evidence_source(), b"cw://property-stream");
 
         let thousands = monthly_records.div_ceil(1_000);
         let expected_micros = i128::from(thousands)
@@ -1562,28 +1576,28 @@ proptest! {
         } else {
             Classification::BelowThreshold { monthly_cost: expected_micros }
         };
-        prop_assert_eq!(stream.classification(), expected_classification);
+        prop_assert_eq!(resolved_stream.classification(), expected_classification);
         if delivery_days > 7 && expected_micros >= 100_000_000 {
             let expected_amount = (expected_micros / 1_000_000).to_string();
-            prop_assert_eq!(stream.amount(), Some(expected_amount.as_str()));
+            prop_assert_eq!(resolved_stream.amount(), Some(expected_amount.as_str()));
             prop_assert_eq!(
-                stream.finding().envelope().amount_basis(),
+                resolved_stream.finding().envelope().amount_basis(),
                 AmountBasis::Gross {
                     usd_micros: property_try(u64::try_from(expected_micros))?,
                 },
             );
             prop_assert_eq!(
-                property_try(publish(&[&stream]))?,
+                property_try(publish(&[&resolved_stream]))?,
                 expected_row(Some(&expected_amount), "known"),
             );
-        } else if matches!(stream.classification(), Classification::NotAssessed(_)) {
-            prop_assert_eq!(stream.amount(), None);
+        } else if matches!(resolved_stream.classification(), Classification::NotAssessed(_)) {
+            prop_assert_eq!(resolved_stream.amount(), None);
             prop_assert_eq!(
-                property_try(publish(&[&stream]))?,
+                property_try(publish(&[&resolved_stream]))?,
                 expected_row(None, UNKNOWN_SAVINGS_COVERAGE),
             );
         } else {
-            prop_assert_eq!(stream.amount(), None);
+            prop_assert_eq!(resolved_stream.amount(), None);
             let expected_basis = if delivery_days <= 7 {
                 AmountBasis::KnownZero
             } else {
@@ -1591,9 +1605,9 @@ proptest! {
                     usd_micros: property_try(u64::try_from(expected_micros))?,
                 }
             };
-            prop_assert_eq!(stream.finding().envelope().amount_basis(), expected_basis);
+            prop_assert_eq!(resolved_stream.finding().envelope().amount_basis(), expected_basis);
             prop_assert_eq!(
-                property_try(publish(&[&stream]))?,
+                property_try(publish(&[&resolved_stream]))?,
                 SAVINGS_CSV_HEADER,
             );
         }

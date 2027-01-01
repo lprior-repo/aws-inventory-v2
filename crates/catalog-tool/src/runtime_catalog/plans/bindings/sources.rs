@@ -19,10 +19,10 @@ pub(super) fn encode(
             operation_binding(service, target, operation, path, 4, services)
         }
         Binding::FromService {
-            service,
+            service: next_service,
             operation,
             path,
-        } => operation_binding(service, target, operation, path, 4, services),
+        } => operation_binding(next_service, target, operation, path, 4, services),
         Binding::Context { .. } => context_binding(service, target, binding, services),
         _ => branch_or_resource(service, target, binding, services),
     }

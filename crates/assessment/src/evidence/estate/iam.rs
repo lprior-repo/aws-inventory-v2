@@ -40,11 +40,11 @@ impl<'a, 'c> Fields<'a, 'c> {
         let mut found = None;
         for entry in self.root.iter().ok()? {
             let (key, value) = entry.ok()?;
-            let key = match key {
+            let inner_key = match key {
                 KeyRef::Field(id) => self.catalog.field_name(id).ok()?,
-                KeyRef::Name(key) => key,
+                KeyRef::Name(name_key) => name_key,
             };
-            if key == name && found.replace(value).is_some() {
+            if inner_key == name && found.replace(value).is_some() {
                 return None;
             }
         }
@@ -89,11 +89,11 @@ impl<'a, 'c> Fields<'a, 'c> {
         let ValueRef::List(roles) = self.field("Roles")? else {
             return None;
         };
-        let mut roles = roles.iter().ok()?;
-        let ValueRef::Map(root) = roles.next()?.ok()? else {
+        let mut roles_iter = roles.iter().ok()?;
+        let ValueRef::Map(root) = roles_iter.next()?.ok()? else {
             return None;
         };
-        roles.next().is_none().then_some(Self { root, ..self })
+        roles_iter.next().is_none().then_some(Self { root, ..self })
     }
 }
 

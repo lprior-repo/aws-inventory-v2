@@ -264,17 +264,17 @@ impl Gate {
         let now = Instant::now();
         let waiting = {
             let mut state = lock(&inner.state);
-            let family = state.family_id(family);
-            let region = state.region_id(region);
+            let inner_family = state.family_id(family);
+            let inner_region = state.region_id(region);
             if immediate_admission(&state, now) {
                 state.depart(now);
                 state.control.released();
-                state.note_direct_regional_probe(family, region, lane);
-                let probe = state.released(family, None);
+                state.note_direct_regional_probe(inner_family, inner_region, lane);
+                let probe = state.released(inner_family, None);
                 return Ticket {
                     inner: Some(inner),
-                    family,
-                    region,
+                    family: inner_family,
+                    region: inner_region,
                     lane,
                     probe,
                 };
@@ -284,20 +284,20 @@ impl Gate {
             }
             state.control.limited();
             let (sender, receiver) = oneshot::channel();
-            state.enqueue(family, region, lane, sender);
+            state.enqueue(inner_family, inner_region, lane, sender);
             if !state.driving {
                 state.driving = true;
                 state.control.resume(now);
                 drop(runtime.spawn(drive(Arc::clone(inner))));
             }
-            (family, region, receiver)
+            (inner_family, inner_region, receiver)
         };
-        let (family, region, receiver) = waiting;
+        let (next_family, next_region_2, receiver) = waiting;
         match receiver.await {
             Ok(probe) => Ticket {
                 inner: Some(inner),
-                family,
-                region,
+                family: next_family,
+                region: next_region_2,
                 lane,
                 probe,
             },
@@ -486,7 +486,8 @@ impl State {
     }
 
     fn refresh_probe(&mut self, id: Option<u32>, sequence: u64) -> bool {
-        let Some(family) = id.and_then(|id| self.families.get_mut(usize::try_from(id).ok()?))
+        let Some(family) =
+            id.and_then(|converted_id| self.families.get_mut(usize::try_from(converted_id).ok()?))
         else {
             return false;
         };
@@ -728,9 +729,9 @@ async fn drive(inner: Arc<Inner>) {
         let wake = {
             let mut state = lock(&inner.state);
             let now = Instant::now();
-            if let Some(sample) = sample {
+            if let Some(present_sample) = sample {
                 let waiting = state.queue.len();
-                state.control.adjust(now, sample, waiting);
+                state.control.adjust(now, present_sample, waiting);
             }
             state.release_due(now);
             if state.queue.is_empty() {

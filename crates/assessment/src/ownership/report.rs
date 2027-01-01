@@ -109,8 +109,8 @@ impl OwnershipReport {
                 .entry(asset.service.clone())
                 .or_default()
                 .add(class);
-            if let Some(team) = team {
-                teams.entry(team).or_default().add(class);
+            if let Some(present_team) = team {
+                teams.entry(present_team).or_default().add(class);
             }
         }
         Self {
@@ -178,13 +178,13 @@ fn render_counts(output: &mut String, group: &str, name: &str, counts: &Counts) 
 }
 
 fn render_rate(rate: Option<Rate>) -> String {
-    let Some(rate) = rate else {
+    let Some(present_rate) = rate else {
         return "N/A".to_owned();
     };
-    let Ok(numerator) = u128::try_from(rate.numerator) else {
+    let Ok(numerator) = u128::try_from(present_rate.numerator) else {
         return "N/A".to_owned();
     };
-    let Ok(denominator) = u128::try_from(rate.denominator) else {
+    let Ok(denominator) = u128::try_from(present_rate.denominator) else {
         return "N/A".to_owned();
     };
     let Some(hundredths) = numerator
@@ -195,8 +195,8 @@ fn render_rate(rate: Option<Rate>) -> String {
     };
     format!(
         "{}/{}({}.{:02}%)",
-        rate.numerator,
-        rate.denominator,
+        present_rate.numerator,
+        present_rate.denominator,
         hundredths / 100,
         hundredths % 100
     )

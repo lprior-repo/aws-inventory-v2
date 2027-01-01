@@ -41,12 +41,12 @@ pub(super) async fn queue(
     let started = tracing::enabled!(target: "inventory_sched", tracing::Level::TRACE)
         .then(std::time::Instant::now);
     let result = schedule.queue(executor).await;
-    if let Some(started) = started {
+    if let Some(present_started) = started {
         record(wait(
             "schedule_queue",
             plan,
             region,
-            started.elapsed(),
+            present_started.elapsed(),
             result.is_ok(),
         ));
     }
@@ -68,12 +68,12 @@ pub(super) async fn admit<'gate>(
             lane,
         )
         .await;
-    if let Some(started) = started {
+    if let Some(present_started) = started {
         record(wait(
             "page_admission",
             plan,
             region,
-            started.elapsed(),
+            present_started.elapsed(),
             true,
         ));
     }

@@ -790,20 +790,20 @@ mod tests {
             assess_hygiene(e),
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
-        let e = LambdaEvidence {
+        let next_e = LambdaEvidence {
             alias_references: Some(-1),
             ..unreferenced_version()
         };
         assert_eq!(
-            assess_version(e),
+            assess_version(next_e),
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
-        let e = LambdaEvidence {
+        let next_e = LambdaEvidence {
             version_size_kib: Some(-1),
             ..unreferenced_version()
         };
         assert_eq!(
-            assess_version(e),
+            assess_version(next_e),
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
     }

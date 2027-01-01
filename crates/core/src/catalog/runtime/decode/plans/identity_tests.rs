@@ -7,11 +7,11 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 fn part(
     fields: impl IntoIterator<Item = (u32, Value)>,
 ) -> Result<Record, crate::record::RecordError> {
-    let fields = fields
+    let inner_fields = fields
         .into_iter()
         .map(|(id, value)| Ok((Key::Field(FieldId::new(id)?), value)))
         .collect::<Result<BTreeMap<_, _>, crate::record::RecordError>>()?;
-    Record::encode(&Value::Map(fields))
+    Record::encode(&Value::Map(inner_fields))
 }
 
 #[test]

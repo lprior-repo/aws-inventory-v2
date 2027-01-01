@@ -315,8 +315,8 @@ fn empty_owner_is_retained_only_with_positive_owner_evidence()
     assert_eq!(view.owner_groups()[0].evidence(), &[&positive_evidence[0]]);
 
     let without_evidence: [OwnershipEvidence<'_>; 0] = [];
-    let view = OwnershipView::from_snapshot(&input, &without_evidence)?;
-    assert!(view.owner_groups().is_empty());
-    assert!(view.unresolved().resources().is_empty());
+    let resolved_view = OwnershipView::from_snapshot(&input, &without_evidence)?;
+    assert!(resolved_view.owner_groups().is_empty());
+    assert!(resolved_view.unresolved().resources().is_empty());
     Ok(())
 }

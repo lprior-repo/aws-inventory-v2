@@ -89,7 +89,7 @@ fn given_list_pointer_when_resolved_then_wildcard_is_dropped_not_the_member() ->
     let items = endpoints(&identity)?;
     let endpoint = items
         .get("AWS::EC2::Subnet")
-        .and_then(|items| items.first())
+        .and_then(|item_items| item_items.first())
         .ok_or("missing subnet")?;
     let path = pointer::resolve(
         endpoint.service,
@@ -208,7 +208,9 @@ fn given_no_callable_target_when_remapped_then_target_is_reported() -> TestResul
     let identity = Identity::Key(vec![MemberPath::new("VpcId")?]);
     let mut items = endpoints(&identity)?;
     assert_eq!(
-        items.remove("AWS::EC2::VPC").map(|items| items.len()),
+        items
+            .remove("AWS::EC2::VPC")
+            .map(|item_items| item_items.len()),
         Some(1)
     );
     let output = remap::build(&catalogs("/VpcId")?, &kinds()?, &items)?;

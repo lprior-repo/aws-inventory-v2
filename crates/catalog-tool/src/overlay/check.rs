@@ -278,8 +278,11 @@ fn classifier(
     model
         .operations(service)
         .map(|facts| {
-            let facts = facts?;
-            Ok((facts.name.to_owned(), classes::classify(&facts, deny)))
+            let resolved_facts = facts?;
+            Ok((
+                resolved_facts.name.to_owned(),
+                classes::classify(&resolved_facts, deny),
+            ))
         })
         .collect()
 }

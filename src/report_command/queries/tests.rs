@@ -224,14 +224,14 @@ mod answers {
             account: None,
             ..in_a
         };
-        let entries = answer_all(
+        let next_entries = answer_all(
             &everywhere,
             &targets(&["Q11"])?,
             QueryBudget::default(),
             &cancel,
         )
         .await??;
-        assert_eq!(reasons(&entries), [Some("coverage_incomplete")]);
+        assert_eq!(reasons(&next_entries), [Some("coverage_incomplete")]);
         Ok(())
     }
 

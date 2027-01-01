@@ -154,8 +154,8 @@ async fn check_path_and_blast(graph: &GraphConnection) -> TestResult {
     if !matches!(same, cmdb_view::PathResult::SameNode) {
         return Err(format!("expected SameNode, got {same:?}").into());
     }
-    let [_, _, _, d] = nodes();
-    let blast = graph.blast_radius(&d, bounds).await?;
+    let [_, _, _, next_d] = nodes();
+    let blast = graph.blast_radius(&next_d, bounds).await?;
     if blast.truncated
         || blast.edges.len() != 4
         || !expected().iter().all(|edge| blast.edges.contains(edge))
@@ -232,8 +232,8 @@ pub(super) fn finish_test(
         (Ok(()), Ok(_)) => Ok(()),
         (Err(error), Ok(_)) => Err(error),
         (Ok(()), Err(error)) => Err(error.into()),
-        (Err(error), Err(cleanup)) => {
-            Err(format!("{error}; graph cleanup failed: {cleanup}").into())
+        (Err(error), Err(failed_cleanup)) => {
+            Err(format!("{error}; graph cleanup failed: {failed_cleanup}").into())
         }
     }
 }

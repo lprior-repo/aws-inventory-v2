@@ -371,12 +371,12 @@ fn amount_matches_micros(text: &str, expected: i128) -> bool {
     let fraction = match parts.next() {
         Some(value) if value.len() <= 6 && value.bytes().all(|byte| byte.is_ascii_digit()) => {
             let mut padded = match value.parse::<i128>() {
-                Ok(value) => value,
+                Ok(resolved_value) => resolved_value,
                 Err(_) => return false,
             };
             for _ in value.len()..6 {
                 padded = match padded.checked_mul(10) {
-                    Some(value) => value,
+                    Some(present_value) => present_value,
                     None => return false,
                 };
             }
@@ -787,9 +787,9 @@ fn observed_price_instant(observed_at_ms: u64) -> Option<(PriceDate, PriceInstan
     let hour = millis_within_day / 3_600_000;
     let minute = (millis_within_day % 3_600_000) / 60_000;
     let second = (millis_within_day % 60_000) / 1_000;
-    let year = date.year();
-    let month = date.month();
-    let day = date.day();
+    let next_year = date.year();
+    let next_month = date.month();
+    let next_day = date.day();
     let mut timestamp = [b'0'; 20];
     *timestamp.get_mut(4)? = b'-';
     *timestamp.get_mut(7)? = b'-';
@@ -797,19 +797,24 @@ fn observed_price_instant(observed_at_ms: u64) -> Option<(PriceDate, PriceInstan
     *timestamp.get_mut(13)? = b':';
     *timestamp.get_mut(16)? = b':';
     *timestamp.get_mut(19)? = b'Z';
-    for (index, digit) in [year / 1_000, (year / 100) % 10, (year / 10) % 10, year % 10]
-        .into_iter()
-        .enumerate()
+    for (index, digit) in [
+        next_year / 1_000,
+        (next_year / 100) % 10,
+        (next_year / 10) % 10,
+        next_year % 10,
+    ]
+    .into_iter()
+    .enumerate()
     {
         *timestamp.get_mut(index)? = b'0'.checked_add(u8::try_from(digit).ok()?)?;
     }
-    write_two_digits(&mut timestamp, 5, u64::from(month))?;
-    write_two_digits(&mut timestamp, 8, u64::from(day))?;
+    write_two_digits(&mut timestamp, 5, u64::from(next_month))?;
+    write_two_digits(&mut timestamp, 8, u64::from(next_day))?;
     write_two_digits(&mut timestamp, 11, hour)?;
     write_two_digits(&mut timestamp, 14, minute)?;
     write_two_digits(&mut timestamp, 17, second)?;
-    let timestamp = std::str::from_utf8(&timestamp).ok()?;
-    let at = PriceInstant::parse(timestamp).ok()?;
+    let resolved_timestamp = std::str::from_utf8(&timestamp).ok()?;
+    let at = PriceInstant::parse(resolved_timestamp).ok()?;
     Some((date, at))
 }
 
@@ -1201,14 +1206,14 @@ pub(super) fn stream_monthly_cost(
     if records < 0 {
         return Err(NotAssessedReason::InvalidQuantity);
     }
-    let rate = match rate {
+    let inner_rate = match rate {
         None => return Err(NotAssessedReason::MissingRate),
-        Some(rate) if rate < 0 => return Err(NotAssessedReason::InvalidRate),
-        Some(rate) => rate,
+        Some(present_rate) if present_rate < 0 => return Err(NotAssessedReason::InvalidRate),
+        Some(present_rate) => present_rate,
     };
     let thousands = flux_core::monthly_record_units(records);
     thousands
-        .checked_mul(rate)
+        .checked_mul(inner_rate)
         .ok_or(NotAssessedReason::ArithmeticOverflow)
 }
 

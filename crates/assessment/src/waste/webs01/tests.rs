@@ -682,9 +682,9 @@ proptest! {
         retention_locked in any::<bool>(),
     ) {
         let evidence = available(VolumeType::Io2, gib, Some(iops), days);
-        let evidence = VolumeEvidence { retention_locked, ..evidence };
+        let inner_evidence = VolumeEvidence { retention_locked, ..evidence };
         let result = assess_ebs(
-            &[("vol-property", evidence)],
+            &[("vol-property", inner_evidence)],
             rates(Some(storage_rate), Some(iops_rate)),
         ).map_err(|error| TestCaseError::fail(format!("bounded row rejected: {error:?}")))?;
         prop_assert_eq!(result.len(), 2);

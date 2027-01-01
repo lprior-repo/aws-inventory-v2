@@ -43,33 +43,36 @@ async fn given_paged_role_tags_when_process_reopens_then_pending_pairs_finish_as
         vec![("known".into(), "old".into())]
     );
     store.close().await;
-    let store = crate::test_store::open(&database).await?;
-    assert_eq!(store.discover_active_sweep().await?.as_ref(), Some(&sweep));
-    let lease = claim(&store, &sweep, 4).await?;
-    let cursor = decode_cursor(lease.token())?;
+    let resolved_store = crate::test_store::open(&database).await?;
+    assert_eq!(
+        resolved_store.discover_active_sweep().await?.as_ref(),
+        Some(&sweep)
+    );
+    let resolved_lease = claim(&resolved_store, &sweep, 4).await?;
+    let cursor = decode_cursor(resolved_lease.token())?;
     assert_eq!(cursor.pages, 1);
-    let parts = consume(
+    let next_parts = consume(
         &catalog,
-        &lease,
+        &resolved_lease,
         xml(&catalog, plan, Some(&[("omega", "")]), None).await?,
         10,
     )?;
-    assert_eq!(pair(&parts.tags)?.coverage(), TagCoverage::Complete);
-    assert_eq!(pair(&parts.tags)?.tags().len(), 2);
-    commit(&store, lease, parts, 5).await?;
+    assert_eq!(pair(&next_parts.tags)?.coverage(), TagCoverage::Complete);
+    assert_eq!(pair(&next_parts.tags)?.tags().len(), 2);
+    commit(&resolved_store, resolved_lease, next_parts, 5).await?;
     assert_eq!(
-        tags(&store, &owner).await?,
+        tags(&resolved_store, &owner).await?,
         vec![("alpha".into(), "one".into()), ("omega".into(), "".into())]
     );
-    assert!(store.claim(&sweep, 6, 1000).await?.is_none());
+    assert!(resolved_store.claim(&sweep, 6, 1000).await?.is_none());
     assert_eq!(
-        crate::test_store::projection_resources(&store, None, 100)
+        crate::test_store::projection_resources(&resolved_store, None, 100)
             .await?
             .len(),
         1,
         "tag endpoint must not invent a TagResource"
     );
-    store.close().await;
+    resolved_store.close().await;
     database.finish().await?;
     Ok(())
 }
@@ -123,10 +126,10 @@ async fn given_partial_tag_pages_when_denied_repeated_or_capped_then_known_pairs
             10,
         )?;
         commit(&store, lease, parts, 3).await?;
-        let lease = claim(&store, &sweep, 4).await?;
+        let resolved_lease = claim(&store, &sweep, 4).await?;
         if failure == "denied" {
             store
-                .finish_scope(lease, ScopeOutcome::Inaccessible, 5, None)
+                .finish_scope(resolved_lease, ScopeOutcome::Inaccessible, 5, None)
                 .await?;
         } else {
             let cap = if failure == "page-cap" { 2 } else { 10 };
@@ -135,23 +138,23 @@ async fn given_partial_tag_pages_when_denied_repeated_or_capped_then_known_pairs
             } else {
                 "same"
             };
-            let parts = consume(
+            let next_parts = consume(
                 &catalog,
-                &lease,
+                &resolved_lease,
                 xml(&catalog, plan, Some(&[("new", "pair")]), Some(token)).await?,
                 cap,
             )?;
-            assert!(parts.next.is_some());
-            assert_eq!(pair(&parts.tags)?.coverage(), TagCoverage::Partial);
+            assert!(next_parts.next.is_some());
+            assert_eq!(pair(&next_parts.tags)?.coverage(), TagCoverage::Partial);
             if failure == "page-cap" {
-                commit(&store, lease, parts, 5).await?;
-                let lease = claim(&store, &sweep, 6).await?;
-                assert!(decode_cursor(lease.token())?.partial);
+                commit(&store, resolved_lease, next_parts, 5).await?;
+                let resolved_lease_2 = claim(&store, &sweep, 6).await?;
+                assert!(decode_cursor(resolved_lease_2.token())?.partial);
                 store
-                    .finish_scope(lease, ScopeOutcome::Partial, 7, None)
+                    .finish_scope(resolved_lease_2, ScopeOutcome::Partial, 7, None)
                     .await?;
             } else {
-                let result = commit(&store, lease, parts, 5).await?;
+                let result = commit(&store, resolved_lease, next_parts, 5).await?;
                 assert!(result.repeated_token);
             }
         }

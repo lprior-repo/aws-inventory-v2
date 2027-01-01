@@ -108,7 +108,7 @@ pub(super) fn optional_target(
     reference(
         target
             .as_ref()
-            .map_or("smithy.api#Unit", |target| target.target.as_str()),
+            .map_or("smithy.api#Unit", |item_target| item_target.target.as_str()),
         indexes,
     )
 }
@@ -159,7 +159,7 @@ fn prelude_reference(name: &str, id: &str) -> Result<Value, CompileError> {
         .ok_or_else(|| CompileError::Target(id.into()))?;
     let raw = i64::try_from(code)
         .ok()
-        .and_then(|code| code.checked_add(1))
+        .and_then(|item_code| item_code.checked_add(1))
         .and_then(i64::checked_neg)
         .ok_or_else(|| CompileError::Target(id.into()))?;
     Ok(Value::Int(raw))

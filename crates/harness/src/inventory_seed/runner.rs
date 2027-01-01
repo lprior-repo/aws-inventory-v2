@@ -172,9 +172,9 @@ async fn execute_scenario(
     );
     let steps = models.steps.iter().map(Ok::<_, SeedError>);
     futures_util::stream::iter(steps)
-        .try_fold(state, |mut state, step| async {
-            execute_step(&mut state, step, &context).await?;
-            Ok(state)
+        .try_fold(state, |mut item_state, step| async {
+            execute_step(&mut item_state, step, &context).await?;
+            Ok(item_state)
         })
         .await
 }
@@ -351,7 +351,7 @@ fn record_output(state: &mut SeedState, output: SeedOutput) -> Result<(), SeedEr
 }
 
 fn validate_exact_identity(expected: Option<&str>, identity: &ResourceId) -> Result<(), SeedError> {
-    if expected.is_some_and(|expected| expected != identity.as_str()) {
+    if expected.is_some_and(|item_expected| item_expected != identity.as_str()) {
         return Err(SeedError::Invalid(
             "seed operation returned an unexpected exact identity",
         ));

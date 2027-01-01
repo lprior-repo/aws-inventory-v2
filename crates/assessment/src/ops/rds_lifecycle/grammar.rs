@@ -433,21 +433,24 @@ fn validate_aurora_mysql(bytes: &[u8]) -> bool {
     if !canonical_number_bytes(major) {
         return false;
     }
-    let (minor, rest) = next_part(rest);
-    let (third, rest) = next_part(rest);
+    let (minor, inner_rest) = next_part(rest);
+    let (third, inner_rest_2) = next_part(inner_rest);
     match (minor, third) {
         (None, _) => true,
-        (Some(minor), None) => aurora_mysql_minor(minor),
-        (Some(minor), Some(third)) if same_bytes(third, b"mysql_aurora") => {
-            canonical_number_bytes(minor) && validate_aurora_mysql_suffix(major, minor, rest)
+        (Some(present_minor), None) => aurora_mysql_minor(present_minor),
+        (Some(present_minor), Some(matched_third))
+            if same_bytes(matched_third, b"mysql_aurora") =>
+        {
+            canonical_number_bytes(present_minor)
+                && validate_aurora_mysql_suffix(major, present_minor, inner_rest_2)
         }
-        (Some(minor), Some(third)) => {
-            canonical_number_bytes(third)
-                && match rest {
-                    None => aurora_mysql_minor(minor),
+        (Some(present_minor), Some(present_third)) => {
+            canonical_number_bytes(present_third)
+                && match inner_rest_2 {
+                    None => aurora_mysql_minor(present_minor),
                     Some(revision) => {
                         same_bytes(major, b"8")
-                            && same_bytes(minor, b"4")
+                            && same_bytes(present_minor, b"4")
                             && revision.first() != Some(&b'0')
                             && canonical_number_bytes(revision)
                     }
@@ -470,25 +473,28 @@ fn validate_aurora_mysql_suffix(major: &[u8], minor: &[u8], input: Option<&[u8]>
         return true;
     }
     let (inner_major, rest) = next_part(input);
-    let (inner_minor, rest) = next_part(rest);
-    let (patch, rest) = next_part(rest);
-    let (Some(inner_major), Some(inner_minor), Some(patch)) = (inner_major, inner_minor, patch)
+    let (inner_minor, inner_rest) = next_part(rest);
+    let (patch, inner_rest_2) = next_part(inner_rest);
+    let (Some(present_inner_major), Some(present_inner_minor), Some(present_patch)) =
+        (inner_major, inner_minor, patch)
     else {
         return false;
     };
-    if !canonical_number_bytes(inner_major)
-        || !canonical_number_bytes(patch)
-        || rest.is_some()
-        || !aurora_mysql_minor(inner_minor)
+    if !canonical_number_bytes(present_inner_major)
+        || !canonical_number_bytes(present_patch)
+        || inner_rest_2.is_some()
+        || !aurora_mysql_minor(present_inner_minor)
     {
         return false;
     }
-    (same_bytes(major, b"5") && same_bytes(minor, b"7") && same_bytes(inner_major, b"2"))
-        || (same_bytes(major, b"8") && same_bytes(minor, b"0") && same_bytes(inner_major, b"3"))
+    (same_bytes(major, b"5") && same_bytes(minor, b"7") && same_bytes(present_inner_major, b"2"))
+        || (same_bytes(major, b"8")
+            && same_bytes(minor, b"0")
+            && same_bytes(present_inner_major, b"3"))
         || (same_bytes(major, b"8")
             && same_bytes(minor, b"4")
-            && same_bytes(inner_major, b"8")
-            && same_bytes(inner_minor, b"4"))
+            && same_bytes(present_inner_major, b"8")
+            && same_bytes(present_inner_minor, b"4"))
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -509,14 +515,15 @@ fn validate_cev(bytes: &[u8]) -> bool {
 ))]
 fn has_oracle_release_tail(name: &[u8]) -> bool {
     let (minor, rest) = split(name, b'.');
-    let (patch, rest) = next_part(rest);
-    let (build, rest) = next_part(rest);
-    let (Some(patch), Some(build), Some(tail)) = (patch, build, rest) else {
+    let (patch, inner_rest) = next_part(rest);
+    let (build, inner_rest_2) = next_part(inner_rest);
+    let (Some(present_patch), Some(present_build), Some(tail)) = (patch, build, inner_rest_2)
+    else {
         return false;
     };
     numeric_part_bytes_valid(minor)
-        && numeric_part_bytes_valid(patch)
-        && numeric_part_bytes_valid(build)
+        && numeric_part_bytes_valid(present_patch)
+        && numeric_part_bytes_valid(present_build)
         && contains_oracle_release_tag(tail)
 }
 
@@ -628,16 +635,16 @@ fn validate_oracle(bytes: &[u8]) -> bool {
     if !canonical_number_bytes(major) {
         return false;
     }
-    let (minor, rest) = next_part(rest);
-    let (patch, rest) = next_part(rest);
-    let (build, rest) = next_part(rest);
+    let (minor, inner_rest) = next_part(rest);
+    let (patch, inner_rest_2) = next_part(inner_rest);
+    let (build, inner_rest) = next_part(inner_rest_2);
     match (minor, patch, build) {
         (None, _, _) => true,
         (Some(a), Some(b), Some(c)) => {
             canonical_number_bytes(a)
                 && canonical_number_bytes(b)
                 && canonical_number_bytes(c)
-                && validate_oracle_tail(rest)
+                && validate_oracle_tail(inner_rest)
         }
         _ => false,
     }
@@ -649,13 +656,14 @@ fn validate_oracle(bytes: &[u8]) -> bool {
 ))]
 fn validate_oracle_tail(input: Option<&[u8]>) -> bool {
     let (ru, rest) = next_part(input);
-    let (release, rest) = next_part(rest);
-    let (revision, rest) = next_part(rest);
+    let (release, inner_rest) = next_part(rest);
+    let (revision, inner_rest_2) = next_part(inner_rest);
     match (ru, release, revision) {
         (None, _, _) => true,
         (Some(tag), None, _) => tagged(tag, b"v", false),
-        (Some(ru), Some(release), Some(revision)) => {
-            rest.is_none() && validate_oracle_update(ru, release, revision)
+        (Some(present_ru), Some(present_release), Some(present_revision)) => {
+            inner_rest_2.is_none()
+                && validate_oracle_update(present_ru, present_release, present_revision)
         }
         _ => false,
     }
@@ -666,12 +674,12 @@ fn validate_oracle_tail(input: Option<&[u8]>) -> bool {
     valid == spec::oracle_update(ru@, release@, revision@),
 ))]
 fn validate_oracle_update(ru: &[u8], release: &[u8], revision: &[u8]) -> bool {
-    let Some(ru) = release_month(ru, b"ru-") else {
+    let Some(present_ru) = release_month(ru, b"ru-") else {
         return false;
     };
     tagged(revision, b"r", true)
         && match release_month(release, b"mrp-") {
-            Some(mrp) => mrp >= ru,
+            Some(mrp) => mrp >= present_ru,
             None => release_month(release, b"rur-").is_some() || tagged(release, b"spb-", true),
         }
 }
@@ -690,8 +698,8 @@ fn release_month(bytes: &[u8], tag: &[u8]) -> Option<u32> {
     if year == 0 || !calendar_month_bytes_valid(month) {
         return None;
     }
-    let month = decimal_pair(*month.first()?, *month.get(1)?)?;
-    year.checked_mul(12)?.checked_add(month)
+    let resolved_month = decimal_pair(*month.first()?, *month.get(1)?)?;
+    year.checked_mul(12)?.checked_add(resolved_month)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -723,19 +731,21 @@ fn sqlserver_suffix_policy(engine: &str) -> Option<SqlServerSuffixPolicy> {
 #[cfg_attr(inventory_verus, verus_spec(valid => ensures valid == spec::sqlserver(bytes@, policy),))]
 fn validate_sqlserver(bytes: &[u8], policy: SqlServerSuffixPolicy) -> bool {
     let (major, rest) = split(bytes, b'.');
-    let (minor, rest) = next_part(rest);
-    let (build, rest) = next_part(rest);
-    let (revision, rest) = next_part(rest);
+    let (minor, inner_rest) = next_part(rest);
+    let (build, inner_rest_2) = next_part(inner_rest);
+    let (revision, inner_rest) = next_part(inner_rest_2);
     match (minor, build, revision) {
-        (Some(minor), None, None) => {
-            canonical_number_bytes(major) && numeric_part_bytes_valid(minor) && minor.len() == 2
+        (Some(present_minor), None, None) => {
+            canonical_number_bytes(major)
+                && numeric_part_bytes_valid(present_minor)
+                && present_minor.len() == 2
         }
-        (Some(minor), Some(build), Some(revision)) => {
+        (Some(present_minor), Some(present_build), Some(present_revision)) => {
             numeric_part_bytes_valid(major)
-                && numeric_part_bytes_valid(minor)
-                && numeric_part_bytes_valid(build)
-                && numeric_part_bytes_valid(revision)
-                && validate_sqlserver_suffix(rest, policy, bytes.len())
+                && numeric_part_bytes_valid(present_minor)
+                && numeric_part_bytes_valid(present_build)
+                && numeric_part_bytes_valid(present_revision)
+                && validate_sqlserver_suffix(inner_rest, policy, bytes.len())
         }
         _ => false,
     }
@@ -784,24 +794,26 @@ fn optional_v_tag(tag: Option<&[u8]>) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(valid => ensures valid == spec::db2(bytes@),))]
 fn validate_db2(bytes: &[u8]) -> bool {
     let (major, rest) = split(bytes, b'.');
-    let (minor, rest) = next_part(rest);
-    let (fix, rest) = next_part(rest);
-    let (build, rest) = next_part(rest);
-    let (bundle, rest) = next_part(rest);
-    let (release, rest) = next_part(rest);
+    let (minor, inner_rest) = next_part(rest);
+    let (fix, inner_rest_2) = next_part(inner_rest);
+    let (build, inner_rest) = next_part(inner_rest_2);
+    let (bundle, inner_rest_2) = next_part(inner_rest);
+    let (release, inner_rest) = next_part(inner_rest_2);
     match (minor, fix, build) {
-        (Some(minor), None, None) => canonical_number_bytes(major) && canonical_number_bytes(minor),
-        (Some(minor), Some(fix), Some(build)) => {
+        (Some(present_minor), None, None) => {
+            canonical_number_bytes(major) && canonical_number_bytes(present_minor)
+        }
+        (Some(present_minor), Some(present_fix), Some(present_build)) => {
             numeric_part_bytes_valid(major)
-                && numeric_part_bytes_valid(minor)
-                && numeric_part_bytes_valid(fix)
-                && numeric_part_bytes_valid(build)
+                && numeric_part_bytes_valid(present_minor)
+                && numeric_part_bytes_valid(present_fix)
+                && numeric_part_bytes_valid(present_build)
                 && match (bundle, release) {
                     (None, None) => true,
-                    (Some(bundle), Some(release)) => {
-                        rest.is_none()
-                            && tagged(bundle, b"sb", false)
-                            && tagged(release, b"r", false)
+                    (Some(present_bundle), Some(present_release)) => {
+                        inner_rest.is_none()
+                            && tagged(present_bundle, b"sb", false)
+                            && tagged(present_release, b"r", false)
                     }
                     _ => false,
                 }
@@ -887,9 +899,9 @@ fn decimal_pair(tens: u8, ones: u8) -> Option<u32> {
     if tens > b'9' || ones > b'9' {
         return None;
     }
-    let tens = u32::from(tens.checked_sub(b'0')?);
-    let ones = u32::from(ones.checked_sub(b'0')?);
-    tens.checked_mul(10)?.checked_add(ones)
+    let converted_tens = u32::from(tens.checked_sub(b'0')?);
+    let converted_ones = u32::from(ones.checked_sub(b'0')?);
+    converted_tens.checked_mul(10)?.checked_add(converted_ones)
 }
 
 #[cfg(test)]
@@ -1044,8 +1056,12 @@ mod tests {
         let version = "17.00.4075.5.cev-dev-se-ss2025-cu8";
         assert_calendar_entry("sqlserver-dev-se", version)?;
         for engine in ["sqlserver-ee", "sqlserver-se"] {
-            for version in [version, "16.00.4215.2.my_cev1"] {
-                assert_version_error(engine, version, LifecycleInputError::InvalidEngineVersion);
+            for current_version in [version, "16.00.4215.2.my_cev1"] {
+                assert_version_error(
+                    engine,
+                    current_version,
+                    LifecycleInputError::InvalidEngineVersion,
+                );
             }
         }
         assert_version_error(
@@ -1355,11 +1371,11 @@ mod tests {
         ] {
             let decision =
                 super::classify_milestone("postgres", version, Some(kind), Ok::<_, ()>(date));
-            assert!(matches!(&decision, Ok(decision)
-                if decision.key.engine() == "postgres"
-                    && decision.key.version() == version
-                    && decision.kind == kind
-                    && decision.date == date));
+            assert!(matches!(&decision, Ok(resolved_decision)
+                if resolved_decision.key.engine() == "postgres"
+                    && resolved_decision.key.version() == version
+                    && resolved_decision.kind == kind
+                    && resolved_decision.date == date));
         }
         for version in [
             "19.0.0.0.ru-2024-04.rur-2024-04.r2",
@@ -1371,11 +1387,11 @@ mod tests {
         ] {
             let decision =
                 super::classify_milestone("oracle-ee", version, Some(kind), Ok::<_, ()>(date));
-            assert!(matches!(&decision, Ok(decision)
-                if decision.key.engine() == "oracle-ee"
-                    && decision.key.version() == version
-                    && decision.kind == kind
-                    && decision.date == date));
+            assert!(matches!(&decision, Ok(resolved_decision)
+                if resolved_decision.key.engine() == "oracle-ee"
+                    && resolved_decision.key.version() == version
+                    && resolved_decision.kind == kind
+                    && resolved_decision.date == date));
         }
     }
 

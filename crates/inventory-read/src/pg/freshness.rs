@@ -286,7 +286,7 @@ impl Snapshot {
         before_ms: Option<i64>,
     ) -> Result<ScopeFreshnessReport, StoreError> {
         validate_page_limit(limit)?;
-        let limit = i64::try_from(limit).map_err(|_| StoreError::PageLimit)?;
+        let converted_limit = i64::try_from(limit).map_err(|_| StoreError::PageLimit)?;
         let (outcomes, issue) = match query.outcomes {
             ScopeOutcomeSelection::All => (None, None),
             ScopeOutcomeSelection::FailedOrPartial => (
@@ -306,11 +306,11 @@ impl Snapshot {
             ScopeOutcomeSelection::Only(outcome) => (Some(vec![outcome.as_str()]), None),
         };
         let search = query.search.trim();
-        let search = (!search.is_empty()).then(|| search.to_lowercase());
+        let inner_search = (!search.is_empty()).then(|| search.to_lowercase());
         let rows = sqlx::query(FRESHNESS)
-            .bind(limit)
+            .bind(converted_limit)
             .bind(outcomes)
-            .bind(search)
+            .bind(inner_search)
             .bind(before_ms)
             .bind(issue)
             .fetch_all(&mut *self.tx)

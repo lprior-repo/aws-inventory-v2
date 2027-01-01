@@ -22,7 +22,10 @@ fn plans<'a>(
 }
 fn source(binding: &Binding) -> &Binding {
     match binding {
-        Binding::Transformed { binding, .. } => binding,
+        Binding::Transformed {
+            binding: matched_binding,
+            ..
+        } => matched_binding,
         _ => binding,
     }
 }
@@ -38,25 +41,26 @@ pub(super) fn references(
             for binding in stage_bindings(plan, branch) {
                 if let Binding::FromBranch {
                     operation: producer,
-                    branch,
+                    branch: next_branch,
                     ..
                 }
                 | Binding::ContextFromBranch {
                     operation: producer,
-                    branch,
+                    branch: next_branch,
                     ..
                 } = source(binding)
-                    && !plans.get(producer.as_str()).is_some_and(|plan| {
-                        plan.branches
+                    && !plans.get(producer.as_str()).is_some_and(|item_plan| {
+                        item_plan
+                            .branches
                             .iter()
-                            .any(|stage| stage.discriminator == *branch)
+                            .any(|stage| stage.discriminator == *next_branch)
                     })
                 {
                     errors.push(super::violation(
                         overlay.service(),
                         operation,
                         "bind.from_branch",
-                        branch,
+                        next_branch,
                         ViolationRule::InvalidValue,
                     ));
                 }
@@ -72,30 +76,44 @@ pub(super) fn cycles(overlay: &ServiceOverlay, callable: &[CallableOperation]) -
         for branch in branches(plan) {
             let node = (
                 *operation,
-                branch.map(|branch| branch.discriminator.as_str()),
+                branch.map(|item_branch| item_branch.discriminator.as_str()),
             );
             let mut parents = Vec::new();
             for binding in stage_bindings(plan, branch) {
                 match source(binding) {
                     Binding::FromBranch {
-                        operation, branch, ..
+                        operation: next_operation,
+                        branch: next_branch,
+                        ..
                     }
                     | Binding::ContextFromBranch {
-                        operation, branch, ..
+                        operation: next_operation,
+                        branch: next_branch,
+                        ..
                     } => {
-                        parents.push((operation.as_str(), Some(branch.as_str())));
+                        parents.push((next_operation.as_str(), Some(next_branch.as_str())));
                     }
                     Binding::FromAny(alternatives) => {
                         for alternative in alternatives {
                             add(&plans, alternative.operation.as_str(), &mut parents);
                         }
                     }
-                    Binding::From { operation, .. }
-                    | Binding::FromArn { operation, .. }
-                    | Binding::FromUrl { operation, .. }
-                    | Binding::Context { operation, .. } => {
-                        add(&plans, operation.as_str(), &mut parents)
+                    Binding::From {
+                        operation: next_operation,
+                        ..
                     }
+                    | Binding::FromArn {
+                        operation: next_operation,
+                        ..
+                    }
+                    | Binding::FromUrl {
+                        operation: next_operation,
+                        ..
+                    }
+                    | Binding::Context {
+                        operation: next_operation,
+                        ..
+                    } => add(&plans, next_operation.as_str(), &mut parents),
                     _ => {}
                 }
             }

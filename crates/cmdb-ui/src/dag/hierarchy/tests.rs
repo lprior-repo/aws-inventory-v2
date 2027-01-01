@@ -141,11 +141,14 @@ fn hierarchy_is_bitwise_deterministic() -> TestResult {
         .iter()
         .find(|group| group.level == 1 && group.label == 1)
         .ok_or("missing region one")?;
-    let start = usize::try_from(region.first_child)?;
-    let end = start
+    let converted_start = usize::try_from(region.first_child)?;
+    let next_end = converted_start
         .checked_add(usize::try_from(region.child_count)?)
         .ok_or("child overflow")?;
-    let services = first.groups.get(start..end).ok_or("missing services")?;
+    let services = first
+        .groups
+        .get(converted_start..next_end)
+        .ok_or("missing services")?;
     assert_eq!(
         services
             .iter()
@@ -169,21 +172,24 @@ fn hierarchy_rejects_invalid_flat_arrays() -> TestResult {
         layout(input).err().ok_or("expected an error")?,
         LayoutError::LengthMismatch
     );
-    let input = HierarchyInput {
+    let inner_input = HierarchyInput {
         node_region: &[0],
         node_kind: &[1],
         ..input
     };
-    let error = layout(input).err().ok_or("expected an error")?;
+    let error = layout(inner_input).err().ok_or("expected an error")?;
     assert_eq!(error.to_string(), "hierarchy kind index 1 is out of bounds");
     let bad = [Box::from("AWS::::VPC")];
-    let input = HierarchyInput {
+    let inner_input_2 = HierarchyInput {
         kinds: &bad,
         node_kind: &[0],
-        ..input
+        ..inner_input
     };
     assert_eq!(
-        layout(input).err().ok_or("expected an error")?.to_string(),
+        layout(inner_input_2)
+            .err()
+            .ok_or("expected an error")?
+            .to_string(),
         "hierarchy kind 0 has no service component"
     );
     Ok(())
@@ -453,8 +459,8 @@ fn hierarchy_aspect_target_keeps_two_singletons_on_the_first_row() -> TestResult
         .iter()
         .filter(|group| group.level == 3)
         .map(|group| {
-            let [x, y, width, height] = group.rect;
-            (group.label, [x - sx, y - sy, width, height])
+            let [x, y, next_width, next_height] = group.rect;
+            (group.label, [x - sx, y - sy, next_width, next_height])
         })
         .collect::<Vec<_>>();
     assert_eq!([width, height], [144.0, 144.0]);
@@ -576,11 +582,11 @@ fn check_node_ancestors(
                         .kinds
                         .get(usize::try_from(group.label)?)
                         .ok_or("missing service label")?;
-                    let expected = input
+                    let inner_expected = input
                         .kinds
                         .get(usize::try_from(expected)?)
                         .ok_or("missing kind name")?;
-                    assert_eq!(name.split("::").nth(1), expected.split("::").nth(1));
+                    assert_eq!(name.split("::").nth(1), inner_expected.split("::").nth(1));
                 } else {
                     assert_eq!(group.label, expected);
                 }
@@ -624,8 +630,8 @@ fn hierarchy_aspect_target_wraps_the_third_of_five_singletons() -> TestResult {
         .iter()
         .filter(|group| group.level == 3)
         .map(|group| {
-            let [x, y, width, height] = group.rect;
-            (group.label, [x - sx, y - sy, width, height])
+            let [x, y, next_width, next_height] = group.rect;
+            (group.label, [x - sx, y - sy, next_width, next_height])
         })
         .collect::<Vec<_>>();
     assert_eq!([width, height], [144.0, 208.0]);
@@ -733,8 +739,8 @@ fn hierarchy_aspect_target_fits_three_square_kinds_at_one_point_five() -> TestRe
         .iter()
         .filter(|group| group.level == 3)
         .map(|group| {
-            let [x, y, width, height] = group.rect;
-            (group.label, [x - sx, y - sy, width, height])
+            let [x, y, next_width, next_height] = group.rect;
+            (group.label, [x - sx, y - sy, next_width, next_height])
         })
         .collect::<Vec<_>>();
     assert_eq!([width, height], [496.0, 336.0]);
@@ -782,8 +788,8 @@ fn hierarchy_aspect_target_brackets_lower_at_one_point_four_five() -> TestResult
         .iter()
         .filter(|group| group.level == 3)
         .map(|group| {
-            let [x, y, width, height] = group.rect;
-            (group.label, [x - sx, y - sy, width, height])
+            let [x, y, next_width, next_height] = group.rect;
+            (group.label, [x - sx, y - sy, next_width, next_height])
         })
         .collect::<Vec<_>>();
     assert_eq!([width, height], [976.0, 656.0]);
@@ -835,8 +841,8 @@ fn hierarchy_aspect_target_brackets_upper_at_one_point_five_one() -> TestResult 
         .iter()
         .filter(|group| group.level == 3)
         .map(|group| {
-            let [x, y, width, height] = group.rect;
-            (group.label, [x - sx, y - sy, width, height])
+            let [x, y, next_width, next_height] = group.rect;
+            (group.label, [x - sx, y - sy, next_width, next_height])
         })
         .collect::<Vec<_>>();
     assert_eq!([width, height], [400.0, 528.0]);

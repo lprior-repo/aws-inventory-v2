@@ -80,16 +80,16 @@ fn segment_visible(bounds: [f32; 4], a: [f32; 2], b: [f32; 2]) -> bool {
         return false;
     }
     // Finite coordinates at opposite extremes can overflow an f32 difference.
-    let [a, b] = [a, b].map(|point| point.map(f64::from));
-    let bounds = bounds.map(f64::from);
-    let delta = [b[0] - a[0], b[1] - a[1]];
+    let [inner_a, inner_b] = [a, b].map(|point| point.map(f64::from));
+    let inner_bounds = bounds.map(f64::from);
+    let delta = [inner_b[0] - inner_a[0], inner_b[1] - inner_a[1]];
     let mut enter = 0.0_f64;
     let mut leave = 1.0_f64;
     for (p, q) in [
-        (-delta[0], a[0] - bounds[0]),
-        (delta[0], bounds[2] - a[0]),
-        (-delta[1], a[1] - bounds[1]),
-        (delta[1], bounds[3] - a[1]),
+        (-delta[0], inner_a[0] - inner_bounds[0]),
+        (delta[0], inner_bounds[2] - inner_a[0]),
+        (-delta[1], inner_a[1] - inner_bounds[1]),
+        (delta[1], inner_bounds[3] - inner_a[1]),
     ] {
         if p == 0.0 {
             if q < 0.0 {
@@ -417,10 +417,10 @@ impl EstateMap {
         self.placed.clear();
         let hover = self.hover.filter(|node| Some(*node) != self.selected);
         [self.selected, hover].map(|node| {
-            let node = node?;
-            let label = self.featured_box(cx, node, bounds)?;
+            let resolved_node = node?;
+            let label = self.featured_box(cx, resolved_node, bounds)?;
             self.placed.push(label.plate);
-            Some((node, label))
+            Some((resolved_node, label))
         })
     }
 
@@ -430,8 +430,9 @@ impl EstateMap {
         let scope = self.scope_rank();
         self.draw_line.begin_many_instances(cx);
         for_each_visible_edge(self.model.layout(), bounds, |edge, a, b| {
-            let touches =
-                |node: Option<usize>| node.is_some_and(|node| node == edge.from || node == edge.to);
+            let touches = |node: Option<usize>| {
+                node.is_some_and(|item_node| item_node == edge.from || item_node == edge.to)
+            };
             let out_of_scope = scope.is_some_and(|rank| {
                 self.model.rank(edge.from) != rank && self.model.rank(edge.to) != rank
             });
@@ -638,7 +639,7 @@ impl EstateMap {
         let none = 0..0;
 
         for slot in 0..self.labels.len() {
-            let Some(node) = self.labels.get(slot).map(|slot| slot.node) else {
+            let Some(node) = self.labels.get(slot).map(|present_slot| present_slot.node) else {
                 continue;
             };
             let hub = count(self.drawn_labels.len()) < allowance;

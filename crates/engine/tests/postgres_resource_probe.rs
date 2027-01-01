@@ -142,7 +142,7 @@ async fn populate(store: &PgStore, facets: u16) -> TestResult<(WorkLease, u64)> 
         let start = Instant::now();
         let (result, kept) = store.commit_page_keeping(page, 60_000).await?;
         let elapsed = u64::try_from(start.elapsed().as_nanos())?;
-        let kept = kept.ok_or("missing populated continuation lease")?;
+        let resolved_kept = kept.ok_or("missing populated continuation lease")?;
         if facet == 0 {
             assert_eq!(result.stats.resources_inserted, u64::try_from(ROWS)?);
             first_ns = elapsed;
@@ -150,10 +150,10 @@ async fn populate(store: &PgStore, facets: u16) -> TestResult<(WorkLease, u64)> 
             assert_eq!(result.stats.resources_changed, u64::try_from(ROWS)?);
         }
         if facet.checked_add(1) == Some(facets) {
-            retained = Some(kept);
+            retained = Some(resolved_kept);
         } else {
             store
-                .finish_scope(kept, ScopeOutcome::Partial, 3, None)
+                .finish_scope(resolved_kept, ScopeOutcome::Partial, 3, None)
                 .await?;
         }
     }

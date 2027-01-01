@@ -202,7 +202,7 @@ impl PartialEq for AssessmentJson {
                 other
                     .raw_extensions
                     .get(key)
-                    .is_some_and(|other| other.get() == raw.get())
+                    .is_some_and(|item_other| item_other.get() == raw.get())
             })
     }
 }
@@ -437,8 +437,8 @@ fn canonicalize_unknown_denominators(section: &mut Value) {
 
 fn canonicalize_json_keys(value: &mut Value) {
     let mut pending = vec![value];
-    while let Some(value) = pending.pop() {
-        match value {
+    while let Some(present_value) = pending.pop() {
+        match present_value {
             Value::Array(values) => pending.extend(values.iter_mut()),
             Value::Object(object) => {
                 object.sort_keys();
@@ -476,10 +476,11 @@ fn write_canonical_json_value(
     }
     match value {
         Value::Null => output.push_str("null"),
-        Value::Bool(value) => output.push_str(if *value { "true" } else { "false" }),
-        Value::Number(value) => output.push_str(&value.to_string()),
-        Value::String(value) => output.push_str(
-            &serde_json::to_string(value).map_err(|error| JsonError::Serde(error.to_string()))?,
+        Value::Bool(bool_value) => output.push_str(if *bool_value { "true" } else { "false" }),
+        Value::Number(number_value) => output.push_str(&number_value.to_string()),
+        Value::String(string_value) => output.push_str(
+            &serde_json::to_string(string_value)
+                .map_err(|error| JsonError::Serde(error.to_string()))?,
         ),
         Value::Array(values) => {
             write_canonical_json_array(values, raw_numbers, path, output)?;
@@ -559,8 +560,8 @@ pub fn decode(input: &str) -> Result<AssessmentJson, JsonError> {
 
 fn decode_for_publication(input: &str) -> Result<(AssessmentJson, String), JsonError> {
     let (assessment, canonical_json) = decode_internal(input, true)?;
-    let canonical_json = canonical_json.ok_or(JsonError::InvalidField("json_bytes"))?;
-    Ok((assessment, canonical_json))
+    let resolved_canonical_json = canonical_json.ok_or(JsonError::InvalidField("json_bytes"))?;
+    Ok((assessment, resolved_canonical_json))
 }
 
 fn decode_internal(
@@ -637,47 +638,50 @@ fn decode_internal(
     } else {
         None
     };
-    let Value::Object(mut root) = value else {
+    let Value::Object(mut object_root) = value else {
         return Err(JsonError::InvalidRoot);
     };
-    root.remove("schema_version");
-    let coverage_state = match root.remove("coverage_state") {
-        Some(Value::String(value)) => match value.as_str() {
+    object_root.remove("schema_version");
+    let coverage_state = match object_root.remove("coverage_state") {
+        Some(Value::String(string_value)) => match string_value.as_str() {
             "empty" => CoverageState::Empty,
             "reported" => CoverageState::Reported,
-            _ => CoverageState::Unknown(value),
+            _ => CoverageState::Unknown(string_value),
         },
         _ => return Err(JsonError::InvalidField("coverage_state")),
     };
-    let rejected = match root.get("has_rejected_sections") {
+    let rejected = match object_root.get("has_rejected_sections") {
         None => false,
-        Some(Value::Bool(value)) => *value,
+        Some(Value::Bool(bool_value)) => *bool_value,
         Some(_) => return Err(JsonError::InvalidField("has_rejected_sections")),
     };
-    let is_green = root
+    let is_green = object_root
         .remove("is_green")
-        .and_then(|value| value.as_bool())
+        .and_then(|item_value| item_value.as_bool())
         .ok_or(JsonError::InvalidField("is_green"))?;
-    let sections = match root.remove("sections") {
-        Some(Value::Array(sections)) => sections,
+    let next_sections = match object_root.remove("sections") {
+        Some(Value::Array(array_sections)) => array_sections,
         _ => return Err(JsonError::InvalidField("sections")),
     };
-    let historical_sections = match root.remove("historical_sections") {
-        Some(Value::Array(sections)) => sections,
+    let next_historical_sections = match object_root.remove("historical_sections") {
+        Some(Value::Array(array_sections)) => array_sections,
         _ => return Err(JsonError::InvalidField("historical_sections")),
     };
-    let finance_attribution = root.remove("finance_attribution");
+    let finance_attribution = object_root.remove("finance_attribution");
     if let Some(report) = &finance_attribution {
         crate::report::finance_json::validate(report)?;
     }
-    let compute_finance_attribution = root.remove("compute_finance_attribution");
+    let compute_finance_attribution = object_root.remove("compute_finance_attribution");
     if let Some(report) = &compute_finance_attribution {
         crate::report::finance_json::validate_compute(report)?;
     }
-    if let CoverageState::Unknown(value) = &coverage_state {
-        root.insert("coverage_state".to_owned(), Value::String(value.clone()));
+    if let CoverageState::Unknown(unknown_value) = &coverage_state {
+        object_root.insert(
+            "coverage_state".to_owned(),
+            Value::String(unknown_value.clone()),
+        );
     }
-    let empty = decision::coverage_state_code(sections.len()) == decision::COVERAGE_EMPTY;
+    let empty = decision::coverage_state_code(next_sections.len()) == decision::COVERAGE_EMPTY;
     if !matches!(&coverage_state, CoverageState::Unknown(_))
         && ((coverage_state == CoverageState::Empty && !empty)
             || (coverage_state == CoverageState::Reported && empty))
@@ -686,25 +690,25 @@ fn decode_internal(
     }
     if !decision::decoder_root_consistent(
         is_green,
-        sections.len(),
+        next_sections.len(),
         rejected,
         matches!(&coverage_state, CoverageState::Unknown(_)),
-        sections
+        next_sections
             .iter()
             .all(|section| section.get("is_green") == Some(&Value::Bool(true))),
     ) {
         return Err(JsonError::InvalidField("is_green"));
     }
     let mut extensions = Map::new();
-    for (key, value) in root {
-        extensions.insert(key, value);
+    for (key, current_value) in object_root {
+        extensions.insert(key, current_value);
     }
     Ok((
         AssessmentJson {
             coverage_state,
             is_green,
-            sections,
-            historical_sections,
+            sections: next_sections,
+            historical_sections: next_historical_sections,
             finance_attribution,
             compute_finance_attribution,
             extensions,
@@ -730,8 +734,8 @@ fn build_raw_extensions(
             .copied()
             .ok_or(JsonError::InvalidField("extensions"))?;
         let raw = input.get(start..end).ok_or_else(invalid_json_structure)?;
-        let raw = copy_raw_json_value(raw)?;
-        extensions.insert(key.clone(), raw);
+        let resolved_raw = copy_raw_json_value(raw)?;
+        extensions.insert(key.clone(), resolved_raw);
     }
     Ok(extensions)
 }
@@ -829,18 +833,19 @@ fn scan_json_object(
                 "reserved JSON number representation".to_owned(),
             ));
         }
-        let key = key.into_owned();
-        let extension_key = (path.is_empty() && !is_known_root_field(&key)).then_some(key.as_str());
+        let inner_key = key.into_owned();
+        let extension_key =
+            (path.is_empty() && !is_known_root_field(&inner_key)).then_some(inner_key.as_str());
         keys.try_reserve(1)
             .map_err(|_| JsonError::InvalidField("json_key_memory"))?;
-        if !keys.insert(key.clone()) {
+        if !keys.insert(inner_key.clone()) {
             return Err(JsonError::Serde("duplicate JSON object field".to_owned()));
         }
         skip_json_whitespace(input, cursor);
         consume_json_byte(input, cursor, b':')?;
         path.try_reserve(1)
             .map_err(|_| JsonError::InvalidField("json_path_memory"))?;
-        path.push(JsonPathSegment::Key(key.clone()));
+        path.push(JsonPathSegment::Key(inner_key.clone()));
         skip_json_whitespace(input, cursor);
         let value_start = *cursor;
         scan_json_value(
@@ -1037,14 +1042,15 @@ fn scan_json_primitive(
                 .try_reserve(1)
                 .map_err(|_| JsonError::InvalidField("json_number_memory"))?;
             numbers.inexact_extensions.push((start, *cursor));
-            if let Some(root) = root.filter(|root| !is_known_root_field(root))
-                && !numbers.inexact_extension_roots.contains(root)
+            if let Some(present_root) =
+                root.filter(|present_root_2| !is_known_root_field(present_root_2))
+                && !numbers.inexact_extension_roots.contains(present_root)
             {
                 numbers
                     .inexact_extension_roots
                     .try_reserve(1)
                     .map_err(|_| JsonError::InvalidField("json_number_memory"))?;
-                numbers.inexact_extension_roots.insert(root.clone());
+                numbers.inexact_extension_roots.insert(present_root.clone());
             }
         }
     }
@@ -1552,13 +1558,14 @@ fn compare_json_provenance(
     right_path: &[JsonPathSegment],
     raw_numbers: &RawJsonNumbers,
 ) -> Result<Ordering, JsonError> {
-    let left = json_field(left, "provenance")?
+    let resolved_left = json_field(left, "provenance")?
         .as_array()
         .ok_or(JsonError::InvalidField("provenance"))?;
-    let right = json_field(right, "provenance")?
+    let resolved_right = json_field(right, "provenance")?
         .as_array()
         .ok_or(JsonError::InvalidField("provenance"))?;
-    for (index, (left_source, right_source)) in left.iter().zip(right).enumerate() {
+    for (index, (left_source, right_source)) in resolved_left.iter().zip(resolved_right).enumerate()
+    {
         let mut order = compare_byte_fields(left_source, right_source, "source")?;
         order = compare_then(order, || {
             compare_byte_fields(left_source, right_source, "evidence_reference")
@@ -1578,7 +1585,7 @@ fn compare_json_provenance(
             return Ok(order);
         }
     }
-    Ok(left.len().cmp(&right.len()))
+    Ok(resolved_left.len().cmp(&resolved_right.len()))
 }
 
 fn compare_json_extension_at_paths(
@@ -1588,9 +1595,9 @@ fn compare_json_extension_at_paths(
     right_path: &[JsonPathSegment],
     raw_numbers: &RawJsonNumbers,
 ) -> Result<Ordering, JsonError> {
-    let left = serialize_canonical_json_value_at_path(left, raw_numbers, left_path)?;
-    let right = serialize_canonical_json_value_at_path(right, raw_numbers, right_path)?;
-    Ok(left.cmp(&right))
+    let resolved_left = serialize_canonical_json_value_at_path(left, raw_numbers, left_path)?;
+    let resolved_right = serialize_canonical_json_value_at_path(right, raw_numbers, right_path)?;
+    Ok(resolved_left.cmp(&resolved_right))
 }
 
 fn compare_json_envelopes(
@@ -1640,13 +1647,13 @@ fn compare_json_envelopes(
 }
 
 fn compare_json_basis(left: &Value, right: &Value) -> Result<Ordering, JsonError> {
-    let left = json_field(left, "amount_basis")?;
-    let right = json_field(right, "amount_basis")?;
+    let resolved_left = json_field(left, "amount_basis")?;
+    let resolved_right = json_field(right, "amount_basis")?;
     Ok(compare_ranked_text(
-        json_basis_rank(left)?,
-        json_basis_rank(right)?,
-        json_string(left, "state")?,
-        json_string(right, "state")?,
+        json_basis_rank(resolved_left)?,
+        json_basis_rank(resolved_right)?,
+        json_string(resolved_left, "state")?,
+        json_string(resolved_right, "state")?,
         5,
     ))
 }
@@ -1672,7 +1679,7 @@ fn compare_json_context(
             compare_json_scopes(json_field(left, "scope")?, json_field(right, "scope")?)?;
         let left_scope_path = finding_component_path(left_path, &["scope"]);
         let right_scope_path = finding_component_path(right_path, &["scope"]);
-        let scope_order = compare_then(scope_order, || {
+        let inner_scope_order = compare_then(scope_order, || {
             compare_json_extension_at_paths(
                 json_field(left, "scope")?,
                 json_field(right, "scope")?,
@@ -1681,7 +1688,7 @@ fn compare_json_context(
                 raw_numbers,
             )
         })?;
-        compare_then(scope_order, || {
+        compare_then(inner_scope_order, || {
             compare_json_extension_at_paths(left, right, left_path, right_path, raw_numbers)
         })
     })
@@ -1817,18 +1824,22 @@ fn compare_byte_arrays(
     right: &Value,
     field: &'static str,
 ) -> Result<Ordering, JsonError> {
-    let left = left.as_array().ok_or(JsonError::InvalidField(field))?;
-    let right = right.as_array().ok_or(JsonError::InvalidField(field))?;
-    for (left, right) in left.iter().zip(right) {
-        let order = left
+    let resolved_left = left.as_array().ok_or(JsonError::InvalidField(field))?;
+    let resolved_right = right.as_array().ok_or(JsonError::InvalidField(field))?;
+    for (current_left, current_right) in resolved_left.iter().zip(resolved_right) {
+        let order = current_left
             .as_u64()
             .ok_or(JsonError::InvalidField(field))?
-            .cmp(&right.as_u64().ok_or(JsonError::InvalidField(field))?);
+            .cmp(
+                &current_right
+                    .as_u64()
+                    .ok_or(JsonError::InvalidField(field))?,
+            );
         if order != Ordering::Equal {
             return Ok(order);
         }
     }
-    Ok(left.len().cmp(&right.len()))
+    Ok(resolved_left.len().cmp(&resolved_right.len()))
 }
 
 fn compare_u64_fields(
@@ -1865,11 +1876,11 @@ fn json_string<'a>(value: &'a Value, field: &'static str) -> Result<&'a str, Jso
 }
 
 fn ranked_field(value: &Value, field: &'static str, known: &[&str]) -> Result<u8, JsonError> {
-    let value = json_string(value, field)?;
+    let resolved_value = json_string(value, field)?;
     u8::try_from(
         known
             .iter()
-            .position(|known| *known == value)
+            .position(|item_known| *item_known == resolved_value)
             .unwrap_or(known.len()),
     )
     .map_err(|_| JsonError::InvalidField(field))
@@ -1992,7 +2003,7 @@ fn finding_envelope_observations_valid(finding: &Value) -> bool {
         let Some(observed) = observation.get("observed_at_ms").and_then(Value::as_u64) else {
             return false;
         };
-        let Some(confidence) = observation
+        let Some(present_confidence) = observation
             .get("confidence_permille")
             .and_then(Value::as_u64)
         else {
@@ -2000,8 +2011,8 @@ fn finding_envelope_observations_valid(finding: &Value) -> bool {
         };
         observed == observed_at
             && i64::try_from(observed).is_ok()
-            && confidence <= u64::from(MAX_CONFIDENCE_PERMILLE)
-            && !unreadable_envelope_confidence(observation, confidence)
+            && present_confidence <= u64::from(MAX_CONFIDENCE_PERMILLE)
+            && !unreadable_envelope_confidence(observation, present_confidence)
     })
 }
 
@@ -2189,11 +2200,11 @@ fn coverage_is_complete(
     counts: &CoverageCounts,
 ) -> bool {
     matches!((eligible, defaults, expected),
-        (Some((eligible, observed)), Some((defaults, observed_defaults)), Some(expected))
+        (Some((present_eligible, observed)), Some((present_defaults, observed_defaults)), Some(present_expected))
             if counts.unknown_resources == 0
-                && observed == eligible
-                && observed_defaults == defaults
-                && counts.complete_scopes == expected
+                && observed == present_eligible
+                && observed_defaults == present_defaults
+                && counts.complete_scopes == present_expected
                 && counts.unknown_scopes == 0
     )
 }
@@ -2387,21 +2398,21 @@ fn scope_is_complete(scope: &Value) -> bool {
 fn count_coverage(resources: &[Value], scopes: &[Value]) -> Result<CoverageCounts, JsonError> {
     let mut counts = CoverageCounts::default();
     for resource in resources {
-        let resource = object(resource, "resources[]")?;
-        let eligibility = resource
+        let resolved_resource = object(resource, "resources[]")?;
+        let eligibility = resolved_resource
             .get("eligibility")
             .and_then(Value::as_str)
             .ok_or(JsonError::InvalidField("eligibility"))?;
         match eligibility {
             "eligible" => {
                 increment(&mut counts.eligible, "eligible_resources")?;
-                if resource.get("observed").and_then(Value::as_bool) == Some(true) {
+                if resolved_resource.get("observed").and_then(Value::as_bool) == Some(true) {
                     increment(&mut counts.observed_eligible, "eligible_resources")?;
                 }
             }
             "default_resource" => {
                 increment(&mut counts.defaults, "default_resources")?;
-                if resource.get("observed").and_then(Value::as_bool) == Some(true) {
+                if resolved_resource.get("observed").and_then(Value::as_bool) == Some(true) {
                     increment(&mut counts.observed_defaults, "default_resources")?;
                 }
             }
@@ -2409,8 +2420,8 @@ fn count_coverage(resources: &[Value], scopes: &[Value]) -> Result<CoverageCount
         }
     }
     for scope in scopes {
-        let scope = object(scope, "scopes[]")?;
-        let outcome = scope
+        let resolved_scope = object(scope, "scopes[]")?;
+        let outcome = resolved_scope
             .get("outcome")
             .and_then(Value::as_str)
             .ok_or(JsonError::InvalidField("outcome"))?;
@@ -2439,9 +2450,9 @@ fn known_denominator<'a>(
     if value.is_null() {
         return Ok(None);
     }
-    let value = value.as_object().ok_or(JsonError::InvalidField(field))?;
-    match value.get("state").and_then(Value::as_str) {
-        Some("known") => Ok(Some(value)),
+    let resolved_value = value.as_object().ok_or(JsonError::InvalidField(field))?;
+    match resolved_value.get("state").and_then(Value::as_str) {
+        Some("known") => Ok(Some(resolved_value)),
         Some("unknown") => Ok(None),
         _ => Err(JsonError::InvalidField(field)),
     }
@@ -2988,10 +2999,10 @@ fn require_scope_denominator(
     if value.is_null() {
         return Ok(());
     }
-    let value = value.as_object().ok_or(JsonError::InvalidField(field))?;
-    match value.get("state").and_then(Value::as_str) {
-        Some("known") if value.len() == 2 => require_u64(value, "expected"),
-        Some("unknown") if value.len() == 1 => Ok(()),
+    let resolved_value = value.as_object().ok_or(JsonError::InvalidField(field))?;
+    match resolved_value.get("state").and_then(Value::as_str) {
+        Some("known") if resolved_value.len() == 2 => require_u64(resolved_value, "expected"),
+        Some("unknown") if resolved_value.len() == 1 => Ok(()),
         _ => Err(JsonError::InvalidField(field)),
     }
 }
@@ -3006,18 +3017,18 @@ fn require_denominator(
     if value.is_null() {
         return Ok(());
     }
-    let value = value.as_object().ok_or(JsonError::InvalidField(field))?;
-    let state = value
+    let resolved_value = value.as_object().ok_or(JsonError::InvalidField(field))?;
+    let state = resolved_value
         .get("state")
         .and_then(Value::as_str)
         .ok_or(JsonError::InvalidField(field))?;
     match state {
-        "known" if value.len() == 3 => {
-            let total_value = value
+        "known" if resolved_value.len() == 3 => {
+            let total_value = resolved_value
                 .get(total)
                 .and_then(Value::as_u64)
                 .ok_or(JsonError::InvalidField(field))?;
-            let count_value = value
+            let count_value = resolved_value
                 .get(count)
                 .and_then(Value::as_u64)
                 .ok_or(JsonError::InvalidField(field))?;
@@ -3027,7 +3038,7 @@ fn require_denominator(
                 Err(JsonError::InvalidField(field))
             }
         }
-        "unknown" if value.len() == 1 => Ok(()),
+        "unknown" if resolved_value.len() == 1 => Ok(()),
         "unknown" => Err(JsonError::InvalidField(field)),
         _ => Err(JsonError::InvalidField(field)),
     }

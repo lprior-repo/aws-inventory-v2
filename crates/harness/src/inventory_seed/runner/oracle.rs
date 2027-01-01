@@ -217,10 +217,10 @@ pub(super) fn optional_value<'a>(
                 ));
             }
         };
-        let Some(next) = next else {
+        let Some(present_next) = next else {
             return Ok(None);
         };
-        value = next;
+        value = present_next;
     }
     Ok(Some(value))
 }

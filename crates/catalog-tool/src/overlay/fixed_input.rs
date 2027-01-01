@@ -109,9 +109,9 @@ impl<'a> MatchWalk<'a> {
             FixedValue::List(values) if kind == "list" => {
                 collection(member, shape.value, values.len())?;
                 let (edge, child) = child(model, shape.value, "member")?;
-                values.iter().rev().for_each(|value| {
+                values.iter().rev().for_each(|item_value| {
                     self.pending
-                        .push((edge, child, value, depth.saturating_add(1)))
+                        .push((edge, child, item_value, depth.saturating_add(1)))
                 });
             }
             FixedValue::Structure(values) if kind == "structure" => {
@@ -164,9 +164,11 @@ impl<'a> MatchWalk<'a> {
                     return Err(());
                 }
             }
-            FixedValue::Bytes(value) if kind == "blob" => {
-                text_bound(value.len(), &mut self.bytes)?;
-                if !length_matches(member, value.len()) || !length_matches(shape, value.len()) {
+            FixedValue::Bytes(bytes_value) if kind == "blob" => {
+                text_bound(bytes_value.len(), &mut self.bytes)?;
+                if !length_matches(member, bytes_value.len())
+                    || !length_matches(shape, bytes_value.len())
+                {
                     return Err(());
                 }
             }
@@ -214,8 +216,8 @@ impl<'a> MatchWalk<'a> {
             .get("members")
             .and_then(serde_json::Value::as_object)
             .ok_or(())?;
-        if members.iter().any(|(name, member)| {
-            member
+        if members.iter().any(|(name, item_member)| {
+            item_member
                 .get("traits")
                 .and_then(|traits| traits.get("smithy.api#required"))
                 .is_some()
@@ -271,10 +273,10 @@ pub(crate) fn bounded(value: &FixedValue) -> bool {
         bytes: 0,
     };
     let outcome = (0..MAX_NODES).try_for_each(|_| {
-        let Some((value, depth)) = walk.pending.pop() else {
+        let Some((present_value, depth)) = walk.pending.pop() else {
             return ControlFlow::Break(true);
         };
-        match walk.visit(value, depth) {
+        match walk.visit(present_value, depth) {
             Ok(()) => ControlFlow::Continue(()),
             Err(()) => ControlFlow::Break(false),
         }
@@ -290,8 +292,8 @@ impl<'a> BoundWalk<'a> {
         }
         match value {
             FixedValue::String(text) => text_bound(text.len(), &mut self.bytes)?,
-            FixedValue::Bytes(value) => text_bound(value.len(), &mut self.bytes)?,
-            FixedValue::Float(value) if !value.to_f64().is_finite() => return Err(()),
+            FixedValue::Bytes(bytes_value) => text_bound(bytes_value.len(), &mut self.bytes)?,
+            FixedValue::Float(float_value) if !float_value.to_f64().is_finite() => return Err(()),
             FixedValue::Integer(_)
             | FixedValue::Boolean(_)
             | FixedValue::Float(_)
@@ -309,18 +311,17 @@ impl<'a> BoundWalk<'a> {
                 if values.len() > MAX_COLLECTION {
                     return Err(());
                 }
-                values
-                    .iter()
-                    .rev()
-                    .for_each(|value| self.pending.push((value, depth.saturating_add(1))));
+                values.iter().rev().for_each(|item_value| {
+                    self.pending.push((item_value, depth.saturating_add(1)))
+                });
             }
             FixedValue::Structure(values) | FixedValue::Map(values) => {
                 if values.len() > MAX_COLLECTION {
                     return Err(());
                 }
-                values.iter().try_for_each(|(key, value)| {
+                values.iter().try_for_each(|(key, item_value)| {
                     text_bound(key.len(), &mut self.bytes)?;
-                    self.pending.push((value, depth.saturating_add(1)));
+                    self.pending.push((item_value, depth.saturating_add(1)));
                     Ok::<(), ()>(())
                 })?;
             }
@@ -361,7 +362,7 @@ fn collection(
     }
 }
 fn length_matches(shape: &serde_json::Value, length: usize) -> bool {
-    i64::try_from(length).is_ok_and(|length| bounds(shape, "smithy.api#length", length))
+    i64::try_from(length).is_ok_and(|item_length| bounds(shape, "smithy.api#length", item_length))
 }
 pub(crate) fn range(shape: &serde_json::Value, number: i64) -> bool {
     bounds(shape, "smithy.api#range", number)
@@ -372,7 +373,7 @@ fn bounds(shape: &serde_json::Value, trait_name: &str, value: i64) -> bool {
         .and_then(|traits| traits.get(trait_name));
     let bound = |name| {
         range
-            .and_then(|range| range.get(name))
+            .and_then(|item_range| item_range.get(name))
             .and_then(serde_json::Value::as_i64)
     };
     bound("min").is_none_or(|min| value >= min) && bound("max").is_none_or(|max| value <= max)
@@ -383,7 +384,7 @@ fn float_range(shape: &serde_json::Value, value: f64) -> bool {
         .and_then(|traits| traits.get("smithy.api#range"));
     let bound = |name| {
         range
-            .and_then(|range| range.get(name))
+            .and_then(|item_range| item_range.get(name))
             .and_then(serde_json::Value::as_f64)
     };
     bound("min").is_none_or(|min| value >= min) && bound("max").is_none_or(|max| value <= max)
@@ -426,8 +427,8 @@ fn string_matches(member: &serde_json::Value, shape: &serde_json::Value, text: &
         .get("members")
         .and_then(serde_json::Value::as_object)
         .is_some_and(|members| {
-            members.values().any(|member| {
-                member
+            members.values().any(|item_member| {
+                item_member
                     .get("traits")
                     .and_then(|traits| traits.get("smithy.api#enumValue"))
                     .and_then(serde_json::Value::as_str)
@@ -437,30 +438,31 @@ fn string_matches(member: &serde_json::Value, shape: &serde_json::Value, text: &
 }
 fn string_traits(shape: &serde_json::Value, text: &str) -> bool {
     let traits = shape.get("traits");
-    let legacy_enum = traits.and_then(|traits| traits.get("smithy.api#enum"));
+    let legacy_enum = traits.and_then(|inner_traits| inner_traits.get("smithy.api#enum"));
     if legacy_enum.is_some_and(|values| {
-        !values.as_array().is_some_and(|values| {
-            values
+        !values.as_array().is_some_and(|item_values| {
+            item_values
                 .iter()
                 .any(|value| value.get("value").and_then(serde_json::Value::as_str) == Some(text))
         })
     }) {
         return false;
     }
-    let Some(pattern) = traits.and_then(|traits| traits.get("smithy.api#pattern")) else {
+    let Some(pattern) = traits.and_then(|present_traits| present_traits.get("smithy.api#pattern"))
+    else {
         return true;
     };
-    let Some(pattern) = pattern
+    let Some(present_pattern) = pattern
         .as_str()
-        .filter(|pattern| pattern.len() <= MAX_STRING)
+        .filter(|item_pattern| item_pattern.len() <= MAX_STRING)
     else {
         return false;
     };
-    regex::RegexBuilder::new(pattern)
+    regex::RegexBuilder::new(present_pattern)
         .size_limit(MAX_TEXT_BYTES)
         .dfa_size_limit(MAX_TEXT_BYTES)
         .build()
-        .is_ok_and(|pattern| pattern.is_match(text))
+        .is_ok_and(|item_pattern| item_pattern.is_match(text))
 }
 
 #[cfg(test)]

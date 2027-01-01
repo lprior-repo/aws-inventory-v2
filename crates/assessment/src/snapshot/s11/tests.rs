@@ -265,7 +265,10 @@ fn hundred_byte_resource_id_roundtrips_then_truncation_is_rejected() -> Result<(
     let decoded = EdgeFrame::decode(&encoded)?;
     assert_eq!(decoded, frame);
     assert_eq!(
-        decoded.edges().next().map(|edge| edge.from.id.as_str()),
+        decoded
+            .edges()
+            .next()
+            .map(|item_edge| item_edge.from.id.as_str()),
         Some(resource_id.as_str())
     );
     let truncated = encoded

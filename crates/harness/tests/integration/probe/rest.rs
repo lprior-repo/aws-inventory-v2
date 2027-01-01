@@ -72,7 +72,7 @@ async fn probe() -> TestResult<(String, Vec<String>)> {
             match uri {
                 Some("/v2/apis?maxResults=20") => Ok((200, PARENT)),
                 Some("/v2/apis/first-api") => Ok((200, API)),
-                Some(uri) if uri.starts_with("/v2/tags/") => {
+                Some(present_uri) if present_uri.starts_with("/v2/tags/") => {
                     Ok((200, r#"{"tags":{"env":"test"}}"#))
                 }
                 _ => Err("unexpected API Gateway request".into()),

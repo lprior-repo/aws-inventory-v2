@@ -51,9 +51,9 @@ pub(super) const TABLES: &[&str] = &[
 #[cfg(test)]
 pub(super) async fn create(tx: &mut Transaction<'_, Postgres>) -> Result<(), StoreError> {
     stream::iter(TABLES.iter().copied().map(Ok))
-        .try_fold(tx, |tx, statement| async move {
-            sqlx::query(statement).execute(&mut **tx).await?;
-            Ok::<_, StoreError>(tx)
+        .try_fold(tx, |item_tx, statement| async move {
+            sqlx::query(statement).execute(&mut **item_tx).await?;
+            Ok::<_, StoreError>(item_tx)
         })
         .await?;
     Ok(())

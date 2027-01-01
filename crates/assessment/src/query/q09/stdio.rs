@@ -97,7 +97,7 @@ where
             biased;
             () = shutdown.cancelled() => return Ok(()),
             frame = receiver.recv() => match frame {
-                Some(frame) => frame,
+                Some(present_frame) => present_frame,
                 None => return Ok(()),
             },
         };
@@ -134,7 +134,7 @@ where
     };
     let params = request.get("params").and_then(Value::as_object);
     let Some(name) = params
-        .and_then(|params| params.get("name"))
+        .and_then(|item_params| item_params.get("name"))
         .and_then(Value::as_str)
     else {
         return write_error(output, id, -32600, "Invalid Request").await;
@@ -146,7 +146,7 @@ where
         .as_object_mut()
         .and_then(|object| object.get_mut("params"))
         .and_then(Value::as_object_mut)
-        .and_then(|params| params.remove("arguments"))
+        .and_then(|item_params| item_params.remove("arguments"))
     {
         Some(arguments) => arguments,
         None => json!({}),
@@ -457,7 +457,7 @@ where
     };
     value
         .as_u64()
-        .and_then(|value| T::try_from(value).ok())
+        .and_then(|item_value| T::try_from(item_value).ok())
         .ok_or(ToolReject::InvalidBudget)
 }
 
@@ -575,9 +575,9 @@ impl Write for LimitedEncoder {
 }
 
 async fn read_input(reader: impl AsyncRead + Unpin, sender: mpsc::Sender<InputFrame>) {
-    let mut reader = BufReader::new(reader);
+    let mut inner_reader = BufReader::new(reader);
     loop {
-        let (frame, terminal) = match read_frame(&mut reader).await {
+        let (frame, terminal) = match read_frame(&mut inner_reader).await {
             Ok(Some(bytes)) => {
                 let frame = match decode_request_frame(&bytes) {
                     Ok(value) => InputFrame::Json(value),
@@ -873,9 +873,9 @@ mod tests {
         output_rx.read_to_end(&mut response).await?;
         server.await??;
         assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
-        let response = std::str::from_utf8(&response)?;
-        assert!(response.contains("Request frame exceeds its byte limit"));
-        assert!(!response.contains("complete"));
+        let resolved_response = std::str::from_utf8(&response)?;
+        assert!(resolved_response.contains("Request frame exceeds its byte limit"));
+        assert!(!resolved_response.contains("complete"));
         Ok(())
     }
 
@@ -931,9 +931,9 @@ mod tests {
         output_rx.read_to_end(&mut response).await?;
         server.await??;
         assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
-        let response = std::str::from_utf8(&response)?;
-        assert!(response.contains("Method not allowed"));
-        assert!(!response.contains("complete"));
+        let resolved_response = std::str::from_utf8(&response)?;
+        assert!(resolved_response.contains("Method not allowed"));
+        assert!(!resolved_response.contains("complete"));
         Ok(())
     }
 
@@ -1052,10 +1052,12 @@ mod tests {
         let started = tokio::time::Instant::now();
         let reply = lines.next_line().await?.ok_or("missing deadline reply")?;
         assert!(started.elapsed() < Duration::from_millis(150));
-        let reply: Value = serde_json::from_str(&reply)?;
-        assert_eq!(reply.get("id"), Some(&json!(1)));
+        let resolved_reply: Value = serde_json::from_str(&reply)?;
+        assert_eq!(resolved_reply.get("id"), Some(&json!(1)));
         assert_eq!(
-            reply.pointer("/error/message").and_then(Value::as_str),
+            resolved_reply
+                .pointer("/error/message")
+                .and_then(Value::as_str),
             Some("Tool deadline exceeded")
         );
         drop(input_tx);
@@ -1117,10 +1119,10 @@ mod tests {
                 input,
                 output,
                 move |_, _, _, cancel| {
-                    let observed = observed.clone();
+                    let observed_copy = observed.clone();
                     async move {
                         cancel.cancelled().await;
-                        observed.store(true, std::sync::atomic::Ordering::SeqCst);
+                        observed_copy.store(true, std::sync::atomic::Ordering::SeqCst);
                         Ok(json!({"status":"complete"}))
                     }
                 },
@@ -1278,13 +1280,13 @@ mod tests {
             bytes.resize(MAX_REQUEST_FRAME_BYTES, b' ');
             bytes.extend_from_slice(delimiter);
             let response = serve_once(bytes).await?;
-            let response: Value = serde_json::from_slice(
+            let inner_response: Value = serde_json::from_slice(
                 response
                     .strip_suffix(b"\n")
                     .ok_or("missing response terminator")?,
             )?;
-            assert_eq!(response.get("id"), Some(&json!(1)));
-            assert_eq!(response.get("result"), Some(&json!({})));
+            assert_eq!(inner_response.get("id"), Some(&json!(1)));
+            assert_eq!(inner_response.get("result"), Some(&json!({})));
         }
         Ok(())
     }
@@ -1333,8 +1335,8 @@ mod tests {
                 let Some(limit) = property.get("x-maxBytes").and_then(Value::as_u64) else {
                     continue;
                 };
-                let limit = usize::try_from(limit)?;
-                for (length, accepted) in [(limit, true), (limit + 1, false)] {
+                let converted_limit = usize::try_from(limit)?;
+                for (length, accepted) in [(converted_limit, true), (converted_limit + 1, false)] {
                     let mut arguments = base_arguments(method);
                     arguments.insert(key.clone(), json!("a".repeat(length)));
                     assert_eq!(
@@ -1352,8 +1354,10 @@ mod tests {
                     let Some(limit) = property.get("x-maxBytes").and_then(Value::as_u64) else {
                         continue;
                     };
-                    let limit = usize::try_from(limit)?;
-                    for (length, accepted) in [(limit, true), (limit + 1, false)] {
+                    let converted_limit = usize::try_from(limit)?;
+                    for (length, accepted) in
+                        [(converted_limit, true), (converted_limit + 1, false)]
+                    {
                         let mut key = resource_key();
                         key[field] = json!("a".repeat(length));
                         let mut arguments = base_arguments(method);
@@ -1403,13 +1407,13 @@ mod tests {
         let mut response = Vec::new();
         output_rx.read_to_end(&mut response).await?;
         server.await??;
-        let response: Value = serde_json::from_slice(
+        let inner_response: Value = serde_json::from_slice(
             response
                 .strip_suffix(b"\n")
                 .ok_or("missing response terminator")?,
         )?;
-        assert_eq!(response.get("id"), Some(&json!(4)));
-        let text = response
+        assert_eq!(inner_response.get("id"), Some(&json!(4)));
+        let text = inner_response
             .pointer("/result/content/0/text")
             .and_then(Value::as_str)
             .ok_or("missing content text")?;

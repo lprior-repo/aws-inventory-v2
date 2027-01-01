@@ -67,8 +67,8 @@ pub fn common_kinds(samples: &[Sample], names: &[String]) -> BTreeSet<String> {
     let Some(first) = kinds.next() else {
         return BTreeSet::new();
     };
-    kinds.fold(first, |common, kinds| {
-        common.intersection(&kinds).cloned().collect()
+    kinds.fold(first, |common, item_kinds| {
+        common.intersection(&item_kinds).cloned().collect()
     })
 }
 
@@ -144,7 +144,7 @@ pub fn build(names: &[String], samples: &[Sample], evidence: &Evidence) -> Value
                 .all(|(sample, failure)| failure.is_none() && matches!(sample.outcome, Outcome::Success { .. }));
             let timing = if valid && comparison_ready {
                 json!({ "median_seconds": median(&times), "min_seconds": min, "max_seconds": max,
-                "spread_seconds": min.zip(max).map(|(min, max)| max - min) })
+                "spread_seconds": min.zip(max).map(|(item_min, item_max)| item_max - item_min) })
             } else {
                 Value::Null
             };
@@ -191,10 +191,10 @@ pub fn seeded_count_failure(counts: &Counts, seeded: &Counts) -> Option<String> 
         if valid {
             return None;
         }
-        let observed =
+        let inner_observed =
             observed.map_or_else(|| "missing".into(), |count| format!("observed {count}"));
         Some(format!(
-            "seeded kind {kind}: {observed}, requires {relation} {expected}"
+            "seeded kind {kind}: {inner_observed}, requires {relation} {expected}"
         ))
     })
 }

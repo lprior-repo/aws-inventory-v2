@@ -32,8 +32,9 @@ fn portable_rejection_hides_unverified_counts_in_the_rendered_app() -> TestResul
             has_more: false,
             error: None,
         };
-        let visible_len = |app: &App, cx: &mut Cx| {
-            app.table(cx)
+        let visible_len = |next_app: &App, next_cx: &mut Cx| {
+            next_app
+                .table(next_cx)
                 .borrow::<ResourceTable>()
                 .map_or(0, |table| table.visible_len())
         };
@@ -171,12 +172,12 @@ fn facet_chips_and_exact_inputs_use_the_displayed_facet() -> TestResult {
         for (button, mark, label) in chips {
             assert!(!app.ui.widget(&mut cx, mark).visible());
             let chip = app.ui.widget(&mut cx, button);
-            let actions = cx.capture_actions(|cx| {
-                cx.widget_action(chip.widget_uid(), ButtonAction::Clicked(Default::default()))
+            let actions = cx.capture_actions(|inner_cx| {
+                inner_cx.widget_action(chip.widget_uid(), ButtonAction::Clicked(Default::default()))
             });
             with_gated_worker(&mut app, {
-                let cx = &mut cx;
-                move |app| app.handle_event(cx, &Event::Actions(actions))
+                let cx_ref = &mut cx;
+                move |item_app| item_app.handle_event(cx_ref, &Event::Actions(actions))
             });
             assert!(app.ui.widget(&mut cx, mark).visible(), "{label}");
             assert_eq!(app.ui.widget(&mut cx, button).text(), label);
@@ -195,8 +196,8 @@ fn facet_chips_and_exact_inputs_use_the_displayed_facet() -> TestResult {
         );
         assert!(!app.ui.widget(&mut cx, ids!(sandbox_button)).visible());
 
-        with_gated_worker(&mut app, |app| {
-            text_action(app, &mut cx, ids!(region_filter_input), "  region-a ");
+        with_gated_worker(&mut app, |item_app| {
+            text_action(item_app, &mut cx, ids!(region_filter_input), "  region-a ");
         });
         assert_eq!(app.filter(&mut cx).region.as_deref(), Some("region-a"));
         assert!(!app.ui.widget(&mut cx, ids!(useast_mark)).visible());
@@ -307,8 +308,8 @@ fn given_inventory_over_two_pages_when_viewer_opens_then_table_loads_all_rows_wi
         let last = fixtures::digest(&fixtures::node(ACCOUNT, REGION, KIND, "item-1000"))?;
         let (mut cx, mut app) = app()?;
         app.worker = Some(fixture.worker(None));
-        wait_for(&mut app, &mut cx, |app, cx| {
-            app.ui.label(cx, ids!(table_status)).text() == "1,001 deployed"
+        wait_for(&mut app, &mut cx, |item_app, item_cx| {
+            item_app.ui.label(item_cx, ids!(table_status)).text() == "1,001 deployed"
         })?;
         assert!(matches!(app.view_mode, ViewMode::Table));
         assert_eq!(
@@ -338,8 +339,8 @@ fn given_row_deleted_between_pages_when_viewer_auto_pages_then_it_reaches_the_la
         let initial = runtime.block_on(fixtures::await_event(&worker, true))?;
         assert!(matches!(
             &initial,
-            WorkerEvent::Snapshot { rows, total: 1001, has_more: true, error: None, .. }
-                if rows.len() == 500
+            WorkerEvent::Snapshot { rows: next_rows, total: 1001, has_more: true, error: None, .. }
+                if next_rows.len() == 500
         ));
         runtime.block_on(async {
             let writer = sqlx::PgPool::connect(fixture.url()).await?;
@@ -352,8 +353,8 @@ fn given_row_deleted_between_pages_when_viewer_auto_pages_then_it_reaches_the_la
         })?;
         app.worker = Some(worker);
         app.apply_worker_event(&mut cx, initial);
-        wait_for(&mut app, &mut cx, |app, cx| {
-            status(app, cx) == "1,001 deployed"
+        wait_for(&mut app, &mut cx, |item_app, item_cx| {
+            status(item_app, item_cx) == "1,001 deployed"
         })?;
         let last = fixtures::digest(&fixtures::node(ACCOUNT, REGION, KIND, "item-1000"))?;
         assert_eq!(
@@ -396,7 +397,9 @@ fn given_tag_input_actions_when_real_app_filters_then_exact_empty_and_key_only_h
         ))?;
         let (mut cx, mut app) = app()?;
         app.worker = Some(fixture.worker(None));
-        wait_for(&mut app, &mut cx, |app, cx| status(app, cx) == "3 deployed")?;
+        wait_for(&mut app, &mut cx, |item_app, item_cx| {
+            status(item_app, item_cx) == "3 deployed"
+        })?;
         text_action(&mut app, &mut cx, ids!(tag_key_input), "owner");
         assert_eq!(status(&app, &mut cx), "Loading inventory…");
         assert_eq!(
@@ -406,13 +409,13 @@ fn given_tag_input_actions_when_real_app_filters_then_exact_empty_and_key_only_h
                 value: None
             })
         );
-        wait_for(&mut app, &mut cx, |app, cx| {
-            status(app, cx) == "2 of 3 deployed"
+        wait_for(&mut app, &mut cx, |item_app, item_cx| {
+            status(item_app, item_cx) == "2 of 3 deployed"
         })?;
         exact_action(&mut app, &mut cx, true);
         assert_eq!(status(&app, &mut cx), "Loading inventory…");
-        wait_for(&mut app, &mut cx, |app, cx| {
-            status(app, cx) == "1 of 3 deployed"
+        wait_for(&mut app, &mut cx, |item_app, item_cx| {
+            status(item_app, item_cx) == "1 of 3 deployed"
         })?;
         assert_eq!(
             app.filter(&mut cx).tag,
@@ -433,9 +436,9 @@ fn given_tag_input_actions_when_real_app_filters_then_exact_empty_and_key_only_h
             "1 of 3 deployed"
         );
         text_action(&mut app, &mut cx, ids!(tag_value_input), "team");
-        wait_for(&mut app, &mut cx, |app, cx| {
-            selected(app, cx).is_some_and(|row| row.id == "b")
-                && status(app, cx) == "1 of 3 deployed"
+        wait_for(&mut app, &mut cx, |item_app, item_cx| {
+            selected(item_app, item_cx).is_some_and(|row| row.id == "b")
+                && status(item_app, item_cx) == "1 of 3 deployed"
         })?;
         assert_eq!(
             selected(&app, &mut cx),
@@ -470,11 +473,13 @@ fn given_real_native_graph_when_app_receives_resource_action_then_selected_root_
         let result: TestResult = (|| {
             let (mut cx, mut app) = app()?;
             app.worker = Some(fixture.worker(Some(&native)));
-            wait_for(&mut app, &mut cx, |app, cx| graph(app, cx).edges.len() == 1)?;
+            wait_for(&mut app, &mut cx, |item_app, item_cx| {
+                graph(item_app, item_cx).edges.len() == 1
+            })?;
             let root_key = fixtures::digest(&fixtures::root())?;
             graph_action(&mut app, &mut cx, &root_key);
-            wait_for(&mut app, &mut cx, |app, cx| {
-                graph(app, cx).tag_root.as_deref() == Some(root_key.as_str())
+            wait_for(&mut app, &mut cx, |item_app, item_cx| {
+                graph(item_app, item_cx).tag_root.as_deref() == Some(root_key.as_str())
             })?;
             assert_eq!(
                 selected(&app, &mut cx),
@@ -482,8 +487,8 @@ fn given_real_native_graph_when_app_receives_resource_action_then_selected_root_
             );
             let neighbor_key = fixtures::digest(&neighbor)?;
             graph_action(&mut app, &mut cx, &neighbor_key);
-            wait_for(&mut app, &mut cx, |app, cx| {
-                graph(app, cx).tag_root.as_deref() == Some(neighbor_key.as_str())
+            wait_for(&mut app, &mut cx, |item_app, item_cx| {
+                graph(item_app, item_cx).tag_root.as_deref() == Some(neighbor_key.as_str())
             })?;
             assert_eq!(
                 selected(&app, &mut cx),
@@ -516,8 +521,9 @@ fn given_saturated_real_intake_when_app_rejects_actions_then_inputs_selection_an
         ))?;
         let (mut cx, mut app) = app()?;
         app.worker = Some(fixture.worker(None));
-        wait_for(&mut app, &mut cx, |app, cx| {
-            app.table(cx)
+        wait_for(&mut app, &mut cx, |item_app, item_cx| {
+            item_app
+                .table(item_cx)
                 .borrow::<ResourceTable>()
                 .is_some_and(|table| {
                     table.status_line() == "2 deployed" && table.estate().nodes.len() == 2
@@ -559,8 +565,8 @@ fn given_saturated_real_intake_when_app_rejects_actions_then_inputs_selection_an
         assert_eq!(selected(&app, &mut cx), Some(previous));
         assert_eq!(graph(&app, &mut cx), previous_graph);
         start.send(())?;
-        wait_for(&mut app, &mut cx, |app, cx| {
-            status(app, cx) == "2 of 2 deployed"
+        wait_for(&mut app, &mut cx, |item_app, item_cx| {
+            status(item_app, item_cx) == "2 of 2 deployed"
         })?;
         assert_eq!(app.filter(&mut cx), accepted);
         assert_eq!(
@@ -584,8 +590,8 @@ fn given_failed_startup_with_accepted_filter_when_app_drains_then_unrevisioned_e
         text_action(&mut app, &mut cx, ids!(search_input), "recovered");
         assert_eq!(status(&app, &mut cx), "Loading inventory…");
         start.send(())?;
-        wait_for(&mut app, &mut cx, |app, cx| {
-            status(app, cx) == "Database error · missing --database URL"
+        wait_for(&mut app, &mut cx, |item_app, item_cx| {
+            status(item_app, item_cx) == "Database error · missing --database URL"
         })?;
         assert!(app.retry_worker);
         assert_eq!(selected(&app, &mut cx), None);
@@ -613,7 +619,9 @@ fn given_live_app_blocked_query_when_shutdown_event_arrives_then_worker_joins_an
         let (mut cx, mut app) = app()?;
         app.start_worker_with_config(&mut cx, peer.config(fixture.url()));
         assert!(!app.completion_poll.is_empty());
-        wait_for_condition(&mut app, &mut cx, |app, cx| selected(app, cx).is_some())?;
+        wait_for_condition(&mut app, &mut cx, |item_app, item_cx| {
+            selected(item_app, item_cx).is_some()
+        })?;
         peer.await_query()?;
         let started = Instant::now();
         shutdown(&mut app, &mut cx);
@@ -735,19 +743,21 @@ fn load_matching_rows(app: &mut App, cx: &mut Cx, row: &Row) -> TestResult {
 
 fn click(app: &mut App, cx: &mut Cx, path: &[LiveId]) {
     let button = app.ui.button(cx, path);
-    let actions = cx.capture_actions(|cx| {
-        cx.widget_action(
+    let actions = cx.capture_actions(|inner_cx| {
+        inner_cx.widget_action(
             button.widget_uid(),
             ButtonAction::Clicked(Default::default()),
         )
     });
-    with_gated_worker(app, |app| app.handle_event(cx, &Event::Actions(actions)));
+    with_gated_worker(app, |item_app| {
+        item_app.handle_event(cx, &Event::Actions(actions))
+    });
 }
 
 fn switch_selection(app: &mut App, cx: &mut Cx, row: Row) {
     let key = row.key.clone();
-    with_gated_worker(app, |app| {
-        assert!(app.request_selection(cx, row));
+    with_gated_worker(app, |item_app| {
+        assert!(item_app.request_selection(cx, row));
     });
     assert_eq!(
         selected(app, cx).map(|selected| selected.key).as_deref(),
@@ -824,9 +834,9 @@ fn detail_links_filter_the_rail_and_leave_other_facets_alone() -> TestResult {
         assert!(app.ui.widget(&mut cx, ids!(ec2_mark)).visible());
 
         click(&mut app, &mut cx, ids!(detail_region));
-        let filter = app.filter(&mut cx);
-        assert_eq!(filter.region.as_deref(), Some("eu-west-1"));
-        assert_eq!(filter.kind.as_deref(), Some("AWS::S3::Bucket"));
+        let next_filter = app.filter(&mut cx);
+        assert_eq!(next_filter.region.as_deref(), Some("eu-west-1"));
+        assert_eq!(next_filter.kind.as_deref(), Some("AWS::S3::Bucket"));
         assert_eq!(
             app.ui.text_input(&mut cx, ids!(region_filter_input)).text(),
             "eu-west-1"
@@ -834,10 +844,10 @@ fn detail_links_filter_the_rail_and_leave_other_facets_alone() -> TestResult {
         assert!(app.ui.widget(&mut cx, ids!(useast_mark)).visible());
 
         click(&mut app, &mut cx, ids!(detail_account));
-        let filter = app.filter(&mut cx);
-        assert_eq!(filter.account.as_deref(), Some("111111111111"));
-        assert_eq!(filter.region.as_deref(), Some("eu-west-1"));
-        assert_eq!(filter.kind.as_deref(), Some("AWS::S3::Bucket"));
+        let next_filter = app.filter(&mut cx);
+        assert_eq!(next_filter.account.as_deref(), Some("111111111111"));
+        assert_eq!(next_filter.region.as_deref(), Some("eu-west-1"));
+        assert_eq!(next_filter.kind.as_deref(), Some("AWS::S3::Bucket"));
         assert_eq!(
             app.ui
                 .text_input(&mut cx, ids!(account_filter_input))
@@ -899,7 +909,7 @@ fn copy_id_reports_copied_and_resets_when_the_selection_changes() -> TestResult 
             app.ui.button(&mut cx, ids!(copy_resource_id)).text(),
             "Copied"
         );
-        let armed = app.copy_feedback.0;
+        let next_armed = app.copy_feedback.0;
 
         let other = Row {
             id: "bucket-8".into(),
@@ -917,7 +927,7 @@ fn copy_id_reports_copied_and_resets_when_the_selection_changes() -> TestResult 
             &mut cx,
             &Event::Timer(TimerEvent {
                 time: None,
-                timer_id: armed,
+                timer_id: next_armed,
             }),
         );
         assert_eq!(
@@ -1008,8 +1018,8 @@ fn reduced_motion_toggle_reaches_every_animated_surface() -> TestResult {
         app.scene_frame = cx.new_next_frame();
 
         toggle.set_active(&mut cx, true, Animate::No);
-        let actions = cx.capture_actions(|cx| {
-            cx.widget_action(toggle.widget_uid(), CheckBoxAction::Change(true))
+        let actions = cx.capture_actions(|inner_cx| {
+            inner_cx.widget_action(toggle.widget_uid(), CheckBoxAction::Change(true))
         });
         app.handle_event(&mut cx, &Event::Actions(actions));
 
@@ -1031,10 +1041,10 @@ fn reduced_motion_toggle_reaches_every_animated_surface() -> TestResult {
         assert_eq!(app.scene_frame, NextFrame::default());
 
         toggle.set_active(&mut cx, false, Animate::No);
-        let actions = cx.capture_actions(|cx| {
-            cx.widget_action(toggle.widget_uid(), CheckBoxAction::Change(false))
+        let next_actions = cx.capture_actions(|inner_cx| {
+            inner_cx.widget_action(toggle.widget_uid(), CheckBoxAction::Change(false))
         });
-        app.handle_event(&mut cx, &Event::Actions(actions));
+        app.handle_event(&mut cx, &Event::Actions(next_actions));
         assert!(!app.reduced_motion);
         assert!(
             !app.ui

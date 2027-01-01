@@ -18,7 +18,7 @@ async fn given_reviewed_oam_owner_when_source_partition_or_concrete_target_gramm
             _ => "us-east-1",
         };
         let link = LINK.replace("us-east-1", home);
-        let link = if attack.starts_with("aws-") {
+        let inner_link = if attack.starts_with("aws-") {
             link.replacen("arn:aws:", &format!("arn:{attack}:"), 1)
         } else {
             link
@@ -30,7 +30,7 @@ async fn given_reviewed_oam_owner_when_source_partition_or_concrete_target_gramm
             "ListLinks",
             "123456789012",
             1,
-            (home, &link, &sink),
+            (home, &inner_link, &sink),
         )
         .await?;
         if attack.starts_with("aws-") {
@@ -98,11 +98,11 @@ async fn given_reviewed_oam_owner_when_source_partition_or_concrete_target_gramm
                 &catalog,
                 plan,
                 json!({}),
-                json!({"Items":[{"Arn":link,"SinkArn":forged}]}),
+                json!({"Items":[{"Arn":inner_link,"SinkArn":forged}]}),
             )
             .await?;
             let account = AccountId::parse("123456789012")?;
-            let home = RegionId::parse(home)?;
+            let parsed_home = RegionId::parse(home)?;
             let request = Record::encode(&Value::Map(BTreeMap::new()))?;
             page.observations = rows
                 .iter()
@@ -111,10 +111,10 @@ async fn given_reviewed_oam_owner_when_source_partition_or_concrete_target_gramm
                         &catalog,
                         record::IdentityContext {
                             account: &account,
-                            region: &home,
+                            region: &parsed_home,
                         },
                         plan,
-                        &Region::Regional(home.clone()),
+                        &Region::Regional(parsed_home.clone()),
                         row.clone(),
                         &request,
                         &DiscoveryContext::default(),

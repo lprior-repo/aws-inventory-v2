@@ -747,8 +747,8 @@ fn invalid_instance_status_and_schema_version_fail_after_valid_state() {
             "index_key": 0,
             "id": "bucket-1"
         });
-        if let Some(status) = status {
-            instance["status"] = json!(status);
+        if let Some(present_status) = status {
+            instance["status"] = json!(present_status);
         }
         state_with_resource(json!({
             "mode": "managed",

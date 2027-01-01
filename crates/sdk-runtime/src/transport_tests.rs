@@ -513,11 +513,11 @@ async fn deterministic_connector_covers_protocol_and_network_outcomes() -> TestR
         Duration::from_secs(1),
     );
     let dns_error = dns_connector.call("http://fake.test/".parse()?).await;
-    let dns_error = dns_error
+    let inner_dns_error = dns_error
         .err()
         .ok_or("fake DNS failure unexpectedly succeeded")?;
     ensure(
-        super::io_chain_any(&dns_error, &|error| {
+        super::io_chain_any(&inner_dns_error, &|error| {
             error.kind() == std::io::ErrorKind::NotFound
         }),
         "fake DNS error kind was lost",
@@ -534,7 +534,7 @@ async fn deterministic_connector_covers_protocol_and_network_outcomes() -> TestR
         "failed connection did not return its permit",
     )?;
 
-    let (mut stalled_connector, _idle) = fake_metadata_connector(
+    let (mut stalled_connector, _next_idle) = fake_metadata_connector(
         FakeConnectPlan::Delay(Duration::from_secs(1)),
         Duration::from_secs(1),
         Duration::from_millis(20),
@@ -869,22 +869,22 @@ async fn refused_origin_fails_fast_while_its_circuit_is_open() -> TestResult {
     let uri: http::Uri = format!("http://{address}/").parse()?;
 
     let first = timeout(Duration::from_secs(10), connector.call(uri.clone())).await?;
-    let first = first.err().ok_or("connect to a closed port should fail")?;
+    let resolved_first = first.err().ok_or("connect to a closed port should fail")?;
     ensure(
-        super::is_unreachable(&first),
+        super::is_unreachable(&resolved_first),
         "refused connect should count as unreachable",
     )?;
 
     let started = Instant::now();
     let second = timeout(Duration::from_secs(1), connector.call(uri)).await?;
-    let second = second
+    let inner_second = second
         .err()
         .ok_or("open circuit should reject the connect")?;
     ensure(
-        super::is_origin_circuit_open(&second),
+        super::is_origin_circuit_open(&inner_second),
         "second connect should fail on the open circuit",
     )?;
-    let rejected = connection_error(Box::new(second), &connector.telemetry);
+    let rejected = connection_error(Box::new(inner_second), &connector.telemetry);
     let mapped = crate::error::map_dispatch_error(rejected);
     crate::check_eq(mapped.kind, crate::SdkErrorKind::Transient)?;
     crate::check_eq(mapped.retry_after, None)?;

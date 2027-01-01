@@ -70,7 +70,7 @@ fn get_text(
         return Ok(None);
     };
     match map.get_name(name)? {
-        Some(ValueRef::Text(value)) => Ok(Some(value.to_owned())),
+        Some(ValueRef::Text(text_value)) => Ok(Some(text_value.to_owned())),
         _ => Ok(None),
     }
 }

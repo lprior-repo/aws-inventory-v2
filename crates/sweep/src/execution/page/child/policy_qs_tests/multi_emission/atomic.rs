@@ -152,12 +152,12 @@ pub(super) async fn snapshot(
             .join(",");
         let sql = format!("SELECT {projection} FROM inventory.\"{table}\" ORDER BY {projection}");
         let query = sqlx::query(sqlx::AssertSqlSafe(sql));
-        let query = if finalize {
+        let inner_query = if finalize {
             query.bind(scenario.sweep.as_str())
         } else {
             query
         };
-        let rows = query
+        let rows = inner_query
             .fetch_all(&reader)
             .await?
             .into_iter()

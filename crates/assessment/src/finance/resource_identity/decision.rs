@@ -397,19 +397,19 @@ pub(crate) fn typed_key<A, R, S, I, E>(
     service: Result<S, E>,
     resource_id: I,
 ) -> Result<KeyFields<A, R, S, I>, UnmatchedReason> {
-    let Ok(account) = account else {
+    let Ok(resolved_account) = account else {
         return Err(UnmatchedReason::InvalidAccount);
     };
-    let Ok(region) = region else {
+    let Ok(resolved_region) = region else {
         return Err(UnmatchedReason::InvalidRegion);
     };
-    let Ok(service) = service else {
+    let Ok(resolved_service) = service else {
         return Err(UnmatchedReason::UnknownService);
     };
     Ok(KeyFields {
-        account,
-        region,
-        service,
+        account: resolved_account,
+        region: resolved_region,
+        service: resolved_service,
         resource_id,
     })
 }
@@ -643,14 +643,14 @@ pub(crate) fn identity_decision<'a>(
     resource_id: Option<&'a str>,
     maximum: usize,
 ) -> Result<IdentityParts<'a>, UnmatchedReason> {
-    let Some(resource_id) = resource_id else {
+    let Some(present_resource_id) = resource_id else {
         return Err(UnmatchedReason::MissingResourceId);
     };
-    admit_resource_bytes(resource_id.as_bytes(), maximum)?;
-    let Some(service) = service else {
+    admit_resource_bytes(present_resource_id.as_bytes(), maximum)?;
+    let Some(present_service) = service else {
         return Err(UnmatchedReason::UnknownService);
     };
-    Ok(identity_parts(service, resource_id))
+    Ok(identity_parts(present_service, present_resource_id))
 }
 
 #[cfg(inventory_verus)]

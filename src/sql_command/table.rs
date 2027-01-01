@@ -95,18 +95,20 @@ fn cell(value: &SqlValue, remaining: &mut usize) -> anyhow::Result<String> {
     let mut buffer = Cursor::new([0_u8; 384]);
     match value {
         SqlValue::Null => buffer.write_all(b"NULL")?,
-        SqlValue::Bool(value) => write!(&mut buffer, "{value}")?,
-        SqlValue::Int(value) => write!(&mut buffer, "{value}")?,
-        SqlValue::Real(value) => write!(&mut buffer, "{value}")?,
-        SqlValue::Text(value) | SqlValue::Json(value) => return escape(value, remaining),
-        SqlValue::Bytes(value) => {
+        SqlValue::Bool(bool_value) => write!(&mut buffer, "{bool_value}")?,
+        SqlValue::Int(int_value) => write!(&mut buffer, "{int_value}")?,
+        SqlValue::Real(real_value) => write!(&mut buffer, "{real_value}")?,
+        SqlValue::Text(json_value) | SqlValue::Json(json_value) => {
+            return escape(json_value, remaining);
+        }
+        SqlValue::Bytes(bytes_value) => {
             buffer.write_all(b"\\x")?;
-            value
+            bytes_value
                 .iter()
                 .take(BYTE_PREVIEW)
                 .try_for_each(|byte| write!(&mut buffer, "{byte:02x}"))?;
-            if value.len() > BYTE_PREVIEW {
-                write!(&mut buffer, "... ({} bytes)", value.len())?;
+            if bytes_value.len() > BYTE_PREVIEW {
+                write!(&mut buffer, "... ({} bytes)", bytes_value.len())?;
             }
         }
         SqlValue::Timestamp { seconds, micros } => {

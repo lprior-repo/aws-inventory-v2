@@ -218,16 +218,17 @@ fn local_seed_config(
     ca_bundle: Option<&str>,
     region: Option<&str>,
 ) -> Result<SeedConfig, HarnessError> {
-    let endpoint = endpoint.ok_or_else(|| {
+    let inner_endpoint = endpoint.ok_or_else(|| {
         HarnessError::invalid("seed requires loopback AWS_ENDPOINT_URL from the emulator")
     })?;
-    let ca_bundle = ca_bundle.ok_or_else(|| {
+    let inner_ca_bundle = ca_bundle.ok_or_else(|| {
         HarnessError::invalid(
             "seed requires emulator TLS CA through AWS_CA_BUNDLE or SSL_CERT_FILE",
         )
     })?;
-    let region = region.ok_or_else(|| HarnessError::invalid("seed requires AWS_REGION"))?;
-    SeedConfig::new(endpoint, Path::new(ca_bundle), region)
+    let resolved_region =
+        region.ok_or_else(|| HarnessError::invalid("seed requires AWS_REGION"))?;
+    SeedConfig::new(inner_endpoint, Path::new(inner_ca_bundle), resolved_region)
         .map_err(|error| HarnessError::invalid(error.to_string()))
 }
 
@@ -290,14 +291,14 @@ fn credentials_from_default_profile(text: &str) -> Result<Credentials, HarnessEr
                 "malformed emulator credentials profile",
             ));
         };
-        let key = key.trim();
-        let value = value.trim();
-        match key {
-            "aws_access_key_id" if !value.is_empty() && access_key.is_none() => {
-                access_key = Some(value.to_owned());
+        let trimmed_key = key.trim();
+        let trimmed_value = value.trim();
+        match trimmed_key {
+            "aws_access_key_id" if !trimmed_value.is_empty() && access_key.is_none() => {
+                access_key = Some(trimmed_value.to_owned());
             }
-            "aws_secret_access_key" if !value.is_empty() && secret_key.is_none() => {
-                secret_key = Some(value.to_owned());
+            "aws_secret_access_key" if !trimmed_value.is_empty() && secret_key.is_none() => {
+                secret_key = Some(trimmed_value.to_owned());
             }
             "aws_session_token" | "aws_security_token" | "credential_process" | "role_arn" => {
                 return Err(HarnessError::invalid(
@@ -311,14 +312,14 @@ fn credentials_from_default_profile(text: &str) -> Result<Credentials, HarnessEr
             }
         }
     }
-    let (Some(access_key), Some(secret_key)) = (access_key, secret_key) else {
+    let (Some(present_access_key), Some(present_secret_key)) = (access_key, secret_key) else {
         return Err(HarnessError::invalid(
             "emulator credentials profile lacks static default keys",
         ));
     };
     Ok(Credentials::new(
-        access_key,
-        secret_key,
+        present_access_key,
+        present_secret_key,
         None,
         None,
         "emulator-fixture-profile",

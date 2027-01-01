@@ -97,8 +97,8 @@ async fn compiled_ec2_query_xml_projects_instance_ids_and_reservation_owners() -
         env!("CARGO_MANIFEST_DIR"),
         "/../../catalog/aws-api.catalog"
     ))?;
-    let catalog = RuntimeCatalog::from_bytes(&catalog)?;
-    let plan = catalog
+    let resolved_catalog = RuntimeCatalog::from_bytes(&catalog)?;
+    let plan = resolved_catalog
         .lookup("ec2", "DescribeInstances")
         .ok_or("DescribeInstances absent")?;
     assert_eq!(plan.kind().as_str(), "AWS::EC2::Instance");
@@ -107,7 +107,7 @@ async fn compiled_ec2_query_xml_projects_instance_ids_and_reservation_owners() -
       <item><ownerId>123456789012</ownerId><instancesSet><item><instanceId>i-one</instanceId></item><item><instanceId>i-two</instanceId></item></instancesSet></item>
       <item><ownerId>999999999999</ownerId><instancesSet><item><instanceId>i-other</instanceId></item></instancesSet></item>
       </reservationSet><nextToken>page-two</nextToken></DescribeInstancesResponse>"#;
-    let (record, request) = ec2_page(&catalog, plan, xml).await?;
+    let (record, request) = ec2_page(&resolved_catalog, plan, xml).await?;
     use crate::execution::page::cursor::Cursor;
     let next = Cursor::default()
         .next(plan.pagination(), &record, &http::HeaderMap::new(), 10)?
@@ -180,8 +180,9 @@ async fn ec2_page(
             10,
         )?
         .ok_or("XML nextToken did not produce a checkpoint")?;
-    let cursor = crate::execution::page::cursor::Cursor::decode(Some(cursor.cursor.as_bytes()))?;
-    let fields = cursor.request_fields(plan.pagination())?;
+    let present_cursor =
+        crate::execution::page::cursor::Cursor::decode(Some(cursor.cursor.as_bytes()))?;
+    let fields = present_cursor.request_fields(plan.pagination())?;
     let resumed = crate::input::merge_input(&base, &fields)?;
     invoke(
         catalog,
@@ -537,13 +538,13 @@ fn apprunner_resumed_input(
     let cursor = Cursor::default()
         .next(plan.pagination(), first, &http::HeaderMap::new(), 10)?
         .ok_or("ListServices did not checkpoint its continuation")?;
-    let cursor = Cursor::decode(Some(cursor.cursor.as_bytes()))?;
+    let present_cursor = Cursor::decode(Some(cursor.cursor.as_bytes()))?;
     let page_size = plan
         .pagination()
         .page_size
         .as_ref()
         .ok_or("page size absent")?;
-    let mut fields = cursor.request_fields(plan.pagination())?;
+    let mut fields = present_cursor.request_fields(plan.pagination())?;
     fields.push(InputField {
         path: page_size.path.clone(),
         value: page_size.value(),

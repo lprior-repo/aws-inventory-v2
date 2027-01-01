@@ -32,11 +32,12 @@ impl<'a, 'c> Scenario<'a, 'c> {
             executor,
         } = self;
         drop(store);
-        let store = crate::test_store::open_with_catalog(&database, catalog.raw_bytes()).await?;
+        let resolved_store =
+            crate::test_store::open_with_catalog(&database, catalog.raw_bytes()).await?;
         Ok(Self {
             catalog: scenario_catalog,
             database,
-            store,
+            store: resolved_store,
             sweep,
             account,
             home,
@@ -184,18 +185,18 @@ impl<'a, 'c> Scenario<'a, 'c> {
         )?;
         let (request, wire) = self.request(plan, &lease).await?;
         let body = respond(plan, &lease, &wire)?;
-        let body: Json = serde_json::from_slice(&body)?;
+        let resolved_body: Json = serde_json::from_slice(&body)?;
         let fields = crate::sdk_test_support::production_fields()?;
         let response = crate::call::DecodedResponse {
             http_version: None,
-            record: crate::sdk_test_support::record_from_json(&fields, &body)?,
+            record: crate::sdk_test_support::record_from_json(&fields, &resolved_body)?,
             headers: http::HeaderMap::new(),
         };
         let ancestry = crate::execution::page::preparation::ancestry(
             lease.context(),
             lease.scope().context(),
         )?;
-        let request = PageRequest {
+        let inner_request = PageRequest {
             record: request,
             region: routing::request_region(
                 plan,
@@ -218,7 +219,7 @@ impl<'a, 'c> Scenario<'a, 'c> {
             plan,
             cursor::Cursor::decode(lease.token())?,
             response,
-            &request,
+            &inner_request,
             &ancestry,
         )
         .await?;

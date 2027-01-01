@@ -456,15 +456,15 @@ fn state_with_sensitive_numeric_index(
             {"type": "index", "value": number_value}
         ]])
     };
-    let state = state.to_string();
-    let state = if typed && numeric_string {
-        state.replace("AI06_TYPED_NUMERIC_VALUE", token)
+    let owned_state = state.to_string();
+    let inner_state = if typed && numeric_string {
+        owned_state.replace("AI06_TYPED_NUMERIC_VALUE", token)
     } else if typed {
-        state.replace(r#""AI06_TYPED_NUMERIC_VALUE""#, token)
+        owned_state.replace(r#""AI06_TYPED_NUMERIC_VALUE""#, token)
     } else {
-        state.replace(r#""AI06_BARE_SENSITIVITY_NUMBER""#, token)
+        owned_state.replace(r#""AI06_BARE_SENSITIVITY_NUMBER""#, token)
     };
-    state.into_bytes()
+    inner_state.into_bytes()
 }
 
 #[test]
@@ -854,9 +854,9 @@ proptest! {
             2 => semantic_fault["resources"][0]["instances"][0]["private"] = json!("!"),
             _ => semantic_fault["resources"][0]["instances"][0]["create_before_destroy"] = json!("true"),
         }
-        let semantic_fault = semantic_fault.to_string().into_bytes();
+        let owned_semantic_fault = semantic_fault.to_string().into_bytes();
         prop_assert_eq!(
-            classify_state_source(StateFileEvidence::Readable(&semantic_fault)),
+            classify_state_source(StateFileEvidence::Readable(&owned_semantic_fault)),
             match fault {
                 1 => TerraformCoverage::Failed(CoverageFailure::InvalidState(TfStateError::InvalidIdentity)),
                 _ => TerraformCoverage::Failed(CoverageFailure::InvalidState(TfStateError::MalformedState)),

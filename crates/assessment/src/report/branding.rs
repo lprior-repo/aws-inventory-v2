@@ -5,24 +5,25 @@ mod decision;
 use vstd::prelude::*;
 
 fn append_report_field(output: &mut String, label: &str, value: Option<&str>) {
-    if let Some(value) = value {
+    if let Some(present_value) = value {
         if !output.is_empty() {
             output.push('\n');
         }
         output.push_str(label);
         output.push_str(": ");
-        for character in value.chars() {
+        for character in present_value.chars() {
             match character {
                 '\\' => output.push_str("\\\\"),
                 '\n' => output.push_str("\\n"),
                 '\r' => output.push_str("\\r"),
                 '\t' => output.push_str("\\t"),
-                character
-                    if character.is_control() || matches!(character, '\u{2028}' | '\u{2029}') =>
+                inner_character
+                    if inner_character.is_control()
+                        || matches!(inner_character, '\u{2028}' | '\u{2029}') =>
                 {
-                    output.extend(character.escape_unicode());
+                    output.extend(inner_character.escape_unicode());
                 }
-                character => output.push(character),
+                matched_character => output.push(matched_character),
             }
         }
     }
@@ -125,7 +126,7 @@ impl<'a> Branding<'a> {
         logo_reference: Option<&'a str>,
         contact_details: Option<ContactDetails<'a>>,
     ) -> Self {
-        let contact_details = match contact_details {
+        let inner_contact_details = match contact_details {
             Some(details)
                 if decision::contact_fields_visible(
                     opted_in,
@@ -139,22 +140,22 @@ impl<'a> Branding<'a> {
             }
             _ => None,
         };
-        let organization = decision::nonempty_text(organization);
-        let logo_reference = decision::nonempty_text(logo_reference);
+        let inner_organization = decision::nonempty_text(organization);
+        let inner_logo_reference = decision::nonempty_text(logo_reference);
         Self {
             opted_in,
-            organization: if decision::field_visible(opted_in, organization.is_some()) {
-                organization
+            organization: if decision::field_visible(opted_in, inner_organization.is_some()) {
+                inner_organization
             } else {
                 None
             },
-            logo_reference: if decision::field_visible(opted_in, logo_reference.is_some()) {
-                logo_reference
+            logo_reference: if decision::field_visible(opted_in, inner_logo_reference.is_some()) {
+                inner_logo_reference
             } else {
                 None
             },
-            contact_details: if decision::field_visible(opted_in, contact_details.is_some()) {
-                contact_details
+            contact_details: if decision::field_visible(opted_in, inner_contact_details.is_some()) {
+                inner_contact_details
             } else {
                 None
             },

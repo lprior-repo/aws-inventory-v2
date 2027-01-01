@@ -317,8 +317,8 @@ fn read_snap(
     let sweep = snapshot
         .section(SectionKind::Sweep)
         .ok_or_else(|| history_invalid("the .snap file has no sweep section"))?;
-    let sweep = SweepSnapshot::decode(sweep.bytes).map_err(history_invalid)?;
-    let entries = sweep.coverage().iter().map(|entry| ScopeRow {
+    let resolved_sweep = SweepSnapshot::decode(sweep.bytes).map_err(history_invalid)?;
+    let entries = resolved_sweep.coverage().iter().map(|entry| ScopeRow {
         account: entry.account().clone(),
         region: entry.region().clone(),
         service: entry.service().clone(),

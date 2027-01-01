@@ -596,12 +596,12 @@ impl OverviewPanel {
             } else {
                 value.clone()
             };
-            let name = if name.is_empty() {
+            let inner_name = if name.is_empty() {
                 NO_FIGURE.to_owned()
             } else {
                 name
             };
-            self.view.label(cx, slot.name).set_text(cx, &name);
+            self.view.label(cx, slot.name).set_text(cx, &inner_name);
             self.view
                 .label(cx, slot.count)
                 .set_text(cx, &count_text(*count));
@@ -750,10 +750,10 @@ fn plan_histogram<const N: usize>(
 }
 
 fn grown(target: f32, delay: f64, elapsed: Option<f64>) -> f32 {
-    let Some(elapsed) = elapsed else {
+    let Some(present_elapsed) = elapsed else {
         return target;
     };
-    let progress = ((elapsed - delay) / GROW_SECONDS).clamp(0.0, 1.0);
+    let progress = ((present_elapsed - delay) / GROW_SECONDS).clamp(0.0, 1.0);
     target * f32_of(ease_out_cubic(progress))
 }
 

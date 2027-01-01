@@ -280,8 +280,8 @@ async fn postgres_given_reader_pool_when_all_connections_are_used_then_settings_
     .await
     .err()
     .ok_or("expected read-only error")?;
-    let error = error.as_database_error().ok_or("expected database error")?;
-    assert_eq!(error.code().as_deref(), Some("25006"));
+    let resolved_error = error.as_database_error().ok_or("expected database error")?;
+    assert_eq!(resolved_error.code().as_deref(), Some("25006"));
     drop(connections);
     let mut snapshot = reader.snapshot().await?;
     let settings: (String, String) = sqlx::query_as(
@@ -317,12 +317,12 @@ async fn postgres_given_incompatible_schema_when_opening_reader_then_version_fai
     sqlx::query("DELETE FROM inventory.metadata WHERE key='schema_version'")
         .execute(&writer)
         .await?;
-    let error = Database::open(database.url())
+    let next_error = Database::open(database.url())
         .await
         .err()
         .ok_or("expected absent version error")?;
     assert_eq!(
-        error.to_string(),
+        next_error.to_string(),
         "unsupported PostgreSQL inventory schema; expected 14"
     );
     writer.close().await;
@@ -405,7 +405,7 @@ async fn postgres_given_absent_inventory_schema_when_opening_then_schema_diagnos
     assert_eq!(
         error
             .as_database_error()
-            .and_then(|error| error.code())
+            .and_then(|item_error| item_error.code())
             .as_deref(),
         Some("42P01")
     );
@@ -417,11 +417,14 @@ async fn postgres_given_absent_inventory_schema_when_opening_then_schema_diagnos
         pool.is_closed(),
         "metadata failure must close its reader pool"
     );
-    let error = result
+    let next_error = result
         .err()
         .ok_or("expected missing inventory schema to fail")?;
-    assert_eq!(error.to_string(), "PostgreSQL inventory schema is missing");
-    assert_eq!(format!("{error:?}"), "PostgresSchema");
+    assert_eq!(
+        next_error.to_string(),
+        "PostgreSQL inventory schema is missing"
+    );
+    assert_eq!(format!("{next_error:?}"), "PostgresSchema");
     database.finish().await?;
     Ok(())
 }

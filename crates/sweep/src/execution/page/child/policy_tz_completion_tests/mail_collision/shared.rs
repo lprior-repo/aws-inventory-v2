@@ -78,11 +78,11 @@ async fn given_identical_workmail_native_child_ids_when_one_actual_producer_reti
                 "grantee",
             ),
         ] {
-            let kind = format!("AWS::ApiOnly::{kind}");
+            let inner_kind = format!("AWS::ApiOnly::{kind}");
             let local = local_id(prefix, "shared");
             scenario
                 .assert_ids(
-                    &kind,
+                    &inner_kind,
                     organizations
                         .iter()
                         .map(|org| correlated(&[org, "collision", &local]))
@@ -107,7 +107,9 @@ async fn given_identical_workmail_native_child_ids_when_one_actual_producer_reti
                     ));
                 }
             }
-            scenario.assert_edges(&kind, "FOR_ENTITY", edges).await?;
+            scenario
+                .assert_edges(&inner_kind, "FOR_ENTITY", edges)
+                .await?;
         }
         assert_shared_facets(&scenario, &organizations, retired, &mut user_history).await?;
     }

@@ -34,7 +34,7 @@ pub(super) fn inputs_within_limits(
                     .affected_resources()
                     .map_or(0, |resources| resources.len()),
             )
-            .filter(|count| *count <= MAX_HEALTH_BATCH_TARGETS)
+            .filter(|item_count| *item_count <= MAX_HEALTH_BATCH_TARGETS)
     }) else {
         return false;
     };

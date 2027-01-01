@@ -49,11 +49,11 @@ fn ensure_destination(destination: &Path) -> Result<PathBuf, HarnessError> {
 pub fn install(root: &Path, destination: &Path) -> Result<Value, HarnessError> {
     let platform = Platform::current()?;
     let metadata = Metadata::read(&root.join("crates/harness/assets/upstream.toml"), platform)?;
-    let destination = ensure_destination(destination)?;
-    let source = checkout(&metadata, &destination)?;
-    let package = download(&metadata, &destination)?;
-    signature::verify_signature(&metadata, &destination, &package)?;
-    let unpacked = destination.join("unpacked");
+    let resolved_destination = ensure_destination(destination)?;
+    let source = checkout(&metadata, &resolved_destination)?;
+    let package = download(&metadata, &resolved_destination)?;
+    signature::verify_signature(&metadata, &resolved_destination, &package)?;
+    let unpacked = resolved_destination.join("unpacked");
     extract(&package, &unpacked)?;
     let binary = unpacked.join("opt/aws-emulator/bin/aws-emulator");
     run(&[path_text(&binary)?, "--version".to_owned()])?;

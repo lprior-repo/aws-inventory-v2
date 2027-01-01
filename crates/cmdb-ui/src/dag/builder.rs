@@ -78,9 +78,9 @@ fn resource_card_label(row: &Row) -> String {
 
 #[must_use]
 pub fn kind_label(kind: &str) -> String {
-    let kind = kind.rsplit("::").next().unwrap_or(kind);
-    let kind = kind.replace(['\n', '\r'], " ");
-    let chars: Vec<char> = kind.chars().collect();
+    let inner_kind = kind.rsplit("::").next().unwrap_or(kind);
+    let inner_kind_2 = inner_kind.replace(['\n', '\r'], " ");
+    let chars: Vec<char> = inner_kind_2.chars().collect();
     let mut subtitle = String::new();
     for (index, ch) in chars.iter().copied().enumerate() {
         let previous = index.checked_sub(1).and_then(|i| chars.get(i)).copied();
@@ -126,8 +126,8 @@ fn add_row(dag: &mut DagGraph, row: &Row, recent: bool) {
 }
 
 fn mark_recent(dag: &mut DagGraph, node: Option<usize>, recent: bool) {
-    if let Some(node) = node.filter(|_| recent) {
-        dag.mark_recently_changed(node);
+    if let Some(present_node) = node.filter(|_| recent) {
+        dag.mark_recently_changed(present_node);
     }
 }
 

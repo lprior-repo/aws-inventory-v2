@@ -82,8 +82,9 @@ fn coverage_row(
     reason: Option<&String>,
     api_only: bool,
 ) -> Result<Value, RuntimeCatalogCompileError> {
-    let text =
-        |value: Option<&String>| value.map_or(Value::Null, |value| Value::Text(value.clone()));
+    let text = |value: Option<&String>| {
+        value.map_or(Value::Null, |text_value| Value::Text(text_value.clone()))
+    };
     map([
         (1, text(cfn_type)),
         (2, text(kind)),

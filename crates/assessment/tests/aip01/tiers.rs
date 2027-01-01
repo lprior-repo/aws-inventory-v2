@@ -168,8 +168,8 @@ fn fractional_cutoff_keeps_the_billed_range_and_denominator() -> Result<(), Pric
         RateTier::from_scaled(rate(-8), half, None, two)?,
     ];
     for (usage, expected) in [("0.25", 1), ("0.5", 2), ("0.75", 1), ("1", 0), ("1.25", -1)] {
-        let usage = UsageQuantity::new(Unit::Requests, DecimalScaled::parse(usage)?)?;
-        let charge = price_tiers(&tiers, usage)?;
+        let parsed_usage = UsageQuantity::new(Unit::Requests, DecimalScaled::parse(usage)?)?;
+        let charge = price_tiers(&tiers, parsed_usage)?;
         assert_eq!(charge.amount(), Money::new(expected, Currency::EUR));
         assert_eq!(charge.unit(), Unit::Requests);
         assert_eq!(charge.rate_date(), date);

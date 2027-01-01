@@ -1184,9 +1184,9 @@ fn parquet_rows_from_file(
     write_rows: impl FnOnce(&mut SerializedRowGroupWriter<'_, File>) -> Result<(), ParquetError>,
 ) -> Result<Vec<Row>, Box<dyn Error>> {
     let message = parquet_message(schema, family);
-    let schema = Arc::new(parse_message_type(&message)?);
+    let parsed_schema = Arc::new(parse_message_type(&message)?);
     let properties = Arc::new(WriterProperties::builder().build());
-    let mut writer = SerializedFileWriter::new(tempfile::tempfile()?, schema, properties)?;
+    let mut writer = SerializedFileWriter::new(tempfile::tempfile()?, parsed_schema, properties)?;
     {
         let mut group = writer.next_row_group()?;
         write_rows(&mut group)?;

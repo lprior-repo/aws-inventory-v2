@@ -420,9 +420,9 @@ fn construction_enforces_tag_count_bound() -> TestResult {
     let borrowed = borrowed_pairs(&pairs_at_bound);
     check!(inline_history(TagCoverage::Complete, 1, Some(1), borrowed).is_ok());
     let pairs_over_bound = keyed_pairs(101);
-    let borrowed = borrowed_pairs(&pairs_over_bound);
+    let next_borrowed = borrowed_pairs(&pairs_over_bound);
     check!(matches!(
-        inline_history(TagCoverage::Complete, 1, Some(1), borrowed),
+        inline_history(TagCoverage::Complete, 1, Some(1), next_borrowed),
         Err(TagCodecError::TooManyTags)
     ));
     Ok(())

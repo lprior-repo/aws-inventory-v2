@@ -295,7 +295,7 @@ pub fn idle_savings_recommendation<'a>(
     let account_scope_matches = match fact.selected_context().scope() {
         ResourceScope::Known(scope) => {
             let expected = scope_bytes(finding.resource().account.as_str());
-            expected.is_some_and(|expected| scope.as_bytes() == expected.as_slice())
+            expected.is_some_and(|item_expected| scope.as_bytes() == item_expected.as_slice())
         }
         ResourceScope::Unknown => false,
     };
@@ -550,7 +550,7 @@ fn record_batch_outcome<'a>(
             })
             .map(|finding| finding.period())
     });
-    let Some(period) = period else {
+    let Some(present_period) = period else {
         periodless.push(PeriodlessObservation {
             check,
             account_id: classification.account_id().to_owned(),
@@ -568,7 +568,7 @@ fn record_batch_outcome<'a>(
         region_id: classification.region_id(),
         evidence_source: evidence.source,
         evidence_reference: evidence.reference,
-        period,
+        period: present_period,
         observed_at_ms: evidence.observed_at_ms,
     };
     unpriced_findings
@@ -579,7 +579,7 @@ fn record_batch_outcome<'a>(
                 && log.entries().iter().any(|recorded| {
                     recorded.rule_id() == check.as_str().as_bytes()
                         && recorded.subject_key() == finding.resource_id.as_bytes()
-                        && recorded.period() == period
+                        && recorded.period() == present_period
                         && recorded.envelope().amount_basis()
                             == crate::evidence::fact::AmountBasis::KnownZero
                 })

@@ -162,8 +162,8 @@ fn byte_array(value: &serde_json::Value) -> Result<Vec<u8>, Box<dyn Error>> {
         .as_array()
         .ok_or("expected encoded byte array")?
         .iter()
-        .map(|value| {
-            value
+        .map(|item_value| {
+            item_value
                 .as_u64()
                 .and_then(|byte| u8::try_from(byte).ok())
                 .ok_or_else(|| "invalid encoded byte".into())
@@ -484,14 +484,14 @@ fn share_projection_redacts_identifiers_preserving_counts_findings_and_coverage(
             .applied_redactions()
             .includes(RedactionCategory::ContactInformation)
     );
-    let mut overlap_policy = redaction_policy(&account, &resource_id, &["345678"]);
-    overlap_policy = overlap_policy.with_cost_consent();
-    let with_cost = share_view(&view, &overlap_policy)?;
-    let safe_finding = with_cost.findings().next().ok_or("missing safe finding")?;
-    assert_eq!(safe_finding.amount_basis(), Some("gross"));
-    assert_eq!(safe_finding.amount_micros(), Some(125));
-    assert_eq!(safe_finding.report_local_id(), Some(0));
-    assert_eq!(safe_finding.rank(), Some(1));
+    let mut next_overlap_policy = redaction_policy(&account, &resource_id, &["345678"]);
+    next_overlap_policy = next_overlap_policy.with_cost_consent();
+    let with_cost = share_view(&view, &next_overlap_policy)?;
+    let resolved_safe_finding = with_cost.findings().next().ok_or("missing safe finding")?;
+    assert_eq!(resolved_safe_finding.amount_basis(), Some("gross"));
+    assert_eq!(resolved_safe_finding.amount_micros(), Some(125));
+    assert_eq!(resolved_safe_finding.report_local_id(), Some(0));
+    assert_eq!(resolved_safe_finding.rank(), Some(1));
     assert!(with_cost.safe_view()["sections"][0]["findings"][0]["stable_id"].is_null());
     let owner = "team-private@example.test";
     let owner_bindings = [(&key, Some(owner))];
@@ -703,12 +703,12 @@ fn empty_identifier_policy_preserves_projection_and_cost_needs_consent()
     let finding = finding(b"i-private-123")?;
     let view = report(&key, &finding)?;
     let private = encode(&view)?;
-    let private: serde_json::Value = serde_json::from_str(&private)?;
+    let resolved_private: serde_json::Value = serde_json::from_str(&private)?;
     let empty = redaction_policy(&[], &[], &[]);
     let safe = share_view(&view, &empty.with_cost_consent())?;
     assert!(safe.cost_consent());
     let safe_value: serde_json::Value = serde_json::from_str(safe.json())?;
-    assert_eq!(safe_value, private);
+    assert_eq!(safe_value, resolved_private);
     let safe_finding = safe
         .findings()
         .next()
@@ -775,10 +775,13 @@ fn configured_identifier_colliding_with_coverage_code_preserves_observations()
     let policy = redaction_policy(&[], &coverage_code, &[]);
     let safe = share_view(&view, &policy)?;
     let value: serde_json::Value = serde_json::from_str(safe.json())?;
-    let finding = &value["sections"][0]["findings"][0];
-    assert_eq!(finding["envelope"]["coverage"], "stale");
-    assert_eq!(finding["provenance"][0]["observation"]["coverage"], "stale");
-    assert_eq!(finding["resource"]["id"], "[redacted]");
+    let finding_ref = &value["sections"][0]["findings"][0];
+    assert_eq!(finding_ref["envelope"]["coverage"], "stale");
+    assert_eq!(
+        finding_ref["provenance"][0]["observation"]["coverage"],
+        "stale"
+    );
+    assert_eq!(finding_ref["resource"]["id"], "[redacted]");
     assert!(
         safe.applied_redactions()
             .includes(RedactionCategory::ResourceIdentifier)
@@ -795,15 +798,15 @@ fn sharing_never_promotes_unverified_evidence() -> Result<(), Box<dyn Error>> {
     let contacts = ["contact-private@example.test"];
     let policy = redaction_policy(&accounts, &resource_ids, &contacts);
     let (shared, _) = share_view_json(&view, &policy)?;
-    let shared: serde_json::Value = serde_json::from_str(&shared)?;
-    assert_eq!(shared["is_green"], false);
-    assert_eq!(shared["sections"][0]["coverage_complete"], false);
+    let resolved_shared: serde_json::Value = serde_json::from_str(&shared)?;
+    assert_eq!(resolved_shared["is_green"], false);
+    assert_eq!(resolved_shared["sections"][0]["coverage_complete"], false);
     assert_eq!(
-        shared["sections"][0]["findings"][0]["envelope"]["coverage"],
+        resolved_shared["sections"][0]["findings"][0]["envelope"]["coverage"],
         "stale"
     );
     assert_eq!(
-        shared["sections"][0]["findings"][0]["envelope"]["next_action"],
+        resolved_shared["sections"][0]["findings"][0]["envelope"]["next_action"],
         "refresh"
     );
     Ok(())

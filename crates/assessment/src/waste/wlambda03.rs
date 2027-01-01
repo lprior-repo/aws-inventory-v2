@@ -889,8 +889,8 @@ fn complete_evidence(
     if !required_evidence_present {
         return Err(NotAssessedReason::MissingEvidence);
     }
-    let allocated = allocated.ok_or(NotAssessedReason::MissingEvidence)?;
-    let measured = measured.ok_or(NotAssessedReason::MissingEvidence)?;
+    let resolved_allocated = allocated.ok_or(NotAssessedReason::MissingEvidence)?;
+    let resolved_measured = measured.ok_or(NotAssessedReason::MissingEvidence)?;
     let billed_gb_seconds = observation
         .billed_gb_seconds
         .ok_or(NotAssessedReason::MissingEvidence)?;
@@ -922,24 +922,24 @@ fn complete_evidence(
         .ok_or(NotAssessedReason::IncompleteMetricCoverage)?;
     Ok(LambdaEvidence {
         allocated_memory_mb: match check {
-            CheckId::LowMeasuredMemory => allocated,
+            CheckId::LowMeasuredMemory => resolved_allocated,
             CheckId::OverallocatedEphemeralStorage => {
                 unused_dimension(observation.allocated_memory_mb)
             }
         },
         measured_memory_mb: match check {
-            CheckId::LowMeasuredMemory => measured,
+            CheckId::LowMeasuredMemory => resolved_measured,
             CheckId::OverallocatedEphemeralStorage => {
                 unused_dimension(observation.measured_memory_mb)
             }
         },
         allocated_storage_mb: match check {
             CheckId::LowMeasuredMemory => unused_dimension(observation.allocated_storage_mb),
-            CheckId::OverallocatedEphemeralStorage => allocated,
+            CheckId::OverallocatedEphemeralStorage => resolved_allocated,
         },
         measured_storage_mb: match check {
             CheckId::LowMeasuredMemory => unused_dimension(observation.measured_storage_mb),
-            CheckId::OverallocatedEphemeralStorage => measured,
+            CheckId::OverallocatedEphemeralStorage => resolved_measured,
         },
         billed_gb_seconds,
         observation_seconds,
@@ -991,8 +991,9 @@ fn same_assessment_subject(left: &LambdaInput, right: &LambdaInput) -> bool {
         return false;
     }
     match (&left.binding, &right.binding) {
-        (Some(left), Some(right)) => {
-            left.resource == right.resource && left.resource.account == right.resource.account
+        (Some(present_left), Some(present_right)) => {
+            present_left.resource == present_right.resource
+                && present_left.resource.account == present_right.resource.account
         }
         (None, None) => true,
         _ => false,
@@ -1171,8 +1172,8 @@ where
                 }
             }
         };
-        if let Some(existing) = existing.and_then(|index| items.get_mut(index)) {
-            merge_input(existing, input, classification);
+        if let Some(present_existing) = existing.and_then(|index| items.get_mut(index)) {
+            merge_input(present_existing, input, classification);
             continue;
         }
         let blocked = classification == Classification::NotEligible;

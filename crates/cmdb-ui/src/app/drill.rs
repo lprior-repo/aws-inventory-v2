@@ -273,18 +273,18 @@ impl App {
     fn deployed_target(&self, cx: &mut Cx, key: &str) -> Option<crate::data::Row> {
         use crate::data::RecordClass;
         let table = self.table(cx);
-        let table = table.borrow::<ResourceTable>()?;
-        let class = table.record_class();
+        let resolved_table = table.borrow::<ResourceTable>()?;
+        let class = resolved_table.record_class();
         if self.view_mode == ViewMode::Table {
-            if !table.can_drill() {
+            if !resolved_table.can_drill() {
                 return None;
             }
-            let row = table.display_rows().find(|row| row.key == key)?;
+            let row = resolved_table.display_rows().find(|row| row.key == key)?;
             // All mixes deployments with metadata. Match the full identity, not
             // the selected row, a display index, or an ID shared across regions.
             let deployed = class.is_deployment_scope()
                 || (class == RecordClass::All
-                    && table.estate().records.iter().any(|record| {
+                    && resolved_table.estate().records.iter().any(|record| {
                         record.id == row.id
                             && record.kind == row.kind
                             && record.region == row.region
@@ -296,7 +296,7 @@ impl App {
         if !class.is_deployment_scope() {
             return None;
         }
-        table
+        resolved_table
             .estate()
             .nodes
             .iter()

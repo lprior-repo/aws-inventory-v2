@@ -92,12 +92,12 @@ impl Generator {
     }
 
     pub fn generate(&self, deny: &DenyList<'_>) -> Result<Generated, Failure> {
-        let deny = deny.with_builtin();
+        let inner_deny = deny.with_builtin();
         let mut generated = Generated::default();
         let mut report = Report::default();
         let mut bytes = 0_usize;
         for name in &self.selected {
-            let entry = self.service(name, &deny)?;
+            let entry = self.service(name, &inner_deny)?;
             report.service(name, &entry)?;
             add(&mut generated, name, entry.policy, &mut bytes)?;
         }
@@ -106,10 +106,10 @@ impl Generator {
     }
 
     pub fn compile(&self, deny: &DenyList<'_>) -> Result<Vec<ServiceOverlay>, Failure> {
-        let deny = deny.with_builtin();
+        let inner_deny = deny.with_builtin();
         self.selected
             .iter()
-            .map(|name| Ok(self.service(name, &deny)?.policy))
+            .map(|name| Ok(self.service(name, &inner_deny)?.policy))
             .collect()
     }
 

@@ -625,17 +625,17 @@ mod tests {
             source: CurParseError::FieldTooLong(CurField::ResourceId),
         };
         for bytes in ADJACENT {
-            let blank = blank.get(..bytes);
-            let visible = visible.get(..bytes);
-            assert!(blank.is_some() && visible.is_some());
-            let blank_line = adapt_cur2_row(&valid(blank));
-            let visible_line = adapt_cur2_row(&valid(visible));
+            let inner_blank = blank.get(..bytes);
+            let inner_visible = visible.get(..bytes);
+            assert!(inner_blank.is_some() && inner_visible.is_some());
+            let blank_line = adapt_cur2_row(&valid(inner_blank));
+            let visible_line = adapt_cur2_row(&valid(inner_visible));
             if bytes > LIMIT {
                 assert_eq!(blank_line, Err(too_long));
                 assert_eq!(visible_line, Err(too_long));
             } else {
                 assert_eq!(blank_line, Ok(unallocated));
-                assert_eq!(visible_line?.normalized().resource_id(), visible);
+                assert_eq!(visible_line?.normalized().resource_id(), inner_visible);
             }
         }
         Ok(())

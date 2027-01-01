@@ -296,13 +296,13 @@ fn observations_with_request(
     let region = RegionId::parse("us-east-1")?;
     rows.into_iter()
         .map(|row| {
-            let row = super::super::resource_projection::project(plan, &row)?;
+            let resolved_row = super::super::resource_projection::project(plan, &row)?;
             let key = ResourceKey {
                 account: account.clone(),
                 region: inventory_core::inventory::Region::Regional(region.clone()),
                 kind: plan.kind().clone(),
                 id: resource_id_with_context(
-                    &row,
+                    &resolved_row,
                     plan.identity(),
                     Some(IdentityContext {
                         account: &account,
@@ -312,8 +312,10 @@ fn observations_with_request(
                     request,
                 )?,
             };
-            Ok(Observation::new(key, row, plan.hash_exclusions(), None)?
-                .with_facet_precedence(plan.facet_precedence()))
+            Ok(
+                Observation::new(key, resolved_row, plan.hash_exclusions(), None)?
+                    .with_facet_precedence(plan.facet_precedence()),
+            )
         })
         .collect()
 }
@@ -349,7 +351,7 @@ fn child_fields_optional<'catalog>(
     let ancestry = DiscoveryContext::empty();
     let consumers = super::super::execution::page::consumer_index::ConsumerIndex::build(catalog)?;
     let context = Context::new(parent, &sweep, &account, &region, &consumers);
-    let row = RowContext {
+    let inner_row = RowContext {
         row,
         parent: None,
         scope: &scope,
@@ -357,13 +359,13 @@ fn child_fields_optional<'catalog>(
     };
     let mut fields = Vec::new();
     for binding in child.bindings() {
-        let (_, value) = resolve_binding(&context, &region, &row, &binding.source)?;
-        let Some(value) = value else {
+        let (_, value) = resolve_binding(&context, &region, &inner_row, &binding.source)?;
+        let Some(present_value) = value else {
             return Ok(None);
         };
         fields.push(super::super::input::InputField {
             path: binding.path.clone(),
-            value,
+            value: present_value,
         });
     }
     Ok(Some(fields))

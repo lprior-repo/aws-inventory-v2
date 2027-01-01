@@ -73,9 +73,9 @@ async fn given_concurrent_creators_when_database_is_empty_then_both_finish_ready
     }
     drop(lock_connection);
     blocker.close().await;
-    let (left, right) = tokio::join!(left, right,);
-    let left = left??;
-    let right = right??;
+    let (inner_left, inner_right) = tokio::join!(left, right,);
+    let resolved_left = inner_left??;
+    let resolved_right = inner_right??;
     let pool = PgPool::connect(database.url()).await?;
     let ready: bool =
         query_scalar("SELECT EXISTS(SELECT 1 FROM inventory.metadata WHERE key='schema_version')")
@@ -85,8 +85,8 @@ async fn given_concurrent_creators_when_database_is_empty_then_both_finish_ready
         return Err("concurrent creation did not publish readiness".into());
     }
     pool.close().await;
-    left.close().await;
-    right.close().await;
+    resolved_left.close().await;
+    resolved_right.close().await;
     database.finish().await?;
     Ok(())
 }
@@ -225,7 +225,7 @@ async fn wait_for_schema_lock_waiters(pool: &PgPool) -> TestResult {
     }
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let waiters: i64 = query_scalar(
+            let next_waiters: i64 = query_scalar(
                 "SELECT count(*) FROM pg_stat_activity \
                  WHERE datname=current_database() AND wait_event_type='Lock' \
                    AND query LIKE '%pg_advisory_xact_lock%' \
@@ -233,7 +233,7 @@ async fn wait_for_schema_lock_waiters(pool: &PgPool) -> TestResult {
             )
             .fetch_one(pool)
             .await?;
-            if waiters >= 2 {
+            if next_waiters >= 2 {
                 return Ok::<(), sqlx::Error>(());
             }
             tokio::task::yield_now().await;
@@ -251,12 +251,12 @@ async fn check(pool: &PgPool, url: &str) -> TestResult {
     let Some(last) = registry.schemas().last() else {
         return Err("registry is empty".into());
     };
-    let last = format!("inventory.{}", last.table().as_str());
+    let inner_last = format!("inventory.{}", last.table().as_str());
     sqlx::query("CREATE TABLE public.fail_target(name text NOT NULL)")
         .execute(pool)
         .await?;
     sqlx::query("INSERT INTO public.fail_target(name) VALUES($1)")
-        .bind(last)
+        .bind(inner_last)
         .execute(pool)
         .await?;
     sqlx::query("CREATE FUNCTION fail_last() RETURNS event_trigger LANGUAGE plpgsql AS $$ DECLARE r record; BEGIN FOR r IN SELECT * FROM pg_event_trigger_ddl_commands() LOOP IF r.object_identity IN (SELECT name FROM public.fail_target) THEN RAISE EXCEPTION 'injected interruption'; END IF; END LOOP; END $$")
@@ -280,7 +280,7 @@ async fn check(pool: &PgPool, url: &str) -> TestResult {
     assert!(matches!(
         open_result,
         Err(error) if error.downcast_ref::<StoreError>()
-            .is_some_and(|error| matches!(error, StoreError::InitializationIncomplete))
+            .is_some_and(|item_error| matches!(item_error, StoreError::InitializationIncomplete))
     ));
     let created: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.kind_schemas")
         .fetch_one(pool)
@@ -308,9 +308,9 @@ async fn check(pool: &PgPool, url: &str) -> TestResult {
     let reopened = crate::postgres_interrupted_init::catalog_store::open_store(url, config).await?;
     assert_eq!(reopened.registry().schemas().len(), 501);
     reopened.close().await;
-    let (registry, _) = self::registry(501, None)?;
+    let (resolved_registry, _) = self::registry(501, None)?;
     assert!(matches!(
-        PgStore::create(&parsed, registry, config).await,
+        PgStore::create(&parsed, resolved_registry, config).await,
         Err(StoreError::Invalid("inventory schema already exists"))
     ));
     Ok(())

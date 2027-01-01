@@ -116,13 +116,13 @@ fn given_different_settings_when_override_used_then_warning_is_explicit() -> Tes
         &after,
         "measurement\tmin\tmedian\tmax\nP2.warm_wall_ms\t1\t1\t1\n",
     )?;
-    let output = compare(&before, &after, &["--allow-different-server"])?;
+    let resolved_output = compare(&before, &after, &["--allow-different-server"])?;
     check(
-        output.status.code() == Some(2),
+        resolved_output.status.code() == Some(2),
         "missing measurements must refuse comparison",
     )?;
     check(
-        String::from_utf8(output.stderr)?.contains("missing"),
+        String::from_utf8(resolved_output.stderr)?.contains("missing"),
         "missing measurement diagnostic omitted",
     )?;
     Ok(())

@@ -58,9 +58,9 @@ pub(super) fn prepare(
             count,
         } => {
             let target = operation.operation.output()?;
-            let (list, element) = output::list_path(operation.service, target, list)?;
+            let (resolved_list, element) = output::list_path(operation.service, target, list)?;
             Ok(PreparedIdentity::ResponseList {
-                list,
+                list: resolved_list,
                 member: output::text_path(operation.service, element, member)?,
                 count: *count,
                 token: continuation(catalog, operation, target)?,
@@ -108,8 +108,8 @@ fn reject_unmodeled_token(
         .members()?
         .map(|member| member?.name())
         .collect::<Result<std::collections::BTreeSet<_>, _>>()?;
-    for service in catalog.services()? {
-        for operation in service?.operations()? {
+    for current_service in catalog.services()? {
+        for operation in current_service?.operations()? {
             let token = operation?
                 .paginator()?
                 .and_then(|paginator| paginator.output_token);

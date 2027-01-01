@@ -172,7 +172,7 @@ pub fn plan_projection(schema: &SchemaDescriptor) -> Result<Projection, Refusal>
             kind,
         });
     }
-    let schema = Type::group_type_builder(schema.root_schema().name())
+    let inner_schema = Type::group_type_builder(schema.root_schema().name())
         .with_fields(selected)
         .build()
         .map_err(|error| {
@@ -181,7 +181,10 @@ pub fn plan_projection(schema: &SchemaDescriptor) -> Result<Projection, Refusal>
                 format!("projection schema: {error}"),
             )
         })?;
-    Ok(Projection { schema, columns })
+    Ok(Projection {
+        schema: inner_schema,
+        columns,
+    })
 }
 
 fn bad_type(name: &str, found: &str) -> Refusal {

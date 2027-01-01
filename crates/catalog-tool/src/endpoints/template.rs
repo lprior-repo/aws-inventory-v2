@@ -36,15 +36,15 @@ fn step(state: State, ch: char, env: &Bindings, output: &mut String) -> Result<S
 }
 
 fn substitute(name: &str, env: &Bindings, output: &mut String) -> Result<(), Fault> {
-    let value = if let Some((name, path)) = name.split_once('#') {
-        env.get(name).and_then(|value| attr(value, path))
+    let value = if let Some((inner_name, path)) = name.split_once('#') {
+        env.get(inner_name).and_then(|value| attr(value, path))
     } else {
         env.get(name)
     };
-    let value = value
+    let inner_value = value
         .and_then(Value::as_str)
         .ok_or_else(|| Fault::Template(name.into()))?;
-    append(output, value)
+    append(output, inner_value)
 }
 
 pub(super) fn append(output: &mut String, value: &str) -> Result<(), Fault> {
@@ -81,7 +81,7 @@ pub(super) fn expand_value(
             .collect::<Result<Vec<_>, _>>()
             .map(Value::Array),
         Value::Object(o) => expand_properties(o, env, depth, steps),
-        value => Ok(value.clone()),
+        matched_value => Ok(matched_value.clone()),
     }
 }
 

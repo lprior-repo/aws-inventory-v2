@@ -40,9 +40,9 @@ pub(crate) fn planned_roots(
     let index = ExecutionIndex::build(catalog).map_err(|_| Reason::UnsupportedSchema)?;
     let mut roots = BTreeSet::new();
     for stage in index.roots() {
-        let stage = index.stage(*stage).ok_or(Reason::UnsupportedSchema)?;
+        let resolved_stage = index.stage(*stage).ok_or(Reason::UnsupportedSchema)?;
         let plan = index
-            .plan(stage.plan_id())
+            .plan(resolved_stage.plan_id())
             .ok_or(Reason::UnsupportedSchema)?;
         if plan.kind().as_str() != subject.catalog_kind()
             || !matches!(plan.purpose(), PlanPurpose::Enumeration)
@@ -54,7 +54,9 @@ pub(crate) fn planned_roots(
                 .map_err(|_| Reason::UnsupportedSchema)?,
             operation: OperationId::parse(plan.operation_name())
                 .map_err(|_| Reason::UnsupportedSchema)?,
-            branch: stage.branch().map(|branch| branch.discriminator.clone()),
+            branch: resolved_stage
+                .branch()
+                .map(|branch| branch.discriminator.clone()),
         });
     }
     Ok(roots.into_iter().collect())
@@ -105,11 +107,11 @@ fn planned_key(account: &AccountId, region: &Region, root: &PlannedRoot) -> Opti
         None,
     )
     .ok()?;
-    let key = match &root.branch {
+    let inner_key = match &root.branch {
         Some(branch) => key.with_branch(branch.clone()).ok()?,
         None => key,
     };
-    encode_scope_key(&key).ok()
+    encode_scope_key(&inner_key).ok()
 }
 
 type Pair<'a> = (&'a AccountId, &'a Region);
@@ -204,7 +206,7 @@ pub(crate) fn build_capture(
         .collect::<Vec<_>>();
     let scopes = captured_scopes(observed, &keys, kind);
     let scope_count = scopes.len();
-    let resources = resources
+    let inner_resources = resources
         .into_iter()
         .map(|(key, record)| CapturedResource::new(key, record, captured_detail()))
         .collect();
@@ -213,7 +215,7 @@ pub(crate) fn build_capture(
         vec![registration.schema.to_owned()],
         vec![registration.field.clone()],
         scopes,
-        resources,
+        inner_resources,
     )
     .map_err(|error| match error {
         ProjectionError::Limit | ProjectionError::Allocation => {

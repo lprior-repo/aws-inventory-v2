@@ -160,12 +160,12 @@ impl Fixture {
 
     fn database(&self, format: &str, output: &Path, extra: &[&str]) -> TestResult<Output> {
         let mut args = vec!["--format", format, "--output"];
-        let output = output.to_str().ok_or_else(|| anyhow::anyhow!("path"))?;
+        let resolved_output = output.to_str().ok_or_else(|| anyhow::anyhow!("path"))?;
         let catalog = self
             .catalog
             .to_str()
             .ok_or_else(|| anyhow::anyhow!("path"))?;
-        args.extend([output, "--catalog", catalog, "--database-env", ENV]);
+        args.extend([resolved_output, "--catalog", catalog, "--database-env", ENV]);
         args.extend(extra);
         self.report(&args)
     }
@@ -189,9 +189,9 @@ impl Fixture {
         as_of: i64,
         extra: &[&str],
     ) -> TestResult<Output> {
-        let as_of = as_of.to_string();
+        let owned_as_of = as_of.to_string();
         let mut args = vec!["--format", format, "--output"];
-        let output = output.to_str().ok_or_else(|| anyhow::anyhow!("path"))?;
+        let resolved_output = output.to_str().ok_or_else(|| anyhow::anyhow!("path"))?;
         let catalog = self
             .catalog
             .to_str()
@@ -201,13 +201,13 @@ impl Fixture {
             .to_str()
             .ok_or_else(|| anyhow::anyhow!("path"))?;
         args.extend([
-            output,
+            resolved_output,
             "--catalog",
             catalog,
             "--history-dir",
             history,
             "--as-of-local-ms",
-            &as_of,
+            &owned_as_of,
         ]);
         args.extend(extra);
         self.report(&args)
@@ -215,7 +215,9 @@ impl Fixture {
 
     fn out_entries(&self) -> TestResult<Vec<String>> {
         let mut names = fs::read_dir(self.files.path().join("out"))?
-            .map(|entry| entry.map(|entry| entry.file_name().to_string_lossy().into_owned()))
+            .map(|entry| {
+                entry.map(|item_entry| item_entry.file_name().to_string_lossy().into_owned())
+            })
             .collect::<std::io::Result<Vec<_>>>()?;
         names.sort();
         Ok(names)
@@ -377,10 +379,10 @@ fn clock_ms() -> TestResult<u64> {
 async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     let fixture = setup(url, pool).await?;
     let cost = fixture.cost_args()?;
-    let cost: Vec<&str> = cost.iter().map(String::as_str).collect();
+    let cost_iter: Vec<&str> = cost.iter().map(String::as_str).collect();
 
     let path = fixture.out("db.json");
-    let mut extra = cost.clone();
+    let mut extra = cost_iter.clone();
     extra.extend([
         "--query", "Q11", "--query", "Q12", "--query", "Q21", "--query", "Q31",
     ]);
@@ -437,7 +439,7 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     check_eq!(queries[3]["reason"], json!("not_swept"));
 
     let path_b = fixture.out("b.json");
-    let mut extra_b = cost.clone();
+    let mut extra_b = cost_iter.clone();
     extra_b.extend(["--account", B, "--query", "Q11"]);
     published(&fixture.database("json", &path_b, &extra_b)?)?;
     let client_b = json_report(&path_b)?;
@@ -446,11 +448,11 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     check_eq!(client_b["queries"][0]["rows"], json!([[B, EAST, "i-3"]]));
 
     let bundle = fixture.out("bundle");
-    let mut extra_csv = cost.clone();
+    let mut extra_csv = cost_iter.clone();
     extra_csv.extend(["--query", "Q12"]);
     published(&fixture.database("csv", &bundle, &extra_csv)?)?;
     let mut names = fs::read_dir(&bundle)?
-        .map(|entry| entry.map(|entry| entry.file_name().to_string_lossy().into_owned()))
+        .map(|entry| entry.map(|item_entry| item_entry.file_name().to_string_lossy().into_owned()))
         .collect::<std::io::Result<Vec<_>>>()?;
     names.sort();
     check_eq!(
@@ -482,7 +484,7 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     );
 
     let pdf = fixture.out("db.pdf");
-    published(&fixture.database("pdf", &pdf, &cost)?)?;
+    published(&fixture.database("pdf", &pdf, &cost_iter)?)?;
     let text = pdf_text(&pdf)?;
     for needle in [
         "Executive summary",
@@ -501,20 +503,20 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
         check!(words.contains(&line), "{line:?} missing from the PDF text");
     }
 
-    let before = fs::read(&path)?;
+    let resolved_before = fs::read(&path)?;
     check_eq!(
         refusal(&fixture.database("json", &path, &[])?)?,
         "output_exists"
     );
-    check_eq!(fs::read(&path)?, before);
+    check_eq!(fs::read(&path)?, resolved_before);
     check_eq!(
         refusal(&fixture.database("csv", &bundle, &[])?)?,
         "output_exists"
     );
 
     let entries = fixture.out_entries()?;
-    for (format, path) in [("json", "wrong.json/"), ("pdf", "wrong.pdf/.")] {
-        let rejected = fixture.database(format, &fixture.out(path), &[])?;
+    for (format, current_path) in [("json", "wrong.json/"), ("pdf", "wrong.pdf/.")] {
+        let rejected = fixture.database(format, &fixture.out(current_path), &[])?;
         check_eq!(rejected.status.code(), Some(1), "{rejected:?}");
         check!(rejected.stdout.is_empty(), "{rejected:?}");
         check!(
@@ -615,7 +617,7 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
         String::from_utf8_lossy(&written.stderr)
     );
     let snap_json = fixture.out("snap.json");
-    published(&fixture.snapshot("json", &snap_json, i64::MAX / 2, &cost)?)?;
+    published(&fixture.snapshot("json", &snap_json, i64::MAX / 2, &cost_iter)?)?;
     let from_snap = json_report(&snap_json)?;
     check_eq!(from_snap["source"]["kind"], json!("snapshot"));
     check_eq!(from_snap["estate"], client["estate"]);
@@ -629,7 +631,7 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
         "the PDF names its source"
     );
     published(&fixture.snapshot("csv", &fixture.out("snap-bundle"), i64::MAX / 2, &[])?)?;
-    let entries = fixture.out_entries()?;
+    let resolved_entries = fixture.out_entries()?;
     check_eq!(
         refusal(&fixture.snapshot("json", &none, i64::MAX / 2, &["--query", "Q11"])?)?,
         "query_needs_database"
@@ -658,13 +660,16 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
         !other_snap.status.success(),
         "another catalog file was accepted"
     );
-    check_eq!(fixture.out_entries()?, entries);
+    check_eq!(fixture.out_entries()?, resolved_entries);
 
     observe(pool, B, &INSTANCE_ROOTS[..1], "partial").await?;
     let partial = fixture.out("partial.json");
     published(&fixture.database("json", &partial, &["--query", "Q11"])?)?;
-    let client = json_report(&partial)?;
-    check_eq!(client["queries"][0]["reason"], json!("coverage_incomplete"));
+    let resolved_client = json_report(&partial)?;
+    check_eq!(
+        resolved_client["queries"][0]["reason"],
+        json!("coverage_incomplete")
+    );
     let decoded =
         decode(&fs::read_to_string(&partial)?).map_err(|error| anyhow::anyhow!("{error}"))?;
     let inventory = decoded
@@ -807,20 +812,20 @@ async fn bounds(url: &str, pool: &PgPool) -> TestResult {
     let at_bound = fixture.out("a.json");
     published(&fixture.database("json", &at_bound, &["--account", A])?)?;
     check_eq!(json_report(&at_bound)?["estate"]["resources"], json!(4_096));
-    let entries = fixture.out_entries()?;
+    let resolved_entries = fixture.out_entries()?;
     let pdf = fixture.out("a.pdf");
     check_eq!(
         refusal(&fixture.database("pdf", &pdf, &["--account", A])?)?,
         "output_too_large"
     );
-    check_eq!(fixture.out_entries()?, entries);
+    check_eq!(fixture.out_entries()?, resolved_entries);
 
     bulk(pool, B, "i-many-", 12_290).await?;
     check_eq!(
         refusal(&fixture.database("json", &whole, &["--account", B])?)?,
         "source_too_large"
     );
-    check_eq!(fixture.out_entries()?, entries);
+    check_eq!(fixture.out_entries()?, resolved_entries);
     Ok(())
 }
 
@@ -911,12 +916,12 @@ async fn byte_bound(url: &str, pool: &PgPool) -> TestResult {
     check_eq!(json_report(&within)?["estate"]["resources"], json!(309));
 
     store(pool, VOLUME, A, "vol-large-5", &large_record(12 * MIB)?).await?;
-    let entries = fixture.out_entries()?;
+    let resolved_entries = fixture.out_entries()?;
     check_eq!(
         refusal(&fixture.database("json", &fixture.out("over.json"), &[])?)?,
         "source_too_large"
     );
-    check_eq!(fixture.out_entries()?, entries);
+    check_eq!(fixture.out_entries()?, resolved_entries);
     Ok(())
 }
 

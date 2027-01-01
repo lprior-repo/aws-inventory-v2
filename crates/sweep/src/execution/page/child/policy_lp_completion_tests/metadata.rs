@@ -68,7 +68,7 @@ async fn given_omics_reference_integrity_metadata_when_native_pages_resume_then_
             .apply(&catalog, callable, lease, &request, body)
             .await?;
     }
-    let scenario = scenario.reopen(&catalog).await?;
+    let resolved_scenario = scenario.reopen(&catalog).await?;
     let ids: BTreeSet<_> = ["1234567891", "1234567892"]
         .into_iter()
         .map(|id| format!("{STORE}/reference/{id}"))
@@ -83,8 +83,11 @@ async fn given_omics_reference_integrity_metadata_when_native_pages_resume_then_
             )
         })
         .collect();
-    assert_eq!(scenario.stored(REFERENCE_KIND).await?, (ids, edges));
-    assert_reference_digests(&scenario).await?;
+    assert_eq!(
+        resolved_scenario.stored(REFERENCE_KIND).await?,
+        (ids, edges)
+    );
+    assert_reference_digests(&resolved_scenario).await?;
     Ok(())
 }
 

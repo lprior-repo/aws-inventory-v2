@@ -41,8 +41,8 @@ async fn check(store: &PgStore, pool: &PgPool, url: &str, mixed: bool) -> TestRe
     sqlx::query("ALTER TABLE inventory.scope_outcomes DROP CONSTRAINT reject_last_window")
         .execute(pool)
         .await?;
-    let (trace, _, _) = staged(mixed).await?;
-    let _ = store.publish_memory_shadow(trace).await?;
+    let (resolved_trace, _, _) = staged(mixed).await?;
+    let _ = store.publish_memory_shadow(resolved_trace).await?;
     let reader = PgPool::connect(url).await?;
     let state: (i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM inventory.sweeps WHERE completed=1),          (SELECT count(*) FROM inventory.work_queue WHERE state=2 AND generation=1 AND authority_generation=1 AND token IS NULL AND lease_until=0),          (SELECT count(*) FROM inventory.scope_outcomes WHERE outcome='complete' AND observed_at=1001 AND detail IS NULL)",
@@ -66,7 +66,7 @@ async fn check(store: &PgStore, pool: &PgPool, url: &str, mixed: bool) -> TestRe
             .await?;
     let expected_resources: Vec<_> = region
         .into_iter()
-        .map(|region| (region, MIXED_ID.to_owned()))
+        .map(|item_region| (item_region, MIXED_ID.to_owned()))
         .collect();
     assert_eq!(resources, expected_resources);
     reader.close().await;

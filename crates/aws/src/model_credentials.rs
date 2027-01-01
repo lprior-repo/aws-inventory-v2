@@ -84,7 +84,7 @@ impl ProfileCredentials {
         options.validate()?;
         let region = config.region().ok_or(CredentialError::UnresolvedRegion)?;
         options::validate_region(region.as_ref())?;
-        let region = region.as_ref().into();
+        let region_ref = region.as_ref().into();
         let provider = config
             .credentials_provider()
             .ok_or(CredentialError::MissingProvider)?;
@@ -92,7 +92,7 @@ impl ProfileCredentials {
             inner: Arc::new(Inner {
                 provider,
                 config: bounded_config(config, options),
-                region,
+                region: region_ref,
                 options,
                 cache: cache::Cache::default(),
                 refresh: tokio::sync::Semaphore::new(1),

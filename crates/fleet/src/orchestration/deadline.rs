@@ -110,21 +110,21 @@ mod tests {
                 code: "shutdown_deadline_leases_may_remain",
             })
         ));
-        let result = super::super::observed_result(Err(failure), false, true);
+        let next_result = super::super::observed_result(Err(failure), false, true);
         assert!(matches!(
-            result,
+            next_result,
             Err(RunFailure {
                 outcome: Outcome::TimedOut,
                 code: "shutdown_deadline_leases_may_remain",
             })
         ));
-        let result = super::super::observed_result(
+        let next_result = super::super::observed_result(
             Err(RunFailure::failed("shutdown_deadline_leases_may_remain")),
             false,
             false,
         );
         assert!(matches!(
-            result,
+            next_result,
             Err(RunFailure {
                 outcome: Outcome::Failed,
                 code: "shutdown_deadline_leases_may_remain",

@@ -219,11 +219,11 @@ async fn settle(writer: Writer, tickets: Vec<CommitTicket>) -> BenchResult<Write
         (None, Err(drain_error)) => {
             Err(format!("sql-trickle writer drain failed: {drain_error}").into())
         }
-        (Some(commit_error), Ok(_)) => {
-            Err(format!("sql-trickle commit failed: {commit_error}").into())
+        (Some(present_commit_error), Ok(_)) => {
+            Err(format!("sql-trickle commit failed: {present_commit_error}").into())
         }
-        (Some(commit_error), Err(drain_error)) => Err(format!(
-            "sql-trickle commit failed: {commit_error}; writer drain also failed: {drain_error}"
+        (Some(present_commit_error), Err(drain_error)) => Err(format!(
+            "sql-trickle commit failed: {present_commit_error}; writer drain also failed: {drain_error}"
         )
         .into()),
     }

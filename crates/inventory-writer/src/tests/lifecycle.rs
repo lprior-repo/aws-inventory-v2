@@ -255,9 +255,12 @@ async fn one_account_scopes_progress_on_independent_lanes() -> TestResult {
             break;
         }
     }
-    let other = other.ok_or("every scope of the account shares one lane")?;
+    let resolved_other = other.ok_or("every scope of the account shares one lane")?;
     let one = owner.producer.enqueue(support::page(first, 1)).await?;
-    let two = owner.producer.enqueue(support::page(other, 2)).await?;
+    let two = owner
+        .producer
+        .enqueue(support::page(resolved_other, 2))
+        .await?;
     backend.started(2).await?;
     check_eq!(backend.active(), 2);
     backend.release(2);
@@ -291,7 +294,7 @@ async fn account_barrier_completes_while_an_unrelated_writer_lane_is_blocked() -
             break;
         }
     }
-    let healthy = healthy.ok_or("missing healthy lease on an independent lane")?;
+    let resolved_healthy = healthy.ok_or("missing healthy lease on an independent lane")?;
     let blocked_barrier = Arc::new(AccountBarrier::new());
     let healthy_barrier = Arc::new(AccountBarrier::new());
     let blocked_ticket = owner
@@ -301,7 +304,10 @@ async fn account_barrier_completes_while_an_unrelated_writer_lane_is_blocked() -
     backend.started(1).await?;
     let healthy_ticket = owner
         .producer
-        .enqueue_page_tracked(support::page(healthy, 2), Arc::clone(&healthy_barrier))
+        .enqueue_page_tracked(
+            support::page(resolved_healthy, 2),
+            Arc::clone(&healthy_barrier),
+        )
         .await?;
     let healthy_ack = tokio::time::timeout(GRACE, healthy_ticket.wait()).await??;
     check_eq!(healthy_ack.0.stats.resources_inserted, 2);

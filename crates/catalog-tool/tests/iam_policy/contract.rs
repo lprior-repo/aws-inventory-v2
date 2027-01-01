@@ -338,11 +338,17 @@ fn assert_template_policy_shape(policy: &Value) -> Result<(), Box<dyn Error>> {
         .and_then(Value::as_array)
         .ok_or("PolicyDocument statements absent")?;
     statements.iter().try_for_each(|statement| {
-        let object = statement
+        let next_object = statement
             .as_object()
             .ok_or("PolicyDocument statement is not an object")?;
-        let keys = object.keys().map(String::as_str).collect::<BTreeSet<_>>();
-        assert_eq!(keys, BTreeSet::from(["Action", "Effect", "Resource"]));
+        let collected_keys = next_object
+            .keys()
+            .map(String::as_str)
+            .collect::<BTreeSet<_>>();
+        assert_eq!(
+            collected_keys,
+            BTreeSet::from(["Action", "Effect", "Resource"])
+        );
         assert_eq!(
             statement.get("Effect"),
             Some(&Value::String("Allow".to_owned()))
@@ -370,9 +376,9 @@ fn assert_policy_quotas(
     let attached = template
         .lines()
         .filter(|line| {
-            let line = line.trim();
-            line.starts_with("- !Ref InventoryReadOnlyPolicy")
-                || line.starts_with(
+            let trimmed_line = line.trim();
+            trimmed_line.starts_with("- !Ref InventoryReadOnlyPolicy")
+                || trimmed_line.starts_with(
                     "- !If [AttachSensitiveReadPolicy, !Ref InventorySensitiveReadPolicy,",
                 )
         })

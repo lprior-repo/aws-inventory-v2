@@ -235,13 +235,13 @@ pub fn summarize_quota_trend(samples: &[Option<QuotaQuantity>]) -> Option<QuotaT
     let net_change = if decision::has_net_change(known_count) {
         let (first, last) = endpoints?;
         let (direction, magnitude) = decision::net_change(first, last)?;
-        let direction = match direction {
+        let inner_direction = match direction {
             core::cmp::Ordering::Less => QuotaTrendDirection::Increase,
             core::cmp::Ordering::Equal => QuotaTrendDirection::Unchanged,
             core::cmp::Ordering::Greater => QuotaTrendDirection::Decrease,
         };
         Some(QuotaNetChange {
-            direction,
+            direction: inner_direction,
             whole: magnitude.whole,
             fractional: magnitude.fraction,
             scale: 6,

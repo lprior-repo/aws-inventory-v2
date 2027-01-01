@@ -39,7 +39,7 @@ pub(super) async fn validate(
         .bind(tokens)
         .fetch_all(&mut **tx)
         .await?;
-    if valid.len() != length || valid.iter().any(|valid| !valid) {
+    if valid.len() != length || valid.iter().any(|item_valid| !item_valid) {
         return Err(StoreError::StaleLease);
     }
     Ok(())

@@ -155,15 +155,15 @@ async fn dual_stack_first_success_and_short_deadline_never_wait() -> TestResult 
     let ok = SharedResolver::new(inner.clone()).call(name.clone());
     check(connect(Duration::from_secs(25), ok).await??.count(), 2)?;
     check(inner.calls(), 1)?;
-    let inner = ControlledResolver::new(false);
-    inner.release.add_permits(2);
+    let next_inner = ControlledResolver::new(false);
+    next_inner.release.add_permits(2);
     let lookup = SharedResolver::new(NegativeFirst {
-        inner: inner.clone(),
+        inner: next_inner.clone(),
         second_error: None,
     })
     .call(name);
     check(connect(Duration::from_secs(3), lookup).await??.count(), 2)?;
-    check(inner.calls(), 2)?;
+    check(next_inner.calls(), 2)?;
     check(start.elapsed(), Duration::ZERO)
 }
 

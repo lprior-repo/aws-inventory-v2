@@ -32,29 +32,29 @@ async fn in_flight_stays_at_the_configured_number_until_the_queue_empties() -> R
             || 0,
             tokio::time::Instant::now,
             {
-                let claim_limits = Rc::clone(&claim_limits_for_claim);
+                let claim_limits_copy = Rc::clone(&claim_limits_for_claim);
                 move |limit: u16| {
-                    claim_limits.borrow_mut().push(limit);
-                    let queue = Rc::clone(&queue);
-                    let leases = claim_from_queue(&queue, limit);
+                    claim_limits_copy.borrow_mut().push(limit);
+                    let queue_copy = Rc::clone(&queue);
+                    let leases = claim_from_queue(&queue_copy, limit);
                     async move { Ok(leases) }
                 }
             },
             {
-                let running = &running;
-                let max_running = &max_running;
-                let pages_ran = &pages_ran;
+                let running_ref = &running;
+                let max_running_ref = &max_running;
+                let pages_ran_ref = &pages_ran;
                 move |lease: u32| {
-                    let running = running;
-                    let max_running = max_running;
-                    let pages_ran = pages_ran;
+                    let inner_running = running_ref;
+                    let inner_max_running = max_running_ref;
+                    let inner_pages_ran = pages_ran_ref;
                     async move {
-                        running.set(running.get() + 1);
-                        max_running.set(max_running.get().max(running.get()));
+                        inner_running.set(inner_running.get() + 1);
+                        inner_max_running.set(inner_max_running.get().max(inner_running.get()));
                         tokio::task::yield_now().await;
                         tokio::task::yield_now().await;
-                        running.set(running.get() - 1);
-                        pages_ran.set(pages_ran.get() + 1);
+                        inner_running.set(inner_running.get() - 1);
+                        inner_pages_ran.set(inner_pages_ran.get() + 1);
                         Ok(SweepSummary {
                             resource_writes: u64::from(lease),
                             ..SweepSummary::default()
@@ -104,10 +104,10 @@ async fn result_waits_for_every_admitted_page_to_acknowledge_completion() -> Res
         claim,
         move |page| {
             process_admitted.borrow_mut().push(page);
-            let last = Rc::clone(&process_last);
+            let last_copy = Rc::clone(&process_last);
             async move {
                 if page == 1 {
-                    let receiver = { last.borrow_mut().take() };
+                    let receiver = { last_copy.borrow_mut().take() };
                     receiver
                         .ok_or(SweepError::Operation(
                             "last acknowledgement receiver absent",
@@ -125,8 +125,8 @@ async fn result_waits_for_every_admitted_page_to_acknowledge_completion() -> Res
             }
         },
         {
-            let completed = Rc::clone(&completed);
-            move |remaining| completed.borrow_mut().push(remaining)
+            let completed_copy = Rc::clone(&completed);
+            move |remaining| completed_copy.borrow_mut().push(remaining)
         },
     );
     tokio::pin!(run);
@@ -159,34 +159,34 @@ async fn one_stalled_page_does_not_stop_the_others() -> Result<(), SweepError> {
             tokio::time::Instant::now,
             {
                 move |limit: u16| {
-                    let queue = Rc::clone(&queue);
-                    let leases = claim_from_queue(&queue, limit);
+                    let queue_copy = Rc::clone(&queue);
+                    let leases = claim_from_queue(&queue_copy, limit);
                     async move { Ok(leases) }
                 }
             },
             {
-                let notify = Rc::clone(&notify);
-                let finished_others = &finished_others;
-                let pages_ran = &pages_ran;
+                let notify_copy = Rc::clone(&notify);
+                let finished_others_ref = &finished_others;
+                let pages_ran_ref = &pages_ran;
                 move |lease: u32| {
-                    let notify = Rc::clone(&notify);
-                    let finished_others = finished_others;
-                    let pages_ran = pages_ran;
+                    let notify_copy_2 = Rc::clone(&notify_copy);
+                    let inner_finished_others = finished_others_ref;
+                    let inner_pages_ran = pages_ran_ref;
                     async move {
                         if lease == 0 {
                             loop {
-                                notify.notified().await;
-                                if finished_others.get() >= 9 {
+                                notify_copy_2.notified().await;
+                                if inner_finished_others.get() >= 9 {
                                     break;
                                 }
                             }
                         } else {
                             tokio::task::yield_now().await;
                         }
-                        pages_ran.set(pages_ran.get() + 1);
+                        inner_pages_ran.set(inner_pages_ran.get() + 1);
                         if lease != 0 {
-                            finished_others.set(finished_others.get() + 1);
-                            notify.notify_one();
+                            inner_finished_others.set(inner_finished_others.get() + 1);
+                            notify_copy_2.notify_one();
                         }
                         Ok(SweepSummary {
                             resource_writes: u64::from(lease),
@@ -229,16 +229,16 @@ async fn child_work_added_by_a_late_page_is_picked_up() -> Result<(), SweepError
             },
             {
                 move |lease: u32| {
-                    let queue = Rc::clone(&queue_process);
-                    let order = Rc::clone(&order_process);
+                    let queue_copy = Rc::clone(&queue_process);
+                    let order_copy = Rc::clone(&order_process);
                     async move {
                         if lease == 1 {
                             tokio::task::yield_now().await;
                             tokio::task::yield_now().await;
                             tokio::task::yield_now().await;
-                            queue.borrow_mut().push_back(2);
+                            queue_copy.borrow_mut().push_back(2);
                         }
-                        order.borrow_mut().push(lease);
+                        order_copy.borrow_mut().push(lease);
                         Ok((SweepSummary::default(), lease == 1))
                     }
                 }
@@ -266,8 +266,8 @@ async fn cancellation_stops_new_claims() -> Result<(), SweepError> {
         run(
             1,
             {
-                let cancelled = &cancelled;
-                move || !cancelled.get()
+                let cancelled_ref = &cancelled;
+                move || !cancelled_ref.get()
             },
             || 0,
             tokio::time::Instant::now,
@@ -278,20 +278,20 @@ async fn cancellation_stops_new_claims() -> Result<(), SweepError> {
                 }
             },
             {
-                let pages_ran = &pages_ran;
+                let pages_ran_ref = &pages_ran;
                 move |_lease: u32| {
-                    let pages_ran = pages_ran;
+                    let inner_pages_ran = pages_ran_ref;
                     async move {
-                        pages_ran.set(pages_ran.get() + 1);
+                        inner_pages_ran.set(inner_pages_ran.get() + 1);
                         Ok(SweepSummary::default())
                     }
                 }
             },
             {
-                let cancelled = &cancelled;
+                let cancelled_ref = &cancelled;
                 move |remaining| {
                     if remaining == 0 {
-                        cancelled.set(true);
+                        cancelled_ref.set(true);
                     }
                 }
             },
@@ -326,17 +326,17 @@ async fn a_page_error_is_returned_after_the_in_flight_set_drains() -> Result<(),
                 }
             },
             {
-                let pages_ran = &pages_ran;
+                let pages_ran_ref = &pages_ran;
                 move |lease: u32| {
-                    let pages_ran = pages_ran;
+                    let inner_pages_ran = pages_ran_ref;
                     async move {
                         if lease == 0 {
-                            pages_ran.set(pages_ran.get() + 1);
+                            inner_pages_ran.set(inner_pages_ran.get() + 1);
                             return Err(SweepError::Operation("page failed"));
                         }
                         tokio::task::yield_now().await;
                         tokio::task::yield_now().await;
-                        pages_ran.set(pages_ran.get() + 1);
+                        inner_pages_ran.set(inner_pages_ran.get() + 1);
                         if lease == 2 {
                             return Err(SweepError::Operation("later failure"));
                         }
@@ -372,10 +372,10 @@ async fn a_claim_error_is_returned_after_the_in_flight_set_drains() -> Result<()
             || 0,
             tokio::time::Instant::now,
             {
-                let claim_count = &claim_count;
+                let claim_count_ref = &claim_count;
                 move |_limit: u16| {
-                    claim_count.set(claim_count.get() + 1);
-                    let result = if claim_count.get() == 1 {
+                    claim_count_ref.set(claim_count_ref.get() + 1);
+                    let result = if claim_count_ref.get() == 1 {
                         Ok(vec![0u32, 1])
                     } else {
                         Err(SweepError::Operation("claim failed"))
@@ -384,12 +384,12 @@ async fn a_claim_error_is_returned_after_the_in_flight_set_drains() -> Result<()
                 }
             },
             {
-                let pages_ran = &pages_ran;
+                let pages_ran_ref = &pages_ran;
                 move |lease: u32| {
-                    let pages_ran = pages_ran;
+                    let inner_pages_ran = pages_ran_ref;
                     async move {
                         tokio::task::yield_now().await;
-                        pages_ran.set(pages_ran.get() + 1);
+                        inner_pages_ran.set(inner_pages_ran.get() + 1);
                         Ok(SweepSummary {
                             resource_writes: u64::from(lease),
                             ..SweepSummary::default()
@@ -425,9 +425,9 @@ async fn one_claim_never_asks_for_more_than_256() -> Result<(), SweepError> {
             || 0,
             tokio::time::Instant::now,
             {
-                let claim_limits = Rc::clone(&claim_limits_for_claim);
+                let claim_limits_copy = Rc::clone(&claim_limits_for_claim);
                 move |limit: u16| {
-                    claim_limits.borrow_mut().push(limit);
+                    claim_limits_copy.borrow_mut().push(limit);
                     async move { Ok(Vec::<u32>::new()) }
                 }
             },
@@ -456,8 +456,8 @@ async fn writes_are_summed_across_pages() -> Result<(), SweepError> {
             tokio::time::Instant::now,
             {
                 move |limit: u16| {
-                    let queue = Rc::clone(&queue);
-                    let leases = claim_from_queue(&queue, limit);
+                    let queue_copy = Rc::clone(&queue);
+                    let leases = claim_from_queue(&queue_copy, limit);
                     async move { Ok(leases) }
                 }
             },
@@ -499,9 +499,9 @@ async fn zero_concurrency_claims_nothing() -> Result<(), SweepError> {
             || 0,
             tokio::time::Instant::now,
             {
-                let claim_count = &claim_count;
+                let claim_count_ref = &claim_count;
                 move |_limit: u16| {
-                    claim_count.set(claim_count.get() + 1);
+                    claim_count_ref.set(claim_count_ref.get() + 1);
                     async move { Ok(Vec::<u32>::new()) }
                 }
             },
@@ -534,13 +534,13 @@ async fn a_write_counter_overflow_wins_and_later_pages_still_finish() -> Result<
                 async move { Ok(leases) }
             },
             |lease: u32| {
-                let pages_ran = &pages_ran;
+                let pages_ran_ref = &pages_ran;
                 async move {
                     if lease == 2 {
                         tokio::task::yield_now().await;
                         tokio::task::yield_now().await;
                     }
-                    pages_ran.set(pages_ran.get().saturating_add(1));
+                    pages_ran_ref.set(pages_ran_ref.get().saturating_add(1));
                     match lease {
                         0 => Ok(SweepSummary {
                             resource_writes: u64::MAX,
@@ -636,9 +636,9 @@ async fn full_admission_never_claims_then_one_free_slot_refills_once_and_cancel_
         || 0,
         tokio::time::Instant::now,
         |limit| {
-            let mut calls = calls.borrow_mut();
-            calls.push(limit);
-            std::future::ready(Ok(if calls.len() == 1 {
+            let mut inner_calls = calls.borrow_mut();
+            inner_calls.push(limit);
+            std::future::ready(Ok(if inner_calls.len() == 1 {
                 vec![0usize, 1usize]
             } else {
                 Vec::new()
@@ -648,8 +648,9 @@ async fn full_admission_never_claims_then_one_free_slot_refills_once_and_cancel_
             admitted.borrow_mut().push(page);
             let rx = receivers.get_mut(page).and_then(Option::take);
             async move {
-                let rx = rx.ok_or(SweepError::Operation("missing fixture page"))?;
-                rx.await
+                let resolved_rx = rx.ok_or(SweepError::Operation("missing fixture page"))?;
+                resolved_rx
+                    .await
                     .map_err(|_| SweepError::Operation("fixture completion lost"))?;
                 Ok((SweepSummary::default(), false))
             }

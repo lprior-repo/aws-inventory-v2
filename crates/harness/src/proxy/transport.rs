@@ -85,17 +85,17 @@ fn authority(endpoint: &str) -> Result<(Authority, Scheme), ProxyError> {
     let (host, port) = rest
         .rsplit_once(':')
         .ok_or(ProxyError::Configuration("upstream port"))?;
-    let host = host_name(host)?;
-    let port = port
+    let resolved_host = host_name(host)?;
+    let inner_port = port
         .parse::<u16>()
         .map_err(|_| ProxyError::Configuration("upstream port"))?;
-    if port == 0 {
+    if inner_port == 0 {
         return Err(ProxyError::Configuration("zero upstream port"));
     }
     Ok((
         Authority {
-            host: host.to_owned(),
-            port,
+            host: resolved_host.to_owned(),
+            port: inner_port,
         },
         scheme,
     ))
@@ -124,19 +124,19 @@ fn upstream_scheme(endpoint: &str) -> Result<(&str, Scheme), ProxyError> {
 }
 
 fn host_name(host: &str) -> Result<&str, ProxyError> {
-    let host = match host.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
+    let inner_host = match host.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
         Some(unbracketed) => unbracketed,
         None => host,
     };
-    if host.is_empty()
-        || host.len() > MAX_HOST_BYTES
-        || !host
+    if inner_host.is_empty()
+        || inner_host.len() > MAX_HOST_BYTES
+        || !inner_host
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b".-:".contains(&b))
     {
         return Err(ProxyError::Configuration("upstream host"));
     }
-    Ok(host)
+    Ok(inner_host)
 }
 
 async fn read_ca_bundle(path: &std::path::Path) -> Result<Vec<u8>, ProxyError> {

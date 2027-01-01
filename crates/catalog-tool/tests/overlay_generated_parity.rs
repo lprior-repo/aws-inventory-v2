@@ -70,11 +70,11 @@ reviewer = "generated"
 [operation.ListBuckets]
 class = "enumerate"
 "#;
-    let text = text.replace(
+    let inner_text = text.replace(
         "class = \"enumerate\"",
         "class = \"enumerate\"\nrouting = \"Regional\"",
     );
-    assert!(ServiceOverlay::parse("s3", &text, Origin::Generated).is_err());
+    assert!(ServiceOverlay::parse("s3", &inner_text, Origin::Generated).is_err());
     Ok(())
 }
 

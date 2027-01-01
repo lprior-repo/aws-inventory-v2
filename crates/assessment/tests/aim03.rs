@@ -105,16 +105,18 @@ fn public_http_consumer_uses_returned_token_then_denial_clears_before_fresh_reco
     assert!(denied.resources.is_empty());
     assert!(denied.errors.is_empty());
 
-    let (recovered, requests) = collect_fresh_recovery()?;
-    assert_eq!(requests.len(), 1);
+    let (recovered, resolved_requests) = collect_fresh_recovery()?;
+    assert_eq!(resolved_requests.len(), 1);
     assert_eq!(
-        requests
+        resolved_requests
             .first()
             .map(|request| request.project_number.as_str()),
         Some(P1)
     );
     assert_eq!(
-        requests.first().map(|request| request.uri.as_str()),
+        resolved_requests
+            .first()
+            .map(|request| request.uri.as_str()),
         Some(
             "https://cloudasset.googleapis.com/v1/projects/123456789012/assets?pageSize=500&contentType=RESOURCE"
         )
@@ -475,18 +477,18 @@ fn invalid_scope_page_atomicity_and_distinct_kinds_match_vectors() -> Result<(),
     );
 
     let nondigit_scope = "12345678901x";
-    let invalid = plan_gcp(
+    let next_invalid = plan_gcp(
         &selected(&[nondigit_scope]),
         &[],
         &[],
         NonZeroU16::new(4).ok_or("page bound must be positive")?,
     );
     assert_eq!(
-        invalid.scopes.get(nondigit_scope),
+        next_invalid.scopes.get(nondigit_scope),
         Some(&ScopeOutcome::Failed)
     );
     assert_eq!(
-        invalid.errors,
+        next_invalid.errors,
         vec![(nondigit_scope.to_owned(), CloudKeyError::Scope)]
     );
 

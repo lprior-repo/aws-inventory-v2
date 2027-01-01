@@ -14,17 +14,17 @@ pub(super) fn integer<'a>(
     }
     let value = path_value(record.root(), path)?
         .ok_or(SweepError::Operation("modeled identity path is absent"))?;
-    let ValueRef::Int(value) = value else {
+    let ValueRef::Int(int_value) = value else {
         return Err(SweepError::Operation(
             "modeled identity operand must be integer",
         ));
     };
-    if !(minimum..=maximum).contains(&value) {
+    if !(minimum..=maximum).contains(&int_value) {
         return Err(SweepError::Operation(
             "modeled identity integer is out of range",
         ));
     }
-    Ok(Cow::Owned(value.to_string()))
+    Ok(Cow::Owned(int_value.to_string()))
 }
 
 pub(super) fn string_list<'a>(
@@ -60,7 +60,7 @@ fn checked_list<'a>(
         ));
     };
     let count = list.count()?;
-    if u32::try_from(count).map_or(true, |count| count > max_items) {
+    if u32::try_from(count).map_or(true, |item_count| item_count > max_items) {
         return Err(SweepError::Operation(
             "modeled identity string list count is out of range",
         ));

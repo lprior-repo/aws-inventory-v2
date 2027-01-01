@@ -30,12 +30,12 @@ pub(super) async fn maintain(
             _ = timer.tick() => {
                 let renewal = tokio::time::timeout(cadence, store.renew_fleet(lease, lease_ms));
                 tokio::pin!(renewal);
-                let renewal = tokio::select! {
+                let next_renewal = tokio::select! {
                     biased;
                     result = &mut work => break result,
                     renewed = &mut renewal => renewed,
                 };
-                if !matches!(renewal, Ok(Ok(_))) {
+                if !matches!(next_renewal, Ok(Ok(_))) {
                     cancel.cancel();
                     match tokio::time::timeout(grace, &mut work).await {
                         Ok(Err(error)) if incomplete(&error) => return Err(error),

@@ -134,8 +134,8 @@ async fn given_sdk_provider_burst_at_default_bound_when_refresh_is_slow_then_one
     let sdk_provider = profile.credentials_provider();
     let mut tasks = tokio::task::JoinSet::new();
     for _ in 0..options.max_refresh_waiters {
-        let sdk_provider = sdk_provider.clone();
-        tasks.spawn(async move { sdk_provider.provide_credentials().await.map(|_| ()) });
+        let sdk_provider_copy = sdk_provider.clone();
+        tasks.spawn(async move { sdk_provider_copy.provide_credentials().await.map(|_| ()) });
     }
     provider.started.notified().await;
     tokio::time::timeout(Duration::from_secs(1), async {
@@ -485,8 +485,8 @@ async fn given_identity_outside_wire_bounds_when_resolved_then_only_exact_limits
             .map(|_| ());
         match (accepted, outcome) {
             (true, Ok(())) | (false, Err(CredentialError::InvalidCredentials)) => {}
-            (_, outcome) => {
-                return Err(format!("{name}: accepted={accepted}, got {outcome:?}").into());
+            (_, matched_outcome) => {
+                return Err(format!("{name}: accepted={accepted}, got {matched_outcome:?}").into());
             }
         }
     }
@@ -634,11 +634,11 @@ fn credential_cache_timing_probe() -> TestResult {
         Ok::<(), Box<dyn Error + Send + Sync>>(())
     })?;
     let uncached = before.elapsed();
-    let before = std::time::Instant::now();
+    let next_before = std::time::Instant::now();
     for _ in 0..samples {
         std::hint::black_box(cached.try_cached()?.ok_or("cache missed")?);
     }
-    let cached_elapsed = before.elapsed();
+    let cached_elapsed = next_before.elapsed();
     println!(
         "credential_cache samples={samples} uncached_ns_per_call={} cached_ns_per_call={} provider_calls={}",
         uncached.as_nanos() / u128::from(samples),

@@ -66,9 +66,12 @@ pub(super) fn assert_get(
         };
         let mut actual = query.split('&').collect::<Vec<_>>();
         actual.sort_unstable();
-        let mut expected = expected.split('&').collect::<Vec<_>>();
-        expected.sort_unstable();
-        assert_eq!(actual, expected, "GET query for {service}.{operation}");
+        let mut collected_expected = expected.split('&').collect::<Vec<_>>();
+        collected_expected.sort_unstable();
+        assert_eq!(
+            actual, collected_expected,
+            "GET query for {service}.{operation}"
+        );
     }
     Ok(())
 }

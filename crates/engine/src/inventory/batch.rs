@@ -128,14 +128,14 @@ impl BatchCounts {
 
     pub fn try_add_work(&mut self, item: &WorkCommit) -> Result<(), StoreError> {
         match item {
-            WorkCommit::Page(item) => self.try_add(item),
+            WorkCommit::Page(page_item) => self.try_add(page_item),
             WorkCommit::PageWithExpectedChildren {
-                item,
+                item: inner_item,
                 expected_children,
-            } => self.try_add_page_with_expected_children(item, expected_children),
-            WorkCommit::Finish(item) => {
-                item.validate()?;
-                self.add_counts([0; 6], item.payload_bytes()?, false)
+            } => self.try_add_page_with_expected_children(inner_item, expected_children),
+            WorkCommit::Finish(finish_item) => {
+                finish_item.validate()?;
+                self.add_counts([0; 6], finish_item.payload_bytes()?, false)
             }
         }
     }

@@ -82,7 +82,7 @@ fn source_observation_for_reference(
 ) -> Result<inventory_core::inventory::Observation, Box<dyn Error>> {
     let term = target.components().first();
     let (mode, path) = match term {
-        Some(term) => (term.mode(), term.path()),
+        Some(present_term) => (present_term.mode(), present_term.path()),
         None => (target.mode(), target.path()),
     };
     let record = reference_records::record_for_term(mode, path, "unrelated-source-value")?;

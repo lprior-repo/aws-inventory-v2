@@ -89,17 +89,17 @@ async fn given_two_outposts_when_bucket_pages_fan_out_then_wire_signing_headers_
             );
             let response = decode_async(plan, &bindings, body.as_bytes()).await?;
             if page == 1 {
-                let token = plan
+                let next_token = plan
                     .pagination()
                     .tokens
                     .first()
                     .ok_or("regional bucket cursor absent")?;
-                let value = path_value(response.root(), &token.response_path)?
+                let value = path_value(response.root(), &next_token.response_path)?
                     .ok_or("bucket response cursor absent")?
                     .to_value()?;
                 let mut second_fields = child_fields(&catalog, parent, plan, row)?;
                 second_fields.push(crate::input::InputField {
-                    path: token.request_path.clone(),
+                    path: next_token.request_path.clone(),
                     value,
                 });
                 let second = request_async(plan, &second_fields).await?;
@@ -204,16 +204,17 @@ fn given_optional_route53_id_prefixes_when_child_requests_bind_then_only_request
                 let traffic = catalog
                     .lookup("route-53", "ListTrafficPolicyInstancesByHostedZone")
                     .ok_or("zone traffic instances absent")?;
-                let encoded = request(traffic, &child_fields(&catalog, parent, traffic, &row)?)?;
+                let resolved_encoded =
+                    request(traffic, &child_fields(&catalog, parent, traffic, &row)?)?;
                 assert!(
-                    encoded
+                    resolved_encoded
                         .uri
                         .query()
                         .ok_or("zone traffic query absent")?
                         .split('&')
                         .any(|pair| pair == "id=Z123456")
                 );
-                assert!(!encoded.uri.to_string().contains("%2F"));
+                assert!(!resolved_encoded.uri.to_string().contains("%2F"));
             }
         }
         for identifier in [

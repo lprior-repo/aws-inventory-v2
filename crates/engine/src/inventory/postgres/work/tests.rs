@@ -106,9 +106,9 @@ mod finding_5_terminal_history_freezes_root_membership {
             None,
         )?;
         let new_work = WorkSpec::new(sweep.clone(), new_root, None, vec![9])?;
-        let result = store.seed_works(&[new_work]).await;
+        let completed_result = store.seed_works(&[new_work]).await;
         assert!(
-            result.is_err(),
+            completed_result.is_err(),
             "new distinct root should be rejected when retained history is terminal"
         );
 

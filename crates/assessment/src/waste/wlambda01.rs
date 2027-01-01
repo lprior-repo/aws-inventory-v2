@@ -33,7 +33,7 @@ pub fn resolve_published_rate(
     {
         return unpriced();
     }
-    let Some(memory_mib) = memory_mib else {
+    let Some(present_memory_mib) = memory_mib else {
         return unpriced();
     };
     let mut selected = None;
@@ -47,7 +47,7 @@ pub fn resolve_published_rate(
                     && value
                         .strip_suffix(" MB")
                         .and_then(|memory| memory.parse::<i128>().ok())
-                        == Some(memory_mib)
+                        == Some(present_memory_mib)
             })
         {
             continue;
@@ -90,7 +90,7 @@ pub fn resolve_published_rate(
     };
     ResolvedRate::from_published_quote(
         rate_scaled_per_gb_second,
-        memory_mib,
+        present_memory_mib,
         binding,
         *index.source_sha256(),
     )

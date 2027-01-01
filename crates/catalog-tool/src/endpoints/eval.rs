@@ -17,7 +17,7 @@ impl RuleSet {
             .and_then(|env| evaluate_group(&self.document.rules, &env, 0, &mut steps));
         match result {
             Err(Fault::UnsupportedFunction { name }) => Ok(Outcome::UnsupportedFunction { name }),
-            result => result.map_err(|kind| self.error(kind)),
+            matched_result => matched_result.map_err(|kind| self.error(kind)),
         }
     }
 
@@ -148,16 +148,16 @@ fn bind_parameter(
         .get(name)
         .filter(|v| !v.is_null())
         .or(p.default.as_ref());
-    let Some(value) = value else {
+    let Some(present_value) = value else {
         if p.required {
             return Err(Fault::MissingParameter(name.into()));
         }
         return Ok(());
     };
-    if !p.kind.accepts(value) {
+    if !p.kind.accepts(present_value) {
         return Err(Fault::Arguments(name.into()));
     }
-    env.insert(name.into(), value.clone());
+    env.insert(name.into(), present_value.clone());
     Ok(())
 }
 
@@ -212,11 +212,11 @@ fn headers(
     items
         .iter()
         .map(|(name, values)| {
-            let values = values
+            let inner_values = values
                 .iter()
                 .map(|v| string(expression(v, env, depth, steps)?).map(Value::String))
                 .collect::<Result<Vec<_>, _>>()?;
-            Ok((name.clone(), Value::Array(values)))
+            Ok((name.clone(), Value::Array(inner_values)))
         })
         .collect::<Result<Map<_, _>, Fault>>()
         .map(Value::Object)

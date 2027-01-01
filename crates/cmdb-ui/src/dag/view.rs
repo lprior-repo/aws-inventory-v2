@@ -181,15 +181,15 @@ impl ViewTransform {
     #[must_use]
     pub fn frame_floored(rect: Rect, bounds: [f32; 4], max_scale: f32, floor: f32) -> Self {
         let framed = Self::frame(rect, bounds, max_scale);
-        let floor = bounded_min_scale(floor);
-        if framed.scale >= floor || bounds[2] <= 0.0 || bounds[3] <= 0.0 {
+        let inner_floor = bounded_min_scale(floor);
+        if framed.scale >= inner_floor || bounds[2] <= 0.0 || bounds[3] <= 0.0 {
             return framed;
         }
-        let scale = f64::from(floor);
+        let scale = f64::from(inner_floor);
         let centre_x = f64::from(bounds[0]) + f64::from(bounds[2]) * 0.5;
         let centre_y = f64::from(bounds[1]) + f64::from(bounds[3]) * 0.5;
         Self {
-            scale: floor,
+            scale: inner_floor,
             offset: dvec2(
                 rect.size.x * 0.5 - centre_x * scale,
                 rect.size.y * 0.5 - centre_y * scale,

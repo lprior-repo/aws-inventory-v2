@@ -83,8 +83,8 @@ fn exact_payload_and_item_bounds_admit_ordered_owned_work() -> TestResult {
     stage.prepare(finish, &cancel)?.commit();
     assert!(matches!(
         stage.into_items(&cancel)?.as_slice(),
-        [WorkCommit::Page(page), WorkCommit::Finish(_)]
-            if page.page.next_token.as_ref().map(Vec::as_ptr) == Some(original)
+        [WorkCommit::Page(page_page), WorkCommit::Finish(_)]
+            if page_page.page.next_token.as_ref().map(Vec::as_ptr) == Some(original)
     ));
     Ok(())
 }

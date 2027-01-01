@@ -89,25 +89,25 @@ async fn ga_request_parent_relations_reject_hostile_scope_and_type_without_selec
             }
         };
         let request = actual_request(child, &lease)?;
-        let ancestry = crate::execution::page::preparation::ancestry(
+        let next_ancestry = crate::execution::page::preparation::ancestry(
             lease.context(),
             lease.scope().context(),
         )?;
-        let response = response_record(
+        let next_response = response_record(
             "Listeners",
             "ListenerArn",
             "arn:aws:globalaccelerator::123456789012:accelerator/parent/listener/child",
         )?;
-        let context = Context::new(child, &sweep, &account, &home, &consumers);
-        let (observations, children) = project_children(
+        let next_context = Context::new(child, &sweep, &account, &home, &consumers);
+        let (observations, next_children) = project_children(
             &catalog,
-            &context,
+            &next_context,
             lease.scope(),
             &request,
-            &response,
-            &ancestry,
+            &next_response,
+            &next_ancestry,
         )?;
-        let rows = record::item_records(&response, child.items())?;
+        let rows = record::item_records(&next_response, child.items())?;
         let rule = catalog
             .relationships()
             .iter()
@@ -186,7 +186,7 @@ async fn ga_request_parent_relations_reject_hostile_scope_and_type_without_selec
                 lease,
                 observations,
                 unresolved: valid,
-                children,
+                children: next_children,
                 edges: Vec::new(),
                 tags: Vec::new(),
                 next_token: None,

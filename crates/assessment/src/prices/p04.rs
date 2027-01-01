@@ -537,9 +537,11 @@ fn map_item_pricing_error(error: ItemPricingError) -> Ec2PriceError {
         ItemPricingError::Tiered(TieredPriceError::AllocationFailed) => {
             Ec2PriceError::AllocationFailure
         }
-        ItemPricingError::Tiered(error) => Ec2PriceError::Tier(error),
+        ItemPricingError::Tiered(tiered_error) => Ec2PriceError::Tier(tiered_error),
         ItemPricingError::Calculation(PriceError::UnitMismatch) => Ec2PriceError::UnitMismatch,
-        ItemPricingError::Calculation(error) => Ec2PriceError::Tier(TieredPriceError::Price(error)),
+        ItemPricingError::Calculation(calculation_error) => {
+            Ec2PriceError::Tier(TieredPriceError::Price(calculation_error))
+        }
         _ => Ec2PriceError::Unpriced,
     }
 }

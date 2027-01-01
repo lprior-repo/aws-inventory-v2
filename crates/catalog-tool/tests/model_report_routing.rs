@@ -39,10 +39,10 @@ fn explicit_source_and_root_route_reads_and_writes_independently()
             .err()
             .ok_or("report was incorrectly written inside source")?;
         assert_eq!(absent.kind(), std::io::ErrorKind::NotFound);
-        let absent = std::fs::metadata(root.path().join("models"))
+        let next_absent = std::fs::metadata(root.path().join("models"))
             .err()
             .ok_or("models unexpectedly appeared inside output root")?;
-        assert_eq!(absent.kind(), std::io::ErrorKind::NotFound);
+        assert_eq!(next_absent.kind(), std::io::ErrorKind::NotFound);
         Ok::<_, Box<dyn std::error::Error>>(())
     })
 }

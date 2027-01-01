@@ -113,7 +113,7 @@ proptest! {
             other.rotate_left(rotate.checked_rem(length).unwrap_or(0));
             other.reverse();
         }
-        let reordered = other.iter().fold(ScopeFold::default(), |fold, outcome| fold.add(*outcome));
+        let reordered = other.iter().fold(ScopeFold::default(), |fold_iter, outcome| fold_iter.add(*outcome));
         prop_assert_eq!(fold, reordered);
         let complete = fold.finish(missing) == Fold::Complete;
         prop_assert_eq!(complete, !missing && outcomes.iter().all(|outcome| *outcome == KeyOutcome::Complete));
@@ -127,9 +127,9 @@ proptest! {
             let Ok((rows, bytes)) = state else { break };
             state = scan_step(rows, bytes, *charge, max_rows, max_bytes);
             seen = seen.saturating_add(1);
-            if let Ok((rows, bytes)) = state {
-                prop_assert!(rows <= max_rows && bytes <= max_bytes);
-                prop_assert_eq!(rows, seen);
+            if let Ok((resolved_rows, resolved_bytes)) = state {
+                prop_assert!(resolved_rows <= max_rows && resolved_bytes <= max_bytes);
+                prop_assert_eq!(resolved_rows, seen);
             }
         }
         let total = charges.iter().take(seen).sum::<usize>();

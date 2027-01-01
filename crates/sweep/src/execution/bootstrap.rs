@@ -24,7 +24,7 @@ pub(crate) fn account_id(
         "account identity response omitted account",
     ))?;
     let account = match value {
-        inventory_core::record::ValueRef::Text(value) => value,
+        inventory_core::record::ValueRef::Text(text_value) => text_value,
         _ => return Err(SweepError::Operation("account identity value is not text")),
     };
     AccountId::parse(account).map_err(SweepError::from)

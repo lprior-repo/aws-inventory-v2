@@ -348,9 +348,9 @@ fn assert_ownership_classes(
     for wrong_identity in &wrong_identities {
         let tags = observation(wrong_identity, TagCoverage::Complete, Some("team-blue"))?;
         let evidence = policy.team_tag(&tags);
-        let rejected = OwnershipAssignment::for_attributed_line(matched, &evidence);
+        let next_rejected = OwnershipAssignment::for_attributed_line(matched, &evidence);
         check!(matches!(
-            rejected,
+            next_rejected,
             Err(SharedCostError::OwnershipScopeMismatch)
         ));
     }

@@ -57,7 +57,7 @@ impl ExploreGraph {
             result.limit_reached = true;
             self.truncated = true;
         }
-        let mut held_room = held_room;
+        let mut inner_held_room = held_room;
         self.merge_coverage(hood);
         self.expanded.insert(hood.root.clone());
         self.release(root);
@@ -143,12 +143,12 @@ impl ExploreGraph {
                 result.limit_reached = true;
                 break;
             }
-            if held_room == 0 {
+            if inner_held_room == 0 {
                 result.limit_reached = true;
                 self.truncated = true;
                 break;
             }
-            self.admit_fresh(node, root, None, None, &mut held_room);
+            self.admit_fresh(node, root, None, None, &mut inner_held_room);
             budget = budget.saturating_sub(1);
             result.added_nodes = result.added_nodes.saturating_add(1);
         }
@@ -183,12 +183,12 @@ impl ExploreGraph {
                         result.limit_reached = true;
                         break;
                     }
-                    if held_room == 0 {
+                    if inner_held_room == 0 {
                         result.limit_reached = true;
                         self.truncated = true;
                         break;
                     }
-                    self.admit_fresh(node, root, None, Some(id.clone()), &mut held_room);
+                    self.admit_fresh(node, root, None, Some(id.clone()), &mut inner_held_room);
                     budget = budget.saturating_sub(1);
                     result.added_nodes = result.added_nodes.saturating_add(1);
                 }
@@ -237,20 +237,20 @@ impl ExploreGraph {
             };
             let mut folded_ids = Vec::new();
             for (index, node) in members.iter().enumerate() {
-                if index < keep && budget > 0 && held_room > 0 {
-                    self.admit_fresh(node, root, None, Some(id.clone()), &mut held_room);
+                if index < keep && budget > 0 && inner_held_room > 0 {
+                    self.admit_fresh(node, root, None, Some(id.clone()), &mut inner_held_room);
                     budget = budget.saturating_sub(1);
                 } else {
                     if index < keep {
                         result.limit_reached = true;
                     }
-                    if held_room > 0 {
+                    if inner_held_room > 0 {
                         self.admit_fresh(
                             node,
                             root,
                             Some(id.clone()),
                             Some(id.clone()),
-                            &mut held_room,
+                            &mut inner_held_room,
                         );
                         folded_ids.push(node.id.clone());
                     } else {

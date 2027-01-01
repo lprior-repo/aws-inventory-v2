@@ -15,7 +15,7 @@ pub(super) fn expected_scope_for_row(
         return Ok(None);
     }
     let scope_kind = match branch {
-        Some(branch) => branch.scope,
+        Some(present_branch) => present_branch.scope,
         None => child.scope(),
     };
     let scope_region = child_region(scope_kind, row.scope.region(), context.home);
@@ -23,7 +23,7 @@ pub(super) fn expected_scope_for_row(
         child,
         &scope_region,
         context.home,
-        branch.map(|branch| branch.discriminator.as_str()),
+        branch.map(|item_branch| item_branch.discriminator.as_str()),
     )?;
     if !matches!(
         fields(&bindings, child, &binding_row, branch, &request_region)?,
@@ -49,7 +49,7 @@ pub(super) fn child_for_row(
         return Ok(None);
     }
     let scope_kind = match branch {
-        Some(branch) => branch.scope,
+        Some(present_branch) => present_branch.scope,
         None => child.scope(),
     };
     let scope_region = child_region(scope_kind, row.scope.region(), context.home);
@@ -57,7 +57,7 @@ pub(super) fn child_for_row(
         child,
         &scope_region,
         context.home,
-        branch.map(|branch| branch.discriminator.as_str()),
+        branch.map(|item_branch| item_branch.discriminator.as_str()),
     )?;
     let resolution = fields(&bindings, child, &binding_row, branch, &request_region)?;
     let fields = match resolution {
@@ -115,11 +115,11 @@ pub(crate) fn fields(
         match value {
             None => return Ok(FieldResolution::Absent),
             Some(Value::Text(text)) if text.is_empty() => return Ok(FieldResolution::Empty),
-            Some(value) => {
+            Some(present_value) => {
                 fields.try_reserve(1)?;
                 fields.push(input::InputField {
                     path: binding.path.clone(),
-                    value,
+                    value: present_value,
                 });
             }
         }
@@ -149,7 +149,7 @@ fn make_child(
 ) -> Result<WorkSpec, SweepError> {
     let region = child_region(
         match branch {
-            Some(branch) => branch.scope,
+            Some(present_branch) => present_branch.scope,
             None => plan.scope(),
         },
         row.scope.region(),
@@ -178,8 +178,10 @@ fn scope_for_row(
         OperationId::parse(plan.operation_name())?,
         parent,
     )?;
-    if let Some(branch) = branch.map(|branch| branch.discriminator.as_str()) {
-        scope = scope.with_branch(branch.to_owned())?;
+    if let Some(present_branch) =
+        branch.map(|present_branch_2| present_branch_2.discriminator.as_str())
+    {
+        scope = scope.with_branch(present_branch.to_owned())?;
     }
     Ok(scope.with_context(discovery_digest))
 }

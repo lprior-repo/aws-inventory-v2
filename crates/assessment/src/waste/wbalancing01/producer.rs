@@ -210,22 +210,22 @@ fn resource_matches_load_balancer_arn(resource: &ResourceKey, arn: &str) -> bool
 }
 
 fn same_aws_region_account(left: &str, right: &str) -> bool {
-    let mut left = left.splitn(6, ':');
-    let mut right = right.splitn(6, ':');
+    let mut inner_left = left.splitn(6, ':');
+    let mut inner_right = right.splitn(6, ':');
     matches!(
         (
-            left.next(),
-            left.next(),
-            left.next(),
-            left.next(),
-            left.next(),
-            left.next(),
-            right.next(),
-            right.next(),
-            right.next(),
-            right.next(),
-            right.next(),
-            right.next(),
+            inner_left.next(),
+            inner_left.next(),
+            inner_left.next(),
+            inner_left.next(),
+            inner_left.next(),
+            inner_left.next(),
+            inner_right.next(),
+            inner_right.next(),
+            inner_right.next(),
+            inner_right.next(),
+            inner_right.next(),
+            inner_right.next(),
         ),
         (
             Some("arn"),
@@ -352,14 +352,18 @@ fn is_listener_arn(arn: &str, load_balancer_arn: &str) -> bool {
 
 fn paired_interval(left: Option<Interval>, right: Option<Interval>) -> Option<Interval> {
     match (left, right) {
-        (Some(left), Some(right)) if left == right => Some(left),
+        (Some(present_left), Some(present_right)) if present_left == present_right => {
+            Some(present_left)
+        }
         _ => None,
     }
 }
 
 fn paired_provenance(left: Option<Provenance>, right: Option<Provenance>) -> Option<Provenance> {
     match (left, right) {
-        (Some(left), Some(right)) if left == right => Some(left),
+        (Some(present_left), Some(present_right)) if present_left == present_right => {
+            Some(present_left)
+        }
         _ => None,
     }
 }

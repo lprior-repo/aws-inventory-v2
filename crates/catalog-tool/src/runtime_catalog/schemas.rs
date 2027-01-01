@@ -66,9 +66,9 @@ fn schema(
             kind,
         )
     });
-    let name_path = name_path.filter(|_| active);
+    let inner_name_path = name_path.filter(|_| active);
     let mut columns = if active {
-        text_columns(context, kind, name_path)?
+        text_columns(context, kind, inner_name_path)?
     } else {
         Vec::new()
     };
@@ -87,7 +87,7 @@ fn schema(
             }
             Ok(())
         })?;
-    let name_path_value = name_path
+    let name_path_value = inner_name_path
         .map(|path| encode::path(context.services, path))
         .transpose()?;
     let fields = [

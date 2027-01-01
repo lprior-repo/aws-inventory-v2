@@ -400,10 +400,10 @@ fn classify_with_eligibility(
     let alternative_rate = rates
         .alternative_rate_per_unit
         .or_else(|| rates.authority.as_ref()?.alternative_monthly_usd_micros());
-    let Some(alternative_rate) = alternative_rate else {
+    let Some(present_alternative_rate) = alternative_rate else {
         return Classification::NotAssessed(NotAssessedReason::MissingRate);
     };
-    if alternative_rate < 0 {
+    if present_alternative_rate < 0 {
         return Classification::NotAssessed(NotAssessedReason::InvalidRate);
     }
     let baseline = match rates.rate_per_unit {
@@ -411,14 +411,14 @@ fn classify_with_eligibility(
         Some(_) => return Classification::NotAssessed(NotAssessedReason::InvalidRate),
         None => return Classification::NotAssessed(NotAssessedReason::MissingRate),
     };
-    if alternative_rate >= baseline {
+    if present_alternative_rate >= baseline {
         return Classification::NotEligible;
     }
     let mut unthresholded_policy = policy;
     unthresholded_policy.low_cpu_threshold = 0;
     match classify_impl(check, ev, unthresholded_policy, rates) {
         Classification::Priced { .. } | Classification::BelowThreshold { .. } => {
-            let Some(delta) = baseline.checked_sub(alternative_rate) else {
+            let Some(delta) = baseline.checked_sub(present_alternative_rate) else {
                 return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
             };
             threshold_classification(delta, policy.low_cpu_threshold)
@@ -847,14 +847,14 @@ fn assessment_from_items(mut items: Vec<RdsResult>) -> RdsAssessment {
             publication: Vec::new(),
         };
     };
-    let publication = publication
+    let inner_publication = publication
         .into_iter()
         .map(|(_, result)| result.clone())
         .collect();
     RdsAssessment {
         items,
         priced_total_monthly_savings,
-        publication,
+        publication: inner_publication,
     }
 }
 

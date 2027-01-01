@@ -311,7 +311,7 @@ fn write_section(
     for row in section.resources() {
         let value = section
             .safe_resource(row)
-            .and_then(|row| row.get("resource"))
+            .and_then(|item_row| item_row.get("resource"))
             .ok_or(StandaloneHtmlError::MalformedField { field: "resource" })?;
         append(
             writer,
@@ -516,9 +516,10 @@ fn write_action_plan(
     )?;
     for window in actions.windows() {
         let selected_count = window.actions().iter().try_fold(0usize, |count, entry| {
-            let selected = selected_action_id(entry.finding_id(), identities, selected)?.is_some();
+            let resolved_selected =
+                selected_action_id(entry.finding_id(), identities, selected)?.is_some();
             count
-                .checked_add(usize::from(selected))
+                .checked_add(usize::from(resolved_selected))
                 .ok_or(StandaloneHtmlError::ActionCoverage)
         })?;
         expected_entries = expected_entries
@@ -563,10 +564,10 @@ fn write_action_plan(
             .unprioritized()
             .iter()
             .try_fold(0usize, |count, action| {
-                let selected =
+                let inner_selected =
                     selected_action_id(action.finding_id(), identities, selected)?.is_some();
                 count
-                    .checked_add(usize::from(selected))
+                    .checked_add(usize::from(inner_selected))
                     .ok_or(StandaloneHtmlError::ActionCoverage)
             })?;
     expected_entries = expected_entries
@@ -645,12 +646,12 @@ fn write_filter_controls(
                         }
                         _ => section
                             .safe_resource(row)
-                            .and_then(|row| row.get("resource"))
+                            .and_then(|item_row| item_row.get("resource"))
                             .and_then(|resource| resource.get(dimension))
                             .and_then(serde_json::Value::as_str),
                     };
-                    if let Some(value) = value
-                        && let Ok(index) = options.binary_search(&value)
+                    if let Some(present_value) = value
+                        && let Ok(index) = options.binary_search(&present_value)
                         && let Some(flag) = visible.get_mut(index)
                     {
                         *flag = true;
@@ -667,8 +668,8 @@ fn write_filter_controls(
                             .and_then(|resource| resource.get(dimension))
                             .and_then(serde_json::Value::as_str),
                     };
-                    if let Some(value) = value
-                        && let Ok(index) = options.binary_search(&value)
+                    if let Some(present_value) = value
+                        && let Ok(index) = options.binary_search(&present_value)
                         && let Some(flag) = visible.get_mut(index)
                     {
                         *flag = true;
@@ -778,8 +779,8 @@ fn write_filter_dimensions(
             "service" | "lifecycle" => presentation.filter_value(reference, field),
             _ => resource.get(field).and_then(serde_json::Value::as_str),
         };
-        if let Some(value) = value {
-            append_field(writer, value)?;
+        if let Some(present_value) = value {
+            append_field(writer, present_value)?;
         }
         append(writer, "\"")?;
     }
@@ -810,10 +811,10 @@ fn safe_bytes_text(
     let mut text = String::new();
     text.try_reserve(values.len().saturating_mul(4))
         .map_err(|_| StandaloneHtmlError::Allocation)?;
-    for value in values {
-        let byte = value
+    for current_value in values {
+        let byte = current_value
             .as_u64()
-            .and_then(|value| u8::try_from(value).ok())
+            .and_then(|item_value| u8::try_from(item_value).ok())
             .ok_or(StandaloneHtmlError::MalformedField { field })?;
         if (byte.is_ascii_graphic() && byte != b'\\') || byte == b' ' {
             text.push(char::from(byte));
@@ -912,7 +913,7 @@ fn report_local_id(
         return value
             .get("report_local_id")
             .and_then(serde_json::Value::as_u64)
-            .and_then(|value| u32::try_from(value).ok())
+            .and_then(|item_value| u32::try_from(item_value).ok())
             .map(Some)
             .ok_or(StandaloneHtmlError::MalformedField {
                 field: "report_local_id",
@@ -924,10 +925,10 @@ fn report_local_id(
         .filter(|bytes| bytes.len() == crate::evidence::fact::STABLE_ID_BYTES)
         .ok_or(StandaloneHtmlError::MalformedField { field: "stable_id" })?;
     let mut bytes = [0u8; crate::evidence::fact::STABLE_ID_BYTES];
-    for (index, value) in stable.iter().enumerate() {
-        let byte = value
+    for (index, current_value) in stable.iter().enumerate() {
+        let byte = current_value
             .as_u64()
-            .and_then(|value| u8::try_from(value).ok())
+            .and_then(|item_value| u8::try_from(item_value).ok())
             .ok_or(StandaloneHtmlError::MalformedField { field: "stable_id" })?;
         *bytes
             .get_mut(index)

@@ -31,9 +31,9 @@ pub(super) fn scripted(
 ) -> Result<(Peer, Vec<String>), Box<dyn std::error::Error>> {
     let expected = script.iter().map(|(query, _)| query.clone()).collect();
     let peer = Peer::start(move |query| {
-        let (expected, response) = script.pop_front().ok_or("unexpected extra query")?;
-        if query != expected {
-            return Err(format!("expected {expected}, got {query}"));
+        let (resolved_expected, response) = script.pop_front().ok_or("unexpected extra query")?;
+        if query != resolved_expected {
+            return Err(format!("expected {resolved_expected}, got {query}"));
         }
         Ok(response)
     })?;

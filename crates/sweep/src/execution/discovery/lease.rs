@@ -11,11 +11,11 @@ pub(crate) fn lease(
     let rows = endpoint_rows(response, endpoints)?;
     let mut selected = None;
     for row in &rows {
-        let (address, ttl) = endpoint_row(row, address, minutes)?;
+        let (resolved_address, ttl) = endpoint_row(row, address, minutes)?;
         if selected.is_none() {
-            selected = Some((trusted_url(address, suffix)?, ttl));
+            selected = Some((trusted_url(resolved_address, suffix)?, ttl));
         } else {
-            trusted_host(address, suffix)?;
+            trusted_host(resolved_address, suffix)?;
         }
     }
     selected.ok_or(SweepError::Operation(
@@ -41,15 +41,15 @@ fn endpoint_row<'a>(
     address: &[FieldId],
     minutes: &[FieldId],
 ) -> Result<(&'a str, Duration), SweepError> {
-    let Some(ValueRef::Text(address)) = record::path_value(row.root(), address)? else {
+    let Some(ValueRef::Text(text_address)) = record::path_value(row.root(), address)? else {
         return Err(SweepError::Operation(
             "discovered endpoint address is missing",
         ));
     };
-    let Some(ValueRef::Int(minutes)) = record::path_value(row.root(), minutes)? else {
+    let Some(ValueRef::Int(int_minutes)) = record::path_value(row.root(), minutes)? else {
         return Err(SweepError::Operation("discovered endpoint TTL is missing"));
     };
-    Ok((address, lease_duration(minutes)?))
+    Ok((text_address, lease_duration(int_minutes)?))
 }
 
 fn lease_duration(minutes: i64) -> Result<Duration, SweepError> {

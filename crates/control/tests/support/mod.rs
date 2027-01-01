@@ -88,9 +88,9 @@ impl IsolatedDatabase {
             .get(..path_start)
             .ok_or("PostgreSQL URL database separator is not on a character boundary")?;
         let mut url = format!("{authority}/{name}");
-        if let Some(query) = query {
+        if let Some(present_query) = query {
             url.push('?');
-            url.push_str(query);
+            url.push_str(present_query);
         }
         let pool = PgPoolOptions::new()
             .max_connections(4)

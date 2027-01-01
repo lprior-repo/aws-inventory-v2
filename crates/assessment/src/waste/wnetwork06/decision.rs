@@ -793,11 +793,17 @@ pub fn evaluate(
     let mut result = base(id, subject, Decision::Match);
     result.evidence = Some(summary);
     result.remediation = policy.remediation;
-    let Some(price) = price else {
+    let Some(present_price) = price else {
         result.unpriced_reason = Some(UnpricedReason::MissingPrice);
         return result;
     };
-    let price_matches = price_matches(price, summary.subject, interval, source, policy.unit);
+    let price_matches = price_matches(
+        present_price,
+        summary.subject,
+        interval,
+        source,
+        policy.unit,
+    );
     #[cfg(inventory_verus)]
     proof! {
         assert(price_matches == price_matches_spec(
@@ -835,7 +841,7 @@ pub fn evaluate(
         }
         return result;
     }
-    let Some(provenance) = price.provenance else {
+    let Some(provenance) = present_price.provenance else {
         result.unpriced_reason = Some(UnpricedReason::MissingProvenance);
         #[cfg(inventory_verus)]
         proof! {
@@ -863,7 +869,7 @@ pub fn evaluate(
         }
         return result;
     };
-    let Some(amount) = price.amount_minor else {
+    let Some(amount) = present_price.amount_minor else {
         result.unpriced_reason = Some(UnpricedReason::InvalidPrice);
         #[cfg(inventory_verus)]
         proof! {

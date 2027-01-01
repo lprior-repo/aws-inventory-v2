@@ -289,7 +289,7 @@ pub fn classify_stale_ami_chain(
     }
     let ami_age = match i128::from(end).checked_sub(i128::from(ami_day)) {
         Some(age) if age >= 0 && age <= i128::from(i64::MAX) => match i64::try_from(age) {
-            Ok(age) => age,
+            Ok(resolved_age) => resolved_age,
             Err(_) => return CoreOutcome::ArithmeticOverflow,
         },
         Some(_) => return CoreOutcome::ArithmeticOverflow,
@@ -1186,8 +1186,8 @@ mod native {
 
     fn age_days_i64(day: Observed<i64>, window_end: Observed<i64>) -> Option<i64> {
         match (day, window_end) {
-            (Observed::Known(day), Observed::Known(w)) => {
-                let age = i128::from(w).checked_sub(i128::from(day))?;
+            (Observed::Known(known_day), Observed::Known(w)) => {
+                let age = i128::from(w).checked_sub(i128::from(known_day))?;
                 if age >= 0 && age <= i128::from(i64::MAX) {
                     i64::try_from(age).ok()
                 } else {

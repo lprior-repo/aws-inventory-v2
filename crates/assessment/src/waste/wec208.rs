@@ -495,7 +495,7 @@ fn encode_csv(
         (crate::evidence::fact::AmountBasis::Gross { .. }, _) => "gross",
         (crate::evidence::fact::AmountBasis::Incremental { .. }, _) => "incremental",
     };
-    let (outcome, detail) = outcome_fields(outcome);
+    let (inner_outcome, detail) = outcome_fields(outcome);
     let evidence_reference = hex(provenance.evidence_reference().as_bytes());
     let stable_id = hex(finding.stable_id().as_bytes());
     let identity_id = hex(finding.observation_key().stable_id().as_bytes());
@@ -513,7 +513,7 @@ fn encode_csv(
     row.push(basis)?;
     row.push(&amount)?;
     row.push(semantics)?;
-    row.push(outcome)?;
+    row.push(inner_outcome)?;
     row.push(detail)?;
     row.push(finding_text(provenance.source())?)?;
     row.push(&evidence_reference)?;

@@ -332,10 +332,10 @@ mod tests {
             expected.update(1_u64.to_le_bytes());
             expected.update([0x80]);
         }
-        let expected: [u8; 32] = expected.finalize().into();
-        assert_eq!(compiled_inputs_sha256(empty.root())?, expected);
+        let inner_expected: [u8; 32] = expected.finalize().into();
+        assert_eq!(compiled_inputs_sha256(empty.root())?, inner_expected);
         let mut pin = decode(receipt(source(false)?, Value::Null)?)?;
-        pin.reviewed_inputs_sha256 = expected;
+        pin.reviewed_inputs_sha256 = inner_expected;
         validate_inputs(empty.root(), &FieldPositions::read(empty.root())?, &pin)?;
         for number in 2..=6 {
             let Value::Map(mut changed) = fields()? else {
@@ -345,10 +345,14 @@ mod tests {
                 Key::Field(FieldId::new(number)?),
                 Value::List(vec![Value::Int(42)]),
             );
-            let changed = Record::encode(&Value::Map(changed))?;
+            let map_changed = Record::encode(&Value::Map(changed))?;
             assert!(
                 matches!(
-                    validate_inputs(changed.root(), &FieldPositions::read(changed.root())?, &pin),
+                    validate_inputs(
+                        map_changed.root(),
+                        &FieldPositions::read(map_changed.root())?,
+                        &pin
+                    ),
                     Err(RuntimeCatalogError::Capability)
                 ),
                 "field {number}"
@@ -363,7 +367,7 @@ mod tests {
         );
         assert_eq!(
             compiled_inputs_sha256(Record::encode(&Value::Map(with_receipt))?.root())?,
-            expected
+            inner_expected
         );
         Ok(())
     }

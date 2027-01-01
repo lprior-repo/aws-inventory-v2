@@ -166,7 +166,7 @@ fn collect_bounded<T>(
         return Err(batch_too_large(family, lower).into());
     }
     let capacity = upper
-        .filter(|upper| *upper == lower)
+        .filter(|item_upper| *item_upper == lower)
         .unwrap_or(lower)
         .min(MAX_PARQUET_BATCH_ROWS);
     let mut result = Vec::new();

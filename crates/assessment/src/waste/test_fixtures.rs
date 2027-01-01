@@ -12,13 +12,13 @@ pub(crate) fn resource_key(
 ) -> Result<ResourceKey, Box<dyn std::error::Error>> {
     let account = AccountId::parse("123456789012")?;
     let region = Region::parse("us-east-1")?;
-    let kind = Kind::parse(kind)?;
-    let id = ResourceId::parse(id)?;
+    let parsed_kind = Kind::parse(kind)?;
+    let parsed_id = ResourceId::parse(id)?;
     Ok(ResourceKey {
         account,
         region,
-        kind,
-        id,
+        kind: parsed_kind,
+        id: parsed_id,
     })
 }
 

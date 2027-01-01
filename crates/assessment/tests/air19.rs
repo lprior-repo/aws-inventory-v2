@@ -70,9 +70,9 @@ fn bounded_consumer_rejects_oversize_after_valid_plan_without_stale_content() {
         }))
     );
     let recovered = render_bounded(&view, OutputLimits::new(17, 1), view_renderer);
-    let recovered = recovered.as_ref().ok();
+    let recovered_ref = recovered.as_ref().ok();
     assert_eq!(
-        recovered.map(|report| (
+        recovered_ref.map(|report| (
             report.plan().expected_bytes(),
             report.plan().file_count(),
             report.file(0),
@@ -133,11 +133,11 @@ fn public_api_and_production_consumer_share_exact_chunk_contract() {
     );
     let plan = exact.as_ref().ok();
     assert_eq!(
-        plan.map(|plan| (plan.expected_bytes(), plan.file_count())),
+        plan.map(|item_plan| (item_plan.expected_bytes(), item_plan.file_count())),
         Some((5, 2))
     );
     assert_eq!(
-        exact.map(|plan| (plan.expected_bytes(), plan.file_count())),
+        exact.map(|item_plan| (item_plan.expected_bytes(), item_plan.file_count())),
         Ok((5, 2))
     );
     let over = inventory_assessment::report::delivery::bounds::plan_delivery(

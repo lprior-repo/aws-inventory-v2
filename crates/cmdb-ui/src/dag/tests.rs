@@ -28,9 +28,9 @@ fn duplicate_nodes_and_edges_collapse() {
     assert_eq!(graph.edges().len(), 1);
     assert!(!graph.add_edge(0, 0));
     assert_eq!(graph.edges().len(), 1);
-    let mut graph = chain();
-    assert!(!graph.add_edge(0, 1));
-    assert_eq!(graph.edges().len(), 2);
+    let mut next_graph = chain();
+    assert!(!next_graph.add_edge(0, 1));
+    assert_eq!(next_graph.edges().len(), 2);
 }
 
 #[test]

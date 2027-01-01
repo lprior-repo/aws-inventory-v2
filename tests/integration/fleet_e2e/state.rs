@@ -62,13 +62,13 @@ impl Session {
             .connect(database.url())
             .await?;
         let scenario = Scenario::new(accounts, pages, rows, behavior)?;
-        let scenario = match probe {
+        let inner_scenario = match probe {
             Some((roots, delay_ms, payload_bytes)) => {
                 scenario.probe(roots, delay_ms, payload_bytes)?
             }
             None => scenario,
         };
-        let peer = Peer::start(fixture.root.path(), scenario).await?;
+        let peer = Peer::start(fixture.root.path(), inner_scenario).await?;
         Ok(Self {
             fixture,
             database,
@@ -286,33 +286,36 @@ fn checked_counts(
         per_account: Vec::with_capacity(observed.len()),
         verification_us: 0,
     };
-    for ((account, rows, instances, volumes, buckets), expected) in
+    for ((account, rows, instances, volumes, buckets), current_expected) in
         observed.into_iter().zip(expected)
     {
-        ensure!(account == expected, "SQL resource account identity differs");
-        let rows = u64::try_from(rows)?;
-        let instances = u64::try_from(instances)?;
-        let volumes = u64::try_from(volumes)?;
-        let buckets = u64::try_from(buckets)?;
-        let category_rows = instances
-            .checked_add(volumes)
-            .and_then(|value| value.checked_add(buckets))
+        ensure!(
+            account == current_expected,
+            "SQL resource account identity differs"
+        );
+        let converted_rows = u64::try_from(rows)?;
+        let converted_instances = u64::try_from(instances)?;
+        let converted_volumes = u64::try_from(volumes)?;
+        let converted_buckets = u64::try_from(buckets)?;
+        let category_rows = converted_instances
+            .checked_add(converted_volumes)
+            .and_then(|value| value.checked_add(converted_buckets))
             .context("SQL category row count overflow")?;
         ensure!(
-            rows == per_account
-                && instances == instance_rows
-                && volumes == volume_rows
-                && buckets == bucket_rows
-                && category_rows == rows,
+            converted_rows == per_account
+                && converted_instances == instance_rows
+                && converted_volumes == volume_rows
+                && converted_buckets == bucket_rows
+                && category_rows == converted_rows,
             "SQL resource cardinality differs for {account}"
         );
         counts.unique_stored_rows = counts
             .unique_stored_rows
-            .checked_add(rows)
+            .checked_add(converted_rows)
             .context("SQL unique row count overflow")?;
         counts.per_account.push(SqlAccountCount {
             account,
-            unique_stored_rows: rows,
+            unique_stored_rows: converted_rows,
         });
     }
     Ok(counts)

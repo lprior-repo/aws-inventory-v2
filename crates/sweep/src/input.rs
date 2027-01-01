@@ -38,7 +38,10 @@ fn dependent(source: &inventory_core::catalog::runtime::BindingSource) -> bool {
         | BindingSource::Context { .. }
         | BindingSource::Alternatives(_)
         | BindingSource::ContextFromBranch { .. } => true,
-        BindingSource::Transformed { source, .. } => dependent(source),
+        BindingSource::Transformed {
+            source: matched_source,
+            ..
+        } => dependent(matched_source),
         BindingSource::Account
         | BindingSource::AccountList
         | BindingSource::Region
@@ -65,7 +68,7 @@ pub(crate) fn root_bindings_branch(
     fields.try_reserve(
         plan.bindings()
             .len()
-            .saturating_add(branch.map_or(0, |branch| branch.bindings.len())),
+            .saturating_add(branch.map_or(0, |item_branch| item_branch.bindings.len())),
     )?;
     for binding in plan.effective_bindings(branch) {
         let value = binding_value(&binding.source, account, region)?.ok_or(
@@ -91,9 +94,8 @@ fn binding_value(
     use inventory_core::catalog::runtime::BindingSource;
     match source {
         BindingSource::Account => account_value(account),
-        BindingSource::AccountList => {
-            account_value(account).map(|value| value.map(|value| Value::List(vec![value])))
-        }
+        BindingSource::AccountList => account_value(account)
+            .map(|value| value.map(|list_value| Value::List(vec![list_value]))),
         BindingSource::Region => region_value(region),
         BindingSource::RegionList => region_list(region),
         BindingSource::Fixed(value) => fixed_input::value(value).map(Some),
@@ -104,7 +106,10 @@ fn binding_value(
         | BindingSource::Context { .. }
         | BindingSource::Alternatives(_)
         | BindingSource::ContextFromBranch { .. } => Ok(None),
-        BindingSource::Transformed { source, transform } => binding_value(source, account, region)?
+        BindingSource::Transformed {
+            source: matched_source,
+            transform,
+        } => binding_value(matched_source, account, region)?
             .map(|value| transform_value(value, transform))
             .transpose(),
     }
@@ -130,7 +135,7 @@ fn region_value(
 
 fn bootstrap_text(value: Option<&str>, error: &'static str) -> Result<Option<Value>, SweepError> {
     value
-        .map(|value| Some(Value::Text(value.to_owned())))
+        .map(|text_value| Some(Value::Text(text_value.to_owned())))
         .ok_or(SweepError::Operation(error))
 }
 
@@ -138,11 +143,9 @@ fn region_list(
     region: Option<&inventory_core::inventory::Region>,
 ) -> Result<Option<Value>, SweepError> {
     match region {
-        Some(inventory_core::inventory::Region::Regional(region)) => {
-            Ok(Some(Value::List(vec![Value::Text(
-                region.as_str().to_owned(),
-            )])))
-        }
+        Some(inventory_core::inventory::Region::Regional(regional_region)) => Ok(Some(
+            Value::List(vec![Value::Text(regional_region.as_str().to_owned())]),
+        )),
         _ => Err(SweepError::Operation(
             "region list binding requires the routed request region",
         )),

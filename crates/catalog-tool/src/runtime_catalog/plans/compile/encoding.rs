@@ -141,12 +141,12 @@ fn expansion_binding(
     expansion: &CallableOperation,
 ) -> Result<crate::overlay::ExpansionBinding, RuntimeCatalogCompileError> {
     let selector = expansion.plan().items.as_ref();
-    let Some(selector) = selector else {
+    let Some(present_selector) = selector else {
         return Ok(unproven_expansion_binding());
     };
     let operation = find_operation(service, expansion.operation())?;
-    let target = resolve_item_target(service, operation.output()?, Some(selector))?;
-    let output_kind = match selector {
+    let target = resolve_item_target(service, operation.output()?, Some(present_selector))?;
+    let output_kind = match present_selector {
         crate::overlay::ItemSelector::Explicit { kind, .. } => *kind,
         crate::overlay::ItemSelector::Root
         | crate::overlay::ItemSelector::Member(_)
@@ -170,11 +170,11 @@ fn find_operation<'a>(
         .try_fold(
             None,
             |found, operation| -> Result<_, RuntimeCatalogCompileError> {
-                let operation = operation?;
-                if found.is_some() || operation.name()? != name {
+                let resolved_operation = operation?;
+                if found.is_some() || resolved_operation.name()? != name {
                     Ok(found)
                 } else {
-                    Ok(Some(operation))
+                    Ok(Some(resolved_operation))
                 }
             },
         )?
@@ -232,16 +232,17 @@ fn item_is_scalar_or_identifier_only(
     if kind != "structure" {
         return Ok(false);
     }
-    let Some(identity) = identity else {
+    let Some(present_identity) = identity else {
         return Ok(false);
     };
     let (all_identifiers, has_members) =
         shape
             .members()?
             .try_fold((true, false), |(all_identifiers, _), member| {
-                let member = member?;
+                let resolved_member = member?;
                 Ok::<_, inventory_core::catalog::CatalogError>((
-                    all_identifiers && identity_uses_member(identity, member.name()?),
+                    all_identifiers
+                        && identity_uses_member(present_identity, resolved_member.name()?),
                     true,
                 ))
             })?;
@@ -343,7 +344,10 @@ fn has_binding_to(expansion: &OperationOverlay, service: &str, operation: &str) 
 
 fn binding_references(binding: &Binding, service: &str, operation: &str) -> bool {
     match binding {
-        Binding::Transformed { binding, .. } => binding_references(binding, service, operation),
+        Binding::Transformed {
+            binding: matched_binding,
+            ..
+        } => binding_references(matched_binding, service, operation),
         Binding::FromService {
             service: producer,
             operation: name,

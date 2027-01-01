@@ -84,8 +84,8 @@ pub(super) fn wait_readable(
 ) -> Result<(), HarnessError> {
     let timeout = rustix::event::Timespec::try_from(duration)
         .map_err(|error| HarnessError::invalid(format!("{label} poll duration: {error}")))?;
-    let mut descriptors =
-        stdout.map(|stdout| rustix::event::PollFd::new(stdout, rustix::event::PollFlags::IN));
+    let mut descriptors = stdout
+        .map(|item_stdout| rustix::event::PollFd::new(item_stdout, rustix::event::PollFlags::IN));
     let active: &mut [rustix::event::PollFd] = match descriptors.as_mut() {
         Some(descriptor) if !eof => std::slice::from_mut(descriptor),
         _ => &mut [],

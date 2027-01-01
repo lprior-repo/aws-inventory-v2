@@ -135,8 +135,8 @@ fn registrations(root: &Path) -> Result<(usize, usize)> {
                 if i >= 440 {
                     return Err("too many registrations".into());
                 }
-                let line = line.strip_suffix('\n').ok_or("torn registration")?;
-                let (state, name) = line
+                let resolved_line = line.strip_suffix('\n').ok_or("torn registration")?;
+                let (state, name) = resolved_line
                     .split_once('\t')
                     .filter(|(_, name)| !name.is_empty() && !name.contains('\t'))
                     .ok_or("invalid registration")?;
@@ -202,7 +202,7 @@ fn median(sync: &[u64]) -> Result<Value> {
 
 fn check(root: &Path, expected: &Cases) -> Result<Value> {
     let report = root.join("report.json");
-    let report = if report.try_exists()? {
+    let resolved_report = if report.try_exists()? {
         let value = decode(&read(&report, LIMIT)?, true)?;
         if !value.get("counts").is_some_and(Value::is_object) {
             return Err("expected report counts object".into());
@@ -223,7 +223,7 @@ fn check(root: &Path, expected: &Cases) -> Result<Value> {
             continue;
         }
         if !raw.ends_with(b"\n") {
-            if report.is_some() {
+            if resolved_report.is_some() {
                 return Err("torn receipt".into());
             }
             break;
@@ -267,7 +267,7 @@ fn check(root: &Path, expected: &Cases) -> Result<Value> {
         if !seen.insert(id.to_owned())
             || row.get("entry") != Some(entry)
             || row.get("status").and_then(Value::as_str) != Some(status)
-            || report
+            || resolved_report
                 .as_ref()
                 .is_some_and(|r| r.results.get(index) != Some(&row))
         {
@@ -279,11 +279,14 @@ fn check(root: &Path, expected: &Cases) -> Result<Value> {
     let unverified = lines.count();
     let (owned, unconfirmed) = registrations(root)?;
     let mut complete = false;
-    if let Some(report) = report {
-        if seen.len() != expected.len() || unverified != 0 || report.results.len() != sync.len() {
+    if let Some(present_report) = resolved_report {
+        if seen.len() != expected.len()
+            || unverified != 0
+            || present_report.results.len() != sync.len()
+        {
             return Err("journal, report and manifest disagree".into());
         }
-        let counts = report.counts;
+        let counts = present_report.counts;
         complete = passed
             && unconfirmed == 0
             && counts.passed == expected.len()

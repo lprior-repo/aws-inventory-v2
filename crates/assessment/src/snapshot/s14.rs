@@ -341,8 +341,8 @@ mod loom_tests {
             let right = admission.clone();
             let first = thread::spawn(move || left.try_reserve(50));
             let second = thread::spawn(move || right.try_reserve(50));
-            let first = first.join().unwrap().unwrap();
-            let second = second.join().unwrap().unwrap();
+            let inner_first = first.join().unwrap().unwrap();
+            let inner_second = second.join().unwrap().unwrap();
             assert_eq!(
                 admission.usage(),
                 PageUsage {
@@ -350,7 +350,7 @@ mod loom_tests {
                     bytes: 100
                 }
             );
-            drop((first, second));
+            drop((inner_first, inner_second));
             assert_eq!(admission.usage(), PageUsage { pages: 0, bytes: 0 });
         });
 
@@ -360,12 +360,20 @@ mod loom_tests {
             let right = admission.clone();
             let first = thread::spawn(move || left.try_reserve(60));
             let second = thread::spawn(move || right.try_reserve(60));
-            let first = first.join().unwrap();
-            let second = second.join().unwrap();
-            assert_eq!(usize::from(first.is_ok()) + usize::from(second.is_ok()), 1);
+            let inner_first = first.join().unwrap();
+            let inner_second = second.join().unwrap();
+            assert_eq!(
+                usize::from(inner_first.is_ok()) + usize::from(inner_second.is_ok()),
+                1
+            );
             assert!(
-                matches!(first, Err(AdmissionError::ByteCapacity { limit: 100 }))
-                    || matches!(second, Err(AdmissionError::ByteCapacity { limit: 100 }))
+                matches!(
+                    inner_first,
+                    Err(AdmissionError::ByteCapacity { limit: 100 })
+                ) || matches!(
+                    inner_second,
+                    Err(AdmissionError::ByteCapacity { limit: 100 })
+                )
             );
             assert_eq!(
                 admission.usage(),
@@ -374,7 +382,7 @@ mod loom_tests {
                     bytes: 60
                 }
             );
-            drop((first, second));
+            drop((inner_first, inner_second));
             assert_eq!(admission.usage(), PageUsage { pages: 0, bytes: 0 });
         });
 

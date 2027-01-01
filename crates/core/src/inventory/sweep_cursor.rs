@@ -56,10 +56,10 @@ impl<'a> SweepCursor<'a> {
             };
             match (id.value(), value) {
                 (PAGES, ValueRef::Int(count)) if pages.is_none() && count > 0 => {
-                    let Ok(count) = u32::try_from(count) else {
+                    let Ok(converted_count) = u32::try_from(count) else {
                         return Ok(Self::Malformed);
                     };
-                    pages = Some(count);
+                    pages = Some(converted_count);
                 }
                 (CURRENT, ValueRef::Bytes(record))
                     if current.is_none() && record.len() <= MAX_TOKEN_RECORD =>
@@ -74,10 +74,10 @@ impl<'a> SweepCursor<'a> {
         }
         Ok(match (pages, current, partial) {
             (None, None, None) => Self::Opaque,
-            (Some(pages), Some(current), Some(partial)) => Self::Wrapped {
-                pages,
-                current,
-                partial,
+            (Some(present_pages), Some(present_current), Some(present_partial)) => Self::Wrapped {
+                pages: present_pages,
+                current: present_current,
+                partial: present_partial,
             },
             _ => Self::Malformed,
         })

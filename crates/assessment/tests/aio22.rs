@@ -300,13 +300,13 @@ proptest! {
             &CancellationToken::new(),
         ));
         prop_assert!(result.is_ok());
-        let result = result.map_err(|error| TestCaseError::fail(format!("{error:?}")))?;
-        prop_assert_eq!(result.events().len(), 1);
+        let resolved_result = result.map_err(|error| TestCaseError::fail(format!("{error:?}")))?;
+        prop_assert_eq!(resolved_result.events().len(), 1);
         prop_assert_eq!(
-            result.events().first().map(|event| event.change().status()),
+            resolved_result.events().first().map(|event| event.change().status()),
             status_codes.last().copied().map(status_from_byte),
         );
-        prop_assert_eq!(result.pages().len(), 2);
+        prop_assert_eq!(resolved_result.pages().len(), 2);
     }
 }
 
@@ -505,11 +505,11 @@ async fn event_page_count_accepts_exact_limit_and_rejects_overrun_without_public
     );
     assert_eq!(result.events().len(), 1);
 
-    let mut pages = paged_event_chain(MAX_ORGANIZATION_HEALTH_PAGES, true);
-    pages.push(entity_page(Vec::new(), None));
-    let mut reader = ScriptedReader::new(pages);
-    let result = fetch_organization_health(
-        &mut reader,
+    let mut next_pages = paged_event_chain(MAX_ORGANIZATION_HEALTH_PAGES, true);
+    next_pages.push(entity_page(Vec::new(), None));
+    let mut next_reader = ScriptedReader::new(next_pages);
+    let next_result = fetch_organization_health(
+        &mut next_reader,
         &snapshot(),
         ReadConsent::Granted,
         budget(),
@@ -517,9 +517,9 @@ async fn event_page_count_accepts_exact_limit_and_rejects_overrun_without_public
     )
     .await
     .unwrap();
-    assert!(result.events().is_empty());
+    assert!(next_result.events().is_empty());
     assert_eq!(
-        result.scopes().first().map(|scope| scope.status()),
+        next_result.scopes().first().map(|scope| scope.status()),
         Some(OrganizationHealthStatus::Unknown(
             OrganizationHealthUnknownReason::InvalidResponse
         ))
@@ -558,19 +558,19 @@ async fn entity_page_count_accepts_exact_limit_and_rejects_overrun_without_publi
         MAX_ORGANIZATION_HEALTH_PAGES
     );
 
-    let mut pages = vec![page(
+    let mut next_pages = vec![page(
         vec![OrganizationHealthValue::Event(event(
             HealthEventStatus::Scheduled,
         ))],
         None,
     )];
-    pages.extend(paged_empty_entity_chain(
+    next_pages.extend(paged_empty_entity_chain(
         MAX_ORGANIZATION_HEALTH_PAGES,
         true,
     ));
-    let mut reader = ScriptedReader::new(pages);
-    let result = fetch_organization_health(
-        &mut reader,
+    let mut next_reader = ScriptedReader::new(next_pages);
+    let next_result = fetch_organization_health(
+        &mut next_reader,
         &snapshot(),
         ReadConsent::Granted,
         budget(),
@@ -578,9 +578,9 @@ async fn entity_page_count_accepts_exact_limit_and_rejects_overrun_without_publi
     )
     .await
     .unwrap();
-    assert!(result.events().is_empty());
+    assert!(next_result.events().is_empty());
     assert_eq!(
-        result.scopes().first().map(|scope| scope.status()),
+        next_result.scopes().first().map(|scope| scope.status()),
         Some(OrganizationHealthStatus::Unknown(
             OrganizationHealthUnknownReason::InvalidResponse
         ))

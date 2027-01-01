@@ -53,7 +53,7 @@ pub(in crate::overlay) fn selected_for_parent<'m>(
     overlay: Option<&OperationOverlay>,
     vocabulary: &Vocabulary,
 ) -> Option<crate::plans::model::ShapeRef<'m>> {
-    let explicit = overlay.and_then(|overlay| overlay.items.as_ref());
+    let explicit = overlay.and_then(|overlay_ref| overlay_ref.items.as_ref());
     if let Some(ItemSelector::Nested(nested)) = explicit {
         return nested_selected(model, operation, nested);
     }
@@ -200,7 +200,9 @@ fn invalid_item_path(
     selected: Option<&crate::plans::model::ShapeRef<'_>>,
     path: &crate::overlay::MemberPath,
 ) -> bool {
-    selected.is_none_or(|selected| resolve_selected(model, *selected, path.as_str()).is_none())
+    selected.is_none_or(|item_selected| {
+        resolve_selected(model, *item_selected, path.as_str()).is_none()
+    })
 }
 
 pub(super) fn validate_batch(

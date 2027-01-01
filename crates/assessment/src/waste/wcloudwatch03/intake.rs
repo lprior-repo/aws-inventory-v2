@@ -361,16 +361,16 @@ pub fn publish_cloudwatch_section<'view>(
         (AmountBasis::Absent, Some(_)) | (_, None) => {
             return Err(CloudWatchIntakeError::ObservationNotRecorded);
         }
-        (basis, Some(finding)) => {
+        (basis, Some(present_finding)) => {
             if matching.next().is_some()
-                || finding.envelope().amount_basis() != basis
-                || finding.envelope().context() != context
-                || finding.envelope().coverage_class() != expected.coverage_class
-                || finding.envelope().reason_code() != expected.reason_code
-                || finding.evidence_source() != observation.evidence_source
-                || finding.selected_provenance().evidence_reference()
+                || present_finding.envelope().amount_basis() != basis
+                || present_finding.envelope().context() != context
+                || present_finding.envelope().coverage_class() != expected.coverage_class
+                || present_finding.envelope().reason_code() != expected.reason_code
+                || present_finding.evidence_source() != observation.evidence_source
+                || present_finding.selected_provenance().evidence_reference()
                     != observation.evidence_reference
-                || finding.envelope().observed_at_ms() != observation.observed_at_ms
+                || present_finding.envelope().observed_at_ms() != observation.observed_at_ms
             {
                 return Err(CloudWatchIntakeError::ObservationMismatch);
             }
@@ -379,9 +379,9 @@ pub fn publish_cloudwatch_section<'view>(
     let findings: Vec<&Finding> = snapshot.iter().collect();
     let incomplete_observation = expected.coverage_class != CoverageClass::Fresh
         || expected.amount_basis == AmountBasis::Absent;
-    let uncertain_finding = findings.iter().any(|finding| {
+    let uncertain_finding = findings.iter().any(|finding_iter| {
         matches!(
-            finding.envelope().amount_basis(),
+            finding_iter.envelope().amount_basis(),
             AmountBasis::Uncertain { .. }
         )
     });
@@ -396,12 +396,12 @@ pub fn publish_cloudwatch_section<'view>(
         true,
         observation.evidence_source,
     )];
-    let resource_coverage = &resource_coverage;
+    let resource_coverage_ref = &resource_coverage;
     let links = [(observation.resource, observation.evidence_source)];
-    let links = &links;
+    let links_ref = &links;
     let bindings: Vec<FindingResourceBinding<'_>> = findings
         .iter()
-        .map(|finding| FindingResourceBinding::new(finding, observation.resource))
+        .map(|item_finding| FindingResourceBinding::new(item_finding, observation.resource))
         .collect();
     let input = SectionInput {
         id: section_id,
@@ -415,10 +415,10 @@ pub fn publish_cloudwatch_section<'view>(
             eligible: 0,
             observed: 0,
         },
-        resource_coverage,
+        resource_coverage: resource_coverage_ref,
         expected_scopes: ScopeDenominator::Known { expected: 0 },
         scope_outcomes: &[],
-        source_links: links,
+        source_links: links_ref,
         scope_explanations: &[],
         observed_at_ms: observation.observed_at_ms,
     };
@@ -572,8 +572,8 @@ fn append_usd(text: &mut String, usd_micros: u64) -> Result<(), CloudWatchProjec
             .rev()
             .take_while(|digit| **digit == b'0')
             .count();
-        let significant = FRACTION_DIGITS.saturating_sub(significant);
-        if let Some(bytes) = digits.get(..significant) {
+        let inner_significant = FRACTION_DIGITS.saturating_sub(significant);
+        if let Some(bytes) = digits.get(..inner_significant) {
             for byte in bytes {
                 text.push(char::from(*byte));
             }
@@ -1327,7 +1327,10 @@ mod tests {
             "USD",
             BillingPeriod::Monthly,
         ));
-        assert_eq!(current.amount().map(|amount| amount.as_str()), Some("10"));
+        assert_eq!(
+            current.amount().map(|item_amount| item_amount.as_str()),
+            Some("10")
+        );
         let view = builder.finish();
         assert_eq!(view.sections().len(), 1);
     }

@@ -317,10 +317,10 @@ fn rejected_capture_does_not_drop_byte_identical_stacks_from_a_later_capture() -
             terminal: PageTerminalEvidence::Terminal,
         },
     ];
-    let recovered_changed_status =
+    let inner_recovered_changed_status =
         CloudFormationSnapshotPageSet::from_evidence(region()?, Some(&recovered_changed_status))?;
     assert_capture(
-        &recovered_changed_status,
+        &inner_recovered_changed_status,
         ScopeOutcome::Complete,
         2,
         Some(1),
@@ -485,7 +485,7 @@ fn run_model_capture(
     };
     let responses = pages
         .iter()
-        .map(|modeled| match modeled {
+        .map(|item_modeled| match item_modeled {
             ModelPage::Succeeded {
                 stack_id,
                 stack_name,
@@ -499,7 +499,7 @@ fn run_model_capture(
     let evidence = pages
         .iter()
         .zip(&responses)
-        .map(|(modeled, response)| match modeled {
+        .map(|(item_modeled, response)| match item_modeled {
             ModelPage::Succeeded {
                 request_token,
                 terminal,

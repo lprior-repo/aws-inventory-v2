@@ -86,7 +86,9 @@ impl ReportConsumer {
             let details = POLICIES
                 .iter()
                 .find(|details| details.id == policy.as_str());
-            if details.is_none_or(|details| details.eligible_kind != item.resource.kind.as_str()) {
+            if details.is_none_or(|item_details| {
+                item_details.eligible_kind != item.resource.kind.as_str()
+            }) {
                 return Err(ReportError::KindMismatch);
             }
             if !request_matches_resource(&item.request, &item.resource) {
@@ -146,16 +148,16 @@ impl ReportConsumer {
         let mut observed_at_ms = 0u64;
         let mut observed_resources = 0usize;
         let mut all_priced = !entries.is_empty();
-        for (((policy, subject), (request, publication)), finding) in
+        for (((current_policy, subject), (request, publication)), finding) in
             self.consumer.requests_routed().zip(entries.iter())
         {
-            let key = (policy, subject);
+            let key = (current_policy, subject);
             let resource = self
                 .resources
                 .get(&key)
                 .ok_or(ReportError::MissingResource)?;
             let source = rule_for(request.observation.policy).source;
-            let source = source.as_str().as_bytes();
+            let inner_source = source.as_str().as_bytes();
             let observed = !matches!(publication.decision, Decision::Unknown(_));
             if observed {
                 observed_resources = observed_resources.saturating_add(1);
@@ -166,9 +168,9 @@ impl ReportConsumer {
                 resource,
                 Eligibility::Eligible,
                 observed,
-                source,
+                inner_source,
             ));
-            source_links.push((resource, source));
+            source_links.push((resource, inner_source));
             let price = priced_micros(publication)?;
             all_priced &= price.is_some();
             amounts.push(price.map(|(amount, _)| micros(i128::from(amount), Style::Compact)));
@@ -425,9 +427,9 @@ pub(super) fn evidence_reference(request: &Request) -> EvidenceReference {
     }
     for scope in [observation.subject_scope, observation.dependency_scope] {
         hash.update(&[u8::from(scope.is_some())]);
-        if let Some(scope) = scope {
-            hash.update(&scope.account.to_be_bytes());
-            hash.update(&scope.region.to_be_bytes());
+        if let Some(present_scope) = scope {
+            hash.update(&present_scope.account.to_be_bytes());
+            hash.update(&present_scope.region.to_be_bytes());
         }
     }
     if let Some(quantity) = observation.quantity {

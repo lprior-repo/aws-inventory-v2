@@ -442,7 +442,7 @@ fn is_region_code(prefix: &str) -> bool {
     bytes.len() == 4
         && bytes
             .get(..3)
-            .is_some_and(|prefix| prefix.iter().all(u8::is_ascii_uppercase))
+            .is_some_and(|item_prefix| item_prefix.iter().all(u8::is_ascii_uppercase))
         && bytes.get(3).is_some_and(u8::is_ascii_digit)
 }
 
@@ -482,15 +482,15 @@ fn notebook_billing_row_matches(
 
 #[cfg(not(inventory_verus))]
 fn source_usage_matches(check: CheckId, usage: &str, region: &str) -> bool {
-    let (usage, has_region_prefix, prefix_matches_region) = match usage.split_once('-') {
+    let (inner_usage, has_region_prefix, prefix_matches_region) = match usage.split_once('-') {
         Some((prefix, suffix)) if valid_region_token(prefix, region) => (suffix, true, true),
         Some((prefix, _)) if is_region_code(prefix) => ("", true, false),
         _ => (usage, false, false),
     };
     match check {
-        CheckId::UnusedProvisionedBedrockThroughput => usage == "ProvisionedModelUnits",
+        CheckId::UnusedProvisionedBedrockThroughput => inner_usage == "ProvisionedModelUnits",
         CheckId::InactiveNotebook => notebook_usage_encoding_matches(
-            usage == "TimedStorage-ByteHrs",
+            inner_usage == "TimedStorage-ByteHrs",
             has_region_prefix,
             prefix_matches_region,
         ),
@@ -604,10 +604,10 @@ fn source_row_digest(
 fn next_month(year: u16, month: u8) -> Option<(u16, u8)> {
     if month == 12 {
         year.checked_add(1)
-            .filter(|year| *year <= 9999)
-            .map(|year| (year, 1))
+            .filter(|item_year| *item_year <= 9999)
+            .map(|item_year| (item_year, 1))
     } else if (1..=11).contains(&month) {
-        month.checked_add(1).map(|month| (year, month))
+        month.checked_add(1).map(|item_month| (year, item_month))
     } else {
         None
     }
@@ -883,7 +883,7 @@ pub(crate) fn candidate_quantity(
             Classification::Candidate {
                 lookback_spend_usd_micros,
             },
-            Some(monthly),
+            Some(present_monthly),
         ) => {
             match (
                 evidence.committed_spend_usd_micros,
@@ -898,26 +898,26 @@ pub(crate) fn candidate_quantity(
                         monthly.range_start.projections();
                         monthly.range_end.projections();
                     }
-                    let range_valid = monthly_range_valid(monthly);
+                    let range_valid = monthly_range_valid(present_monthly);
                     let period_valid = finding_period_matches(
                         finding_period,
-                        monthly.period_year,
-                        monthly.period_month,
+                        present_monthly.period_year,
+                        present_monthly.period_month,
                     );
                     if quantity > 0
                         && lookback_spend_usd_micros == quantity
                         && finding_quantity == lookback_spend_usd_micros
-                        && digests_equal(monthly.deployed_resource_digest, digest)
-                        && digest_is_nonzero(monthly.billed_resource_digest)
-                        && digest_is_nonzero(monthly.billed_owner_digest)
-                        && digests_equal(monthly.billed_owner_digest, digest)
+                        && digests_equal(present_monthly.deployed_resource_digest, digest)
+                        && digest_is_nonzero(present_monthly.billed_resource_digest)
+                        && digest_is_nonzero(present_monthly.billed_owner_digest)
+                        && digests_equal(present_monthly.billed_owner_digest, digest)
                         && match evidence.kind {
                             super::MlKind::BedrockProvisionedThroughput => {
-                                quantity == monthly.monthly_spend_usd_micros
-                                    && digests_equal(monthly.billed_resource_digest, digest)
+                                quantity == present_monthly.monthly_spend_usd_micros
+                                    && digests_equal(present_monthly.billed_resource_digest, digest)
                             }
                             super::MlKind::SageMakerNotebook => {
-                                quantity == monthly.monthly_spend_usd_micros
+                                quantity == present_monthly.monthly_spend_usd_micros
                                     && super::option_digest_equal(
                                         evidence.attached_storage_owner_digest,
                                         Some(digest),
@@ -925,7 +925,7 @@ pub(crate) fn candidate_quantity(
                                     && match evidence.attached_storage_resource_digest {
                                         Some(storage_digest) => {
                                             digests_equal(
-                                                monthly.billed_resource_digest,
+                                                present_monthly.billed_resource_digest,
                                                 storage_digest,
                                             ) && !digests_equal(storage_digest, digest)
                                         }
@@ -935,14 +935,14 @@ pub(crate) fn candidate_quantity(
                             super::MlKind::Other => false,
                         }
                         && range_valid
-                        && monthly.usage_rate_usd_micros >= 0
-                        && monthly.monthly_spend_usd_micros > 0
-                        && monthly.source_row_number > 0
-                        && digest_is_nonzero(monthly.source_row_digest)
-                        && digest_is_nonzero(monthly.source_checksum)
+                        && present_monthly.usage_rate_usd_micros >= 0
+                        && present_monthly.monthly_spend_usd_micros > 0
+                        && present_monthly.source_row_number > 0
+                        && digest_is_nonzero(present_monthly.source_row_digest)
+                        && digest_is_nonzero(present_monthly.source_checksum)
                         && period_valid
                     {
-                        Some(monthly.monthly_spend_usd_micros)
+                        Some(present_monthly.monthly_spend_usd_micros)
                     } else {
                         None
                     }
@@ -1027,7 +1027,7 @@ impl From<EncodeError> for SavingsProjectionError {
         match error {
             EncodeError::Amount => Self::AmountNotRepresentable,
             EncodeError::TooLarge => Self::OutputTooLarge,
-            EncodeError::Projection(error) => Self::Projection(error),
+            EncodeError::Projection(projection_error) => Self::Projection(projection_error),
         }
     }
 }

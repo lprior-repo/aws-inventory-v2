@@ -95,14 +95,14 @@ pub fn observation(
     fields: impl IntoIterator<Item = (u32, Value)>,
     masks: Exclusions,
 ) -> TestResult<Observation> {
-    let mut fields = fields
+    let mut inner_fields = fields
         .into_iter()
-        .map(|(id, value)| Ok((Key::Field(FieldId::new(id)?), value)))
+        .map(|(item_id, value)| Ok((Key::Field(FieldId::new(item_id)?), value)))
         .collect::<TestResult<BTreeMap<_, _>>>()?;
-    fields.insert(Key::Field(FieldId::new(4)?), Value::Text(id.to_owned()));
+    inner_fields.insert(Key::Field(FieldId::new(4)?), Value::Text(id.to_owned()));
     Ok(Observation::new(
         key(id)?,
-        Record::encode(&Value::Map(fields))?,
+        Record::encode(&Value::Map(inner_fields))?,
         &masks,
         None,
     )?)

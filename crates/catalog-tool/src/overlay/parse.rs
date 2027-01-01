@@ -96,7 +96,7 @@ impl ServiceOverlay {
             .map(|(name, entry)| {
                 entry
                     .overlay(document.format)
-                    .map(|entry| (name.as_str(), entry))
+                    .map(|item_entry| (name.as_str(), item_entry))
             })
             .collect::<Result<Vec<_>, _>>()?;
         let mut policy = Self::new(service, entries)?;

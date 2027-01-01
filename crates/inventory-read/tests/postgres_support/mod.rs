@@ -95,14 +95,16 @@ impl Fixture {
             OperationId::parse(&format!("ListThings{kind}"))?,
             None,
         )?;
-        let sweep = SweepId::new(sweep.to_owned())?;
-        self.store.create_sweep_manifest(&sweep, account).await?;
+        let owned_sweep = SweepId::new(sweep.to_owned())?;
         self.store
-            .seed_works(&[WorkSpec::new(sweep.clone(), scope, None, Vec::new())?])
+            .create_sweep_manifest(&owned_sweep, account)
+            .await?;
+        self.store
+            .seed_works(&[WorkSpec::new(owned_sweep.clone(), scope, None, Vec::new())?])
             .await?;
         let lease = self
             .store
-            .claim(&sweep, at, 10_000)
+            .claim(&owned_sweep, at, 10_000)
             .await?
             .ok_or("missing fixture lease")?;
         let observations = ids
@@ -151,14 +153,16 @@ impl Fixture {
             OperationId::parse(&format!("ListThings{kind}"))?,
             None,
         )?;
-        let sweep = SweepId::new(sweep.to_owned())?;
-        self.store.create_sweep_manifest(&sweep, account).await?;
+        let owned_sweep = SweepId::new(sweep.to_owned())?;
         self.store
-            .seed_works(&[WorkSpec::new(sweep.clone(), scope, None, Vec::new())?])
+            .create_sweep_manifest(&owned_sweep, account)
+            .await?;
+        self.store
+            .seed_works(&[WorkSpec::new(owned_sweep.clone(), scope, None, Vec::new())?])
             .await?;
         let lease = self
             .store
-            .claim(&sweep, at, 10_000)
+            .claim(&owned_sweep, at, 10_000)
             .await?
             .ok_or("missing fixture lease")?;
         let observations = ids
@@ -206,14 +210,16 @@ impl Fixture {
             OperationId::parse(&format!("ListThings{kind}"))?,
             None,
         )?;
-        let sweep = SweepId::new(sweep.to_owned())?;
-        self.store.create_sweep_manifest(&sweep, account).await?;
+        let owned_sweep = SweepId::new(sweep.to_owned())?;
         self.store
-            .seed_works(&[WorkSpec::new(sweep.clone(), scope, None, Vec::new())?])
+            .create_sweep_manifest(&owned_sweep, account)
+            .await?;
+        self.store
+            .seed_works(&[WorkSpec::new(owned_sweep.clone(), scope, None, Vec::new())?])
             .await?;
         let lease = self
             .store
-            .claim(&sweep, at, 10_000)
+            .claim(&owned_sweep, at, 10_000)
             .await?
             .ok_or("missing fixture lease")?;
         let observations = records
@@ -300,7 +306,7 @@ pub fn record_with_padding(id: &str, at: i64, padding: usize) -> TestResult<Reco
         (10, Value::Text("x".repeat(padding))),
     ]
     .into_iter()
-    .map(|(id, value)| Ok((Key::Field(FieldId::new(id)?), value)))
+    .map(|(item_id, value)| Ok((Key::Field(FieldId::new(item_id)?), value)))
     .collect::<TestResult<BTreeMap<_, _>>>()?;
     Ok(Record::encode(&Value::Map(fields))?)
 }
@@ -308,7 +314,7 @@ pub fn record_with_padding(id: &str, at: i64, padding: usize) -> TestResult<Reco
 pub fn record(id: &str, at: i64) -> TestResult<Record> {
     let fields = [(2, Value::Int(at)), (4, Value::Text(id.to_owned()))]
         .into_iter()
-        .map(|(id, value)| Ok((Key::Field(FieldId::new(id)?), value)))
+        .map(|(item_id, value)| Ok((Key::Field(FieldId::new(item_id)?), value)))
         .collect::<TestResult<BTreeMap<_, _>>>()?;
     Ok(Record::encode(&Value::Map(fields))?)
 }

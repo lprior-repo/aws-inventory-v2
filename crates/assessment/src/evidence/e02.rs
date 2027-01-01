@@ -550,11 +550,11 @@ pub fn compile_requests<'a>(
     let eligible_resources = eligible_resources(resources)?;
     let coverage_capacity = field_coverage_capacity(&eligible_resources, &fields)?;
     let scopes = assess_scopes(&operations, scope_evidence)?;
-    let bulk_fields = assess_bulk_fields(bulk_fields, &scopes)?;
+    let resolved_bulk_fields = assess_bulk_fields(bulk_fields, &scopes)?;
     let field_coverage = assess_field_coverage(
         &eligible_resources,
         &fields,
-        &bulk_fields,
+        &resolved_bulk_fields,
         coverage_capacity,
     )?;
     let (targeted, blocked) =
@@ -570,7 +570,7 @@ pub fn compile_requests<'a>(
         fields,
         operations: required_operations,
         resources,
-        bulk_fields,
+        bulk_fields: resolved_bulk_fields,
         field_coverage,
         scopes,
         targeted,
@@ -956,17 +956,17 @@ fn assess_scopes<'a>(
     let mut result = crate::try_vec_exact(operations.len(), PlanError::Allocation)?;
     let mut cursor = 0usize;
     for operation in operations {
-        let operation = *operation;
+        let inner_operation = *operation;
         while ordered
             .get(cursor)
-            .is_some_and(|item| item.scope < operation)
+            .is_some_and(|item| item.scope < inner_operation)
         {
             cursor = cursor.saturating_add(1);
         }
         let start = cursor;
         while ordered
             .get(cursor)
-            .is_some_and(|item| item.scope == operation)
+            .is_some_and(|item| item.scope == inner_operation)
         {
             cursor = cursor.saturating_add(1);
         }
@@ -991,16 +991,16 @@ fn assess_scopes<'a>(
         let state = if conflicting_outcome.is_some() {
             ScopeState::Unknown {
                 reason: UnknownReason::ConflictingScopeEvidence,
-                source: operation,
+                source: inner_operation,
             }
         } else {
             match outcome {
                 None => ScopeState::Pending,
-                Some(value) => scope_state_for_outcome(value, operation),
+                Some(value) => scope_state_for_outcome(value, inner_operation),
             }
         };
         result.push(ScopeAssessment {
-            scope: operation,
+            scope: inner_operation,
             state,
             outcome: if conflicting_outcome.is_some() {
                 None
@@ -1266,9 +1266,9 @@ fn detail_requests<'a>(
         }
         let mut source_rules = Vec::new();
         for need in group.chunk_by(|left, right| left.rule_id == right.rule_id) {
-            if let Some(need) = need.first() {
+            if let Some(present_need) = need.first() {
                 source_rules.try_reserve(1)?;
-                source_rules.push(need.rule_id);
+                source_rules.push(present_need.rule_id);
             }
         }
         output.push(TargetedRequest {

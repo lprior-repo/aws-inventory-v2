@@ -60,7 +60,7 @@ pub(crate) enum TrafficEvidence {
 ))]
 pub(crate) fn traffic_evidence(bytes: Option<i128>) -> TrafficEvidence {
     match bytes {
-        Some(bytes) => TrafficEvidence::Bytes(bytes),
+        Some(present_bytes) => TrafficEvidence::Bytes(present_bytes),
         None => TrafficEvidence::Unknown,
     }
 }

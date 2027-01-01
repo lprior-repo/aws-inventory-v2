@@ -61,8 +61,8 @@ fn matching_finding<'view>(
         {
             continue;
         }
-        let ordinal = u32::try_from(ordinal).ok()?;
-        if found.replace((ordinal, finding)).is_some() {
+        let converted_ordinal = u32::try_from(ordinal).ok()?;
+        if found.replace((converted_ordinal, finding)).is_some() {
             return None;
         }
     }
@@ -149,9 +149,10 @@ fn project_savings_batch(
         });
     }
     for (ordinal, finding) in view.findings().enumerate() {
-        let ordinal = u32::try_from(ordinal).map_err(|_| ReportProjectionError::UnboundFinding)?;
+        let converted_ordinal =
+            u32::try_from(ordinal).map_err(|_| ReportProjectionError::UnboundFinding)?;
         if !safe_report.finding_matches(
-            ordinal,
+            converted_ordinal,
             finding.finding(),
             finding.resource(),
             finding.rank(),
@@ -159,14 +160,14 @@ fn project_savings_batch(
             return Err(ReportProjectionError::UnboundFinding);
         }
         if assessments_seen.iter().any(|(check, subject)| {
-            let Some(subject) = subject else {
+            let Some(present_subject) = subject else {
                 return true;
             };
             finding.finding().rule_id() == check.finding_rule_id()
-                && finding.resource().id.as_str() == subject.resource_id
-                && finding.resource().account.as_str() == subject.account
-                && finding.resource().region.as_str() == subject.region
-                && finding.resource().kind.as_str() == subject.kind.aws_kind()
+                && finding.resource().id.as_str() == present_subject.resource_id
+                && finding.resource().account.as_str() == present_subject.account
+                && finding.resource().region.as_str() == present_subject.region
+                && finding.resource().kind.as_str() == present_subject.kind.aws_kind()
         }) && !rows.iter().any(|row: &BoundReportRow<'_>| {
             row.finding.finding() == finding.finding()
                 && row.finding.resource() == finding.resource()

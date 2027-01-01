@@ -174,9 +174,9 @@ mod ordering {
         rates: &[IndexedRate],
         claimed: &mut [bool],
     ) -> Option<PriceInstant> {
-        let index = index?;
-        let rate = rates.get(index)?;
-        let mark = claimed.get_mut(index)?;
+        let resolved_index = index?;
+        let rate = rates.get(resolved_index)?;
+        let mark = claimed.get_mut(resolved_index)?;
         let start = rate.effective.dates.starts_on();
         if *mark
             || rate.effective.dates.ends_before().is_some()
@@ -216,7 +216,7 @@ mod ordering {
     #[cfg_attr(inventory_verus, verus_spec(local => ensures local == rebased_index(index, base)))]
     fn rebase_index(index: Option<usize>, base: usize) -> Option<usize> {
         match index {
-            Some(index) => index.checked_sub(base),
+            Some(present_index) => present_index.checked_sub(base),
             None => None,
         }
     }
@@ -416,10 +416,10 @@ mod ordering {
                 assert(group@.len() == before_rows@.len());
                 assert(group@.len() == input_rows@.len());
             }
-            let Some(key) = key else {
+            let Some(present_key) = key else {
                 break;
             };
-            if key < prior {
+            if present_key < prior {
                 break;
             }
             #[cfg(inventory_verus)]
@@ -477,7 +477,7 @@ mod ordering {
                     }
                 }
             }
-            prior = key;
+            prior = present_key;
             next = next.saturating_add(1);
         }
         next == len
@@ -957,7 +957,7 @@ fn compare_text(left: &str, right: &str) -> std::cmp::Ordering {
     ))]
     while index < common {
         let order = match (left_bytes.get(index), right_bytes.get(index)) {
-            (Some(left), Some(right)) => left.cmp(right),
+            (Some(present_left), Some(present_right)) => present_left.cmp(present_right),
             _ => break,
         };
         if order != std::cmp::Ordering::Equal {
@@ -974,13 +974,13 @@ fn compare_attribute_ranges(
     left: std::ops::Range<usize>,
     right: std::ops::Range<usize>,
 ) -> std::cmp::Ordering {
-    let (left, right) = match (items.get(left), items.get(right)) {
+    let (inner_left, inner_right) = match (items.get(left), items.get(right)) {
         (None, None) => return std::cmp::Ordering::Equal,
         (None, Some(_)) => return std::cmp::Ordering::Less,
         (Some(_), None) => return std::cmp::Ordering::Greater,
-        (Some(left), Some(right)) => (left, right),
+        (Some(present_left), Some(present_right)) => (present_left, present_right),
     };
-    let common = left.len().min(right.len());
+    let common = inner_left.len().min(inner_right.len());
     let mut index = 0usize;
     #[cfg_attr(inventory_verus, verus_spec(
         invariant index <= common,
@@ -988,7 +988,7 @@ fn compare_attribute_ranges(
     ))]
     while index < common {
         let (Some((left_key, left_value)), Some((right_key, right_value))) =
-            (left.get(index), right.get(index))
+            (inner_left.get(index), inner_right.get(index))
         else {
             break;
         };
@@ -996,13 +996,13 @@ fn compare_attribute_ranges(
         if order != std::cmp::Ordering::Equal {
             return order;
         }
-        let order = compare_text(left_value, right_value);
-        if order != std::cmp::Ordering::Equal {
-            return order;
+        let next_order = compare_text(left_value, right_value);
+        if next_order != std::cmp::Ordering::Equal {
+            return next_order;
         }
         index = index.saturating_add(1);
     }
-    left.len().cmp(&right.len())
+    inner_left.len().cmp(&inner_right.len())
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -1011,28 +1011,30 @@ fn compare_text_ranges(
     left: std::ops::Range<usize>,
     right: std::ops::Range<usize>,
 ) -> std::cmp::Ordering {
-    let (left, right) = match (items.get(left), items.get(right)) {
+    let (inner_left, inner_right) = match (items.get(left), items.get(right)) {
         (None, None) => return std::cmp::Ordering::Equal,
         (None, Some(_)) => return std::cmp::Ordering::Less,
         (Some(_), None) => return std::cmp::Ordering::Greater,
-        (Some(left), Some(right)) => (left, right),
+        (Some(present_left), Some(present_right)) => (present_left, present_right),
     };
-    let common = left.len().min(right.len());
+    let common = inner_left.len().min(inner_right.len());
     let mut index = 0usize;
     #[cfg_attr(inventory_verus, verus_spec(
         invariant index <= common,
         decreases common - index,
     ))]
     while index < common {
-        let (Some(left), Some(right)) = (left.get(index), right.get(index)) else {
+        let (Some(present_left), Some(present_right)) =
+            (inner_left.get(index), inner_right.get(index))
+        else {
             break;
         };
-        if left != right {
-            return compare_text(left, right);
+        if present_left != present_right {
+            return compare_text(present_left, present_right);
         }
         index = index.saturating_add(1);
     }
-    left.len().cmp(&right.len())
+    inner_left.len().cmp(&inner_right.len())
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -1046,37 +1048,37 @@ fn compare_family_rows(
     if order != std::cmp::Ordering::Equal {
         return order;
     }
-    let order = compare_text(left.identity, right.identity);
-    if order != std::cmp::Ordering::Equal {
-        return order;
+    let next_order = compare_text(left.identity, right.identity);
+    if next_order != std::cmp::Ordering::Equal {
+        return next_order;
     }
-    let order = compare_text(family_unit(left.unit), family_unit(right.unit));
-    if order != std::cmp::Ordering::Equal {
-        return order;
+    let next_order = compare_text(family_unit(left.unit), family_unit(right.unit));
+    if next_order != std::cmp::Ordering::Equal {
+        return next_order;
     }
-    let order = left.currency.code().cmp(&right.currency.code());
-    if order != std::cmp::Ordering::Equal {
-        return order;
+    let next_order = left.currency.code().cmp(&right.currency.code());
+    if next_order != std::cmp::Ordering::Equal {
+        return next_order;
     }
-    let order = compare_attribute_ranges(
+    let next_order = compare_attribute_ranges(
         attributes,
         left.attributes.clone(),
         right.attributes.clone(),
     );
-    if order != std::cmp::Ordering::Equal {
-        return order;
+    if next_order != std::cmp::Ordering::Equal {
+        return next_order;
     }
-    let order = compare_text_ranges(
+    let next_order = compare_text_ranges(
         applies_to,
         left.applies_to.clone(),
         right.applies_to.clone(),
     );
-    if order != std::cmp::Ordering::Equal {
-        return order;
+    if next_order != std::cmp::Ordering::Equal {
+        return next_order;
     }
-    let order = decision::date_key(left.starts_on).cmp(&decision::date_key(right.starts_on));
-    if order != std::cmp::Ordering::Equal {
-        return order;
+    let next_order = decision::date_key(left.starts_on).cmp(&decision::date_key(right.starts_on));
+    if next_order != std::cmp::Ordering::Equal {
+        return next_order;
     }
     left.tier.cmp(&right.tier)
 }
@@ -1315,11 +1317,11 @@ fn assign_singleton(
     claimed: &mut [bool],
     base: usize,
 ) -> Result<(), OfferListError> {
-    let (rates, indexed): (&[IndexedRate], bool) = match rates {
-        Some(rates) => (rates, true),
+    let (inner_rates, indexed): (&[IndexedRate], bool) = match rates {
+        Some(present_rates) => (present_rates, true),
         None => (&[], false),
     };
-    ordering::admit_singleton(row, rates, claimed, indexed, base)
+    ordering::admit_singleton(row, inner_rates, claimed, indexed, base)
         .then_some(())
         .ok_or(OfferListError::Malformed)
 }
@@ -1353,14 +1355,18 @@ impl<'a> RateKeys<'a> {
         &mut self,
         rates: Option<&mut [IndexedRate]>,
     ) -> Result<(), OfferListError> {
-        let (mut rates, base) = match rates {
-            Some(rates) => {
-                let base = rates
+        let (mut inner_rates, base) = match rates {
+            Some(present_rates) => {
+                let base = present_rates
                     .len()
                     .checked_sub(self.rows.len())
                     .ok_or(OfferListError::Malformed)?;
                 (
-                    Some(rates.get_mut(base..).ok_or(OfferListError::Malformed)?),
+                    Some(
+                        present_rates
+                            .get_mut(base..)
+                            .ok_or(OfferListError::Malformed)?,
+                    ),
                     base,
                 )
             }
@@ -1369,8 +1375,8 @@ impl<'a> RateKeys<'a> {
         match self.rows.as_slice() {
             [] => return Ok(()),
             [row] => {
-                let row = ordering::input_row(row.tier, row.starts_on, row.index);
-                return assign_singleton(row, rates.as_deref(), &mut [false], base);
+                let inner_row = ordering::input_row(row.tier, row.starts_on, row.index);
+                return assign_singleton(inner_row, inner_rates.as_deref(), &mut [false], base);
             }
             _ => {}
         }
@@ -1382,22 +1388,22 @@ impl<'a> RateKeys<'a> {
         };
         let mut head = family_row(first);
         let mut scratch = SweepScratch::default();
-        if let Some(rates) = rates.as_deref() {
-            reserve(&mut scratch.claimed, rates.len())?;
-            scratch.claimed.resize(rates.len(), false);
+        if let Some(present_rates) = inner_rates.as_deref() {
+            reserve(&mut scratch.claimed, present_rates.len())?;
+            scratch.claimed.resize(present_rates.len(), false);
         }
         for row in rows {
-            let row = family_row(row);
-            if let Some(member) = family_member(&head, &row, attributes, &self.applies_to) {
+            let inner_row = family_row(row);
+            if let Some(member) = family_member(&head, &inner_row, attributes, &self.applies_to) {
                 let count = if scratch.dated.is_empty() { 2 } else { 1 };
                 reserve(&mut scratch.dated, count)?;
                 append_family_member(&mut scratch.dated, member, attributes, &self.applies_to);
             } else {
-                scratch.assign_group(&head, rates.as_deref_mut(), base)?;
-                head = row;
+                scratch.assign_group(&head, inner_rates.as_deref_mut(), base)?;
+                head = inner_row;
             }
         }
-        scratch.assign_group(&head, rates, base)?;
+        scratch.assign_group(&head, inner_rates, base)?;
         all_claimed(&scratch.claimed)
             .then_some(())
             .ok_or(OfferListError::Malformed)
@@ -1438,15 +1444,15 @@ impl SweepScratch {
                 extent: 0,
             },
         );
-        let (rates, indexed): (&mut [IndexedRate], bool) = match rates {
-            Some(rates) => (rates, true),
+        let (inner_rates, indexed): (&mut [IndexedRate], bool) = match rates {
+            Some(present_rates) => (present_rates, true),
             None => (&mut [], false),
         };
         match ordering::admit_and_sweep(
             &mut self.dated,
             &self.begins,
             &mut self.slots,
-            rates,
+            inner_rates,
             &mut self.claimed,
             indexed,
             base,

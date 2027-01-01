@@ -114,7 +114,7 @@ impl<'a> PriceEvidence<'a> {
         };
         let effective_end_ms = match effective.ends_at() {
             Some(value) => match price_instant_ms(value) {
-                Some(value) => Some(value),
+                Some(present_value) => Some(present_value),
                 None => return rejected(PriceRejection::InvalidPrice),
             },
             None => None,

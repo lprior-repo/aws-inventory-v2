@@ -129,16 +129,16 @@ impl SweepSelection {
                 .map_or((selector.as_str(), None), |(service, operation)| {
                     (service, Some(operation))
                 });
-            if operation.is_some_and(|operation| operation.is_empty()) {
+            if operation.is_some_and(|item_operation| item_operation.is_empty()) {
                 return Err(StoreError::Invalid("invalid selected operation"));
             }
             selected_services.push(
                 ServiceId::parse(service)
                     .map_err(|_| StoreError::Invalid("invalid selected service"))?,
             );
-            if let Some(operation) = operation {
+            if let Some(present_operation) = operation {
                 selected_operations.push(
-                    OperationId::parse(operation)
+                    OperationId::parse(present_operation)
                         .map_err(|_| StoreError::Invalid("invalid selected operation"))?,
                 );
             }
@@ -471,9 +471,9 @@ fn hash_strings<'a>(
 }
 
 fn hash_count(hash: &mut Sha256, count: usize) -> Result<(), StoreError> {
-    let count =
+    let inner_count =
         u64::try_from(count).map_err(|_| StoreError::Invalid("sweep plan exceeds bounds"))?;
-    hash.update(count.to_be_bytes());
+    hash.update(inner_count.to_be_bytes());
     Ok(())
 }
 fn canonicalize<T: Ord>(values: &mut Vec<T>, maximum: usize) -> Result<(), StoreError> {
@@ -530,14 +530,14 @@ mod tests {
         let regions = (0..200)
             .map(|_| Region::parse("us-east-1"))
             .collect::<Result<Vec<_>, _>>()?;
-        let selection = SweepSelection::from_dimensions(
+        let next_selection = SweepSelection::from_dimensions(
             SweepSelectionMode::Selected,
             account,
             SweepPartition::Aws,
             regions,
             &[],
         )?;
-        assert_eq!(selection.selected_regions().len(), 1);
+        assert_eq!(next_selection.selected_regions().len(), 1);
         Ok(())
     }
 

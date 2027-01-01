@@ -49,7 +49,7 @@ impl CallablePlan<'_> {
             (IdentityPlan::Arn(path), IdentityPlan::Arn(_)) => {
                 bound(path)
                     || (self.identity() == parent.identity()
-                        && (name.is_some_and(|name| bound(&name.path))
+                        && (name.is_some_and(|item_name| bound(&item_name.path))
                             || self.bound_resource_name(parent)))
             }
             (IdentityPlan::Template(parts), IdentityPlan::Arn(_)) => {

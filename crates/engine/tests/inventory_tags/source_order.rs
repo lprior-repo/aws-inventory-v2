@@ -109,7 +109,7 @@ async fn sweep(
     inline: Vec<TagObservation>,
     at: i64,
 ) -> TestResult {
-    let Some(dedicated) = dedicated else {
+    let Some(present_dedicated) = dedicated else {
         state::commit_resources(
             store,
             name,
@@ -136,7 +136,7 @@ async fn sweep(
         at,
     )
     .await?;
-    commit_child_tags(store, child, vec![dedicated], at.saturating_add(1)).await?;
+    commit_child_tags(store, child, vec![present_dedicated], at.saturating_add(1)).await?;
     if !inline_first {
         finish_root_tags(
             store,
@@ -246,15 +246,15 @@ async fn planned_root_and_child(
     page.tags = tags;
     page.children.push(child);
     let (_, root) = store.commit_page_keeping(page, 60_000).await?;
-    let child = store
+    let next_child = store
         .claim_batch(&sweep_id, at.saturating_sub(1), 60_000, 1)
         .await?
         .pop()
         .ok_or("planned tag child lease missing")?;
-    if child.scope().parent() != Some(owner) {
+    if next_child.scope().parent() != Some(owner) {
         return Err("claimed tag child has a different owner".into());
     }
-    Ok((root, child))
+    Ok((root, next_child))
 }
 
 async fn commit_child_tags(
@@ -1250,7 +1250,7 @@ async fn plan_old_sweep(store: &PgStore) -> TestResult<(WorkLease, WorkLease)> {
         100,
     )
     .await?;
-    let root = continue_resource(
+    let inner_root = continue_resource(
         store,
         root.ok_or("planned root continuation missing")?,
         "stale-inline",
@@ -1264,9 +1264,9 @@ async fn plan_old_sweep(store: &PgStore) -> TestResult<(WorkLease, WorkLease)> {
     )
     .await?
     .ok_or("old-sweep root continuation missing")?;
-    let root = continue_resource(
+    let inner_root_2 = continue_resource(
         store,
-        root,
+        inner_root,
         "event-101-old-page",
         snapshot(
             "one",
@@ -1279,7 +1279,7 @@ async fn plan_old_sweep(store: &PgStore) -> TestResult<(WorkLease, WorkLease)> {
     )
     .await?
     .ok_or("old-sweep root continuation missing")?;
-    Ok((root, child))
+    Ok((inner_root_2, child))
 }
 
 async fn plan_s2_rejection(store: &PgStore) -> TestResult<(WorkLease, WorkLease)> {
@@ -1292,7 +1292,7 @@ async fn plan_s2_rejection(store: &PgStore) -> TestResult<(WorkLease, WorkLease)
         101,
     )
     .await?;
-    let root = continue_resource(
+    let inner_root = continue_resource(
         store,
         root.ok_or("planned root continuation missing")?,
         "equal-event",
@@ -1303,7 +1303,7 @@ async fn plan_s2_rejection(store: &PgStore) -> TestResult<(WorkLease, WorkLease)
     )
     .await?
     .ok_or("s2 root continuation missing")?;
-    Ok((root, child))
+    Ok((inner_root, child))
 }
 
 async fn reject_planned_sweep(
@@ -1341,8 +1341,8 @@ async fn reject_planned_sweep(
 }
 
 async fn assert_inactive(store: &PgStore, sweep: &str) -> TestResult {
-    let sweep = SweepId::new(sweep.to_owned())?;
-    assert_eq!(store.sweep_summary(&sweep).await?.work_pending, 0);
+    let owned_sweep = SweepId::new(sweep.to_owned())?;
+    assert_eq!(store.sweep_summary(&owned_sweep).await?.work_pending, 0);
     Ok(())
 }
 
@@ -1399,7 +1399,7 @@ async fn cross_sweep_event_order(store: &PgStore, pool: &PgPool) -> TestResult {
     assert_inactive(store, "old-sweep").await?;
     let (s2_root, s2_child) = plan_s2_rejection(store).await?;
     assert_inline_state(pool, "s1", 101, 100, 101, "event-101").await?;
-    let s2_root = continue_resource(
+    let inner_s2_root = continue_resource(
         store,
         s2_root,
         "older-event",
@@ -1411,7 +1411,7 @@ async fn cross_sweep_event_order(store: &PgStore, pool: &PgPool) -> TestResult {
     .await?
     .ok_or("s2 root continuation missing")?;
     assert_inline_state(pool, "s1", 101, 100, 101, "event-101").await?;
-    reject_planned_sweep(store, pool, s2_root, s2_child).await?;
+    reject_planned_sweep(store, pool, inner_s2_root, s2_child).await?;
     assert_inactive(store, "s2").await?;
     recover_cross_sweep_events(store, pool).await
 }

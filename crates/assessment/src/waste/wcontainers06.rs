@@ -643,7 +643,7 @@ fn classify_memory(
         Some(quantity) => quantity,
         None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
     };
-    let quantity = if quantity > ev.oom_headroom_mib {
+    let inner_quantity = if quantity > ev.oom_headroom_mib {
         match quantity.checked_sub(ev.oom_headroom_mib) {
             Some(net) => net,
             None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
@@ -652,7 +652,7 @@ fn classify_memory(
         0
     };
     priced_gate(
-        quantity,
+        inner_quantity,
         rates.memory_per_mib_month,
         policy.memory_threshold,
     )
@@ -711,13 +711,13 @@ fn priced_gate(quantity: i128, rate: Option<i128>, threshold: i128) -> Classific
         None => (flux_core::rate_status(false, true), None),
         Some(rate) => (flux_core::rate_status(true, rate >= 0), Some(rate)),
     };
-    let rate = match rate_state {
+    let next_rate = match rate_state {
         (0, None) => return Classification::NotAssessed(NotAssessedReason::MissingRate),
         (1, Some(_)) => return Classification::NotAssessed(NotAssessedReason::InvalidRate),
-        (2, Some(rate)) => rate,
+        (2, Some(present_rate)) => present_rate,
         _ => return Classification::NotAssessed(NotAssessedReason::InvalidRate),
     };
-    let monthly_cost = match flux_core::monthly_cost(quantity, rate) {
+    let monthly_cost = match flux_core::monthly_cost(quantity, next_rate) {
         Some(cost) => cost,
         None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
     };

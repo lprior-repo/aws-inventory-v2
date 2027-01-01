@@ -369,7 +369,7 @@ fn active_labels<'a>(
     relationship_mode: bool,
 ) -> &'a [EdgeLabel] {
     match focus {
-        Some(focus) => focus.labels(),
+        Some(present_focus) => present_focus.labels(),
         None if relationship_mode => stored,
         None => &[],
     }

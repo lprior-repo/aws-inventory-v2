@@ -86,8 +86,8 @@ impl App {
                 .table(cx)
                 .borrow::<ResourceTable>()
                 .map(|table| table.filter());
-            if let Some(current) = current
-                && Self::clears_investigation_bookmark(previous.as_ref(), &current)
+            if let Some(present_current) = current
+                && Self::clears_investigation_bookmark(previous.as_ref(), &present_current)
             {
                 self.investigation_override = None;
             }

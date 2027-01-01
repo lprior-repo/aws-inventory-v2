@@ -63,15 +63,19 @@ async fn given_silent_unix_peer_when_connect_or_query_stalls_then_graph_operatio
             "query errors must still permit owned child and directory cleanup"
         );
         outcome??;
-        let transcript = transcript?;
+        let resolved_transcript = transcript?;
         assert!(
-            !transcript.is_empty(),
+            !resolved_transcript.is_empty(),
             "deadline case must reach the owned Unix peer"
         );
         if finish_setup {
-            assert!(transcript.iter().any(|command| command == "GRAPH.RO_QUERY"));
             assert!(
-                transcript
+                resolved_transcript
+                    .iter()
+                    .any(|command| command == "GRAPH.RO_QUERY")
+            );
+            assert!(
+                resolved_transcript
                     .iter()
                     .any(|command| command == inventory_graph::cypher::COMMAND)
             );
@@ -130,11 +134,11 @@ async fn serve(
             () = cancel.cancelled() => return Ok(transcript),
             accepted = listener.accept() => accepted?,
         };
-        let mut stream = BufReader::new(stream);
+        let mut inner_stream = BufReader::new(stream);
         for _ in 0..8 {
             let frame = tokio::select! {
                 () = cancel.cancelled() => return Ok(transcript),
-                frame = read_frame(&mut stream) => frame?,
+                frame = read_frame(&mut inner_stream) => frame?,
             };
             let Some(command) = frame else {
                 break;
@@ -143,7 +147,7 @@ async fn serve(
             let withhold = !finish_setup || operation == "PING" || operation.starts_with("GRAPH.");
             transcript.push(operation.clone());
             if !withhold {
-                stream.get_mut().write_all(b"+OK\r\n").await?;
+                inner_stream.get_mut().write_all(b"+OK\r\n").await?;
             }
         }
     }
@@ -163,10 +167,10 @@ async fn read_frame(stream: &mut BufReader<UnixStream>) -> TestResult<Option<Vec
     }
     let mut fields = Vec::with_capacity(count);
     for _ in 0..count {
-        let header = read_line(stream)
+        let next_header = read_line(stream)
             .await?
             .ok_or("Redis bulk length missing")?;
-        let length: usize = header
+        let length: usize = next_header
             .strip_prefix('$')
             .ok_or("expected Redis bulk string")?
             .parse()?;

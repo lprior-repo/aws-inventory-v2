@@ -193,9 +193,9 @@ fn reference(check: CheckId, evidence: ObjectEvidence, period: u64) -> EvidenceR
         evidence.remaining_minimum_charge_micros,
     ] {
         match value {
-            Some(value) => {
+            Some(present_value) => {
                 hash.update([1]);
-                hash.update(value.to_le_bytes());
+                hash.update(present_value.to_le_bytes());
             }
             None => hash.update([0]),
         }

@@ -348,20 +348,20 @@ async fn aggregation_join_projection_asof_and_adverse_recovery() -> TestResult {
     .await
     {
         QueryOutcome::Complete {
-            columns,
-            rows,
-            provenance,
+            columns: next_columns,
+            rows: next_rows,
+            provenance: next_provenance,
         } => {
-            check_eq!(columns, work_plan.output_schema().to_vec());
+            check_eq!(next_columns, work_plan.output_schema().to_vec());
             check_eq!(
-                rows,
+                next_rows,
                 vec![
                     q03::EvalRow(vec![Scalar::Text("r1".into())]),
                     q03::EvalRow(vec![Scalar::Text("r2".into())]),
                     q03::EvalRow(vec![Scalar::Text("r3".into())]),
                 ]
             );
-            check_eq!(provenance, *current.provenance());
+            check_eq!(next_provenance, *current.provenance());
         }
         QueryOutcome::Truncated { .. } => {
             return Err("exact work budget must complete the filtered projection".into());
@@ -393,14 +393,14 @@ async fn aggregation_join_projection_asof_and_adverse_recovery() -> TestResult {
     .await
     {
         QueryOutcome::Truncated {
-            columns,
-            rows,
+            columns: next_columns,
+            rows: next_rows,
             reason: TruncationReason::WorkLimit,
-            provenance,
+            provenance: next_provenance,
         } => {
-            check_eq!(columns, work_plan.output_schema().to_vec());
-            check!(rows.is_empty());
-            check_eq!(provenance, *current.provenance());
+            check_eq!(next_columns, work_plan.output_schema().to_vec());
+            check!(next_rows.is_empty());
+            check_eq!(next_provenance, *current.provenance());
         }
         other => return Err(format!("unexpected one-under WorkLimit result: {other:?}").into()),
     }
@@ -413,17 +413,19 @@ async fn aggregation_join_projection_asof_and_adverse_recovery() -> TestResult {
     .await;
     match recovered {
         QueryOutcome::Complete {
-            rows, provenance, ..
+            rows: next_rows,
+            provenance: next_provenance,
+            ..
         } => {
             check_eq!(
-                rows,
+                next_rows,
                 vec![
                     q03::EvalRow(vec![Scalar::Text("r1".into())]),
                     q03::EvalRow(vec![Scalar::Text("r2".into())]),
                     q03::EvalRow(vec![Scalar::Text("r3".into())]),
                 ]
             );
-            check_eq!(provenance, *current.provenance());
+            check_eq!(next_provenance, *current.provenance());
         }
         other => return Err(format!("unexpected WorkLimit recovery: {other:?}").into()),
     }
@@ -1231,14 +1233,16 @@ async fn ordering_thousands_of_rows_stays_within_the_default_work_budget() -> Te
     )
     .await
     {
-        QueryOutcome::Complete { rows, .. } => {
-            check_eq!(rows.len(), 1_500);
+        QueryOutcome::Complete {
+            rows: matched_rows, ..
+        } => {
+            check_eq!(matched_rows.len(), 1_500);
             check_eq!(
-                rows.first().map(|row| row.0.clone()),
+                matched_rows.first().map(|row| row.0.clone()),
                 Some(vec![Scalar::Text("r1499".into())])
             );
             check_eq!(
-                rows.last().map(|row| row.0.clone()),
+                matched_rows.last().map(|row| row.0.clone()),
                 Some(vec![Scalar::Text("r0000".into())])
             );
         }

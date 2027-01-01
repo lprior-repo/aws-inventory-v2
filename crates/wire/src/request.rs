@@ -115,16 +115,17 @@ fn json(
 ) -> Result<RestParts, EncodeError> {
     let mut parts = rpc_parts(String::new());
     let target = format!("{}.{}", service.target_prefix, operation.name);
-    let target = HeaderValue::from_maybe_shared(Bytes::from(target)).map_err(|error| {
-        WireError::Request {
-            operation: operation.name.clone(),
-            detail: error.to_string().into(),
-        }
-    })?;
+    let converted_target =
+        HeaderValue::from_maybe_shared(Bytes::from(target)).map_err(|error| {
+            WireError::Request {
+                operation: operation.name.clone(),
+                detail: error.to_string().into(),
+            }
+        })?;
     put(&mut parts, CONTENT_TYPE.as_str(), content_type);
     parts
         .headers
-        .insert(HeaderName::from_static(TARGET), target);
+        .insert(HeaderName::from_static(TARGET), converted_target);
     encode::json::encode_root(service, operation, members, &mut parts.body)?;
     if service.legacy && operation.http_bound {
         parts.target.push('/');
@@ -235,8 +236,8 @@ fn bucket_path(base: &str, bucket: &str) -> Result<String, EncodeError> {
         }
         .into());
     }
-    let base = base.strip_suffix('/').unwrap_or(base);
-    Ok(format!("{base}/{}", rest::strict(bucket)))
+    let inner_base = base.strip_suffix('/').unwrap_or(base);
+    Ok(format!("{inner_base}/{}", rest::strict(bucket)))
 }
 
 fn uri(
@@ -274,12 +275,12 @@ fn uri(
     if sdk_id == S3_CONTROL
         && !regional_control
         && prefix.is_empty()
-        && let Some(account) = account
+        && let Some(present_account) = account
     {
-        if account.len() != 12 || !account.bytes().all(|b| b.is_ascii_digit()) {
+        if present_account.len() != 12 || !present_account.bytes().all(|b| b.is_ascii_digit()) {
             return Err(EncodeError::invalid("invalid S3 Control account ID"));
         }
-        prefix.push_str(account);
+        prefix.push_str(present_account);
         prefix.push('.');
     }
     let prefixed = if prefix.is_empty() || drops_endpoint_prefix(sdk_id, &prefix, endpoint) {
@@ -302,15 +303,15 @@ fn uri(
         PathAndQuery::from_maybe_shared(Bytes::from(path)).map_err(invalid)?
     };
     let mut target = base.into_parts();
-    if let Some(authority) = prefixed {
-        target.authority = Some(authority);
+    if let Some(present_authority) = prefixed {
+        target.authority = Some(present_authority);
     }
     target.path_and_query = Some(path);
     let result = Uri::from_parts(target).map_err(|_| unusable())?;
     if sdk_id == S3_CONTROL
         && result.scheme_str() == Some("https")
-        && let Some(account) = account
-        && let Some(local) = local_control_uri(endpoint, &result.to_string(), account)
+        && let Some(present_account) = account
+        && let Some(local) = local_control_uri(endpoint, &result.to_string(), present_account)
     {
         return Ok(local.parse().map_err(invalid)?);
     }
@@ -319,7 +320,7 @@ fn uri(
 
 fn path(base: &str, bucket: Option<&str>, target: String) -> Result<String, EncodeError> {
     let mut path = match bucket {
-        Some(bucket) => bucket_path(base, bucket)?,
+        Some(present_bucket) => bucket_path(base, present_bucket)?,
         None if base.is_empty() || base == "/" => return Ok(target),
         None => {
             let mut path = String::with_capacity(base.len().saturating_add(target.len()));

@@ -471,8 +471,12 @@ fn parse_products(
         if sku_key.len() > MAX_SKU_BYTES {
             return Err(OfferListError::Malformed);
         }
-        let product = object(product)?;
-        let sku = string(product.get("sku").ok_or(OfferListError::Malformed)?)?;
+        let resolved_product = object(product)?;
+        let sku = string(
+            resolved_product
+                .get("sku")
+                .ok_or(OfferListError::Malformed)?,
+        )?;
         if sku.len() > MAX_SKU_BYTES {
             return Err(OfferListError::Malformed);
         }
@@ -480,13 +484,13 @@ fn parse_products(
         if sku != sku_key.as_str() {
             return Err(OfferListError::Malformed);
         }
-        let attributes = object_field(product, "attributes")?;
+        let attributes = object_field(resolved_product, "attributes")?;
         if let Some(scoped) = scope::product_attributes(attributes, partition, region, budget)? {
-            let product_family = match product.get("productFamily") {
+            let product_family = match resolved_product.get("productFamily") {
                 Some(family) => {
-                    let family = string(family)?;
-                    validate_text(family, MAX_TEXT_BYTES)?;
-                    Some(family)
+                    let resolved_family = string(family)?;
+                    validate_text(resolved_family, MAX_TEXT_BYTES)?;
+                    Some(resolved_family)
                 }
                 None => None,
             };
@@ -526,11 +530,11 @@ fn admit_term_keys<'a>(
     covered.resize(products.len(), false);
     for (term_type, sku_terms) in terms {
         validate_text(term_type, MAX_TEXT_BYTES)?;
-        let sku_terms = object(sku_terms)?;
-        validate_collection_size(sku_terms.len(), MAX_SKUS)?;
-        charge(&mut dispatches, sku_terms.len(), MAX_RATES)?;
+        let resolved_sku_terms = object(sku_terms)?;
+        validate_collection_size(resolved_sku_terms.len(), MAX_SKUS)?;
+        charge(&mut dispatches, resolved_sku_terms.len(), MAX_RATES)?;
         let mut keys = Vec::new();
-        for (sku, offer_terms) in sku_terms {
+        for (sku, offer_terms) in resolved_sku_terms {
             let offers = object(offer_terms)?;
             charge(&mut total, offers.len(), MAX_RATES)?;
             validate_text(sku, MAX_SKU_BYTES)?;
@@ -588,19 +592,19 @@ fn parse_terms(
         return Err(OfferListError::Malformed);
     }
     let mut keys = RateKeys::default();
-    for ((term_type, sku_terms), admitted) in terms.iter().zip(admitted) {
+    for ((term_type, sku_terms), current_admitted) in terms.iter().zip(admitted) {
         for (sku, offer_terms) in object(sku_terms)? {
             let product = products
                 .binary_search_by(|product| product.sku.as_str().cmp(sku))
                 .ok()
                 .and_then(|index| products.get_mut(index));
-            let offer_terms = object(offer_terms)?;
+            let resolved_offer_terms = object(offer_terms)?;
             keys.clear();
             parse_sku_terms(
                 term_type,
                 sku,
-                offer_terms,
-                &admitted,
+                resolved_offer_terms,
+                &current_admitted,
                 product,
                 &mut keys,
                 budget,
@@ -632,7 +636,7 @@ fn parse_sku_terms<'a>(
         }
         validate_collection_size(dimensions.len(), MAX_DIMENSIONS_PER_PRODUCT)?;
         let text_bytes = checked_sum([term_type.len(), offer_code.len()])?;
-        let mut term = RateTerm {
+        let mut next_term = RateTerm {
             term_type,
             offer_code,
             starts_on,
@@ -649,10 +653,10 @@ fn parse_sku_terms<'a>(
                 object(value)?,
                 admitted_keys,
             )?;
-            dimension.append_rates(&mut term, product.as_deref_mut(), keys, budget)?;
+            dimension.append_rates(&mut next_term, product.as_deref_mut(), keys, budget)?;
         }
     }
-    keys.assign_interval_ends(product.map(|product| product.rates.as_mut_slice()))
+    keys.assign_interval_ends(product.map(|item_product| item_product.rates.as_mut_slice()))
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -764,16 +768,16 @@ impl<'a> RateDimension<'a> {
                 amount_text.len(),
             ])?)?;
             reserve(&mut keys.rows, 1)?;
-            let amount = Money::new(amount, currency);
-            let currency = amount.currency();
+            let inner_amount = Money::new(amount, currency);
+            let next_currency = inner_amount.currency();
             let index = match product.as_deref_mut() {
-                Some(product) => Some(self.append_indexed_rate(
-                    product,
+                Some(present_product) => Some(self.append_indexed_rate(
+                    present_product,
                     term,
                     keys,
                     &applies_to,
                     &mut indexed_applies_to,
-                    amount,
+                    inner_amount,
                 )?),
                 None => None,
             };
@@ -783,7 +787,7 @@ impl<'a> RateDimension<'a> {
                 identity: self.identity,
                 unit: self.unit,
                 applies_to: applies_to.clone(),
-                currency,
+                currency: next_currency,
                 tier: self.tier,
                 starts_on: term.starts_on,
                 index,
@@ -851,12 +855,12 @@ impl<'a> RateDimension<'a> {
 
 impl TierRange {
     fn parse(begin: &str, end: &str) -> Result<Self, OfferListError> {
-        let begin = parse_tier_bound(begin)?;
+        let parsed_begin = parse_tier_bound(begin)?;
         let infinite = end == "Inf";
         let finite_end = if infinite { 0 } else { parse_tier_bound(end)? };
-        decision::tier_bounds_valid(begin, infinite, finite_end)
+        decision::tier_bounds_valid(parsed_begin, infinite, finite_end)
             .then_some(Self {
-                begin,
+                begin: parsed_begin,
                 end: (!infinite).then_some(finite_end),
             })
             .ok_or(OfferListError::InvalidRange)
@@ -902,9 +906,9 @@ impl<'a> RateKeys<'a> {
         let start = self.attributes.len();
         let mut bytes = 0;
         for (key, value) in values {
-            let value = attribute(key, value)?;
-            bytes = checked_sum([bytes, key.len(), value.len()])?;
-            self.attributes.push((key, value));
+            let resolved_value = attribute(key, value)?;
+            bytes = checked_sum([bytes, key.len(), resolved_value.len()])?;
+            self.attributes.push((key, resolved_value));
         }
         self.attributes
             .get_mut(start..)
@@ -922,10 +926,14 @@ impl<'a> RateKeys<'a> {
         charge(&mut budget.applies_to, values.len(), MAX_INDEXED_APPLIES_TO)?;
         reserve(&mut self.applies_scratch, values.len())?;
         for value in values {
-            let value = string(value)?;
-            validate_text(value, MAX_TEXT_BYTES)?;
-            charge(&mut budget.text_bytes, value.len(), MAX_INDEXED_TEXT_BYTES)?;
-            self.applies_scratch.push(value);
+            let resolved_value = string(value)?;
+            validate_text(resolved_value, MAX_TEXT_BYTES)?;
+            charge(
+                &mut budget.text_bytes,
+                resolved_value.len(),
+                MAX_INDEXED_TEXT_BYTES,
+            )?;
+            self.applies_scratch.push(resolved_value);
         }
         self.applies_scratch.sort_unstable();
         self.applies_scratch.dedup();
@@ -992,7 +1000,7 @@ fn aws_rate_dimension_identity<'a>(
         return None;
     }
     let suffix = key.strip_prefix(term_key)?.strip_prefix('.')?;
-    let after_owner = admitted_keys.partition_point(|key| *key <= term_key);
+    let after_owner = admitted_keys.partition_point(|next_key| *next_key <= term_key);
     let longer = admitted_keys.get(after_owner..)?;
     if has_admitted_term_prefix(longer, key) {
         return None;
@@ -1100,11 +1108,11 @@ fn validate_text(value: &str, maximum: usize) -> Result<(), OfferListError> {
 
 fn attribute<'a>(key: &str, value: &'a Value) -> Result<&'a str, OfferListError> {
     validate_text(key, MAX_TEXT_BYTES)?;
-    let value = string(value)?;
-    if key != "operation" || !value.is_empty() {
-        validate_text(value, MAX_TEXT_BYTES)?;
+    let resolved_value = string(value)?;
+    if key != "operation" || !resolved_value.is_empty() {
+        validate_text(resolved_value, MAX_TEXT_BYTES)?;
     }
-    Ok(value)
+    Ok(resolved_value)
 }
 
 fn parse_tier_bound(value: &str) -> Result<i128, OfferListError> {

@@ -213,14 +213,23 @@ async fn apply_page<S: InventoryStore>(
     request: PageRequest,
     response: Record,
 ) -> TestResult {
-    let response = call::DecodedResponse {
+    let inner_response = call::DecodedResponse {
         http_version: None,
         record: response,
         headers: http::HeaderMap::new(),
     };
     let ancestry = super::super::preparation::ancestry(lease.context(), lease.scope().context())?;
     let cursor = cursor::Cursor::decode(lease.token())?;
-    let parts = prepare(context, &lease, plan, cursor, response, &request, &ancestry).await?;
+    let parts = prepare(
+        context,
+        &lease,
+        plan,
+        cursor,
+        inner_response,
+        &request,
+        &ancestry,
+    )
+    .await?;
     if lease.scope().branch() == Some("majors") {
         assert!(
             parts.observations.is_empty(),

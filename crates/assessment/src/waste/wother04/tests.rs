@@ -1500,9 +1500,9 @@ fn consumer_projects_only_the_bound_priced_finding_and_rejects_then_recovers() {
         Err(ProjectionError::UnprovenAmount),
         "an inexact sub-micro amount must not publish"
     );
-    let unaligned_inputs = [scoped("ws-unaligned", unaligned_evidence)];
+    let next_unaligned_inputs = [scoped("ws-unaligned", unaligned_evidence)];
     let batch = assess_other_csv(
-        &unaligned_inputs,
+        &next_unaligned_inputs,
         rates_for_scope(unaligned_scope),
         &unaligned_view,
         &unaligned_safe,
@@ -1527,11 +1527,11 @@ fn consumer_projects_only_the_bound_priced_finding_and_rejects_then_recovers() {
     assert_eq!(assessment.check.as_str(), "wother04.idle_workspace");
     let directory = unused_directory();
     let multi_rows = [scoped("ws-1", evidence), scoped("dir-1", directory)];
-    let batch =
+    let next_batch =
         assess_other(&multi_rows, consumer_rates(&multi_rows)).expect("independent assessments");
-    assert_eq!(batch.len(), 2);
-    assert_eq!(batch[0].check.as_str(), "wother04.idle_workspace");
-    assert_eq!(batch[1].check.as_str(), "wother04.unused_directory");
+    assert_eq!(next_batch.len(), 2);
+    assert_eq!(next_batch[0].check.as_str(), "wother04.idle_workspace");
+    assert_eq!(next_batch[1].check.as_str(), "wother04.unused_directory");
 
     let active = SubjectEvidence {
         workspace_sessions: Some(WorkspaceSessionEvidence {
@@ -1545,17 +1545,17 @@ fn consumer_projects_only_the_bound_priced_finding_and_rejects_then_recovers() {
     let active_inputs = [scoped("ws-1", active)];
     let active_rows = assess_other(&active_inputs, configured_rates).expect("assessment");
     assert_eq!(active_rows.len(), 1);
-    let Some(active) = active_rows.first().copied() else {
+    let Some(present_active) = active_rows.first().copied() else {
         assert!(
             false,
             "active workspace still produces its non-priced assessment"
         );
         return;
     };
-    assert_eq!(active.check, IDLE);
-    assert_eq!(active.classification, Classification::NotEligible);
+    assert_eq!(present_active.check, IDLE);
+    assert_eq!(present_active.classification, Classification::NotEligible);
     assert_eq!(
-        project_assessment_csv(&active, &view, &safe, "10.00"),
+        project_assessment_csv(&present_active, &view, &safe, "10.00"),
         Err(ProjectionError::NotPriced),
         "an active counterexample immediately after a valid result cannot republish it"
     );
@@ -1586,14 +1586,16 @@ fn consumer_projects_only_the_bound_priced_finding_and_rejects_then_recovers() {
         Err(ProjectionError::NotPriced),
         "missing identity after a valid result cannot reuse or republish it"
     );
-    let recovered_inputs = [scoped("ws-1", evidence)];
-    let recovered_rows = assess_other(&recovered_inputs, configured_rates).expect("assessment");
-    let Some(recovered) = recovered_rows.first().copied() else {
+    let next_recovered_inputs = [scoped("ws-1", evidence)];
+    let next_recovered_rows =
+        assess_other(&next_recovered_inputs, configured_rates).expect("assessment");
+    let Some(present_recovered) = next_recovered_rows.first().copied() else {
         assert!(false, "recovered evidence produces an assessment row");
         return;
     };
     assert_eq!(
-        project_assessment_csv(&recovered, &view, &safe, "10.00").expect("recovered projection"),
+        project_assessment_csv(&present_recovered, &view, &safe, "10.00")
+            .expect("recovered projection"),
         csv
     );
 }
@@ -1695,9 +1697,9 @@ fn directory_consumer_stays_unpriced_without_authoritative_indexed_quote() {
         assessment.classification,
         Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
     );
-    let key = resource_key_with_kind("dir-1", "AWS::DirectoryService::MicrosoftAD");
+    let next_key = resource_key_with_kind("dir-1", "AWS::DirectoryService::MicrosoftAD");
     let finding = finding_for(&assessment, 10_000_000);
-    let view = view_for(&finding, &key);
+    let view = view_for(&finding, &next_key);
     let safe = safe_for(&view);
     assert_eq!(
         project_assessment_csv(&assessment, &view, &safe, "10.00"),
@@ -1735,17 +1737,17 @@ fn directory_consumer_stays_unpriced_without_authoritative_indexed_quote() {
     let active_inputs = [scoped("ws-1", active)];
     let active_rows = assess_other(&active_inputs, configured_rates).expect("assessment");
     assert_eq!(active_rows.len(), 1);
-    let Some(active) = active_rows.first().copied() else {
+    let Some(present_active) = active_rows.first().copied() else {
         assert!(
             false,
             "active directory still produces its non-priced assessment"
         );
         return;
     };
-    assert_eq!(active.check, DIR);
-    assert_eq!(active.classification, Classification::NotEligible);
+    assert_eq!(present_active.check, DIR);
+    assert_eq!(present_active.classification, Classification::NotEligible);
     assert_eq!(
-        project_assessment_csv(&active, &view, &safe, "10.00"),
+        project_assessment_csv(&present_active, &view, &safe, "10.00"),
         Err(ProjectionError::NotPriced),
         "an active dependency remains unpriced"
     );
@@ -1834,18 +1836,19 @@ fn directory_consumer_stays_unpriced_without_authoritative_indexed_quote() {
         project_assessment_csv(rejected, &view, &safe, "10.00"),
         Err(ProjectionError::NotPriced)
     );
-    let recovered_inputs = [scoped("dir-1", evidence)];
-    let recovered_rows = assess_other(&recovered_inputs, configured_rates).expect("assessment");
-    let Some(recovered) = recovered_rows.first() else {
+    let next_recovered_inputs = [scoped("dir-1", evidence)];
+    let next_recovered_rows =
+        assess_other(&next_recovered_inputs, configured_rates).expect("assessment");
+    let Some(present_recovered) = next_recovered_rows.first() else {
         assert!(false, "recovered directory yields a result");
         return;
     };
     assert_eq!(
-        recovered.classification,
+        present_recovered.classification,
         Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
     );
     assert_eq!(
-        project_assessment_csv(recovered, &view, &safe, "10.00"),
+        project_assessment_csv(present_recovered, &view, &safe, "10.00"),
         Err(ProjectionError::NotPriced)
     );
 }

@@ -216,11 +216,14 @@ fn add_parents(
     source: &BindingSource,
     parents: &mut BTreeSet<usize>,
 ) -> Result<(), RuntimeCatalogError> {
-    let source = match source {
-        BindingSource::Transformed { source, .. } => source.as_ref(),
+    let inner_source = match source {
+        BindingSource::Transformed {
+            source: matched_source,
+            ..
+        } => matched_source.as_ref(),
         _ => source,
     };
-    match source {
+    match inner_source {
         BindingSource::ContextFromBranch {
             service,
             operation,
@@ -233,7 +236,7 @@ fn add_parents(
             parents.insert(*index);
         }
         _ => {
-            for (service, operation) in super::context::producers(source) {
+            for (service, operation) in super::context::producers(inner_source) {
                 let mut found = false;
                 for ((candidate_service, candidate_operation, _), index) in
                     keys.range((service, operation, None)..)

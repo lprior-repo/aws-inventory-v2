@@ -558,20 +558,20 @@ impl<'a> ViewBuilder<'a> {
         if id.is_empty() || id.len() > MAX_SECTION_ID_BYTES {
             return Err(ViewError::InvalidSectionId);
         }
-        let existing_index = existing_index
+        let inner_existing_index = existing_index
             .unwrap_or_else(|| self.sections.binary_search_by(|section| section.id.cmp(id)));
         let rejected_index = self
             .rejected_sections
             .iter()
             .position(|rejected| *rejected == id);
-        if replace_existing && existing_index.is_err() && rejected_index.is_none() {
+        if replace_existing && inner_existing_index.is_err() && rejected_index.is_none() {
             return Err(ViewError::SectionNotFound);
         }
-        if !replace_existing && existing_index.is_ok() {
+        if !replace_existing && inner_existing_index.is_ok() {
             return Err(ViewError::DuplicateSection);
         }
         if !replace_existing
-            && existing_index.is_err()
+            && inner_existing_index.is_err()
             && rejected_index.is_none()
             && self
                 .sections
@@ -835,7 +835,7 @@ impl<'a> ViewBuilder<'a> {
         if status == SectionStatus::Complete && !section.is_green() {
             return Err(ViewError::InvalidStatus);
         }
-        if let Ok(index) = existing_index {
+        if let Ok(index) = inner_existing_index {
             let previous = std::mem::replace(
                 self.sections
                     .get_mut(index)
@@ -1019,14 +1019,14 @@ fn finding_resource_binding<'a>(
         }
         binding.resource
     } else {
-        let index = links.partition_point(|link| {
+        let next_index = links.partition_point(|link| {
             link.evidence_source
                 .cmp(source)
                 .then_with(|| link.key.id.as_str().as_bytes().cmp(finding.subject_key()))
                 .is_lt()
         });
         let mut matching_links = links
-            .get(index..)
+            .get(next_index..)
             .unwrap_or_default()
             .iter()
             .take_while(|link| {
@@ -1043,13 +1043,13 @@ fn finding_resource_binding<'a>(
     };
     let scope = finding.envelope().context().scope();
     let (scope_is_known, scope_bytes): (bool, &[u8]) = match &scope {
-        ResourceScope::Known(scope) => (true, scope.as_bytes()),
+        ResourceScope::Known(known_scope) => (true, known_scope.as_bytes()),
         ResourceScope::Unknown => (false, &[]),
     };
     if !finding_context_matches_resource_account(
         scope_is_known,
         scope_bytes.len(),
-        |index| scope_bytes.get(index).copied(),
+        |item_index| scope_bytes.get(item_index).copied(),
         resource.account.as_str(),
     ) {
         return Err(ViewError::FindingWithoutEvidence);

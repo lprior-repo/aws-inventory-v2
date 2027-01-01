@@ -249,10 +249,10 @@ pub(super) fn reseal(root: &mut Value) -> TestResult {
         .root()
         .get_field(FieldId::new(60_000)?)?
         .ok_or("extension absent")?;
-    let ValueRef::Map(extension) = extension else {
+    let ValueRef::Map(map_extension) = extension else {
         return Err("extension not a map".into());
     };
-    let digest = inventory_core::catalog::runtime::compiled_inputs_sha256(extension)?;
+    let digest = inventory_core::catalog::runtime::compiled_inputs_sha256(map_extension)?;
     let provenance = field_mut(field_mut(root, 60_000)?, 7)?;
     *field_mut(provenance, 7)? = Value::Bytes(digest.to_vec());
     Ok(())
@@ -261,12 +261,12 @@ pub(super) fn reseal(root: &mut Value) -> TestResult {
 pub(super) fn literal_mut<'a>(root: &'a mut Value, input_name: &str) -> ValueResult<'a> {
     let plans = field_mut(field_mut(root, 60_000)?, 2)?;
     let bindings = field_mut(first_mut(plans)?, 7)?;
-    let Value::List(bindings) = bindings else {
+    let Value::List(list_bindings) = bindings else {
         return Err("bindings missing".into());
     };
     let path_key = Key::Field(FieldId::new(1)?);
     let input = field_id(input_name)?;
-    let binding = bindings
+    let binding = list_bindings
         .iter_mut()
         .find(|binding| match binding {
             Value::Map(fields) => fields.get(&path_key).is_some_and(|path| {

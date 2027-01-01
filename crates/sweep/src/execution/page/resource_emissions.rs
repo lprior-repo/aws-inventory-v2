@@ -22,8 +22,8 @@ pub(super) async fn additional(
     ancestry: &DiscoveryContext,
 ) -> Result<PageParts, SweepError> {
     let projected = projected_ancestry(lease, plan, response, request, ancestry)?;
-    let ancestry = projected.as_ref().unwrap_or(ancestry);
-    collect_additional(context, lease, plan, response, request, ancestry).await
+    let ancestry_ref = projected.as_ref().unwrap_or(ancestry);
+    collect_additional(context, lease, plan, response, request, ancestry_ref).await
 }
 
 async fn collect_additional(

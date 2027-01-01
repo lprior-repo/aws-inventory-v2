@@ -632,24 +632,24 @@ fn observed_families_match_exec(
         (
             ObservedFamily {
                 state: ObservedFamilyState::Known,
-                family: requested,
+                family: inner_requested,
             },
             ObservedFamily {
                 state: ObservedFamilyState::Known,
-                family: active,
+                family: inner_active,
             },
             ObservedFamily {
                 state: ObservedFamilyState::Known,
-                family: metric,
+                family: inner_metric,
             },
             ObservedFamily {
                 state: ObservedFamilyState::Known,
-                family: window,
+                family: inner_window,
             },
         ) => {
-            task_families_match_exec(requested, active)
-                && task_families_match_exec(requested, metric)
-                && task_families_match_exec(requested, window)
+            task_families_match_exec(inner_requested, inner_active)
+                && task_families_match_exec(inner_requested, inner_metric)
+                && task_families_match_exec(inner_requested, inner_window)
         }
         _ => false,
     };
@@ -1623,11 +1623,11 @@ mod tests {
             memory_ev(1024, Observed::Known(256), Some(1)),
         );
         assert_eq!(c, Classification::NotEligible);
-        let c = classify(
+        let next_c = classify(
             CheckId::LowRequestedMemory,
             service_ev(3, Observed::Known(0), Some(10)),
         );
-        assert_eq!(c, Classification::NotEligible);
+        assert_eq!(next_c, Classification::NotEligible);
     }
 
     #[test]

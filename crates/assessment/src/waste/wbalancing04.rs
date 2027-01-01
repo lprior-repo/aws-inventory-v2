@@ -90,7 +90,7 @@ pub fn assess(observation: &Observation) -> Assessment {
     let evidence = core_evidence(observation);
     let signal_value = decision::signal(observation.check, &evidence);
     let decision_value = decision::decide_from_signal(signal_value);
-    let (decision_value, item) = match decision_value {
+    let (inner_decision_value, item) = match decision_value {
         Decision::Match | Decision::Blocked(_) => match bind_item(observation, decision_value) {
             Ok(item) => (decision_value, Some(item)),
             Err(reason) => (Decision::Unknown(reason), None),
@@ -99,7 +99,7 @@ pub fn assess(observation: &Observation) -> Assessment {
     };
     Assessment {
         check: observation.check,
-        decision: decision_value,
+        decision: inner_decision_value,
         item,
     }
 }
@@ -307,5 +307,7 @@ fn collect_groups(observations: &[Observation]) -> Result<GroupCollection, PackE
 }
 
 fn usable(value: Option<&String>) -> Option<&str> {
-    value.map(String::as_str).filter(|value| !value.is_empty())
+    value
+        .map(String::as_str)
+        .filter(|item_value| !item_value.is_empty())
 }

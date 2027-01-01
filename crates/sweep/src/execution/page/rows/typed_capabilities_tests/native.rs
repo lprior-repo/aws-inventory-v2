@@ -83,8 +83,8 @@ fn evs(
         None => Ok(
             serde_json::json!({"environmentVlans":[{"vlanId":i32::MIN}],"nextToken":format!("for-{id}")}),
         ),
-        Some(token) => {
-            assert_eq!(token, format!("for-{id}"));
+        Some(present_token) => {
+            assert_eq!(present_token, format!("for-{id}"));
             Ok(if id == ENV_ONE {
                 serde_json::json!({"environmentVlans":[{"vlanId":i32::MAX}]})
             } else {
@@ -164,13 +164,13 @@ fn qconnect(
         None => Ok(
             serde_json::json!({"aiPromptVersionSummaries":[{"aiPromptSummary":{"aiPromptArn":prompt(&id)},"versionNumber":1}],"nextToken":format!("for-{id}")}),
         ),
-        Some(token) => {
-            assert_eq!(token, format!("for-{id}"));
+        Some(present_token) => {
+            assert_eq!(present_token, format!("for-{id}"));
             assert!(
                 page.wire
                     .uri()
                     .query()
-                    .is_some_and(|query| query.contains(&token))
+                    .is_some_and(|query| query.contains(&present_token))
             );
             Ok(if id == PROMPT_ONE {
                 serde_json::json!({"aiPromptVersionSummaries":[{"aiPromptSummary":{"aiPromptArn":prompt(&id)},"versionNumber":i64::MAX}]})

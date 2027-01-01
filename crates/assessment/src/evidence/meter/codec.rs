@@ -91,11 +91,11 @@ fn write_frame<W: minicbor::encode::Write>(
             .and_then(|e| e.array(points))
             .map_err(|_| MeterError::Encode)?;
         for sample in &series.samples {
-            if let Some(clock) = clock {
+            if let Some(present_clock) = clock {
                 validated_value_bits(sample.value)?;
                 align_timestamp(TimestampUnit::Millis, sample.timestamp_ms)?;
                 validate_timestamp_unit(series.unit, sample.timestamp_ms)?;
-                validate_sample_timestamp(&frame.window, sample.timestamp_ms, clock)?;
+                validate_sample_timestamp(&frame.window, sample.timestamp_ms, present_clock)?;
             }
             let wire_ts = encode_timestamp(series.unit, sample.timestamp_ms);
             encoder
@@ -368,8 +368,8 @@ fn decode_series(
         let timestamp_ms = align_timestamp(unit, raw_ts)?;
         validated_value_bits(value)?;
         validate_sample_timestamp(window, timestamp_ms, clock)?;
-        if let Some(samples) = &mut samples {
-            samples.push(Sample {
+        if let Some(present_samples) = &mut samples {
+            present_samples.push(Sample {
                 timestamp_ms,
                 value,
             });
@@ -377,10 +377,10 @@ fn decode_series(
     }
     let provenance = decode_provenance(decoder)?;
     validate_source_window(window, &provenance.source_id, provenance.origin)?;
-    Ok(samples.map(|samples| SeriesWire {
+    Ok(samples.map(|item_samples| SeriesWire {
         unit,
         provenance,
-        samples,
+        samples: item_samples,
     }))
 }
 
@@ -401,8 +401,8 @@ fn decode_series_list(
     let min_sample_bytes = minimum_sample_bytes();
     for _ in 0..count {
         let decoded = decode_series(decoder, window, clock, min_sample_bytes, series.is_some())?;
-        if let Some(series) = &mut series {
-            series.push(decoded.ok_or(MeterError::Decode)?);
+        if let Some(present_series) = &mut series {
+            present_series.push(decoded.ok_or(MeterError::Decode)?);
         }
     }
     series.ok_or(MeterError::Decode)

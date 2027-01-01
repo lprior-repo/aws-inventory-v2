@@ -101,10 +101,10 @@ pub(super) fn prepare_library_cli_request(
 ) -> Result<(LibraryRequest, String), Reason> {
     let url = raw_url.filter(|url| !url.is_empty());
     let request = select::check_request(subject, question, url.is_some(), account, region)?;
-    let Some(url) = url else {
+    let Some(present_url) = url else {
         return Err(Reason::DatabaseRequired);
     };
-    Ok((request, url))
+    Ok((request, present_url))
 }
 
 pub(super) struct LibraryExecutionPlan {

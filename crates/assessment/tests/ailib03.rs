@@ -106,8 +106,8 @@ fn captured_snapshot(
     let field = FieldId::new(STATE_FIELD_ID)?;
     let mut builder = RecordBuilder::new(4096, 16, 8)?;
     builder.begin_map(None)?;
-    if let Some(state) = state {
-        builder.scalar(Some(KeyRef::Field(field)), ValueRef::Text(state))?;
+    if let Some(present_state) = state {
+        builder.scalar(Some(KeyRef::Field(field)), ValueRef::Text(present_state))?;
     }
     builder.end()?;
     let record: Record = builder.finish()?;

@@ -158,11 +158,11 @@ async fn advance_one(
         .fetch_optional(&mut **tx)
         .await
         .map_err(super::advance_error)?;
-    let Some((repeated, deadline)) = row else {
+    let Some((repeated, present_deadline)) = row else {
         return Err(StoreError::StaleLease);
     };
     let outcome = outcomes.first_mut().ok_or(StoreError::StaleLease)?;
     outcome.repeated_token = repeated;
-    outcome.keep_until = deadline;
+    outcome.keep_until = present_deadline;
     Ok(())
 }

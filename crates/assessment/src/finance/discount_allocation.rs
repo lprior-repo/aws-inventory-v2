@@ -719,10 +719,10 @@ mod tests {
             Err(DiscountAllocationError::InvalidSourceCategory { row_number: 30 }),
         );
 
-        let unrelated_usage = row(32, "Usage", "10.00", "USD", Some("i-other"));
-        let no_link = [discount, unrelated_usage];
+        let next_unrelated_usage = row(32, "Usage", "10.00", "USD", Some("i-other"));
+        let next_no_link = [discount, next_unrelated_usage];
         assert_eq!(
-            allocate_discount(30, &declared(&no_link).expect("valid rows")),
+            allocate_discount(30, &declared(&next_no_link).expect("valid rows")),
             Err(DiscountAllocationError::NoEligibleTarget {
                 row_number: 30,
                 remainder: crate::prices::p01::Money::new(-110_000_000_000, Currency::USD),

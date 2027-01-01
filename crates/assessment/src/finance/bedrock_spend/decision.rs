@@ -539,9 +539,9 @@ pub(super) fn aggregate<'row, 'data, 'model>(
             observed_model.is_some_and(valid_model_id),
             is_bedrock_spend_candidate(line),
         );
-        if let Some(evidence) = evidence
+        if let Some(present_evidence) = evidence
             && is_bedrock_spend_candidate(line)
-            && (!is_bedrock_inference_usage(line) || !core::ptr::eq(evidence.line, line))
+            && (!is_bedrock_inference_usage(line) || !core::ptr::eq(present_evidence.line, line))
         {
             return Err(BedrockSpendError::EvidenceScopeMismatch {
                 row_number: line.row_number(),

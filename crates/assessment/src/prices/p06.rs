@@ -312,8 +312,8 @@ fn price_component<'index>(
         let address = (component == NetworkingComponent::PublicIpv4)
             .then_some(resource.shared_address)
             .flatten();
-        if let Some(address) = address {
-            match shared_address_hours.get_mut(address) {
+        if let Some(present_address) = address {
+            match shared_address_hours.get_mut(present_address) {
                 Some(previous) => {
                     *previous = decision::billed_max(&[*previous, claim]);
                 }
@@ -321,7 +321,7 @@ fn price_component<'index>(
                     shared_address_hours
                         .try_reserve(1)
                         .map_err(|_| NetworkingPriceError::AllocationFailed)?;
-                    shared_address_hours.insert(address, claim);
+                    shared_address_hours.insert(present_address, claim);
                 }
             }
         } else {

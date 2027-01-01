@@ -267,26 +267,26 @@ fn source_id_limit_is_applied_in_utf8_bytes() -> Result<(), Box<dyn Error>> {
     );
 
     let exact_multibyte = "é".repeat(MAX_SOURCE_ID_BYTES / 2);
-    let accepted = row_with_source(
+    let next_accepted = row_with_source(
         "python3.13",
         MilestoneKind::Block,
         "2031-06-05",
         &exact_multibyte,
     );
     assert_eq!(
-        parse_lambda_milestone(&accepted)?.source_id(),
+        parse_lambda_milestone(&next_accepted)?.source_id(),
         exact_multibyte
     );
 
     let over_limit_multibyte = format!("{exact_multibyte}x");
-    let rejected = row_with_source(
+    let next_rejected = row_with_source(
         "python3.13",
         MilestoneKind::Block,
         "2031-06-05",
         &over_limit_multibyte,
     );
     assert_eq!(
-        parse_lambda_milestone(&rejected),
+        parse_lambda_milestone(&next_rejected),
         Err(LifecycleInputError::SourceIdTooLong)
     );
     Ok(())
@@ -372,7 +372,7 @@ proptest! {
         let text = format!("{year:04}-{month:02}-{day:02}");
         let expected = Month::try_from(month)
             .ok()
-            .and_then(|month| Date::from_calendar_date(year, month, day).ok());
+            .and_then(|item_month| Date::from_calendar_date(year, item_month, day).ok());
         for (kind, deprecation, block) in [
             (MilestoneKind::Deprecation, expected, None),
             (MilestoneKind::Block, None, expected),

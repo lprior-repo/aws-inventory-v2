@@ -60,11 +60,11 @@ fn valid_partition_suffix(value: &str) -> bool {
 }
 
 fn valid_event_resource(value: &str) -> bool {
-    let Some(value) = value.strip_prefix("event/") else {
+    let Some(present_value) = value.strip_prefix("event/") else {
         return false;
     };
-    match value.split_once('/') {
-        None => valid_compact_event_id(value),
+    match present_value.split_once('/') {
+        None => valid_compact_event_id(present_value),
         Some((service, rest)) => rest.split_once('/').is_some_and(|(event_code, event_id)| {
             valid_event_component(service)
                 && valid_event_component(event_code)

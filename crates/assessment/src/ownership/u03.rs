@@ -527,7 +527,7 @@ fn collect_direct(
         .binary_search_by(|candidate| candidate.resource.cmp(&state.resource))
         .ok()
         .and_then(|index| direct_index.get(index).copied());
-    let Some(input) = input else {
+    let Some(present_input) = input else {
         return push_direct_unknown(
             result,
             state,
@@ -536,7 +536,7 @@ fn collect_direct(
             None,
         );
     };
-    match resolve_direct_owner(input, query.policy)? {
+    match resolve_direct_owner(present_input, query.policy)? {
         OwnerResolution::Owner {
             selected,
             conflicts,

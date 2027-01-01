@@ -261,9 +261,11 @@ impl BoundSignal {
 
     fn valid_interval(window: Option<i128>, observed: Option<i128>) -> bool {
         match (window, observed) {
-            (Some(window), Some(observed)) => window > 0 && observed >= 0 && observed <= window,
-            (Some(window), None) => window > 0,
-            (None, Some(observed)) => observed >= 0,
+            (Some(present_window), Some(present_observed)) => {
+                present_window > 0 && present_observed >= 0 && present_observed <= present_window
+            }
+            (Some(present_window), None) => present_window > 0,
+            (None, Some(present_observed)) => present_observed >= 0,
             (None, None) => true,
         }
     }
@@ -581,11 +583,11 @@ fn signal_gate(check: CheckId, ev: &Evidence) -> Option<Outcome> {
         Some(ClaimState::Bound) => 0,
         Some(ClaimState::Released | ClaimState::Unbound) => 1,
     };
-    let check = match check {
+    let inner_check = match check {
         CheckId::StoppedInstanceRetention => 0,
         CheckId::UnclaimedKubernetesDisk => 1,
     };
-    match flux_core::signal_decision(check, instance, claim) {
+    match flux_core::signal_decision(inner_check, instance, claim) {
         0 => None,
         1 => Some(Outcome::NotAssessed(Unknown::MissingInstanceState)),
         2 => Some(Outcome::NotAssessed(Unknown::MissingClaimState)),
@@ -704,13 +706,13 @@ fn price(check: CheckId, ev: &Evidence, observed_days: i128) -> Result<Outcome, 
         Some(rate) => rate,
     };
     let rate_micros = rate.rate_micros().ok_or(Unpriced::MissingRate);
-    let rate_micros = match rate_micros {
+    let inner_rate_micros = match rate_micros {
         Ok(rate) if flux_core::positive_rate(rate) => rate,
         Ok(_) => return Err(Unknown::InvalidRate),
         Err(reason) => return Ok(unpriced(check, observed_days, reason)),
     };
     let monthly_micros =
-        checked_monthly_micros(quantity, rate_micros).ok_or(Unknown::ArithmeticOverflow)?;
+        checked_monthly_micros(quantity, inner_rate_micros).ok_or(Unknown::ArithmeticOverflow)?;
     Ok(Outcome::Match {
         check,
         observed_days,

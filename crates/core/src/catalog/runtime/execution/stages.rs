@@ -55,7 +55,7 @@ impl<'a> Stages<'a> {
                 id: StageId::new(self.items.len())?,
                 plan: id,
                 branch,
-                scope: branch.map_or_else(|| plan.scope(), |branch| branch.scope),
+                scope: branch.map_or_else(|| plan.scope(), |item_branch| item_branch.scope),
                 depth: 0,
                 dependent,
             };
@@ -101,7 +101,12 @@ impl<'a> Stages<'a> {
     pub(super) fn find(&self, plan: PlanId, branch: Option<&str>) -> Option<StageId> {
         self.for_plan(plan)
             .iter()
-            .find(|stage| stage.branch.map(|branch| branch.discriminator.as_str()) == branch)
+            .find(|stage| {
+                stage
+                    .branch
+                    .map(|item_branch| item_branch.discriminator.as_str())
+                    == branch
+            })
             .map(|stage| stage.id)
     }
 

@@ -153,12 +153,15 @@ fn fixed(values: &[Input]) -> Result<BTreeMap<MemberPath, FixedValue>, NameError
     values
         .iter()
         .map(|value| match value {
-            Input::String(member, value) => {
-                Ok((path(member)?, FixedValue::String((*value).to_owned())))
+            Input::String(member, string_value) => Ok((
+                path(member)?,
+                FixedValue::String((*string_value).to_owned()),
+            )),
+            Input::Boolean(member, boolean_value) => {
+                Ok((path(member)?, FixedValue::Boolean(*boolean_value)))
             }
-            Input::Boolean(member, value) => Ok((path(member)?, FixedValue::Boolean(*value))),
-            Input::Filter(member, key, values) => {
-                Ok((path(member)?, lowering::filter("Name", key, values)?))
+            Input::Filter(member, key, filter_values) => {
+                Ok((path(member)?, lowering::filter("Name", key, filter_values)?))
             }
         })
         .collect()

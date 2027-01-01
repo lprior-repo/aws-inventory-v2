@@ -11,12 +11,12 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
             return Ok(None);
         };
         let target = self.typed_target(relation, value, components)?;
-        let target = if relation.target_kinds.len() > 1 {
+        let inner_target = if relation.target_kinds.len() > 1 {
             target.with_candidate_kinds(relation.target_kinds.to_vec())?
         } else {
             target
         };
-        Ok(Some(target))
+        Ok(Some(inner_target))
     }
 
     fn components(

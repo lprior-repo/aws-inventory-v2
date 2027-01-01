@@ -33,13 +33,13 @@ impl Registry {
     }
 
     pub(super) fn retain_key(&mut self, permit: Option<OwnedSemaphorePermit>) {
-        let Some(permit) = permit else {
+        let Some(present_permit) = permit else {
             return;
         };
         if let Some(retained) = &mut self.retained {
-            retained.merge(permit);
+            retained.merge(present_permit);
         } else {
-            self.retained = Some(permit);
+            self.retained = Some(present_permit);
         }
     }
 

@@ -228,7 +228,7 @@ fn descriptor(
     encode::map(
         fields
             .into_iter()
-            .chain(tags.map(|tags| (14, tags)))
+            .chain(tags.map(|item_tags| (14, item_tags)))
             .chain(capabilities)
             .chain(map_exclusions),
     )

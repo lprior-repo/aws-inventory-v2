@@ -53,10 +53,10 @@ pub(super) fn apply(function: Function, args: &[Value]) -> Result<Value, Fault> 
 }
 
 fn optional(value: Option<Value>) -> Value {
-    let Some(value) = value else {
+    let Some(present_value) = value else {
         return Value::Null;
     };
-    value
+    present_value
 }
 
 pub(super) fn attr<'a>(value: &'a Value, path: &str) -> Option<&'a Value> {
@@ -64,9 +64,9 @@ pub(super) fn attr<'a>(value: &'a Value, path: &str) -> Option<&'a Value> {
         let Some((key, index)) = segment.split_once('[') else {
             return v.get(segment);
         };
-        let v = if key.is_empty() { v } else { v.get(key)? };
-        let index = index.strip_suffix(']')?.parse::<usize>().ok()?;
-        v.as_array()?.get(index)
+        let resolved_v = if key.is_empty() { v } else { v.get(key)? };
+        let parsed_index = index.strip_suffix(']')?.parse::<usize>().ok()?;
+        resolved_v.as_array()?.get(parsed_index)
     })
 }
 

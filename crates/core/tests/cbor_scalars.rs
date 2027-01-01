@@ -110,14 +110,14 @@ fn distinct_nan_payloads_write_the_same_canonical_f64_bytes() -> TestResult {
         0xFFF8_0000_0000_1234,
     ))));
 
-    let left = Record::encode(&left)?;
-    let right = Record::encode(&right)?;
+    let resolved_left = Record::encode(&left)?;
+    let resolved_right = Record::encode(&right)?;
 
-    assert_eq!(left.as_bytes(), right.as_bytes());
+    assert_eq!(resolved_left.as_bytes(), resolved_right.as_bytes());
     let expected = [
         0xA1, 0x65, b'v', b'a', b'l', b'u', b'e', 0xFB, 0x7F, 0xF8, 0, 0, 0, 0, 0, 0,
     ];
-    assert_eq!(left.as_bytes(), expected);
+    assert_eq!(resolved_left.as_bytes(), expected);
     Ok(())
 }
 

@@ -66,7 +66,9 @@ fn page_size_overridden(state: &State<'_, '_, '_>) -> bool {
 fn select_root<'a, 'm, 'd>(state: &mut State<'a, 'm, 'd>) -> Option<ShapeRef<'m>> {
     let root = state.model.side_root(state.name, "output");
     match root {
-        Some(root) if plans::model::shape_type(root.value) == Some("structure") => Some(root),
+        Some(matched_root) if plans::model::shape_type(matched_root.value) == Some("structure") => {
+            Some(matched_root)
+        }
         _ => invalid_items(state, "$", ViolationRule::InvalidPath),
     }
 }
@@ -84,10 +86,10 @@ fn select_inferred<'a, 'm, 'd>(state: &mut State<'a, 'm, 'd>) -> Option<ShapeRef
         Some(Pagination::Modeled { items, .. }) => *items,
         _ => None,
     };
-    let Some(path) = path else {
+    let Some(present_path) = path else {
         return missing_inferred_items(state);
     };
-    select_member(state, path)
+    select_member(state, present_path)
 }
 
 fn missing_inferred_items<'a, 'm, 'd>(state: &mut State<'a, 'm, 'd>) -> Option<ShapeRef<'m>> {

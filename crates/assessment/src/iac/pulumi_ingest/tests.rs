@@ -100,13 +100,13 @@ fn valid_export_projects_redacted_declarations_and_exact_source_associations()
     let mut linked = 0;
     let mut expected_urns_linked = 0;
     import.visit_source_associations(|association| {
-        let DeclarationAssociation::SourceLinked(association) = association else {
+        let DeclarationAssociation::SourceLinked(source_linked_association) = association else {
             return;
         };
-        assert_eq!(association.source(), source);
-        assert_eq!(association.kind(), SourceKind::Pulumi);
+        assert_eq!(source_linked_association.source(), source);
+        assert_eq!(source_linked_association.kind(), SourceKind::Pulumi);
         expected_urns_linked += usize::from(matches!(
-            association.declaration().urn().as_str(),
+            source_linked_association.declaration().urn().as_str(),
             "urn:pulumi:dev::proj::aws:s3/bucket:Bucket::bucket"
                 | "urn:pulumi:dev::proj::Group::component"
         ));

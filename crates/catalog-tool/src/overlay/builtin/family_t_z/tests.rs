@@ -17,11 +17,11 @@ fn policy<'a>(
     service: &str,
     operation: &str,
 ) -> Result<&'a OperationOverlay, Box<dyn std::error::Error>> {
-    let service = services
+    let inner_service = services
         .iter()
         .find(|candidate| candidate.service == service)
         .ok_or_else(|| std::io::Error::other(format!("missing service {service}")))?;
-    service
+    inner_service
         .operations
         .get(&OperationName::new(operation)?)
         .ok_or_else(|| std::io::Error::other(format!("missing operation {operation}")).into())
@@ -102,10 +102,10 @@ fn secret_or_content_bearing_calls_remain_denied_before_any_projection() -> Test
     ];
     let services = overlay::embedded()?;
     for (service, operation, reason) in cases {
-        let operation = policy(&services, service, operation)?;
-        assert_eq!(operation.class, Some(OverlayClass::Deny(reason)));
-        assert_eq!(operation.items, None);
-        assert_eq!(operation.identity, None);
+        let resolved_operation = policy(&services, service, operation)?;
+        assert_eq!(resolved_operation.class, Some(OverlayClass::Deny(reason)));
+        assert_eq!(resolved_operation.items, None);
+        assert_eq!(resolved_operation.identity, None);
     }
     Ok(())
 }
@@ -233,7 +233,7 @@ fn required_endpoint_discovery_and_both_waf_scopes_are_executable_typed_plans() 
             Some(OverlayClass::Enumerate | OverlayClass::Expand)
         ));
         assert!(
-            matches!(&plan.routing, overlay::RequestRouting::Discovered { operation, .. } if operation.as_str() == "DescribeEndpoints")
+            matches!(&plan.routing, overlay::RequestRouting::Discovered { operation: next_operation, .. } if next_operation.as_str() == "DescribeEndpoints")
         );
         assert!(policy(&services, service, "DescribeEndpoints")?.endpoint_discovery);
     }

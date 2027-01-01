@@ -191,14 +191,14 @@ async fn given_large_real_workspace_page_when_projected_then_heartbeat_runs_betw
         }
     };
     let (parts, ()) = tokio::join!(assembly, heartbeat);
-    let parts = parts?;
+    let resolved_parts = parts?;
     assert!(
         beats.load(Ordering::SeqCst) >= 4096 / 32,
         "large page exceeded the declared 32-row cooperative chunk budget"
     );
-    assert_eq!(parts.observations.len(), 4096);
-    assert_eq!(parts.children.len(), 4096);
-    let unique = parts
+    assert_eq!(resolved_parts.observations.len(), 4096);
+    assert_eq!(resolved_parts.children.len(), 4096);
+    let unique = resolved_parts
         .children
         .iter()
         .map(|work| work.scope().context().map(|hash| *hash.as_bytes()))
@@ -209,7 +209,7 @@ async fn given_large_real_workspace_page_when_projected_then_heartbeat_runs_betw
         "chunk-local ordinals collided across one page"
     );
     assert_eq!(
-        parts
+        resolved_parts
             .children
             .get(ROWS_PER_CHECKPOINT)
             .ok_or("chunk-boundary child absent")?
@@ -218,7 +218,7 @@ async fn given_large_real_workspace_page_when_projected_then_heartbeat_runs_betw
         Some(expected_boundary),
         "ordinal restarted at the next chunk"
     );
-    assert!(parts.next.is_none());
+    assert!(resolved_parts.next.is_none());
     scenario.assert_atomic().await?;
     scenario.store.close().await;
     scenario.database.finish().await?;

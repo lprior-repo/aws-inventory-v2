@@ -101,9 +101,10 @@ fn census_members_match(
     let mut matches = true;
     while expected_index < expected.len() || observed_index < observed.len() {
         let ordering = match (expected.get(expected_index), observed.get(observed_index)) {
-            (Some(expected), Some(observed)) => {
-                compare_node_identity(node_identity(expected.key()), node_identity(observed.key()))
-            }
+            (Some(present_expected), Some(present_observed)) => compare_node_identity(
+                node_identity(present_expected.key()),
+                node_identity(present_observed.key()),
+            ),
             (Some(_), None) => Ordering::Less,
             (None, Some(_)) => Ordering::Greater,
             (None, None) => break,
@@ -138,16 +139,16 @@ fn census_members_match(
                     .ok_or(CapacityInventoryError::InputLimitExceeded)?;
             }
             Ordering::Equal => {
-                let expected = expected
+                let inner_expected = expected
                     .get(expected_index)
                     .ok_or(CapacityInventoryError::InputLimitExceeded)?;
-                let observed = observed
+                let inner_observed = observed
                     .get(observed_index)
                     .ok_or(CapacityInventoryError::InputLimitExceeded)?;
-                if expected.record() != observed.record() {
+                if inner_expected.record() != inner_observed.record() {
                     matches = false;
                     unresolved.push(unresolved_resource(
-                        expected.key(),
+                        inner_expected.key(),
                         Some(CapacityUnit::Instances),
                         CapacityUnknownReason::IncompleteCapacityCensus,
                     ));

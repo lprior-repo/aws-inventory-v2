@@ -123,10 +123,10 @@ impl From<minicbor::decode::Error> for RecordError {
 
 impl From<minicbor::encode::Error<RecordError>> for RecordError {
     fn from(error: minicbor::encode::Error<RecordError>) -> Self {
-        let Some(error) = error.into_write() else {
+        let Some(present_error) = error.into_write() else {
             return Self::Encode;
         };
-        error
+        present_error
     }
 }
 

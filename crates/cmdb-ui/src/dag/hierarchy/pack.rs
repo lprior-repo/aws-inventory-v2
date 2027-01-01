@@ -4,17 +4,17 @@ const ASPECT_TARGET: f32 = 1.5;
 const MAX_COORDINATE: f32 = 16_777_216.0;
 
 pub(super) fn grid(count: usize) -> Result<(u16, u16), LayoutError> {
-    let count = count32(count)?;
-    if count == 0 {
+    let resolved_count = count32(count)?;
+    if resolved_count == 0 {
         return Err(LayoutError::Capacity);
     }
-    let root = count.isqrt();
-    let columns = if root.saturating_mul(root) == count {
+    let root = resolved_count.isqrt();
+    let columns = if root.saturating_mul(root) == resolved_count {
         root
     } else {
         root.saturating_add(1)
     };
-    let rows = count
+    let rows = resolved_count
         .checked_add(columns.saturating_sub(1))
         .and_then(|n| n.checked_div(columns))
         .ok_or(LayoutError::Capacity)?;
@@ -25,13 +25,20 @@ pub(super) fn grid(count: usize) -> Result<(u16, u16), LayoutError> {
 }
 
 pub(super) fn cell(index: usize, columns: u16) -> Result<[f32; 2], LayoutError> {
-    let index = count32(index)?;
-    let columns = u32::from(columns);
-    let x = index.checked_rem(columns).ok_or(LayoutError::Capacity)?;
-    let y = index.checked_div(columns).ok_or(LayoutError::Capacity)?;
-    let x = f32::from(u16::try_from(x).map_err(|_| LayoutError::Capacity)?);
-    let y = f32::from(u16::try_from(y).map_err(|_| LayoutError::Capacity)?);
-    Ok([PADDING + x * CELL_SIZE, PADDING + y * CELL_SIZE])
+    let resolved_index = count32(index)?;
+    let converted_columns = u32::from(columns);
+    let x = resolved_index
+        .checked_rem(converted_columns)
+        .ok_or(LayoutError::Capacity)?;
+    let y = resolved_index
+        .checked_div(converted_columns)
+        .ok_or(LayoutError::Capacity)?;
+    let converted_x = f32::from(u16::try_from(x).map_err(|_| LayoutError::Capacity)?);
+    let converted_y = f32::from(u16::try_from(y).map_err(|_| LayoutError::Capacity)?);
+    Ok([
+        PADDING + converted_x * CELL_SIZE,
+        PADDING + converted_y * CELL_SIZE,
+    ])
 }
 
 pub(super) fn rectangles(children: &mut [Entry<'_>], inset: f32) -> Result<[f32; 2], LayoutError> {
@@ -61,18 +68,18 @@ pub(super) fn rectangles(children: &mut [Entry<'_>], inset: f32) -> Result<[f32;
         (inset, inset, 0.0_f32, 0.0_f32),
         |(x, y, row_height, used_width), child| {
             let [_, _, width, height] = child.group.rect;
-            let (x, y, row_height) = if x > inset && x + width > inset + target {
+            let (inner_x, inner_y, inner_row_height) = if x > inset && x + width > inset + target {
                 (inset, y + row_height + PADDING, 0.0)
             } else {
                 (x, y, row_height)
             };
-            child.group.rect = [x, y, width, height];
-            check_extent(x + width + inset, y + height + inset)?;
+            child.group.rect = [inner_x, inner_y, width, height];
+            check_extent(inner_x + width + inset, inner_y + height + inset)?;
             Ok::<_, LayoutError>((
-                x + width + PADDING,
-                y,
-                row_height.max(height),
-                used_width.max(x + width),
+                inner_x + width + PADDING,
+                inner_y,
+                inner_row_height.max(height),
+                used_width.max(inner_x + width),
             ))
         },
     )?;

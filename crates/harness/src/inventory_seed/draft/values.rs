@@ -86,7 +86,9 @@ impl Synthesis<'_, '_> {
                     .ok_or(SeedError::Invalid("draft value stack is invalid"))?;
                 let children = values.split_off(start);
                 values.push(match keys {
-                    Some(keys) => Value::Table(keys.into_iter().zip(children).collect()),
+                    Some(present_keys) => {
+                        Value::Table(present_keys.into_iter().zip(children).collect())
+                    }
                     None => Value::Array(children),
                 });
             }
@@ -111,11 +113,11 @@ impl Synthesis<'_, '_> {
         }
         let shape = shape(self.service, target)?;
         let kind = match shape {
-            Some(shape) => shape.kind()?,
+            Some(present_shape) => present_shape.kind()?,
             None => prelude(target)?,
         };
         if shape
-            .map(|shape| shape.wire()?.sensitive())
+            .map(|item_shape| item_shape.wire()?.sensitive())
             .transpose()?
             .is_some_and(|v| v)
         {
@@ -126,17 +128,19 @@ impl Synthesis<'_, '_> {
             return Ok(());
         }
         match (kind, shape) {
-            ("structure", Some(shape)) => Self::structure(shape, depth, &path, tasks)?,
-            ("list", Some(shape)) => {
-                if shape.element_wire()?.sensitive()? {
+            ("structure", Some(present_shape)) => {
+                Self::structure(present_shape, depth, &path, tasks)?
+            }
+            ("list", Some(present_shape)) => {
+                if present_shape.element_wire()?.sensitive()? {
                     return Err(SeedError::Invalid("sensitive list element"));
                 }
                 tasks.push(Task::Finish(None, 1));
                 tasks.push(Task::Visit(
-                    shape
+                    present_shape
                         .element()?
                         .ok_or(SeedError::Invalid("draft list element is missing"))?,
-                    shape.element_constraints()?,
+                    present_shape.element_constraints()?,
                     depth.saturating_add(1),
                     format!("{path}.0"),
                 ));
@@ -155,7 +159,7 @@ impl Synthesis<'_, '_> {
         let members = shape
             .members()?
             .filter_map(|member| match member {
-                Ok(member) if !member.required => None,
+                Ok(resolved_member) if !resolved_member.required => None,
                 other => Some(other),
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -168,12 +172,12 @@ impl Synthesis<'_, '_> {
             .collect::<Result<Vec<_>, SeedError>>()?;
         tasks.push(Task::Finish(Some(keys.clone()), members.len()));
         tasks.extend(members.into_iter().zip(keys).rev().map(|(member, name)| {
-            let path = if path.is_empty() {
+            let inner_path = if path.is_empty() {
                 name
             } else {
                 format!("{path}.{name}")
             };
-            Task::Member(member, path, depth.saturating_add(1))
+            Task::Member(member, inner_path, depth.saturating_add(1))
         }));
         Ok(())
     }
@@ -290,7 +294,7 @@ fn prelude(target: Target) -> Result<&'static str, SeedError> {
 fn enum_value(value: ValueRef<'_>) -> Result<Value, SeedError> {
     match value {
         ValueRef::Text(text) => Ok(Value::String(text.into())),
-        ValueRef::Int(value) => Ok(Value::Integer(value)),
+        ValueRef::Int(int_value) => Ok(Value::Integer(int_value)),
         _ => Err(SeedError::Invalid("draft enum value is not scalar")),
     }
 }
@@ -347,7 +351,7 @@ fn integer(target: ValueConstraints<'_>, member: ValueConstraints<'_>) -> Result
     }
     let value = minimum.unwrap_or(1);
     Ok(Value::Integer(
-        maximum.map_or(value, |maximum| value.min(maximum)),
+        maximum.map_or(value, |item_maximum| value.min(item_maximum)),
     ))
 }
 
@@ -368,7 +372,7 @@ pub(super) fn string(
         .chain(member.max_length)
         .min()
         .map_or(MAX_STRING, |v| v.min(MAX_STRING));
-    let (minimum, maximum, allowed) = [target.pattern, member.pattern]
+    let (inner_minimum, inner_maximum, allowed) = [target.pattern, member.pattern]
         .into_iter()
         .flatten()
         .try_fold(
@@ -377,13 +381,13 @@ pub(super) fn string(
                 maximum,
                 (b' '..=b'~').map(char::from).collect::<Vec<_>>(),
             ),
-            |(minimum, maximum, allowed), pattern| {
+            |(item_minimum, item_maximum, allowed), pattern| {
                 let (characters, low, high) = character_class(pattern)?.ok_or(
                     SeedError::Invalid("draft pattern is not a simple character class"),
                 )?;
                 Ok::<_, SeedError>((
-                    minimum.max(low),
-                    maximum.min(high),
+                    item_minimum.max(low),
+                    item_maximum.min(high),
                     allowed
                         .into_iter()
                         .filter(|c| characters.contains(c))
@@ -391,12 +395,12 @@ pub(super) fn string(
                 ))
             },
         )?;
-    if minimum > maximum || allowed.is_empty() {
+    if inner_minimum > inner_maximum || allowed.is_empty() {
         return Err(SeedError::Invalid(
             "draft string constraints cannot be satisfied",
         ));
     }
-    string_template(step, minimum, maximum, &allowed)
+    string_template(step, inner_minimum, inner_maximum, &allowed)
 }
 
 fn string_template(
@@ -428,14 +432,17 @@ fn string_template(
     if allowed.contains(&'1') {
         return Ok(format!("{text}1"));
     }
-    let text = format!("{text}{filler}");
-    Ok(text)
+    let inner_text = format!("{text}{filler}");
+    Ok(inner_text)
 }
 
 fn character_class(pattern: &str) -> Result<Option<(Vec<char>, usize, usize)>, SeedError> {
-    let pattern = pattern.strip_prefix('^').map_or(pattern, |v| v);
-    let pattern = pattern.strip_suffix('$').map_or(pattern, |v| v);
-    let Some((class, count)) = pattern.strip_prefix('[').and_then(|p| p.split_once(']')) else {
+    let inner_pattern = pattern.strip_prefix('^').map_or(pattern, |v| v);
+    let inner_pattern_2 = inner_pattern.strip_suffix('$').map_or(inner_pattern, |v| v);
+    let Some((class, count)) = inner_pattern_2
+        .strip_prefix('[')
+        .and_then(|p| p.split_once(']'))
+    else {
         return Ok(None);
     };
     let (low, high) = match count {
@@ -443,21 +450,21 @@ fn character_class(pattern: &str) -> Result<Option<(Vec<char>, usize, usize)>, S
         "*" => (0, MAX_STRING),
         "+" => (1, MAX_STRING),
         "?" => (0, 1),
-        count
-            if count.starts_with('{')
-                && count.ends_with('}')
-                && count
+        inner_count
+            if inner_count.starts_with('{')
+                && inner_count.ends_with('}')
+                && inner_count
                     .chars()
                     .all(|c| c.is_ascii_digit() || matches!(c, '{' | '}' | ',')) =>
         {
-            class_count(count)?
+            class_count(inner_count)?
         }
         _ => return Ok(None),
     };
-    let (class, negated) = class
+    let (inner_class, negated) = class
         .strip_prefix('^')
         .map_or((class, false), |v| (v, true));
-    let atoms = match class_atoms(class) {
+    let atoms = match class_atoms(inner_class) {
         Ok(atoms) => atoms,
         Err(SeedError::Invalid(
             "draft pattern character class is unsupported" | "draft pattern escape is unsupported",
@@ -542,7 +549,7 @@ fn class_atoms(class: &str) -> Result<Vec<Atom>, SeedError> {
 }
 
 fn class_count(count: &str) -> Result<(usize, usize), SeedError> {
-    let count = count
+    let inner_count = count
         .strip_prefix('{')
         .and_then(|c| c.strip_suffix('}'))
         .ok_or(SeedError::Invalid(
@@ -552,9 +559,9 @@ fn class_count(count: &str) -> Result<(usize, usize), SeedError> {
         text.parse::<usize>()
             .map_err(|_| SeedError::Invalid("draft pattern count is invalid"))
     };
-    match count.split_once(',') {
+    match inner_count.split_once(',') {
         Some((low, "")) => Ok((parse(low)?, MAX_STRING)),
         Some((low, high)) => Ok((parse(low)?, parse(high)?)),
-        None => Ok((parse(count)?, parse(count)?)),
+        None => Ok((parse(inner_count)?, parse(inner_count)?)),
     }
 }

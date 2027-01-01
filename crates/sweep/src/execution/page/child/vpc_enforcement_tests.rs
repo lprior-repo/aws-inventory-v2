@@ -153,20 +153,25 @@ async fn assert_malformed_vpc_recovery(
     scenario.store.release_lease(lease).await?;
 
     let retry = scenario.claim().await?;
-    let (request, _) = scenario.request(parent, &retry).await?;
+    let (resolved_request, _) = scenario.request(parent, &retry).await?;
     scenario
-        .apply(parent, retry, &request, json!({"Vpcs":[{"VpcId":"vpc-a"}]}))
+        .apply(
+            parent,
+            retry,
+            &resolved_request,
+            json!({"Vpcs":[{"VpcId":"vpc-a"}]}),
+        )
         .await?;
     let child_lease = scenario.claim().await?;
     assert_eq!(child_lease.scope().operation().as_str(), CHILD);
-    let (request, wire) = scenario.request(child, &child_lease).await?;
+    let (resolved_request, wire) = scenario.request(child, &child_lease).await?;
     assert_eq!(wire_text(&wire, "Action")?.as_deref(), Some(CHILD));
     assert_eq!(wire_text(&wire, "VpcId")?.as_deref(), Some("vpc-a"));
     scenario
         .apply(
             child,
             child_lease,
-            &request,
+            &resolved_request,
             json!({"NonCompliantResources":[]}),
         )
         .await?;
@@ -268,8 +273,8 @@ fn field_name(
     catalog: &RuntimeCatalog<'_>,
     field: Option<inventory_core::record::FieldId>,
 ) -> TestResult<String> {
-    let field = field.ok_or("modeled field path is empty")?;
-    Ok(catalog.catalog().field_name(field)?.to_owned())
+    let resolved_field = field.ok_or("modeled field path is empty")?;
+    Ok(catalog.catalog().field_name(resolved_field)?.to_owned())
 }
 
 fn child_vpc_source_field(
@@ -599,15 +604,15 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
     }
 
     async fn seed(&self, plan: &CallablePlan<'_>, region: &str) -> TestResult {
-        let region = Region::Regional(RegionId::parse(region)?);
+        let parsed_region = Region::Regional(RegionId::parse(region)?);
         let scope = ScopeKey::new(
             self.account.clone(),
-            region.clone(),
+            parsed_region.clone(),
             ServiceId::parse("ec2")?,
             OperationId::parse(ROOT)?,
             None,
         )?;
-        let bindings = input::root_bindings(plan, Some(&self.account), Some(&region))?;
+        let bindings = input::root_bindings(plan, Some(&self.account), Some(&parsed_region))?;
         self.store
             .seed_works(&[WorkSpec::new(
                 self.sweep.clone(),

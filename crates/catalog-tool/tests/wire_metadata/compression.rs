@@ -32,8 +32,8 @@ fn modeled_compression_is_canonical_and_absent_trait_stays_absent() -> TestResul
     let mixed = model(TRAIT, json!({"encodings": ["GzIp"]}))?;
     let absent = model("other#requestCompression", json!({"encodings": ["gzip"]}))?;
     let (_source, lower_bytes) = compile_model(&lower, "")?;
-    let (_source, mixed_bytes) = compile_model(&mixed, "")?;
-    let (_source, absent_bytes) = compile_model(&absent, "")?;
+    let (_resolved_source, mixed_bytes) = compile_model(&mixed, "")?;
+    let (_resolved_source, absent_bytes) = compile_model(&absent, "")?;
     assert_eq!(algorithm(&lower_bytes)?, Some(CompressionAlgorithm::Gzip));
     assert_eq!(lower_bytes, mixed_bytes);
     assert_eq!(algorithm(&absent_bytes)?, None);

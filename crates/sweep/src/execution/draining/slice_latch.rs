@@ -28,10 +28,10 @@ mod tests {
         let (sampled, sample_ready) = mpsc::sync_channel(1);
         let (resume, resume_ready) = mpsc::sync_channel(1);
         thread::scope(|threads| {
-            let exhausted = &exhausted;
+            let exhausted_ref = &exhausted;
             let early = threads.spawn(move || {
                 may_claim(
-                    exhausted,
+                    exhausted_ref,
                     || false,
                     || {
                         let expired = false;
@@ -42,13 +42,13 @@ mod tests {
                 )
             });
             assert!(sample_ready.recv_timeout(timeout).is_ok());
-            assert!(!may_claim(exhausted, || false, || true));
-            assert!(exhausted.load(Relaxed));
+            assert!(!may_claim(exhausted_ref, || false, || true));
+            assert!(exhausted_ref.load(Relaxed));
             assert!(resume.send(()).is_ok());
 
             assert!(matches!(early.join(), Ok(true)));
-            assert!(exhausted.load(Relaxed));
-            assert!(!may_claim(exhausted, || false, || false));
+            assert!(exhausted_ref.load(Relaxed));
+            assert!(!may_claim(exhausted_ref, || false, || false));
         });
     }
 

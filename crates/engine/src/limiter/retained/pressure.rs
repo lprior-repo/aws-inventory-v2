@@ -7,7 +7,9 @@ impl Budget {
             .lock()
             .map_err(|_| ApiError::Permanent("retained quota accounts poisoned".into()))?;
         if accounts.states.len() == MAX_RETAINED_ACCOUNTS {
-            accounts.states.retain(|state| state.strong_count() != 0);
+            accounts
+                .states
+                .retain(|item_state| item_state.strong_count() != 0);
             accounts.next = 0;
         }
         if accounts.states.len() == MAX_RETAINED_ACCOUNTS {
@@ -34,8 +36,8 @@ impl Budget {
         for _ in 0..count {
             let state = accounts.states.get(accounts.next).and_then(Weak::upgrade);
             accounts.next = next_account(accounts.next, count);
-            if let Some(state) = state {
-                state.expire_quiescent(now);
+            if let Some(present_state) = state {
+                present_state.expire_quiescent(now);
             }
             if let Ok(permit) = Arc::clone(&self.slots).try_acquire_owned() {
                 return Ok(permit);

@@ -41,8 +41,8 @@ pub(super) async fn jobs(
             Err(Error::Draining) => return Ok(summary),
             Err(error) => return Err(error),
         };
-        let claim = match claim {
-            ClaimProgress::Claimed(claim) => claim,
+        let inner_claim = match claim {
+            ClaimProgress::Claimed(claimed_claim) => claimed_claim,
             ClaimProgress::Retired => continue,
             ClaimProgress::Idle => {
                 tokio::select! {
@@ -55,7 +55,7 @@ pub(super) async fn jobs(
                 continue;
             }
         };
-        let state = execute(plan, shard, runner, store, lease, &claim, abort).await?;
+        let state = execute(plan, shard, runner, store, lease, &inner_claim, abort).await?;
         summary.jobs_finished = increment(summary.jobs_finished)?;
         let counter = match state {
             JobState::Complete => &mut summary.jobs_complete,
@@ -123,7 +123,7 @@ async fn execute(
                 store.options().spec().report_bytes,
             );
             match report {
-                Ok(report) => (state, None, Some(report)),
+                Ok(resolved_report) => (state, None, Some(resolved_report)),
                 Err(error) => {
                     tracing::warn!(code = error.code(), "fleet report encoding failed");
                     (JobState::Failed, Some("report_encoding"), None)

@@ -76,9 +76,9 @@ async fn exercise(case: Case, parents: [Parent; 2]) -> TestResult {
     let (request, _) = scenario.request(root, &lease).await?;
     scenario.apply(&catalog, root, lease, &request,
         json!({(case.root_items):parents.iter().map(|parent| parent.row.clone()).collect::<Vec<_>>()}), 2).await?;
-    let scenario =
+    let inner_scenario =
         consume_children(scenario, &catalog, child, &compiled.fields, &case, &parents).await?;
-    let reader = scenario.reader().await?;
+    let reader = inner_scenario.reader().await?;
     assert_persisted(&reader, &compiled.fields, &case, &parents).await?;
     reader.close().await;
     Ok(())
@@ -138,15 +138,15 @@ async fn consume_children<'a, 'catalog>(
             _ => return Err("unexpected continuation count".into()),
         };
         let actual_token = record::path_value(request.root(), &[token])?
-            .map(|value| value.to_value())
+            .map(|item_value| item_value.to_value())
             .transpose()?;
         assert_eq!(
             actual_token,
-            expected_token.map(|value| Value::Text(value.to_owned()))
+            expected_token.map(|text_value| Value::Text(text_value.to_owned()))
         );
-        if let Some(token) = expected_token {
+        if let Some(present_token) = expected_token {
             assert!(
-                wire.contains(token),
+                wire.contains(present_token),
                 "real wire omitted exact opaque token: {wire}"
             );
         }

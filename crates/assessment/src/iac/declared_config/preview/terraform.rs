@@ -96,13 +96,13 @@ impl<'a> Sensitivity<'a> {
             self.marked = true;
             return Ok(());
         };
-        let PathStep::Attribute(first) = parse_step(indices, first)? else {
+        let PathStep::Attribute(parsed_first) = parse_step(indices, first)? else {
             return Err(DeclaredConfigPreviewError::MalformedSource);
         };
         let mut value = properties
-            .get(first)
+            .get(parsed_first)
             .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
-        let mut selected = self.attributes.entry(first).or_default();
+        let mut selected = self.attributes.entry(parsed_first).or_default();
         for step in rest {
             if selected.marked {
                 return Err(DeclaredConfigPreviewError::MalformedSource);
@@ -223,8 +223,8 @@ fn validate_sensitivity<'a>(
     metadata: Option<&'a Value>,
 ) -> Result<Sensitivity<'a>, DeclaredConfigPreviewError> {
     let mut sensitivity = Sensitivity::default();
-    if let Some(metadata) = metadata {
-        let paths = metadata
+    if let Some(present_metadata) = metadata {
+        let paths = present_metadata
             .as_array()
             .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
         for path in paths {
@@ -241,12 +241,12 @@ fn parse_step<'a>(
     match value {
         Value::Object(step) if step.len() == 2 => {
             let kind = step.get("type").and_then(Value::as_str);
-            let value = step.get("value");
-            match (kind, value) {
+            let next_value = step.get("value");
+            match (kind, next_value) {
                 (Some("get_attr"), Some(Value::String(attribute))) if !attribute.is_empty() => {
                     Ok(PathStep::Attribute(attribute.as_str()))
                 }
-                (Some("index"), Some(value)) => parse_index(indices, value),
+                (Some("index"), Some(present_value)) => parse_index(indices, present_value),
                 _ => Err(DeclaredConfigPreviewError::MalformedSource),
             }
         }
@@ -331,7 +331,7 @@ fn parse_cty_index(token: &str) -> Option<usize> {
     if digit_count == 0 {
         return None;
     }
-    let Some(first_nonzero) = first_nonzero else {
+    let Some(present_first_nonzero) = first_nonzero else {
         return Some(0);
     };
     let magnitude = if binary {
@@ -344,7 +344,13 @@ fn parse_cty_index(token: &str) -> Option<usize> {
         )?
     } else {
         let shift = exponent.checked_sub(i64::try_from(fractional_digits).ok()?)?;
-        parse_decimal_index(mantissa, digit_count, first_nonzero, trailing_zeros, shift)?
+        parse_decimal_index(
+            mantissa,
+            digit_count,
+            present_first_nonzero,
+            trailing_zeros,
+            shift,
+        )?
     };
     if token.starts_with('-') && magnitude != 0 {
         None
@@ -360,7 +366,7 @@ fn parse_decimal_index(
     trailing_zeros: usize,
     shift: i64,
 ) -> Option<usize> {
-    let (retained_digits, shift) = if shift < 0 {
+    let (retained_digits, inner_shift) = if shift < 0 {
         let removed = usize::try_from(shift.unsigned_abs())
             .ok()?
             .min(trailing_zeros);
@@ -371,7 +377,7 @@ fn parse_decimal_index(
     } else {
         (digit_count, shift)
     };
-    if shift < 0 {
+    if inner_shift < 0 {
         return None;
     }
     let mut value = 0_usize;
@@ -387,12 +393,12 @@ fn parse_decimal_index(
         }
         position = position.checked_add(1)?;
     }
-    if shift > 0 {
-        let shift = usize::try_from(shift).ok()?;
-        if shift >= usize::try_from(usize::BITS).ok()? {
+    if inner_shift > 0 {
+        let converted_shift = usize::try_from(inner_shift).ok()?;
+        if converted_shift >= usize::try_from(usize::BITS).ok()? {
             return None;
         }
-        for _ in 0..shift {
+        for _ in 0..converted_shift {
             value = value.checked_mul(10)?;
         }
     }
@@ -455,31 +461,34 @@ fn exact_binary_index(
     use num_integer::Integer;
 
     let denominator = BigUint::from(5_u8).pow(fractional_power);
-    let (mut significand, remainder) = significand.div_rem(&denominator);
+    let (mut inner_significand, remainder) = significand.div_rem(&denominator);
     if !remainder.eq(&BigUint::from(0_u8)) {
         return None;
     }
     if shift >= 0 {
-        let shift = u32::try_from(shift).ok()?;
-        if shift >= usize::BITS
-            || significand.bits().checked_add(u64::from(shift))? > u64::from(usize::BITS)
+        let converted_shift = u32::try_from(shift).ok()?;
+        if converted_shift >= usize::BITS
+            || inner_significand
+                .bits()
+                .checked_add(u64::from(converted_shift))?
+                > u64::from(usize::BITS)
         {
             return None;
         }
-        significand.shl_assign(shift);
+        inner_significand.shl_assign(converted_shift);
     } else {
-        let shift = u32::try_from(shift.unsigned_abs()).ok()?;
-        if u64::from(shift) > significand.bits() {
+        let converted_shift = u32::try_from(shift.unsigned_abs()).ok()?;
+        if u64::from(converted_shift) > inner_significand.bits() {
             return None;
         }
-        let divisor = BigUint::from(1_u8).shl(shift);
-        let (quotient, remainder) = significand.div_rem(&divisor);
-        if !remainder.eq(&BigUint::from(0_u8)) {
+        let divisor = BigUint::from(1_u8).shl(converted_shift);
+        let (quotient, next_remainder) = inner_significand.div_rem(&divisor);
+        if !next_remainder.eq(&BigUint::from(0_u8)) {
             return None;
         }
-        significand = quotient;
+        inner_significand = quotient;
     }
-    usize::try_from(&significand).ok()
+    usize::try_from(&inner_significand).ok()
 }
 
 fn charge_state_nodes(
@@ -492,19 +501,22 @@ fn charge_state_nodes(
     if depth >= MAX_PREVIEW_DEPTH {
         return Ok(());
     }
-    let depth = depth.saturating_add(1);
+    let inner_depth = depth.saturating_add(1);
     if sensitivity.is_some_and(|selected| selected.marked) {
-        return charge_state_nodes(value, depth, budget, None);
+        return charge_state_nodes(value, inner_depth, budget, None);
     }
     match value {
-        Value::Object(values) => values.iter().try_for_each(|(key, value)| {
+        Value::Object(values) => values.iter().try_for_each(|(key, matched_value)| {
             let child = sensitivity.and_then(|selected| selected.attributes.get(key.as_str()));
-            charge_state_nodes(value, depth, budget, child)
+            charge_state_nodes(matched_value, inner_depth, budget, child)
         }),
-        Value::Array(values) => values.iter().enumerate().try_for_each(|(index, value)| {
-            let child = sensitivity.and_then(|selected| selected.indices.get(&index));
-            charge_state_nodes(value, depth, budget, child)
-        }),
+        Value::Array(values) => values
+            .iter()
+            .enumerate()
+            .try_for_each(|(index, matched_value)| {
+                let child = sensitivity.and_then(|selected| selected.indices.get(&index));
+                charge_state_nodes(matched_value, inner_depth, budget, child)
+            }),
         _ => Ok(()),
     }
 }

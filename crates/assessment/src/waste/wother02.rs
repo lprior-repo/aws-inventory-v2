@@ -1026,13 +1026,13 @@ pub fn classify_scoped_optional(
     if let Some(reason) = scope_failure(check, scope) {
         return Classification::NotAssessed(reason);
     }
-    let rate = match rate {
-        Some(rate) => rate,
+    let inner_rate = match rate {
+        Some(present_rate) => present_rate,
         None => {
             return Classification::NoEconomicClaim(NoEconomicClaimReason::MissingPriceQuote);
         }
     };
-    if let Some(failure) = rate_failure(check, scope, rate, threshold) {
+    if let Some(failure) = rate_failure(check, scope, inner_rate, threshold) {
         return failure;
     }
     let threshold_is_valid = match policy_specification(check).threshold_rule {
@@ -1045,7 +1045,7 @@ pub fn classify_scoped_optional(
         Some(unused) => unused,
         None => return Classification::NotAssessed(NotAssessedReason::MissingMeasurement),
     };
-    match unused_cost(unused, rate.amount_micros) {
+    match unused_cost(unused, inner_rate.amount_micros) {
         Ok(cost) => threshold_classification(cost, threshold.amount_micros),
         Err(reason) => Classification::NotAssessed(reason),
     }
@@ -1186,7 +1186,7 @@ mod fixture {
             CheckId::IdleOpenSearchDomain => rates.per_node_month,
             CheckId::UnusedEfsThroughput => rates.per_mbps_month,
         };
-        amount_micros.map(|amount_micros| ScopedRate {
+        amount_micros.map(|item_amount_micros| ScopedRate {
             dependency: Some(DependencyScope {
                 account_id: 123456789012,
                 region: Region::UsEast1,
@@ -1197,7 +1197,7 @@ mod fixture {
                 CheckId::IdleOpenSearchDomain => RateUnit::NodeMonth,
                 CheckId::UnusedEfsThroughput => RateUnit::MbpsMonth,
             },
-            amount_micros,
+            amount_micros: item_amount_micros,
         })
     }
 
@@ -1558,7 +1558,7 @@ mod tests {
             ),
             Classification::NoEconomicClaim(NoEconomicClaimReason::MissingPriceQuote)
         );
-        let r = KindRates {
+        let next_r = KindRates {
             per_node_month: Some(58_400_000),
             per_mbps_month: None,
         };
@@ -1566,7 +1566,7 @@ mod tests {
             classify(
                 CheckId::UnusedEfsThroughput,
                 efs(Some(40), Some(64)),
-                r,
+                next_r,
                 THRESHOLD
             ),
             Classification::NoEconomicClaim(NoEconomicClaimReason::MissingPriceQuote)
@@ -1732,18 +1732,18 @@ mod tests {
             }
         );
         assert_eq!(a.guidance, Guidance::BlockedByProtection);
-        let ev = ResourceEvidence {
+        let next_ev = ResourceEvidence {
             control: ControlScope::Protected,
             ..efs(Some(40), Some(64))
         };
-        let a = assess(CheckId::UnusedEfsThroughput, ev, rates(), THRESHOLD);
+        let next_a = assess(CheckId::UnusedEfsThroughput, next_ev, rates(), THRESHOLD);
         assert_eq!(
-            a.classification,
+            next_a.classification,
             Classification::Priced {
                 monthly_savings: 120_000_000
             }
         );
-        assert_eq!(a.guidance, Guidance::BlockedByProtection);
+        assert_eq!(next_a.guidance, Guidance::BlockedByProtection);
     }
 
     #[test]
@@ -1758,14 +1758,14 @@ mod tests {
             c,
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
-        let c = classify(
+        let next_c = classify(
             CheckId::UnusedEfsThroughput,
             efs(Some(-5), Some(64)),
             rates(),
             THRESHOLD,
         );
         assert_eq!(
-            c,
+            next_c,
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
     }
@@ -1782,14 +1782,14 @@ mod tests {
             c,
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
-        let c = classify(
+        let next_c = classify(
             CheckId::UnusedEfsThroughput,
             efs(Some(80), Some(64)),
             rates(),
             THRESHOLD,
         );
         assert_eq!(
-            c,
+            next_c,
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
     }
@@ -1809,7 +1809,7 @@ mod tests {
             ),
             Classification::NotAssessed(NotAssessedReason::InvalidPrice)
         );
-        let r = KindRates {
+        let next_r = KindRates {
             per_node_month: Some(58_400_000),
             per_mbps_month: Some(-3_000_001),
         };
@@ -1817,7 +1817,7 @@ mod tests {
             classify(
                 CheckId::UnusedEfsThroughput,
                 efs(Some(40), Some(64)),
-                r,
+                next_r,
                 THRESHOLD
             ),
             Classification::NotAssessed(NotAssessedReason::InvalidPrice)

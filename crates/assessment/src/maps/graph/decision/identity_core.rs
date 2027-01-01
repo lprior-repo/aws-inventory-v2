@@ -205,22 +205,22 @@ pub(crate) fn compare_identity(
         proof! { identity_order_at(left, right, 0, order); }
         return order;
     }
-    let order = compare_bytes(left.1, right.1);
-    if !matches!(order, IdentityOrder::Equal) {
+    let next_order = compare_bytes(left.1, right.1);
+    if !matches!(next_order, IdentityOrder::Equal) {
         #[cfg(inventory_verus)]
         proof! { identity_order_at(left, right, 1, order); }
-        return order;
+        return next_order;
     }
-    let order = compare_bytes(left.2, right.2);
-    if !matches!(order, IdentityOrder::Equal) {
+    let next_order = compare_bytes(left.2, right.2);
+    if !matches!(next_order, IdentityOrder::Equal) {
         #[cfg(inventory_verus)]
         proof! { identity_order_at(left, right, 2, order); }
-        return order;
+        return next_order;
     }
-    let order = compare_bytes(left.3, right.3);
+    let next_order = compare_bytes(left.3, right.3);
     #[cfg(inventory_verus)]
     proof! { identity_order_at(left, right, 3, order); }
-    order
+    next_order
 }
 
 #[cfg_attr(inventory_verus, verus_spec(order => ensures

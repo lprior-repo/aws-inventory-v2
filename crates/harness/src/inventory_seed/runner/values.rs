@@ -15,7 +15,9 @@ pub(super) fn materialize(
     (0..514)
         .find_map(|_| {
             let result = match tasks.pop() {
-                Some(Task::Visit(value)) => visit(state, value, &mut tasks, &mut values),
+                Some(Task::Visit(visit_value)) => {
+                    visit(state, visit_value, &mut tasks, &mut values)
+                }
                 Some(Task::Finish(keys, count)) => finish(keys, count, &mut values),
                 None => {
                     return Some(
@@ -46,9 +48,14 @@ fn visit<'a>(
                 Some(fields.iter().map(|(key, _)| key.clone()).collect()),
                 fields.len(),
             ));
-            tasks.extend(fields.iter().rev().map(|(_, value)| Task::Visit(value)));
+            tasks.extend(
+                fields
+                    .iter()
+                    .rev()
+                    .map(|(_, visit_value)| Task::Visit(visit_value)),
+            );
         }
-        value => values.push(scalar(state, value)?),
+        matched_value => values.push(scalar(state, matched_value)?),
     }
     Ok(())
 }
@@ -60,7 +67,7 @@ fn finish(keys: Option<Vec<Key>>, count: usize, values: &mut Vec<Value>) -> Resu
         .ok_or(SeedError::Invalid("seed request container is incomplete"))?;
     let children = values.split_off(start);
     values.push(match keys {
-        Some(keys) => Value::Map(keys.into_iter().zip(children).collect()),
+        Some(present_keys) => Value::Map(present_keys.into_iter().zip(children).collect()),
         None => Value::List(children),
     });
     Ok(())
@@ -69,9 +76,9 @@ fn finish(keys: Option<Vec<Key>>, count: usize, values: &mut Vec<Value>) -> Resu
 fn scalar(state: &SeedState, value: &PreparedInputValue) -> Result<Value, SeedError> {
     Ok(match value {
         PreparedInputValue::Text(text) => Value::Text(text.clone()),
-        PreparedInputValue::Boolean(value) => Value::Bool(*value),
-        PreparedInputValue::Integer(value) => Value::Int(*value),
-        PreparedInputValue::Literal(value) => value.clone(),
+        PreparedInputValue::Boolean(boolean_value) => Value::Bool(*boolean_value),
+        PreparedInputValue::Integer(integer_value) => Value::Int(*integer_value),
+        PreparedInputValue::Literal(literal_value) => literal_value.clone(),
         PreparedInputValue::Template(template) => materialize::template(state, template)?,
         PreparedInputValue::PreviousOutput { step, path } => {
             materialize::output_value(state, *step, path)?

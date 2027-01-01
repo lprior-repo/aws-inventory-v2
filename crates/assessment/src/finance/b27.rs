@@ -470,8 +470,8 @@ pub fn read_cur2_from_local_manifest_with<T, E>(
     if !safe_relative_path(manifest_path.to_str().ok_or(ReadPlanError::InvalidPath)?) {
         return Err(ReadPlanError::InvalidPath);
     }
-    let root = fs::canonicalize(root).map_err(|_| ReadPlanError::Io)?;
-    let full_path = root.join(manifest_path);
+    let resolved_root = fs::canonicalize(root).map_err(|_| ReadPlanError::Io)?;
+    let full_path = resolved_root.join(manifest_path);
     let metadata = fs::symlink_metadata(&full_path).map_err(|error| {
         if error.kind() == io::ErrorKind::NotFound {
             ReadPlanError::MissingShard
@@ -488,12 +488,12 @@ pub fn read_cur2_from_local_manifest_with<T, E>(
         return Err(ReadPlanError::ManifestTooLarge);
     }
     let canonical = fs::canonicalize(&full_path).map_err(|_| ReadPlanError::Io)?;
-    if !canonical.starts_with(&root) {
+    if !canonical.starts_with(&resolved_root) {
         return Err(ReadPlanError::InvalidPath);
     }
     let bytes = read_bounded_file(&canonical, &metadata, MAX_CUR2_MANIFEST_BYTES)?;
     let manifest = CurManifest::parse(&bytes)?;
-    read_cur2_manifest_with(&root, &manifest, period, bounds, consume)
+    read_cur2_manifest_with(&resolved_root, &manifest, period, bounds, consume)
 }
 
 fn read_bounded_file(
@@ -537,7 +537,7 @@ pub fn read_cur2_manifest_with<T, E>(
     ) -> Result<T, E>,
 ) -> Result<(Cur2ReadResult, Option<Result<T, E>>), ReadPlanError> {
     let plan = plan_cur2_read(manifest, period, bounds)?;
-    let root = fs::canonicalize(root).map_err(|_| ReadPlanError::Io)?;
+    let resolved_root = fs::canonicalize(root).map_err(|_| ReadPlanError::Io)?;
     let mut rows = Vec::<OwnedCur2Row>::new();
     let mut loaded = crate::try_vec_exact(plan.shards.len(), ReadPlanError::AllocationFailure)?;
     let mut verified_checksums =
@@ -546,7 +546,7 @@ pub fn read_cur2_manifest_with<T, E>(
     let mut observed_bytes = 0_u64;
     let mut observed_row_groups = 0_usize;
     for shard in &plan.shards {
-        let canonical = match resolve_shard_path(&root, &shard.path) {
+        let canonical = match resolve_shard_path(&resolved_root, &shard.path) {
             Ok(path) => path,
             Err(ReadPlanError::MissingShard) => return Ok((incomplete(loaded), None)),
             Err(error) => return Err(error),
@@ -734,13 +734,13 @@ fn read_shard(
         .get_row_iter(None)
         .map_err(|_| ReadPlanError::Parquet)?;
     for record in iterator {
-        let record = record.map_err(|_| ReadPlanError::Parquet)?;
+        let resolved_record = record.map_err(|_| ReadPlanError::Parquet)?;
         let row_number = rows
             .len()
             .checked_sub(start)
             .and_then(|n| n.checked_add(1))
             .ok_or(ReadPlanError::Arithmetic)?;
-        rows.push(owned_row(row_number, &record, &plan.period)?);
+        rows.push(owned_row(row_number, &resolved_record, &plan.period)?);
     }
     let row_count = rows
         .len()
@@ -1070,7 +1070,7 @@ fn money_units(money: Money) -> Result<i128, ReadPlanError> {
 
 fn map_ledger_error(error: BillError<'_>) -> ReadPlanError {
     match error {
-        BillError::Cur2Adapter(error) => ReadPlanError::Cur2Adapter(error),
+        BillError::Cur2Adapter(cur2adapter_error) => ReadPlanError::Cur2Adapter(cur2adapter_error),
         BillError::Amount(crate::prices::p01::PriceError::Overflow) => ReadPlanError::Arithmetic,
         _ => ReadPlanError::LedgerValidation,
     }

@@ -32,9 +32,11 @@ fn server_budget_never_rounds_up_or_disables_the_timeout() -> TestResult {
     ] {
         let deadline = now.checked_add(remaining).ok_or("deadline overflow")?;
         match (server_timeout_ms(deadline, now), expected) {
-            (Ok(actual), Some(expected)) => assert_eq!(actual, expected),
+            (Ok(actual), Some(present_expected)) => assert_eq!(actual, present_expected),
             (Err(GraphError::Timeout), None) => {}
-            (actual, expected) => return Err(format!("{actual:?} != {expected:?}").into()),
+            (actual, matched_expected) => {
+                return Err(format!("{actual:?} != {matched_expected:?}").into());
+            }
         }
     }
     Ok(())
@@ -175,11 +177,11 @@ async fn failed_second_index_does_not_expose_a_claimed_session() -> TestResult {
 #[tokio::test]
 async fn cancelling_an_inflight_write_discards_its_connection() -> TestResult {
     let (started, waiting) = tokio::sync::oneshot::channel();
-    let mut started = Some(started);
+    let mut present_started = Some(started);
     let (release, released) = mpsc::channel();
     let peer = peer::Peer::start(move |query| {
         if query == "RETURN 1" {
-            started
+            present_started
                 .take()
                 .ok_or("duplicate write")?
                 .send(())

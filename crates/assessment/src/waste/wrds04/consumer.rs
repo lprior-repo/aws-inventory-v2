@@ -350,7 +350,7 @@ impl From<EncodeError> for SavingsProjectionError {
         match error {
             EncodeError::Amount => Self::AmountNotRepresentable,
             EncodeError::TooLarge => Self::OutputTooLarge,
-            EncodeError::Projection(error) => Self::Projection(error),
+            EncodeError::Projection(projection_error) => Self::Projection(projection_error),
         }
     }
 }
@@ -553,7 +553,7 @@ fn priced_amount(
         exact_amount_scaled: 0,
         unit_price,
     };
-    let Some(rate) = SavingsRate::from_rds_binding(binding, excess_units) else {
+    let Some(present_rate) = SavingsRate::from_rds_binding(binding, excess_units) else {
         return Err(SavingsProjectionError::NotPriced(
             Classification::NotAssessed(NotAssessedReason::UnboundWorkloadEvidence),
         ));
@@ -562,7 +562,7 @@ fn priced_amount(
     let classification = super::decision::classify_with_observation(
         check,
         deployed.evidence,
-        rate,
+        present_rate,
         super::decision::ObservationBinding {
             expected_reference: *provenance.evidence_reference().as_bytes(),
             evidence_reference: deployed.evidence.observation_evidence_reference,
@@ -575,16 +575,16 @@ fn priced_amount(
         },
     );
     let Classification::Priced {
-        excess_units,
+        excess_units: next_excess_units,
         monthly_savings,
     } = classification
     else {
         return Err(SavingsProjectionError::NotPriced(classification));
     };
-    if !rate.is_bound_to(
+    if !present_rate.is_bound_to(
         check,
         finding,
-        Some(excess_units),
+        Some(next_excess_units),
         Some(sku_digest),
         Some(dimension_digest),
     ) || monthly_savings <= 0

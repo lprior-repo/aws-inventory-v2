@@ -157,8 +157,8 @@ pub fn try_assess_deployed(
         |db| ((db.subject, false), Seen::First(db)),
         |state| matches!(state, Seen::Conflicted),
         |existing, state, _, next| {
-            if let (Seen::First(first), Seen::First(next)) = (*state, next)
-                && first != next
+            if let (Seen::First(first), Seen::First(first_next)) = (*state, next)
+                && first != first_next
             {
                 existing.1 = true;
                 *state = Seen::Conflicted;

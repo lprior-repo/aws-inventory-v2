@@ -38,10 +38,10 @@ fn every_compiled_producer_keeps_the_legacy_consumer_set_and_order() -> TestResu
             .map(|branch| Some(branch.discriminator.as_str()))
             .chain(std::iter::once(None))
         {
-            let names = |plan: &CallablePlan<'_>| {
+            let names = |next_plan: &CallablePlan<'_>| {
                 (
-                    plan.service_name().to_owned(),
-                    plan.operation_name().to_owned(),
+                    next_plan.service_name().to_owned(),
+                    next_plan.operation_name().to_owned(),
                 )
             };
             let actual = prepared
@@ -59,15 +59,15 @@ fn every_compiled_producer_keeps_the_legacy_consumer_set_and_order() -> TestResu
                 plan.service_name(),
                 plan.operation_name()
             );
-            let actual = prepared
+            let next_actual = prepared
                 .binding_candidates_for_branch(plan.service_name(), plan.operation_name(), branch)
                 .map(names)
                 .collect::<Vec<_>>();
-            let expected = legacy
+            let next_expected = legacy
                 .binding_candidates_for_branch(plan.service_name(), plan.operation_name(), branch)
                 .map(names)
                 .collect::<Vec<_>>();
-            assert_eq!(actual, expected, "binding consumers changed");
+            assert_eq!(next_actual, next_expected, "binding consumers changed");
         }
     }
     assert_eq!(
@@ -133,12 +133,15 @@ fn roots_and_branch_depths_match_existing_plan_semantics() -> TestResult {
 }
 
 fn dependent(source: &BindingSource) -> bool {
-    let source = match source {
-        BindingSource::Transformed { source, .. } => source.as_ref(),
+    let inner_source = match source {
+        BindingSource::Transformed {
+            source: matched_source,
+            ..
+        } => matched_source.as_ref(),
         _ => source,
     };
     !matches!(
-        source,
+        inner_source,
         BindingSource::Account
             | BindingSource::AccountList
             | BindingSource::Region

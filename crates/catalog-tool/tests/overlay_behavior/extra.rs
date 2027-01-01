@@ -1,14 +1,14 @@
 use super::*;
 
 fn evidenced_skip(plan: &mut OperationOverlay, operation: &str) -> Result<(), overlay::NameError> {
-    let operation = overlay::OperationName::new(operation)?;
-    plan.skip = vec![operation.clone()];
+    let resolved_operation = overlay::OperationName::new(operation)?;
+    plan.skip = vec![resolved_operation.clone()];
     plan.skip_evidence.insert(
-        operation.clone(),
+        resolved_operation.clone(),
         overlay::SkipEvidence::new(
             "things",
             "ListThings",
-            operation.as_str(),
+            resolved_operation.as_str(),
             &"a".repeat(64),
             "reference-validation fixture selected item values",
             1,
@@ -45,15 +45,15 @@ fn skip_and_batch_cannot_target_a_deferred_operation() -> Result<(), Box<dyn std
             "{key}: {errors:?}"
         );
     }
-    let mut plan = complete()?;
-    evidenced_skip(&mut plan, "GetThing")?;
-    plan.batch = Some(batch("GetThing")?);
+    let mut resolved_plan = complete()?;
+    evidenced_skip(&mut resolved_plan, "GetThing")?;
+    resolved_plan.batch = Some(batch("GetThing")?);
     let mut child = complete()?;
     child.class = Some(OverlayClass::Expand);
     let checked = checked(
         &root,
         vec![
-            ("ListThings", plan),
+            ("ListThings", resolved_plan),
             ("GetThing", child),
             ("ListOther", deferred()),
         ],

@@ -99,18 +99,18 @@ fn services() -> TestResult<&'static Services<'static>> {
 
 fn root(service: &str, operation: &str, output: bool) -> TestResult<&'static ShapeIr> {
     let ir = services()?.get(service)?;
-    let operation = ir.operation(operation).ok_or("operation absent")?;
+    let resolved_operation = ir.operation(operation).ok_or("operation absent")?;
     let id = if output {
-        operation.output
+        resolved_operation.output
     } else {
-        operation.input
+        resolved_operation.input
     };
     Ok(ir.shape(id)?)
 }
 
 fn key(shape: &ShapeIr, member: &str) -> TestResult<Key> {
-    let (_, member) = shape.member_by_name(member).ok_or("member absent")?;
-    Ok(Key::Field(member.field))
+    let (_, resolved_member) = shape.member_by_name(member).ok_or("member absent")?;
+    Ok(Key::Field(resolved_member.field))
 }
 
 fn limited_list_tables_input() -> TestResult<Value> {
@@ -120,8 +120,8 @@ fn limited_list_tables_input() -> TestResult<Value> {
 }
 
 fn child<'a>(ir: &'a ServiceIr, shape: &ShapeIr, member: &str) -> TestResult<&'a ShapeIr> {
-    let (_, member) = shape.member_by_name(member).ok_or("member absent")?;
-    let target = ir.shape(member.target)?;
+    let (_, resolved_member) = shape.member_by_name(member).ok_or("member absent")?;
+    let target = ir.shape(resolved_member.target)?;
     match &target.kind {
         ShapeKind::List(list) => Ok(ir.shape(list.element.target)?),
         _ => Ok(target),
@@ -176,8 +176,8 @@ async fn exchange(socket: &mut TcpStream, pending: &mut Vec<u8>) -> Option<(Stri
 async fn serve(mut socket: TcpStream, reply: Reply, seen: Arc<Mutex<Exchanges>>) {
     let mut pending = Vec::new();
     while let Some(request) = exchange(&mut socket, &mut pending).await {
-        if let Ok(mut seen) = seen.lock() {
-            seen.push(request);
+        if let Ok(mut resolved_seen) = seen.lock() {
+            resolved_seen.push(request);
         }
         let mut response = format!(
             "HTTP/1.1 {}\r\n{}content-length: {}\r\n\r\n",

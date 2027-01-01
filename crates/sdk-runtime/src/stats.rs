@@ -313,21 +313,30 @@ impl SharedStatistics {
         scope: Option<&TransportMetricScope>,
     ) {
         saturating_add(&self.0.handshake_ns, handshake_ns);
-        if let Some(phases) = phases {
-            saturating_add(&self.0.dns_ns, phases.dns_ns);
-            saturating_add(&self.0.tcp_ns, phases.tcp_ns);
-            saturating_add(&self.0.tls_ns, phases.tls_ns);
-            self.0.dns.record(Duration::from_nanos(phases.dns_ns));
-            self.0.tcp.record(Duration::from_nanos(phases.tcp_ns));
-            self.0.tls.record(Duration::from_nanos(phases.tls_ns));
-            if let Some(scope) = scope {
+        if let Some(present_phases) = phases {
+            saturating_add(&self.0.dns_ns, present_phases.dns_ns);
+            saturating_add(&self.0.tcp_ns, present_phases.tcp_ns);
+            saturating_add(&self.0.tls_ns, present_phases.tls_ns);
+            self.0
+                .dns
+                .record(Duration::from_nanos(present_phases.dns_ns));
+            self.0
+                .tcp
+                .record(Duration::from_nanos(present_phases.tcp_ns));
+            self.0
+                .tls
+                .record(Duration::from_nanos(present_phases.tls_ns));
+            if let Some(present_scope) = scope {
                 let mut endpoint_phases = match self.0.endpoint_phases.lock() {
                     Ok(endpoint_phases) => endpoint_phases,
                     Err(poisoned) => poisoned.into_inner(),
                 };
                 endpoint_phases.record_scoped(
-                    (Arc::clone(&scope.service), Arc::clone(&scope.region)),
-                    &phases,
+                    (
+                        Arc::clone(&present_scope.service),
+                        Arc::clone(&present_scope.region),
+                    ),
+                    &present_phases,
                 );
             }
         }
@@ -358,12 +367,12 @@ impl SharedStatistics {
             return;
         }
         drop(hosts);
-        let mut hosts = match self.0.hosts.write() {
-            Ok(hosts) => hosts,
+        let mut next_hosts = match self.0.hosts.write() {
+            Ok(resolved_hosts) => resolved_hosts,
             Err(poisoned) => poisoned.into_inner(),
         };
-        if hosts.len() < MAX_TRACKED_HOSTS && !hosts.contains(host) {
-            hosts.insert(host.into());
+        if next_hosts.len() < MAX_TRACKED_HOSTS && !next_hosts.contains(host) {
+            next_hosts.insert(host.into());
         }
     }
 

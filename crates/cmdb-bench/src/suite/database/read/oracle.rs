@@ -27,12 +27,12 @@ fn expected(shape: Shape, filter: Filter, offset: usize) -> SuiteResult<Expected
     if account >= usize::from(shape.scopes) || index >= per_scope {
         return Err("oracle resource offset out of bounds".into());
     }
-    let account = format!("{:012}", account.checked_add(1).ok_or("account overflow")?);
+    let resolved_account = format!("{:012}", account.checked_add(1).ok_or("account overflow")?);
     let name = format!("bench-{index:012}");
-    let id = format!("arn:aws:dynamodb:us-east-1:{account}:table/{name}");
+    let id = format!("arn:aws:dynamodb:us-east-1:{resolved_account}:table/{name}");
     let record = scalar_record(ValueRef::Text(&name))?;
     Ok(Expected {
-        account,
+        account: resolved_account,
         name,
         id,
         record,
@@ -83,14 +83,18 @@ pub(super) fn export(path: &Path, case: &ExportCase, summary: &ExportSummary) ->
     for index in 0..expected_rows.saturating_add(2) {
         let value: Option<serde_json::Value> =
             inventory_read::read_export_item(&mut input, Some(&mut bytes))?;
-        let Some(value) = value else {
+        let Some(present_value) = value else {
             break;
         };
         digest.update(&bytes);
         if index == 0 {
-            header(&value, case, summary)?;
+            header(&present_value, case, summary)?;
         } else {
-            row(&value, case, usize::try_from(index.saturating_sub(1))?)?;
+            row(
+                &present_value,
+                case,
+                usize::try_from(index.saturating_sub(1))?,
+            )?;
         }
         lines = lines.checked_add(1).ok_or("export item count overflow")?;
     }

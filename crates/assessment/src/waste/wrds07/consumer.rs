@@ -644,36 +644,36 @@ pub(super) mod tests {
                 .find(|item| item.check() == CheckId::StoppedRetainedCapacity);
             prop_assert!(unmatched.is_some(), "unmatched reservation result must be present");
             prop_assert!(stopped.is_some(), "stopped retained-capacity result must be present");
-            let unmatched = unmatched.ok_or_else(|| TestCaseError::fail("unmatched RDS result missing"))?;
-            let stopped = stopped.ok_or_else(|| TestCaseError::fail("stopped RDS result missing"))?;
+            let resolved_unmatched = unmatched.ok_or_else(|| TestCaseError::fail("unmatched RDS result missing"))?;
+            let resolved_stopped = stopped.ok_or_else(|| TestCaseError::fail("stopped RDS result missing"))?;
 
-            prop_assert_eq!(unmatched.finding().finding().period(), 11);
-            prop_assert_eq!(unmatched.finding().finding().selected_provenance().evidence_reference(), EvidenceReference::from_bytes([71; 32]));
-            prop_assert_eq!(unmatched.evidence().subject, *live_a_key.digest().as_bytes());
-            prop_assert_eq!(unmatched.finding().resource(), live_a_key);
+            prop_assert_eq!(resolved_unmatched.finding().finding().period(), 11);
+            prop_assert_eq!(resolved_unmatched.finding().finding().selected_provenance().evidence_reference(), EvidenceReference::from_bytes([71; 32]));
+            prop_assert_eq!(resolved_unmatched.evidence().subject, *live_a_key.digest().as_bytes());
+            prop_assert_eq!(resolved_unmatched.finding().resource(), live_a_key);
             let unmatched_second = actual.items().iter()
                 .find(|item| item.check() == CheckId::UnmatchedReservedDb && item.finding().finding().period() == 13);
             prop_assert!(unmatched_second.is_some(), "second unmatched reservation result must be present");
-            let unmatched_second = unmatched_second.ok_or_else(|| TestCaseError::fail("second unmatched RDS result missing"))?;
-            prop_assert_eq!(unmatched_second.finding().finding().selected_provenance().evidence_reference(), EvidenceReference::from_bytes([73; 32]));
-            prop_assert_eq!(unmatched_second.evidence().subject, *live_b_key.digest().as_bytes());
-            prop_assert_eq!(unmatched_second.finding().resource(), live_b_key);
-            prop_assert_eq!(unmatched_second.evidence().reservation_scope, Some(scope));
-            prop_assert_eq!(unmatched.evidence().deployed_scope, Some(scope));
-            prop_assert_eq!(unmatched.evidence().reserved_units, active.checked_add(1));
-            prop_assert_eq!(unmatched.evidence().active_matching_units, Some(active));
-            prop_assert_eq!(unmatched.classification(), Classification::Unpriced {
+            let resolved_unmatched_second = unmatched_second.ok_or_else(|| TestCaseError::fail("second unmatched RDS result missing"))?;
+            prop_assert_eq!(resolved_unmatched_second.finding().finding().selected_provenance().evidence_reference(), EvidenceReference::from_bytes([73; 32]));
+            prop_assert_eq!(resolved_unmatched_second.evidence().subject, *live_b_key.digest().as_bytes());
+            prop_assert_eq!(resolved_unmatched_second.finding().resource(), live_b_key);
+            prop_assert_eq!(resolved_unmatched_second.evidence().reservation_scope, Some(scope));
+            prop_assert_eq!(resolved_unmatched.evidence().deployed_scope, Some(scope));
+            prop_assert_eq!(resolved_unmatched.evidence().reserved_units, active.checked_add(1));
+            prop_assert_eq!(resolved_unmatched.evidence().active_matching_units, Some(active));
+            prop_assert_eq!(resolved_unmatched.classification(), Classification::Unpriced {
                 reason: super::super::UnpricedReason::ReservationCommitmentNotAvoidable,
             });
 
-            prop_assert_eq!(stopped.finding().finding().period(), 12);
-            prop_assert_eq!(stopped.finding().finding().selected_provenance().evidence_reference(), EvidenceReference::from_bytes([72; 32]));
-            prop_assert_eq!(stopped.evidence().deployed_scope, Some(scope));
-            prop_assert_eq!(stopped.evidence().retained_storage_gib, Some(100));
-            prop_assert_eq!(stopped.classification(), Classification::Unpriced {
+            prop_assert_eq!(resolved_stopped.finding().finding().period(), 12);
+            prop_assert_eq!(resolved_stopped.finding().finding().selected_provenance().evidence_reference(), EvidenceReference::from_bytes([72; 32]));
+            prop_assert_eq!(resolved_stopped.evidence().deployed_scope, Some(scope));
+            prop_assert_eq!(resolved_stopped.evidence().retained_storage_gib, Some(100));
+            prop_assert_eq!(resolved_stopped.classification(), Classification::Unpriced {
                 reason: super::super::UnpricedReason::RetainedStoragePriceUnbound,
             });
-            prop_assert_eq!(stopped.cleanup_guidance(), CleanupGuidance::ReviewOnly);
+            prop_assert_eq!(resolved_stopped.cleanup_guidance(), CleanupGuidance::ReviewOnly);
         }
 
         #[test]
@@ -699,12 +699,12 @@ pub(super) mod tests {
                 Ok(view) => view,
                 Err(_) => return Err(TestCaseError::fail("fixed RDS assessment view is invalid")),
             };
-            let finding = match view.findings().next() {
-                Some(finding) => finding,
+            let next_finding = match view.findings().next() {
+                Some(present_finding) => present_finding,
                 None => return Err(TestCaseError::fail("fixed RDS finding missing from view")),
             };
             let row = BoundDeployedDb {
-                finding,
+                finding: next_finding,
                 deployed: deployed(&resource, super::super::Lifecycle::Available),
             };
             let rows = vec![row; row_count];

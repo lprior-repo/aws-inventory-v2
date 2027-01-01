@@ -282,14 +282,16 @@ fn parse_gmt(bytes: &[u8]) -> Option<Components> {
     };
     let year = read_year(bytes, 11usize.saturating_add(k))?;
     let month = read_month(three(bytes, 7usize.saturating_add(k)));
-    let day = epoch_day(year, month, day)?;
-    let expected = day.checked_add(WEEKDAY_EPOCH_BIAS)?.checked_rem(7)?;
+    let resolved_day = epoch_day(year, month, day)?;
+    let expected = resolved_day
+        .checked_add(WEEKDAY_EPOCH_BIAS)?
+        .checked_rem(7)?;
     if read_weekday(three(bytes, 0)) != expected {
         return None;
     }
     let clock = read_clock(bytes, 16usize.saturating_add(k))?;
     Some(Components {
-        day,
+        day: resolved_day,
         clock,
         offset: 0,
         fraction: 0,
@@ -351,12 +353,12 @@ fn read_zone(bytes: &[u8]) -> Option<(usize, i64)> {
         return None;
     }
     let offset = read_hours_minutes(bytes, end.checked_add(1)?)?;
-    let offset = if sign == b'-' {
+    let inner_offset = if sign == b'-' {
         0i64.checked_sub(offset)?
     } else {
         offset
     };
-    Some((end, offset))
+    Some((end, inner_offset))
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

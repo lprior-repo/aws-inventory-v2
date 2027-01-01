@@ -35,16 +35,16 @@ pub(super) fn compile(
     let context = &operation.context;
     let label = operation.label.as_ref();
     validate(&rules, document, context)?;
-    if let Some(label) = label {
-        validate_label(&rules, document, context, label)?;
+    if let Some(present_label) = label {
+        validate_label(&rules, document, context, present_label)?;
     }
     let matched = filter_matching_cases(&rules, cases, context, label);
     set_fixed_parameters(&mut rules, file, context, label)?;
-    let cases = matched
+    let next_cases = matched
         .into_iter()
         .map(|case| scoped(&rules, case, name, operation))
         .collect::<Vec<_>>();
-    run_verification(&rules, &cases, signing_name, label)
+    run_verification(&rules, &next_cases, signing_name, label)
 }
 
 fn filter_matching_cases<'a>(
@@ -57,9 +57,9 @@ fn filter_matching_cases<'a>(
         .iter()
         .filter(|case| matches_context(rules, case, context))
         .filter(|case| {
-            label.is_none_or(|label| {
+            label.is_none_or(|item_label| {
                 case.params
-                    .get(&label.parameter)
+                    .get(&item_label.parameter)
                     .is_some_and(Value::is_string)
             })
         })
@@ -75,7 +75,7 @@ fn set_fixed_parameters(
     let fixed = context
         .iter()
         .map(|(name, input)| (name, input.value.clone()))
-        .chain(label.map(|label| (&label.parameter, Value::String(HOST_LABEL.into()))));
+        .chain(label.map(|item_label| (&item_label.parameter, Value::String(HOST_LABEL.into()))));
     for (name, value) in fixed {
         let parameter = rules
             .document
@@ -106,8 +106,8 @@ fn run_verification(
             )))
         })?;
     match label {
-        Some(label) => verified
-            .without_host_label(HOST_LABEL, label.prefixed)
+        Some(present_label) => verified
+            .without_host_label(HOST_LABEL, present_label.prefixed)
             .ok_or_else(|| {
                 rules.error(Fault::Malformed(
                     "host label is not the modeled host prefix of the route".into(),
@@ -118,22 +118,23 @@ fn run_verification(
 }
 
 fn scoped(rules: &RuleSet, case: &Case, name: &str, operation: &Operation) -> Case {
-    let declared = |name: &str| rules.document.parameters.get(name);
+    let declared = |next_name: &str| rules.document.parameters.get(next_name);
     let params = case
         .params
         .iter()
-        .filter(|(name, value)| {
-            !operation.context.contains_key(*name)
-                && declared(name).and_then(|parameter| parameter.default.as_ref()) != Some(*value)
+        .filter(|(item_name, value)| {
+            !operation.context.contains_key(*item_name)
+                && declared(item_name).and_then(|parameter| parameter.default.as_ref())
+                    != Some(*value)
         })
-        .map(|(name, value)| (name.clone(), value.clone()))
+        .map(|(item_name, value)| (item_name.clone(), value.clone()))
         .collect::<BTreeMap<_, _>>();
-    let (params, expect) = match &operation.label {
+    let (inner_params, expect) = match &operation.label {
         Some(label) => with_placeholder(rules, label, params, &case.expect),
         None => (params, case.expect.clone()),
     };
     Case {
-        params: without_inert_flags(rules, &expect, params),
+        params: without_inert_flags(rules, &expect, inner_params),
         expect,
         operation_inputs: if describes_only(case, name) {
             Vec::new()
@@ -159,8 +160,8 @@ fn with_placeholder(
             .strip_prefix("https://")
             .and_then(|host| host.strip_prefix(value))
             .and_then(|host| host.strip_prefix('.'));
-        if let Some(rest) = rest {
-            endpoint.url = format!("https://{HOST_LABEL}.{rest}");
+        if let Some(present_rest) = rest {
+            endpoint.url = format!("https://{HOST_LABEL}.{present_rest}");
         }
     }
     let mut implied = params.clone();

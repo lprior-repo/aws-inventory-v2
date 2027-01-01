@@ -219,13 +219,13 @@ pub(crate) fn collector_options(args: &SweepArgs) -> Vec<String> {
         ),
     ]
     .into_iter()
-    .filter_map(|(name, value)| value.map(|value| [name.to_owned(), value]))
+    .filter_map(|(name, value)| value.map(|item_value| [name.to_owned(), item_value]))
     .flatten()
     .collect()
 }
 
 pub(crate) fn setting_text<T: ToString>(value: Option<T>) -> String {
-    value.map_or_else(|| "default".into(), |value| value.to_string())
+    value.map_or_else(|| "default".into(), |item_value| item_value.to_string())
 }
 
 const CLEARED_ENVIRONMENT: [&str; 2] = [
@@ -292,8 +292,8 @@ fn options(
 fn choice(value: Option<&str>, allowed: &[&str]) -> Result<String, String> {
     match value {
         None => Ok("unstated".into()),
-        Some(value) if allowed.contains(&value) => Ok(value.into()),
-        Some(value) => Err(format!("{value} must be one of {allowed:?}")),
+        Some(matched_value) if allowed.contains(&matched_value) => Ok(matched_value.into()),
+        Some(present_value) => Err(format!("{present_value} must be one of {allowed:?}")),
     }
 }
 #[cfg(test)]

@@ -121,7 +121,7 @@ fn fused_entry<'a>(
         drop(operations);
         return entry(service);
     }
-    operations.sort_unstable_by_key(|(name, _)| *name);
+    operations.sort_unstable_by_key(|(item_name, _)| *item_name);
     Ok(Entry {
         name,
         service,
@@ -133,8 +133,8 @@ fn entry(service: Service<'_>) -> Result<Entry<'_>, CatalogError> {
     let mut operations = service
         .operations()?
         .map(|operation| {
-            let operation = operation?;
-            Ok((operation.name()?, operation))
+            let resolved_operation = operation?;
+            Ok((resolved_operation.name()?, resolved_operation))
         })
         .collect::<Result<Vec<_>, CatalogError>>()?;
     operations.sort_unstable_by_key(|(name, _)| *name);
@@ -191,11 +191,11 @@ mod index_fusion {
     fn many_services(models: Vec<Value>) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
         let fixture = Record::from_bytes(root(service()?, CATALOG_VERSION)?)?;
         let mut value = crate::record::ValueRef::Map(fixture.root()).to_value()?;
-        let models = models
+        let inner_models = models
             .iter()
             .map(|item| Record::encode(item).map(|record| Value::Bytes(record.into_bytes())))
             .collect::<Result<Vec<_>, _>>()?;
-        change(&mut value, CatalogKey::Services, Value::List(models))?;
+        change(&mut value, CatalogKey::Services, Value::List(inner_models))?;
         Ok(Record::encode(&value)?.into_bytes())
     }
 

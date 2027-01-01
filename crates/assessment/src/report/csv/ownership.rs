@@ -630,7 +630,7 @@ fn for_each_owner_row<'a>(
 }
 
 fn exceeds_delivery_limit(bytes: usize, limit: u128) -> bool {
-    u128::try_from(bytes).map_or(true, |bytes| bytes > limit)
+    u128::try_from(bytes).map_or(true, |item_bytes| item_bytes > limit)
 }
 
 fn write_rows(

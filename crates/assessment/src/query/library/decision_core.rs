@@ -526,7 +526,7 @@ pub fn project_inventory_row<'a>(
     state: StateProjection<'a>,
     detail: CapturedDetail,
 ) -> InventoryRow<'a> {
-    let detail = project_detail(detail);
+    let inner_detail = project_detail(detail);
     InventoryRow {
         account_id,
         region,
@@ -534,8 +534,8 @@ pub fn project_inventory_row<'a>(
         resource_id,
         state: state.value,
         state_observed: state.observed,
-        details_complete: detail.complete,
-        detail_missing_reason: detail.missing_reason,
+        details_complete: inner_detail.complete,
+        detail_missing_reason: inner_detail.missing_reason,
     }
 }
 

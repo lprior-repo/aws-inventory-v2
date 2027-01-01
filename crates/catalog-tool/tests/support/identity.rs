@@ -33,7 +33,7 @@ pub fn compile_fixture(
     fs::create_dir_all(&model_dir)?;
     let target = if scalar { "n#Choice" } else { "n#Thing" };
     let model = MODEL.replace("ITEM_TARGET", target);
-    let model = if singleton {
+    let inner_model = if singleton {
         model.replace(
             "\"Items\":{\"target\":\"n#Items\"}",
             "\"Items\":{\"target\":\"n#Thing\"}",
@@ -41,7 +41,7 @@ pub fn compile_fixture(
     } else {
         model
     };
-    fs::write(model_dir.join("model.json"), model)?;
+    fs::write(model_dir.join("model.json"), inner_model)?;
     let mut plan = overlay::OperationOverlay::default();
     plan.class = Some(overlay::OverlayClass::Enumerate);
     plan.scope = Some(overlay::Scope::Region);
@@ -49,12 +49,12 @@ pub fn compile_fixture(
     plan.paginator = Some(overlay::Paginator::None);
     plan.identity = Some(identity);
     let mode_path = overlay::MemberPath::new("Mode")?;
-    if let Some(source) = self_binding {
+    if let Some(present_source) = self_binding {
         plan.bind.insert(
             mode_path,
             overlay::Binding::Context {
                 operation: overlay::OperationName::new("ListThings")?,
-                source,
+                source: present_source,
                 path: overlay::MemberPath::new("Mode")?,
             },
         );
@@ -62,10 +62,15 @@ pub fn compile_fixture(
         plan.fixed
             .insert(mode_path, overlay::FixedValue::String(mode.to_owned()));
     }
-    if let Some(modes) = modes {
+    if let Some(present_modes) = modes {
         plan.fixed.insert(
             overlay::MemberPath::new("Modes")?,
-            overlay::FixedValue::Strings(modes.iter().map(|mode| (*mode).to_owned()).collect()),
+            overlay::FixedValue::Strings(
+                present_modes
+                    .iter()
+                    .map(|item_mode| (*item_mode).to_owned())
+                    .collect(),
+            ),
         );
     }
     let policies = [overlay::ServiceOverlay::new(

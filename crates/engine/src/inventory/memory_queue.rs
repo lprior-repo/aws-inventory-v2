@@ -251,8 +251,8 @@ impl Queue {
         let until = now
             .checked_add(keep_interval(lease_ms)?)
             .ok_or(StoreError::Invalid("lease interval overflow"))?;
-        let limit = usize::from(limit);
-        let chosen = self.claim_candidates(now, limit)?;
+        let converted_limit = usize::from(limit);
+        let chosen = self.claim_candidates(now, converted_limit)?;
         let depth = if with_depth {
             Some(self.pending()?)
         } else {
@@ -322,12 +322,12 @@ impl Queue {
             .get(&key)
             .copied()
             .ok_or(StoreError::StaleLease)?;
-        let lease_ms = lease_ms.map(keep_interval).transpose()?;
+        let resolved_lease_ms = lease_ms.map(keep_interval).transpose()?;
         let digest = page.continuation_digest;
-        let repeated = digest.is_some_and(|digest| entry.history.contains(&digest));
+        let repeated = digest.is_some_and(|inner_digest| entry.history.contains(&inner_digest));
         let new_digest = digest.filter(|_| !repeated);
         let terminal = page.done || repeated;
-        let until = lease_ms
+        let until = resolved_lease_ms
             .filter(|_| !terminal)
             .map(|duration| kept_until_from(page, duration, current_until))
             .transpose()?;
@@ -348,38 +348,41 @@ impl Queue {
             .bytes
             .checked_sub(token_bytes(&entry.work.token))
             .ok_or(StoreError::Invalid("memory queue byte accounting drift"))?;
-        let bytes = self.add_bytes(bytes, token_bytes(&next))?;
-        let bytes = self.add_bytes(bytes, new_digest.map_or(0, |digest| digest.len()))?;
-        let (children, bytes) = self.prepared_seeds(&page.children, bytes)?;
-        let entry = self.entries.get_mut(&key).ok_or(StoreError::StaleLease)?;
-        if let Some(digest) = new_digest {
-            entry.history.insert(digest);
+        let resolved_bytes = self.add_bytes(bytes, token_bytes(&next))?;
+        let resolved_bytes_2 = self.add_bytes(
+            resolved_bytes,
+            new_digest.map_or(0, |resolved_digest| resolved_digest.len()),
+        )?;
+        let (children, resolved_bytes) = self.prepared_seeds(&page.children, resolved_bytes_2)?;
+        let resolved_entry = self.entries.get_mut(&key).ok_or(StoreError::StaleLease)?;
+        if let Some(present_digest) = new_digest {
+            resolved_entry.history.insert(present_digest);
         }
-        entry.committed_generation = entry.generation;
-        entry.retained_until = until;
-        entry.work.token = next.clone();
+        resolved_entry.committed_generation = resolved_entry.generation;
+        resolved_entry.retained_until = until;
+        resolved_entry.work.token = next.clone();
         let kept = if terminal {
-            entry.outcome = Some(if repeated {
+            resolved_entry.outcome = Some(if repeated {
                 ScopeOutcome::Partial
             } else {
                 ScopeOutcome::Complete
             });
             self.clear_lease(&key);
             None
-        } else if let Some(until) = until {
-            self.set_lease(&key, until);
-            Some(page.lease.clone().continued(next, until))
+        } else if let Some(present_until) = until {
+            self.set_lease(&key, present_until);
+            Some(page.lease.clone().continued(next, present_until))
         } else {
             self.clear_lease(&key);
             let priority = self
                 .entries
                 .get(&key)
-                .map_or_else(Priority::default, |entry| entry.priority);
+                .map_or_else(Priority::default, |item_entry| item_entry.priority);
             self.ready.insert((priority, key));
             None
         };
         self.insert_seeds(children);
-        self.bytes = bytes;
+        self.bytes = resolved_bytes;
         self.tokens = tokens;
         Ok((repeated, kept))
     }
@@ -464,10 +467,10 @@ impl Queue {
             entry.retained_until,
             until,
         );
-        let fence = change.map(|change| LeaseFence {
+        let fence = change.map(|inner_change| LeaseFence {
             offset,
             generation: entry.generation,
-            change,
+            change: inner_change,
         });
         let mut current = lease.clone();
         current.lease_until_ms = until;
@@ -499,7 +502,7 @@ impl Queue {
 
     fn live(&self, lease: &WorkLease, at: Option<i64>) -> Result<(Key, &Entry), StoreError> {
         self.check_sweep(lease.sweep())?;
-        if at.is_some_and(|at| at < 0) {
+        if at.is_some_and(|item_at| item_at < 0) {
             return Err(StoreError::Invalid("negative observation timestamp"));
         }
         let encoded = encode_scope(lease.scope())?;
@@ -513,7 +516,9 @@ impl Queue {
             || entry.work.token.as_deref() != lease.token()
             || entry.work.bindings != lease.bindings()
             || entry.work.context != lease.context()
-            || at.is_some_and(|at| current_until.is_some_and(|until| expired_at(until, at)))
+            || at.is_some_and(|item_at| {
+                current_until.is_some_and(|until| expired_at(until, item_at))
+            })
         {
             return Err(StoreError::StaleLease);
         }

@@ -90,7 +90,7 @@ fn all_four_resource_reference_locations_are_supported() -> TestResult {
         .try_for_each(|slot| {
             let mut value = binding();
             let reference = json!({"target":"n#DescribeChild"});
-            let reference = if slot.ends_with("perations") {
+            let inner_reference = if slot.ends_with("perations") {
                 json!([reference])
             } else {
                 reference
@@ -99,7 +99,7 @@ fn all_four_resource_reference_locations_are_supported() -> TestResult {
                 &mut value,
                 "/shapes/n#Resource",
                 json!({"type":"resource",
-            "identifiers":{"Parent":{"target":"smithy.api#String"}}, (slot):reference}),
+            "identifiers":{"Parent":{"target":"smithy.api#String"}}, (slot):inner_reference}),
             )?;
             assert!(matches!(
                 derive(&value, "")?,

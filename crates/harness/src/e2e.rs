@@ -35,8 +35,8 @@ pub async fn execute(args: RunArgs, admin: &str) -> Result<(), HarnessError> {
     let started = Instant::now();
     let session = start(args, admin).await;
     workflow::report("start", started, &session);
-    let session = session?;
-    workflow::drive(session).await
+    let resolved_session = session?;
+    workflow::drive(resolved_session).await
 }
 
 pub fn prepare_work(work: &std::path::Path) -> Result<(), HarnessError> {

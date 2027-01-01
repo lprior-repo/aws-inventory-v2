@@ -28,8 +28,8 @@ async fn populated_queue_rejection_discards_stage_and_preserves_child_for_retry(
     let store = memory(&account, registry)?;
     let [child, root] =
         first_page_successors(&store, &account, &sweep, ColdStart::Root, None).await?;
-    let root = empty_page_successor(&store, &sweep, root).await?;
-    commit_repeat(&store, &account, root).await?;
+    let resolved_root = empty_page_successor(&store, &sweep, root).await?;
+    commit_repeat(&store, &account, resolved_root).await?;
     assert_eq!(
         store.sweep_summary(&sweep).await?,
         SweepSummary {
@@ -134,9 +134,9 @@ async fn malformed_populated_page_preserves_retained_continuation_and_child() ->
             repeated_token: false,
         }
     );
-    let retained = retained.ok_or("accepted page did not retain its continuation")?;
-    assert_eq!(retained.scope(), &root_scope);
-    assert_eq!(retained.token(), Some(b"root-next".as_slice()));
+    let resolved_retained = retained.ok_or("accepted page did not retain its continuation")?;
+    assert_eq!(resolved_retained.scope(), &root_scope);
+    assert_eq!(resolved_retained.token(), Some(b"root-next".as_slice()));
     let accepted_summary = SweepSummary {
         resources_observed: 1,
         work_pending: 2,
@@ -145,7 +145,7 @@ async fn malformed_populated_page_preserves_retained_continuation_and_child() ->
     assert_eq!(store.sweep_summary(&sweep).await?, accepted_summary);
 
     let mut malformed = continuation(
-        retained.clone(),
+        resolved_retained.clone(),
         1_200,
         b"ignored-next",
         SECOND_DIGEST,
@@ -157,7 +157,7 @@ async fn malformed_populated_page_preserves_retained_continuation_and_child() ->
         None,
     );
     let mut token_only = continuation(
-        retained.clone(),
+        resolved_retained.clone(),
         1_200,
         b"token-only-next",
         SECOND_DIGEST,
@@ -178,7 +178,7 @@ async fn malformed_populated_page_preserves_retained_continuation_and_child() ->
     assert_eq!(store.sweep_summary(&sweep).await?, accepted_summary);
 
     let mut digest_only = continuation(
-        retained.clone(),
+        resolved_retained.clone(),
         1_200,
         b"digest-only-next",
         SECOND_DIGEST,
@@ -208,10 +208,10 @@ async fn malformed_populated_page_preserves_retained_continuation_and_child() ->
     ));
     assert_eq!(store.sweep_summary(&sweep).await?, accepted_summary);
 
-    let (continued, retained) = store
+    let (continued, inner_retained) = store
         .commit_page_keeping(
             continuation(
-                retained,
+                resolved_retained,
                 1_300,
                 b"root-next-again",
                 SECOND_DIGEST,
@@ -233,8 +233,11 @@ async fn malformed_populated_page_preserves_retained_continuation_and_child() ->
             repeated_token: false,
         }
     );
-    let retained = retained.ok_or("fresh continuation was not retained")?;
-    assert_eq!(retained.token(), Some(b"root-next-again".as_slice()));
+    let resolved_retained = inner_retained.ok_or("fresh continuation was not retained")?;
+    assert_eq!(
+        resolved_retained.token(),
+        Some(b"root-next-again".as_slice())
+    );
     assert_eq!(
         store.sweep_summary(&sweep).await?,
         SweepSummary {
@@ -243,14 +246,14 @@ async fn malformed_populated_page_preserves_retained_continuation_and_child() ->
             ..SweepSummary::default()
         }
     );
-    let child = store
+    let next_child = store
         .claim(&sweep, 1_300, 5_000)
         .await?
         .ok_or("child from accepted page was not claimable")?;
-    assert_eq!(child.scope(), &child_scope);
-    assert_eq!(child.generation(), 1);
-    assert_eq!(child.token(), Some(b"child-start".as_slice()));
-    assert_eq!(child.bindings(), CHILD_BINDINGS);
+    assert_eq!(next_child.scope(), &child_scope);
+    assert_eq!(next_child.generation(), 1);
+    assert_eq!(next_child.token(), Some(b"child-start".as_slice()));
+    assert_eq!(next_child.bindings(), CHILD_BINDINGS);
     Ok(())
 }
 
@@ -295,10 +298,10 @@ async fn partial_successor_rejects_terminal_completion_without_mutation() -> Tes
             repeated_token: false,
         }
     );
-    let retained = retained.ok_or("accepted page did not retain its partial successor")?;
-    assert_eq!(retained.scope(), &root_scope);
-    assert_eq!(retained.generation(), 1);
-    assert_eq!(retained.token(), Some(cursor.as_slice()));
+    let resolved_retained = retained.ok_or("accepted page did not retain its partial successor")?;
+    assert_eq!(resolved_retained.scope(), &root_scope);
+    assert_eq!(resolved_retained.generation(), 1);
+    assert_eq!(resolved_retained.token(), Some(cursor.as_slice()));
     let accepted_summary = SweepSummary {
         resources_observed: 1,
         work_pending: 1,
@@ -309,7 +312,7 @@ async fn partial_successor_rejects_terminal_completion_without_mutation() -> Tes
     assert!(matches!(
         store
             .commit_page(terminal_page(
-                retained.clone(),
+                resolved_retained.clone(),
                 1_200,
                 Some(observation(
                     &account,
@@ -324,7 +327,12 @@ async fn partial_successor_rejects_terminal_completion_without_mutation() -> Tes
     assert!(store.claim_batch(&sweep, 1_200, 5_000, 4).await?.is_empty());
     assert!(matches!(
         store
-            .finish_scope(retained.clone(), ScopeOutcome::Complete, 1_200, None,)
+            .finish_scope(
+                resolved_retained.clone(),
+                ScopeOutcome::Complete,
+                1_200,
+                None,
+            )
             .await,
         Err(StoreError::StaleLease)
     ));
@@ -333,7 +341,7 @@ async fn partial_successor_rejects_terminal_completion_without_mutation() -> Tes
 
     assert_eq!(
         store
-            .finish_scope(retained, ScopeOutcome::Partial, 1_200, None)
+            .finish_scope(resolved_retained, ScopeOutcome::Partial, 1_200, None)
             .await?,
         ChangeStats::default()
     );
@@ -345,17 +353,20 @@ async fn partial_successor_rejects_terminal_completion_without_mutation() -> Tes
     assert_eq!(store.sweep_summary(&sweep).await?, settled_summary);
     let trace = store.freeze()?;
     assert_eq!(trace.summary(), settled_summary);
-    let [WorkCommit::Page(accepted), WorkCommit::Finish(settled)] = trace.work() else {
+    let [WorkCommit::Page(page_accepted), WorkCommit::Finish(settled)] = trace.work() else {
         return Err("expected only the accepted page and fresh partial settlement".into());
     };
-    assert_eq!(accepted.page.observations.len(), 1);
+    assert_eq!(page_accepted.page.observations.len(), 1);
     assert_eq!(
-        accepted.page.observations[0].key().id.as_str(),
+        page_accepted.page.observations[0].key().id.as_str(),
         "accepted-partial-page"
     );
-    assert_eq!(accepted.page.next_token.as_deref(), Some(cursor.as_slice()));
-    assert_eq!(accepted.page.continuation_digest, Some(FIRST_DIGEST));
-    assert!(!accepted.page.done);
+    assert_eq!(
+        page_accepted.page.next_token.as_deref(),
+        Some(cursor.as_slice())
+    );
+    assert_eq!(page_accepted.page.continuation_digest, Some(FIRST_DIGEST));
+    assert!(!page_accepted.page.done);
     assert_eq!(settled.lease.scope(), &root_scope);
     assert_eq!(settled.lease.generation(), 1);
     assert_eq!(settled.lease.token(), Some(cursor.as_slice()));
@@ -708,15 +719,15 @@ async fn settled_trace(
     let store = memory(account, registry)?;
     let [child, root] =
         first_page_successors(&store, account, sweep, ColdStart::Root, plan.as_ref()).await?;
-    let root = empty_page_successor(&store, sweep, root).await?;
+    let resolved_root = empty_page_successor(&store, sweep, root).await?;
     let (root_complete, root_partial, total_complete) = match settlement {
         RootSettlement::Complete => {
             let observation = observation(account, "AWS::Example::Kind1", "last-root-page")?;
-            commit_terminal(&store, root, 1_400, Some(observation)).await?;
+            commit_terminal(&store, resolved_root, 1_400, Some(observation)).await?;
             (1, 0, 2)
         }
         RootSettlement::Repeated => {
-            commit_repeat(&store, account, root).await?;
+            commit_repeat(&store, account, resolved_root).await?;
             (0, 1, 1)
         }
     };
@@ -800,9 +811,9 @@ async fn first_page_successors(
     if matches!(cold_start, ColdStart::Root) {
         seed.prioritize_cold_start();
     }
-    if let Some(plan) = plan {
+    if let Some(present_plan) = plan {
         store
-            .create_sweep_manifest_with_plan(sweep, account, plan)
+            .create_sweep_manifest_with_plan(sweep, account, present_plan)
             .await?;
     } else {
         store.create_sweep_manifest(sweep, account).await?;
@@ -856,7 +867,7 @@ async fn first_page_successors(
         }
     );
 
-    let first = store
+    let next_first = store
         .claim(sweep, 1_200, 5_000)
         .await?
         .ok_or("expected the prioritized successor to be claimable")?;
@@ -865,8 +876,8 @@ async fn first_page_successors(
         .await?
         .ok_or("expected the other successor to remain claimable")?;
     let (root_lease, child_lease) = match cold_start {
-        ColdStart::Root => (first, remaining),
-        ColdStart::Child => (remaining, first),
+        ColdStart::Root => (next_first, remaining),
+        ColdStart::Child => (remaining, next_first),
     };
     assert_eq!(root_lease.scope(), &root);
     assert_eq!(root_lease.generation(), 2);
@@ -901,14 +912,14 @@ async fn empty_page_successor(
             repeated_token: false,
         }
     );
-    let root_lease = store
+    let next_root_lease = store
         .claim(sweep, 1_300, 5_000)
         .await?
         .ok_or("empty page did not leave its successor claimable")?;
-    assert_eq!(root_lease.scope().operation().as_str(), "ListThings1");
-    assert_eq!(root_lease.generation(), 3);
-    assert_eq!(root_lease.token(), Some(b"root-next-again".as_slice()));
-    Ok(root_lease)
+    assert_eq!(next_root_lease.scope().operation().as_str(), "ListThings1");
+    assert_eq!(next_root_lease.generation(), 3);
+    assert_eq!(next_root_lease.token(), Some(b"root-next-again".as_slice()));
+    Ok(next_root_lease)
 }
 
 async fn commit_repeat(store: &MemorySweep, account: &AccountId, root: WorkLease) -> TestResult {

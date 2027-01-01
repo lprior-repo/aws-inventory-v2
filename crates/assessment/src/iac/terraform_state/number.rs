@@ -38,12 +38,12 @@ fn number_in_range(token: &str) -> Option<bool> {
     if digits == 0 {
         return None;
     }
-    let Some(first) = first else {
+    let Some(present_first) = first else {
         return Some(true);
     };
     let order = integer_digits
         .unwrap_or(digits)
-        .checked_sub(first)?
+        .checked_sub(present_first)?
         .checked_sub(1)?;
     let (decimal_order, binary_power) = if binary {
         (order, exponent)
@@ -123,12 +123,12 @@ fn compare_power(mantissa: &str, order: i64, power: i64) -> Ordering {
                 shift = shift.saturating_add(i64::from(precision));
             }
         }
-        let scale = offset.saturating_add(shift);
-        let cmp = compare(&lower, scale);
+        let next_scale = offset.saturating_add(shift);
+        let cmp = compare(&lower, next_scale);
         if cmp.is_lt() || lower == upper {
             return cmp;
         }
-        if compare(&upper, scale).is_gt() {
+        if compare(&upper, next_scale).is_gt() {
             return Ordering::Greater;
         }
         precision = precision.saturating_mul(2);

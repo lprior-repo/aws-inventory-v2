@@ -61,9 +61,9 @@ fn global_accelerator_port_mapping_identity_keeps_endpoint_group_and_socket_iden
     let Identity::CorrelatedKey(fields) = identity else {
         return Err("port mappings require a correlated identity".into());
     };
-    let fields = fields.iter().map(identity_field_path).collect::<Vec<_>>();
+    let fields_iter = fields.iter().map(identity_field_path).collect::<Vec<_>>();
     assert_eq!(
-        fields,
+        fields_iter,
         [
             ("request", "AcceleratorArn"),
             ("selected", "EndpointGroupArn"),

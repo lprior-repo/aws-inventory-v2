@@ -70,14 +70,20 @@ fn dispatch(command: Command) -> Result<CommandOutput> {
         Command::Sql(options) => {
             execute(async move { sql_command::execute(options).await.map(CommandOutput::Text) })
         }
-        Command::Query { command } => execute(async move {
-            query_command::execute(command)
+        Command::Query {
+            command: matched_command,
+        } => execute(async move {
+            query_command::execute(matched_command)
                 .await
                 .map(|(text, code)| CommandOutput::TextWithExitCode(text, code))
         }),
         Command::Sweep(options) => native(sweep_command::run(options)),
-        Command::Fleet { command } => native(fleet_command::run(command)),
-        Command::Read { command } => native(read_command::run(command)),
+        Command::Fleet {
+            command: matched_command,
+        } => native(fleet_command::run(matched_command)),
+        Command::Read {
+            command: matched_command,
+        } => native(read_command::run(matched_command)),
         Command::Mcp(options) => native(mcp_command::run(options)),
         Command::Deployed { input, catalog } => {
             let counts = deployed_command::run(&input, &catalog, std::io::stdout().lock())?;
@@ -88,7 +94,9 @@ fn dispatch(command: Command) -> Result<CommandOutput> {
         Command::Map(options) => {
             execute(async move { map_command::run(options).await.map(CommandOutput::Text) })
         }
-        Command::Iac { command } => iac_command::run(&command).map(CommandOutput::Text),
+        Command::Iac {
+            command: matched_command,
+        } => iac_command::run(&matched_command).map(CommandOutput::Text),
         Command::Cost(options) => execute(async move {
             let request = cost_command::Request {
                 cur_dir: options.cur_dir,

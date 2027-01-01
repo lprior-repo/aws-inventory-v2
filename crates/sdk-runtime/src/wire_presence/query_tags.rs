@@ -170,7 +170,7 @@ impl<'a> Scan<'a> {
 
     fn end(&mut self, name: Option<(&str, &str)>) -> Result<(), Malformed> {
         let frame = self.path.pop().ok_or(Malformed)?;
-        if name.is_some_and(|name| name != (frame.prefix, frame.name)) {
+        if name.is_some_and(|item_name| item_name != (frame.prefix, frame.name)) {
             return Err(Malformed);
         }
         if let Element::Member { key, value } = frame.element {

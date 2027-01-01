@@ -13,12 +13,12 @@ fn limit_error<T>(
     detail: &str,
 ) -> TestResult {
     let error = result.err().ok_or("resource ceiling ignored")?;
-    let error = error
+    let inner_error = error
         .downcast::<io::Error>()
-        .map_err(|error| error.to_string())?;
-    assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        .map_err(|item_error| item_error.to_string())?;
+    assert_eq!(inner_error.kind(), io::ErrorKind::InvalidInput);
     assert_eq!(
-        error.to_string(),
+        inner_error.to_string(),
         format!("packaging limit exceeded for {}: {detail}", path.display())
     );
     Ok(())

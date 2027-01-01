@@ -115,11 +115,11 @@ pub(super) fn excludes(plan: &CallablePlan<'_>, scope: &ScopeKey) -> bool {
 pub(super) fn unavailable_pair(scope: &ScopeKey) -> bool {
     matches!(scope.region(), Region::Regional(region) if {
         let service = scope.service().as_str();
-        let region = region.as_str();
+        let inner_region = region.as_str();
         retired_service(service).is_some()
-            || listed_region(region)
-                && (unavailable(service, region)
-                    || feature_unavailable(service, scope.operation().as_str(), region))
+            || listed_region(inner_region)
+                && (unavailable(service, inner_region)
+                    || feature_unavailable(service, scope.operation().as_str(), inner_region))
     })
 }
 
@@ -399,15 +399,15 @@ mod tests {
         let barrier = Arc::new(tokio::sync::Barrier::new(writes));
         let mut tasks = tokio::task::JoinSet::new();
         for ordinal in 0..writes {
-            let absent = Arc::clone(&absent);
-            let barrier = Arc::clone(&barrier);
-            let scope = scope.clone();
+            let absent_copy = Arc::clone(&absent);
+            let barrier_copy = Arc::clone(&barrier);
+            let scope_copy = scope.clone();
             tasks.spawn(async move {
                 let endpoint = format!("https://endpoint-{ordinal}.example");
-                barrier.wait().await;
-                let was_absent = absent.contains(&scope, &endpoint);
-                absent.insert(&scope, &endpoint);
-                let now_absent = absent.contains(&scope, &endpoint);
+                barrier_copy.wait().await;
+                let was_absent = absent_copy.contains(&scope_copy, &endpoint);
+                absent_copy.insert(&scope_copy, &endpoint);
+                let now_absent = absent_copy.contains(&scope_copy, &endpoint);
                 (endpoint, was_absent, now_absent)
             });
         }

@@ -33,11 +33,11 @@ impl ControlStore {
         }
         self.admit(&mut tx).await?;
         let id = Id::new();
-        let sql = rows::job_sql!(
+        let next_sql = rows::job_sql!(
             "INSERT INTO inventory.fleet_control_jobs(service,id,idempotency_key,label,state) VALUES($1,$2,$3,$4,0) RETURNING ",
             ""
         );
-        let row = sqlx::query(sql)
+        let row = sqlx::query(next_sql)
             .bind(self.name.as_str())
             .bind(id.as_str())
             .bind(key.as_str())
@@ -109,11 +109,11 @@ impl ControlStore {
             .bind(lease.epoch)
             .fetch_optional(&mut *tx)
             .await?;
-        let Some(row) = row else {
+        let Some(present_row) = row else {
             tx.commit().await?;
             return Ok(ClaimProgress::Idle);
         };
-        let job = rows::job(&row)?;
+        let job = rows::job(&present_row)?;
         self.event(&mut tx, job.id.as_str(), "started", i16::from(job.attempt))
             .await?;
         tx.commit().await?;
@@ -163,14 +163,14 @@ impl ControlStore {
     async fn retire_exhausted(&self, tx: &mut Transaction<'_, Postgres>) -> Result<bool> {
         let row=sqlx::query("UPDATE inventory.fleet_control_jobs SET state=5,finished_ms=(extract(epoch FROM clock_timestamp())*1000)::bigint,error_code='recovery_exhausted' WHERE sequence=(SELECT sequence FROM inventory.fleet_control_jobs WHERE service=$1 AND state=0 AND attempt>=$2 ORDER BY sequence LIMIT 1) RETURNING id,attempt")
             .bind(self.name.as_str()).bind(i16::from(self.options.spec().max_attempts)).fetch_optional(&mut **tx).await?;
-        let Some(row) = row else {
+        let Some(present_row) = row else {
             return Ok(false);
         };
         self.event(
             tx,
-            row.try_get("id")?,
+            present_row.try_get("id")?,
             "recovery_exhausted",
-            row.try_get("attempt")?,
+            present_row.try_get("attempt")?,
         )
         .await?;
         Ok(true)
@@ -247,16 +247,16 @@ impl ControlStore {
             tx.commit().await?;
             return Ok(before);
         }
-        let sql = rows::job_sql!(
+        let next_sql = rows::job_sql!(
             "UPDATE inventory.fleet_control_jobs SET cancellation_requested=true,state=CASE WHEN state=0 THEN 4 ELSE state END,finished_ms=CASE WHEN state=0 THEN (extract(epoch FROM clock_timestamp())*1000)::bigint ELSE finished_ms END,error_code=CASE WHEN state=0 THEN 'cancelled' ELSE error_code END WHERE service=$1 AND id=$2 RETURNING ",
             ""
         );
-        let row = sqlx::query(sql)
+        let next_row = sqlx::query(next_sql)
             .bind(self.name.as_str())
             .bind(id.as_str())
             .fetch_one(&mut *tx)
             .await?;
-        let job = rows::job(&row)?;
+        let job = rows::job(&next_row)?;
         self.event(
             &mut tx,
             id.as_str(),

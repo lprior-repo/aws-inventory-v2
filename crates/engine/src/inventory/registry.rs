@@ -26,8 +26,8 @@ impl SchemaRegistry {
         if schemas.is_empty() {
             return Err(StoreError::Invalid("catalog size or kind schema count"));
         }
-        let catalog = CompleteCatalog::from_bytes(catalog)?;
-        Self::from_runtime(&catalog, schemas)
+        let resolved_catalog = CompleteCatalog::from_bytes(catalog)?;
+        Self::from_runtime(&resolved_catalog, schemas)
     }
 
     pub fn from_complete(catalog: &CompleteCatalog<'_>) -> Result<Self, StoreError> {

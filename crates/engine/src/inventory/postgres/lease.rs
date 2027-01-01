@@ -105,14 +105,14 @@ impl PgStore {
         }
         validate_interval(now_ms, lease_ms)?;
         let mut tx = self.pool.begin().await?;
-        let (leases, pending_depth) = if let Some(guard) = guard {
-            authorize_fleet(&mut tx, sweep, guard).await?;
+        let (leases, pending_depth) = if let Some(present_guard) = guard {
+            authorize_fleet(&mut tx, sweep, present_guard).await?;
             claim_rows(
                 &mut tx,
                 sweep,
                 lease_ms,
                 i64::from(limit),
-                guard,
+                present_guard,
                 with_depth,
             )
             .await?
@@ -192,10 +192,10 @@ async fn claim_rows(
 }
 
 fn decode_depth(row: Option<&PgRow>, enabled: bool) -> Result<Option<u64>, StoreError> {
-    let Some(row) = row.filter(|_| enabled) else {
+    let Some(present_row) = row.filter(|_| enabled) else {
         return Ok(None);
     };
-    let count: i64 = row.try_get("pending_depth")?;
+    let count: i64 = present_row.try_get("pending_depth")?;
     u64::try_from(count)
         .map(Some)
         .map_err(|_| StoreError::Invalid("negative queue depth"))

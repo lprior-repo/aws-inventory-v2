@@ -875,12 +875,12 @@ mod public {
         };
         let (version, version_len) =
             generation::resource_bound_version(RULE_VERSION, input.resource)?;
-        let version = version
+        let inner_version = version
             .get(..version_len)
             .ok_or(BalanceError::EvidenceBindingMismatch)?;
         let finding = Finding::new(
             input.check.rule_id(),
-            version,
+            inner_version,
             input.resource.id.as_str().as_bytes(),
             evidence_source(input.check, &input.observation),
             input.evidence_reference,
@@ -917,12 +917,12 @@ mod public {
         ) {
             (
                 AmountBasis::Gross {
-                    usd_micros: existing,
+                    usd_micros: inner_existing,
                 },
                 AmountBasis::Gross {
-                    usd_micros: incoming,
+                    usd_micros: inner_incoming,
                 },
-            ) => existing != incoming,
+            ) => inner_existing != inner_incoming,
             _ => false,
         }
     }
@@ -1047,10 +1047,10 @@ mod public {
         }
         let (version, version_len) =
             generation::resource_bound_version(RULE_VERSION, finding.resource())?;
-        let version = version
+        let inner_version = version
             .get(..version_len)
             .ok_or(BalanceError::EvidenceBindingMismatch)?;
-        if finding.finding().rule_version() != version {
+        if finding.finding().rule_version() != inner_version {
             return Err(BalanceError::ResourceMismatch);
         }
         let check_source = match check {

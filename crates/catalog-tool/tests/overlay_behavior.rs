@@ -252,14 +252,14 @@ fn one_fixed_nested_child_does_not_satisfy_its_required_sibling()
         "\"Parent\":{\"target\":\"n#Parent\",\"traits\":{\"smithy.api#required\":{}}}",
         "\"Parent\":{\"target\":\"n#Parent\"}",
     );
-    let root = fixture(&optional_model, "")?;
-    let errors = violations(&root, vec![("ListThings", plan)])?;
-    let required: Vec<_> = errors
+    let resolved_root = fixture(&optional_model, "")?;
+    let resolved_errors = violations(&resolved_root, vec![("ListThings", plan)])?;
+    let next_required: Vec<_> = resolved_errors
         .iter()
         .filter(|error| error.key() == "required")
         .map(Violation::value)
         .collect();
-    assert_eq!(required, ["Parent.Sibling"]);
+    assert_eq!(next_required, ["Parent.Sibling"]);
     Ok(())
 }
 

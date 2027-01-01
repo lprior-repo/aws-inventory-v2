@@ -136,7 +136,7 @@ async fn given_two_scalar_applications_when_equal_deployment_group_names_resume_
             &["applicationName"],
         ));
     }
-    let pages = pages
+    let inner_pages = pages
         .into_iter()
         .map(|page| page.cbor("CodeDeploy_20141006"))
         .collect();
@@ -146,7 +146,7 @@ async fn given_two_scalar_applications_when_equal_deployment_group_names_resume_
         &["ListApplications"],
         &[("ListDeploymentGroups", "AWS::CodeDeploy::DeploymentGroup")],
         &["GetApplicationRevision", "CreateDeployment"],
-        pages,
+        inner_pages,
     )
     .await
 }

@@ -166,10 +166,10 @@ fn validate_path(path: &str) -> Result<(), CredentialError> {
     };
     let segment = |part: &str| !part.is_empty() && !matches!(part, "." | "..");
     let valid_name = segment(name) && name.len() <= 64 && name.bytes().all(role_character);
-    let valid_prefix = prefix.is_none_or(|prefix| {
-        prefix.len().saturating_add(2) <= 512
-            && prefix.split('/').all(segment)
-            && prefix.bytes().all(|byte| byte.is_ascii_graphic())
+    let valid_prefix = prefix.is_none_or(|inner_prefix| {
+        inner_prefix.len().saturating_add(2) <= 512
+            && inner_prefix.split('/').all(segment)
+            && inner_prefix.bytes().all(|byte| byte.is_ascii_graphic())
     });
     if path.len() > 575 || !valid_name || !valid_prefix {
         return Err(CredentialError::InvalidRoleOptions);

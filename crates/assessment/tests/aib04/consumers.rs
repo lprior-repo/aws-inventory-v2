@@ -273,16 +273,16 @@ fn billed_resource_limit_rejects_one_byte_over_and_recovers_row_identity_and_cha
         retained_line.amount(),
         Money::new(172_500_000_000, Currency::USD)
     );
-    let (category, identity, amount) = observe_cur2_line(recovered_line);
-    assert_eq!(category, ChargeCategory::Usage);
+    let (next_category, next_identity, next_amount) = observe_cur2_line(recovered_line);
+    assert_eq!(next_category, ChargeCategory::Usage);
     assert_matched_identity(
-        &identity,
+        &next_identity,
         recovery_resource,
         "012345678901",
         "eu-west-1",
         "rds",
     );
-    assert_eq!(amount, Money::new(45_000_000_000, Currency::USD));
+    assert_eq!(next_amount, Money::new(45_000_000_000, Currency::USD));
 }
 
 fn observe_cur2_charge_and_identity(
@@ -500,75 +500,96 @@ fn negative_eur_exchange_consumer_replays_after_precision_and_overflow_rejection
 }
 
 fn assert_negative_eur_exchange_consumers([usd, exchange]: &[Cur2Line<'_>; 2]) {
-    let usd = classify_cur_line(usd);
-    assert_eq!(usd.category(), ChargeCategory::Usage);
-    assert_eq!(usd.line().row_number(), 30);
-    assert_eq!(usd.line().normalized().payer_account(), "123456789012");
+    let inner_usd = classify_cur_line(usd);
+    assert_eq!(inner_usd.category(), ChargeCategory::Usage);
+    assert_eq!(inner_usd.line().row_number(), 30);
     assert_eq!(
-        usd.line().normalized().usage_account(),
+        inner_usd.line().normalized().payer_account(),
+        "123456789012"
+    );
+    assert_eq!(
+        inner_usd.line().normalized().usage_account(),
         Some("210987654321")
     );
-    assert_eq!(usd.line().resource_id(), Some("res-alpha"));
+    assert_eq!(inner_usd.line().resource_id(), Some("res-alpha"));
     assert_matched_identity(
-        &normalize_cur_line(usd.line().normalized()),
+        &normalize_cur_line(inner_usd.line().normalized()),
         "res-alpha",
         "210987654321",
         "us-east-1",
         "ec2",
     );
-    assert_eq!(usd.line().normalized().region(), "us-east-1");
-    assert_eq!(usd.line().normalized().service(), "AmazonEC2");
-    assert_eq!(usd.line().normalized().usage(), "BoxUsage:m7i.large");
-    assert_eq!(usd.line().normalized().period(), "2026-02");
-    assert_eq!(usd.line().usage_interval().start(), "2026-01-31T23:00:00Z");
-    assert_eq!(usd.line().usage_interval().end(), "2026-02-01T00:00:00Z");
-    assert_eq!(usd.line().usage_amount().scaled_units(), 10_000_000_000);
+    assert_eq!(inner_usd.line().normalized().region(), "us-east-1");
+    assert_eq!(inner_usd.line().normalized().service(), "AmazonEC2");
+    assert_eq!(inner_usd.line().normalized().usage(), "BoxUsage:m7i.large");
+    assert_eq!(inner_usd.line().normalized().period(), "2026-02");
     assert_eq!(
-        usd.line().amount(),
+        inner_usd.line().usage_interval().start(),
+        "2026-01-31T23:00:00Z"
+    );
+    assert_eq!(
+        inner_usd.line().usage_interval().end(),
+        "2026-02-01T00:00:00Z"
+    );
+    assert_eq!(
+        inner_usd.line().usage_amount().scaled_units(),
+        10_000_000_000
+    );
+    assert_eq!(
+        inner_usd.line().amount(),
         Money::new(123_400_000_000, Currency::USD)
     );
 
-    let exchange = classify_cur_line(exchange);
-    assert_eq!(exchange.category(), ChargeCategory::Commitment);
-    assert_eq!(exchange.line().row_number(), 31);
-    assert_eq!(exchange.line().line_item_type(), "Fee");
+    let inner_exchange = classify_cur_line(exchange);
+    assert_eq!(inner_exchange.category(), ChargeCategory::Commitment);
+    assert_eq!(inner_exchange.line().row_number(), 31);
+    assert_eq!(inner_exchange.line().line_item_type(), "Fee");
     assert_eq!(
-        exchange.line().reservation_arn(),
+        inner_exchange.line().reservation_arn(),
         Some(
             "arn:aws:ec2:eu-west-1:012345678901:reserved-instance-exchange/riex-f8c204c1-5d71-4215-886f-17a3f64ea972"
         )
     );
-    assert_eq!(exchange.line().normalized().payer_account(), "123456789012");
     assert_eq!(
-        exchange.line().normalized().usage_account(),
+        inner_exchange.line().normalized().payer_account(),
+        "123456789012"
+    );
+    assert_eq!(
+        inner_exchange.line().normalized().usage_account(),
         Some("210987654321")
     );
-    assert_eq!(exchange.line().normalized().region(), "eu-west-1");
+    assert_eq!(inner_exchange.line().normalized().region(), "eu-west-1");
     assert_eq!(
-        exchange.line().normalized().service(),
+        inner_exchange.line().normalized().service(),
         "Amazon Elastic Compute Cloud - Compute"
     );
-    assert_eq!(exchange.line().normalized().usage(), "BoxUsage:m7i.large");
-    assert_eq!(exchange.line().normalized().period(), "2026-02");
     assert_eq!(
-        exchange.line().usage_interval().start(),
+        inner_exchange.line().normalized().usage(),
+        "BoxUsage:m7i.large"
+    );
+    assert_eq!(inner_exchange.line().normalized().period(), "2026-02");
+    assert_eq!(
+        inner_exchange.line().usage_interval().start(),
         "2026-02-01T00:00:00Z"
     );
     assert_eq!(
-        exchange.line().usage_interval().end(),
+        inner_exchange.line().usage_interval().end(),
         "2026-02-01T00:00:00Z"
     );
     assert_eq!(
-        exchange.line().usage_amount().scaled_units(),
+        inner_exchange.line().usage_amount().scaled_units(),
         10_000_000_000
     );
     assert_eq!(
-        exchange.line().amount(),
+        inner_exchange.line().amount(),
         Money::new(-75_000_000_000, Currency::EUR)
     );
-    assert_eq!(exchange.line().resource_id(), Some("i-0123456789abcdef0"));
+    assert_eq!(
+        inner_exchange.line().resource_id(),
+        Some("i-0123456789abcdef0")
+    );
     assert_matched_identity(
-        &normalize_cur_line(exchange.line().normalized()),
+        &normalize_cur_line(inner_exchange.line().normalized()),
         "i-0123456789abcdef0",
         "210987654321",
         "eu-west-1",
@@ -577,39 +598,48 @@ fn assert_negative_eur_exchange_consumers([usd, exchange]: &[Cur2Line<'_>; 2]) {
 }
 
 fn assert_cross_month_consumers([usd, eur]: &[Cur2Line<'_>; 2]) {
-    let usd = classify_cur_line(usd);
-    let eur = classify_cur_line(eur);
-    assert_eq!(usd.category(), ChargeCategory::Usage);
-    assert_eq!(eur.category(), ChargeCategory::Discount);
-    let (usd, eur) = (usd.line(), eur.line());
-    assert_eq!(usd.row_number(), 90);
-    assert_eq!(eur.row_number(), 12);
-    assert_eq!(usd.line_item_type(), "Usage");
-    assert_eq!(eur.line_item_type(), "SavingsPlanNegation");
-    assert_eq!(usd.normalized().period(), "2026-02");
-    assert_eq!(eur.normalized().period(), "2026-02");
+    let inner_usd = classify_cur_line(usd);
+    let inner_eur = classify_cur_line(eur);
+    assert_eq!(inner_usd.category(), ChargeCategory::Usage);
+    assert_eq!(inner_eur.category(), ChargeCategory::Discount);
+    let (inner_usd_2, inner_eur_2) = (inner_usd.line(), inner_eur.line());
+    assert_eq!(inner_usd_2.row_number(), 90);
+    assert_eq!(inner_eur_2.row_number(), 12);
+    assert_eq!(inner_usd_2.line_item_type(), "Usage");
+    assert_eq!(inner_eur_2.line_item_type(), "SavingsPlanNegation");
+    assert_eq!(inner_usd_2.normalized().period(), "2026-02");
+    assert_eq!(inner_eur_2.normalized().period(), "2026-02");
     assert_eq!(
-        usd.usage_interval().start(),
+        inner_usd_2.usage_interval().start(),
         "2026-01-31T23:59:59.012345678Z"
     );
-    assert_eq!(usd.usage_interval().end(), "2026-02-01T00:00:00.123456789Z");
-    assert_eq!(eur.usage_interval().start(), "2026-01-31T20:00:00Z");
-    assert_eq!(eur.usage_interval().end(), "2026-01-31T21:00:00Z");
-    assert_eq!(usd.usage_amount().scaled_units(), 10_000_000_001);
-    assert_eq!(eur.usage_amount().scaled_units(), -20_000_000_001);
-    assert_eq!(usd.amount(), Money::new(1_234_567_891, Currency::USD));
-    assert_eq!(eur.amount(), Money::new(-9_876_543_219, Currency::EUR));
-    assert_eq!(usd.resource_id(), Some("i-0123456789abcdef0"));
-    assert_eq!(eur.resource_id(), None);
+    assert_eq!(
+        inner_usd_2.usage_interval().end(),
+        "2026-02-01T00:00:00.123456789Z"
+    );
+    assert_eq!(inner_eur_2.usage_interval().start(), "2026-01-31T20:00:00Z");
+    assert_eq!(inner_eur_2.usage_interval().end(), "2026-01-31T21:00:00Z");
+    assert_eq!(inner_usd_2.usage_amount().scaled_units(), 10_000_000_001);
+    assert_eq!(inner_eur_2.usage_amount().scaled_units(), -20_000_000_001);
+    assert_eq!(
+        inner_usd_2.amount(),
+        Money::new(1_234_567_891, Currency::USD)
+    );
+    assert_eq!(
+        inner_eur_2.amount(),
+        Money::new(-9_876_543_219, Currency::EUR)
+    );
+    assert_eq!(inner_usd_2.resource_id(), Some("i-0123456789abcdef0"));
+    assert_eq!(inner_eur_2.resource_id(), None);
     assert_matched_identity(
-        &normalize_cur_line(usd.normalized()),
+        &normalize_cur_line(inner_usd_2.normalized()),
         "i-0123456789abcdef0",
         "210987654321",
         "us-east-1",
         "ec2",
     );
     assert_eq!(
-        normalize_cur_line(eur.normalized()),
+        normalize_cur_line(inner_eur_2.normalized()),
         CurResourceIdentity::Unmatched(UnmatchedReason::MissingResourceId)
     );
 }
@@ -702,11 +732,11 @@ fn mixed_fee_batch_recovers_after_malformed_last_reservation_without_stale_captu
         identity,
         CurResourceIdentity::Unmatched(UnmatchedReason::MissingResourceId)
     );
-    let (category, identity, amount) = observe_cur2_line(exchange_line);
-    assert_eq!(category, ChargeCategory::Commitment);
-    assert_eq!(amount, Money::new(-95_000_000_000, Currency::USD));
+    let (next_category, next_identity, next_amount) = observe_cur2_line(exchange_line);
+    assert_eq!(next_category, ChargeCategory::Commitment);
+    assert_eq!(next_amount, Money::new(-95_000_000_000, Currency::USD));
     assert_matched_identity(
-        &identity,
+        &next_identity,
         "i-0123456789abcdef0",
         "012345678901",
         "eu-west-1",
@@ -769,11 +799,11 @@ fn reservation_evidence_must_match_row_service() -> Result<(), Cur2AdapterError>
         identity,
         CurResourceIdentity::Unmatched(UnmatchedReason::MissingResourceId)
     );
-    let (category, identity, amount) = observe_cur2_line(true_up_line);
-    assert_eq!(category, ChargeCategory::Commitment);
-    assert_eq!(amount, Money::new(425_000_000_000, Currency::USD));
+    let (next_category, next_identity, next_amount) = observe_cur2_line(true_up_line);
+    assert_eq!(next_category, ChargeCategory::Commitment);
+    assert_eq!(next_amount, Money::new(425_000_000_000, Currency::USD));
     assert_matched_identity(
-        &identity,
+        &next_identity,
         "i-0123456789abcdef0",
         "012345678901",
         "eu-west-1",
@@ -845,11 +875,11 @@ fn reservation_evidence_must_match_row_service() -> Result<(), Cur2AdapterError>
             observe_cur2_line(recovered_rds).2,
             Money::new(10_000_000_000, Currency::USD)
         );
-        let (category, identity, amount) = observe_cur2_line(recovered_true_up);
-        assert_eq!(category, ChargeCategory::Commitment);
-        assert_eq!(amount, Money::new(425_000_000_000, Currency::USD));
+        let (next_category, next_identity, next_amount) = observe_cur2_line(recovered_true_up);
+        assert_eq!(next_category, ChargeCategory::Commitment);
+        assert_eq!(next_amount, Money::new(425_000_000_000, Currency::USD));
         assert_matched_identity(
-            &identity,
+            &next_identity,
             "i-0123456789abcdef0",
             "012345678901",
             "eu-west-1",
