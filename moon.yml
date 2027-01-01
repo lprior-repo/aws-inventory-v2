@@ -73,6 +73,11 @@ tasks:
       cache: true
       runInCI: true
     inputs: ['@group(workspace)']
+  titania-staged:
+    command: [titania-check, tiger, --staged]
+    options:
+      cache: false
+      runInCI: false
   tiger-tests:
     command: [python3, '-B', scripts/lint-max/tiger/test_check.py]
     inputs: ['scripts/lint-max/tiger/**/*']

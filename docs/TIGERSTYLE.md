@@ -5,6 +5,19 @@ silently loses a page is a regression. A smaller function that hides a resource 
 an improvement. Apply the strongest rules to parsing, admission, retries, settlement and
 persistence, where one mistake can affect many accounts.
 
+## Fast local feedback
+
+With a release of `titania-check` that supports `tiger`, run `moon run :titania-staged`
+or call `titania-check tiger --staged` directly before committing. This uncached local
+check reads the Git index, not unstaged edits. It rejects new production shortcuts
+such as `unwrap`, explicit clones and selected copy substitutes. Existing test and
+policy changes require review. Use `titania-check tiger path/to/file.rs` for a strict
+file check without a baseline. Neither command runs Cargo or a hosted workflow.
+
+This syntax check does not prove type resolution, allocation behavior or performance.
+Keep running the workspace checks below. A clean index does not mean the repository
+is free of older findings.
+
 ## What runs today
 
 Use the pinned toolchain in `rust-toolchain.toml`. Bootstrap the pinned catalog first on a
