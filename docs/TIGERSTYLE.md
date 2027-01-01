@@ -67,14 +67,19 @@ increasing any individual crate or rule limit. This includes resolving shadowed 
 spelling out known match arms, splitting large functions and borrowing large arguments.
 The limit counts compiler diagnostics, not the number of tests or verified properties.
 
+The catalog, CloudFormation and credential changes reduced the measured count by 69 to
+11,757. The core accounts for 52 fewer findings, assessment for 12 and AWS for five.
+This is a `--report` measurement, not a change to the approved ceiling.
+
 The second Clippy pass uses a dedicated configuration and `--force-warn` to see findings
 inside existing exemptions. It never replaces the ordinary warnings-as-errors pass. Count
 one primary span per crate directory, rule, path, line and column, even if Cargo builds the
 same source in several targets. Clock, environment and hash restrictions are scoped to
 `crates/core/src/`. A count cannot detect one violation replacing another in the same
-bucket. Check the diff as well. Lower `limits.json` as sites disappear. Never regenerate
-it to make a failing change pass. Review toolchain changes and target-dependent counts
-separately. Do not add blanket `allow` blocks. A necessary exception must be local,
+bucket. Check the diff as well. Get policy-owner approval to lower `limits.json` as
+sites disappear. Never regenerate it to make a failing change pass. Review toolchain
+changes and target-dependent counts separately. Do not add blanket `allow` blocks.
+A necessary exception must be local,
 specific, justified and tested, preferably with a checked `#[expect]`.
 
 ## Errors, invariants and ownership
@@ -127,6 +132,21 @@ bypass recovery. Revisit that choice only with process-level crash and restart e
   SDK, rendering and serialization layers allocate. This workspace does not guarantee
   heap-free operation after startup. Do not introduce an unsafe allocator or uninitialized
   memory to simulate that guarantee. Workspace code forbids unsafe Rust.
+
+### Pagination and credential publication
+
+CloudFormation [live capture](../crates/assessment/src/iac/cloudformation_coverage/publication.rs)
+and [snapshot replay](../crates/assessment/src/iac/cloudformation_ingest.rs) use the same
+cursor parser. Missing and null tokens end pagination. A present token must contain 1 to
+1,024 Unicode scalar values, with a 4,096-byte precheck before counting. Compare validated
+tokens exactly. A repeated malformed token is a page error, not a cycle. Live capture
+publishes no records on failure. Replay can retain successful pages as evidence without
+claiming complete coverage.
+
+The [credential cache](../crates/aws/src/model_credentials/cache.rs) checks freshness
+at publication as well as on reads. Reaching either the monotonic refresh deadline or
+the wall-clock refresh cutoff is enough to reject publication. A cached overload remains
+retryable until the backoff expires, when the next caller can try again.
 
 ### Record and catalog invariants
 
