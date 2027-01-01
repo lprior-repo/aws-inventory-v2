@@ -63,6 +63,31 @@ fn dag_widget() -> (makepad_widgets::test_cx::PooledCx, WidgetRef) {
 }
 
 #[test]
+fn explored_filter_keeps_exploration_marks_without_synthetic_containment()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut cx, root) = dag_widget();
+    let graph = chain();
+    let mut marks = crate::explore::canvas::Marks::default();
+    marks.pinned.insert("start".to_owned());
+    marks.expanded.insert("start".to_owned());
+    marks.found.insert("start".to_owned());
+    let mut dag = root.borrow_mut::<DagView>().ok_or("missing graph")?;
+    dag.set_filtered_explored(
+        &mut cx,
+        crate::data::FilteredGraph {
+            nodes: graph.nodes.iter().take(1).collect(),
+            edges: Vec::new(),
+        },
+        marks.clone(),
+    );
+    assert!(dag.presentation == super::Presentation::Relationships);
+    assert_eq!(dag.node_count(), 1);
+    assert_eq!(dag.edge_count(), 0);
+    assert_eq!(dag.marks, marks);
+    Ok(())
+}
+
+#[test]
 fn evidence_overlay_requests_initial_frame_only_with_live_edges()
 -> Result<(), Box<dyn std::error::Error>> {
     for (reduced, with_edges) in [(false, true), (true, true), (false, false)] {
