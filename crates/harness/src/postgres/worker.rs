@@ -23,6 +23,7 @@ pub(crate) struct Worker {
     keep: Option<mpsc::SyncSender<()>>,
     finished: Option<oneshot::Receiver<Result<(), HarnessError>>>,
     thread: Option<JoinHandle<()>>,
+    join_on_drop: bool,
     name: String,
     failures: CleanupFailures,
 }
@@ -59,6 +60,7 @@ impl Worker {
                 keep: Some(keep),
                 finished: Some(finished),
                 thread: Some(thread),
+                join_on_drop: false,
                 name,
                 failures,
             },
@@ -90,6 +92,10 @@ impl Worker {
         self.join()
     }
 
+    pub(super) fn join_on_drop(&mut self) {
+        self.join_on_drop = true;
+    }
+
     fn join(&mut self) -> Result<(), HarnessError> {
         match self.thread.take() {
             Some(thread) => thread
@@ -102,12 +108,14 @@ impl Worker {
 
 impl Drop for Worker {
     fn drop(&mut self) {
+        let standalone = self.join_on_drop && self.keep.is_some();
         drop(self.keep.take());
-        if let Ok(runtime) = tokio::runtime::Handle::try_current()
+        if !standalone
+            && let Ok(runtime) = tokio::runtime::Handle::try_current()
             && let Some(thread) = self.thread.take()
         {
-            let failures = self.failures.clone();
-            let name = self.name.clone();
+            let failures = std::mem::take(&mut self.failures);
+            let name = std::mem::take(&mut self.name);
             let pending = failures.track();
             drop(runtime.spawn_blocking(move || {
                 let _pending = pending;

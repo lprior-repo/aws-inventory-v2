@@ -28,7 +28,9 @@ impl std::fmt::Debug for TestDatabase {
 
 impl TestDatabase {
     pub async fn create(admin_url: &str) -> Result<Self, HarnessError> {
-        Self::create_tracked(admin_url, &CleanupFailures::default()).await
+        let mut database = Self::create_tracked(admin_url, &CleanupFailures::default()).await?;
+        database.owner.join_on_drop();
+        Ok(database)
     }
 
     pub async fn create_registered<F, G>(
