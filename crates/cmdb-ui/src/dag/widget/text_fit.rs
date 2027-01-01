@@ -137,7 +137,7 @@ pub(super) fn title_lines(
     for (row, line) in lines.iter_mut().take(limit).enumerate() {
         let final_row = row.saturating_add(1) >= limit;
         let fit = measure(text, final_row);
-        if matches!(fit.fit, LabelFit::Whole | LabelFit::Hidden) || final_row {
+        if fit.fit == LabelFit::Whole || final_row {
             if fit.fit != LabelFit::Hidden {
                 *line = Some((text, fit));
             }
@@ -367,6 +367,44 @@ mod tests {
             height: 14.0,
             ink_offset: 0.0,
         }
+    }
+
+    #[test]
+    fn hidden_split_probe_recovers_with_normal_ellipsis_fit() {
+        let glyphs = [
+            GlyphSpan {
+                cluster: 0,
+                left: 0.0,
+                right: 5.0,
+            },
+            GlyphSpan {
+                cluster: 1,
+                left: 5.0,
+                right: 10.0,
+            },
+        ];
+        let measure = |_: &str, reserve_ellipsis: bool| {
+            let ellipsis = if reserve_ellipsis { 4.0 } else { 0.0 };
+            let fit = fit_label(glyphs, 15.0, 12.0, ellipsis);
+            let width = match fit {
+                LabelFit::Whole => 15.0,
+                LabelFit::Truncated { width, .. } => width + ellipsis,
+                LabelFit::Hidden => 0.0,
+            };
+            super::FittedText {
+                fit,
+                width: f64::from(width),
+                height: 14.0,
+                ink_offset: 0.0,
+            }
+        };
+        assert_eq!(measure("ab", false).fit, LabelFit::Hidden);
+        assert_eq!(
+            measure("ab", true).fit,
+            LabelFit::Truncated { end: 1, width: 5.0 }
+        );
+        let lines = super::title_lines("ab", 2, measure);
+        assert_eq!(lines, [Some(("ab", measure("ab", true))), None, None]);
     }
 
     #[test]
