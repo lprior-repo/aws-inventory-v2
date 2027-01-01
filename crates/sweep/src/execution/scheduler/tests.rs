@@ -107,8 +107,8 @@ async fn result_waits_for_every_admitted_page_to_acknowledge_completion() -> Res
             let last = Rc::clone(&process_last);
             async move {
                 if page == 1 {
-                    last.borrow_mut()
-                        .take()
+                    let receiver = { last.borrow_mut().take() };
+                    receiver
                         .ok_or(SweepError::Operation(
                             "last acknowledgement receiver absent",
                         ))?
@@ -591,6 +591,33 @@ async fn exact_requested_claim_caps_through_scheduler() {
             [want],
             "wrong native cap at concurrency={concurrency}"
         );
+    }
+}
+
+#[tokio::test]
+async fn capped_claims_fill_only_the_remaining_slots() {
+    for (concurrency, expected) in [(257, vec![256, 1]), (513, vec![256, 256, 1])] {
+        let queue = fake_queue(0..514);
+        let calls = RefCell::new(Vec::new());
+        let admitted = Cell::new(0usize);
+        let mut scheduler = std::pin::pin!(run(
+            concurrency,
+            || true,
+            || 0,
+            tokio::time::Instant::now,
+            |limit| {
+                calls.borrow_mut().push(limit);
+                std::future::ready(Ok(claim_from_queue(&queue, limit)))
+            },
+            |_| {
+                admitted.set(admitted.get() + 1);
+                std::future::pending::<Result<SweepSummary, SweepError>>()
+            },
+            |_| {},
+        ));
+        assert!(futures_util::poll!(&mut scheduler).is_pending());
+        assert_eq!(*calls.borrow(), expected);
+        assert_eq!(admitted.get(), concurrency);
     }
 }
 
