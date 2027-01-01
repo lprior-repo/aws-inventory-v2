@@ -3,6 +3,8 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 
+use std::time::Duration;
+
 use inventory_engine::inventory::StoreError;
 use tokio::{
     sync::{OwnedSemaphorePermit, Semaphore, mpsc},
@@ -58,6 +60,13 @@ impl Queued {
     }
 }
 
+fn progress_deadline(observed_at: Instant, timeout: Duration, fallback: Instant) -> Instant {
+    let Some(deadline) = observed_at.checked_add(timeout) else {
+        return fallback;
+    };
+    deadline
+}
+
 impl Lane {
     pub fn new(sender: mpsc::Sender<Queued>) -> Self {
         let capacity = sender.max_capacity();
@@ -83,45 +92,36 @@ impl Lane {
         let request = Arc::clone(&self.slots).acquire_owned();
         tokio::pin!(request);
         let mut last_progress = self.progress.generation.load(Ordering::Acquire);
-        let mut stall_deadline = deadline;
-        loop {
+        let mut next_deadline = Some(deadline);
+        while let Some(mut stall_deadline) = next_deadline {
             let changed = self.progress.changed.notified();
             tokio::pin!(changed);
             let observed_progress = self.progress.generation.load(Ordering::Acquire);
             if observed_progress != last_progress {
                 last_progress = observed_progress;
-                stall_deadline = Instant::now()
-                    .checked_add(shared.options.enqueue_timeout)
-                    .unwrap_or(deadline);
+                stall_deadline =
+                    progress_deadline(Instant::now(), shared.options.enqueue_timeout, deadline);
             }
-            let result = tokio::select! {
+            let elapsed = tokio::select! {
                 biased;
                 () = shared.closing.cancelled() => return Err(error::closed()),
-                permit = &mut request => permit.map_err(|_| error::closed()),
-                () = tokio::time::sleep_until(stall_deadline) => {
-                    let current = self.progress.generation.load(Ordering::Acquire);
-                    if current == last_progress {
-                        return Err(error::admission_timeout());
-                    }
-                    last_progress = current;
-                    stall_deadline = Instant::now()
-                        .checked_add(shared.options.enqueue_timeout)
-                        .unwrap_or(deadline);
-                    continue;
-                }
-                () = &mut changed => {
-                    let current = self.progress.generation.load(Ordering::Acquire);
-                    if current != last_progress {
-                        last_progress = current;
-                        stall_deadline = Instant::now()
-                            .checked_add(shared.options.enqueue_timeout)
-                            .unwrap_or(deadline);
-                    }
-                    continue;
-                }
-            }?;
-            return Ok(result);
+                permit = &mut request => return permit.map_err(|_| error::closed()),
+                () = tokio::time::sleep_until(stall_deadline) => true,
+                () = &mut changed => false,
+            };
+            let current = self.progress.generation.load(Ordering::Acquire);
+            next_deadline = if current != last_progress {
+                last_progress = current;
+                Some(progress_deadline(
+                    Instant::now(),
+                    shared.options.enqueue_timeout,
+                    deadline,
+                ))
+            } else {
+                (!elapsed).then_some(stall_deadline)
+            };
         }
+        Err(error::admission_timeout())
     }
 
     pub fn try_slot(&self) -> Result<mpsc::Permit<'_, Queued>, StoreError> {
@@ -146,3 +146,26 @@ impl Lane {
 
 #[cfg(test)]
 mod invariant_tests;
+
+#[cfg(test)]
+mod deadline_tests {
+    use super::{Duration, Instant, progress_deadline};
+
+    #[test]
+    fn successful_progress_extension_is_not_clamped_to_original_deadline() {
+        let observed = Instant::now();
+        let timeout = Duration::from_millis(10);
+        let extended = progress_deadline(observed, timeout, observed);
+        assert_eq!(extended.duration_since(observed), timeout);
+    }
+
+    #[test]
+    fn unrepresentable_progress_extension_uses_original_deadline() {
+        let observed = Instant::now();
+        let fallback = progress_deadline(observed, Duration::from_millis(10), observed);
+        assert_eq!(
+            progress_deadline(observed, Duration::MAX, fallback),
+            fallback
+        );
+    }
+}
