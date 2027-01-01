@@ -303,7 +303,38 @@ impl MemberIr {
     }
 }
 
+pub(crate) struct IntegerBounds {
+    pub range: std::ops::RangeInclusive<i64>,
+    pub name: &'static str,
+}
+
 impl ShapeKind {
+    pub(crate) fn integer_bounds(&self) -> Option<IntegerBounds> {
+        let (range, name) = match self {
+            Self::Byte => (i64::from(i8::MIN)..=i64::from(i8::MAX), "byte"),
+            Self::Short => (i64::from(i16::MIN)..=i64::from(i16::MAX), "short"),
+            Self::Integer | Self::IntEnum => (i64::from(i32::MIN)..=i64::from(i32::MAX), "integer"),
+            Self::Long => (i64::MIN..=i64::MAX, "long"),
+            Self::Blob
+            | Self::Boolean
+            | Self::String
+            | Self::Float
+            | Self::Double
+            | Self::BigInteger
+            | Self::BigDecimal
+            | Self::Timestamp
+            | Self::Document
+            | Self::Unit
+            | Self::Structure
+            | Self::Union
+            | Self::List(_)
+            | Self::Map(_)
+            | Self::Enum
+            | Self::Other => return None,
+        };
+        Some(IntegerBounds { range, name })
+    }
+
     #[must_use]
     pub const fn name(&self) -> &'static str {
         match self {

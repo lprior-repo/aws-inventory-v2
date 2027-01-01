@@ -12,7 +12,7 @@ use inventory_core::catalog::TimestampFormat;
 use inventory_core::record::{Key, Value};
 use inventory_sdk_runtime::{SdkServiceError, exact_f32, exact_f64, narrow_f32};
 
-use crate::ir::{MemberIr, ShapeIr, ShapeKind};
+use crate::ir::{MemberIr, ShapeIr};
 use crate::mirror::{BuildError, SerdeError};
 use crate::{MAX_DEPTH, WireError};
 
@@ -84,29 +84,27 @@ pub(crate) fn smithy_format(format: TimestampFormat) -> Format {
 }
 
 pub fn text<'v>(shape: &ShapeIr, value: &'v Value) -> Result<&'v str, EncodeError> {
-    match value {
-        Value::Text(text) => Ok(text),
-        _ => Err(EncodeError::shape(shape)),
-    }
+    let Value::Text(text) = value else {
+        return Err(EncodeError::shape(shape));
+    };
+    Ok(text)
 }
 
 pub fn boolean(shape: &ShapeIr, value: &Value) -> Result<bool, EncodeError> {
-    match value {
-        Value::Bool(flag) => Ok(*flag),
-        _ => Err(EncodeError::shape(shape)),
-    }
+    let Value::Bool(flag) = value else {
+        return Err(EncodeError::shape(shape));
+    };
+    Ok(*flag)
 }
 
 pub fn integer(shape: &ShapeIr, value: &Value) -> Result<i64, EncodeError> {
     let Value::Int(number) = value else {
         return Err(EncodeError::shape(shape));
     };
-    let fits = match shape.kind {
-        ShapeKind::Byte => i8::try_from(*number).is_ok(),
-        ShapeKind::Short => i16::try_from(*number).is_ok(),
-        ShapeKind::Integer | ShapeKind::IntEnum => i32::try_from(*number).is_ok(),
-        _ => true,
-    };
+    let fits = shape
+        .kind
+        .integer_bounds()
+        .is_some_and(|bounds| bounds.range.contains(number));
     if fits {
         Ok(*number)
     } else {
@@ -118,7 +116,13 @@ pub fn float32(shape: &ShapeIr, value: &Value) -> Result<f32, EncodeError> {
     let converted = match value {
         Value::Float(number) => narrow_f32(number.to_f64()),
         Value::Int(number) => exact_f32(*number),
-        _ => None,
+        Value::Null
+        | Value::Bool(_)
+        | Value::Text(_)
+        | Value::Bytes(_)
+        | Value::Time(_)
+        | Value::List(_)
+        | Value::Map(_) => None,
     };
     converted.ok_or_else(|| EncodeError::shape(shape))
 }
@@ -129,40 +133,46 @@ pub fn float64(shape: &ShapeIr, value: &Value) -> Result<f64, EncodeError> {
             Some(number.to_f64()).filter(|float_number| float_number.is_finite())
         }
         Value::Int(number) => exact_f64(*number),
-        _ => None,
+        Value::Null
+        | Value::Bool(_)
+        | Value::Text(_)
+        | Value::Bytes(_)
+        | Value::Time(_)
+        | Value::List(_)
+        | Value::Map(_) => None,
     };
     converted.ok_or_else(|| EncodeError::shape(shape))
 }
 
 pub fn blob<'v>(shape: &ShapeIr, value: &'v Value) -> Result<&'v [u8], EncodeError> {
-    match value {
-        Value::Bytes(bytes) => Ok(bytes),
-        _ => Err(EncodeError::shape(shape)),
-    }
+    let Value::Bytes(bytes) = value else {
+        return Err(EncodeError::shape(shape));
+    };
+    Ok(bytes)
 }
 
 pub fn timestamp(shape: &ShapeIr, value: &Value) -> Result<DateTime, EncodeError> {
-    match value {
-        Value::Time(time) => Ok(DateTime::from_secs_and_nanos(
-            time.seconds(),
-            time.nanoseconds(),
-        )),
-        _ => Err(EncodeError::shape(shape)),
-    }
+    let Value::Time(time) = value else {
+        return Err(EncodeError::shape(shape));
+    };
+    Ok(DateTime::from_secs_and_nanos(
+        time.seconds(),
+        time.nanoseconds(),
+    ))
 }
 
 pub fn unit(shape: &ShapeIr, value: &Value) -> Result<(), EncodeError> {
-    match value {
-        Value::Null => Ok(()),
-        _ => Err(EncodeError::shape(shape)),
-    }
+    let Value::Null = value else {
+        return Err(EncodeError::shape(shape));
+    };
+    Ok(())
 }
 
 pub fn list<'v>(shape: &ShapeIr, value: &'v Value) -> Result<&'v [Value], EncodeError> {
-    match value {
-        Value::List(items) => Ok(items),
-        _ => Err(EncodeError::shape(shape)),
-    }
+    let Value::List(items) = value else {
+        return Err(EncodeError::shape(shape));
+    };
+    Ok(items)
 }
 
 pub fn map<'v>(
@@ -232,3 +242,6 @@ pub fn union<'s, 'v>(
         _ => Err(EncodeError::shape(shape)),
     }
 }
+
+#[cfg(test)]
+mod integer_tests;

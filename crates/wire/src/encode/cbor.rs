@@ -2,7 +2,7 @@ use aws_smithy_cbor::Encoder;
 use inventory_core::record::{Key, Value};
 
 use crate::encode::{self, EncodeError};
-use crate::ir::{MemberIr, OperationIr, ServiceIr, ShapeIr, ShapeKind};
+use crate::ir::{ListIr, MemberIr, OperationIr, ServiceIr, ShapeIr, ShapeKind};
 
 pub fn encode_root(
     service: &ServiceIr,
@@ -65,64 +65,91 @@ fn write(
         ShapeKind::Structure => {
             return structure(encoder, service, &encode::structure(shape, value)?, child);
         }
-        ShapeKind::Union => {
-            let (member, inner) = encode::union(shape, value)?;
-            let target = service.shape(member.target)?;
-            if matches!(target.kind, ShapeKind::Unit) && !matches!(inner, Value::Null) {
-                return Err(EncodeError::invalid(encode::UNIT_VARIANT));
-            }
-            if service.legacy {
-                encoder.map(1);
-            } else {
-                encoder.begin_map();
-            }
-            encoder.str(&member.name);
-            write(encoder, service, target, inner, child)?;
-            if !service.legacy {
-                encoder.end();
-            }
-            return Ok(());
-        }
+        ShapeKind::Union => return union(encoder, service, shape, value, child),
         ShapeKind::List(list) => {
-            let items = encode::list(shape, value)?;
-            let target = service.shape(list.element.target)?;
-            if service.legacy {
-                encoder.array(items.len());
-            } else {
-                encoder.begin_array();
-            }
-            for item in items {
-                element(encoder, service, target, item, list.sparse, child)?;
-            }
-            if !service.legacy {
-                encoder.end();
-            }
-            return Ok(());
+            return write_list(encoder, service, list, encode::list(shape, value)?, child);
         }
-        ShapeKind::Map(map) => {
-            let Value::Map(items) = value else {
-                return Err(EncodeError::shape(shape));
-            };
-            let target = service.shape(map.value.target)?;
-            if service.legacy {
-                encoder.map(items.len());
-            } else {
-                encoder.begin_map();
-            }
-            for (key, item) in items {
-                let Key::Name(name) = key else {
-                    return Err(EncodeError::shape(shape));
-                };
-                encoder.str(name);
-                element(encoder, service, target, item, map.sparse, child)?;
-            }
-            if !service.legacy {
-                encoder.end();
-            }
-            return Ok(());
+        ShapeKind::Map(_) => return write_map(encoder, service, shape, value, child),
+        ShapeKind::BigInteger | ShapeKind::BigDecimal | ShapeKind::Document | ShapeKind::Other => {
+            return Err(encode::unsupported(shape));
         }
-        _ => return Err(encode::unsupported(shape)),
     };
+    Ok(())
+}
+
+fn write_list(
+    encoder: &mut Encoder,
+    service: &ServiceIr,
+    list: &ListIr,
+    items: &[Value],
+    child: usize,
+) -> Result<(), EncodeError> {
+    let target = service.shape(list.element.target)?;
+    if service.legacy {
+        encoder.array(items.len());
+    } else {
+        encoder.begin_array();
+    }
+    for item in items {
+        element(encoder, service, target, item, list.sparse, child)?;
+    }
+    if !service.legacy {
+        encoder.end();
+    }
+    Ok(())
+}
+
+fn write_map(
+    encoder: &mut Encoder,
+    service: &ServiceIr,
+    shape: &ShapeIr,
+    value: &Value,
+    child: usize,
+) -> Result<(), EncodeError> {
+    let (ShapeKind::Map(map), Value::Map(items)) = (&shape.kind, value) else {
+        return Err(EncodeError::shape(shape));
+    };
+    let target = service.shape(map.value.target)?;
+    if service.legacy {
+        encoder.map(items.len());
+    } else {
+        encoder.begin_map();
+    }
+    for (key, item) in items {
+        let Key::Name(name) = key else {
+            return Err(EncodeError::shape(shape));
+        };
+        encoder.str(name);
+        element(encoder, service, target, item, map.sparse, child)?;
+    }
+    if !service.legacy {
+        encoder.end();
+    }
+    Ok(())
+}
+
+fn union(
+    encoder: &mut Encoder,
+    service: &ServiceIr,
+    shape: &ShapeIr,
+    value: &Value,
+    child: usize,
+) -> Result<(), EncodeError> {
+    let (member, inner) = encode::union(shape, value)?;
+    let target = service.shape(member.target)?;
+    if matches!(target.kind, ShapeKind::Unit) && !matches!(inner, Value::Null) {
+        return Err(EncodeError::invalid(encode::UNIT_VARIANT));
+    }
+    if service.legacy {
+        encoder.map(1);
+    } else {
+        encoder.begin_map();
+    }
+    encoder.str(&member.name);
+    write(encoder, service, target, inner, child)?;
+    if !service.legacy {
+        encoder.end();
+    }
     Ok(())
 }
 

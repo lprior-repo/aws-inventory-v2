@@ -71,7 +71,10 @@ impl Gate {
     fn of(plan: &CallablePlan<'_>, signing_name: Arc<str>) -> Self {
         let endpoint = match plan.purpose() {
             PlanPurpose::TagEndpoint(endpoint) => root(&endpoint.tags),
-            _ => None,
+            PlanPurpose::Enumeration
+            | PlanPurpose::AccountIdentity { .. }
+            | PlanPurpose::RegionDiscovery { .. }
+            | PlanPurpose::EndpointDiscovery => None,
         };
         let roots = plan
             .resource_emissions()

@@ -212,7 +212,12 @@ impl Dialect<'_> {
             match &member.binding {
                 Binding::Query(name) => self.query_member(member, name, value, &mut query)?,
                 Binding::QueryParams => self.query_params(shape, member, value, &mut query)?,
-                _ => {}
+                Binding::Document
+                | Binding::Label
+                | Binding::Header(_)
+                | Binding::PrefixHeaders(_)
+                | Binding::Payload
+                | Binding::ResponseCode => {}
             }
         }
         Ok(())
@@ -325,7 +330,16 @@ impl Dialect<'_> {
             ShapeKind::Blob if slot == Slot::Header => Cow::Owned(
                 aws_smithy_types::base64::encode(super::blob(resolved_target, value)?),
             ),
-            _ => return Err(unsupported(resolved_target)),
+            ShapeKind::Blob
+            | ShapeKind::BigInteger
+            | ShapeKind::BigDecimal
+            | ShapeKind::Document
+            | ShapeKind::Unit
+            | ShapeKind::Structure
+            | ShapeKind::Union
+            | ShapeKind::List(_)
+            | ShapeKind::Map(_)
+            | ShapeKind::Other => return Err(unsupported(resolved_target)),
         })
     }
 
@@ -354,7 +368,12 @@ impl Dialect<'_> {
         match &member.binding {
             Binding::Header(name) => self.header_member(member, name, value, headers),
             Binding::PrefixHeaders(prefix) => self.prefix_headers(member, prefix, value, headers),
-            _ => Ok(()),
+            Binding::Document
+            | Binding::Label
+            | Binding::Query(_)
+            | Binding::QueryParams
+            | Binding::Payload
+            | Binding::ResponseCode => Ok(()),
         }
     }
 

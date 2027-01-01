@@ -50,12 +50,28 @@ impl DecodeError {
     }
 
     pub fn into_service_error(self, response: WireResponse, legacy: bool) -> SdkServiceError {
+        let Self::Malformed(detail) = self else {
+            return self.into_input_error();
+        };
+        if legacy {
+            response.undecodable()
+        } else {
+            response.malformed(Box::new(Detail(detail)))
+        }
+    }
+
+    pub(crate) fn into_input_error(self) -> SdkServiceError {
         match self {
-            Self::Malformed(_) if legacy => response.undecodable(),
-            Self::Malformed(detail) => response.malformed(Box::new(Detail(detail))),
             Self::Record(error) => SdkServiceError::from_record_error(error),
             Self::Wire(error) => SdkServiceError::from(error),
-            other => SdkServiceError::invalid_input(other.to_string()),
+            Self::Depth
+            | Self::DepthOverflow
+            | Self::DocumentDepth
+            | Self::DocumentDepthOverflow
+            | Self::DocumentInteger
+            | Self::UnknownUnion(_)
+            | Self::Malformed(_)
+            | Self::Unsupported { .. } => SdkServiceError::invalid_input(self.to_string()),
         }
     }
 }

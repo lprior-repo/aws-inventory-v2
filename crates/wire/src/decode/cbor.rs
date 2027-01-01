@@ -149,7 +149,9 @@ fn read(
             }
             Value::Map(values)
         }
-        _ => return Err(DecodeError::unsupported(shape)),
+        ShapeKind::BigInteger | ShapeKind::BigDecimal | ShapeKind::Document | ShapeKind::Other => {
+            return Err(DecodeError::unsupported(shape));
+        }
     })
 }
 

@@ -43,15 +43,16 @@ pub fn encode_payload(
     out: &mut Vec<u8>,
 ) -> Result<(), EncodeError> {
     let target = service.shape(member.target)?;
-    match &target.kind {
-        ShapeKind::Structure | ShapeKind::Union | ShapeKind::Document => {
-            write_value(service, target, member.timestamp_format, value, out, 0)
-        }
-        _ => Err(EncodeError::invalid(format!(
+    if !matches!(
+        target.kind,
+        ShapeKind::Structure | ShapeKind::Union | ShapeKind::Document
+    ) {
+        return Err(EncodeError::invalid(format!(
             "unsupported payload shape {}",
             target.name
-        ))),
+        )));
     }
+    write_value(service, target, member.timestamp_format, value, out, 0)
 }
 
 fn write_value(
@@ -158,12 +159,13 @@ fn write_union_value(
     out.push(b'{');
     write_member_key(member, service, out);
     let variant = service.shape(member.target)?;
-    match &variant.kind {
-        ShapeKind::Unit => match inner {
-            Value::Null => out.extend_from_slice(b"{}"),
-            _ => return Err(EncodeError::invalid(encode::UNIT_VARIANT)),
-        },
-        _ => write_value(service, variant, member.timestamp_format, inner, out, depth)?,
+    if matches!(variant.kind, ShapeKind::Unit) {
+        if !matches!(inner, Value::Null) {
+            return Err(EncodeError::invalid(encode::UNIT_VARIANT));
+        }
+        out.extend_from_slice(b"{}");
+    } else {
+        write_value(service, variant, member.timestamp_format, inner, out, depth)?;
     }
     out.push(b'}');
     Ok(())
@@ -332,9 +334,10 @@ fn write_timestamp_value(
 }
 
 fn write_member_key(member: &MemberIr, service: &ServiceIr, out: &mut Vec<u8>) {
-    let name: &str = match service.protocol {
-        RuntimeProtocol::RestJson1 => member.json_name(),
-        _ => member.name.as_ref(),
+    let name = if service.protocol == RuntimeProtocol::RestJson1 {
+        member.json_name()
+    } else {
+        member.name.as_ref()
     };
     write_key(name, out);
 }

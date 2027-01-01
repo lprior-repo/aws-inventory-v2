@@ -174,7 +174,7 @@ impl<'a, 'b> Decoder<'a, 'b> {
             | ShapeKind::Short
             | ShapeKind::Integer
             | ShapeKind::Long
-            | ShapeKind::IntEnum => Value::Int(integer(&target.kind, token, legacy)?),
+            | ShapeKind::IntEnum => Value::Int(integer(target, token, legacy)?),
             ShapeKind::Float => Value::Float(Float::new(single(float(token, legacy)?))),
             ShapeKind::Double => Value::Float(Float::new(float(token, legacy)?)),
             ShapeKind::Blob => Value::Bytes(blob(token, legacy)?),
@@ -468,7 +468,10 @@ impl<'a, 'b> Decoder<'a, 'b> {
             Token::EndObject { .. } | Token::EndArray { .. } | Token::ObjectKey { .. } => {
                 return Err(self.misplaced());
             }
-            _ => return Ok(()),
+            Token::ValueNull { .. }
+            | Token::ValueNumber { .. }
+            | Token::ValueString { .. }
+            | Token::ValueBool { .. } => return Ok(()),
         };
         let limit = if self.legacy {
             MAX_LEGACY_SKIP
@@ -544,44 +547,36 @@ fn unescape(value: EscapedStr<'_>, legacy: bool) -> Result<Cow<'_, str>, DecodeE
 }
 
 fn string<'b>(token: &Token<'b>, legacy: bool) -> Result<Cow<'b, str>, DecodeError> {
-    match token {
-        Token::ValueString { value, .. } => unescape(*value, legacy),
-        _ => Err(expected(legacy, STRING_OR_NULL, "expected string")),
-    }
+    let Token::ValueString { value, .. } = token else {
+        return Err(expected(legacy, STRING_OR_NULL, "expected string"));
+    };
+    unescape(*value, legacy)
 }
 
 fn boolean(token: &Token<'_>, legacy: bool) -> Result<bool, DecodeError> {
-    match token {
-        Token::ValueBool { value, .. } => Ok(*value),
-        _ => Err(expected(
+    let Token::ValueBool { value, .. } = token else {
+        return Err(expected(
             legacy,
             "expected ValueBool or ValueNull",
             "expected boolean",
-        )),
-    }
+        ));
+    };
+    Ok(*value)
 }
 
-fn bounds(kind: &ShapeKind) -> (i64, i64, &'static str) {
-    match kind {
-        ShapeKind::Byte => (i64::from(i8::MIN), i64::from(i8::MAX), "byte"),
-        ShapeKind::Short => (i64::from(i16::MIN), i64::from(i16::MAX), "short"),
-        ShapeKind::Integer | ShapeKind::IntEnum => {
-            (i64::from(i32::MIN), i64::from(i32::MAX), "integer")
-        }
-        _ => (i64::MIN, i64::MAX, "long"),
-    }
-}
-
-fn integer(kind: &ShapeKind, token: &Token<'_>, legacy: bool) -> Result<i64, DecodeError> {
-    let (min, max, name) = bounds(kind);
+fn integer(target: &ShapeIr, token: &Token<'_>, legacy: bool) -> Result<i64, DecodeError> {
+    let bounds = target
+        .kind
+        .integer_bounds()
+        .ok_or_else(|| DecodeError::unsupported(target))?;
     if legacy {
         let wide = match legacy_number(token)? {
             Number::PosInt(value) => i64::try_from(value).ok(),
             Number::NegInt(value) => Some(value),
-            Number::Float(value) => lossless(value, max),
+            Number::Float(value) => lossless(value, *bounds.range.end()),
         };
         return wide
-            .filter(|item_wide| (min..=max).contains(item_wide))
+            .filter(|item_wide| bounds.range.contains(item_wide))
             .ok_or_else(|| DecodeError::malformed("invalid number"));
     }
     let Token::ValueNumber { value, .. } = token else {
@@ -595,10 +590,10 @@ fn integer(kind: &ShapeKind, token: &Token<'_>, legacy: bool) -> Result<i64, Dec
             return Err(mismatch("expected integer, found floating-point number"));
         }
     };
-    if (min..=max).contains(&wide) {
+    if bounds.range.contains(&wide) {
         Ok(wide)
     } else {
-        Err(invalid(format!("value out of range for {name}")))
+        Err(invalid(format!("value out of range for {}", bounds.name)))
     }
 }
 
@@ -644,7 +639,13 @@ fn legacy_number(token: &Token<'_>) -> Result<Number, DecodeError> {
                 .map(Number::Float)
                 .ok_or_else(|| located(offset.0, &finite_string(&text)))
         }
-        _ => Err(parse("expected ValueString, ValueNumber, or ValueNull")),
+        Token::ValueNull { .. }
+        | Token::ValueBool { .. }
+        | Token::StartObject { .. }
+        | Token::EndObject { .. }
+        | Token::StartArray { .. }
+        | Token::EndArray { .. }
+        | Token::ObjectKey { .. } => Err(parse("expected ValueString, ValueNumber, or ValueNull")),
     }
 }
 
@@ -662,7 +663,13 @@ fn float(token: &Token<'_>, legacy: bool) -> Result<f64, DecodeError> {
             }
             Ok(parsed)
         }
-        _ => Err(mismatch("expected number")),
+        Token::ValueNull { .. }
+        | Token::ValueBool { .. }
+        | Token::StartObject { .. }
+        | Token::EndObject { .. }
+        | Token::StartArray { .. }
+        | Token::EndArray { .. }
+        | Token::ObjectKey { .. } => Err(mismatch("expected number")),
     }
 }
 
@@ -708,7 +715,13 @@ fn schema_timestamp(
                 DecodeError::malformed(format!("invalid timestamp string: {error}"))
             })
         }
-        _ => Err(mismatch("expected timestamp")),
+        Token::ValueNull { .. }
+        | Token::ValueBool { .. }
+        | Token::StartObject { .. }
+        | Token::EndObject { .. }
+        | Token::StartArray { .. }
+        | Token::EndArray { .. }
+        | Token::ObjectKey { .. } => Err(mismatch("expected timestamp")),
     }
 }
 
