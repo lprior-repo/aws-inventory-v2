@@ -100,7 +100,8 @@ pub(crate) fn read<'a>(
         only_fields_res,
     ) = if workers >= 2 {
         std::thread::scope(|scope| {
-            let val_in = scope.spawn(|| provenance::validate_inputs(extension, &fields, &provenance));
+            let val_in =
+                scope.spawn(|| provenance::validate_inputs(extension, &fields, &provenance));
             let val_mod = scope.spawn(|| provenance::validate_models(bytes, catalog, &provenance));
             let schemas_h = scope.spawn(|| schemas::read(schemas_list));
             let meta_h = scope.spawn(|| {
@@ -150,9 +151,7 @@ pub(crate) fn read<'a>(
         std::thread::scope(|scope| {
             let dec_h = scope.spawn(|| metadata::decisions_parsed(decisions_list, &services));
             let plans = plans::read(version, &services, plans_list);
-            let dec = dec_h
-                .join()
-                .unwrap_or(Err(RuntimeCatalogError::Capability));
+            let dec = dec_h.join().unwrap_or(Err(RuntimeCatalogError::Capability));
             (plans, dec)
         })
     } else {

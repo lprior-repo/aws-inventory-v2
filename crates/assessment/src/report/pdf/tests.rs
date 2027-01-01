@@ -195,7 +195,12 @@ fn wrapping_keeps_the_separator_before_a_word_wider_than_a_line() {
 
 #[test]
 fn wrapping_does_not_flush_a_whitespace_only_line_between_long_words() -> Result<(), PdfError> {
-    let input = format!("{} {} {}", "x".repeat(204), "x".repeat(101), "x".repeat(103));
+    let input = format!(
+        "{} {} {}",
+        "x".repeat(204),
+        "x".repeat(101),
+        "x".repeat(103)
+    );
     let mut lines = Vec::new();
     super::content::push_wrapped(&mut lines, &input)?;
     assert_eq!(lines.len(), 5);

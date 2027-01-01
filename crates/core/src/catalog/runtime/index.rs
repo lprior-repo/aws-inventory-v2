@@ -112,7 +112,11 @@ impl Index {
             .filter_map(move |position| relations.get(*position))
     }
 
-    fn relation_range(&self, relations: &[RelationshipPlan], kind: &Kind) -> std::ops::Range<usize> {
+    fn relation_range(
+        &self,
+        relations: &[RelationshipPlan],
+        kind: &Kind,
+    ) -> std::ops::Range<usize> {
         let len = self.relation_buckets.len();
         if len == 0 {
             return 0..0;

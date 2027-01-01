@@ -451,7 +451,10 @@ fn finding_amount_statistics_preserve_known_zero_and_absent() -> Result<(), Box<
         ResourceCoverageEvidence::new(&zero_key, Eligibility::Eligible, true, source),
         ResourceCoverageEvidence::new(&absent_key, Eligibility::Eligible, true, source),
     ];
-    let links = [(&zero_key, source.as_slice()), (&absent_key, source.as_slice())];
+    let links = [
+        (&zero_key, source.as_slice()),
+        (&absent_key, source.as_slice()),
+    ];
     let mut builder = ViewBuilder::new();
     builder.add_section(SectionInput {
         id: "amounts",

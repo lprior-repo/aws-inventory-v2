@@ -515,7 +515,11 @@ fn cache_coverage_valid(input: &CacheInput) -> Result<(), NotAssessedReason> {
         if !valid_identifier(id) {
             return Err(NotAssessedReason::InvalidIdentifier);
         }
-        if input.expected_node_ids.get(..index).is_some_and(|ids| ids.contains(id)) {
+        if input
+            .expected_node_ids
+            .get(..index)
+            .is_some_and(|ids| ids.contains(id))
+        {
             return Err(NotAssessedReason::DuplicateNode);
         }
     }

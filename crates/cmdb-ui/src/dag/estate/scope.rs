@@ -37,7 +37,10 @@ pub fn service_chips(window: &[ServiceEntry]) -> Vec<ServiceChip> {
             } else {
                 service.name.clone()
             };
-            crate::data::append_additional_records(&mut text, u64::try_from(service.excluded).unwrap_or(u64::MAX));
+            crate::data::append_additional_records(
+                &mut text,
+                u64::try_from(service.excluded).unwrap_or(u64::MAX),
+            );
             if service.unknown > 0 {
                 text.push_str(&format!(" · {} unknown", service.unknown));
             }

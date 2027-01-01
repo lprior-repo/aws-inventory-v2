@@ -1,10 +1,10 @@
 use super::{
-    Assessment, Currency, FixedAssessmentError, FixedAssessmentInput, Match, PriceDecision, Subject,
-    assess_fixed, policy, production_component,
+    Assessment, Currency, FixedAssessmentError, FixedAssessmentInput, Match, PriceDecision,
+    Subject, assess_fixed, policy, production_component,
 };
 use crate::evidence::fact::{
-    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, FactError,
-    Finding, ReasonCode,
+    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
+    FactError, Finding, ReasonCode,
 };
 use crate::evidence::view::{
     ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput, SectionStatus,
@@ -63,9 +63,16 @@ fn decimal_text(scaled: i128) -> String {
     text
 }
 
-fn daily_amount(price: super::PriceComponent, lookback_hours: i64) -> Result<(String, u64), ReportError> {
-    let total = price.amount_minor().ok_or(ReportError::AmountNotRepresentable)?;
-    let numerator = total.checked_mul(24).ok_or(ReportError::AmountNotRepresentable)?;
+fn daily_amount(
+    price: super::PriceComponent,
+    lookback_hours: i64,
+) -> Result<(String, u64), ReportError> {
+    let total = price
+        .amount_minor()
+        .ok_or(ReportError::AmountNotRepresentable)?;
+    let numerator = total
+        .checked_mul(24)
+        .ok_or(ReportError::AmountNotRepresentable)?;
     let hours = i128::from(lookback_hours);
     let Some(remainder) = numerator.checked_rem(hours) else {
         return Err(ReportError::AmountNotRepresentable);
@@ -137,10 +144,11 @@ pub fn project_fixed_savings<'a>(
     }
     let priced = match assessment {
         Assessment::Match {
-            matched: Match {
-                decision: PriceDecision::Priced(price),
-                ..
-            },
+            matched:
+                Match {
+                    decision: PriceDecision::Priced(price),
+                    ..
+                },
             ..
         } => Some(price),
         _ => None,

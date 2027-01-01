@@ -119,14 +119,20 @@ fn replace_text_field_preserves_siblings_and_checks_type_and_presence() -> TestR
             Key::Field(f2),
             Value::Text("arn:aws:lambda:us-east-1:123456789012:function:my-fn:$LATEST".into()),
         ),
-        (Key::Field(f3), Value::List(vec![Value::Int(1), Value::Int(2)])),
+        (
+            Key::Field(f3),
+            Value::List(vec![Value::Int(1), Value::Int(2)]),
+        ),
     ])))?;
     let shortened = "arn:aws:lambda:us-east-1:123456789012:function:my-fn";
     let updated = original.root().replace_text_field(f2, shortened)?;
     let expected = Record::encode(&Value::Map(BTreeMap::from([
         (Key::Field(f1), Value::Int(7)),
         (Key::Field(f2), Value::Text(shortened.into())),
-        (Key::Field(f3), Value::List(vec![Value::Int(1), Value::Int(2)])),
+        (
+            Key::Field(f3),
+            Value::List(vec![Value::Int(1), Value::Int(2)]),
+        ),
     ])))?;
     assert_eq!(updated.as_bytes(), expected.as_bytes());
     // Also exercise shrinking across the 23/24-byte CBOR length-header boundary.
@@ -135,10 +141,7 @@ fn replace_text_field_preserves_siblings_and_checks_type_and_presence() -> TestR
         tiny.root().get_field(f2)?,
         Some(ValueRef::Text("short"))
     ));
-    assert!(matches!(
-        tiny.root().get_field(f1)?,
-        Some(ValueRef::Int(7))
-    ));
+    assert!(matches!(tiny.root().get_field(f1)?, Some(ValueRef::Int(7))));
     assert!(matches!(
         original.root().replace_text_field(f1, "nope"),
         Err(RecordError::KindMismatch { .. })

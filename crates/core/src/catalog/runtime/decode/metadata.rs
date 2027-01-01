@@ -466,10 +466,7 @@ mod tests {
             base(1, None),
             base(2, None),
         ] {
-            assert!(matches!(
-                encode(bad),
-                Err(RuntimeCatalogError::Capability)
-            ));
+            assert!(matches!(encode(bad), Err(RuntimeCatalogError::Capability)));
         }
         Ok(())
     }

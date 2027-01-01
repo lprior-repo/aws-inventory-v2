@@ -5,13 +5,12 @@ mod gate;
 mod machine;
 mod plan;
 mod proxy;
+mod report;
 mod server;
+mod session;
 mod signals;
 mod summary;
 mod table;
-mod report;
-mod session;
-use report::*;
 use crate::compare::{Row, Table};
 use args::SweepArgs;
 use futures_util::{StreamExt, TryStreamExt, stream};
@@ -19,6 +18,7 @@ use inventory_harness::{
     e2e::{self, stack::Stack},
     postgres::{TestDatabase, admin_url},
 };
+use report::*;
 use sqlx::Connection;
 use std::path::{Path, PathBuf};
 use tokio_util::sync::CancellationToken;
@@ -325,4 +325,3 @@ async fn collect_regional_baseline(
     .await;
     combine(result, regional.finish())
 }
-

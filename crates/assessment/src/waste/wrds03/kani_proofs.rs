@@ -54,7 +54,12 @@ fn proxy_boundary_flags_at_and_just_below_threshold() {
     let cost = ComponentCost::unbound(Some(unit_cost));
     // At threshold: flagged.
     let at = classify(CheckId::OverprovisionedProxyCapacity, e, cost, delta);
-    assert_eq!(at, Classification::Priced { monthly_savings: delta });
+    assert_eq!(
+        at,
+        Classification::Priced {
+            monthly_savings: delta
+        }
+    );
     // One below: not flagged.
     let below = classify(CheckId::OverprovisionedProxyCapacity, e, cost, delta + 1);
     assert_eq!(below, Classification::BelowThreshold { delta });
@@ -109,7 +114,12 @@ fn missing_required_field_is_not_assessed() {
     };
     let cost = ComponentCost::unbound(Some(unit_cost));
     assert_eq!(
-        classify(CheckId::OverprovisionedProxyCapacity, missing_need, cost, 100),
+        classify(
+            CheckId::OverprovisionedProxyCapacity,
+            missing_need,
+            cost,
+            100
+        ),
         Classification::NotAssessed(NotAssessedReason::MissingObservedNeed)
     );
 
@@ -142,7 +152,12 @@ fn missing_cost_is_not_assessed() {
         deletion_protection: Some(false),
     };
     assert_eq!(
-        classify(CheckId::IdleAuroraCluster, e, ComponentCost::unbound(None), 100),
+        classify(
+            CheckId::IdleAuroraCluster,
+            e,
+            ComponentCost::unbound(None),
+            100
+        ),
         Classification::NotAssessed(NotAssessedReason::MissingComponentCost)
     );
 }

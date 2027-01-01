@@ -869,29 +869,72 @@ fn unmatched_resource_stays_in_total_and_invalid_evidence_does_not_publish() {
 fn same_model_signed_spend_cancels_unrepresentable_prefixes() {
     let positive = "10000000000000000000000000000.0000000000";
     let negative = "-10000000000000000000000000000.0000000000";
-    for amounts in [[positive, positive, negative, negative], [negative, negative, positive, positive]] {
-        let rows = amounts.map(|amount| row(0, amount, "Amazon Bedrock", "123456789012", Some("anthropic.claude-3-haiku")));
-        let rows = rows.into_iter().enumerate().map(|(i, mut row)| {
-            row.row_number = i + 1;
-            if row.amount.is_some_and(|amount| amount.starts_with('-')) {
-                row.line_item_type = Some("Credit");
-                row.usage_amount = Some("-25");
-            }
-            row
-        }).collect::<Vec<_>>();
+    for amounts in [
+        [positive, positive, negative, negative],
+        [negative, negative, positive, positive],
+    ] {
+        let rows = amounts.map(|amount| {
+            row(
+                0,
+                amount,
+                "Amazon Bedrock",
+                "123456789012",
+                Some("anthropic.claude-3-haiku"),
+            )
+        });
+        let rows = rows
+            .into_iter()
+            .enumerate()
+            .map(|(i, mut row)| {
+                row.row_number = i + 1;
+                if row.amount.is_some_and(|amount| amount.starts_with('-')) {
+                    row.line_item_type = Some("Credit");
+                    row.usage_amount = Some("-25");
+                }
+                row
+            })
+            .collect::<Vec<_>>();
         let lines = rows.iter().map(adapt).collect::<Vec<_>>();
-        let evidence = lines.iter().map(|line| Some(known(line))).collect::<Vec<_>>();
-        let outcome = aggregate_bedrock_spend(&lines, &evidence).expect("exactly cancelled spend remains representable");
+        let evidence = lines
+            .iter()
+            .map(|line| Some(known(line)))
+            .collect::<Vec<_>>();
+        let outcome = aggregate_bedrock_spend(&lines, &evidence)
+            .expect("exactly cancelled spend remains representable");
         assert!(outcome.is_complete());
         assert_eq!(outcome.report().totals().len(), 1);
         let total = &outcome.report().totals()[0];
         assert_eq!(total.spend(), Money::new(0, Currency::USD));
-        assert_eq!(total.usage_amount(), DecimalScaled::from_scaled(2_000_000_000_000));
+        assert_eq!(
+            total.usage_amount(),
+            DecimalScaled::from_scaled(2_000_000_000_000)
+        );
         assert_eq!(total.source_count(), 4);
-        let first = row(1, positive, "Amazon Bedrock", "123456789012", Some("anthropic.claude-3-haiku"));
-        let second = row(2, positive, "Amazon Bedrock", "123456789012", Some("anthropic.claude-3-haiku"));
+        let first = row(
+            1,
+            positive,
+            "Amazon Bedrock",
+            "123456789012",
+            Some("anthropic.claude-3-haiku"),
+        );
+        let second = row(
+            2,
+            positive,
+            "Amazon Bedrock",
+            "123456789012",
+            Some("anthropic.claude-3-haiku"),
+        );
         let overflow_lines = [adapt(&first), adapt(&second)];
-        let overflow_evidence = [Some(known(&overflow_lines[0])), Some(known(&overflow_lines[1]))];
-        assert!(matches!(aggregate_bedrock_spend(&overflow_lines, &overflow_evidence), Err(BedrockSpendError::Spend { source: inventory_assessment::prices::p01::PriceError::Overflow, .. })));
+        let overflow_evidence = [
+            Some(known(&overflow_lines[0])),
+            Some(known(&overflow_lines[1])),
+        ];
+        assert!(matches!(
+            aggregate_bedrock_spend(&overflow_lines, &overflow_evidence),
+            Err(BedrockSpendError::Spend {
+                source: inventory_assessment::prices::p01::PriceError::Overflow,
+                ..
+            })
+        ));
     }
 }

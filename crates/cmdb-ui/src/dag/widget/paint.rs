@@ -799,13 +799,7 @@ impl DagView {
             }
         }
         let lines = text_fit::title_lines(title, limit, |text, reserve_ellipsis| {
-            text_fit::measure_with_ellipsis(
-                &self.draw_text,
-                cx,
-                text,
-                text_width,
-                reserve_ellipsis,
-            )
+            text_fit::measure_with_ellipsis(&self.draw_text, cx, text, text_width, reserve_ellipsis)
         });
         #[cfg(test)]
         if lines

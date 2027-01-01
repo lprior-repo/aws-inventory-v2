@@ -335,7 +335,10 @@ pub(super) fn extra_rows(runs: &[Run]) -> Result<Vec<Row>, String> {
         })
         .collect()
 }
-pub(super) fn combine<T>(outcome: Result<T, String>, cleanup: Result<(), String>) -> Result<T, String> {
+pub(super) fn combine<T>(
+    outcome: Result<T, String>,
+    cleanup: Result<(), String>,
+) -> Result<T, String> {
     match (outcome, cleanup) {
         (Ok(value), Ok(())) => Ok(value),
         (Err(error), Ok(())) | (Ok(_), Err(error)) => Err(error),

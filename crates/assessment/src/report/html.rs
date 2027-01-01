@@ -488,7 +488,10 @@ fn write_coverage(
     write_day(writer, u64::from(unavailable))?;
     append(writer, "; unknown ")?;
     write_day(writer, u64::from(unknown))?;
-    append(writer, "</dd><dt>Resources with unknown eligibility</dt><dd>")?;
+    append(
+        writer,
+        "</dd><dt>Resources with unknown eligibility</dt><dd>",
+    )?;
     write_day(writer, u64::from(coverage.unknown_resources()))?;
     append(writer, "</dd></dl>")?;
     if coverage.unknown_resources() > 0 {

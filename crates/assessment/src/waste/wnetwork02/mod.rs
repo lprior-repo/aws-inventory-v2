@@ -19,12 +19,12 @@ use crate::prices::p06::{
 #[cfg(not(any(inventory_verus, flux)))]
 use thiserror::Error;
 
+#[cfg(not(any(inventory_verus, flux)))]
+mod report;
 #[cfg(inventory_verus)]
 mod spec;
 #[cfg(not(any(inventory_verus, flux)))]
-mod report;
-#[cfg(not(any(inventory_verus, flux)))]
-pub use report::{project_fixed_savings, ReportError};
+pub use report::{ReportError, project_fixed_savings};
 
 pub const MONEY_SCALE: i128 = 10_000_000_000;
 
@@ -389,7 +389,10 @@ impl Evaluation {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == savings_spec(self)))]
     pub fn savings_minor(self) -> Option<i128> {
         match self {
-            Self::Match(Match { decision: PriceDecision::Priced(price), .. }) => price.amount_minor(),
+            Self::Match(Match {
+                decision: PriceDecision::Priced(price),
+                ..
+            }) => price.amount_minor(),
             _ => None,
         }
     }
@@ -406,7 +409,10 @@ fn expected_component(id: CheckId) -> PriceComponentId {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == price_decision_spec(id, evidence, observation, price)))]
 fn price_decision(
-    id: CheckId, evidence: Evidence, observation: Observation, price: Option<PriceComponent>,
+    id: CheckId,
+    evidence: Evidence,
+    observation: Observation,
+    price: Option<PriceComponent>,
 ) -> PriceDecision {
     match observation.protection {
         Protection::Protected => return PriceDecision::CleanupBlocked(CleanupBlock::Protected),
@@ -457,8 +463,11 @@ pub(crate) fn active_traffic(observed: i128, threshold: i128) -> bool {
     result == sample_bytes_spec(sample, policy, interval, namespace, name)))]
 #[allow(clippy::result_large_err)]
 fn sample_bytes(
-    sample: MetricSample, policy: Policy, interval: Interval,
-    namespace: MetricNamespace, name: MetricName,
+    sample: MetricSample,
+    policy: Policy,
+    interval: Interval,
+    namespace: MetricNamespace,
+    name: MetricName,
 ) -> Result<i128, Evaluation> {
     let Some(actual_namespace) = sample.namespace else {
         return Err(Evaluation::Unknown(UnknownReason::MissingMetricIdentity));
@@ -494,7 +503,9 @@ fn sample_bytes(
         return Err(Evaluation::Unknown(UnknownReason::MissingInterval));
     };
     if actual_interval != interval {
-        return Err(Evaluation::Unknown(UnknownReason::ObservationIntervalMismatch));
+        return Err(Evaluation::Unknown(
+            UnknownReason::ObservationIntervalMismatch,
+        ));
     }
     let Some(bytes) = sample.observed_bytes else {
         return Err(Evaluation::Unknown(UnknownReason::MissingObservation));
@@ -511,7 +522,8 @@ fn sample_bytes(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == combine_bytes_spec(left, right)))]
 #[allow(clippy::result_large_err)]
 fn combine_bytes(
-    left: Result<i128, Evaluation>, right: Result<i128, Evaluation>,
+    left: Result<i128, Evaluation>,
+    right: Result<i128, Evaluation>,
 ) -> Result<i128, Evaluation> {
     match left {
         Err(error) => Err(error),
@@ -525,40 +537,72 @@ fn combine_bytes(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == bind_metrics_spec(policy, interval, metrics)))]
 #[allow(clippy::result_large_err)]
 fn bind_metrics(
-    policy: Policy, interval: Interval, metrics: MetricEvidence,
+    policy: Policy,
+    interval: Interval,
+    metrics: MetricEvidence,
 ) -> Result<i128, Evaluation> {
     match (policy.kind, metrics) {
-        (NetworkKind::NatGateway, MetricEvidence::Nat {
-            bytes_in_from_source, bytes_in_from_destination,
-            bytes_out_to_source, bytes_out_to_destination,
-        }) => {
+        (
+            NetworkKind::NatGateway,
+            MetricEvidence::Nat {
+                bytes_in_from_source,
+                bytes_in_from_destination,
+                bytes_out_to_source,
+                bytes_out_to_destination,
+            },
+        ) => {
             let first = match bytes_in_from_source {
                 None => Err(Evaluation::Unknown(UnknownReason::MissingObservation)),
-                Some(sample) => sample_bytes(sample, policy, interval,
-                    MetricNamespace::NatGateway, MetricName::BytesInFromSource),
+                Some(sample) => sample_bytes(
+                    sample,
+                    policy,
+                    interval,
+                    MetricNamespace::NatGateway,
+                    MetricName::BytesInFromSource,
+                ),
             };
             let second = match bytes_in_from_destination {
                 None => Err(Evaluation::Unknown(UnknownReason::MissingObservation)),
-                Some(sample) => sample_bytes(sample, policy, interval,
-                    MetricNamespace::NatGateway, MetricName::BytesInFromDestination),
+                Some(sample) => sample_bytes(
+                    sample,
+                    policy,
+                    interval,
+                    MetricNamespace::NatGateway,
+                    MetricName::BytesInFromDestination,
+                ),
             };
             let third = match bytes_out_to_source {
                 None => Err(Evaluation::Unknown(UnknownReason::MissingObservation)),
-                Some(sample) => sample_bytes(sample, policy, interval,
-                    MetricNamespace::NatGateway, MetricName::BytesOutToSource),
+                Some(sample) => sample_bytes(
+                    sample,
+                    policy,
+                    interval,
+                    MetricNamespace::NatGateway,
+                    MetricName::BytesOutToSource,
+                ),
             };
             let fourth = match bytes_out_to_destination {
                 None => Err(Evaluation::Unknown(UnknownReason::MissingObservation)),
-                Some(sample) => sample_bytes(sample, policy, interval,
-                    MetricNamespace::NatGateway, MetricName::BytesOutToDestination),
+                Some(sample) => sample_bytes(
+                    sample,
+                    policy,
+                    interval,
+                    MetricNamespace::NatGateway,
+                    MetricName::BytesOutToDestination,
+                ),
             };
             combine_bytes(combine_bytes(combine_bytes(first, second), third), fourth)
         }
         (NetworkKind::VpcEndpoint, MetricEvidence::Endpoint { bytes_processed }) => {
             match bytes_processed {
                 None => Err(Evaluation::Unknown(UnknownReason::MissingObservation)),
-                Some(sample) => sample_bytes(sample, policy, interval,
-                    MetricNamespace::PrivateLinkEndpoints, MetricName::BytesProcessed),
+                Some(sample) => sample_bytes(
+                    sample,
+                    policy,
+                    interval,
+                    MetricNamespace::PrivateLinkEndpoints,
+                    MetricName::BytesProcessed,
+                ),
             }
         }
         _ => Err(Evaluation::Unknown(UnknownReason::MetricScopeMismatch)),
@@ -568,7 +612,11 @@ fn bind_metrics(
 /// The production pure core. Adverse results never carry savings.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == evaluate_spec(id, observation, price)))]
-pub fn evaluate(id: CheckId, observation: Observation, price: Option<PriceComponent>) -> Evaluation {
+pub fn evaluate(
+    id: CheckId,
+    observation: Observation,
+    price: Option<PriceComponent>,
+) -> Evaluation {
     let policy = policy(id);
     let Some(kind) = observation.kind else {
         return Evaluation::Unknown(UnknownReason::MissingKind);
@@ -588,10 +636,12 @@ pub fn evaluate(id: CheckId, observation: Observation, price: Option<PriceCompon
     if interval.end_hour <= interval.start_hour {
         return Evaluation::Unknown(UnknownReason::InvalidObservation);
     }
-    if interval_quantity(interval) != interval_quantity(Interval {
-        start_hour: 0,
-        end_hour: policy.lookback_hours,
-    }) {
+    if interval_quantity(interval)
+        != interval_quantity(Interval {
+            start_hour: 0,
+            end_hour: policy.lookback_hours,
+        })
+    {
         return Evaluation::Unknown(UnknownReason::ObservationIntervalMismatch);
     }
     let Some(metrics) = observation.metrics else {
@@ -608,11 +658,19 @@ pub fn evaluate(id: CheckId, observation: Observation, price: Option<PriceCompon
         return Evaluation::Unknown(UnknownReason::IncompleteDependencyScope);
     }
     let evidence = Evidence {
-        kind, deployed, source: policy.source, unit: policy.unit, interval, metrics,
-        observed_bytes, dependency_scope,
+        kind,
+        deployed,
+        source: policy.source,
+        unit: policy.unit,
+        interval,
+        metrics,
+        observed_bytes,
+        dependency_scope,
     };
     Evaluation::Match(Match {
-        id, evidence, decision: price_decision(id, evidence, observation, price),
+        id,
+        evidence,
+        decision: price_decision(id, evidence, observation, price),
     })
 }
 
@@ -634,9 +692,20 @@ pub struct AssessmentInput<'a> {
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Assessment<'a> {
-    Match { subject: Subject<'a>, matched: Match },
-    Unknown { subject: Subject<'a>, id: CheckId, reason: UnknownReason },
-    NoMatch { subject: Subject<'a>, id: CheckId, reason: NoMatchReason },
+    Match {
+        subject: Subject<'a>,
+        matched: Match,
+    },
+    Unknown {
+        subject: Subject<'a>,
+        id: CheckId,
+        reason: UnknownReason,
+    },
+    NoMatch {
+        subject: Subject<'a>,
+        id: CheckId,
+        reason: NoMatchReason,
+    },
 }
 
 impl<'a> Assessment<'a> {
@@ -659,9 +728,20 @@ impl Match {
 
 pub fn assess<'a>(input: AssessmentInput<'a>) -> Assessment<'a> {
     match evaluate(input.id, input.observation, input.price) {
-        Evaluation::Match(matched) => Assessment::Match { subject: input.subject, matched },
-        Evaluation::Unknown(reason) => Assessment::Unknown { subject: input.subject, id: input.id, reason },
-        Evaluation::NoMatch(reason) => Assessment::NoMatch { subject: input.subject, id: input.id, reason },
+        Evaluation::Match(matched) => Assessment::Match {
+            subject: input.subject,
+            matched,
+        },
+        Evaluation::Unknown(reason) => Assessment::Unknown {
+            subject: input.subject,
+            id: input.id,
+            reason,
+        },
+        Evaluation::NoMatch(reason) => Assessment::NoMatch {
+            subject: input.subject,
+            id: input.id,
+            reason,
+        },
     }
 }
 
@@ -673,9 +753,10 @@ pub enum BatchError {
 pub fn assess_batch<'a>(inputs: &[AssessmentInput<'a>]) -> Result<Vec<Assessment<'a>>, BatchError> {
     let mut unique: Vec<AssessmentInput<'a>> = Vec::new();
     for input in inputs {
-        if let Some(existing) = unique.iter_mut().find(|existing| {
-            existing.id == input.id && existing.subject == input.subject
-        }) {
+        if let Some(existing) = unique
+            .iter_mut()
+            .find(|existing| existing.id == input.id && existing.subject == input.subject)
+        {
             if existing.observation != input.observation || existing.price != input.price {
                 return Err(BatchError::ConflictingEvidence);
             }
@@ -708,7 +789,9 @@ fn production_currency(currency: crate::prices::p01::Currency) -> Currency {
 /// The pure core subsequently requires quantity for the complete lookback.
 #[cfg(not(any(inventory_verus, flux)))]
 pub fn price_from_fixed(
-    id: CheckId, interval: Interval, charge: ComponentCharge<'_>,
+    id: CheckId,
+    interval: Interval,
+    charge: ComponentCharge<'_>,
 ) -> Result<PriceComponent, UnpricedReason> {
     let ComponentCharge::Priced(charge) = charge else {
         return Err(UnpricedReason::MissingPriceEvidence);
@@ -719,7 +802,10 @@ pub fn price_from_fixed(
     if charge.rate().identity().is_empty() {
         return Err(UnpricedReason::MissingProvenance);
     }
-    let rate = charge.rate().as_rate().ok_or(UnpricedReason::InvalidAmount)?;
+    let rate = charge
+        .rate()
+        .as_rate()
+        .ok_or(UnpricedReason::InvalidAmount)?;
     if rate.unit() != PriceUnit::Hours {
         return Err(UnpricedReason::WrongPriceUnit);
     }
@@ -733,8 +819,13 @@ pub fn price_from_fixed(
         return Err(UnpricedReason::InvalidAmount);
     }
     Ok(PriceComponent {
-        component: expected_component(id), quantity, rate_minor_per_hour, currency,
-        unit: Unit::Hours, interval, source: PriceSource::AwsPriceList,
+        component: expected_component(id),
+        quantity,
+        rate_minor_per_hour,
+        currency,
+        unit: Unit::Hours,
+        interval,
+        source: PriceSource::AwsPriceList,
         provenance: Some(PriceProvenance::IndexedAwsRate),
     })
 }
@@ -796,15 +887,17 @@ pub fn assess_fixed<'a>(
         CheckId::NatSustainedZeroTraffic => "AmazonNAT",
         CheckId::EndpointSustainedZeroTraffic => "AmazonVPC",
     };
-    if input.query.components.iter().any(|spec| {
-        spec.component == component && spec.service_code != expected_service
-    }) {
+    if input
+        .query
+        .components
+        .iter()
+        .any(|spec| spec.component == component && spec.service_code != expected_service)
+    {
         return Err(FixedAssessmentError::ServiceMismatch);
     }
     #[allow(clippy::arithmetic_side_effects)]
-    let hours = DecimalScaled::from_scaled(
-        i128::from(policy(input.id).lookback_hours) * MONEY_SCALE,
-    );
+    let hours =
+        DecimalScaled::from_scaled(i128::from(policy(input.id).lookback_hours) * MONEY_SCALE);
     let resource = NetworkingResource {
         component,
         hours,

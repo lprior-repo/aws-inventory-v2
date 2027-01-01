@@ -303,8 +303,15 @@ fn append_branch(
                 "root enumeration scope count exceeds bound",
             ));
         }
-        let (scope, bindings) =
-            root_input(account, home, plan, service, operation, branch, region.scope)?;
+        let (scope, bindings) = root_input(
+            account,
+            home,
+            plan,
+            service,
+            operation,
+            branch,
+            region.scope,
+        )?;
         work.try_reserve(1)?;
         work.push(WorkSpec::new(sweep.clone(), scope, None, bindings)?);
     }

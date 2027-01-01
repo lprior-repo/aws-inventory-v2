@@ -12,7 +12,18 @@ use sqlx::{PgPool, postgres::PgPoolOptions};
 use std::{collections::BTreeMap, path::PathBuf, time::Duration};
 use tokio::process::Command;
 
-type EdgeRow = (String, String, String, String, String, String, String, String, String, String);
+type EdgeRow = (
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+);
 
 #[path = "outcomes.rs"]
 mod outcomes;

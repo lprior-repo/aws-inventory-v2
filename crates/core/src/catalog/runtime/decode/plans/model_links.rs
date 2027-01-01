@@ -229,9 +229,15 @@ pub(in crate::catalog::runtime::decode) fn validate(
             let r_left = check_schemas(left);
             (
                 r_left,
-                h_right.join().unwrap_or(Err(RuntimeCatalogError::Capability)),
-                h_names.join().unwrap_or(Err(RuntimeCatalogError::Capability)),
-                h_rels.join().unwrap_or(Err(RuntimeCatalogError::Capability)),
+                h_right
+                    .join()
+                    .unwrap_or(Err(RuntimeCatalogError::Capability)),
+                h_names
+                    .join()
+                    .unwrap_or(Err(RuntimeCatalogError::Capability)),
+                h_rels
+                    .join()
+                    .unwrap_or(Err(RuntimeCatalogError::Capability)),
             )
         });
         r_left?;
@@ -383,24 +389,25 @@ fn validate_request_path(
     kind: &Kind,
     path: &[FieldId],
 ) -> Result<(), RuntimeCatalogError> {
-    let found = model_emitters
-        .get(kind)
-        .into_iter()
-        .flatten()
-        .try_fold(false, |found, &(plan, _)| {
-            match optional_target(plan.service(), plan.operation().input()?, path)? {
-                None => Ok(found),
-                Some(target)
-                    if scalar_matches(
-                        tags::target_kind(plan.service(), target)?,
-                        ScalarType::Text,
-                    ) =>
-                {
-                    Ok(true)
+    let found =
+        model_emitters
+            .get(kind)
+            .into_iter()
+            .flatten()
+            .try_fold(false, |found, &(plan, _)| {
+                match optional_target(plan.service(), plan.operation().input()?, path)? {
+                    None => Ok(found),
+                    Some(target)
+                        if scalar_matches(
+                            tags::target_kind(plan.service(), target)?,
+                            ScalarType::Text,
+                        ) =>
+                    {
+                        Ok(true)
+                    }
+                    Some(_) => Err(RuntimeCatalogError::Capability),
                 }
-                Some(_) => Err(RuntimeCatalogError::Capability),
-            }
-        })?;
+            })?;
     if found {
         Ok(())
     } else {

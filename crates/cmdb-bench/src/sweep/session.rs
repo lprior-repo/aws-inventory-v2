@@ -1,7 +1,11 @@
 use super::*;
 
 impl Session<'_> {
-    pub(super) async fn measure(&self, admin: &str, counts: (usize, usize)) -> Result<bool, String> {
+    pub(super) async fn measure(
+        &self,
+        admin: &str,
+        counts: (usize, usize),
+    ) -> Result<bool, String> {
         let runs = stream::iter(0..self.args.runs)
             .map(Ok)
             .try_fold(Vec::new(), |mut runs, index| async move {
@@ -567,4 +571,3 @@ impl Session<'_> {
         Ok(headers)
     }
 }
-
