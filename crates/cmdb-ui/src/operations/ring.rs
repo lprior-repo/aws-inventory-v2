@@ -41,7 +41,7 @@ pub(crate) fn count_up(from: u64, to: u64, t: f64) -> u64 {
         .saturating_mul(u128::from(eased))
         .checked_div(u128::from(EASE_STEPS))
         .unwrap_or(0);
-    let travelled = u64::try_from(share).unwrap_or(from.abs_diff(to));
+    let travelled = u64::try_from(share).unwrap_or_else(|_| from.abs_diff(to));
     if to >= from {
         from.saturating_add(travelled)
     } else {
@@ -70,7 +70,7 @@ pub(crate) fn compact_count(count: u64) -> String {
     }
 }
 
-pub(crate) fn frame_needed(animating: bool) -> bool {
+pub(crate) const fn frame_needed(animating: bool) -> bool {
     animating
 }
 
@@ -88,7 +88,7 @@ pub(crate) struct Reveal {
 }
 
 impl Reveal {
-    pub(crate) fn new(
+    pub(crate) const fn new(
         from: [u64; OUTCOME_SEGMENTS],
         to: [u64; OUTCOME_SEGMENTS],
         sweeps: bool,
@@ -116,7 +116,7 @@ impl Reveal {
         shown
     }
 
-    pub(crate) fn target(&self) -> [u64; OUTCOME_SEGMENTS] {
+    pub(crate) const fn target(&self) -> [u64; OUTCOME_SEGMENTS] {
         self.to
     }
 

@@ -335,7 +335,10 @@ fn add_root_scope_plan(
         plans,
         plan.service_name(),
         plan.operation_name(),
-        branch.map_or(plan.scope(), |branch| branch.scope),
+        match branch {
+            Some(branch) => branch.scope,
+            None => plan.scope(),
+        },
         branch.map(|branch| branch.discriminator.as_ref()),
     );
 }

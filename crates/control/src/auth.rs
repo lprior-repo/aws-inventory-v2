@@ -110,7 +110,7 @@ impl AuthToken {
             let parent = path
                 .parent()
                 .filter(|p| !p.as_os_str().is_empty())
-                .unwrap_or(Path::new("."));
+                .unwrap_or_else(|| Path::new("."));
             sync_parent(parent)
         })();
         if let Err(error) = written {

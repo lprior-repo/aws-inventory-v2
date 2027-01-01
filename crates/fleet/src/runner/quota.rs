@@ -37,7 +37,7 @@ impl States {
         let cell = self
             .entries
             .get(ordinal)
-            .ok_or(RunFailure::failed("quota_target_identity"))?;
+            .ok_or_else(|| RunFailure::failed("quota_target_identity"))?;
         cell.get_or_try_init(|| {
             std::future::ready(AccountQuotaState::new(account, config, self.budget.clone()))
         })

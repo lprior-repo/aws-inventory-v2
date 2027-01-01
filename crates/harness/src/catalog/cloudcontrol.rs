@@ -15,13 +15,12 @@ pub(super) fn properties(schema: &Value) -> BTreeMap<String, Value> {
     schema
         .get("properties")
         .and_then(Value::as_object)
-        .map(|object| {
+        .map_or_else(BTreeMap::default, |object| {
             object
                 .iter()
                 .map(|(key, value)| (key.clone(), value.clone()))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 pub(super) fn handler_schema<'a>(schema: &'a Value, operation: &str) -> Option<&'a Value> {

@@ -37,7 +37,7 @@ impl Renewal {
         }
         let first = tokio::time::Instant::now()
             .checked_add(cadence)
-            .ok_or(RunFailure::failed("renewal_deadline_overflow"))?;
+            .ok_or_else(|| RunFailure::failed("renewal_deadline_overflow"))?;
         let signals = Signals {
             stop: CancellationToken::new(),
             failed: CancellationToken::new(),

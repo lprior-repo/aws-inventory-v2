@@ -49,7 +49,7 @@ pub struct FieldRequirement {
 }
 
 impl FieldRequirement {
-    pub fn new(kind: Kind, field: FieldId) -> Self {
+    pub const fn new(kind: Kind, field: FieldId) -> Self {
         Self { kind, field }
     }
 }
@@ -1014,7 +1014,7 @@ fn assess_scopes<'a>(
     Ok(result)
 }
 
-fn scope_outcome_rank(outcome: ScopeOutcome) -> u8 {
+const fn scope_outcome_rank(outcome: ScopeOutcome) -> u8 {
     match outcome {
         ScopeOutcome::Complete => 0,
         ScopeOutcome::Partial => 1,
@@ -1090,7 +1090,7 @@ fn assess_bulk_fields<'a>(
         let state = if conflicting_statuses || conflicting_scope {
             BulkEvidenceState::Unknown
         } else {
-            match scope.map(|item| item.state).unwrap_or(ScopeState::Pending) {
+            match scope.map_or(ScopeState::Pending, |item| item.state) {
                 ScopeState::Pending => BulkEvidenceState::Pending,
                 ScopeState::Unknown { .. } => BulkEvidenceState::Unknown,
                 ScopeState::Verified => bulk_status_state(first.status),
@@ -1110,7 +1110,7 @@ fn assess_bulk_fields<'a>(
     Ok(result)
 }
 
-fn bulk_status_rank(status: BulkFieldStatus) -> u8 {
+const fn bulk_status_rank(status: BulkFieldStatus) -> u8 {
     match status {
         BulkFieldStatus::Verified => 0,
         BulkFieldStatus::Partial => 1,
@@ -1118,7 +1118,7 @@ fn bulk_status_rank(status: BulkFieldStatus) -> u8 {
     }
 }
 
-fn bulk_status_state(status: BulkFieldStatus) -> BulkEvidenceState {
+const fn bulk_status_state(status: BulkFieldStatus) -> BulkEvidenceState {
     match status {
         BulkFieldStatus::Verified => BulkEvidenceState::Verified,
         BulkFieldStatus::Partial => BulkEvidenceState::Partial,

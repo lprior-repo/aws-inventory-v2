@@ -102,23 +102,23 @@ pub struct MemoryTrace {
 }
 
 impl MemoryTrace {
-    pub fn account(&self) -> &AccountId {
+    pub const fn account(&self) -> &AccountId {
         &self.account
     }
 
-    pub fn sweep(&self) -> &SweepId {
+    pub const fn sweep(&self) -> &SweepId {
         &self.sweep
     }
 
-    pub fn started_at_ms(&self) -> i64 {
+    pub const fn started_at_ms(&self) -> i64 {
         self.started_at_ms
     }
 
-    pub fn catalog_digest(&self) -> &[u8; 32] {
+    pub const fn catalog_digest(&self) -> &[u8; 32] {
         &self.catalog_digest
     }
 
-    pub fn summary(&self) -> SweepSummary {
+    pub const fn summary(&self) -> SweepSummary {
         self.summary
     }
 
@@ -167,7 +167,7 @@ impl MemorySweep {
         Active::start_at(&mut state, sweep, account, plan, self.limits, started_at_ms)
     }
 
-    pub fn new(
+    pub const fn new(
         account: AccountId,
         registry: SchemaRegistry,
         limits: MemorySweepLimits,
@@ -400,7 +400,7 @@ impl Active {
                 WorkCommit::Finish(_) => None,
             })
             .flatten()
-            .map(|observation| observation.key())
+            .map(inventory_core::inventory::Observation::key)
             .collect();
         summary.resources_observed = u64::try_from(unique.len())
             .map_err(|_| StoreError::Invalid("memory sweep resource count overflow"))?;

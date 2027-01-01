@@ -151,7 +151,7 @@ fn root(tags: &TagPlan) -> Option<FieldId> {
 }
 
 impl<'catalog> Slot<'catalog> {
-    fn new(name: &'catalog str, service: Service<'catalog>) -> Self {
+    const fn new(name: &'catalog str, service: Service<'catalog>) -> Self {
         Self {
             name,
             service,
@@ -272,7 +272,7 @@ impl<'catalog> Services<'catalog> {
         Ok(&self.found(service)?.compiled()?.service)
     }
 
-    pub fn requires_gate(&self) -> bool {
+    pub const fn requires_gate(&self) -> bool {
         self.require_gate
     }
 
@@ -352,16 +352,19 @@ impl<'catalog> Services<'catalog> {
             signing_name: gate
                 .map(|gate| gate.signing_name.as_ref())
                 .or(compiled.service.signing_name.as_deref()),
-            signing_mode: gate
-                .map(|gate| gate.signing_mode)
-                .unwrap_or(inventory_core::catalog::runtime::SigningMode::SigV4),
-            payload_header_policy: gate
-                .map(|gate| gate.payload_header_policy)
-                .unwrap_or(inventory_core::catalog::runtime::PayloadHeaderPolicy::Omit),
-            path_mode: gate
-                .map(|gate| gate.path_mode)
-                .unwrap_or(inventory_core::catalog::runtime::EndpointPathMode::Standard),
-            exclusions: gate.map(|gate| gate.exclusions).unwrap_or_default(),
+            signing_mode: gate.map_or(
+                inventory_core::catalog::runtime::SigningMode::SigV4,
+                |gate| gate.signing_mode,
+            ),
+            payload_header_policy: gate.map_or(
+                inventory_core::catalog::runtime::PayloadHeaderPolicy::Omit,
+                |gate| gate.payload_header_policy,
+            ),
+            path_mode: gate.map_or(
+                inventory_core::catalog::runtime::EndpointPathMode::Standard,
+                |gate| gate.path_mode,
+            ),
+            exclusions: gate.map_or_else(Default::default, |gate| gate.exclusions),
             presence: metadata.and_then(|entry| entry.presence.as_ref()),
             gated: gate.is_some(),
         })

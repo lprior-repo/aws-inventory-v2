@@ -35,7 +35,7 @@ impl<'a> Element<'a> {
         }
     }
 
-    fn item(element: &'a ElementIr, name: &'a str) -> Self {
+    const fn item(element: &'a ElementIr, name: &'a str) -> Self {
         Self {
             name,
             namespace: element.xml_namespace.as_ref(),
@@ -78,7 +78,10 @@ pub fn encode_payload(
     out: &mut Vec<u8>,
 ) -> Result<(), EncodeError> {
     let target = service.shape(member.target)?;
-    let name = member.xml_name.as_deref().unwrap_or(target.xml_name());
+    let name = member
+        .xml_name
+        .as_deref()
+        .unwrap_or_else(|| target.xml_name());
     let namespace = target
         .xml_namespace
         .as_ref()
@@ -126,11 +129,12 @@ fn zero(target: &ShapeIr, value: &Value) -> bool {
             | ShapeKind::Short
             | ShapeKind::Integer
             | ShapeKind::Long
-            | ShapeKind::IntEnum,
+            | ShapeKind::IntEnum
+            | ShapeKind::Float
+            | ShapeKind::Double,
             Value::Int(number),
         ) => *number == 0,
         (ShapeKind::Float | ShapeKind::Double, Value::Float(number)) => number.to_f64() == 0.0,
-        (ShapeKind::Float | ShapeKind::Double, Value::Int(number)) => *number == 0,
         _ => false,
     }
 }

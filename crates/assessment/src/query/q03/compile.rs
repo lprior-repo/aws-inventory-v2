@@ -890,8 +890,7 @@ fn source_from_factor(
             let resolved = ctes
                 .iter()
                 .find(|(name, _)| name.eq_ignore_ascii_case(source_name))
-                .map(|(_, relation)| relation.as_str())
-                .unwrap_or(source_name);
+                .map_or(source_name.as_str(), |(_, relation)| relation.as_str());
             let relation_name = schema
                 .relation(resolved)
                 .map(|relation| relation.name.clone())
@@ -1002,9 +1001,7 @@ fn projection_item(
         ExprPlan::Parameter { .. } => ScalarType::Integer,
         _ => infer_type(&expression, refs)?,
     };
-    let name = alias
-        .map(str::to_owned)
-        .unwrap_or_else(|| default_output_name(expr));
+    let name = alias.map_or_else(|| default_output_name(expr), str::to_owned);
     let nullable = match &expression {
         ExprPlan::Column { source, column } => refs
             .get(*source)

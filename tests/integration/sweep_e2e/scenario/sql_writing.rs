@@ -143,13 +143,14 @@ async fn finish_completion_gate(
         let sweep = match sweep {
             Ok(sweep) => sweep,
             Err(error) => {
-                let diagnostic = diagnostics
-                    .map(|result| {
+                let diagnostic = diagnostics.map_or_else(
+                    || "diagnostic unavailable".to_owned(),
+                    |result| {
                         result.unwrap_or_else(|failure| {
                             format!("diagnostic collection failed: {failure:#}")
                         })
-                    })
-                    .unwrap_or_else(|| "diagnostic unavailable".to_owned());
+                    },
+                );
                 return Err(error.context(format!(
                     "final durable acknowledgement diagnostics: {diagnostic}"
                 )));

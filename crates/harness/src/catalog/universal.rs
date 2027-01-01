@@ -122,10 +122,7 @@ fn resource_row(
         ("visibility", Json::string(visibility(&entry.schema))),
         ("capability", Json::string(capability)),
         ("parent_type", parent_type(capability, name, parents)),
-        (
-            "exclusion",
-            exclusion.map(Json::string).unwrap_or(Json::Null),
-        ),
+        ("exclusion", exclusion.map_or(Json::Null, Json::string)),
     ])
 }
 

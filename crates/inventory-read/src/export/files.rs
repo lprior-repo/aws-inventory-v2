@@ -25,7 +25,7 @@ impl Paths {
         let parent = output
             .parent()
             .filter(|path| !path.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
+            .unwrap_or_else(|| Path::new("."));
         let directory = tokio::fs::canonicalize(parent).await?;
         let output = directory.join(name);
         let identity = output

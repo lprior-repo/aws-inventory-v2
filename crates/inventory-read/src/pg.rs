@@ -167,7 +167,7 @@ pub(crate) fn valid_pool_options(max_connections: u32, acquire_timeout: Duration
 fn open_error(error: sqlx::Error) -> StoreError {
     match error
         .as_database_error()
-        .and_then(|error| error.code())
+        .and_then(sqlx::error::DatabaseError::code)
         .as_deref()
     {
         Some("28P01" | "28000") => StoreError::PostgresAuthentication,

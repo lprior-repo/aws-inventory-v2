@@ -55,7 +55,7 @@ impl<'a> Stages<'a> {
                 id: StageId::new(self.items.len())?,
                 plan: id,
                 branch,
-                scope: branch.map_or(plan.scope(), |branch| branch.scope),
+                scope: branch.map_or_else(|| plan.scope(), |branch| branch.scope),
                 depth: 0,
                 dependent,
             };
@@ -126,7 +126,7 @@ fn stage_count(plans: &[CallablePlan<'_>], limit: usize) -> Result<usize, Execut
     })
 }
 
-fn unique(
+const fn unique(
     target: &mut Option<PlanId>,
     id: PlanId,
     name: &'static str,

@@ -154,7 +154,7 @@ fn first_failure(
     stage: Stage,
     failed: u64,
 ) -> Option<(Stage, u64)> {
-    recorded.or((failed != 0).then_some((stage, failed)))
+    recorded.or_else(|| (failed != 0).then_some((stage, failed)))
 }
 
 fn reject_recorded_failure(recorded: Option<(Stage, u64)>) -> Result<(), HarnessError> {

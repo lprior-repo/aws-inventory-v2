@@ -252,7 +252,7 @@ impl<'a> CallablePlan<'a> {
         &self.parts.skips
     }
 
-    pub fn excluded_members(&self) -> crate::record::MemberExclusions {
+    pub const fn excluded_members(&self) -> crate::record::MemberExclusions {
         self.parts.excluded_members
     }
 
@@ -293,17 +293,17 @@ impl<'a> CallablePlan<'a> {
     pub fn effective_emission(&self, branch: Option<&ExecutionBranch>) -> Emission {
         branch
             .and_then(|stage| stage.emission)
-            .unwrap_or(self.emission())
+            .unwrap_or_else(|| self.emission())
     }
-    pub(crate) fn new(parts: PlanParts<'a>) -> Self {
+    pub(crate) const fn new(parts: PlanParts<'a>) -> Self {
         Self { parts }
     }
 
-    pub fn facet_precedence(&self) -> u16 {
+    pub const fn facet_precedence(&self) -> u16 {
         self.parts.facet_precedence
     }
 
-    pub(crate) fn set_facet_precedence(&mut self, precedence: u16) {
+    pub(crate) const fn set_facet_precedence(&mut self, precedence: u16) {
         self.parts.facet_precedence = precedence;
     }
 
@@ -324,57 +324,57 @@ impl<'a> CallablePlan<'a> {
         Ok(())
     }
 
-    pub fn routing(&self) -> &RequestRouting {
+    pub const fn routing(&self) -> &RequestRouting {
         &self.parts.routing
     }
 
-    pub fn branches(&self) -> &[ExecutionBranch] {
+    pub const fn branches(&self) -> &[ExecutionBranch] {
         &self.parts.branches
     }
 
-    pub fn projection(&self) -> Option<&ResourceProjectionPlan> {
+    pub const fn projection(&self) -> Option<&ResourceProjectionPlan> {
         self.parts.projection.as_ref()
     }
 
-    pub fn classification(&self) -> Option<&KindClassificationPlan> {
+    pub const fn classification(&self) -> Option<&KindClassificationPlan> {
         self.parts.classification.as_ref()
     }
 
-    pub fn emission(&self) -> Emission {
+    pub const fn emission(&self) -> Emission {
         self.parts.emission
     }
-    pub fn resource_emissions(&self) -> &ResourceEmissions {
+    pub const fn resource_emissions(&self) -> &ResourceEmissions {
         &self.parts.resources
     }
-    pub fn row_policy(&self) -> &RowPolicyPlan {
+    pub const fn row_policy(&self) -> &RowPolicyPlan {
         &self.parts.row_policy
     }
 
-    pub fn context_projection(&self) -> &ContextProjectionPlan {
+    pub const fn context_projection(&self) -> &ContextProjectionPlan {
         &self.parts.context_projection
     }
 
-    pub fn service(&self) -> crate::catalog::Service<'a> {
+    pub const fn service(&self) -> crate::catalog::Service<'a> {
         self.parts.service
     }
 
-    pub fn operation(&self) -> crate::catalog::Operation<'a> {
+    pub const fn operation(&self) -> crate::catalog::Operation<'a> {
         self.parts.operation
     }
 
-    pub fn kind(&self) -> &Kind {
+    pub const fn kind(&self) -> &Kind {
         &self.parts.kind
     }
 
-    pub fn scope(&self) -> PlanScope {
+    pub const fn scope(&self) -> PlanScope {
         self.parts.scope
     }
 
-    pub fn items(&self) -> &ItemPlan {
+    pub const fn items(&self) -> &ItemPlan {
         &self.parts.items
     }
 
-    pub fn identity(&self) -> &IdentityPlan {
+    pub const fn identity(&self) -> &IdentityPlan {
         &self.parts.identity
     }
 
@@ -390,31 +390,31 @@ impl<'a> CallablePlan<'a> {
             .ok_or(RuntimeCatalogError::Capability)
     }
 
-    pub fn tags(&self) -> Option<&TagPlan> {
+    pub const fn tags(&self) -> Option<&TagPlan> {
         self.parts.tags.as_ref()
     }
 
-    pub fn bindings(&self) -> &[BindingPlan] {
+    pub const fn bindings(&self) -> &[BindingPlan] {
         &self.parts.bindings
     }
 
-    pub fn pagination(&self) -> &PagePlan {
+    pub const fn pagination(&self) -> &PagePlan {
         &self.parts.pagination
     }
 
-    pub fn hash_exclusions(&self) -> &Exclusions {
+    pub const fn hash_exclusions(&self) -> &Exclusions {
         &self.parts.exclusions
     }
 
-    pub fn review(&self) -> &ReviewProvenance {
+    pub const fn review(&self) -> &ReviewProvenance {
         &self.parts.review
     }
 
-    pub fn purpose(&self) -> &PlanPurpose {
+    pub const fn purpose(&self) -> &PlanPurpose {
         &self.parts.purpose
     }
 
-    pub fn protocol(&self) -> RuntimeProtocol {
+    pub const fn protocol(&self) -> RuntimeProtocol {
         self.parts.protocol
     }
 
@@ -432,22 +432,22 @@ impl<'a> CallablePlan<'a> {
     ) -> Result<ResolvedEndpoint, RuntimeCatalogError> {
         self.parts.endpoint.resolve(region, scope)
     }
-    pub fn signing_mode(&self) -> SigningMode {
+    pub const fn signing_mode(&self) -> SigningMode {
         self.parts.endpoint.signing_mode
     }
     pub fn endpoint_signing_name(&self) -> &str {
         &self.parts.endpoint.signing_name
     }
 
-    pub fn payload_header_policy(&self) -> PayloadHeaderPolicy {
+    pub const fn payload_header_policy(&self) -> PayloadHeaderPolicy {
         self.parts.endpoint.payload_header_policy
     }
 
-    pub fn endpoint_path_mode(&self) -> EndpointPathMode {
+    pub const fn endpoint_path_mode(&self) -> EndpointPathMode {
         self.parts.endpoint.path_mode
     }
 
-    pub fn endpoint_class(&self) -> EndpointClass {
+    pub const fn endpoint_class(&self) -> EndpointClass {
         self.parts.endpoint.class
     }
 

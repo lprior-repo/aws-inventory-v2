@@ -40,7 +40,7 @@ pub struct ProbeChildren<'a, 'catalog> {
 
 impl<'a, 'catalog> ProbeChildren<'a, 'catalog> {
     #[must_use]
-    pub fn new(
+    pub const fn new(
         plans: &'a [Plan<'a, 'catalog>],
         parents: Vec<Parent<'a, 'catalog>>,
         samples: ChildProbeSamples,
@@ -379,7 +379,7 @@ impl Sample<'_> {
             return Ok(None);
         }
         let region = child::child_region(
-            branch.map_or(plan.scope(), |branch| branch.scope),
+            branch.map_or_else(|| plan.scope(), |branch| branch.scope),
             self.region,
             home,
         );

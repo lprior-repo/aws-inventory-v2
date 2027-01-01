@@ -28,29 +28,28 @@ pub(crate) fn sensitive_paths(name: &str) -> &'static [&'static str] {
     SENSITIVE
         .iter()
         .find(|(key, _)| *key == name)
-        .map(|(_, paths)| *paths)
-        .unwrap_or(&[])
+        .map_or(&[], |(_, paths)| *paths)
 }
 
 pub(crate) fn reviewed_rules(name: &str) -> Vec<Rule> {
     RELATIONSHIPS
         .iter()
         .find(|(key, _)| *key == name)
-        .map(|(_, rules)| {
+        .map_or_else(Vec::new, |(_, rules)| {
             rules
                 .iter()
                 .map(|(path, relation, kind, arn)| Rule::reviewed(path, relation, kind, *arn))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 pub fn sensitive_paths_for(name: &str, schema: &Value) -> Result<Vec<String>, HarnessError> {
     let mut paths: BTreeSet<String> = ADDITIONAL_SENSITIVE
         .iter()
         .find(|(key, _)| *key == name)
-        .map(|(_, values)| values.iter().map(|value| (*value).to_string()).collect())
-        .unwrap_or_default();
+        .map_or_else(BTreeSet::new, |(_, values)| {
+            values.iter().map(|value| (*value).to_string()).collect()
+        });
     for path in schema_nodes(schema)?.keys() {
         let field = path.rsplit('/').next().unwrap_or("");
         if SENSITIVE_NODE_NAMES.contains(&normalize(field).as_str()) {

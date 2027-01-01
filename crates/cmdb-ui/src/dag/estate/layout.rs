@@ -150,7 +150,7 @@ struct Item {
 }
 
 pub(super) fn count_f64(value: usize) -> f64 {
-    u32::try_from(value).map_or(f64::from(u32::MAX), f64::from)
+    u32::try_from(value).map_or_else(|_| f64::from(u32::MAX), f64::from)
 }
 
 fn to_f32(value: f64) -> f32 {
@@ -468,35 +468,35 @@ impl EstateLayout {
         &self.groups
     }
 
-    pub fn node_count(&self) -> usize {
+    pub const fn node_count(&self) -> usize {
         self.points.len()
     }
 
-    pub fn connected_groups(&self) -> usize {
+    pub const fn connected_groups(&self) -> usize {
         self.connected_groups
     }
 
-    pub fn standalone(&self) -> usize {
+    pub const fn standalone(&self) -> usize {
         self.standalone
     }
 
-    pub fn dropped_nodes(&self) -> usize {
+    pub const fn dropped_nodes(&self) -> usize {
         self.dropped_nodes
     }
 
-    pub fn dropped_edges(&self) -> usize {
+    pub const fn dropped_edges(&self) -> usize {
         self.dropped_edges
     }
 
-    pub fn pair_checks(&self) -> usize {
+    pub const fn pair_checks(&self) -> usize {
         self.pair_checks
     }
 
-    pub fn width(&self) -> f32 {
+    pub const fn width(&self) -> f32 {
         self.width
     }
 
-    pub fn height(&self) -> f32 {
+    pub const fn height(&self) -> f32 {
         self.height
     }
 
@@ -633,7 +633,10 @@ fn radial_star(members: Vec<usize>, radii: &[f64]) -> Item {
         .copied()
         .fold(f64::from(DOT_RADIUS), f64::max);
     let pitch = leaf * 2.0 + f64::from(DOT_GAP);
-    let hub = radii.first().copied().unwrap_or(f64::from(DOT_RADIUS));
+    let hub = radii
+        .first()
+        .copied()
+        .unwrap_or_else(|| f64::from(DOT_RADIUS));
     let mut radius = hub + leaf + f64::from(DOT_GAP);
     let mut local = Vec::with_capacity(members.len());
     local.push([0.0, 0.0]);

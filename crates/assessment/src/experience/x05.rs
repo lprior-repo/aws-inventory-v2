@@ -331,9 +331,10 @@ pub fn select_rows(
         };
         let evidence =
             if Evidence::observes(&row.kind) || inventory_deployment::needs_evidence(&row.kind) {
-                record_bytes(&row.record_cbor_hex, &mut scratch)
-                    .map(|bytes| observed.evidence.provenance(row.stored(bytes), catalog))
-                    .unwrap_or_default()
+                record_bytes(&row.record_cbor_hex, &mut scratch).map_or_else(
+                    |_| EvidenceProvenance::default(),
+                    |bytes| observed.evidence.provenance(row.stored(bytes), catalog),
+                )
             } else {
                 EvidenceProvenance::default()
             };

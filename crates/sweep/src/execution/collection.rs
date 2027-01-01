@@ -198,30 +198,29 @@ impl Resources {
             ),
             None => config.endpoint_override()?.map(str::to_owned),
         };
-        let regional_call_scopes = config
-            .regional_emulators
-            .as_ref()
-            .map(|routes| {
-                routes
-                    .all()
-                    .map(|(region, route)| inventory_sdk_runtime::RegionalCallScope {
-                        region: region.to_owned(),
-                        endpoint_url: route.endpoint().to_owned(),
-                        credentials_provider: route.credentials_provider(),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let regional_call_scopes =
+            config
+                .regional_emulators
+                .as_ref()
+                .map_or_else(Default::default, |routes| {
+                    routes
+                        .all()
+                        .map(|(region, route)| inventory_sdk_runtime::RegionalCallScope {
+                            region: region.to_owned(),
+                            endpoint_url: route.endpoint().to_owned(),
+                            credentials_provider: route.credentials_provider(),
+                        })
+                        .collect()
+                });
         let statistics_baseline = statistics.snapshot();
         let context = Context::new(
             ContextOptions {
                 region: aws_types::region::Region::new(home.as_str().to_owned()),
                 endpoint_url,
-                credentials_provider: config
-                    .regional_emulators
-                    .as_ref()
-                    .map(|routes| routes.credentials_provider())
-                    .unwrap_or_else(|| credentials.credentials_provider()),
+                credentials_provider: config.regional_emulators.as_ref().map_or_else(
+                    || credentials.credentials_provider(),
+                    crate::RegionalEmulators::credentials_provider,
+                ),
                 regional_call_scopes,
                 timeout: REQUEST_DEADLINE,
 

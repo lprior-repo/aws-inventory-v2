@@ -79,7 +79,10 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
             .metrics
             .begin_collection(config.catalog_loaded_ms, config.phase_origin);
         resources.context.register_successful_api_latency_services(
-            catalog.plans().iter().map(|plan| plan.service_name()),
+            catalog
+                .plans()
+                .iter()
+                .map(inventory_core::catalog::runtime::CallablePlan::service_name),
         );
         let bootstrap = resources.bootstrap(catalog, &config, credentials, &services);
         let (account, regions) = bootstrap::standalone_discovery(&bootstrap).await?;
@@ -117,7 +120,7 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
         Ok(self)
     }
 
-    pub fn account(&self) -> &AccountId {
+    pub const fn account(&self) -> &AccountId {
         &self.account
     }
 
@@ -219,8 +222,7 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
             let selected_regions = self
                 .config
                 .requested_region()?
-                .map(|region| vec![Region::Regional(region)])
-                .unwrap_or_default();
+                .map_or_else(Vec::new, |region| vec![Region::Regional(region)]);
             let resuming = self.config.resume;
             let admit = async |work: &[WorkSpec]| {
                 if resuming && store.create_sweep_manifest(&sweep, &account).await.is_ok() {

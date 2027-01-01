@@ -60,7 +60,7 @@ impl<'row, 'data> BedrockModelEvidence<'row, 'data, 'data> {
             });
         }
         let model_id =
-            decision::observed_model_id(line).ok_or(BedrockSpendError::InvalidModelId {
+            decision::observed_model_id(line).ok_or_else(|| BedrockSpendError::InvalidModelId {
                 row_number: line.row_number(),
             })?;
         Ok(Self { line, model_id })
@@ -118,7 +118,7 @@ impl<'a, 'model> BedrockSpendTotal<'a, 'model> {
         borrow sources: &[BedrockSpendSource<'a>];
     }
 
-    pub fn source_count(&self) -> usize {
+    pub const fn source_count(&self) -> usize {
         self.sources.len()
     }
 

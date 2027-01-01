@@ -16,7 +16,7 @@ impl ConnectionState {
         Self::in_pool(None)
     }
 
-    pub(super) fn in_pool(pool: Option<Arc<PoolGeneration>>) -> Self {
+    pub(super) const fn in_pool(pool: Option<Arc<PoolGeneration>>) -> Self {
         Self {
             closing: AtomicBool::new(false),
             protocol: AtomicU64::new(0),
@@ -263,7 +263,7 @@ impl IdleRegistry {
         let host = connection
             .pool
             .as_ref()
-            .map_or(transport_host.as_ref(), |pool| pool.origin.as_ref());
+            .map_or_else(|| transport_host.as_ref(), |pool| pool.origin.as_ref());
         let shard = self.shard_index(host);
         let marker = ConnectionMarker {
             shard,

@@ -978,8 +978,7 @@ fn validate_estimate(
     let (periods, observed_total) = validate_observed_window(window, months, scope, keys)?;
     let recompute_matches = periods
         .get(..usize::from(months))
-        .map(|window| recompute_annualized_units(window, months) == Some(annualized))
-        .unwrap_or(false);
+        .is_some_and(|window| recompute_annualized_units(window, months) == Some(annualized));
     if observed_total != source_total || !recompute_matches {
         return Err(JsonError::InvalidField(
             "finance_attribution.annualization.amount",

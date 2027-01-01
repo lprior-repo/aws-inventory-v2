@@ -60,7 +60,7 @@ impl ServiceIr {
     pub fn shape(&self, id: ShapeId) -> Result<&ShapeIr, WireError> {
         self.shapes
             .get(id.index())
-            .ok_or(WireError::ShapeReference { shape: id.value() })
+            .ok_or_else(|| WireError::ShapeReference { shape: id.value() })
     }
 }
 

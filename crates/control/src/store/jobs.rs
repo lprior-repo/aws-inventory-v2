@@ -213,7 +213,7 @@ impl ControlStore {
             .bind(report.map(Report::bytes))
             .bind(report.map(|r| r.sha256().as_slice()))
             .bind(i32::try_from(report_length).map_err(|_| Error::ReportLimit)?)
-            .bind(report.map(|r| r.format().code()).unwrap_or(1))
+            .bind(report.map_or(1, |r| r.format().code()))
             .fetch_optional(&mut *tx)
             .await?
             .ok_or(Error::LeaseLost)?;
@@ -292,7 +292,7 @@ fn valid_error_code(code: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
 
-fn terminal_event(state: JobState) -> &'static str {
+const fn terminal_event(state: JobState) -> &'static str {
     match state {
         JobState::Complete => "completed",
         JobState::Partial => "partial",

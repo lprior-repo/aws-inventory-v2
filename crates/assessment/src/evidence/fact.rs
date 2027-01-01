@@ -20,7 +20,7 @@ use decision::{
     envelope_gate,
 };
 
-fn coverage_discriminant(coverage_class: CoverageClass) -> u8 {
+const fn coverage_discriminant(coverage_class: CoverageClass) -> u8 {
     match coverage_class {
         CoverageClass::Fresh => COVERAGE_FRESH,
         CoverageClass::Stale => COVERAGE_STALE,
@@ -30,7 +30,7 @@ fn coverage_discriminant(coverage_class: CoverageClass) -> u8 {
     }
 }
 
-fn reason_discriminant(reason_code: ReasonCode) -> u8 {
+const fn reason_discriminant(reason_code: ReasonCode) -> u8 {
     match reason_code {
         ReasonCode::FieldAbsent => REASON_FIELD_ABSENT,
         ReasonCode::PartialCoverage => REASON_PARTIAL_COVERAGE,
@@ -129,7 +129,7 @@ impl std::fmt::Display for Field {
 }
 
 impl Field {
-    pub fn max_bytes(self) -> usize {
+    pub const fn max_bytes(self) -> usize {
         match self {
             Field::RuleId => MAX_RULE_ID_BYTES,
             Field::RuleVersion => MAX_RULE_VERSION_BYTES,
@@ -591,11 +591,11 @@ impl FindingLog {
         &self.entries
     }
 
-    pub fn len(&self) -> usize {
+    pub const fn len(&self) -> usize {
         self.entries.len()
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub const fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 }
@@ -670,7 +670,7 @@ fn merge_finding(stored: &mut Finding, incoming: &Finding) -> Result<DedupOutcom
             Merge::Duplicate => return Ok(DedupOutcome::Duplicate { observation_key }),
             Merge::Update { incoming, selected } => (incoming, SnapshotEnvelope(selected)),
         };
-    let candidate_index = position.unwrap_or(usize::from(stored.provenance_len));
+    let candidate_index = position.unwrap_or_else(|| usize::from(stored.provenance_len));
     let (selected_index, selected, stable_id) = scoped_selection(
         stored,
         incoming,

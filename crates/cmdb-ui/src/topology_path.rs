@@ -359,12 +359,10 @@ fn describe_path(
                 "{} → {}  ·  {} [{}]",
                 identities
                     .get(edge.from.as_str())
-                    .map(String::as_str)
-                    .unwrap_or(edge.from.as_str()),
+                    .map_or(edge.from.as_str(), String::as_str),
                 identities
                     .get(edge.to.as_str())
-                    .map(String::as_str)
-                    .unwrap_or(edge.to.as_str()),
+                    .map_or(edge.to.as_str(), String::as_str),
                 edge.label,
                 edge.provenance,
             )

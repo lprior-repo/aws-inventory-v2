@@ -40,8 +40,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .ok()
         .filter(|output| output.status.success())
         .and_then(|output| String::from_utf8(output.stdout).ok())
-        .map(|text| text.replace('\n', "; "))
-        .unwrap_or_else(|| "unavailable".into());
+        .map_or_else(|| "unavailable".into(), |text| text.replace('\n', "; "));
     println!("cargo:rustc-env=CMDB_BENCH_RUSTC={version}");
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let lockfile = root.join("../../Cargo.lock");

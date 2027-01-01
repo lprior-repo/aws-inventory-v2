@@ -17,8 +17,9 @@ pub(super) fn sensitive_set(
     let mut sensitive: BTreeSet<String> = SENSITIVE
         .iter()
         .find(|(key, _)| *key == name)
-        .map(|(_, values)| values.iter().map(|value| (*value).to_string()).collect())
-        .unwrap_or_default();
+        .map_or(BTreeSet::new(), |(_, values)| {
+            values.iter().map(|value| (*value).to_string()).collect()
+        });
     sensitive.extend(sensitive_paths_for(name, schema)?);
     for key in properties.keys() {
         if global.contains(&snake(key).replace('_', "")) {
@@ -102,8 +103,10 @@ pub(super) fn native_kind(family: &str, resource: &str, name: &str) -> String {
     NATIVE_KINDS
         .iter()
         .find(|(key, _)| *key == name)
-        .map(|(_, value)| (*value).to_string())
-        .unwrap_or_else(|| format!("aws_{}_{}", snake(family), snake(resource)))
+        .map_or_else(
+            || format!("aws_{}_{}", snake(family), snake(resource)),
+            |(_, value)| (*value).to_string(),
+        )
 }
 
 pub(super) fn name_pointers(resource: &str, properties: &BTreeMap<String, Value>) -> Vec<String> {
@@ -121,11 +124,10 @@ pub(super) fn seeds(name: &str) -> Vec<Rule> {
     RELATIONSHIPS
         .iter()
         .find(|(key, _)| *key == name)
-        .map(|(_, rules)| {
+        .map_or(Vec::new(), |(_, rules)| {
             rules
                 .iter()
                 .map(|(path, relation, target, arn)| Rule::reviewed(path, relation, target, *arn))
                 .collect()
         })
-        .unwrap_or_default()
 }

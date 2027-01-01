@@ -460,7 +460,7 @@ fn collect_window<'a>(
     let source_total = Money::new(source_units, scope.currency());
     Ok(WindowData {
         source_total,
-        destination: destination.unwrap_or(scope.currency()),
+        destination: destination.unwrap_or_else(|| scope.currency()),
         periods,
         complete_months,
     })
@@ -568,11 +568,11 @@ fn period_rate(
     }
 }
 
-fn supported_currency(currency: Currency) -> bool {
+const fn supported_currency(currency: Currency) -> bool {
     matches!(currency, Currency::USD | Currency::EUR)
 }
 
-fn identity_rate(currency: Currency) -> PeriodRate {
+const fn identity_rate(currency: Currency) -> PeriodRate {
     PeriodRate {
         destination: currency,
         factor: FX_SCALE,
@@ -627,7 +627,7 @@ fn period_at(start: BillingPeriod<'_>, offset: u8) -> Option<(u16, u8)> {
         .and_then(month_from_ordinal)
 }
 
-fn classify_unavailability<'a>(
+const fn classify_unavailability<'a>(
     scope: TrendScope<'a>,
     reason: SeriesUnavailable,
 ) -> SeriesAnnualization<'a> {

@@ -135,10 +135,8 @@ fn parallel_plans<'a>(
     for (_, slot) in slots {
         match slot.into_inner() {
             Some(Ok(plan)) if first_err.is_none() => plans.push(plan),
-            Some(Ok(_)) => {}
             Some(Err(err)) if first_err.is_none() => first_err = Some(err),
-            Some(Err(_)) => {}
-            None => {}
+            _ => {}
         }
     }
     if let Some(err) = first_err {
@@ -442,7 +440,7 @@ fn binding_value(value: ValueRef<'_>) -> Result<BindingValue, RuntimeCatalogErro
 fn exclusions(list: crate::record::ListRef<'_>) -> Result<Exclusions, RuntimeCatalogError> {
     let paths = metadata::bounded(
         list,
-        |value| metadata::id_path(list_value(value)?).map(|path| path.into_vec()),
+        |value| metadata::id_path(list_value(value)?).map(Vec::from),
         4096,
     )?;
     Ok(Exclusions::new(paths)?)

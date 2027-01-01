@@ -98,10 +98,7 @@ impl Workspace {
         *self = Self::load_from(path);
     }
     pub fn load_from(path: &Path) -> Self {
-        if fs::metadata(path)
-            .map(|m| m.len() > 2 * 1024 * 1024)
-            .unwrap_or(false)
-        {
+        if fs::metadata(path).is_ok_and(|m| m.len() > 2 * 1024 * 1024) {
             return Self {
                 storage_error: Some("Saved workspace exceeds the 2 MiB safety limit.".into()),
                 load_blocked: true,
@@ -528,10 +525,11 @@ impl Workspace {
                 enc(&b.kind),
                 enc(&b.id),
                 enc(&b.name),
-                b.record_bytes.map(|x| x.to_string()).unwrap_or_default(),
+                b.record_bytes.map_or_else(String::new, |x| x.to_string()),
                 enc(b.content_hash.as_deref().unwrap_or("")),
-                b.first_seen_ms.map(|x| x.to_string()).unwrap_or_default(),
-                b.last_changed_ms.map(|x| x.to_string()).unwrap_or_default(),
+                b.first_seen_ms.map_or_else(String::new, |x| x.to_string()),
+                b.last_changed_ms
+                    .map_or_else(String::new, |x| x.to_string()),
                 tags,
                 b.tags_complete
             ));
@@ -557,10 +555,7 @@ impl Workspace {
         }
         let lock = lock_options.open(&lock_path)?;
         lock.try_lock()?;
-        if fs::metadata(path)
-            .map(|m| m.len() > 2 * 1024 * 1024)
-            .unwrap_or(false)
-        {
+        if fs::metadata(path).is_ok_and(|m| m.len() > 2 * 1024 * 1024) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "on-disk workspace exceeds the safety limit",
@@ -778,8 +773,9 @@ pub fn export_loaded_tsv_bounded(rows: &[Row], max_bytes: usize) -> (String, usi
             r.id.clone(),
             r.name.clone(),
             r.key.clone(),
-            r.first_seen_ms.map(|x| x.to_string()).unwrap_or_default(),
-            r.last_changed_ms.map(|x| x.to_string()).unwrap_or_default(),
+            r.first_seen_ms.map_or_else(String::new, |x| x.to_string()),
+            r.last_changed_ms
+                .map_or_else(String::new, |x| x.to_string()),
             tags,
         ];
         let line = format!(

@@ -437,8 +437,7 @@ impl App {
         let selected = self.selected_row(cx);
         let rows = selected
             .as_ref()
-            .map(|row| self.explore.neighbour_rows(&row.key))
-            .unwrap_or_default();
+            .map_or_else(Vec::new, |row| self.explore.neighbour_rows(&row.key));
         for (index, id) in NEIGHBOUR_ADD_IDS.iter().enumerate() {
             if self.ui.button(cx, id).clicked(actions)
                 && let Some(stack) = rows.get(index).and_then(|row| row.stack.clone())
@@ -1167,8 +1166,7 @@ impl App {
         };
         let rows: Vec<NeighbourRow> = selected
             .as_deref()
-            .map(|key| self.explore.neighbour_rows(key))
-            .unwrap_or_default();
+            .map_or_else(Vec::new, |key| self.explore.neighbour_rows(key));
         let note = match (selected.is_some(), expanded, rows.is_empty()) {
             (false, _, _) => "Select a resource to list its neighbours.".to_owned(),
             (true, false, _) => "Not expanded yet. Expand it to load its neighbours.".to_owned(),

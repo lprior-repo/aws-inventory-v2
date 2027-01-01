@@ -60,11 +60,11 @@ pub fn inactive_definition(
         && row.record == facet
         && revision(row.id, row).is_some()
         && MapRef::from_bytes_bounded(facet)
-            .and_then(|m| m.count())
+            .and_then(MapRef::count)
             .ok()
             == Some(1)
         && MapRef::from_bytes_bounded(request)
-            .and_then(|m| m.count())
+            .and_then(MapRef::count)
             .ok()
             == Some(2)
         && exact(facet, catalog, "$") == Some(row.id)

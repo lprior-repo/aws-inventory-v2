@@ -191,9 +191,9 @@ fn is_bedrock_region_usage_prefix(prefix: &str) -> bool {
     let bytes = prefix.as_bytes();
     bytes.len() == 4
         && bytes.first().is_some_and(u8::is_ascii_uppercase)
-        && bytes.get(1).is_some_and(|byte| byte.is_ascii_uppercase())
-        && bytes.get(2).is_some_and(|byte| byte.is_ascii_uppercase())
-        && bytes.get(3).is_some_and(|byte| byte.is_ascii_digit())
+        && bytes.get(1).is_some_and(u8::is_ascii_uppercase)
+        && bytes.get(2).is_some_and(u8::is_ascii_uppercase)
+        && bytes.get(3).is_some_and(u8::is_ascii_digit)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -695,10 +695,12 @@ pub(super) fn aggregate<'row, 'data, 'model>(
         let Some(first) = contributions.get(index).copied() else {
             break;
         };
-        let mut next = index.checked_add(1).ok_or(BedrockSpendError::Spend {
-            row_number: first.source.row_number(),
-            source: PriceError::Overflow,
-        })?;
+        let mut next = index
+            .checked_add(1)
+            .ok_or_else(|| BedrockSpendError::Spend {
+                row_number: first.source.row_number(),
+                source: PriceError::Overflow,
+            })?;
         #[cfg_attr(inventory_verus, verus_spec(
             invariant index < next <= contributions.len(),
             invariant forall |group_index: int| index <= group_index < next
@@ -710,10 +712,12 @@ pub(super) fn aggregate<'row, 'data, 'model>(
                 .get(next)
                 .is_some_and(|entry| entry.key == first.key)
         {
-            next = next.checked_add(1).ok_or(BedrockSpendError::Spend {
-                row_number: first.source.row_number(),
-                source: PriceError::Overflow,
-            })?;
+            next = next
+                .checked_add(1)
+                .ok_or_else(|| BedrockSpendError::Spend {
+                    row_number: first.source.row_number(),
+                    source: PriceError::Overflow,
+                })?;
         }
         #[cfg(inventory_verus)]
         proof! {

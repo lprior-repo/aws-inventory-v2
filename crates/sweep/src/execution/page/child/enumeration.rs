@@ -14,7 +14,10 @@ pub(super) fn expected_scope_for_row(
     if !eligible(bindings.parent_plan, child, &binding_row, branch)? {
         return Ok(None);
     }
-    let scope_kind = branch.map_or(child.scope(), |branch| branch.scope);
+    let scope_kind = match branch {
+        Some(branch) => branch.scope,
+        None => child.scope(),
+    };
     let scope_region = child_region(scope_kind, row.scope.region(), context.home);
     let request_region = super::super::super::routing::request_region(
         child,
@@ -45,7 +48,10 @@ pub(super) fn child_for_row(
     if !eligible(bindings.parent_plan, child, &binding_row, branch)? {
         return Ok(None);
     }
-    let scope_kind = branch.map_or(child.scope(), |branch| branch.scope);
+    let scope_kind = match branch {
+        Some(branch) => branch.scope,
+        None => child.scope(),
+    };
     let scope_region = child_region(scope_kind, row.scope.region(), context.home);
     let request_region = super::super::super::routing::request_region(
         child,
@@ -142,7 +148,10 @@ fn make_child(
     discovery_digest: ContentHash,
 ) -> Result<WorkSpec, SweepError> {
     let region = child_region(
-        branch.map_or(plan.scope(), |branch| branch.scope),
+        match branch {
+            Some(branch) => branch.scope,
+            None => plan.scope(),
+        },
         row.scope.region(),
         context.home,
     );
@@ -161,12 +170,13 @@ fn scope_for_row(
     region: Region,
     discovery_digest: ContentHash,
 ) -> Result<ScopeKey, SweepError> {
+    let parent = row.parent.or_else(|| row.scope.parent()).cloned();
     let mut scope = ScopeKey::new(
         context.account.clone(),
         region,
         ServiceId::parse(plan.service_name())?,
         OperationId::parse(plan.operation_name())?,
-        row.parent.or(row.scope.parent()).cloned(),
+        parent,
     )?;
     if let Some(branch) = branch.map(|branch| branch.discriminator.as_str()) {
         scope = scope.with_branch(branch.to_owned())?;

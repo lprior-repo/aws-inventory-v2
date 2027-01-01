@@ -210,7 +210,7 @@ pub(crate) fn build_capture(
         .collect();
     CapturedInventory::new(
         contract,
-        vec![registration.schema.clone()],
+        vec![registration.schema.to_owned()],
         vec![registration.field.clone()],
         scopes,
         resources,

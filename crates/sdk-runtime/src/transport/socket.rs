@@ -369,7 +369,7 @@ pub(crate) fn is_origin_circuit_open(error: &(dyn std::error::Error + 'static)) 
     io_chain_any(error, &|io_error| {
         io_error
             .get_ref()
-            .is_some_and(|inner| inner.is::<OriginCircuitOpen>())
+            .is_some_and(<dyn std::error::Error + Send + Sync>::is::<OriginCircuitOpen>)
     })
 }
 
@@ -377,7 +377,7 @@ pub(super) fn is_admission_timeout(error: &(dyn std::error::Error + 'static)) ->
     io_chain_any(error, &|io_error| {
         io_error
             .get_ref()
-            .is_some_and(|inner| inner.is::<AdmissionTimeout>())
+            .is_some_and(<dyn std::error::Error + Send + Sync>::is::<AdmissionTimeout>)
     })
 }
 
@@ -580,7 +580,7 @@ where
         let mut inner = self.inner.clone();
         let permits = self.permits.as_ref().map(Arc::clone);
         let dials = self.dials.as_ref().map(Arc::clone);
-        let idle = self.idle.clone();
+        let idle = Weak::clone(&self.idle);
         let pool = self.pool.clone();
         let admission_timeout = self.admission_timeout;
         let connect_timeout = self.connect_timeout;
@@ -603,7 +603,7 @@ where
                     idle,
                     Arc::clone(&telemetry),
                     pool.as_ref()
-                        .map_or(origin.as_ref(), |pool| pool.origin.as_ref()),
+                        .map_or_else(|| origin.as_ref(), |pool| pool.origin.as_ref()),
                     pool.as_deref(),
                     admission_timeout,
                 )

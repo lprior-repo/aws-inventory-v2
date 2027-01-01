@@ -81,7 +81,7 @@ pub struct MultipartUploadEvidence {
     result.is_some() ==> result.unwrap().aggregate_bytes == aggregate_bytes,
     result.is_some() ==> result.unwrap().lookback_days == lookback_days,
 ))]
-pub fn age_qualified_from_single_upload(
+pub const fn age_qualified_from_single_upload(
     incomplete_part_bytes: i128,
     age_days: i128,
     aggregate_bytes: i128,
@@ -107,17 +107,17 @@ pub fn age_qualified_from_single_upload(
 
 impl AgeQualifiedBytes {
     #[cfg(not(inventory_verus))]
-    pub fn bytes(self) -> i128 {
+    pub const fn bytes(self) -> i128 {
         self.bytes
     }
 
     #[cfg(not(inventory_verus))]
-    pub fn lookback_days(self) -> i128 {
+    pub const fn lookback_days(self) -> i128 {
         self.lookback_days
     }
 
     #[cfg(not(inventory_verus))]
-    pub fn aggregate_bytes(self) -> i128 {
+    pub const fn aggregate_bytes(self) -> i128 {
         self.aggregate_bytes
     }
 
@@ -292,7 +292,7 @@ pub open spec fn resolved_rate_admitted_spec(facts: ResolvedRateFacts) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(admitted => ensures
     admitted == resolved_rate_admitted_spec(facts),
 ))]
-pub fn resolved_rate_admitted(facts: ResolvedRateFacts) -> bool {
+pub const fn resolved_rate_admitted(facts: ResolvedRateFacts) -> bool {
     facts.aws_partition
         && facts.matching_region
         && facts.source_not_future
@@ -610,7 +610,7 @@ pub open spec fn either_side(delta: i128, threshold: i128) -> bool {
         Err(NotAssessedReason::InvalidQuantity)
     },
 ))]
-fn validate_quantities(ev: MultipartEvidence) -> Result<(), NotAssessedReason> {
+const fn validate_quantities(ev: MultipartEvidence) -> Result<(), NotAssessedReason> {
     if ev.incomplete_part_bytes < 0
         || matches!(ev.age_qualified_bytes, Some(qualified) if qualified.bytes < 0 || qualified.bytes > ev.incomplete_part_bytes || qualified.aggregate_bytes != ev.incomplete_part_bytes || qualified.lookback_days < 0)
     {
@@ -650,7 +650,7 @@ fn abandoned_delta(bytes: i128, rate: i128) -> Result<i128, NotAssessedReason> {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == threshold_classification_spec(delta, threshold),
 ))]
-pub fn threshold_classification(delta: i128, threshold: i128) -> Classification {
+pub const fn threshold_classification(delta: i128, threshold: i128) -> Classification {
     let threshold_met = meets_threshold(delta, threshold);
     if threshold_met {
         Classification::Priced {
@@ -707,10 +707,9 @@ fn classify_policy_gap(ev: MultipartEvidence) -> Classification {
                 ev.incomplete_upload_count,
                 ev.oldest_incomplete_upload_age_days,
             ) {
-                (None, _) => 2,
                 (Some(count), _) if count < 0 => 6,
                 (Some(0), _) => 3,
-                (Some(_), None) => 2,
+                (None, _) | (Some(_), None) => 2,
                 (Some(_), Some(age)) if age < 0 => 6,
                 (Some(_), Some(age)) if age > POLICY_GAP_MIN_UPLOAD_AGE_DAYS => 5,
                 (Some(_), Some(_)) => 4,
@@ -771,10 +770,9 @@ fn classify_abandoned_gate(
     match gate {
         1 => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
         2 | 4 => Classification::NotEligible,
-        7 => Classification::NotAssessed(NotAssessedReason::MissingAgeEvidence),
+        6 | 7 => Classification::NotAssessed(NotAssessedReason::MissingAgeEvidence),
         3 => Classification::NotAssessed(NotAssessedReason::MissingStorageClass),
         5 => Classification::NotAssessed(NotAssessedReason::InvalidRate),
-        6 => Classification::NotAssessed(NotAssessedReason::MissingAgeEvidence),
         8 => Classification::NotAssessed(NotAssessedReason::MissingRate),
         0 => match (ev.age_qualified_bytes, rates.standard_per_gib_month) {
             (Some(qualified), Some(rate)) if qualified.lookback_days == lookback_days => {
@@ -827,7 +825,7 @@ pub fn classify(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == cleanup_guidance_spec(protection),
 ))]
-pub fn cleanup_guidance(protection: Option<bool>) -> CleanupGuidance {
+pub const fn cleanup_guidance(protection: Option<bool>) -> CleanupGuidance {
     match protection {
         Some(false) => CleanupGuidance::Allowed,
         Some(true) => CleanupGuidance::Blocked,
@@ -945,7 +943,7 @@ pub enum IntakeError {
 }
 
 #[cfg(not(inventory_verus))]
-fn policy_output<'a>(
+const fn policy_output<'a>(
     input: PolicyInput<'a>,
     spec: &'static PolicySpec,
     classification: Classification,
@@ -974,7 +972,7 @@ fn policy_output<'a>(
 #[cfg_attr(inventory_verus, verus_spec(reason => ensures
     reason == rate_absence_reason_spec(price_context_present),
 ))]
-pub fn price_absence_reason(price_context_present: bool) -> NotAssessedReason {
+pub const fn price_absence_reason(price_context_present: bool) -> NotAssessedReason {
     if price_context_present {
         NotAssessedReason::MissingRate
     } else {
@@ -1115,7 +1113,7 @@ pub fn assess<'a>(
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     ) {
         abandoned_result =
-            Classification::NotAssessed(price_error.unwrap_or(price_absence_reason(true)));
+            Classification::NotAssessed(price_error.unwrap_or_else(|| price_absence_reason(true)));
     }
     let price = if matches!(abandoned_result, Classification::Priced { .. }) {
         resolved_price
@@ -1460,15 +1458,11 @@ fn resolve_s3_price<'a>(
                 | UnpricedReason::AmbiguousDimension
                 | UnpricedReason::AmbiguousRate,
             )) => NotAssessedReason::AmbiguousPrice,
-            ItemPricingError::Selection(ItemRateError::PartitionMismatch) => {
-                NotAssessedReason::InvalidPriceContext
-            }
-            ItemPricingError::Selection(ItemRateError::RegionAbsent) => {
-                NotAssessedReason::InvalidPriceContext
-            }
-            ItemPricingError::Selection(ItemRateError::TooManyCandidates) => {
-                NotAssessedReason::InvalidPriceContext
-            }
+            ItemPricingError::Selection(
+                ItemRateError::PartitionMismatch
+                | ItemRateError::RegionAbsent
+                | ItemRateError::TooManyCandidates,
+            ) => NotAssessedReason::InvalidPriceContext,
             ItemPricingError::Selection(ItemRateError::UnitMismatch) => {
                 NotAssessedReason::IncompatiblePriceUnit
             }
@@ -1575,7 +1569,7 @@ fn push_report_finding<'a>(
 }
 
 #[cfg(not(inventory_verus))]
-fn publishable(classification: Classification) -> bool {
+const fn publishable(classification: Classification) -> bool {
     matches!(
         classification,
         Classification::Priced { .. } | Classification::PolicyGap | Classification::NotAssessed(_)
@@ -2103,6 +2097,14 @@ mod tests {
         assert_eq!(
             policy_gap_with(Some(0), None, Some(false)),
             Classification::NotEligible
+        );
+    }
+
+    #[test]
+    fn invalid_upload_count_takes_precedence_over_missing_age() {
+        assert_eq!(
+            policy_gap_with(Some(-1), None, Some(false)),
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
     }
 

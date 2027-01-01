@@ -524,7 +524,7 @@ fn aggregate_period_amount(
         selected.iter().map(|amount| amount.amount.scaled_units()),
     )
     .map(Some)
-    .ok_or(PriceError::Overflow.into())
+    .ok_or_else(|| PriceError::Overflow.into())
 }
 
 fn make_point<'a>(
@@ -627,7 +627,7 @@ fn calculate_drift<'a>(
     })
 }
 
-fn previous_baseline<'a>(
+const fn previous_baseline<'a>(
     amount: Option<i128>,
     period: Option<BillingPeriod<'a>>,
     coverage: Option<PeriodCoverage>,

@@ -53,7 +53,7 @@ fn stage(path: &Path, contents: &str) -> io::Result<tempfile::NamedTempFile> {
     let parent = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
-        .map_or(Path::new("."), |parent| parent);
+        .unwrap_or_else(|| Path::new("."));
     let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
     temporary.write_all(contents.as_bytes())?;
     Ok(temporary)

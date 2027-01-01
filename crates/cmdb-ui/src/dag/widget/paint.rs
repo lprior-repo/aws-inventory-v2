@@ -4,6 +4,7 @@ use super::paint_style::{
     ACCENT, RECENT_RING, RECENT_RING_GAP, RECENT_RING_WIDTH, edge_style, mix_rgb, rgb,
 };
 use super::{segment, text_fit};
+use crate::dag::graph::DagNode;
 use crate::dag::layout::LayoutRect;
 use crate::dag::motion::ease_out_cubic;
 use crate::dag::view::{LABEL_MIN_SCALE, f32_of};
@@ -73,7 +74,7 @@ fn grown_rect(geometry: NodeGeometry, by: f64) -> Rect {
 
 const QUIET_EDGE_ALPHA: f32 = 0.25;
 
-fn label_color(selected: bool, alpha: f32) -> Vec4f {
+const fn label_color(selected: bool, alpha: f32) -> Vec4f {
     if selected {
         vec4(1.0, 1.0, 1.0, alpha)
     } else {
@@ -333,7 +334,7 @@ impl DagView {
                 if self
                     .graph
                     .node(index)
-                    .is_some_and(|node| node.recently_changed())
+                    .is_some_and(DagNode::recently_changed)
                 {
                     self.paint_recent_ring(cx, geometry);
                 }
@@ -349,7 +350,7 @@ impl DagView {
                         let accent = self
                             .graph
                             .node(index)
-                            .map_or(FALLBACK_ACCENT, |node| node.accent());
+                            .map_or(FALLBACK_ACCENT, DagNode::accent);
                         let [r, g, b] = rgb(accent);
                         (
                             vec4(r, g, b, self.emphasis(index) * 0.78),
@@ -385,7 +386,7 @@ impl DagView {
     }
 
     fn explore_mark(&self, index: usize) -> ExploreMark {
-        let Some(id) = self.graph.node(index).map(|node| node.id()) else {
+        let Some(id) = self.graph.node(index).map(DagNode::id) else {
             return ExploreMark::default();
         };
         ExploreMark {
@@ -658,7 +659,7 @@ impl DagView {
         let accent = self
             .graph
             .node(index)
-            .map_or(FALLBACK_ACCENT, |node| node.accent());
+            .map_or(FALLBACK_ACCENT, DagNode::accent);
         let highlighted = selected || focused || self.graph.kind_center() == Some(index);
         NodeStyle {
             fill,
@@ -751,7 +752,8 @@ impl DagView {
         if text_width <= 0.0 {
             return false;
         }
-        let (title, kind) = node.label().split_once('\n').unwrap_or((node.label(), ""));
+        let label = node.label();
+        let (title, kind) = label.split_once('\n').unwrap_or((label, ""));
         let title = if grid {
             title
                 .strip_prefix(inventory_relationships::tags::TAG_KIND_PREFIX)

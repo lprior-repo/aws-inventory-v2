@@ -92,8 +92,7 @@ pub(super) fn optional_pointers(
     let values = schema
         .get(field)
         .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+        .map_or_else(Default::default, Vec::as_slice);
     decoded_pointers(values, field).collect()
 }
 
@@ -127,7 +126,7 @@ pub fn escape(value: &str) -> String {
 pub fn normalize(value: &str) -> String {
     value
         .chars()
-        .filter(|character| character.is_ascii_alphanumeric())
+        .filter(char::is_ascii_alphanumeric)
         .flat_map(char::to_lowercase)
         .collect()
 }

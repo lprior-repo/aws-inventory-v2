@@ -177,15 +177,15 @@ impl BatchCounts {
         })
     }
 
-    pub fn pages(&self) -> usize {
+    pub const fn pages(&self) -> usize {
         self.pages
     }
 
-    pub fn items(&self) -> usize {
+    pub const fn items(&self) -> usize {
         self.items
     }
 
-    pub fn payload_bytes(&self) -> usize {
+    pub const fn payload_bytes(&self) -> usize {
         self.payload
     }
 }
@@ -211,7 +211,7 @@ pub(in crate::inventory) fn validate_expected_children(
     }
     let expected: std::collections::BTreeSet<_> = expected_children.iter().collect();
     let emitted: std::collections::BTreeSet<_> =
-        page.children.iter().map(|child| child.scope()).collect();
+        page.children.iter().map(WorkSpec::scope).collect();
     if expected.len() != expected_children.len()
         || emitted.len() != page.children.len()
         || expected != emitted
@@ -250,7 +250,7 @@ pub struct BatchFailure {
 }
 
 impl BatchFailure {
-    pub(crate) fn new(items: Vec<BatchCommit>, error: StoreError) -> Self {
+    pub(crate) const fn new(items: Vec<BatchCommit>, error: StoreError) -> Self {
         Self { items, error }
     }
 

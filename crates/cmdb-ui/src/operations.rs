@@ -194,8 +194,8 @@ impl OperationsWorker {
         let (events, results) = mpsc::sync_channel(1);
         let cancel = Arc::new(Notify::new());
         let cancelled = Arc::new(AtomicBool::new(false));
-        let cancel_for_thread = cancel.clone();
-        let cancelled_for_thread = cancelled.clone();
+        let cancel_for_thread = Arc::clone(&cancel);
+        let cancelled_for_thread = Arc::clone(&cancelled);
         let thread = builder
             .spawn(move || {
                 serve(
@@ -495,7 +495,7 @@ impl OperationsPanel {
         self.sync(cx);
     }
 
-    pub fn reduced_motion(&self) -> bool {
+    pub const fn reduced_motion(&self) -> bool {
         self.reduced_motion
     }
 
@@ -1167,7 +1167,7 @@ impl Widget for OperationsPanel {
 }
 
 impl OutcomeFilter {
-    fn selection(self) -> ScopeOutcomeSelection {
+    const fn selection(self) -> ScopeOutcomeSelection {
         match self {
             Self::All => ScopeOutcomeSelection::All,
             Self::Excluded => ScopeOutcomeSelection::Excluded,
@@ -1182,7 +1182,7 @@ impl OutcomeFilter {
         }
     }
 
-    fn qualifier(self) -> &'static str {
+    const fn qualifier(self) -> &'static str {
         match self {
             Self::All => "",
             Self::FailedOrPartial => "failed or partial",
@@ -1325,8 +1325,7 @@ fn api_checks_summary(report: Option<&OperationsReport>, state: &OperationsState
             .to_owned();
     }
     let provenance = match state {
-        OperationsState::Error(_) => "Last loaded report: ",
-        OperationsState::Loading => "Last loaded report: ",
+        OperationsState::Error(_) | OperationsState::Loading => "Last loaded report: ",
         OperationsState::Unconfigured | OperationsState::Ready => "",
     };
     let mut summary = format!(
@@ -1368,7 +1367,7 @@ fn style_choice(cx: &mut Cx, mut button: ButtonRef, selected: bool) {
     }
 }
 
-fn outcome_count(counts: ScopeOutcomeCounts, filter: OutcomeFilter) -> u64 {
+const fn outcome_count(counts: ScopeOutcomeCounts, filter: OutcomeFilter) -> u64 {
     match filter {
         OutcomeFilter::Complete => counts.complete,
         OutcomeFilter::Partial => counts.partial,

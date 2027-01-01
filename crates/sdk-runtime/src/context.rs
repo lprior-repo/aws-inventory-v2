@@ -234,7 +234,7 @@ impl Context {
         self.shared.timeout
     }
 
-    pub fn max_body_bytes(&self) -> usize {
+    pub const fn max_body_bytes(&self) -> usize {
         self.max_body_bytes
     }
 
@@ -253,7 +253,7 @@ impl Context {
         }
     }
 
-    pub fn exclusions(&self) -> MemberExclusions {
+    pub const fn exclusions(&self) -> MemberExclusions {
         self.exclusions
     }
 
@@ -388,7 +388,7 @@ impl Context {
         let scope =
             self.scoped_config(region, endpoint_url, max_body_bytes, credentials_provider)?;
         Ok(Self {
-            shared: self.shared.clone(),
+            shared: Arc::clone(&self.shared),
             credentials_provider: scope.credentials_provider,
             sdk_config: scope.config,
             connector: scope.connector,
@@ -518,11 +518,11 @@ impl Context {
         );
         let connector = send::connector(&sdk_config)?;
         Ok(Self {
-            shared: self.shared.clone(),
+            shared: Arc::clone(&self.shared),
             credentials_provider: self.credentials_provider.clone(),
             sdk_config: Arc::new(sdk_config),
             connector,
-            region: self.region.clone(),
+            region: Arc::clone(&self.region),
             base_endpoint_url: self.base_endpoint_url.clone(),
             scoped_endpoint_url: self.scoped_endpoint_url.clone(),
             max_body_bytes,

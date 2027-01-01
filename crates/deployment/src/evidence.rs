@@ -99,8 +99,7 @@ impl Scope {
     pub(crate) fn vpc_state(&self, vpc: &str) -> VpcEvidenceState {
         self.vpc_sources
             .get(vpc)
-            .map(vpc_state)
-            .unwrap_or(VpcEvidenceState::Missing)
+            .map_or(VpcEvidenceState::Missing, vpc_state)
     }
 }
 
@@ -172,7 +171,7 @@ fn linked_provenance(
     }
 }
 
-fn vpc_state(sources: &VpcSources) -> VpcEvidenceState {
+const fn vpc_state(sources: &VpcSources) -> VpcEvidenceState {
     if sources.ambiguous.is_some() || (sources.default.is_some() && sources.owner_created.is_some())
     {
         VpcEvidenceState::Ambiguous

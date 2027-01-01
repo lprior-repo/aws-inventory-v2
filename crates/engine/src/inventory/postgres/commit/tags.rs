@@ -582,11 +582,10 @@ fn observation_arrays<'a>(
         arrays
             .selected_at
             .push(tag.observed_at_ms().unwrap_or(page.observed_at_ms));
-        arrays.selected_sweep.push(
-            tag.observed_sweep()
-                .map(inventory_core::inventory::ResourceId::as_str)
-                .unwrap_or(page.lease.sweep().as_str()),
-        );
+        arrays.selected_sweep.push(tag.observed_sweep().map_or_else(
+            || page.lease.sweep().as_str(),
+            inventory_core::inventory::ResourceId::as_str,
+        ));
     }
     arrays
 }

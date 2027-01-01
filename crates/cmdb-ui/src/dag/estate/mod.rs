@@ -272,7 +272,7 @@ impl EstateMap {
                 let display;
                 let input = if (all && !estate.records.is_empty()) || sample {
                     let mut view = Estate {
-                        nodes: estate.nodes.clone(),
+                        nodes: std::sync::Arc::clone(&estate.nodes),
                         edges: estate.edges.clone(),
                         ..Estate::default()
                     };
@@ -310,7 +310,7 @@ impl EstateMap {
         true
     }
 
-    pub fn model(&self) -> &EstateModel {
+    pub const fn model(&self) -> &EstateModel {
         &self.model
     }
 
@@ -330,7 +330,7 @@ impl EstateMap {
         scope::clamp_page(self.model.services().len(), self.chip_page)
     }
 
-    pub fn set_chip_page(&mut self, page: usize) {
+    pub const fn set_chip_page(&mut self, page: usize) {
         self.chip_page = page;
     }
 
@@ -420,7 +420,7 @@ impl EstateMap {
         }
     }
 
-    pub fn reduced_motion(&self) -> bool {
+    pub const fn reduced_motion(&self) -> bool {
         self.reduced_motion
     }
 
@@ -587,7 +587,7 @@ impl EstateMap {
         self.lit.get(node).copied().unwrap_or(false)
     }
 
-    fn split(&mut self, rect: Rect) {
+    const fn split(&mut self, rect: Rect) {
         self.map_rect = rect;
     }
 }

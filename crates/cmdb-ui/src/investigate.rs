@@ -26,7 +26,7 @@ enum StatusRole {
     Danger,
 }
 
-fn status_role(state: PanelState) -> StatusRole {
+const fn status_role(state: PanelState) -> StatusRole {
     match state {
         PanelState::Ready => StatusRole::Success,
         PanelState::Empty | PanelState::Loading => StatusRole::Info,
@@ -35,7 +35,7 @@ fn status_role(state: PanelState) -> StatusRole {
     }
 }
 
-fn comparison_band_visible(pinned: bool) -> bool {
+const fn comparison_band_visible(pinned: bool) -> bool {
     pinned
 }
 
@@ -133,7 +133,7 @@ impl InvestigationPanel {
         self.reload(cx);
     }
 
-    pub fn mark_stale(&mut self) {
+    pub const fn mark_stale(&mut self) {
         self.stale = true;
     }
 
@@ -254,11 +254,11 @@ impl InvestigationPanel {
         true
     }
 
-    pub fn current_record(&self) -> Option<&InvestigationRecord> {
+    pub const fn current_record(&self) -> Option<&InvestigationRecord> {
         self.record.as_ref()
     }
 
-    pub fn pinned_record(&self) -> Option<&InvestigationRecord> {
+    pub const fn pinned_record(&self) -> Option<&InvestigationRecord> {
         self.pinned_record.as_ref()
     }
 
@@ -346,11 +346,9 @@ impl InvestigationPanel {
     }
 
     fn rebuild_rows(&mut self) {
-        self.rows = self
-            .record
-            .as_ref()
-            .map(|record| record.visible_nodes(&self.search, &self.expanded))
-            .unwrap_or_default();
+        self.rows = self.record.as_ref().map_or_else(Vec::new, |record| {
+            record.visible_nodes(&self.search, &self.expanded)
+        });
         if !self.rows.iter().any(|row| row.path == self.selected_path) {
             self.selected_path = "$".to_owned();
         }

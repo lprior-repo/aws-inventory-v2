@@ -342,8 +342,8 @@ fn compile_member(member: Member<'_>, shape: &str, scope: &Scope) -> Result<Memb
             .overrides
             .iter()
             .find(|entry| entry.shape == shape && entry.member == name)
-            .map_or(
-                member.required || (default.is_some() && !client_optional),
+            .map_or_else(
+                || member.required || (default.is_some() && !client_optional),
                 |entry| entry.always,
             ),
         default,
@@ -405,9 +405,11 @@ fn compile_operation(
 ) -> Result<OperationIr, WireError> {
     let name = operation.name()?;
     let input = scope.target(operation.input()?)?;
-    let input_shape = shapes.get(input.index()).ok_or(WireError::ShapeReference {
-        shape: input.value(),
-    })?;
+    let input_shape = shapes
+        .get(input.index())
+        .ok_or_else(|| WireError::ShapeReference {
+            shape: input.value(),
+        })?;
     let http = operation.http()?;
     let (method, uri, success_code) = match http {
         Some(http) => (

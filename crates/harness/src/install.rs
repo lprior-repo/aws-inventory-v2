@@ -210,8 +210,7 @@ fn fetch(url: &str, path: &Path) -> Result<(), HarnessError> {
 
 fn which(program: &str) -> bool {
     std::env::var_os("PATH")
-        .map(|paths| std::env::split_paths(&paths).any(|dir| dir.join(program).is_file()))
-        .unwrap_or(false)
+        .is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join(program).is_file()))
 }
 
 fn run(arguments: &[String]) -> Result<(), HarnessError> {

@@ -350,7 +350,7 @@ pub fn merge_facets(facets: &[RecordFacet<'_>]) -> Result<MergedRecord, MergeErr
                     authority: facet.grant.authority,
                 },
                 |source| FacetProvenance {
-                    source_key: source.provenance.source_key.clone(),
+                    source_key: Arc::clone(&source.provenance.source_key),
                     authority: facet.grant.authority,
                 },
             );
@@ -625,7 +625,7 @@ fn update_source_metadata<'a>(
 ) -> Result<(), MergeError> {
     let rank = ExclusionRank {
         precedence: facet.observation.facet_precedence(),
-        source_key: provenance.source_key.clone(),
+        source_key: Arc::clone(&provenance.source_key),
     };
     for path in facet.observation.hash_exclusions().paths() {
         source.exclusions.insert(path.to_vec(), rank.clone());

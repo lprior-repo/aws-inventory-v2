@@ -321,7 +321,7 @@ fn hash_pair(left: &str, right: &str) -> usize {
     finalize(hash_bytes(h, right.as_bytes()))
 }
 
-fn source_kind(relation: &RelationshipPlan) -> &Kind {
+const fn source_kind(relation: &RelationshipPlan) -> &Kind {
     &relation.source_kind
 }
 
@@ -401,7 +401,11 @@ mod tests {
             let found = index.name_path(&entries, &kind);
             assert!(found.is_some());
             assert_eq!(
-                found.map(|entry| entry.path.iter().map(|f| f.value()).collect::<Vec<_>>()),
+                found.map(|entry| entry
+                    .path
+                    .iter()
+                    .map(crate::record::FieldId::value)
+                    .collect::<Vec<_>>()),
                 Some(vec![i + 1])
             );
         }

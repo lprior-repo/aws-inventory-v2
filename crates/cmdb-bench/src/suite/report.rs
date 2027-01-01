@@ -396,20 +396,21 @@ pub(super) fn finish(report: &Report) -> SuiteResult {
         let median = result
             .summary
             .as_ref()
-            .map(|value| value.batch_wall_time.median_ns.to_string())
-            .unwrap_or_default();
+            .map_or_else(Default::default, |value| {
+                value.batch_wall_time.median_ns.to_string()
+            });
         let rate = result
             .summary
             .as_ref()
-            .map(|value| value.operations_per_second.to_string())
-            .unwrap_or_default();
+            .map_or_else(Default::default, |value| {
+                value.operations_per_second.to_string()
+            });
         let p99 = result
             .summary
             .as_ref()
             .and_then(|value| value.operation_latency.as_ref())
             .and_then(|value| value.p99_ns)
-            .map(|value| value.to_string())
-            .unwrap_or_else(|| "unavailable".into());
+            .map_or_else(|| "unavailable".into(), |value| value.to_string());
         writeln!(
             output,
             "| {} | {:?} | {median} | {rate} | {p99} |",

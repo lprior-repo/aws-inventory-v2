@@ -33,7 +33,7 @@ impl Upstream {
         let address = listener.local_addr()?;
         let accepted = Arc::new(AtomicU64::new(0));
         let (sender, captured) = mpsc::channel(UPSTREAM_REQUESTS);
-        let owner = tokio::spawn(serve(listener, sender, accepted.clone()));
+        let owner = tokio::spawn(serve(listener, sender, Arc::clone(&accepted)));
         Ok(Self {
             address,
             accepted,

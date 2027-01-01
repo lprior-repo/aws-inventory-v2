@@ -299,10 +299,9 @@ pub(crate) fn link_caption(relation: &str) -> String {
         _ => {
             let words = relation.replace('_', " ").to_ascii_lowercase();
             let mut chars = words.chars();
-            chars
-                .next()
-                .map(|c| format!("{}{}", c.to_uppercase(), chars.as_str()))
-                .unwrap_or_default()
+            chars.next().map_or_else(String::new, |c| {
+                format!("{}{}", c.to_uppercase(), chars.as_str())
+            })
         }
     }
 }

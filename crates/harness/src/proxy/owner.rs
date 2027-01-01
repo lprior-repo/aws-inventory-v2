@@ -166,8 +166,7 @@ async fn admit<N: Network>(
     let ListenerState::Accepting(listener) = intake else {
         return std::future::pending().await;
     };
-    let permit = permits
-        .clone()
+    let permit = Arc::clone(permits)
         .acquire_owned()
         .await
         .map_err(|_| ProxyError::Stopped)?;

@@ -19,7 +19,7 @@ pub(super) async fn maintain(
     let cadence = cadence(lease_ms)?;
     let first_tick = tokio::time::Instant::now()
         .checked_add(cadence)
-        .ok_or(RunFailure::failed("renewal_deadline_overflow"))?;
+        .ok_or_else(|| RunFailure::failed("renewal_deadline_overflow"))?;
     let mut timer = tokio::time::interval_at(first_tick, cadence);
     timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     tokio::pin!(work);

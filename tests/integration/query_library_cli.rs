@@ -93,7 +93,7 @@ fn scopes(value: &Value) -> Vec<(String, String)> {
     value
         .get("scopes")
         .and_then(Value::as_array)
-        .map(|scopes| {
+        .map_or(Vec::new(), |scopes| {
             scopes
                 .iter()
                 .map(|scope| {
@@ -112,7 +112,6 @@ fn scopes(value: &Value) -> Vec<(String, String)> {
                 })
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 fn root_key(account: &str, region: &str, service: &str, operation: &str) -> Vec<u8> {

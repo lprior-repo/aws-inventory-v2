@@ -27,11 +27,11 @@ enum Frame<'a> {
 }
 
 impl Frame<'_> {
-    fn complete(self) -> bool {
+    const fn complete(self) -> bool {
         matches!(self, Self::Items(0, _) | Self::MapKey { remaining: 0, .. })
     }
 
-    fn reachability(self) -> Reachability {
+    const fn reachability(self) -> Reachability {
         match self {
             Self::Items(_, reachability) => reachability,
             Self::MapValue { .. } => Reachability::Reachable,
@@ -163,7 +163,7 @@ fn close(
         });
     }
     d.skip()?;
-    frames.pop().ok_or(RecordError::Malformed {
+    frames.pop().ok_or_else(|| RecordError::Malformed {
         offset: d.position(),
     })?;
     Ok(false)

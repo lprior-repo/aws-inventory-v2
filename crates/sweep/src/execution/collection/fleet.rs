@@ -39,10 +39,9 @@ pub(in crate::execution) async fn collect_shared(
     let regions = discover_target_regions(&context, target.regions).await?;
     let home = resources.home.clone();
     let filtered = target.regions.is_some();
-    let selected_regions: Vec<Region> = target
-        .regions
-        .map(|regions| regions.iter().cloned().map(Region::Regional).collect())
-        .unwrap_or_default();
+    let selected_regions: Vec<Region> = target.regions.map_or_else(Vec::new, |regions| {
+        regions.iter().cloned().map(Region::Regional).collect()
+    });
     let admit = async |work: &[WorkSpec]| {
         if resuming && store.create_sweep_manifest(&sweep, &account).await.is_ok() {
             return Ok(());

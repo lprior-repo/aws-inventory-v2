@@ -19,7 +19,7 @@ impl<'a> MapRef<'a> {
         skip::value(&mut decoder)?;
         self.bytes
             .get(..decoder.position())
-            .ok_or(RecordError::Missing {
+            .ok_or_else(|| RecordError::Missing {
                 offset: decoder.position(),
             })
     }
@@ -131,7 +131,7 @@ impl<'a> MapRef<'a> {
                 Ordering::Less => skip::value(&mut decoder)?,
             }
         }
-        let (val_start, val_end) = found_span.ok_or(RecordError::Missing {
+        let (val_start, val_end) = found_span.ok_or_else(|| RecordError::Missing {
             offset: decoder.position(),
         })?;
         let mut encoded = Vec::new();
@@ -210,7 +210,7 @@ impl<'a> ListRef<'a> {
         Ok(decoder.position())
     }
 
-    pub fn encoded_storage(self) -> &'a [u8] {
+    pub const fn encoded_storage(self) -> &'a [u8] {
         self.bytes
     }
 
@@ -220,7 +220,7 @@ impl<'a> ListRef<'a> {
         (0..count).try_for_each(|_| skip::value(&mut decoder))?;
         self.bytes
             .get(..decoder.position())
-            .ok_or(RecordError::Missing {
+            .ok_or_else(|| RecordError::Missing {
                 offset: decoder.position(),
             })
     }

@@ -279,7 +279,7 @@ impl AccountRunner for PgRunner<'_, '_> {
     }
 }
 
-fn sweep_failure_code(error: &SweepError) -> &'static str {
+const fn sweep_failure_code(error: &SweepError) -> &'static str {
     match error {
         SweepError::WorkerPanicked => "account_worker_panicked",
         SweepError::WorkerStart(_) => "account_worker_start_failed",
@@ -342,7 +342,7 @@ impl PgRunner<'_, '_> {
             .map_err(|_| RunFailure::failed("account_contract"))?;
         let lease_ms = i64::from(self.plan.budget().spec().lease_seconds)
             .checked_mul(1000)
-            .ok_or(RunFailure::failed("lease_duration"))?;
+            .ok_or_else(|| RunFailure::failed("lease_duration"))?;
         let lease = claim_account_run(self.store, &account, &contract, lease_ms).await?;
         let grace =
             Duration::from_secs(u64::from(self.plan.budget().spec().shutdown_grace_seconds));
@@ -426,7 +426,7 @@ fn report(
     let outcomes = summary.outcomes;
     let incomplete = outcomes
         .incomplete_count()
-        .ok_or(RunFailure::failed("scope_count_overflow"))?;
+        .ok_or_else(|| RunFailure::failed("scope_count_overflow"))?;
     let complete = outcomes.is_collection_complete(summary.work_remaining);
     Ok(AccountReport {
         account: target.account().to_owned(),
