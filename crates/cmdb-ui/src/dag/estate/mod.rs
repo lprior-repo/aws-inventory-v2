@@ -197,7 +197,7 @@ fn estate_message(state: EstateState<'_>, estate: &Estate) -> String {
         EstateState::Loading => "Loading estate…".to_owned(),
         EstateState::EmptyTags(query) => empty_tags(query).to_owned(),
         EstateState::Failed(error) => {
-            let mut message = error.replace(['\r', '\n'], " ");
+            let mut message = tip::single_line(error);
             crate::data::append_additional_records(&mut message, estate.excluded);
             message
         }
@@ -206,7 +206,7 @@ fn estate_message(state: EstateState<'_>, estate: &Estate) -> String {
             unknown,
             unreadable,
         } => {
-            let mut message = error.replace(['\r', '\n'], " ");
+            let mut message = tip::single_line(error);
             message.push_str(&format!(" · {unknown} unknown · {unreadable} unreadable"));
             crate::data::append_additional_records(&mut message, estate.excluded);
             message

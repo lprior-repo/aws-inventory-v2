@@ -71,17 +71,33 @@ fn position(model: &EstateModel, key: &str) -> [f32; 2] {
 #[test]
 fn embedded_line_breaks_cannot_push_the_estate_tip_details_off_screen() {
     let mut entry = row("AWS::EC2::VPC", "vpc-a");
-    entry.name = "Alpha\nBeta\rGamma".into();
+    entry.name =
+        "Alpha\nBeta\rGamma\u{2028}Delta\u{2029}Epsilon\u{0085}Zeta\u{000b}Eta\u{000c}Theta".into();
     let model = EstateModel::build(&Estate {
         nodes: vec![entry].into(),
         ..Estate::default()
     });
-    assert_eq!(model.map_label(0), "Alpha Beta Gamma");
-    assert_eq!(model.tip(0).lines().count(), 2);
-    let failure = super::EstateState::Failed("Disconnected\nRefresh to retry");
+    assert_eq!(
+        model.map_label(0),
+        "Alpha Beta Gamma Delta Epsilon Zeta Eta Theta"
+    );
+    assert_eq!(
+        model.tip(0),
+        "Alpha Beta Gamma Delta Epsilon Zeta Eta Theta\nEC2 · VPC"
+    );
+    let failure = super::EstateState::Failed("Disconnected\nRefresh\u{2028}to\u{0085}retry");
     assert_eq!(
         super::estate_message(failure, &Estate::default()),
         "Disconnected Refresh to retry"
+    );
+    let failure = super::EstateState::FailedWithUnverified {
+        error: "Disconnected\u{000b}Refresh\u{2029}to\u{000c}retry",
+        unknown: 2,
+        unreadable: 3,
+    };
+    assert_eq!(
+        super::estate_message(failure, &Estate::default()),
+        "Disconnected Refresh to retry · 2 unknown · 3 unreadable"
     );
 }
 
