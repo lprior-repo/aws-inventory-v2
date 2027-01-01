@@ -84,8 +84,8 @@ fn evidence_overlay_requests_initial_frame_only_with_live_edges()
 }
 
 #[test]
-fn disabling_reduced_motion_resumes_only_live_edge_flow()
--> Result<(), Box<dyn std::error::Error>> {
+fn disabling_reduced_motion_resumes_only_live_edge_flow() -> Result<(), Box<dyn std::error::Error>>
+{
     for (evidence, with_edges) in [(true, true), (true, false), (false, true)] {
         let (mut cx, root) = dag_widget();
         let mut graph = chain();
