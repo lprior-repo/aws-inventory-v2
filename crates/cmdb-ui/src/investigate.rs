@@ -473,7 +473,7 @@ impl InvestigationPanel {
 
     fn sync_record_facts(&mut self, cx: &mut Cx) {
         let view = &self.view;
-        let notes = self.record.as_ref().map(|record| {
+        let details = self.record.as_ref().map(|record| {
             let mut notes = Vec::new();
             if record.value.is_none() {
                 notes.push(String::from("Value detail limited to 256 KiB"));
@@ -483,8 +483,8 @@ impl InvestigationPanel {
             }
             notes.join("  ·  ")
         });
-        let notes = match notes.as_deref() {
-            Some(notes) => notes,
+        let notes = match details.as_deref() {
+            Some(message) => message,
             None => &self.error,
         };
         let facts = view.label(cx, ids!(record_facts));
@@ -622,10 +622,10 @@ impl InvestigationPanel {
                 DiffKind::Removed => "Removed",
                 DiffKind::Changed => "Changed",
             };
-            let display = current
+            let display_path = current
                 .or(pinned)
                 .map(|record| record.display_path(&diff.path));
-            let display = match display.as_deref() {
+            let display = match display_path.as_deref() {
                 Some(path) => path,
                 None => &diff.path,
             };

@@ -183,8 +183,7 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         catalog: &RuntimeCatalog<'_>,
         plan: &CallablePlan<'_>,
         lease: &WorkLease,
-        request: &Record,
-        response: &Record,
+        (request, response): (&Record, &Record),
     ) -> TestResult<PageProjection> {
         let ancestry = crate::execution::page::preparation::ancestry(
             lease.context(),
@@ -246,7 +245,7 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             | PlanPurpose::RegionDiscovery { .. }
             | PlanPurpose::EndpointDiscovery => {
                 let (observations, children, references) =
-                    self.project_page(catalog, plan, &lease, request, &response)?;
+                    self.project_page(catalog, plan, &lease, (request, &response))?;
                 (observations, children, references, Vec::new())
             }
         };

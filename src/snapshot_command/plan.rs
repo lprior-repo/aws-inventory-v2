@@ -439,8 +439,7 @@ fn encode_records(
 
 fn sections(
     identity_bytes: Vec<u8>,
-    sweep_count: u32,
-    sweep: Vec<u8>,
+    (sweep_count, sweep): (u32, Vec<u8>),
     histories: Histories,
     record_count: u32,
     records_bytes: Vec<u8>,
@@ -502,7 +501,7 @@ pub(crate) fn build(
     }
     let folded = fold_coverage(&read.scopes);
     let (admitted, completion) = admitted_scopes(&folded);
-    let (sweep_count, sweep) = sweep_section(
+    let sweep = sweep_section(
         &folded,
         completion,
         started_ms,
@@ -527,7 +526,6 @@ pub(crate) fn build(
     let records_bytes = encode_records(&records, completion)?;
     sections(
         identity_bytes,
-        sweep_count,
         sweep,
         histories,
         count(records.len())?,

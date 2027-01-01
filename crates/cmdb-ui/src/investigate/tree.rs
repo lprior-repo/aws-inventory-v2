@@ -457,7 +457,7 @@ fn flatten(
 
     let descendant_matches = expandable
         && (expanded.contains(&path) || !search.is_empty())
-        && flatten_children(value, &path, depth, walk, search_scratch, output);
+        && flatten_children(value, (&path, depth), walk, search_scratch, output);
     if !search.is_empty() && !search_here && !descendant_matches {
         output.rows.remove(row_index);
         return false;
@@ -467,8 +467,7 @@ fn flatten(
 
 fn flatten_children(
     value: &Value,
-    path: &str,
-    depth: usize,
+    (path, depth): (&str, usize),
     walk: &TreeWalk<'_>,
     search_scratch: &mut String,
     output: &mut FlattenOutput,

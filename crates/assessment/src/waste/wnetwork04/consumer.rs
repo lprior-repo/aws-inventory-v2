@@ -597,7 +597,7 @@ fn association_text(record: &Observation, field: FieldId) -> Option<&str> {
         return None;
     };
     match value {
-        ValueRef::Text(value) => Some(value),
+        ValueRef::Text(text) => Some(text),
         ValueRef::Null
         | ValueRef::Bool(_)
         | ValueRef::Int(_)
