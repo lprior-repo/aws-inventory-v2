@@ -3,6 +3,9 @@ use crate::catalog::runtime::BindingAlternativePlan;
 
 const MAX_SOURCE_DEPTH: usize = 16;
 
+const _: () = assert!(MAX_SOURCE_DEPTH > 1);
+const _: () = assert!(MAX_SOURCE_DEPTH <= crate::record::MAX_DEPTH);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Producer<'a> {
     pub service: &'a str,

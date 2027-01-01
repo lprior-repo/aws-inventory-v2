@@ -76,8 +76,8 @@ impl AsRef<ResourceKey> for Observation {
     }
 }
 
-impl AsRef<ResourceKey> for ResourceKey {
-    fn as_ref(&self) -> &ResourceKey {
+impl AsRef<Self> for ResourceKey {
+    fn as_ref(&self) -> &Self {
         self
     }
 }

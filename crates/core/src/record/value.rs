@@ -116,9 +116,9 @@ pub enum Value {
 
     Time(Time),
 
-    List(Vec<Value>),
+    List(Vec<Self>),
 
-    Map(BTreeMap<Key, Value>),
+    Map(BTreeMap<Key, Self>),
 }
 
 #[derive(Clone, Copy, Debug)]

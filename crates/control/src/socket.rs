@@ -6,7 +6,7 @@ use tokio::net::{UnixListener, UnixStream};
 
 use crate::{Error, Result};
 
-pub(super) struct SocketGuard {
+pub struct SocketGuard {
     path: PathBuf,
     device: u64,
     inode: u64,
@@ -25,7 +25,7 @@ impl Drop for SocketGuard {
     }
 }
 
-pub(super) async fn bind(path: &Path) -> Result<(UnixListener, SocketGuard, u32)> {
+pub async fn bind(path: &Path) -> Result<(UnixListener, SocketGuard, u32)> {
     if path.as_os_str().len() > 100 {
         return Err(Error::Invalid("Unix socket path exceeds 100 bytes"));
     }

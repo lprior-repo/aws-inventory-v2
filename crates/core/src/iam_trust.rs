@@ -7,6 +7,9 @@ const MAX_IDENTIFIER_BYTES: usize = 4_096;
 const MAX_STATEMENTS: usize = 128;
 const MAX_PRINCIPALS: usize = 256;
 
+const _: () = assert!(MAX_IDENTIFIER_BYTES > 0);
+const _: () = assert!(MAX_IDENTIFIER_BYTES < MAX_DOCUMENT_BYTES);
+
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum TrustSummaryError {

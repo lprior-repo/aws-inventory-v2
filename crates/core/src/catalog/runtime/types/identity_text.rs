@@ -9,8 +9,11 @@ use std::{collections::BTreeMap, sync::Arc};
 const MAX_PATTERN_BYTES: usize = 16_384;
 const REGEX_SIZE_LIMIT: usize = 1_048_576;
 
+const _: () = assert!(MAX_PATTERN_BYTES > 0);
+const _: () = assert!(MAX_PATTERN_BYTES < REGEX_SIZE_LIMIT);
+
 #[derive(Default)]
-pub(crate) struct IdentityPatternCache<'a> {
+pub(in crate::catalog::runtime) struct IdentityPatternCache<'a> {
     patterns: BTreeMap<&'a str, Arc<Regex>>,
 }
 
@@ -43,7 +46,7 @@ pub struct IdentityTextOperand<'a> {
 }
 
 impl<'a> IdentityTextOperand<'a> {
-    pub(crate) fn compile(
+    pub(in crate::catalog::runtime) fn compile(
         source: ContextSource,
         path: &[FieldId],
         shape: Option<Shape<'a>>,

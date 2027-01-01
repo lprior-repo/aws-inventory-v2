@@ -226,7 +226,7 @@ pub(super) fn validate(
             if node.depth > BindingValue::MAX_DEPTH {
                 return Err(RuntimeCatalogError::Bounds);
             }
-            validate_node(service, node, &mut state)?;
+            validate_node(service, &node, &mut state)?;
             if state.nodes.saturating_add(state.pending.len()) > BindingValue::MAX_NODES {
                 return Err(RuntimeCatalogError::Bounds);
             }
@@ -248,7 +248,7 @@ pub(super) fn validate(
 }
 fn validate_node<'a>(
     service: &Service<'_>,
-    node: Node<'a>,
+    node: &Node<'a>,
     state: &mut Validation<'a>,
 ) -> Result<(), RuntimeCatalogError> {
     let kind = tags::target_kind(service, node.target)?;
@@ -318,7 +318,7 @@ fn scalar(
 }
 fn strings(
     service: &Service<'_>,
-    node: Node<'_>,
+    node: &Node<'_>,
     values: &[String],
     state: &mut Validation<'_>,
 ) -> Result<(), RuntimeCatalogError> {
@@ -340,7 +340,7 @@ fn strings(
 }
 fn object<'a>(
     service: &Service<'_>,
-    node: Node<'a>,
+    node: &Node<'a>,
     kind: &str,
     values: &'a [(Key, BindingValue)],
     state: &mut Validation<'a>,

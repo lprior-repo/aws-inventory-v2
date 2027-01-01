@@ -15,6 +15,9 @@ const MAX_PAGE_TAGS: usize = 50_000;
 const MAX_PAGE_CHILDREN: usize = 10_000;
 const MAX_TOKEN_BYTES: usize = 65_536;
 
+const _: () = assert!(MAX_TOKEN_BYTES < MAX_PAGE_PAYLOAD_BYTES);
+const _: () = assert!(crate::record::MAX_RECORD_BYTES <= MAX_PAGE_PAYLOAD_BYTES);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PageChargeError {
     Bounds,

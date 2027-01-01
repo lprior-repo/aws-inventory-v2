@@ -6,6 +6,9 @@ use crate::record::ValueRef;
 
 const MAX_SKIPS: usize = 64;
 
+const _: () = assert!(MAX_SKIPS > 0);
+const _: () = assert!(MAX_SKIPS <= super::metadata::MAX_ITEMS);
+
 #[cfg(test)]
 pub(super) fn read(fields: MapRef<'_>) -> Result<Box<[Box<str>]>, RuntimeCatalogError> {
     read_indexed(&IndexedFields::<27>::new(fields)?)

@@ -18,6 +18,8 @@ pub const CATALOG_VERSION: i64 = 4;
 
 pub const MAX_CATALOG_BYTES: usize = 67_108_864;
 
+const _: () = assert!(MAX_CATALOG_BYTES >= crate::record::MAX_RECORD_BYTES);
+
 #[derive(Clone, Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum CatalogError {

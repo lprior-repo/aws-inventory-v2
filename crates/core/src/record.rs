@@ -32,6 +32,9 @@ pub const MAX_DEPTH: usize = 32;
 
 pub const FORMAT_VERSION: u8 = 1;
 
+const _: () = assert!(MAX_DEPTH > 0);
+const _: () = assert!(MAX_RECORD_BYTES.ilog2() < isize::BITS - 1);
+
 pub(crate) fn read_one(bytes: &[u8]) -> Result<(ValueRef<'_>, usize), RecordError> {
     let mut decoder = minicbor::Decoder::new(bytes);
     let value = readers::read_value(&mut decoder)?;

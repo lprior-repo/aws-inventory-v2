@@ -4,6 +4,9 @@ use crate::record::FieldId;
 use std::fmt::Write;
 
 pub const MAX_INVENTORY_COLUMNS: usize = 256;
+const BASE_COLUMNS: usize = 7;
+
+const _: () = assert!(MAX_INVENTORY_COLUMNS > BASE_COLUMNS);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScalarType {
@@ -112,7 +115,7 @@ fn canonical_columns(mut columns: Vec<Column>) -> Result<Box<[Column]>, Inventor
 }
 
 fn validate_column_budget(columns: &[Column]) -> Result<(), InventoryError> {
-    let count = columns.iter().try_fold(7usize, |count, column| {
+    let count = columns.iter().try_fold(BASE_COLUMNS, |count, column| {
         count
             .checked_add(column.scalar.physical_columns())
             .ok_or(InventoryError::Columns)

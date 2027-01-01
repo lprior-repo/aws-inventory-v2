@@ -43,6 +43,9 @@ pub use types::{
 
 const MAX_PLANS: usize = 65_536;
 
+const _: () = assert!(MAX_PLANS > 0);
+const _: () = assert!(MAX_PLANS.ilog2() < u32::BITS);
+
 pub const RUNTIME_METADATA_VERSION: i64 = 9;
 
 pub fn compiled_inputs_sha256(

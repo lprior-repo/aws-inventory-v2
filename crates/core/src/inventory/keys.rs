@@ -29,17 +29,15 @@ impl ResourceKey {
     pub fn digest(&self) -> ResourceKeyHash {
         let mut hash = blake3::Hasher::new();
         hash.update(b"aws-inventory/resource-key/v1\0");
-        [
+        for part in [
             self.account.as_str(),
             self.region.as_str(),
             self.kind.as_str(),
             self.id.as_str(),
-        ]
-        .into_iter()
-        .for_each(|part| {
+        ] {
             hash.update(part.as_bytes());
             hash.update(b"\0");
-        });
+        }
         ResourceKeyHash(*hash.finalize().as_bytes())
     }
 }

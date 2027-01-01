@@ -6,6 +6,10 @@ pub const PARTIAL: u32 = 65_533;
 pub const MAX_CURSOR: usize = 65_536;
 pub const MAX_TOKEN_RECORD: usize = 65_000;
 
+const _: () = assert!(MAX_TOKEN_RECORD < MAX_CURSOR);
+const _: () = assert!(PAGES < CURRENT);
+const _: () = assert!(CURRENT < PARTIAL);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SweepCursorMarker {
     Opaque,

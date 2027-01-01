@@ -112,6 +112,9 @@ fn parallel_entries<'a>(
 
 const INDEX_BEFORE_VALIDATION_LIMIT: usize = 4096;
 
+const _: () = assert!(INDEX_BEFORE_VALIDATION_LIMIT > 0);
+const _: () = assert!(INDEX_BEFORE_VALIDATION_LIMIT <= super::metadata::MAX_ITEMS);
+
 fn fused_entry<'a>(
     bytes: &'a [u8],
     field_names: &'a [u8],

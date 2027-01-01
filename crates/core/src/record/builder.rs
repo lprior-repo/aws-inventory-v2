@@ -85,7 +85,7 @@ impl RecordBuilder {
         key: Option<KeyRef<'_>>,
         value: ValueRef<'_>,
     ) -> Result<(), BuildError> {
-        let result = self.add_scalar(key, value);
+        let result = self.add_scalar(key, &value);
         self.terminal(result)
     }
 
@@ -142,7 +142,7 @@ impl RecordBuilder {
     fn add_scalar(
         &mut self,
         key: Option<KeyRef<'_>>,
-        value: ValueRef<'_>,
+        value: &ValueRef<'_>,
     ) -> Result<(), BuildError> {
         self.ensure_active()?;
         if matches!(value.kind(), ValueKind::Map | ValueKind::List) {
@@ -161,7 +161,7 @@ impl RecordBuilder {
         let start = frame.arena.len();
         encoding::scalar(
             &mut frame.arena,
-            value,
+            *value,
             self.max_bytes,
             self.buffer_limit,
             existing,
@@ -218,11 +218,10 @@ impl RecordBuilder {
             Some(frame) if !frame.map && key.is_some() => {
                 Err(BuildError::State("list child cannot have a key"))
             }
-            Some(_) => Ok(()),
             None if self.root.is_some() => Err(BuildError::State("root already completed")),
             None if key.is_some() => Err(BuildError::State("root cannot have a key")),
             None if !root_map => Err(BuildError::State("root must be a map")),
-            None => Ok(()),
+            _ => Ok(()),
         }
     }
 
@@ -235,7 +234,7 @@ impl RecordBuilder {
         Ok(())
     }
 
-    fn check_value_depth(&self, value: ValueRef<'_>) -> Result<(), BuildError> {
+    fn check_value_depth(&self, value: &ValueRef<'_>) -> Result<(), BuildError> {
         if matches!(value, ValueRef::Time(_)) {
             self.check_depth()?;
         }
@@ -287,7 +286,7 @@ impl Frame {
             .ok_or(BuildError::Limit("buffer"))
     }
 
-    fn validate_entry(frame: &mut Frame, entry: &Entry) -> Result<(), BuildError> {
+    fn validate_entry(frame: &mut Self, entry: &Entry) -> Result<(), BuildError> {
         if frame.map != entry.key.is_some() {
             return Err(BuildError::State("child key does not match container"));
         }

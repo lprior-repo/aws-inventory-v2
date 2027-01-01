@@ -41,7 +41,10 @@ pub use auth::AuthToken;
 pub use client::{Client, ClientOptions};
 pub use endpoint::Endpoint;
 pub use error::{Error, Result};
-pub use model::*;
+pub use model::{
+    Contract, Event, Id, Job, JobState, MAX_FRAME_BYTES, MAX_PAGE, PROTOCOL_VERSION,
+    PROTOCOL_VERSION_BYTE, Request, Response, ServiceName, Status,
+};
 pub use options::{Options, OptionsSpec};
 pub use report::{ConvertedReport, Report, ReportFormat, ReportHeader};
 pub use server::{Server, ServerSignals};

@@ -6,6 +6,10 @@ pub const MAX_FIXED_COLLECTION: usize = 64;
 pub const MAX_FIXED_STRING: usize = 16_384;
 pub const MAX_FIXED_TEXT_BYTES: usize = 1_048_576;
 
+const _: () = assert!(MAX_FIXED_DEPTH <= crate::record::MAX_DEPTH);
+const _: () = assert!(MAX_FIXED_COLLECTION < MAX_FIXED_NODES);
+const _: () = assert!(MAX_FIXED_STRING <= MAX_FIXED_TEXT_BYTES);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BindingValue {
     String(String),

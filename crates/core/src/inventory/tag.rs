@@ -4,6 +4,10 @@ pub const MAX_RESOURCE_TAGS: usize = 100;
 pub const MAX_TAG_KEY_CHARS: usize = 128;
 pub const MAX_TAG_VALUE_CHARS: usize = 256;
 
+const _: () = assert!(MAX_RESOURCE_TAGS > 0);
+const _: () = assert!(MAX_TAG_KEY_CHARS > 0);
+const _: () = assert!(MAX_TAG_KEY_CHARS <= MAX_TAG_VALUE_CHARS);
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Tag {
     key: String,

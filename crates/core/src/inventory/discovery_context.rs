@@ -11,6 +11,9 @@ use std::sync::Arc;
 pub const MAX_DISCOVERY_FRAMES: usize = 32;
 pub const MAX_DISCOVERY_CONTEXT_BYTES: usize = 1_048_576;
 
+const _: () = assert!(MAX_DISCOVERY_FRAMES > 0);
+const _: () = assert!(MAX_DISCOVERY_CONTEXT_BYTES <= crate::record::MAX_RECORD_BYTES);
+
 #[derive(Debug, thiserror::Error)]
 pub enum ContextError {
     #[error(transparent)]

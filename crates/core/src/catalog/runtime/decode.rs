@@ -57,18 +57,18 @@ impl FieldPositions {
     }
 }
 
-pub(crate) struct Decoded<'a> {
+pub(super) struct Decoded<'a> {
     pub(super) services: Arc<[(&'a str, crate::catalog::Service<'a>)]>,
-    pub(crate) plans: Vec<CallablePlan<'a>>,
-    pub(crate) schemas: Vec<Arc<KindSchema>>,
-    pub(crate) name_paths: Vec<super::KindNamePath>,
-    pub(crate) relations: Vec<super::RelationshipPlan>,
-    pub(crate) coverage: Vec<super::KindCoverage>,
-    pub(crate) decisions: Vec<super::ReviewDecision>,
-    pub(crate) provenance: super::CatalogSourceProvenance,
+    pub(super) plans: Vec<CallablePlan<'a>>,
+    pub(super) schemas: Vec<Arc<KindSchema>>,
+    pub(super) name_paths: Vec<super::KindNamePath>,
+    pub(super) relations: Vec<super::RelationshipPlan>,
+    pub(super) coverage: Vec<super::KindCoverage>,
+    pub(super) decisions: Vec<super::ReviewDecision>,
+    pub(super) provenance: super::CatalogSourceProvenance,
 }
 
-pub(crate) fn read<'a>(
+pub(super) fn read<'a>(
     bytes: &'a [u8],
     catalog: &Catalog<'a>,
 ) -> Result<Decoded<'a>, RuntimeCatalogError> {
@@ -180,16 +180,16 @@ fn schedule<'scope, T: Send + 'scope>(
     parallel: bool,
     task: impl FnOnce() -> Result<T, RuntimeCatalogError> + Copy + Send + 'scope,
 ) -> impl FnOnce() -> Result<T, RuntimeCatalogError> + 'scope {
-    let handle = if parallel {
-        std::thread::Builder::new().spawn_scoped(scope, task).ok()
-    } else {
-        None
-    };
-    move || match handle {
-        Some(worker) => worker
-            .join()
-            .unwrap_or(Err(RuntimeCatalogError::Capability)),
-        None => task(),
+    let handle =
+        if parallel && let Ok(worker) = std::thread::Builder::new().spawn_scoped(scope, task) {
+            Some(worker)
+        } else {
+            None
+        };
+    move || {
+        handle.map_or_else(task, |worker| {
+            worker.join().map_err(|_| RuntimeCatalogError::Capability)?
+        })
     }
 }
 

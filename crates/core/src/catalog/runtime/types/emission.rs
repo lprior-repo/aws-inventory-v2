@@ -93,3 +93,10 @@ impl ResourceEmissionPlan {
 }
 
 pub const MAX_RESOURCE_EMISSIONS: usize = 8;
+
+const _: () = assert!(MAX_RESOURCE_EMISSIONS > 0);
+const _: () = assert!(
+    MAX_RESOURCE_EMISSIONS
+        .checked_mul(super::super::MAX_PLANS)
+        .is_some()
+);

@@ -146,8 +146,7 @@ pub const fn next_state(
             SweepRelation::Initial | SweepRelation::Changed => MissState::First,
             SweepRelation::Comparable => match state {
                 MissState::Clear => MissState::First,
-                MissState::First => MissState::Retired,
-                MissState::Retired => MissState::Retired,
+                MissState::First | MissState::Retired => MissState::Retired,
             },
         },
     }

@@ -5,6 +5,9 @@ use crate::{
 
 const MAX_VALUES: usize = 65_536;
 
+const _: () = assert!(MAX_VALUES > 0);
+const _: () = assert!(MAX_VALUES < usize::MAX);
+
 pub(super) fn first<'a>(map: MapRef<'a>, kind: &str) -> Result<Option<ValueRef<'a>>, CatalogError> {
     validate(map, kind)?;
     match map.get_field(CatalogKey::EnumValues.field()?)? {

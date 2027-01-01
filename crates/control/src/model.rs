@@ -119,7 +119,7 @@ impl Contract {
     }
 }
 
-pub(crate) fn hex(bytes: &[u8]) -> String {
+pub fn hex(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut result = String::with_capacity(bytes.len().saturating_mul(2));
     for byte in bytes {
@@ -296,14 +296,14 @@ pub enum Response {
     },
 }
 
-pub(crate) fn validate_label(label: &str) -> Result<()> {
+pub fn validate_label(label: &str) -> Result<()> {
     if label.len() > 128 || label.chars().any(char::is_control) {
         return Err(Error::Invalid("job label"));
     }
     Ok(())
 }
 
-pub(crate) fn validate_page(after: i64, limit: u16) -> Result<()> {
+pub fn validate_page(after: i64, limit: u16) -> Result<()> {
     if after < 0 || !(1..=MAX_PAGE).contains(&limit) {
         return Err(Error::Invalid("page cursor or limit"));
     }

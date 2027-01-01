@@ -5,6 +5,9 @@ use crate::{
 
 const MAX_PATTERN_BYTES: usize = 16_384;
 
+const _: () = assert!(MAX_PATTERN_BYTES > 0);
+const _: () = assert!(MAX_PATTERN_BYTES <= crate::catalog::runtime::BindingValue::MAX_STRING);
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ValueConstraints<'a> {
     pub min_length: Option<usize>,

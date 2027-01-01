@@ -8,6 +8,9 @@ pub(super) use relations::read as relations;
 pub(super) const MAX_ITEMS: usize = 65_536;
 pub(super) const MAX_COLUMNS: usize = 4096;
 
+const _: () = assert!(MAX_ITEMS >= MAX_COLUMNS);
+const _: () = assert!(MAX_COLUMNS >= crate::inventory::MAX_INVENTORY_COLUMNS);
+
 #[derive(Clone, Copy)]
 pub(super) struct IndexedFields<'a, const N: usize> {
     map: MapRef<'a>,
