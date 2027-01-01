@@ -716,7 +716,12 @@ mod tests {
         let visible = graph.visible();
         let stack = "stack:n000:uses:out:Other";
         assert!(!visible.nodes.iter().any(|node| node.id == stack));
-        assert!(!visible.edges.iter().any(|edge| edge.from == stack || edge.to == stack));
+        assert!(
+            !visible
+                .edges
+                .iter()
+                .any(|edge| edge.from == stack || edge.to == stack)
+        );
     }
 
     #[test]
