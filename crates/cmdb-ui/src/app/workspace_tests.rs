@@ -406,6 +406,80 @@ fn given_deployed_resources_and_unverified_records_when_estate_opens_then_status
 }
 
 #[test]
+fn estate_modes_keep_original_snapshot_counts_after_tag_projection() -> TestResult {
+    use inventory_read::model::ResourceTag;
+
+    for (excluded, unknown, unreadable, truncated, suffix, tag_notice) in [
+        (
+            3,
+            2,
+            1,
+            true,
+            " · 3 metadata records · 2 unknown · 1 unreadable",
+            " · incomplete",
+        ),
+        (0, 0, 0, false, "", ""),
+    ] {
+        let (mut cx, mut app) = app()?;
+        let mut resource = row("tagged");
+        resource.tags = vec![ResourceTag {
+            key: "Team".into(),
+            value: "A".into(),
+        }];
+        resource.tags_truncated = truncated;
+        load_estate(
+            &mut app,
+            &mut cx,
+            Estate {
+                nodes: vec![resource].into(),
+                excluded,
+                unclassified: unknown,
+                unreadable,
+                ..Estate::default()
+            },
+            None,
+        );
+        click(&mut app, &mut cx, ids!(estate_tab));
+        let dependencies = format!("1 resource · 0 connections · 0 groups{suffix}");
+        assert_eq!(label(&app, &mut cx, ids!(estate_status)), dependencies);
+
+        click(&mut app, &mut cx, ids!(estate_tags));
+        assert!(app.tag_mode);
+        assert_eq!(
+            label(&app, &mut cx, ids!(estate_status)),
+            format!("1 resource · 1 tag · 1 membership{tag_notice}{suffix}")
+        );
+
+        click(&mut app, &mut cx, ids!(estate_tags));
+        assert!(!app.tag_mode);
+        assert_eq!(label(&app, &mut cx, ids!(estate_status)), dependencies);
+    }
+    Ok(())
+}
+
+#[test]
+fn empty_ready_estate_status_reports_uncertainty_once() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    load_estate(
+        &mut app,
+        &mut cx,
+        Estate {
+            excluded: 3,
+            unclassified: 2,
+            unreadable: 1,
+            ..Estate::default()
+        },
+        None,
+    );
+    click(&mut app, &mut cx, ids!(estate_tab));
+    assert_eq!(
+        label(&app, &mut cx, ids!(estate_status)),
+        "No deployed resources verified in this snapshot · 0 connections · 0 groups · 3 metadata records · 2 unknown · 1 unreadable"
+    );
+    Ok(())
+}
+
+#[test]
 fn given_no_deployed_resources_and_unverified_records_when_estate_fails_then_empty_is_not_reported()
 -> TestResult {
     let (mut cx, mut app) = app()?;
