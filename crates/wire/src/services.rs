@@ -1,4 +1,4 @@
-use std::sync::OnceLock;
+use std::{collections::HashMap, sync::OnceLock};
 
 use inventory_core::catalog::runtime::{
     CallablePlan, PlanPurpose, RuntimeCatalog, RuntimeProtocol, TagPlan,
@@ -60,6 +60,7 @@ struct Slot<'catalog> {
 
 pub struct Services<'catalog> {
     slots: Box<[Slot<'catalog>]>,
+    by_name: HashMap<&'catalog str, usize>,
     require_gate: bool,
 }
 
@@ -201,10 +202,29 @@ impl<'catalog> Services<'catalog> {
             })
             .collect::<Result<Vec<_>, WireError>>()?;
         slots.sort_unstable_by_key(|slot| slot.name);
-        Ok(Self {
-            slots: slots.into_boxed_slice(),
-            require_gate: false,
-        })
+        Ok(Self::indexed(slots.into_boxed_slice(), false))
+    }
+
+    fn indexed(slots: Box<[Slot<'catalog>]>, require_gate: bool) -> Self {
+        let by_name = slots
+            .iter()
+            .enumerate()
+            .map(|(index, slot)| (slot.name, index))
+            .collect();
+        Self {
+            slots,
+            by_name,
+            require_gate,
+        }
+    }
+
+    fn service_index(&self, service: &str) -> Result<usize, WireError> {
+        self.by_name
+            .get(service)
+            .copied()
+            .ok_or_else(|| WireError::UnknownService {
+                service: service.into(),
+            })
     }
 
     pub fn from_runtime(runtime: &RuntimeCatalog<'catalog>) -> Result<Self, WireError> {
@@ -219,33 +239,21 @@ impl<'catalog> Services<'catalog> {
         runtime: &RuntimeCatalog<'catalog>,
         require_gate: bool,
     ) -> Result<Self, WireError> {
-        let mut slots: Box<[_]> = runtime
+        let slots = runtime
             .service_views()
             .iter()
             .map(|&(name, service)| Slot::new(name, service))
             .collect();
-        let mut previous = None;
+        let mut services = Self::indexed(slots, require_gate);
         for plan in runtime.plans() {
-            let name = plan.service_name();
-            let index = match previous {
-                Some((prior, index)) if prior == name => index,
-                _ => slots
-                    .binary_search_by(|slot| slot.name.cmp(name))
-                    .map_err(|_| WireError::UnknownService {
-                        service: name.into(),
-                    })?,
-            };
-            previous = Some((name, index));
-            let slot = slots.get_mut(index).ok_or(WireError::Capacity)?;
+            let index = services.service_index(plan.service_name())?;
+            let slot = services.slots.get_mut(index).ok_or(WireError::Capacity)?;
             slot.gates.push((plan.operation().name()?, Gate::of(plan)));
         }
-        for slot in &mut slots {
+        for slot in &mut services.slots {
             slot.gates.sort_unstable_by_key(|(name, _)| *name);
         }
-        Ok(Self {
-            slots,
-            require_gate,
-        })
+        Ok(services)
     }
 
     pub fn len(&self) -> usize {
@@ -257,7 +265,7 @@ impl<'catalog> Services<'catalog> {
     }
 
     pub fn contains(&self, service: &str) -> bool {
-        self.slot(service).is_some()
+        self.by_name.contains_key(service)
     }
 
     pub fn get(&self, service: &str) -> Result<&ServiceIr, WireError> {
@@ -273,25 +281,20 @@ impl<'catalog> Services<'catalog> {
         service: &str,
         operation: &str,
     ) -> Result<(), WireError> {
-        let index = self
-            .slots
-            .binary_search_by(|slot| slot.name.cmp(service))
-            .map_err(|_| WireError::UnknownService {
-                service: service.into(),
-            })?;
+        let index = self.service_index(service)?;
         let slot = self.slots.get_mut(index).ok_or(WireError::Capacity)?;
-        if slot
+        let Err(position) = slot
             .gates
             .binary_search_by(|(name, _)| (*name).cmp(operation))
-            .is_ok()
-        {
+        else {
             return Ok(());
-        }
+        };
         let mut catalog_operation = None;
         for item in slot.service.operations()? {
             let item = item?;
-            if item.name()? == operation {
-                catalog_operation = Some(item.name()?);
+            let name = item.name()?;
+            if name == operation {
+                catalog_operation = Some(name);
                 break;
             }
         }
@@ -302,19 +305,22 @@ impl<'catalog> Services<'catalog> {
             });
         };
         let signing_name = slot.service.signing_name()?.unwrap_or(slot.name).into();
-        slot.gates.push((
-            catalog_operation,
-            Gate {
-                signing_name,
-                signing_mode: inventory_core::catalog::runtime::SigningMode::SigV4,
-                payload_header_policy: inventory_core::catalog::runtime::PayloadHeaderPolicy::Omit,
-                path_mode: inventory_core::catalog::runtime::EndpointPathMode::Standard,
-                exclusions: inventory_core::record::MemberExclusions::default(),
-                snapshots: Box::default(),
-                completion: None,
-            },
-        ));
-        slot.gates.sort_unstable_by_key(|(name, _)| *name);
+        slot.gates.insert(
+            position,
+            (
+                catalog_operation,
+                Gate {
+                    signing_name,
+                    signing_mode: inventory_core::catalog::runtime::SigningMode::SigV4,
+                    payload_header_policy:
+                        inventory_core::catalog::runtime::PayloadHeaderPolicy::Omit,
+                    path_mode: inventory_core::catalog::runtime::EndpointPathMode::Standard,
+                    exclusions: inventory_core::record::MemberExclusions::default(),
+                    snapshots: Box::default(),
+                    completion: None,
+                },
+            ),
+        );
         slot.compiled.take();
         Ok(())
     }
@@ -362,16 +368,9 @@ impl<'catalog> Services<'catalog> {
     }
 
     fn found(&self, service: &str) -> Result<&Slot<'catalog>, WireError> {
-        self.slot(service).ok_or_else(|| WireError::UnknownService {
-            service: service.into(),
-        })
-    }
-
-    fn slot(&self, service: &str) -> Option<&Slot<'catalog>> {
         self.slots
-            .binary_search_by(|slot| slot.name.cmp(service))
-            .ok()
-            .and_then(|index| self.slots.get(index))
+            .get(self.service_index(service)?)
+            .ok_or(WireError::Capacity)
     }
 }
 
@@ -524,9 +523,23 @@ mod tests {
         let bytes = std::fs::read(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog"),
         )?;
-        let bytes = Box::leak(bytes.into_boxed_slice());
-        let runtime = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(bytes)?;
+        let runtime = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&bytes)?;
         let services = crate::Services::from_runtime(&runtime)?;
+        let direct = crate::Services::new(inventory_core::catalog::Catalog::borrow(&bytes)?)?;
+        for indexed in [&services, &direct] {
+            assert_eq!(indexed.len(), runtime.service_views().len());
+            for &(name, _) in runtime.service_views() {
+                assert!(indexed.contains(name));
+                assert_eq!(indexed.found(name)?.service.name()?, name);
+            }
+            for missing in ["", "EC2", "not-a-service"] {
+                assert!(!indexed.contains(missing));
+                assert!(matches!(
+                    indexed.get(missing),
+                    Err(crate::WireError::UnknownService { .. })
+                ));
+            }
+        }
         let readable = services.call("ec2", "DescribeInstances")?;
         if !readable.gated {
             return Err("DescribeInstances lost its read gate".into());
@@ -543,14 +556,22 @@ mod tests {
         let bytes = std::fs::read(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog"),
         )?;
-        let bytes = Box::leak(bytes.into_boxed_slice());
-        let runtime = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(bytes)?;
+        let runtime = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&bytes)?;
         let mut services = crate::Services::from_runtime(&runtime)?;
         let before = services.call("cloudformation", "GetTemplate")?;
         if before.gated {
             return Err("GetTemplate unexpectedly carried a collection read gate".into());
         }
         services.admit_read_operation("cloudformation", "GetTemplate")?;
+        let count = services.found("cloudformation")?.gates.len();
+        services.admit_read_operation("cloudformation", "GetTemplate")?;
+        assert!(matches!(
+            services.admit_read_operation("cloudformation", "MissingOperation"),
+            Err(crate::WireError::UnknownOperation { .. })
+        ));
+        let gates = &services.found("cloudformation")?.gates;
+        assert_eq!(gates.len(), count);
+        assert!(gates.is_sorted_by_key(|(name, _)| *name));
         let admitted = services.call("cloudformation", "GetTemplate")?;
         if !admitted.gated {
             return Err("admitted GetTemplate is missing its read gate".into());
