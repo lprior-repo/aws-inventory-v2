@@ -74,6 +74,18 @@ map_failure!(std::fmt::Error => PdfError::Allocation);
 map_failure!(std::collections::TryReserveError => PdfError::Allocation);
 
 pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u8>, PdfError> {
+    if graph.nodes().is_empty() && graph.edges().is_empty() && graph.evidence().is_empty() {
+        let label = if graph.coverage() == super::graph::SnapshotCoverage::Complete {
+            "EMPTY INVENTORY MAP (COMPLETE SNAPSHOT)"
+        } else {
+            "NO RESOURCE OBSERVATIONS (PARTIAL SNAPSHOT; DEPLOYMENT UNKNOWN)"
+        };
+        let mut empty = String::new();
+        empty.try_reserve_exact(label.len())?;
+        empty.push_str(label);
+        let line = StyledPdfLine::regular(empty).positioned(map_text_position(0)?);
+        return encode_map_page(&[line], limits);
+    }
     let layout = layout_graph(graph)?;
     let line_count = layout
         .positions()
@@ -225,18 +237,11 @@ pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u
             limits.max_lines.min(MAX_MAP_PAGE_LINES),
         )?;
     }
-    if lines.is_empty() {
-        let label = if graph.coverage() == super::graph::SnapshotCoverage::Complete {
-            "EMPTY INVENTORY MAP (COMPLETE SNAPSHOT)"
-        } else {
-            "NO RESOURCE OBSERVATIONS (PARTIAL SNAPSHOT; DEPLOYMENT UNKNOWN)"
-        };
-        let mut empty = String::new();
-        empty.try_reserve_exact(label.len())?;
-        empty.push_str(label);
-        lines.push(StyledPdfLine::regular(empty).positioned(map_text_position(0)?));
-    }
-    let pages: [&[StyledPdfLine]; 1] = [lines.as_slice()];
+    encode_map_page(&lines, limits)
+}
+
+fn encode_map_page(lines: &[StyledPdfLine], limits: PdfLimits) -> Result<Vec<u8>, PdfError> {
+    let pages: [&[StyledPdfLine]; 1] = [lines];
     match encode_document_with_page_size(&pages, limits.max_bytes, (842, 595)) {
         Ok(bytes) if decision::output_admitted(bytes.len(), limits.max_bytes) => Ok(bytes),
         Ok(_) | Err(EncoderError::TooManyBytes) => Err(PdfError::OutputLimitExceeded {
@@ -419,6 +424,7 @@ mod tests {
         let text = String::from_utf8_lossy(&bytes);
         assert!(text.contains("NO RESOURCE OBSERVATIONS"));
         assert!(text.contains("PARTIAL SNAPSHOT"));
+        assert!(text.contains("DEPLOYMENT UNKNOWN"));
         assert!(!text.contains("EMPTY INVENTORY MAP"));
     }
 
